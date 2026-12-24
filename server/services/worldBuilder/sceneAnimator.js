@@ -62,8 +62,9 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
     `- {"kind":"pick_up","actor","prop","start","seconds"?}: reaches for the prop and takes it in its right hand (${BEAT_DEFAULT_SECONDS.pick_up} s). Plays reach, then carry. One prop per actor.`,
     `- {"kind":"place_on","actor","prop","anchor","start","seconds"?}: puts the held prop down at a surface anchor (${BEAT_DEFAULT_SECONDS.place_on} s). Plays reach.`,
     `- {"kind":"read","actor","prop","start","seconds"?,"action"?}: holds the held prop up and plays its action (open unless named) for the beat, closing it at the end (${BEAT_DEFAULT_SECONDS.read} s).`,
-    `- {"kind":"use","prop","action","start","seconds"?,"reverse"?}: a prop plays one of its own actions, backward with reverse (${BEAT_DEFAULT_SECONDS.use} s).`,
-    'Rules: an actor is a placed character and a prop a placed object, named by slug; use only the actions their rigs list; an actor does one beat at a time and a prop is in one beat at a time, so start each beat after the ones before it end; a seated actor stands before it walks; an actor picks a prop up before it reads or puts it down; walk only to anchors that exist. Leave natural pauses between beats so the action reads.',
+    `- {"kind":"use","prop","action","start","seconds"?,"repeat"?,"reverse"?}: a prop plays one of its own actions, backward with reverse (${BEAT_DEFAULT_SECONDS.use} s, times repeat).`,
+    `- {"kind":"act","actor","action","start","seconds"?,"repeat"?,"reverse"?}: the actor plays one of its own actions, such as talk, over its other beats (${BEAT_DEFAULT_SECONDS.act} s, times repeat). Repeat a short action like talk to fill the time. The pose an action ends in stays until another beat moves those parts, or until you play it with reverse.`,
+    'Rules: an actor is a placed character and a prop a placed object, named by slug; use only the actions their rigs list; an actor does one beat at a time, apart from act, and a prop is in one beat at a time, so start each beat after the ones before it end; a seated actor stands before it walks; an actor picks a prop up before it reads or puts it down; walk only to anchors that exist. Leave natural pauses between beats so the action reads.',
     ...(current.length ? ['', 'The scene\'s beats now:', ...current.map(beatLine)] : ['', 'The scene has no beats yet.']),
     '',
     `The brief: ${context.brief}`,
@@ -93,7 +94,7 @@ export function buildBeatReviewPrompt(context, beats, sheets) {
     '',
     `Each image is a contact sheet of one beat: its start, middle and end, left to right, from whichever of the scene's cameras is on at that moment.${beats.length > sheets.length
       ? ` Only beats ${shown.join(', ')} of ${beats.length} are shown; judge only what they show, and say in a finding when the brief cannot be checked from them.` : ''}`,
-    'Check that the action does what the brief asks and reads as real people moving: figures on the floor or on the seat, facing where they go and what they use, not passing through furniture, walls or each other; a held prop in the hand, not floating or left behind; a put-down prop resting on its surface; and each action plainly visible from the camera. Name the beat in each finding\'s target, such as "beat 2".',
+    'Check that the action does what the brief asks and reads as living figures moving: on the floor or on the seat, facing where they go and what they use, not passing through furniture, walls or each other; a held prop in the hand, not floating or left behind; a put-down prop resting on its surface; and each action plainly visible from the camera. Name the beat in each finding\'s target, such as "beat 2".',
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"beat <n>","summary":"<what is wrong>","suggestedFix":"<what to change in the beats>"}]}. Use an empty findings list when the action is right.',
   ].join('\n');
 }

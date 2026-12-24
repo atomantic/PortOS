@@ -73,6 +73,25 @@ describe('scene beats (#25622)', () => {
     ]))).toEqual(['BEAT_OVERLAP']);
   });
 
+  it('lets a cast member play its own action over its other beats, as often as asked, and once at a time', () => {
+    const swim = { kind: 'walk_to', actor: 'fish', anchor: 'shelf', start: 0 };
+    const talk = { kind: 'act', actor: 'fish', action: 'talk', start: 0.5, repeat: 3 };
+    const fish = (beats) => withBeats(beats, (data) => ({
+      ...data,
+      assets: [...data.assets, { ...data.assets[0], slug: 'fish', catalogId: 'cast-2', name: 'Fish', actions: ['walk', 'talk'] }],
+      placements: [...data.placements, { slug: 'fish', position: [0, -1, 0], rotationDeg: 0 }],
+    }));
+    expect(planBeats(fish([swim, talk]))).toMatchObject({ findings: [], beats: [{ kind: 'walk_to' }, { kind: 'act', end: 3.5 }] });
+    expect(planBeats(fish([{ ...talk, seconds: 1.2 }])).end).toBe(1.7);
+    expect(codes(fish([talk, { ...talk, start: 3 }]))).toEqual(['BEAT_OVERLAP']);
+    expect(codes(fish([talk, { ...talk, start: 3.5 }]))).toEqual([]);
+    expect(codes(fish([{ ...talk, action: 'sing' }]))).toEqual(['BEAT_ACTION_MISSING']);
+    expect(codes(fish([{ ...talk, actor: 'book', action: 'open' }]))).toEqual(['BEAT_WRONG_ASSET']);
+    // It has no hands, so it cannot pick anything up.
+    expect(codes(fish([{ kind: 'pick_up', actor: 'fish', prop: 'book', start: 0 }]))).toEqual(['BEAT_ACTION_MISSING']);
+    expect(planBeats(withBeats([{ kind: 'use', prop: 'book', action: 'open', start: 1, repeat: 4 }])).end).toBe(5);
+  });
+
   it('plays beats in time order whatever order the list holds them in', () => {
     const shuffled = beatScene();
     shuffled.beats = [...shuffled.beats].reverse();

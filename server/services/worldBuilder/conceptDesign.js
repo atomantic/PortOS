@@ -13,13 +13,13 @@ import { createIngredient, getIngredient, getIngredientIdentityIds } from '../ca
 import { worldLines } from './reviewLoop.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
-const TYPE_WORDS = { character: 'person', object: 'object', place: 'place' };
+const TYPE_WORDS = { character: 'cast', object: 'object', place: 'place' };
 
 /** The concept agent's prompt: the world, its style copy, what it already holds, and the brief. */
 export async function buildConceptDesignPrompt(project, { brief, conceptType }) {
   const items = await Promise.all(project.concepts.map((c) => getIngredient(c.catalogId)));
   const existing = items.filter(Boolean).map((item) => `${item.name} (${TYPE_WORDS[item.type] || item.type})`);
-  const kinds = conceptType ? `${TYPE_WORDS[conceptType]} subjects (type "${conceptType}")` : 'subjects: people (type "character"), objects ("object") or places ("place")';
+  const kinds = conceptType ? `${TYPE_WORDS[conceptType]} subjects (type "${conceptType}")` : 'subjects: cast (people, animals or creatures; type "character"), objects ("object") or places ("place")';
   return [
     'You design subjects for a 3D world that will be modeled in Blender from reference images.',
     ...worldLines(project),
@@ -27,7 +27,7 @@ export async function buildConceptDesignPrompt(project, { brief, conceptType }) 
     `Brief: ${brief}`,
     '',
     `Propose 1 to ${MAX_CONCEPT_PROPOSALS} new ${kinds} that answer the brief and fit this world.`,
-    'For each give a short name, a description of how it looks that an image model can draw from (shape, proportions, materials, colours; for a person their face, build, hair and clothing; for a place its layout, architecture and light), and its real-world size in meters.',
+    'For each give a short name, a description of how it looks that an image model can draw from (shape, proportions, materials, colours; for a person their face, build, hair and clothing; for an animal its body, skin and markings; for a place its layout, architecture and light), and its real-world size in meters.',
     'Answer with JSON only: {"concepts":[{"type":"character"|"object"|"place","name":"…","description":"…","dimensions":{"heightM":0,"widthM":0,"depthM":0}}]}.',
   ].join('\n');
 }

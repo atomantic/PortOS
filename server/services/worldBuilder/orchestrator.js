@@ -430,7 +430,7 @@ async function executeRevision(projectId, runId, input, prepared, signal) {
     onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, context.modelShared ? withConcept(catalogId, { ownModelId: blenderModelId }) : undefined),
     signal,
     ...(rig ? { noun: 'rig', retryPrompt: (previous) => buildRiggerPrompt(context, { previous }) } : {}),
-    checkBuild: (modelId, build) => (rig ? rigBuildFindings : changeBuildFindings)(context, modelId, build),
+    checkBuild: (...built) => (rig ? rigBuildFindings : changeBuildFindings)(context, ...built),
     catalogLibrary: async (modelId, build) => {
       motion = await rigMotion(modelId, build);
       // Unknown provenance stays unknown (null), never today's views.

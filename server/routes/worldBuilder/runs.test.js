@@ -1095,9 +1095,9 @@ describe('World Builder asset build (#25620)', () => {
       expect(calls.map((c) => c.timeout / 60_000)).toEqual([45, 45, 15]);
       expect(calls[0]).toMatchObject({ model: 'gpt-5.5', effort: 'medium', toolFree: true, allowFallback: false });
       expect(calls[0].prompt).toContain('hand_left and hand_right');
-      expect(calls[0].prompt).toContain('ids exactly walk, sit, reach, carry');
+      expect(calls[0].prompt).toMatch(/the action walk \(that exact id\)[\s\S]*hand_left and hand_right[\s\S]*- sit: [\s\S]*- reach: [\s\S]*- carry: /);
       expect(calls[0].prompt).toContain(MODEL_PY.trim());
-      expect(calls[1].prompt).toContain('rig-actions-missing: A cast member needs the actions walk, sit, reach, carry; missing or not evaluated: reach, carry.');
+      expect(calls[1].prompt).toContain('rig-actions-missing: A cast member with hands needs walk, sit, reach, carry; missing or not evaluated: reach, carry.');
 
       const model = blender.models.get(KIM_MODEL);
       expect(lastRun().error ?? null).toBeNull();
@@ -1337,6 +1337,23 @@ describe('World Builder asset build (#25620)', () => {
       // Made from the model there was, so it is as up to date with the views as that one, and still rigged.
       expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'kim-front-old.png' }, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } });
       expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ modelBuildId: lastRun().id, rigRunId: 'run-rig', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+    });
+
+    it('gives a cast member without hands only its own way of moving, once the rigger says so', async () => {
+      const swimmer = rigReport({ actions: ['walk', 'talk'], parts: ['torso', 'tail'] });
+      blender.reports = [swimmer, swimmer];
+      const replies = [answer(RIGGED_PY, { notes: 'Bends at the tail.' }), answer(RIGGED_PY, { hands: false, notes: 'It has no hands.' })];
+      say(() => replies.shift());
+
+      const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      expect(started.status, JSON.stringify(started.body)).toBe(200);
+      await settled();
+
+      const prompts = runPromptThroughProvider.mock.calls.map(([args]) => args.prompt);
+      expect(prompts[0]).toContain('"hands":true|false');
+      expect(prompts[1]).toMatch(/rig-hands-missing: .*If it has no hands, answer "hands": false\./);
+      expect(lastRun()).toMatchObject({ status: 'complete', rigActions: ['walk', 'talk'], notes: 'It has no hands.' });
+      expect(lastRun().attempts.map((a) => a.findings.map((f) => f.code))).toEqual([['rig-actions-missing', 'rig-hands-missing'], []]);
     });
 
     it('refuses a change without a model to change, and words for a job that changes none', async () => {

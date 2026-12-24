@@ -27,15 +27,20 @@ at = {str(t): actions.state_at(data, timeline, t) for t in json.loads(sys.argv[3
 print(json.dumps({"timeline": timeline, "pure": pure, "at": at}))
 `;
 
-it('plays the beats PortOS checked, the same way at any frame', async () => {
-  const data = beatScene();
-  const times = [1.25, 3.9, 6, 9, 17.9];
+/** The scene's state at `times` as Blender plays it, after checking that its plan is the one PortOS checked. */
+async function play(data, times) {
   const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SCRIPT, PY, JSON.stringify(data), JSON.stringify(times)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
   const { timeline, pure, at } = JSON.parse(stdout);
   const checked = planBeats(data);
+  expect(checked.findings).toEqual([]);
   expect(timeline.beats.map((b) => [b.kind, b.start, b.end])).toEqual(checked.beats.map((b) => [b.kind, b.start, b.end]));
   expect(timeline.end).toBe(checked.end);
   expect(pure).toBe(true);
+  return { checked, at };
+}
+
+it('plays the beats PortOS checked, the same way at any frame', async () => {
+  const { checked, at } = await play(beatScene(), [1.25, 3.9, 6, 9, 17.9]);
 
   const firstWalk = checked.beats[0];
   const p = 1.25 / firstWalk.end;
@@ -55,4 +60,24 @@ it('plays the beats PortOS checked, the same way at any frame', async () => {
   // Put on the shelf, closed, standing where the shelf anchor says.
   expect(at['17.9'].props.book).toEqual({ heldBy: null, position: [-2, 2, 1], heading: 0, actions: { open: 0 } });
   expect(at['17.9'].actors.reader.position).toEqual([-2, 2]);
+}, PY_TEST_TIMEOUT_MS);
+
+it('plays a cast member\'s own action over its walk, again and again, then leaves its last pose under what comes next', async () => {
+  const scene = beatScene();
+  const { at } = await play({
+    ...scene,
+    assets: scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions: ['walk', 'talk'] } : asset)),
+    beats: [
+      { kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 0 },
+      { kind: 'act', actor: 'reader', action: 'talk', start: 1, repeat: 2, seconds: 1 },
+      { kind: 'use', prop: 'book', action: 'open', start: 0, repeat: 2, reverse: true },
+    ],
+  }, [0.5, 1.125, 1.75, 2.25, 5]);
+  const layers = (t) => at[t].actors.reader.layers;
+  expect(layers('0.5')).toEqual([['walk', 0.5]]);
+  expect(layers('1.125')).toEqual([['walk', 0.125], ['talk', 0.25]]);
+  expect(layers('1.75')).toEqual([['walk', 0.75], ['talk', 0.5]]);
+  expect(layers('2.25')).toEqual([['talk', 1], ['walk', 0.25]]);
+  expect(layers('5')).toEqual([['talk', 1]]);
+  expect(['0.5', '1.75', '5'].map((t) => at[t].props.book.actions.open)).toEqual([0.5, 0.25, 0]);
 }, PY_TEST_TIMEOUT_MS);
