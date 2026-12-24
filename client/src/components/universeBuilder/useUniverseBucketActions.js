@@ -44,7 +44,7 @@ export default function useUniverseBucketActions({
   draftRef,
   setDraft,
   setWorlds,
-  markDraftSaved,
+  markCategoriesSaved,
   mountedRef,
   flushDraftIfDirty,
 }) {
@@ -82,18 +82,20 @@ export default function useUniverseBucketActions({
       // of state updaters doesn't double-stringify the dirty baseline.
       const sortedKeys = new Set((result.results || []).map((r) => r.sourceKey));
       const baseDraft = draftRef.current || draft;
-      const nextCategories = { ...(baseDraft.categories || {}) };
+      const sorted = {};
       for (const key of sortedKeys) {
-        if (updated.categories?.[key]) nextCategories[key] = updated.categories[key];
+        if (updated.categories?.[key]) sorted[key] = updated.categories[key];
       }
       const newDraft = {
         ...baseDraft,
-        categories: nextCategories,
+        // Only the trunk changed on the server; variations edited meanwhile stay.
+        categories: { ...(baseDraft.categories || {}), ...Object.fromEntries(Object.entries(sorted).map(([key, bucket]) => (
+          [key, { ...bucket, variations: baseDraft.categories?.[key]?.variations || bucket.variations }]))) },
         schemaVersion: updated.schemaVersion,
         updatedAt: updated.updatedAt,
       };
       setDraft(newDraft);
-      markDraftSaved(newDraft);
+      markCategoriesSaved(sorted, updated);
       const sortedCount = result.results?.length || 0;
       const renames = (result.results || []).filter((r) => r.suggestedKey);
       const summary = sortedCount
@@ -148,12 +150,13 @@ export default function useUniverseBucketActions({
     };
     setDraft(nextDraft);
     if (selectedId && nextDraft.name?.trim()) {
-      const updated = await updateUniverse(selectedId, { categories: nextDraft.categories }, { silent: true })
+      const bucket = { [cat]: nextDraft.categories[cat] };
+      const updated = await updateUniverse(selectedId, { categories: bucket }, { silent: true })
         .catch((e) => { toast.error(`Auto-save after generate failed: ${e.message}`); return null; });
       if (updated) {
         setWorlds((prev) => upsertByIdPrepend(prev, updated));
         if (!isCurrent()) return;
-        markDraftSaved(nextDraft);
+        markCategoriesSaved(bucket, updated);
         toast.success(`Added ${additionCount} variation${additionCount === 1 ? '' : 's'} to ${humanizeCategory(cat)} — saved`);
         return;
       }
@@ -189,17 +192,18 @@ export default function useUniverseBucketActions({
         // Compute outside setDraft so strict-mode's double-invoke doesn't
         // re-stringify the dirty baseline.
         const baseDraft = draftRef.current || draft;
+        const promoted = { [result.removed.category]: updated.categories?.[result.removed.category] };
         const newDraft = {
           ...baseDraft,
           characters: updated.characters,
           places: updated.places,
           objects: updated.objects,
-          categories: { ...baseDraft.categories, [result.removed.category]: updated.categories?.[result.removed.category] },
+          categories: { ...baseDraft.categories, ...promoted },
           schemaVersion: updated.schemaVersion,
           updatedAt: updated.updatedAt,
         };
         setDraft(newDraft);
-        markDraftSaved(newDraft);
+        markCategoriesSaved(promoted, updated);
         return `Promoted "${variation.label}" → ${result.targetKind} canon`;
       },
     });
