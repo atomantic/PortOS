@@ -4,15 +4,15 @@ Released: 2026-12-24
 
 ## ⚠️ Before you update
 
-- **Check your Chief of Staff schedules.** The confidence gate is gone. Set **Require approval** on any task type that should still wait for approval. Previously held tasks remain held. The Development Watchdog no longer starts issue claims, so give the app's claim-issue task its own schedule if the watchdog was its only starter.
-- **Replace retired jobs you depended on.** Daily Briefing, Brain Review, Goal Check-in, Brain Processing, Project Review, Self-Diagnostics, PortOS Claim Workflow Audit, Brain Parity Sweep and the built-in Jira jobs are removed at startup. Recreate a needed job as a custom System Task using its v9.0.0 prompt. Edited GitHub and DataDog repo-maintenance prompts are copied into their jobs. The Weekly Digest moves to its own page.
-- **Review where work goes.** PR and Issue Watcher schedules are removed, with existing merge queue and approval records carried forward. Outside issue activity stays in the inbox. For Quota Burn work, use **Chief of Staff → Schedule → Run maintenance now**. That run starts on demand.
+- **Check your Chief of Staff schedules.** If you enabled the confidence gate, future runs of task types with a low success rate can resume automatically after the update. Before updating, set **Require approval** on each task type that should still wait. Previously held tasks remain held. The Development Watchdog no longer starts issue claims, so give the app's claim-issue task its own schedule if the watchdog was its only starter.
+- **Replace retired jobs you depended on.** Daily Briefing, Brain Review, Goal Check-in, Brain Processing, Project Review, Self-Diagnostics, PortOS Claim Workflow Audit, Brain Parity Sweep and the built-in Jira jobs are removed at startup. Recreate a needed job as a custom System Task using its v9.0.0 prompt. Edited job-skill prompts are copied into **GitHub Repo Maintenance** and **DataDog Error Monitor**. The update deletes User Action Review and Media Render Research schedules and per-app overrides. Save any custom values you want to keep before updating. The Weekly Digest moves to its own page.
+- **Review where work goes.** PR and Issue Watcher schedules are removed, with existing merge queue and approval records carried forward. Outside issue activity stays in the inbox. For maintenance checks previously run through Quota Burn, open the app in **Apps → Quality → Run checks**.
 - **Review retired features and data.** Layered Intelligence, the Agent Skills library, GSD planning pages, the old setup guide, the Daily Driver card, and the post-run repository audit are removed. Existing GSD planning files in managed repositories stay in place. Where applicable, saved briefings, job skill files, proposal history, Quota Burn history, Agent Skills files and Daily Driver data stay available for deletion under **Data Manager → Retired feature data**.
 - **Find feedback and creative work in their new homes.** Completed agent runs keep their optional thumbs and comments. Review Hub no longer requests a rating for each run or creative draft. Use **Creative Commissions → Ideas** for creative drafts. Existing commission renders stay in their histories. The old pending agent-rating data stays under Retired feature data.
 - **Review Brain and Taste changes.** Brain questions replace digests and weekly reviews. Stored digests and reviews stay in Retired feature data, and their memory copies are archived. Agent transcripts no longer produce memory suggestions. Existing memory items and pending approvals stay on the Memory tab. The Taste tab replaces older taste summaries, themes and identity ratings. Stored taste themes and Digital Twin rating data remain until removed through Data Manager.
 - **Review creative settings.** An enabled quiet-wake image switch becomes creative play once a day. Existing Daily Synth Sketch commissions become one-tune sketch sets with their schedules, notes and run history. Music Video replaces **Finished outside PortOS** with the current final render or **Complete**.
-- **Update scripts and integrations.** Large library lists now return card rows by default. Request `view=full` for full records, and page through gallery and Brain memory results. File restores now stage a restart and report their result afterward. Retired CoS, Brain, Creative Commissions, Digital Twin, onboarding and Music Video operations, along with changed metrics fields, are listed with their replacements in the linked changes below.
-- **Review FableLoom integrations.** Production renders from current canon. Existing stills, clips and render records carry over. The unused voice-drift finding codes and scene metadata are retired. Stories still load and sync.
+- **Update scripts and integrations.** Large library lists now return card rows by default. Request `view=full` for full records, and page through gallery and Brain memory results. File restores now stage a restart and report their result afterward. Send a `section` when requesting a Digital Twin taste summary. See the linked changes below for retired operations and changed metrics fields.
+- **Review FableLoom integrations.** Omit the production mode field to render from current canon. Requests for the old exact-inputs mode are rejected. Existing stills, clips and render records carry over. The unused voice-drift finding codes and scene metadata are retired. Stories still load and sync.
 - To keep a retired feature, fork PortOS, stay on v9.0.0, and use **Update from Fork As-Is**.
 
 ## Highlights
@@ -62,7 +62,7 @@ Released: 2026-12-24
 - Preserve manually placed cuts, transitions, audio cues, source links and storyboard rows through timing edits, new versions, exports and undo.
 - Keep World Builder edits and approved model sources through interrupted or failed builds, and check scene reviews against current renders.
 - Show failed media jobs with actionable status, preserve provider and seed information for remixes, and cancel external renders at their source.
-- Omit filming locations from shared media and project bundles, and offer replacement for older shared files that include them.
+- Strip filming locations from shared media exports and offer replacement for older shared files that include them. For a Film or Music Video project bundle you intend to share, select **Leave out filming locations** before downloading it.
 - Keep older unread reminders visible across windows, clear completed reminders, and restore focus after phone and keyboard interactions.
 - Correct calendar time, sleep and health totals, timed practice, and progress for material that has yet to be practiced.
 
@@ -81,4 +81,4 @@ Released: 2026-12-24
 
 ## Full Changelog
 
-[Full Diff](https://github.com/atomantic/PortOS/compare/v9.0.0...v10.0.0)
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v9.0.0...v10.0.0
