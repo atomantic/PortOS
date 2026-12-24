@@ -1,4 +1,5 @@
 import { getGenomeSummary } from '../genome.js';
+import { isStatedChronotype } from './chronotype.js';
 import { getTasteProfile } from '../taste-questionnaire.js';
 import {
   IDENTITY_FILE,
@@ -34,7 +35,7 @@ export async function getIdentityStatus() {
 
   // Check chronotype status
   const chronotype = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
-  if (chronotype.derivedAt) {
+  if (isStatedChronotype(chronotype)) {
     identity.sections.chronotype = {
       status: 'active',
       label: 'Chronotype',

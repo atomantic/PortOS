@@ -49,6 +49,7 @@ afterAll(cleanupTempDataRoots);
 
 import exportRouter from './export.js';
 import { buildLegacyZip, previewLegacyExport } from '../../services/legacyExport.js';
+import { updateChronotypeBehavioral } from '../../services/identity/chronotype.js';
 import { createDocument } from '../../services/digitalTwin/digital-twin-documents.js';
 
 function unzip(zipBuf) {
@@ -88,9 +89,6 @@ describe('POST /api/digital-twin/export', () => {
     expect(content).toContain('- **Openness**: 82/100');
     expect(content).toMatch(/- Curiosity\n- Honesty: Say the true thing\./);
     expect(content).toContain('- Formality: 3/10');
-    // The record the chronotype writer saves keeps its times in `recommendations`.
-    expect(content).toContain('- Wake: 07:00 | Sleep: 23:00');
-    expect(content).toContain('- Peak focus: 09:30–13:00');
     expect(content).toContain('## Taste Profile');
     expect(content).toContain('Prefers slow synth records.');
     expect(content).not.toContain('### Film');
@@ -101,6 +99,23 @@ describe('POST /api/digital-twin/export', () => {
     expect(content).toContain('### Your Own Question');
     expect(content).toContain('> *Which smell takes you home?*');
     expect(content).not.toContain('undefined');
+  });
+
+  it('both exports name a chronotype only after the user saved a time (#26607)', async () => {
+    const portrait = async () => (await request(makeApp()).post('/api/digital-twin/export').send({ format: 'legacy_portrait' })).body.content;
+    const profile = async () => (await unzip((await buildLegacyZip({})).buffer))['identity/profile.md'];
+
+    // The export itself reads, and so saves, the default record.
+    expect(await portrait()).not.toContain('## Chronotype');
+    expect(await profile()).not.toContain('## Chronotype');
+
+    await updateChronotypeBehavioral({ preferredWakeTime: '08:00', preferredSleepTime: '23:00' });
+    const content = await portrait();
+    expect(content).toContain('**Type**: intermediate (30% confidence)');
+    // The record the chronotype writer saves keeps its times in `recommendations`.
+    expect(content).toMatch(/- Wake: \d\d:\d\d \| Sleep: 23:00/);
+    expect(content).toContain('- Peak focus: 09:30–13:00');
+    expect(await profile()).toContain('**Type**: intermediate (30% confidence)');
   });
 
   it('individual returns files that each carry their content', async () => {

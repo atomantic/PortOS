@@ -27,6 +27,7 @@ import { getStories } from './autobiography.js';
 import { getGenomeSummary } from './genome.js';
 import { getTasteProfile } from './taste-questionnaire.js';
 import { getChronotype, getLongevity } from './identity.js';
+import { isStatedChronotype } from './identity/chronotype.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
@@ -316,9 +317,9 @@ function buildIdentityProfileMd(d) {
   const out = [mdHeader('Identity Profile', 'Personality, chronotype, taste, genome, and longevity')];
   const traitBlocks = traitsMd(d.traits, { redact: redactSecrets });
   if (traitBlocks.length) out.push('## Personality Traits\n', ...traitBlocks);
-  if (d.chronotype?.type) {
+  if (isStatedChronotype(d.chronotype)) {
     out.push('## Chronotype\n');
-    out.push(`**Type**: ${d.chronotype.type}${d.chronotype.confidence ? ` (${Math.round(d.chronotype.confidence * 100)}% confidence)` : ''}`);
+    out.push(`**Type**: ${d.chronotype.type} (${Math.round(d.chronotype.confidence * 100)}% confidence)`);
   }
   const tasteBlocks = tasteMd(d.taste, { redact: redactSecrets });
   if (tasteBlocks.length) out.push('## Taste Profile\n', ...tasteBlocks);

@@ -811,6 +811,15 @@ describe('Integration: getIdentityStatus', () => {
     expect(result.sections.chronotype.status).toBe('pending');
   });
 
+  it('keeps chronotype pending when a read has only saved the default record, active once a time is saved (#26607)', async () => {
+    const { getChronotype, updateChronotypeBehavioral } = await import('./identity.js');
+    expect(await getChronotype()).toMatchObject({ confidence: 0, derivedAt: expect.any(String) });
+    expect((await getIdentityStatus()).sections.chronotype).toEqual({ status: 'pending', label: 'Chronotype', updatedAt: null });
+
+    await updateChronotypeBehavioral({ preferredWakeTime: '05:00' });
+    expect((await getIdentityStatus()).sections.chronotype).toMatchObject({ status: 'active', type: 'morning', confidence: 0.3 });
+  });
+
   it('should show longevity as pending when genome uploaded but not derived', async () => {
     const result = await getIdentityStatus();
 

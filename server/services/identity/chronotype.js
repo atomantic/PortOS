@@ -119,6 +119,9 @@ export function computeChronotype(geneticMarkers, behavioralData) {
   };
 }
 
+/** False for the default record, which holds a type and a `derivedAt` although nothing is known about the user. */
+export const isStatedChronotype = (record) => record?.confidence > 0;
+
 export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus) {
   const schedule = { ...SCHEDULE_TEMPLATES[type] };
 

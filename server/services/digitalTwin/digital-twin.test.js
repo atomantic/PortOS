@@ -70,6 +70,7 @@ vi.mock('../taste-questionnaire.js', () => ({
 }));
 
 vi.mock('../identity/chronotype.js', () => ({
+  isStatedChronotype: () => false,
   getChronotype: vi.fn(async () => null)
 }));
 
