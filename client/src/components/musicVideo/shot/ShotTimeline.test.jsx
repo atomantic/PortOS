@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import ShotTimeline from './ShotTimeline.jsx';
 
 // The effect tiles paint with the render's canvas painter, which needs a real 2D canvas.
@@ -482,15 +483,84 @@ describe('ShotTimeline cold open and ending bands (#24987)', () => {
     ] }];
     render(<ShotTimeline project={{ ...project, lyricCues: [] }} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} cueTracks={cueTracks} />);
     const row = screen.getByRole('group', { name: 'Camera' });
+    expect(row).toHaveClass('h-7', 'pointer-coarse:h-12');
     const [open, missing] = within(row).getAllByRole('button');
     expect(open).toHaveAccessibleName('Shot s1 opens on Low POV');
     expect(open).toHaveTextContent('Low POV');
+    expect(open).toHaveClass('min-h-6', 'min-w-6', 'pointer-coarse:min-h-11');
     // Half a second is 10 px here: too narrow for its words, still named.
     expect(missing).toHaveAccessibleName('Shot s2 has no camera setup');
     expect(missing).toHaveTextContent('');
     expect(missing.className).toContain('border-port-error');
+    expect(missing).toHaveClass('min-h-6', 'min-w-6', 'pointer-coarse:min-h-11');
     missing.focus();
     await userEvent.setup().keyboard('{Enter}');
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps fine-pointer targets at least 24x24px on cut handles and range markers with disjoint 24px range lanes', () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <ShotTimeline
+          project={project}
+          shotName={shotName}
+          onOpenShot={() => {}}
+          onSeek={() => {}}
+          onMoveCut={() => Promise.resolve()}
+          range={{ start: 0, end: 12 }}
+          onRangeChange={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const cut = screen.getByRole('slider', { name: 'Cut after Shot s1' });
+    expect(cut).toHaveClass('w-6', 'pointer-coarse:w-8');
+    const ruler = screen.getByRole('slider', { name: 'Seek' });
+    const timeLabel = document.querySelector('[data-timeline-track-label="time"]');
+    expect(ruler).toHaveClass('h-12');
+    expect(timeLabel).toHaveClass('h-12');
+    const inMarker = screen.getByRole('slider', { name: 'In point' });
+    const outMarker = screen.getByRole('slider', { name: 'Out point' });
+    expect(inMarker).toHaveClass('h-6', 'w-6', 'pointer-coarse:w-8', 'top-0');
+    expect(outMarker).toHaveClass('h-6', 'w-6', 'pointer-coarse:w-8', 'bottom-0');
+    const lyricsLabel = document.querySelector('[data-timeline-track-label="cue:Lyrics:0"]');
+    expect(lyricsLabel).toHaveClass('h-5');
+    expect(lyricsLabel).not.toHaveClass('h-7');
+    unmount();
+
+    // Without range editing, the ruler and Time label stay compact on fine pointers.
+    render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} />);
+    expect(screen.getByRole('slider', { name: 'Seek' })).toHaveClass('h-7', 'pointer-coarse:h-12');
+    expect(document.querySelector('[data-timeline-track-label="time"]')).toHaveClass('h-7', 'pointer-coarse:h-12');
+  });
+
+  it('packs adjacent short selectable cues into collision-aware lanes and collapses them when zoomed in', () => {
+    const selected = [];
+    // At 20 px/s (400 px / 20 s), 0.25 s cues are 5 px apart so their 24 px targets collide across 3 lanes;
+    // the 4th cue at 1.2 s (24 px) fits back into lane 0.
+    const cueTracks = [{
+      label: 'Camera',
+      cues: [
+        { id: 'c1', startSec: 0, endSec: 0.25, text: 'Wide', label: 'Shot 1 Wide', tone: 'cut', onSelect: () => selected.push('c1') },
+        { id: 'c2', startSec: 0.25, endSec: 0.5, text: 'Close', label: 'Shot 2 Close', tone: 'cut', onSelect: () => selected.push('c2') },
+        { id: 'c3', startSec: 0.5, endSec: 0.75, text: 'POV', label: 'Shot 3 POV', tone: 'warning', onSelect: () => selected.push('c3') },
+        { id: 'c4', startSec: 1.2, endSec: 1.45, text: 'Two-shot', label: 'Shot 4 Two-shot', tone: 'cut', onSelect: () => selected.push('c4') },
+      ],
+    }];
+    render(<ShotTimeline project={{ ...project, lyricCues: [] }} activeSceneId="s1" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} cueTracks={cueTracks} />);
+    const row = screen.getByRole('group', { name: 'Camera' });
+    const label = document.querySelector('[data-timeline-track-label="cue:Camera:0"]');
+    expect(row.style.getPropertyValue('--cue-lanes')).toBe('3');
+    expect(label.style.getPropertyValue('--cue-lanes')).toBe('3');
+    const buttons = within(row).getAllByRole('button');
+    expect(buttons.map((btn) => btn.style.getPropertyValue('--cue-lane'))).toEqual(['0', '1', '2', '0']);
+    for (const btn of buttons) fireEvent.click(btn);
+    expect(selected).toEqual(['c1', 'c2', 'c3', 'c4']);
+
+    // Zooming in far enough that 0.25 s >= 24 px (>= 96 px/s) collapses the row back to a single lane.
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    for (let i = 0; i < 4; i += 1) fireEvent.click(zoomIn);
+    expect(row).toHaveClass('h-7', 'pointer-coarse:h-12');
+    expect(row.style.getPropertyValue('--cue-lanes')).toBe('');
+    expect(label).toHaveClass('h-7', 'pointer-coarse:h-12');
   });
 });
