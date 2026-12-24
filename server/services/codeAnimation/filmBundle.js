@@ -6,7 +6,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
+import { assertBundleMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 import { stageStoredBundle } from '../../lib/projectBundles/stageStoredBundle.js';
 import { stableImportId } from '../../lib/projectBundles/stableImportId.js';
 import { PRODUCTION_FILM_MAX_ITEMS, PRODUCTION_FILM_MAX_ZIP_ENTRIES } from '../../lib/projectBundles/productionFilmBundleLimits.js';
@@ -45,26 +45,29 @@ export async function streamProductionFilmBundle(id, res, { signal } = {}) {
     const videoHistory = (await readHistorySnapshot()).filter(row => row?.codeAnimation?.kind === 'film' && row.codeAnimation.projectId === id);
     const references = [];
     const audio = project.film.audio;
-    if (audio?.filename) references.push({ area: 'music', filename: audio.filename, path: join(audio.source === 'upload' ? PATHS.uploads : PATHS.music, audio.filename) });
-    for (const refs of Object.values(project.film.motionReferences || {})) for (const ref of refs) references.push({ area: 'videos', filename: ref.filename, path: join(PATHS.videos, ref.filename) });
+    if (audio?.filename) references.push({ use: 'soundtrack', area: 'music', filename: audio.filename, path: join(audio.source === 'upload' ? PATHS.uploads : PATHS.music, audio.filename) });
+    for (const [shotId, refs] of Object.entries(project.film.motionReferences || {})) for (const ref of refs) {
+      references.push({ use: `motion reference of shot ${shotId}`, area: 'videos', filename: ref.filename, path: join(PATHS.videos, ref.filename) });
+    }
     for (const row of videoHistory) {
-      references.push({ area: 'videos', filename: row.filename, path: join(PATHS.videos, row.filename) });
-      if (row.thumbnail) references.push({ area: 'videoThumbnails', filename: row.thumbnail, path: join(PATHS.videoThumbnails, row.thumbnail) });
+      references.push({ use: 'rendered video', area: 'videos', filename: row.filename, path: join(PATHS.videos, row.filename) });
+      if (row.thumbnail) references.push({ use: `thumbnail of ${row.filename}`, area: 'videoThumbnails', filename: row.thumbnail, path: join(PATHS.videoThumbnails, row.thumbnail) });
     }
     for (const retained of project.bundleImport?.media ?? []) {
       if (!retained || !/^[a-f0-9]{64}$/.test(retained.sha256 ?? '') || !Number.isSafeInteger(retained.size)) throw conflict('Invalid retained Film media provenance');
-      references.push({ area: retained.area, filename: retained.localFilename, path: join(PATHS[retained.area] || '', retained.localFilename), expectedSha: retained.sha256, expectedSize: retained.size });
+      references.push({ use: 'kept from the imported bundle', area: retained.area, filename: retained.localFilename, path: join(PATHS[retained.area] || '', retained.localFilename), expectedSha: retained.sha256, expectedSize: retained.size });
     }
     for (const item of catalog.ingredients) for (const media of item.media) {
       const area = filmBundleMediaAreas[media.kind];
       if (!area) throw conflict('Unsupported Production Film Catalog media');
-      references.push({ area, filename: media.mediaKey, path: join(PATHS[area], media.mediaKey) });
+      references.push({ use: `Catalog entry ${item.name}`, area, filename: media.mediaKey, path: join(PATHS[area], media.mediaKey) });
     }
     // Validate filenames before opening their paths, even for local records.
     const { isFilmBundleAssetName } = await import('../writersRoom/filmBundleArchive.js');
+    if (references.some(ref => !isFilmBundleAssetName(ref.area, ref.filename))) throw conflict('Unsafe or unsupported Production Film media reference');
+    await assertBundleMedia(references);
     const assets = [], seen = new Set();
     for (const ref of references) {
-      if (!isFilmBundleAssetName(ref.area, ref.filename)) throw conflict('Unsafe or unsupported Production Film media reference');
       const key = keyOf(ref.area, ref.filename);
       if (seen.has(key)) {
         if (ref.expectedSha) {

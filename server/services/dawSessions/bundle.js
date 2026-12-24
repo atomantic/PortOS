@@ -12,7 +12,7 @@ import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { dawPortability, portabilitySchema } from '../../lib/projectBundles/portability.js';
-import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
+import { assertBundleMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
 import { z } from '../../lib/schema/index.js';
@@ -59,6 +59,18 @@ function artworkFilename(url) {
 }
 const namesOf = session => [...session.lanes.flatMap(lane => [...lane.clips.map(clip => clip.audioFilename), ...(lane.midiFilename ? [lane.midiFilename] : [])]),
   ...session.ingredients.map(item => item.audioFilename), ...session.bounces.flatMap(bounce => [bounce.audioFilename, ...bounce.stems.map(stem => stem.audioFilename)])];
+/** What in the project needs a file, as the refusal of an export names it. */
+function mediaUse(filename, { session, tracks, artists, albums }) {
+  const lane = session.lanes.find(item => item.midiFilename === filename || item.clips.some(clip => clip.audioFilename === filename));
+  if (lane) return `lane ${lane.name}`;
+  if (session.bounces.some(bounce => bounce.audioFilename === filename || bounce.stems.some(stem => stem.audioFilename === filename))) return 'bounce';
+  const track = tracks.find(item => trackNames(item).includes(filename));
+  if (track) return `track ${track.title}`;
+  const artist = artists.find(item => artworkFilename(item.portraitImageUrl) === filename);
+  if (artist) return `portrait of ${artist.name}`;
+  const album = albums.find(item => artworkFilename(item.coverImageUrl) === filename);
+  return album && `cover of ${album.title}`;
+}
 const trackIdsOf = session => [...new Set([session.trackId, ...session.lanes.flatMap(lane => lane.clips.map(clip => clip.sourceTrackId)), ...session.bounces.map(bounce => bounce.trackId)].filter(Boolean))];
 const trackNames = track => [track.audioFilename, ...track.renders.map(render => render.audioFilename)].filter(Boolean);
 const jsonEqual = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
@@ -172,7 +184,7 @@ export function parseDawBundleManifest(raw) {
   return { session, tracks, assets, artists, albums, portability: parsed.data.portability ?? null };
 }
 
-async function collectDawBundle(id, readMedia, maxMediaBytes) {
+async function collectDawBundle(id, readMedia, maxMediaBytes, missingStatus) {
   const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, bundleImport: _bundleImport, ...fields } = await getDawSession(id);
   const session = validateRequest(dawSessionSchema, fields);
   const tracks = [];
@@ -213,10 +225,15 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
     if (filename) media.set(assetKey('images', filename), { area: 'images', filename });
   }
   if (media.size > 4096) throw bad('Bundle has too many media files', 413);
+  for (const { area, filename } of media.values()) {
+    if (!(area === 'images' ? isImageFilename(filename) : isBundleFilename(filename))) throw bad('Invalid media filename');
+  }
+  await assertBundleMedia([...media.values()].map(({ area, filename }) => ({
+    path: join(PATHS[area], filename), filename, use: mediaUse(filename, { session, tracks, artists, albums }),
+  })), { status: missingStatus });
   const assets = [], contents = new Map();
   let total = 0;
   for (const { area, filename } of media.values()) {
-    if (!(area === 'images' ? isImageFilename(filename) : isBundleFilename(filename))) throw bad('Invalid media filename');
     const staged = await readMedia(join(PATHS[area], filename), filename, maxMediaBytes - total);
     total += staged.size;
     const { sha256 } = staged;
@@ -246,7 +263,7 @@ export async function exportDawBundle(id) {
   const { manifest: payload, contents } = await collectDawBundle(id, async (path, _filename, limit) => {
     const value = await readLocalMedia(path, limit);
     return { value, size: value.length, sha256: hash(value) };
-  }, DAW_BUNDLE_MAX_BYTES - MANIFEST_MAX);
+  }, DAW_BUNDLE_MAX_BYTES - MANIFEST_MAX, 409);
   parseDawBundleManifest(payload);
   const manifest = JSON.stringify(payload);
   if (Buffer.byteLength(manifest) > MANIFEST_MAX) throw bad('Bundle manifest exceeds 4 MiB', 413);
