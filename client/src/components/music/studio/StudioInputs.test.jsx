@@ -73,6 +73,24 @@ describe('<Sampler> microphone recording', () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ sample: expect.objectContaining({ id: 'abc', origin: 'recording' }) }));
   });
 
+  it('does not save a cut-off recording until asked', async () => {
+    const user = userEvent.setup();
+    importSample.mockResolvedValue('cut');
+    let recorder;
+    const Fake = globalThis.MediaRecorder;
+    vi.stubGlobal('MediaRecorder', function MediaRecorder(stream) {
+      Fake.call(this, stream);
+      recorder = this;
+    });
+    const dialog = await record(user);
+    act(() => { recorder.onerror(); recorder.stop(); });
+    const save = await within(dialog).findByRole('button', { name: 'Save the recording' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Microphone recording failed.');
+    expect(importSample).not.toHaveBeenCalled();
+    await user.click(save);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
   it('asks before the page is left, and Discard closes the microphone', async () => {
     const user = userEvent.setup();
     const dialog = await record(user);

@@ -84,15 +84,15 @@ export default function DawRecordUpload({ busy, full = false, add, onHold, decod
     <div className="space-y-3 text-sm text-gray-300">
       <div className="space-y-1">
         <p>Upload an audio file. It is saved to the music library as a track and laid on a new lane at bar 1.</p>
-        <FilePickerButton accept="audio/*,.aif,.aiff" className={GHOST_BTN} disabled={busy || full || mic.unsaved}
+        <FilePickerButton accept="audio/*,.aif,.aiff" className={GHOST_BTN} disabled={busy || full || mic.unsaved || mic.opening}
           onChange={upload}>
           <Upload className="h-4 w-4" /> Choose audio file
         </FilePickerButton>
         {picked?.failed && (
           <div className="flex flex-wrap gap-2">
             {/* Not `disabled` while saving, so it keeps keyboard focus. A recording in progress would be lost when this closes the dialog. */}
-            <button type="button" className={GHOST_BTN} disabled={full || mic.unsaved} aria-disabled={busy || undefined} onClick={() => { if (!busy) saveFile(picked); }}>Save {picked.file.name} again</button>
-            <button type="button" className={GHOST_BTN} onClick={discardPicked}>Discard file</button>
+            <button type="button" className={GHOST_BTN} disabled={full || mic.unsaved || mic.opening} aria-disabled={busy || undefined} onClick={() => { if (!busy) saveFile(picked); }}>Save {picked.file.name} again</button>
+            <button type="button" className={GHOST_BTN} aria-disabled={busy || undefined} onClick={() => { if (!busy) discardPicked(); }}>Discard file</button>
           </div>
         )}
       </div>

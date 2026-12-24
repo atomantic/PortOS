@@ -24,6 +24,8 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
   const [recording, setRecording] = useState(null); // { startedAt }
   const [take, setTake] = useState(null); // { blob, stamp, ...capture() } until it is saved
   const [saving, setSaving] = useState(false);
+  const [opening, setOpening] = useState(false); // The browser is asking for the microphone.
+  const [tried, setTried] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const recorderRef = useRef(null);
@@ -75,6 +77,7 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
 
   const persist = (next) => {
     keep(next);
+    setTried(true);
     setSaving(true);
     const action = async () => {
       try {
@@ -92,6 +95,7 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
   const start = async () => {
     if (openingRef.current || recorderRef.current || takeRef.current) return;
     openingRef.current = true;
+    setOpening(true);
     setError('');
     let stream = null;
     const closeMicrophone = () => stream?.getTracks().forEach((track) => track.stop());
@@ -106,7 +110,9 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
       const chunks = [];
       const extra = latest.current.capture?.();
       recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+      let failed = false;
       recorder.onerror = () => {
+        failed = true;
         closeMicrophone();
         if (mounted.current) setError('Microphone recording failed.');
       };
@@ -115,7 +121,13 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
         recorderRef.current = null;
         setRecording(null);
         const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-        persist({ ...extra, blob: new Blob(chunks, { type: recorder.mimeType }), stamp });
+        const next = { ...extra, blob: new Blob(chunks, { type: recorder.mimeType }), stamp };
+        if (!failed) persist(next);
+        // A cut-off recording is saved only when asked.
+        else if (next.blob.size) {
+          setTried(false);
+          keep(next);
+        }
       };
       recorder.start();
       recorderRef.current = recorder;
@@ -126,6 +138,7 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
       setError(err?.name === 'NotAllowedError' ? 'Allow microphone access in the browser to record.' : err?.message || 'Could not open the microphone');
     } finally {
       openingRef.current = false;
+      if (mounted.current) setOpening(false);
     }
   };
 
@@ -144,6 +157,6 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
 
   return {
     supported, recording: Boolean(recording), take, unsaved, saving: Boolean(take) && saving,
-    elapsed, error, hold, guard, start, stop, retry, discard,
+    opening, tried, elapsed, error, hold, guard, start, stop, retry, discard,
   };
 }

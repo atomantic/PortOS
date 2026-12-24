@@ -17,7 +17,8 @@ export default function MicTakeControls({ mic, disabled = false, onDiscard = mic
   };
   let label = 'Record microphone';
   if (recording) label = `Stop recording (${formatTimecode(mic.elapsed)})`;
-  else if (take) label = saving ? 'Saving the recording…' : 'Save the recording again';
+  else if (saving) label = 'Saving the recording…';
+  else if (take) label = mic.tried ? 'Save the recording again' : 'Save the recording';
 
   return (
     <>

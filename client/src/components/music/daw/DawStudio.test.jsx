@@ -1263,6 +1263,7 @@ describe('<DawStudio>', () => {
       createTrack.mockResolvedValue({ id: 'track-mic' });
       uploadTrackAudio.mockResolvedValue({});
       importDawTrack.mockResolvedValue(session());
+      getTrack.mockResolvedValue({ id: 'track-mic', renders: [] });
     });
     afterEach(() => {
       cleanup();
@@ -1362,6 +1363,18 @@ describe('<DawStudio>', () => {
       expect(uploadTrackAudio).toHaveBeenCalledTimes(1);
       expect(importDawTrack).toHaveBeenCalledTimes(2);
       expect(deleteTrack).not.toHaveBeenCalled();
+    });
+
+    it('uploads nothing again when a failed upload had reached the server', async () => {
+      const user = userEvent.setup();
+      uploadTrackAudio.mockRejectedValueOnce(new Error('Response lost'));
+      getTrack.mockResolvedValue({ id: 'track-mic', audioFilename: 'arrived.wav' });
+      const dialog = await record(user);
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      await user.click(await within(dialog).findByRole('button', { name: 'Save the recording again' }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(uploadTrackAudio).toHaveBeenCalledTimes(1);
+      expect(importDawTrack).toHaveBeenCalledTimes(1);
     });
 
     it.each([

@@ -14,14 +14,25 @@ export function createAudioSave() {
   let running = false;
   let dropped = false;
 
+  const hasAudio = (track) => Boolean(track.audioFilename || track.renders?.length);
+
+  // A failed upload can still have reached the server, and the track can be gone since.
+  const checkTrack = async () => {
+    try {
+      uploaded = hasAudio(await getTrack(trackId, { silent: true }));
+    } catch (err) {
+      if (err?.status !== 404) throw err;
+      trackId = null;
+    }
+  };
+
   const removeEmptyTrack = async () => {
     const id = trackId;
     if (!id || uploaded) return;
     trackId = null;
     try {
-      // A failed upload can still have reached the server.
       const track = await getTrack(id, { silent: true });
-      if (!track.audioFilename && !track.renders?.length) await deleteTrack(id, { silent: true });
+      if (!hasAudio(track)) await deleteTrack(id, { silent: true });
     } catch (err) {
       if (err?.status !== 404) toast.error(`The empty track "${title}" could not be removed. Delete it in Tracks.`);
     }
@@ -32,6 +43,7 @@ export function createAudioSave() {
     async run(name, makeFile, then) {
       running = true;
       try {
+        if (trackId && !uploaded) await checkTrack();
         if (!uploaded) {
           const file = await makeFile();
           if (!trackId) {

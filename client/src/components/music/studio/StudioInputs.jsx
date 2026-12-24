@@ -148,16 +148,11 @@ function SamplerRecorder({ onSaved, onClose }) {
     maxMs: 119000,
     save: async ({ blob }) => {
       onSaved(await importSample(blob));
+      onClose();
     },
   });
   const [refused, setRefused] = useState(0);
-  const hadTake = useRef(false);
   useEffect(() => { mic.start(); }, []);
-  // A take that is no longer unsaved has been saved.
-  useEffect(() => {
-    if (mic.take) hadTake.current = true;
-    else if (hadTake.current && !mic.recording) onClose();
-  }, [mic.take, mic.recording, onClose]);
   const close = () => (mic.unsaved ? setRefused((times) => times + 1) : onClose());
   return <Modal open onClose={close} size="sm" ariaLabel="Record a sample" panelClassName="space-y-2 rounded-lg border border-port-border bg-port-card p-4 text-sm text-gray-300">
     <h2 className="text-base font-semibold text-white">Record a sample</h2>
