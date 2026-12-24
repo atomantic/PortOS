@@ -96,6 +96,22 @@ describe('computeEventWeeks', () => {
   });
 });
 
+describe('computeEventWeeks on the last days before a birthday', () => {
+  it('puts a yearly and a single event into week 52', () => {
+    const grid = [20, 21].map(age => ({ age, weeks: new Array(52).fill('r') }));
+    const events = computeEventWeeks('2000-03-10T00:00:00Z', grid, {}, [
+      { name: 'Example yearly', type: 'holiday', recurrence: 'yearly', month: 2, day: 9, enabled: true },
+    ]);
+    expect(events.get('20-51')).toMatchObject({ name: 'Example yearly' });
+    const once = (date) => [...computeEventWeeks('2000-03-10T00:00:00Z', grid, {}, [
+      { name: 'Example once', type: 'custom', recurrence: 'once', date, enabled: true },
+    ])].find(([, event]) => event.name === 'Example once')?.[0];
+    expect(once('2021-03-09')).toBe('20-51');
+    // The birthday itself is week 1 of the next year, which the birthday already marks.
+    expect(once('2021-03-10')).toBeUndefined();
+  });
+});
+
 describe('cellClasses', () => {
   it('highlights the current cell regardless of birthday', () => {
     expect(cellClasses('c', false, false, false)).toContain('bg-port-accent');

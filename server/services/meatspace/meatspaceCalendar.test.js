@@ -14,7 +14,7 @@ vi.mock('./meatspace.js', () => ({ getDeathClock: async () => ({ error: 'no birt
 import { PATHS } from '../../lib/fileUtils.js';
 import meatspaceCalendarRoutes from '../../routes/meatspaceCalendarRoutes.js';
 import {
-  addActivity, getActivities, getLifeEvents, removeActivity, removeLifeEvent, addLifeEvent, updateLifeEvent,
+  addActivity, getActivities, getLifeEvents, removeActivity, removeLifeEvent, addLifeEvent, updateLifeEvent, computeLifeGrid,
 } from './meatspaceCalendar.js';
 
 function makeApp() {
@@ -49,6 +49,21 @@ describe('Life Calendar defaults vs deliberately emptied lists', () => {
     expect(await getActivities()).toEqual([]);
     await addActivity({ name: 'Mine', cadence: 'day', frequency: 1, icon: 'coffee' });
     expect(await getActivities()).toHaveLength(1);
+  });
+});
+
+describe('computeLifeGrid', () => {
+  it.each([
+    ['the day before a birthday', '2021-03-09T12:00:00Z', 20, 51],
+    ['the day before a birthday after a leap day', '2024-03-09T12:00:00Z', 23, 51],
+    ['the birthday', '2021-03-10T12:00:00Z', 21, 0],
+  ])('has one current week on %s', (_name, now, age, week) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(now));
+    const grid = computeLifeGrid('2000-03-10T00:00:00Z', '2080-03-10T00:00:00Z');
+    vi.useRealTimers();
+    const current = grid.flatMap(row => row.weeks.flatMap((status, index) => (status === 'c' ? [[row.age, index]] : [])));
+    expect(current).toEqual([[age, week]]);
   });
 });
 

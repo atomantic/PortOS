@@ -63,9 +63,15 @@ export function computeEventWeeks(birthDate, grid, _stats, lifeEvents) {
 
   const birth = new Date(birthDate);
   // Helper: compute week offset within an age-year (server uses birth time as yearStart)
+  // The last week runs to the next birthday, so it also holds the days after 52 full weeks.
   const weekInAgeYear = (eventDate, yearStart) => {
     const ms = eventDate.getTime() - yearStart.getTime();
-    return Math.floor(ms / (7 * MS_PER_DAY));
+    return Math.min(51, Math.floor(ms / (7 * MS_PER_DAY)));
+  };
+  const birthdayAt = (age) => {
+    const date = new Date(birth);
+    date.setFullYear(birth.getFullYear() + age);
+    return date;
   };
 
   // Mark birthday weeks for all years (birthday is always week 0 by definition)
@@ -80,15 +86,14 @@ export function computeEventWeeks(birthDate, grid, _stats, lifeEvents) {
 
       if (event.recurrence === 'yearly' && event.month != null && event.day != null) {
         for (const row of grid) {
-          const yearStart = new Date(birth);
-          yearStart.setFullYear(birth.getFullYear() + row.age);
+          const yearStart = birthdayAt(row.age);
           // Event may fall in this calendar year or next (if before birthday)
           let eventDate = new Date(yearStart.getFullYear(), event.month, event.day);
           if (eventDate < yearStart) {
             eventDate = new Date(yearStart.getFullYear() + 1, event.month, event.day);
           }
           const weekOfYear = weekInAgeYear(eventDate, yearStart);
-          if (weekOfYear >= 0 && weekOfYear < 52) {
+          if (weekOfYear >= 0) {
             const key = `${row.age}-${weekOfYear}`;
             if (!events.has(key)) {
               events.set(key, { type: event.type, name: event.name });
@@ -98,11 +103,12 @@ export function computeEventWeeks(birthDate, grid, _stats, lifeEvents) {
       } else if (event.recurrence === 'once' && event.date) {
         const eventDate = new Date(event.date);
         const ageMs = eventDate - birth;
-        const age = Math.floor(ageMs / (365.25 * MS_PER_DAY));
-        const yearStart = new Date(birth);
-        yearStart.setFullYear(birth.getFullYear() + age);
+        // The mean year puts some birthdays a few hours before the end of the year they close.
+        const roughAge = Math.floor(ageMs / (365.25 * MS_PER_DAY));
+        const age = birthdayAt(roughAge + 1) <= eventDate ? roughAge + 1 : roughAge;
+        const yearStart = birthdayAt(age);
         const weekOfYear = weekInAgeYear(eventDate, yearStart);
-        if (weekOfYear >= 0 && weekOfYear < 52) {
+        if (weekOfYear >= 0) {
           const key = `${age}-${weekOfYear}`;
           if (!events.has(key)) {
             events.set(key, { type: event.type, name: event.name });
