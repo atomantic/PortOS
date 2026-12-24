@@ -14,6 +14,7 @@ import Modal from '../ui/Modal';
 import InstallErrorFooter from './InstallErrorFooter';
 import InlineStatus from '../ui/InlineStatus';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { entryKey } from '../../lib/entryKey';
 
 const MAX_LOG_LINES = 1000;
 
@@ -112,7 +113,7 @@ export default function RuntimeInstallModal({
   const titleId = useId();
   const query = new URLSearchParams({ runtime: runtime ?? '', ...params });
   const url = open ? installUrl || (runtime ? `${installUrlBase}?${query}` : null) : null;
-  const { logs, currentStage, done, error, streamStarted, logsEndRef, close } = useInstallStream(
+  const { logs, currentStage, done, error, streamStarted, logsRef, close } = useInstallStream(
     url,
     { enabled: !!url, onComplete, maxLogLines: MAX_LOG_LINES, flushMs, method: streamMethod },
   );
@@ -168,13 +169,13 @@ export default function RuntimeInstallModal({
           <InstallStages stages={stages} currentStage={currentStage} done={done} error={error} />
         )}
 
-        <div className="flex-1 overflow-auto bg-port-bg px-4 py-3 font-mono text-[11px] leading-relaxed">
+        <div ref={logsRef} data-scroll-restore="off" className="flex-1 overflow-auto bg-port-bg px-4 py-3 font-mono text-[11px] leading-relaxed">
           {logs.length === 0 ? (
             <InlineStatus as="div" iconSize={12} className="text-gray-500 italic flex items-center gap-2">Connecting to installer...</InlineStatus>
           ) : (
-            logs.map((entry, i) => (
+            logs.map(entry => (
               <div
-                key={i}
+                key={entryKey(entry)}
                 className={
                   hasStages && entry.kind === 'stage' ? 'text-port-accent font-semibold mt-1'
                   : entry.kind === 'success' ? 'text-port-success font-semibold'
@@ -187,7 +188,6 @@ export default function RuntimeInstallModal({
               </div>
             ))
           )}
-          <div ref={logsEndRef} />
         </div>
 
         <div className="px-5 py-3 border-t border-port-border flex items-center justify-between gap-3">

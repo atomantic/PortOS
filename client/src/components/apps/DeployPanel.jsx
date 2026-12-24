@@ -4,6 +4,8 @@ import { Rocket, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import Modal from '../ui/Modal';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import useStickToBottom from '../../hooks/useStickToBottom';
+import { entryKey } from '../../lib/entryKey';
 
 const FLAG_OPTIONS = [
   { value: '--ios', label: 'iOS' },
@@ -21,7 +23,6 @@ export default function DeployPanel({
   const { output, isDeploying, isCancelling, error, result, cancelDeploy } = deploy;
   const firstFlagRef = useRef(null);
   const outputRef = useRef(null);
-  const rafRef = useRef(null);
   const isPositioned = Boolean(style);
 
   useLayoutEffect(() => {
@@ -32,17 +33,7 @@ export default function DeployPanel({
     if (isPositioned && popover === 'options') firstFlagRef.current?.focus({ preventScroll: true });
   }, [popover, isPositioned]);
 
-  // Throttled auto-scroll via rAF
-  useEffect(() => {
-    if (!outputRef.current) return;
-    if (rafRef.current) return;
-    rafRef.current = requestAnimationFrame(() => {
-      if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
-      rafRef.current = null;
-    });
-  }, [output, outputOpen]);
-
-  useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
+  useStickToBottom(outputRef, { enabled: outputOpen, revision: output });
 
   let resultMessage;
   if (result?.success) resultMessage = 'Deploy completed successfully';
@@ -154,9 +145,9 @@ export default function DeployPanel({
             data-scroll-restore="off"
             className="always-dark flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed bg-black/40"
           >
-            {output.map((line, i) => (
+            {output.map(line => (
               <div
-                key={i}
+                key={entryKey(line)}
                 className={
                   line.stream === 'stderr' ? 'text-port-error whitespace-pre-wrap break-words' :
                   line.stream === 'status' ? 'text-port-accent-2 font-bold whitespace-pre-wrap break-words' :

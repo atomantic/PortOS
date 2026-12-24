@@ -20,14 +20,8 @@ The managed Tailcat listener on loopback port 5565 supports the same token-authe
 
 ## One-time host setup
 
-Run this on each PortOS machine:
-
-```bash
-npm run setup:remote-desktop
-```
-
-On macOS, the helper opens **System Settings → General → Sharing**. Enable **Remote Management**, open its Info panel, and enable **VNC viewers may control screen with password**. Modern macOS requires this user-approved System Settings action for full control; PortOS does not install a privileged launch daemon or try to bypass it.
+On each PortOS Mac, open **System Settings → General → Sharing**. Enable **Remote Management**, open its Info panel, and enable **VNC viewers may control screen with password**. Modern macOS requires this user-approved System Settings action for full control; PortOS does not install a privileged launch daemon or try to bypass it. `npm run setup:remote-desktop` checks the result and opens that pane for you.
 
 On Linux or Windows, install a VNC server and bind it to loopback port 5900. To use another local port, set `PORTOS_VNC_PORT` as described in [Change a Server Setting](TROUBLESHOOTING.md#change-a-server-setting).
 
-Re-run the setup command to verify that the VNC server is reachable on loopback. In PortDeck, open the instance, choose **Remote Desktop**, and enter the separate VNC password.
+PortDeck's remote desktop status reports when the VNC server is reachable on loopback. In PortDeck, open the instance, choose **Remote Desktop**, and enter the separate VNC password.

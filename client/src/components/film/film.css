@@ -14,22 +14,21 @@
 }
 .film :is(button, summary, select):not(:disabled) { cursor: pointer; }
 .film-panel { min-width: 0; border-radius: 12px; border: 1px solid var(--film-line); background: var(--film-panel); }
-.film-btn, .film-field {
+.film-btn {
   min-height: 38px; max-width: 100%; border-radius: 7px; padding: 8px 12px;
   background: var(--film-panel); color: var(--film-fg); border: 1px solid var(--film-line);
   font-family: inherit; font-size: 13px; line-height: 1.4;
 }
-.film-btn, .film-eyebrow, .film-status, .film-row-open {
+.film-btn, .film-eyebrow, .film-status {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
 }
 .film-btn { font-weight: 550; }
 .film-btn svg { flex-shrink: 0; }
-.film-btn:hover:not(:disabled), .film-field:hover { border-color: var(--film-muted); }
+.film-btn:hover:not(:disabled) { border-color: var(--film-muted); }
 .film-btn.primary { color: var(--film-ink); border-color: transparent; background: var(--film-key); }
 .film-btn.primary:hover:not(:disabled) { background: #f8cf93; }
 .film-btn.glass { background: #121112ac; color: #fff9ef; border-color: #ffffff4d; }
-.film-btn:disabled, .film-field:disabled { opacity: .55; }
-.film-row-open:hover { color: var(--film-fg); }
+.film-btn:disabled { opacity: .55; }
 .film-eyebrow { font: 550 11px/1.45 var(--film-mono); text-transform: uppercase; letter-spacing: .11em; color: var(--film-muted); }
 .film-count { padding: 1px 7px; font: 500 12px/1.45 var(--film-mono); color: var(--film-fg); border-radius: 5px; background: rgb(var(--port-text) / .08); }
 
@@ -62,25 +61,13 @@
 .film-contact img { width: 100%; height: 100%; object-fit: cover; }
 .film-frame-link { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px; border-radius: 5px; background: #1119; font: 12px var(--film-mono); }
 .film-frame-link:hover { background: #111e; }
-.film-project { display: grid; grid-template-columns: minmax(0, 1fr) 120px 110px 120px 80px 36px; align-items: center; gap: 12px; padding: 15px 18px; font-size: 13px; }
-.film-project + .film-project { border-top: 1px solid var(--film-line); }
-.film-columns { padding-block: 11px; background: rgb(var(--port-text) / .03); font-size: 11px; }
-.film-project-name { display: flex; align-items: center; min-width: 0; gap: 14px; font-size: 15px; }
-.film-project-name:hover strong { text-decoration: underline; text-underline-offset: 4px; }
-.film-project-icon { display: grid; overflow: hidden; place-items: center; flex: none; height: 45px; width: 45px; border-radius: 9px; background: var(--film-tint); color: var(--film-focus); }
 .film-status { --dot: var(--film-focus); border-radius: 6px; color: var(--film-fg); font-size: 12px; justify-self: start; }
 .film-status[data-status="complete"] { --dot: rgb(var(--port-success)); }
 .film-status:is([data-status="idea"], [data-status="archived"]) { --dot: var(--film-muted); }
 .film-status:is([data-status="revision"], [data-status="rendering"]) { --dot: rgb(var(--port-accent-2)); }
 span.film-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
-.film-versions, .film-date, .film-row-open { color: var(--film-muted); }
-.film-row-open { min-height: 40px; }
 
-/* Keep project search and rows readable within narrow library containers. */
-@container film (max-width: 1040px) {
-  .film-project { grid-template-columns: minmax(0,1fr) 96px 110px 82px 30px; gap: 8px; }
-  .film-versions, .film-columns span:nth-child(3) { display: none; }
-}
+/* Keep the featured film readable within narrow library containers. */
 @container film (max-width: 780px) {
   .film-feature { align-items: start; flex-direction: column; padding: 24px; }
   .film-contact { align-self: flex-end; max-width: 100%; flex-direction: row; align-items: center; }
@@ -88,14 +75,10 @@ span.film-status::before { content: ''; width: 7px; height: 7px; border-radius: 
 }
 @container film (max-width: 680px) {
   .film-feature::before { background: linear-gradient(90deg, #0c0c0fec, #11111578),linear-gradient(0deg, #1118, transparent); }
-  .film-project { grid-template-columns: minmax(0,1fr) auto; gap: 6px; padding: 14px; }
-  .film-project .film-btn { grid-area: 1/2; }
-  .film-project-icon, .film-columns, .film-row-open { display: none; }
-  .film-date { font-size: 11px; }
   .film-frame-link { white-space: nowrap; }
   .film-feature { padding: 20px; }
   .film-feature h2 { font-size: 36px; }
 }
 @media (pointer:coarse) {
-  .film-btn, .film-field { min-height: 44px; }
+  .film-btn { min-height: 44px; }
 }

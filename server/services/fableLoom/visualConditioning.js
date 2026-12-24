@@ -18,7 +18,7 @@ import {
 } from '../../lib/scenePrompt.js';
 import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
-import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
+import { CLOUD_IMAGE_GEN_MODES, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
 import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { isFlux2 } from '../../lib/runners.js';
@@ -355,7 +355,7 @@ const blockedError = (messages, manifest) => new ServerError(
  * the real public compiler contract without touching the live universe store.
  */
 export async function compileFableLoomVisualRequest({
-  tag, kind, capability, visualProfileOverride, authoredPrompt = '', authoredNegativePrompt = '', sourceImagePath = null,
+  tag, kind, capability, visualProfileOverride, authoredPrompt = '', authoredNegativePrompt = '', sourceImagePath = null, clipSeconds = null,
   loadLoom = getLoom, loadUniverse, loadSeries,
   resolveLoras = resolveCharacterLoras,
   hashFile = sha256File, resolveAsset = resolveImageInputPath,
@@ -401,7 +401,7 @@ export async function compileFableLoomVisualRequest({
   const strengths = referenceStrengths(allocation.accepted, appliesReferenceStrength);
   const { prompt: positive, negativePrompt, promptAdditions } = buildFableLoomVisualPrompts({
     node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.node,
-    adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt,
+    adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt, clipSeconds,
   });
   const manifest = {
     version: 1,
@@ -482,5 +482,6 @@ export function fableLoomVideoCapabilities({ backend, model = null }) {
     firstFrame: supportedModes.includes('image'),
     lastFrame: supportedModes.includes('fflf'),
     extension: supportedModes.includes('extend'),
+    ...(VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(backend) || model?.supportsNegativePrompt === false ? { supportsNegativePrompt: false } : {}),
   });
 }

@@ -10,9 +10,10 @@ const COMPLETENESS_CATEGORY_LABELS = {
   'character-gap': 'Character development',
   pacing: 'Pacing',
   continuity: 'Continuity',
+  'comic-structure': 'Comic page structure',
   other: 'Other',
 };
-const COMPLETENESS_CATEGORY_ORDER = ['missing-content', 'arc-gap', 'character-gap', 'pacing', 'continuity', 'other'];
+const COMPLETENESS_CATEGORY_ORDER = ['missing-content', 'arc-gap', 'character-gap', 'pacing', 'continuity', 'comic-structure', 'other'];
 
 // Advisory findings panel for "finish the draft" — grouped by category, no
 // resolve buttons (the suggestions guide manual authoring, not an LLM rewrite).

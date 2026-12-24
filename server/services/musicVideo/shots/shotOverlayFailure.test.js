@@ -164,6 +164,8 @@ describe.skipIf(!hasFfmpeg)('a hung typography overlay fails the shot', () => {
       });
       expect(browser.state.opened[0].options).toMatchObject({ ownedBrowser: true });
 
+      // The short limit is for the hang. A healthy render also starts and finishes ffmpeg inside one step.
+      delete process.env.PORTOS_MUSIC_VIDEO_OVERLAY_FRAME_TIMEOUT_MS;
       browser.state.hangSeek = false;
       events = [];
       expect(await startShotRender('mv-overlay-shot', 'a')).toMatchObject({ state: 'rendering' });

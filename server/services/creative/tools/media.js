@@ -16,6 +16,7 @@ import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
+import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
 import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
 
@@ -233,7 +234,7 @@ export function resolveCommissionImageRoute(settings, params, project) {
 // A model whose catalog names no length keeps the project's.
 function oneClipSeconds(videoPin, params, project) {
   const lengths = hostedLengthChoices(videoPin, Boolean(params.sourceImagePath || params.sourceImageFile));
-  return lengths.find((seconds) => seconds >= params.durationSeconds) ?? lengths.at(-1) ?? project.targetDurationSeconds;
+  return coveringLength(lengths, params.durationSeconds) ?? project.targetDurationSeconds;
 }
 
 /**

@@ -105,7 +105,7 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
     ? ['selfManagedPrAuthors', 'selfManagedPrStaleMinutes']
     : ['issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes'];
   const dispatchFields = [
-    ...(SWARM_TASK_TYPES.has(taskType) ? ['swarmCount'] : []),
+    ...(SWARM_TASK_TYPES.has(taskType) ? ['swarmCount', 'swarmSinglePr'] : []),
     ...(BRANCHES_PER_AGENT_TASK_TYPES.has(taskType) ? ['branchesPerAgent'] : []),
     ...(LOG_TRIAGE_TASK_TYPES.has(taskType) ? LOG_TRIAGE_CAPS.map(({ field }) => field) : []),
     ...(DEPFREE_MODE_TASK_TYPES.has(taskType) ? ['depfreeMode'] : []),

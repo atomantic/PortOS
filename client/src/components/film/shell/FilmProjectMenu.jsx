@@ -6,6 +6,7 @@ import toast from '../../ui/Toast';
 import FilmReleaseLink from '../FilmReleaseLink.jsx';
 import FilmLinks from '../links/FilmLinks.jsx';
 import FilmSpend from '../spend/FilmSpend.jsx';
+import FilmVersionList from '../versions/FilmVersionList.jsx';
 import useMounted from '../../../hooks/useMounted';
 import { useNavigate } from '../../../lib/router/index.js';
 import { STATUS_LABELS } from '../../writers-room/labels.js';
@@ -50,16 +51,11 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
         <FilmReleaseLink key={work.id} work={work} busy={busy} draft={draft} />
         <FilmLinks work={work} busy={busy} draft={draft} />
         <FilmSpend workId={work.id} />
-        {revision && <label className="flex flex-col gap-1 text-xs">Active version
-          <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={slotsBusy} onChange={event => {
-            const target = event.target.value;
-            const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
-            if (stranded) setPendingSwitch({ id: target, stranded });
-            else onSwitchVersion(target);
-          }}>
-            {work.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>}
+        {revision && <FilmVersionList workId={work.id} drafts={work.drafts} activeId={revision.id} disabled={slotsBusy} onPick={(target) => {
+          const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
+          if (stranded) setPendingSwitch({ id: target, stranded });
+          else onSwitchVersion(target);
+        }} />}
         {pendingSwitch && (
           <div role="alertdialog" aria-label="Switch version with renders in flight" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs">
             <p>{plural(pendingSwitch.stranded, 'render')} in flight {pendingSwitch.stranded === 1 ? 'was' : 'were'} started for a version this one is not made from, so {pendingSwitch.stranded === 1 ? 'it' : 'they'} will stay in Media History instead of joining the film.</p>
