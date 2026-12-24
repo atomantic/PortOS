@@ -426,12 +426,12 @@ export async function removeConnection(connectionRef) {
  * Stage, write, acknowledge -- the three-step projection the crash-recovery
  * contract depends on. Never call the steps separately.
  */
-async function projectRoutes(providerIds, connection) {
+async function projectRoutes(providerIds, connection, options) {
   const { providers } = await providerService().getAllProviders();
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
   const projections = providerIds
     .filter((providerId) => byId.has(providerId))
-    .map((providerId) => ({ providerId, owned: projectConnectionOwnedFields(byId.get(providerId), connection) }));
+    .map((providerId) => ({ providerId, owned: projectConnectionOwnedFields(byId.get(providerId), connection, options) }));
   if (projections.length === 0) return [];
 
   await commitPendingProjection(projections);
@@ -525,7 +525,7 @@ export function updateConnectionSettings({
     const { routes } = connectionFanout(graph, connection.id);
     requireSettledRoutes(routes);
 
-    const merged = mergeConnectionCredentials(connection.credentials, credentials);
+    const merged = mergeConnectionCredentials(connection.credentials, credentials, definition?.credential.envVars);
     if (merged.rejected.length > 0) {
       throw new ServerError(
         `Send the real value or null for ${merged.rejected.join(', ')} — a redacted placeholder is not a credential`,
@@ -546,7 +546,8 @@ export function updateConnectionSettings({
     };
     const revision = await saveConnectionSettings(next);
     const saved = { ...next, revision: revision ?? next.revision };
-    const applied = await projectRoutes(routes.map((route) => route.providerId), next);
+    const applied = await projectRoutes(routes.map((route) => route.providerId), next,
+      { previousCredentials: connection.credentials });
     // The derived presets on this instance follow the whole row, not only the
     // profile-owned half the projection carried (#7565).
     const rederived = await rematerializeDerivedPresets(saved);
