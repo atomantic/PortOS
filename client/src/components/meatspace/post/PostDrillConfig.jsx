@@ -499,7 +499,7 @@ function DrillCard({ type, meta, drillConfig, enabled, accent, onToggle, onUpdat
   const toggleBg = accent === 'accent-2' ? 'bg-port-accent-2' : 'bg-port-accent';
   return (
     <div className={`bg-port-card border rounded-lg p-4 transition-colors ${
-      enabled ? activeBorder : 'border-port-border/50 opacity-60'
+      enabled ? activeBorder : 'border-port-border/50'
     }`}>
       <div className="flex items-center justify-between mb-3">
         <div>
