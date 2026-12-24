@@ -272,7 +272,7 @@ export default function useLoomNodeMutations({
           ...form.visualCanon.characterAppearances,
           {
             characterId: canonicalProtagonistId,
-            wardrobeId: loom.protagonistWardrobeId || null,
+            wardrobeId: null,
             expression: '',
             continuityNotes: '',
           },

@@ -58,7 +58,7 @@ export default function NodeVisualCanonSection({
                     ...form.visualCanon.characterAppearances,
                     {
                       characterId: canonicalProtagonistId,
-                      wardrobeId: loom.protagonistWardrobeId || null,
+                      wardrobeId: null,
                       expression: '',
                       continuityNotes: '',
                     },
@@ -75,6 +75,9 @@ export default function NodeVisualCanonSection({
               const canonicalWardrobeLocked = character.id === canonicalProtagonistId
                 && loom.protagonistWardrobeLocked === true
                 && Boolean(loom.protagonistWardrobeId);
+              // `resolveSceneCast` dresses a protagonist without a wardrobe of their own in the story's.
+              const storyWardrobe = character.id === canonicalProtagonistId
+                && character.wardrobes?.find((wardrobe) => wardrobe.id === loom.protagonistWardrobeId);
               const wardrobeValue = canonicalWardrobeLocked
                 ? loom.protagonistWardrobeId
                 : appearance?.wardrobeId || '';
@@ -91,9 +94,7 @@ export default function NodeVisualCanonSection({
                           characterAppearances: event.target.checked
                             ? [...form.visualCanon.characterAppearances, {
                               characterId: character.id,
-                              wardrobeId: character.id === canonicalProtagonistId
-                                ? loom.protagonistWardrobeId || null
-                                : null,
+                              wardrobeId: null,
                               expression: '',
                               continuityNotes: '',
                             }]
@@ -124,7 +125,7 @@ export default function NodeVisualCanonSection({
                         )),
                       })}
                     >
-                      <option value="">Default wardrobe</option>
+                      <option value="">{storyWardrobe ? `Story wardrobe (${storyWardrobe.name || storyWardrobe.label || 'Wardrobe'})` : 'Default wardrobe'}</option>
                       {wardrobeValue && !character.wardrobes.some((wardrobe) => wardrobe.id === wardrobeValue) && (
                         <option value={wardrobeValue}>Missing wardrobe ({wardrobeValue})</option>
                       )}
