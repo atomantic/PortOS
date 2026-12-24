@@ -89,6 +89,8 @@ describe('catalog surface maps boundary', () => {
     const res = await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'depth', mode: 'local-depth' });
     expect(res.body).toEqual({ started: true, local: true });
     await vi.waitFor(() => expect(state.emit).toHaveBeenCalledWith('primitive-changed', { ingredientId: 'prop' }));
+    // A map is saved hidden, so it stays out of Media History and the pickers.
+    expect(state.save).toHaveBeenCalledWith(null, expect.any(String), null, expect.objectContaining({ hidden: true }));
     expect(state.attach).toHaveBeenCalledWith('prop', 'depth-out.png', expect.objectContaining({ role: 'map:depth', library: expect.objectContaining({
       map: { type: 'depth', source: { mode: 'local-depth', model: expect.any(String) }, check: { ok: false, reasons: ['Too flat.'] } },
       review: { status: 'bad', feedback: 'Too flat.' },

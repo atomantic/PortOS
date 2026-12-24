@@ -5,8 +5,8 @@
  * linked to it directly, or to a story that sits in it (a music video's
  * concept universe, a storyboard's or a Pipeline series' universe, including a
  * storyboard whose panels use the record). Every portrait and reference image
- * on such a record goes into that universe's "Universe: <name>" collection, so
- * a reference remixed or generated from the record page lands beside the
+ * on such a record (not its surface maps, role `map:<type>`) goes into that
+ * universe's "Universe: <name>" collection, so a reference remixed or generated from the record page lands beside the
  * universe's other renders and not only in whichever music video it came from.
  *
  * Independently of universes, every image also goes into its record type's
@@ -54,7 +54,7 @@ const SCOPED_REFS_CTE = `canonical_refs AS MATERIALIZED (
 
 const placementMediaJoinSql = (scoped) => `JOIN catalog_identity_read_media m ON m.ingredient_id = tm.member_id
      AND m.deleted = false AND m.kind IN ('portrait', 'reference')
-     AND (m.role IS NULL OR m.role NOT LIKE 'archive:%')
+     AND (m.role IS NULL OR NOT (m.role LIKE 'archive:%' OR m.role LIKE 'map:%'))
      ${scoped ? `AND m.ingredient_id = ANY(${SCOPED_MEMBER_IDS})` : ''}`;
 
 // (record, universe, image) for every live portrait/reference on a record that

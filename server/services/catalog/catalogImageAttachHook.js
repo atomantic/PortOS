@@ -118,6 +118,11 @@ const hook = createMediaJobImageHook({
     });
     // A surface map (#25639) is checked against its view image once it is filed.
     if (typeof tag.surfaceMap === 'string' && status !== 'gone') {
+      // A map is not a picture to browse: keep it out of Media History, the pickers and collections.
+      const { setImageHidden } = await import('../imageGen/localGallery.js');
+      await setImageHidden(filename, true).catch((error) => {
+        console.log(`⚠️ ${tag.surfaceMap} map ${filename} left visible: ${error.message}`);
+      });
       const { checkCatalogSurfaceMap } = await import('./catalogSurfaceMaps.js');
       // A check that cannot run leaves the map unchecked; it must not block the filing below.
       const check = await checkCatalogSurfaceMap(ingredientId, filename).catch((error) => {

@@ -52,9 +52,10 @@ animation atlases for your apps. Game tools also cover tabletop design.
 **World Builder** keeps projects for 3D worlds. Name a project and link a
 universe or mood board, and PortOS saves a copy of its style. Concepts are
 catalog items (cast, objects, environments) with reference views and depth and
-normal maps. Agents build each one as a Blender model, rig it, lay out the
-room, write the beats the cast plays and direct the shots and lighting. The
-scene is a Code Animation film. Share it as an asset pack ZIP
+normal maps. Those maps are saved hidden: they stay on the item's 3D tab, out
+of Media History, the pickers and the collections. Agents build each one as a
+Blender model, rig it, lay out the room, write the beats the cast plays and
+direct the shots and lighting. The scene is a Code Animation film. Share it as an asset pack ZIP
 (`world-manifest.json` plus the GLBs), a film bundle or a Music Video. A built
 model can be reused in another world, and Create › 3D lists the worlds that use
 it.

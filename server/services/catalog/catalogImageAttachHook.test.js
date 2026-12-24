@@ -30,6 +30,8 @@ vi.mock('./catalogComparisonSheet.js', () => ({ publishComparisonSheet }));
 const checkCatalogSurfaceMap = vi.hoisted(() => vi.fn(async () => ({ ok: true, reasons: [] })));
 const claimEmptyViewSlot = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('./catalogSurfaceMaps.js', () => ({ checkCatalogSurfaceMap, claimEmptyViewSlot }));
+const setImageHidden = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+vi.mock('../imageGen/localGallery.js', () => ({ setImageHidden }));
 
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
 const { catalogEvents } = await import('./catalogEvents.js');
@@ -53,6 +55,7 @@ describe('catalogImageAttachHook', () => {
     getIngredient.mockReset();
     getIngredient.mockResolvedValue({ id: 'ing', deleted: false });
     updateMediaLibrary.mockClear();
+    setImageHidden.mockClear();
   });
 
   afterEach(async () => {
@@ -122,6 +125,15 @@ describe('catalogImageAttachHook', () => {
     expect(checkCatalogSurfaceMap.mock.calls).toEqual([['ing-m', 'depth.png'], ['ing-m', 'mask.png']]);
     expect(attachedKeys().map((r) => r.mediaKey)).toEqual(expect.arrayContaining(['depth.png', 'mask.png']));
     expect(events.filter((id) => id === 'ing-m')).toHaveLength(3);
+  });
+
+  it('hides a filed surface map from the gallery, and a failed hide blocks neither the check nor the filing', async () => {
+    setImageHidden.mockRejectedValueOnce(new Error('read-only'));
+    await emit({ catalogAttach: { ingredientId: 'ing-h', kind: 'reference', role: 'map:depth', surfaceMap: 'depth' } }, 'hidden-depth.png');
+    await emit({ catalogAttach: { ingredientId: 'ing-h', kind: 'reference', role: 'sheet:face' } }, 'face.png');
+    expect(setImageHidden.mock.calls).toEqual([['hidden-depth.png', true]]);
+    expect(checkCatalogSurfaceMap).toHaveBeenLastCalledWith('ing-h', 'hidden-depth.png');
+    expect(attachedKeys().map((r) => r.mediaKey)).toEqual(['hidden-depth.png', 'face.png']);
   });
 
   it('offers a made view image its slot once filed, and a failed claim never blocks the filing', async () => {
