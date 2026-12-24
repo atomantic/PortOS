@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { analyzeTrack, getTrackIntel, setTrackManualTempo, setTrackSections } from '../../services/apiTracks.js';
 import SectionEditor from '../musicVideo/SectionEditor.jsx';
 import { FIELD_CLASS, GHOST_BTN } from './designerStyles';
@@ -17,13 +18,14 @@ export default function TrackAudioAnalysis({ trackId, renderId }) {
     setOffset(record?.audioAnalysis?.tempoSource === 'manual' ? String(record.audioAnalysis.beats[0] ?? 0) : '0');
   };
   const [run, busy] = useAsyncAction(async operation => apply(await operation()));
+  const swapRef = useSwapFocus(intel === undefined);
   if (intel === undefined) {
-    return <button type="button" className={GHOST_BTN} disabled={busy}
+    return <button ref={swapRef} type="button" className={GHOST_BTN} disabled={busy}
       onClick={() => run(() => getTrackIntel(trackId, renderId, quiet))}>{busy ? 'Loading analysis…' : 'View audio analysis'}</button>;
   }
   const analysis = intel?.audioAnalysis;
   return <section aria-label="Audio analysis" className="space-y-2 rounded border border-port-border p-2 text-sm">
-    <button type="button" className={GHOST_BTN} disabled={busy} onClick={() => run(() => analyzeTrack(trackId, renderId, { refresh: !!analysis }, quiet))}>
+    <button ref={swapRef} type="button" className={GHOST_BTN} disabled={busy} onClick={() => run(() => analyzeTrack(trackId, renderId, { refresh: !!analysis }, quiet))}>
       {analysis ? 'Reanalyze audio' : 'Analyze audio'}
     </button>
     {analysis && <>

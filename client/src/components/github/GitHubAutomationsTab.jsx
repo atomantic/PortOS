@@ -22,6 +22,7 @@ import { ACTION_LABELS, AGENT_RULE_KINDS, LEARNED_DECISION_LABELS, learnedRulePe
 import GitHubAgentRules from './GitHubAgentRules';
 import GitHubAgentPinForm, { describeAgentPin } from './GitHubAgentPinForm';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const MODE_OPTIONS = ['disabled', 'observe', 'assist', 'autopilot'];
 const MODE_LABELS = { disabled: 'Disabled', observe: 'Observe', assist: 'Assist', autopilot: 'Autopilot' };
@@ -76,6 +77,7 @@ function AgentAccess({ account, onAllow, saving }) {
 function AgentDefaults({ account, onSave, saving }) {
   const [editing, setEditing] = useState(false);
   const { providers } = useRunWithPicker({ preselectDefaults: false });
+  const swapRef = useSwapFocus(editing);
   const defaults = account.agentDefaults || null;
   const isSet = Boolean(defaults && (defaults.provider || defaults.model || defaults.effort));
   const save = async (pin) => {
@@ -87,13 +89,14 @@ function AgentDefaults({ account, onSave, saving }) {
       <div className="flex items-center justify-between gap-2">
         <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400"><Bot size={12} aria-hidden="true" /> Agent defaults</h4>
         {!editing && (
-          <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
+          <button ref={swapRef} type="button" onClick={() => setEditing(true)} className="inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
             <Pencil size={12} aria-hidden="true" /> Edit
           </button>
         )}
       </div>
       {editing ? (
         <GitHubAgentPinForm
+          ref={swapRef}
           pin={defaults}
           label={`Agent defaults for ${account.label}`}
           submitLabel={saving ? 'Saving…' : 'Save defaults'}

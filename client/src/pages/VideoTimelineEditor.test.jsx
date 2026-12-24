@@ -9,6 +9,8 @@ import { BedAudio } from '../components/media/VideoTimelineLanes';
 import socket from '../services/socket';
 
 const undoToastState = vi.hoisted(() => ({ message: null, onUndo: null }));
+// The test DOM loads no media, so a file without a stored length reads as unreadable at once.
+vi.mock('../lib/readAudioDuration', () => ({ default: vi.fn(async () => null) }));
 vi.mock('../components/ui/BoardUndoToast.jsx', () => ({
   showBoardUndoToast: (message, onUndo) => { undoToastState.message = message; undoToastState.onUndo = onUndo; },
 }));
@@ -454,7 +456,7 @@ describe('Enter in a field', () => {
 describe('the length of an added song', () => {
   const addSong = async (name) => {
     fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]); });
     return screen.getByRole('spinbutton', { name: 'Duration (s)' }).value;
   };
 
@@ -526,6 +528,8 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     await renderEditor();
     seekTo(3);
     await addOverlay();
+    // The playhead moves to the new block, so the lanes and the preview show it.
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('0');
     const { overlays } = await savedEntries();
     expect(overlays).toHaveLength(1);
     expect(overlays[0]).toMatchObject({ startSec: 0, durationSec: 3 });
@@ -540,6 +544,7 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(28.63);
 
     await addOverlay();
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('120');
     const { overlays } = await savedEntries();
     expect(overlays[0]).toMatchObject({ startSec: 120, durationSec: 3 });
   });
@@ -1170,7 +1175,7 @@ describe('source-aware playback', () => {
       expect(playhead).toHaveValue('0.75');
       expect(libraryRender).not.toHaveBeenCalled();
 
-      fireEvent.click(addBed);
+      await act(async () => { fireEvent.click(addBed); });
       expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0.75);
       fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     } finally {
@@ -1254,7 +1259,7 @@ describe('source-aware playback', () => {
       expect(container.querySelector('audio')).toBeNull();
 
       fireEvent.click(screen.getByRole('tab', { name: /Audio/ }));
-      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
       // The fresh placement is the 4s default (the timeline is 4s) until ITS
       // element reports a length — the earlier measurement must not leak in.
       expect(bedBlock().style.width).toBe('240px');

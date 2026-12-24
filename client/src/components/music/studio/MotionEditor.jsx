@@ -116,7 +116,7 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <StudioButton off={!index} onClick={() => select(index - 1)}>Previous point</StudioButton>
-      {index + 1} / {points.length}
+      <span role="status">{index + 1} / {points.length}</span>
       <StudioButton off={index + 1 >= points.length} onClick={() => select(index + 1)}>Next point</StudioButton>
       <StudioButton off={points.length <= 1} onClick={() => update({ points: points.filter((_, i) => i !== index) })}>Delete point</StudioButton>
       <button type="button" className={GHOST_BTN} onClick={() => { const next = { ...data }; delete next[name]; onChange(next); }}>Clear {name}</button>

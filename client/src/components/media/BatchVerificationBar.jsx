@@ -24,7 +24,7 @@ export default function BatchVerificationBar({
     <div
       role="region"
       aria-label="Batch verification toolbar"
-      className="bg-port-card border border-port-accent/50 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
+      className="sticky top-0 z-30 bg-port-card border border-port-accent/50 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md"
     >
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-port-accent">

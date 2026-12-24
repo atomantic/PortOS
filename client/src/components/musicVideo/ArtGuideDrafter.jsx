@@ -4,6 +4,7 @@ import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { proposeMusicVideoArtGuides } from '../../services/apiMusicVideo.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const INSTRUCTION_LIMIT = 4000;
 
@@ -18,18 +19,19 @@ const LABELS = { cast: 'Cast guide', environments: 'Environment guide', visualLa
 export default function ArtGuideDrafter({ project, disabled, onUse }) {
   const [open, setOpen] = useState(false);
   const hasStory = !!project.storySummary?.trim();
+  const swapRef = useSwapFocus(open);
   if (!open) {
     return (
       <div className="space-y-1">
-        <button type="button" className={button} disabled={disabled || !hasStory} onClick={() => setOpen(true)}>Draft guides from my story</button>
+        <button ref={swapRef} type="button" className={button} disabled={disabled || !hasStory} onClick={() => setOpen(true)}>Draft guides from my story</button>
         {!hasStory && <p className="text-xs text-port-text-muted">Write the story in your own words on the Story step to draft these guides from it.</p>}
       </div>
     );
   }
-  return <ArtGuideDrafterBody project={project} disabled={disabled} onUse={onUse} onClose={() => setOpen(false)} />;
+  return <ArtGuideDrafterBody project={project} disabled={disabled} onUse={onUse} onClose={() => setOpen(false)} instructionRef={swapRef} />;
 }
 
-function ArtGuideDrafterBody({ project, disabled, onUse, onClose }) {
+function ArtGuideDrafterBody({ project, disabled, onUse, onClose, instructionRef }) {
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
   const [instruction, setInstruction] = useState('');
@@ -64,7 +66,7 @@ function ArtGuideDrafterBody({ project, disabled, onUse, onClose }) {
       <p className="text-xs text-port-text-muted">Drafts the Cast guide, Environment guide and Visual language from your story. Nothing changes until you use a draft and save.</p>
       <DefaultModelRunsOn />
       <label htmlFor={`${fieldId}-instruction`} className="block text-xs text-port-text-muted">Anything to add (optional)
-        <LimitedTextarea id={`${fieldId}-instruction`} rows={2} limit={INSTRUCTION_LIMIT} value={instruction} onChange={(e) => setInstruction(e.target.value)}
+        <LimitedTextarea ref={instructionRef} id={`${fieldId}-instruction`} rows={2} limit={INSTRUCTION_LIMIT} value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="For example: she is seen at 8, 17 and 40; nobody sings on camera"
           className="w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm" />
       </label>

@@ -8,11 +8,14 @@
  * take" makes it the active render. Mirrors the image/video MediaLightbox role.
  */
 
+import { useRef, useState } from 'react';
 import { Sparkles, CheckCircle2, Download, Trash2, X, Film } from '../icons';
 import Modal from '../ui/Modal';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TrackAudioAnalysis from './TrackAudioAnalysis.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import TrackTakeJudgement from './TrackTakeJudgement';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl, TRACK_TITLE_MAX } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
@@ -27,6 +30,10 @@ function MetaRow({ label, children }) {
 }
 
 export default function TrackRenderModal({ trackId, render, active = false, onClose, onSelect, onRemix, onDelete, onSendToVideo, onAnnotate }) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteRef = useRef(null);
+  // "Use this take" goes away once the take is active; the footer takes its place.
+  const useTakeRef = useSwapFocus(active);
   if (!render) return null;
   const { prompt, lyrics, engine, modelId, durationSec, audioFilename, createdAt } = render;
   const isUpload = !engine;
@@ -116,50 +123,66 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
         ) : null}
       </div>
 
-      <div className="px-5 py-3 border-t border-port-border flex items-center justify-end gap-2 flex-wrap">
-        {onDelete ? (
-          <button
-            type="button"
-            onClick={() => onDelete(render)}
-            className="mr-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-port-error hover:bg-port-error/10 text-xs"
+      <div ref={active ? useTakeRef : undefined} role="group" aria-label="Take actions" className="px-5 py-3 border-t border-port-border flex items-center justify-end gap-2 flex-wrap">
+        {confirmingDelete && onDelete ? (
+          <InlineConfirmRow
+            className="w-full"
+            question="Delete this render?"
+            confirmText="Delete"
+            confirmTitle="Remove from history (audio stays in the library)"
+            autoFocus
+            dismissOnEscape
+            returnFocusRef={deleteRef}
+            onConfirm={() => onDelete(render)}
+            onCancel={() => setConfirmingDelete(false)}
+          />
+        ) : (<>
+          {onDelete ? (
+            <button
+              ref={deleteRef}
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              className="mr-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-port-error hover:bg-port-error/10 text-xs"
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+          ) : null}
+          <a
+            href={trackAudioUrl(audioFilename)}
+            download
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-border hover:bg-port-border/70 text-white text-xs"
           >
-            <Trash2 size={13} /> Delete
-          </button>
-        ) : null}
-        <a
-          href={trackAudioUrl(audioFilename)}
-          download
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-border hover:bg-port-border/70 text-white text-xs"
-        >
-          <Download size={13} /> Download
-        </a>
-        {onSelect && !active ? (
-          <button
-            type="button"
-            onClick={() => onSelect(render)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-success/20 hover:bg-port-success/40 text-port-success text-xs font-medium"
-          >
-            <CheckCircle2 size={13} /> Use this take
-          </button>
-        ) : null}
-        {onRemix ? (
-          <button
-            type="button"
-            onClick={() => onRemix(render)}
-            className="port-studio-btn port-studio-btn-primary gap-1.5"
-          >
-            <Sparkles size={13} /> Remix
-          </button>
-        ) : null}
-        {onSendToVideo ? (
-          <button
-            type="button"
-            onClick={() => onSendToVideo(render)}
-            className="port-btn port-btn-tint gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
-          >
-            <Film size={13} /> Audio → Video
-          </button>
-        ) : null}
+            <Download size={13} /> Download
+          </a>
+          {onSelect && !active ? (
+            <button
+              ref={useTakeRef}
+              type="button"
+              onClick={() => onSelect(render)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-success/20 hover:bg-port-success/40 text-port-success text-xs font-medium"
+            >
+              <CheckCircle2 size={13} /> Use this take
+            </button>
+          ) : null}
+          {onRemix ? (
+            <button
+              type="button"
+              onClick={() => onRemix(render)}
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
+            >
+              <Sparkles size={13} /> Remix
+            </button>
+          ) : null}
+          {onSendToVideo ? (
+            <button
+              type="button"
+              onClick={() => onSendToVideo(render)}
+              className="port-btn port-btn-tint gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
+            >
+              <Film size={13} /> Audio → Video
+            </button>
+          ) : null}
+        </>)}
       </div>
     </Modal>
   );

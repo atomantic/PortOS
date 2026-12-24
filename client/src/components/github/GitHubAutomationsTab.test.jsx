@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
@@ -27,7 +28,8 @@ vi.mock('../../services/apiGithub.js', () => ({
 }));
 vi.mock('../../services/socket', () => ({ default: socket }));
 // The rules editor loads the provider catalog on mount; out of scope here.
-vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({ providers: [] }) }));
+vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({ providers: [], pin: {}, selectorProps: {} }) }));
+vi.mock('../ProviderModelSelector', () => ({ default: () => null }));
 
 const GitHubAutomationsTab = (await import('./GitHubAutomationsTab')).default;
 
@@ -50,6 +52,19 @@ describe('GitHubAutomationsTab', () => {
     socket.handlers = {};
     api.getGitHubAutomations.mockResolvedValue(overview);
     api.getGitHubLearnedRules.mockResolvedValue({ rules: [] });
+  });
+
+  it('moves focus into the agent defaults form and back on Cancel', async () => {
+    const user = userEvent.setup();
+    api.getGitHubAutomationActivity.mockResolvedValue({ actions: [] });
+    api.getGitHubAutomations.mockResolvedValue({ ...overview, accounts: [{ id: 'acct-1', label: 'Example', mode: 'observe', enabled: true }] });
+    renderTab();
+    (await screen.findByRole('button', { name: 'Edit' })).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('form', { name: 'Agent defaults for Example' })).toHaveFocus();
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
   });
 
   it('shows a failed activity read as an error with Retry, not as "nothing yet"', async () => {

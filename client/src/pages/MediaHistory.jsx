@@ -152,6 +152,8 @@ export default function MediaHistory() {
   const [comparePickedItems, setComparePickedItems] = useState([]); // picked media items, in pick order
   const [comparing, setComparing] = useState(false);
   const [stitching, setStitching] = useState(false);
+  const stitchToggleRef = useRef(null);
+  const compareToggleRef = useRef(null);
   const [galleryUploading, setGalleryUploading] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
   // terminal event rather than the enqueue response (#13000). The button frees
@@ -212,6 +214,8 @@ export default function MediaHistory() {
   }, []);
 
   const [verifyMode, setVerifyMode] = useState(false);
+  // Picking files to stitch, compare or verify has its own bar.
+  const cleaningUp = Boolean(use) && !stitchMode && !verifyMode && !compareMode;
   const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
   const verification = useBatchImageVerification({
     onVerified: (filename, result) => actions.updateRow({ key: `image:${filename}` }, data => ({ ...data, verification: result })),
@@ -493,6 +497,7 @@ export default function MediaHistory() {
             <ShieldCheck className="w-3.5 h-3.5" /> {verifyMode ? `Cancel Verify (${selectedVerify.length})` : 'Verify Images'}
           </button>
           <button
+            ref={stitchToggleRef}
             type="button"
             aria-pressed={stitchMode}
             onClick={() => {
@@ -510,6 +515,7 @@ export default function MediaHistory() {
             <Combine className="w-3.5 h-3.5" /> {stitchMode ? `Cancel (${selected.length})` : 'Stitch'}
           </button>
           <button
+            ref={compareToggleRef}
             type="button"
             aria-pressed={compareMode}
             onClick={() => {
@@ -571,27 +577,31 @@ export default function MediaHistory() {
           >
             <HardDrive className="w-3.5 h-3.5" /> Hosting
           </button>
-          {stitchMode && selected.length >= 2 && (
-            <button
-              type="button"
-              onClick={handleStitch}
-              disabled={stitching}
-              className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-white rounded"
-            >
-              {stitching ? 'Stitching…' : `Stitch ${selected.length}`}
-            </button>
-          )}
             </>
           )}
         </div>
       </div>
 
-      {use && <UnusedMediaBar use={use} project={project ?? ''} onChange={setFilters} cleanup={cleanup} />}
+      {cleaningUp && <UnusedMediaBar use={use} project={project ?? ''} onChange={setFilters} cleanup={cleanup} />}
+
+      {/* The selection bars stay in view while the grid scrolls, so the button that finishes a selection is always reachable. */}
+      {showTools && stitchMode && (
+        <div className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
+          <span role="status">{selected.length < 2 ? `${selected.length} selected. Pick at least two videos to stitch` : `${selected.length} selected`}</span>
+          {selected.length >= 2 && (
+            <button type="button" className="port-btn port-btn-primary" onClick={handleStitch} disabled={stitching}>
+              {stitching ? 'Stitching…' : `Stitch ${selected.length}`}
+            </button>
+          )}
+          <button type="button" className="port-btn port-btn-secondary" onClick={() => { stitchToggleRef.current?.focus(); setStitchMode(false); setSelected([]); }}>Cancel</button>
+        </div>
+      )}
 
       {showTools && compareMode && (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
-          <span>{comparePair ? 'Two selected' : comparePicks.length === 2 ? 'Pick two of the same kind (images or videos) to compare' : 'Pick two images or two videos to compare'}</span>
+        <div className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
+          <span role="status">{comparePair ? 'Two selected' : comparePicks.length === 2 ? 'Pick two of the same kind (images or videos) to compare' : 'Pick two images or two videos to compare'}</span>
           {comparePair && <button type="button" className="port-btn port-btn-primary" onClick={() => setComparing(true)}>Compare</button>}
+          <button type="button" className="port-btn port-btn-secondary" onClick={() => { compareToggleRef.current?.focus(); exitCompare(); }}>Cancel</button>
         </div>
       )}
 
@@ -672,7 +682,7 @@ export default function MediaHistory() {
             onPreview={setPreview}
             getCardProps={getCardProps}
             onToggleStar={toggleStar}
-            renderOverlay={use && !stitchMode && !verifyMode && !compareMode ? (it) => (
+            renderOverlay={cleaningUp ? (it) => (
               <UnusedTileMarks item={it} picked={cleanup.selected.has(it.key)} disabled={Boolean(cleanup.progress)} onToggle={cleanup.toggle} showReplacement={galleryView} />
             ) : undefined}
             itemProps={(it) => {

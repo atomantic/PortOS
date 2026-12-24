@@ -12,6 +12,7 @@ import { uuidv4 } from '../../lib/uuid';
 import { pluralize } from '../../lib/textUtils';
 import { safeWriteJsonStorage } from '../../lib/safeStorage';
 import { validateImageFile } from '../../lib/fileUpload';
+import readAudioDuration from '../../lib/readAudioDuration';
 import { DRAFT_KEY, KEEP_ON_BLANK, loadDraft, toBrief, toBriefIdeaInput, draftFromJob } from './codeAnimationDraft';
 
 const JOB_EVENTS = ['code-animation:changed'];
@@ -20,15 +21,6 @@ const fetchTracks = async () => {
   const data = await listTrackSummaries({ silent: true });
   return Array.isArray(data) ? data : data?.tracks;
 };
-
-const readAudioDuration = (file) => new Promise((resolve) => {
-  const url = URL.createObjectURL(file);
-  const audio = new Audio();
-  const done = (value) => { URL.revokeObjectURL(url); resolve(value); };
-  audio.onloadedmetadata = () => done(Number.isFinite(audio.duration) ? audio.duration : null);
-  audio.onerror = () => done(null);
-  audio.src = url;
-});
 
 // Read + upload one file; toasts and resolves null on failure.
 async function uploadOrToast(file) {
@@ -96,7 +88,11 @@ function useReferenceAssets({ draft, setDraft, update, options, limits }) {
     event.target.value = '';
     if (!file) return;
     setUploading(true);
-    const [durationSeconds, saved] = await Promise.all([readAudioDuration(file), uploadOrToast(file)]);
+    const url = URL.createObjectURL(file);
+    const [durationSeconds, saved] = await Promise.all([
+      readAudioDuration(url).finally(() => URL.revokeObjectURL(url)),
+      uploadOrToast(file),
+    ]);
     setUploading(false);
     if (saved) update({ audio: { source: 'upload', filename: saved.filename, label: file.name, durationSeconds, notes: '', url: saved.path } });
   };

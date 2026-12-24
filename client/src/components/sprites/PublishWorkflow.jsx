@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Package, Rocket, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import {
@@ -92,11 +92,14 @@ function PublishHistoryList({ publications }) {
   );
 }
 
-function PublishConfirmation({ stage, bindingSettled, destLabel, publishing, publish, onCancel }) {
+function PublishConfirmation({ stage, bindingSettled, destLabel, publishing, publish, onCancel, returnFocusRef }) {
   if (!bindingSettled) return null;
   if (stage === 'publish') {
     return (
       <InlineConfirmRow
+        key="replace"
+        autoFocus
+        returnFocusRef={returnFocusRef}
         question={`Replace ${destLabel}?`}
         confirmText={publishing ? 'Publishing…' : 'Publish'}
         tone="warning"
@@ -108,6 +111,9 @@ function PublishConfirmation({ stage, bindingSettled, destLabel, publishing, pub
   if (!stage?.revision) return null;
   return (
     <InlineConfirmRow
+      key="overwrite"
+      autoFocus
+      returnFocusRef={returnFocusRef}
       question={<>
         {stage.changed && 'The binding or files changed. '}Overwrite these files in {stage.appLabel}?
         {stage.paths.map((path) => <code key={path} className="block break-all">{path}</code>)}
@@ -135,6 +141,7 @@ export default function PublishWorkflow({
   const apps = useSidebarApps({ includeDetails: true });
   // 'publish' opens the initial confirmation. A 409 supplies the overwrite review.
   const [confirmStage, setConfirmStage] = useState(null);
+  const publishRef = useRef(null);
   const {
     binding, setBindingField, bindingDirty,
     contract, setContractField, setTrackCount, clearContract, fillFromAtlas,
@@ -283,6 +290,7 @@ export default function PublishWorkflow({
             </button>
             {!confirmStage && (
               <button
+                ref={publishRef}
                 onClick={() => setConfirmStage('publish')}
                 disabled={!canPublish}
                 title={bindingDirty ? 'Save the binding first' : undefined}
@@ -299,6 +307,7 @@ export default function PublishWorkflow({
             publishing={publishing}
             publish={publish}
             onCancel={() => setConfirmStage(null)}
+            returnFocusRef={publishRef}
           />
         </div>
       </div>

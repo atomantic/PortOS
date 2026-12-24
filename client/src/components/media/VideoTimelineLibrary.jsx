@@ -5,6 +5,8 @@ import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import { assetUrl } from '../../lib/videoTimelineModel';
 import ListLoadError from '../ui/ListLoadError';
+import useMounted from '../../hooks/useMounted';
+import readAudioDuration from '../../lib/readAudioDuration';
 
 const LIBRARY_TABS = [
   { id: 'clips', label: 'Clips', icon: Film },
@@ -73,10 +75,19 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
     if (libraryTab === 'audio' && tab !== 'audio') stopAudition();
     setLibraryTab(tab);
   };
-  const addBedAtPlayhead = useCallback((track) => {
+  const mounted = useMounted();
+  const readingRef = useRef(new Set());
+  const addBedAtPlayhead = useCallback(async (track) => {
     stopAudition();
-    addBed(track, playheadRef.current, total);
-  }, [addBed, playheadRef, stopAudition, total]);
+    const playhead = playheadRef.current;
+    if (track.durationSec > 0) { addBed(track, playhead, total); return; }
+    // Most library files have no stored length, so read it from the file before placing it.
+    if (readingRef.current.has(track.filename)) return;
+    readingRef.current.add(track.filename);
+    const durationSec = await readAudioDuration(assetUrl('music', track.filename));
+    readingRef.current.delete(track.filename);
+    if (mounted.current) addBed(durationSec ? { ...track, durationSec } : track, playhead, total);
+  }, [addBed, mounted, playheadRef, stopAudition, total]);
 
   const catalogNotice = ({ loadFailure, pending, retry }) => {
     if (!loadFailure) return null;

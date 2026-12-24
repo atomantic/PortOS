@@ -137,7 +137,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
           {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
         </RenderShotsFold>
       )}
-      <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
+      <ol aria-label="Shot list" className="@container min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
         {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;
           const status = statuses.get(item.sceneId);
@@ -150,18 +150,18 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                 ref={active ? current : null}
                 onClick={() => select(item)}
                 aria-current={active ? 'true' : undefined}
-                className={`grid min-h-8 min-w-0 flex-1 grid-cols-[auto_auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
+                className={`grid min-h-8 min-w-0 flex-1 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-0.5 px-2 py-1 @max-[26rem]:gap-x-1.5 @max-[26rem]:px-1.5 @[26rem]:grid-cols-[auto_auto_1fr_auto] text-left text-xs transition-colors pointer-coarse:min-h-11 ${
                   active ? 'bg-port-accent/15 text-port-text' : 'hover:bg-port-border/30 text-port-text'
                 }`}
               >
-                <span className="grid h-7 w-10 place-items-center overflow-hidden rounded bg-port-bg">
+                <span className="row-span-2 grid h-7 w-10 place-items-center @[26rem]:row-span-1 overflow-hidden rounded bg-port-bg">
                   {posters.has(item.sceneId) ? <MediaImage thumbnail src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
-                <span className="min-w-0 truncate" title={`${item.sceneId} · ${item.direction || item.heading}`}>
+                <span className="col-span-2 col-start-2 row-start-2 min-w-0 truncate @[26rem]:col-span-1 @[26rem]:col-start-3 @[26rem]:row-start-1" title={`${item.sceneId} · ${item.direction || item.heading}`}>
                   <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
                 </span>
-                <span className="flex shrink-0 items-center gap-1">
+                <span className="col-start-3 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1 @[26rem]:col-start-4 @[26rem]:shrink-0 @[26rem]:flex-nowrap">
                   {rendering.has(item.sceneId) && (
                     <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
                   )}
@@ -199,9 +199,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                   </span>
                 </span>
               </button>
-              <button type="button" className="port-studio-btn mr-1 shrink-0" onClick={() => onOpenEditor(item)}
-                title="Open shot editor" aria-label={`Review takes for shot ${item.number}`}>
-                <FilmIcon size={13} aria-hidden="true" />{plural(item.takes.length, 'take')}
+              <button type="button" className="port-studio-btn mr-1 shrink-0 @max-[26rem]:gap-1 @max-[26rem]:px-1.5" onClick={() => onOpenEditor(item)}
+                title={`Open shot editor · ${plural(item.takes.length, 'take')}`} aria-label={`Review takes for shot ${item.number}`}>
+                <FilmIcon size={13} aria-hidden="true" />
+                <span className="@[26rem]:hidden">{formatCount(item.takes.length)}</span>
+                <span className="hidden @[26rem]:inline">{plural(item.takes.length, 'take')}</span>
               </button>
             </li>
           );

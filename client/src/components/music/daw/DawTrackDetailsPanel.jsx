@@ -99,6 +99,9 @@ export default function DawTrackDetailsPanel({
   const [libraryError, setLibraryError] = useState(null);
   const [library, setLibrary] = useState([]);
   const [modalRender, setModalRender] = useState(null);
+  const sectionRef = useRef(null);
+  // Set when the take details dialog closes on a delete, whose Details button goes away too.
+  const focusPanelAfterDialogRef = useRef(false);
   const [remix, setRemix] = useState(null);
   const [chiptuneRemix, setChiptuneRemix] = useState(null);
   const [genMode, setGenMode] = useState('audio');
@@ -176,6 +179,13 @@ export default function DawTrackDetailsPanel({
   const refresh = useCoalescedRead(reread);
   useSocketEvent('track:changed', refresh, { reconcile: refresh });
   useSocketEvent('album:changed', refresh);
+
+  // An effect, because the closing dialog hands focus back to its opener first.
+  useEffect(() => {
+    if (modalRender || !focusPanelAfterDialogRef.current) return;
+    focusPanelAfterDialogRef.current = false;
+    focusGroup(sectionRef.current?.closest('[role="tabpanel"], [role="dialog"]'));
+  }, [modalRender]);
 
   const persisted = creating ? null : track;
   const overLimit = isTextOverLimit(form.prompt, TRACK_PROMPT_MAX) || isTextOverLimit(form.lyrics, TRACK_LYRICS_MAX);
@@ -417,7 +427,7 @@ export default function DawTrackDetailsPanel({
   }
 
   return (
-    <section aria-label="Track details" className="space-y-3">
+    <section ref={sectionRef} aria-label="Track details" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-accent/30 bg-port-accent/5 p-2">
         <div className="min-w-0">
           <p className="text-xs font-medium text-port-text">Generate wizard</p>
@@ -649,7 +659,7 @@ export default function DawTrackDetailsPanel({
 
           {activeFilename && (
             <>
-              <TrackStems key={JSON.stringify([persisted.id, activeFilename])} track={persisted} onSaved={setTrack} />
+              <TrackStems key={JSON.stringify([persisted.id, activeFilename])} track={persisted} />
               <TrackSyncedLyricsPanel key={`${persisted.id}/${activeFilename}`} trackId={persisted.id} audioFilename={activeFilename} hasLyrics={Boolean(persisted.lyrics?.trim())} />
             </>
           )}
@@ -681,7 +691,7 @@ export default function DawTrackDetailsPanel({
           onClose={() => setModalRender(null)}
           onSelect={selectRender}
           onRemix={remixRender}
-          onDelete={deleteRender}
+          onDelete={(take) => { focusPanelAfterDialogRef.current = true; deleteRender(take); }}
           onSendToVideo={(rr) => rr?.audioFilename && navigate(`/media/video?mode=a2v&audioFilename=${encodeURIComponent(rr.audioFilename)}`)}
         />
       )}

@@ -13,14 +13,14 @@ export function describeAgentPin(pin, providers = []) {
  * an account's agent defaults. Submits `{ provider, model, effort }` with null
  * for each Auto choice, so the server can tell "Auto" from "not chosen".
  */
-export default function GitHubAgentPinForm({ pin, label, submitLabel, busy = false, onSubmit, onCancel, children }) {
+export default function GitHubAgentPinForm({ pin, label, submitLabel, busy = false, onSubmit, onCancel, children, ref }) {
   const picker = useRunWithPicker({ preselectDefaults: false, seed: pin });
   const submit = (event) => {
     event.preventDefault();
     onSubmit({ provider: picker.pin.provider || null, model: picker.pin.model || null, effort: picker.pin.effort || null });
   };
   return (
-    <form onSubmit={submit} aria-label={label} className="mt-2 min-w-0 space-y-2 rounded-lg border border-port-border bg-port-bg p-3">
+    <form ref={ref} onSubmit={submit} aria-label={label} className="mt-2 min-w-0 space-y-2 rounded-lg border border-port-border bg-port-bg p-3">
       <span className="flex items-center gap-1.5 text-xs text-gray-400"><Bot size={12} aria-hidden="true" /> Run with</span>
       <ProviderModelSelector {...picker.selectorProps} compact />
       {children}

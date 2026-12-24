@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import {
   TRACK_TITLE_MAX,
   cancelTrackStems,
@@ -21,10 +22,10 @@ const MODE_LABELS = {
   '6-stem': '6 stems · Vocals, drums, bass, guitar, piano and other',
 };
 
-const actionClass = 'inline-flex min-h-10 items-center rounded-lg border border-port-border bg-port-bg px-3 text-sm text-port-text hover:border-port-accent focus-visible:outline-port-accent disabled:opacity-50';
+const actionClass = 'inline-flex min-h-10 items-center rounded-lg border border-port-border bg-port-bg px-3 text-sm text-port-text hover:border-port-accent focus-visible:outline-port-accent disabled:opacity-50 aria-disabled:opacity-50';
 const displayName = (stem) => stem[0].toUpperCase() + stem.slice(1);
 
-function TrackStemControls({ track, onSaved }) {
+function TrackStemControls({ track }) {
   const [mode, setMode] = useState('vocals-2');
   const [modes, setModes] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -54,6 +55,8 @@ function TrackStemControls({ track, onSaved }) {
     startErrorFallback: 'Could not start stem separation',
   });
 
+  const jobButtonRef = useSwapFocus(slot.active);
+
   useEffect(() => {
     let live = true;
     setLoadError(null);
@@ -75,8 +78,7 @@ function TrackStemControls({ track, onSaved }) {
     const suffix = ` - ${displayName(stem)}`;
     const title = `${track.title.slice(0, TRACK_TITLE_MAX - suffix.length)}${suffix}`;
     try {
-      const created = await createTrack({ title, audioFilename: filename, artistId: track.artistId || '', artist: track.artist || '' }, { silent: true });
-      onSaved(created);
+      await createTrack({ title, audioFilename: filename, artistId: track.artistId || '', artist: track.artist || '' }, { silent: true });
       toast.success(`Saved ${title}`);
     } catch (error) {
       toast.error(error.message || 'Could not save stem as a track');
@@ -95,10 +97,15 @@ function TrackStemControls({ track, onSaved }) {
             {Object.entries(MODE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <button type="button" className={actionClass} disabled={slot.active || !modes} onClick={() => slot.start(mode)}>
-          Separate stems
-        </button>
-        {slot.jobId ? <button type="button" className={actionClass} onClick={slot.cancel}>Cancel</button> : null}
+        {slot.active ? (
+          <button key="cancel" ref={jobButtonRef} type="button" className={actionClass} disabled={!slot.jobId} onClick={slot.cancel}>
+            Cancel
+          </button>
+        ) : (
+          <button key="separate" ref={jobButtonRef} type="button" className={actionClass} disabled={!modes} onClick={() => slot.start(mode)}>
+            Separate stems
+          </button>
+        )}
       </div>
 
       {slot.active ? (
@@ -120,7 +127,7 @@ function TrackStemControls({ track, onSaved }) {
                 <span className="text-sm text-port-text">{displayName(stem)}</span>
                 <audio aria-label={`Audition ${stem}`} controls preload="none" src={trackAudioUrl(filename)} className="h-10 w-56 max-w-full" />
                 <a href={trackAudioUrl(filename)} download={`${stem}.wav`} className={actionClass} aria-label={`Download ${stem}`}>Download</a>
-                <button type="button" className={actionClass} disabled={Boolean(saving)} onClick={() => void saveStem(stem, filename)} aria-label={`Save ${stem} as a track`}>
+                <button type="button" className={actionClass} aria-disabled={Boolean(saving) || undefined} onClick={() => void saveStem(stem, filename)} aria-label={`Save ${stem} as a track`}>
                   {saving === filename ? 'Saving…' : 'Save as track'}
                 </button>
               </li>
@@ -132,12 +139,12 @@ function TrackStemControls({ track, onSaved }) {
   );
 }
 
-export default function TrackStems({ track, onSaved }) {
+export default function TrackStems({ track }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="rounded-lg border border-port-border p-3">
       <button type="button" aria-expanded={open} className={actionClass} onClick={() => setOpen((value) => !value)}>Stems</button>
-      {open ? <TrackStemControls track={track} onSaved={onSaved} /> : null}
+      {open ? <TrackStemControls track={track} /> : null}
     </section>
   );
 }

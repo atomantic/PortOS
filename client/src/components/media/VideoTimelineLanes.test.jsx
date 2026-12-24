@@ -321,7 +321,8 @@ describe('AudioRow', () => {
     const name = `Audio from ${formatDateTime(file.updatedAt)}`;
     expect(screen.getByText(name)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `Play ${name}` })).toBeInTheDocument();
-    expect(screen.getByTitle(file.filename)).not.toHaveTextContent('music-0000');
+    expect(screen.getByText(name).parentElement).toHaveAttribute('title', `${name}\n${file.filename}`);
+    expect(screen.getByText(name).parentElement).not.toHaveTextContent('music-0000');
   });
 
   it('shows the title when the file has one', () => {

@@ -166,7 +166,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
                 {SURFACE_MAP_LABELS[entry.mapType]} of an image on <Link className="underline text-port-accent" to={`${ingredientPath({ id: entry.ingredientId, type: entry.type })}/3d`}>{entry.name}</Link>
               </p>
             ))}
-            {records.length === 0 && <p className="text-xs text-port-text-muted">Not on any catalog item yet. Maps are kept on a catalog item beside the image they come from, so add it to one first.</p>}
+            {records.length === 0 && mapOf.length === 0 && <p className="text-xs text-port-text-muted">Not on any catalog item yet. Maps are kept on a catalog item beside the image they come from, so add it to one first.</p>}
             {records.map((r) => (
               <div key={r.ingredientId} className="rounded border border-port-border p-2 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
