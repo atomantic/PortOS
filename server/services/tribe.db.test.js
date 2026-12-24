@@ -323,6 +323,33 @@ describe.skipIf(!runDb)('tribe touchpoint edit and delete (#25516)', () => {
   });
 });
 
+describe.skipIf(!runDb)('tribe memory link note (#26540)', () => {
+  it('keeps the stored note when the same memory is linked again without one, and replaces it when a note is typed', async () => {
+    const person = await tribe.createPerson({ name: `Example Person ${nonce}-link` });
+    createdPersonIds.push(person.id);
+    const { rows } = await query(
+      "INSERT INTO memories (type, content) VALUES ('fact', 'Example memory for link note') RETURNING id",
+    );
+    const memoryId = rows[0].id;
+
+    await tribe.linkMemory(person.id, memoryId, 'Met at the summer picnic');
+
+    await tribe.linkMemory(person.id, memoryId);
+    let stored = await query('SELECT note FROM tribe_memory_links WHERE person_id = $1 AND memory_id = $2', [person.id, memoryId]);
+    expect(stored.rows[0].note).toBe('Met at the summer picnic');
+
+    await tribe.linkMemory(person.id, memoryId, '   ');
+    stored = await query('SELECT note FROM tribe_memory_links WHERE person_id = $1 AND memory_id = $2', [person.id, memoryId]);
+    expect(stored.rows[0].note).toBe('Met at the summer picnic');
+
+    await tribe.linkMemory(person.id, memoryId, 'Birthday context');
+    stored = await query('SELECT note FROM tribe_memory_links WHERE person_id = $1 AND memory_id = $2', [person.id, memoryId]);
+    expect(stored.rows[0].note).toBe('Birthday context');
+
+    await query('DELETE FROM memories WHERE id = $1', [memoryId]).catch(() => {});
+  });
+});
+
 describe.skipIf(!runDb)('Tribe palette search', () => {
   it('matches literal fields, projects safe display data and skips deleted contacts', async () => {
     const marker = `${nonce}%_`;
