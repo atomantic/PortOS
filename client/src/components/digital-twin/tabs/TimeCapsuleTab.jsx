@@ -26,6 +26,7 @@ import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import CapsuleContents from '../CapsuleContents';
 import { formatBytes, formatDateTime, plural, timeAgo } from '../../../lib/formatters';
 import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
@@ -436,24 +437,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                       </div>
                     </div>
 
-                    {/* Data files included */}
-                    {viewingSnapshot.data && (
-                      <div>
-                        <h4 className="text-xs text-gray-500 uppercase tracking-wider mb-2">Archived Files</h4>
-                        <div className="flex flex-wrap gap-1.5">
-                          {Object.keys(viewingSnapshot.data).filter(k => k !== 'documents').map(key => (
-                            <span key={key} className="px-2 py-1 text-xs bg-port-card border border-port-border rounded text-gray-400">
-                              {key}
-                            </span>
-                          ))}
-                          {viewingSnapshot.data.documents && Object.keys(viewingSnapshot.data.documents).map(key => (
-                            <span key={key} className="px-2 py-1 text-xs bg-port-card border border-port-border rounded text-gray-400">
-                              {key}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    {viewingSnapshot.data && <CapsuleContents snapshot={viewingSnapshot} />}
 
                     {/* Traits snapshot */}
                     {viewingTraits.length > 0 && (

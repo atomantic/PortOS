@@ -11,10 +11,12 @@ vi.mock('../../../services/apiDigitalTwin.js', async (importOriginal) => ({
 }));
 
 vi.mock('../../ui/Toast');
+vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 
 import toast from '../../ui/Toast';
 import TimeCapsuleTab from './TimeCapsuleTab';
 import { listTimeCapsuleSnapshots, createTimeCapsuleSnapshot, deleteTimeCapsuleSnapshot, compareTimeCapsuleSnapshots } from '../../../services/apiDigitalTwin.js';
+import { downloadBlob } from '../../../lib/downloadBlob';
 import { pressControl } from '../../../test/pressControl.js';
 
 beforeEach(() => vi.clearAllMocks());
@@ -129,6 +131,59 @@ describe('TimeCapsuleTab personality traits (#26132)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('3 differences between the snapshots');
     expect(screen.getByText('Preferred tone').parentElement).toHaveTextContent('Preferred tonenot set → warm');
     expect(screen.getByText('Documents added').parentElement).toHaveTextContent('Documents addedA.md, B.md');
+  });
+});
+
+describe('TimeCapsuleTab contents (#26662)', () => {
+  const open = async (data) => {
+    const snapshot = { id: '12345678-abcd', label: 'First', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {}, data };
+    listTimeCapsuleSnapshots.mockResolvedValue([snapshot]);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(snapshot), { headers: { 'Content-Type': 'application/json' } })));
+    const user = userEvent.setup();
+    render(<TimeCapsuleTab />);
+    await user.click(await screen.findByRole('button', { name: /^View details of/ }));
+    await screen.findByText('Archived Files');
+    return { user, snapshot };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens documents, goals and stories by keyboard and downloads the capsule', async () => {
+    const { user, snapshot } = await open({
+      'meta.json': {},
+      'goals.json': { goals: [{ id: 'g1', title: 'Learn to sail', status: 'active', description: 'Before the summer' }] },
+      'autobiography/stories.json': { stories: [{ id: 's1', promptText: 'Your first home?', content: 'A small flat.' }] },
+      documents: { 'VALUES.md': '# My values\n\nHonesty first.' },
+    });
+    await pressControl(user, screen.getByRole('button', { name: 'VALUES.md', expanded: false }));
+    expect(screen.getByRole('heading', { name: 'My values' })).toBeInTheDocument();
+    expect(screen.getByText('Honesty first.')).toBeInTheDocument();
+
+    await pressControl(user, screen.getByRole('button', { name: 'Goals (1)' }));
+    expect(screen.getByRole('listitem')).toHaveTextContent('Learn to sail · activeBefore the summer');
+    await pressControl(user, screen.getByRole('button', { name: 'Life stories (1)' }));
+    expect(screen.getByText('Your first home?')).toBeInTheDocument();
+    expect(screen.getByText('A small flat.')).toBeInTheDocument();
+    expect(screen.getByText('meta.json')).toBeInTheDocument();
+    expect(screen.queryByText('goals.json')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Download capsule' }));
+    const [text, filename] = downloadBlob.mock.calls[0];
+    expect(JSON.parse(text)).toEqual(snapshot);
+    expect(filename).toBe('time-capsule-2026-01-01-12345678.json');
+  });
+
+  it.each([
+    ['no goals, stories or documents', { 'meta.json': {} }],
+    ['nothing', {}],
+  ])('opens an older capsule with %s', async (_name, data) => {
+    await open(data);
+    expect(screen.queryByRole('button', { name: /^(Goals|Life stories)/ })).toBeNull();
+  });
+
+  it('reads the stories of an older capsule that kept a bare list', async () => {
+    const { user } = await open({ 'autobiography/stories.json': [{ id: 's1', content: 'An old story.' }] });
+    await user.click(screen.getByRole('button', { name: 'Life stories (1)' }));
+    expect(screen.getByText('An old story.')).toBeInTheDocument();
   });
 });
 
