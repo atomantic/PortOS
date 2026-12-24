@@ -39,7 +39,7 @@ export function useMaskShapes({ canvasRef, dims, tool, brushSize, onPointAt }) {
   }, [canvasRef]);
 
   const handlePointerDown = useCallback((e) => {
-    if (!dims || activePointerIdRef.current !== null) return;
+    if (e.button > 0 || !dims || activePointerIdRef.current !== null) return;
     e.preventDefault();
     const { x, y } = toNatural(e);
     if (onPointAt?.(x, y) === true) return;

@@ -42,6 +42,14 @@ describe('useMaskShapes', () => {
     expect(result.current.inProgress).toBeNull();
   });
 
+  it('paints nothing with the right mouse button', () => {
+    const { result } = setup();
+    const event = { clientX: 20, clientY: 30, pointerId: 1, button: 2, preventDefault: vi.fn() };
+    act(() => result.current.pointerHandlers.onPointerDown(event));
+    act(() => result.current.pointerHandlers.onPointerUp(event));
+    expect(result.current.shapes).toEqual([]);
+  });
+
   it('commits one rectangle on cancellation and paints a white box on a black natural-size canvas', () => {
     const { result, rerender, pointer } = setup({ tool: 'rect' });
     pointer('onPointerDown', 25, 35);

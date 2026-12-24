@@ -89,7 +89,7 @@ function AnnotationCanvas({
   const handlePointerDown = useCallback((e) => {
     // Track exactly one pointer — a second finger/palm mid-draw is ignored so
     // it can't hijack or garble the in-progress stroke on touch devices.
-    if (!dims || activePointerIdRef.current !== null) return;
+    if (e.button > 0 || !dims || activePointerIdRef.current !== null) return;
     e.preventDefault();
     activePointerIdRef.current = e.pointerId;
     // Capture so strokes continue smoothly even when the pointer leaves the
