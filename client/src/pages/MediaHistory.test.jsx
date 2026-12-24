@@ -51,7 +51,7 @@ vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind, hideWhenEmpty, allowClearFailed }) => <div data-testid="queue">{JSON.stringify({ kind, hideWhenEmpty, allowClearFailed })}</div> }));
 vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, onDelete }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}<button type="button" onClick={() => onDelete(preview)}>Delete from preview</button></div> : null }));
-vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleStar, onPreview, onClick, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
+vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleStar, onPreview, onClick, onAnnotate, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button><button type="button" onClick={() => onAnnotate?.(item)}>Annotate {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, gap, estimateExtra, children }) => <div data-testid="grid" data-gap={gap} data-estimate-extra={estimateExtra}>{items.map(children)}</div> }));
 import MediaHistory from './MediaHistory';
 
@@ -89,6 +89,13 @@ function LocationControls() {
 const open = (url = '/media/history', props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /></MemoryRouter>);
 const openTracked = (url, props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /><LocationControls /></MemoryRouter>);
 const currentLocation = () => new URL(screen.getByTestId('location').textContent, 'https://example.test');
+
+it('opens Annotate with the way back to this search', async () => {
+  openTracked('/media/history?q=fox');
+  fireEvent.click((await screen.findAllByRole('button', { name: /^Annotate / }))[0]);
+  expect(currentLocation().pathname).toMatch(/^\/media\/annotate\//);
+  expect(currentLocation().searchParams.get('returnTo')).toBe('/media/history?q=fox');
+});
 
 describe('unused media cleanup', () => {
   const summary = { replaced: { count: 61, bytes: 6100 }, unlinked: { count: 2, bytes: 0 }, projects: [{ id: 'music-video:mv-1', label: 'Music video', title: 'Example Song', count: 63 }] };
