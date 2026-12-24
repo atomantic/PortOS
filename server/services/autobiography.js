@@ -18,6 +18,7 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { deepMerge } from '../lib/objects.js';
 import { recordTombstone } from '../lib/tombstones.js';
+import { withoutNarrativeOf } from '../lib/digitalTwin/syncMerge.js';
 import { countWords } from '../lib/textUtils.js';
 import { isLocalDay, todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
@@ -525,6 +526,8 @@ export async function deleteStory(storyId) {
     if (idx === -1) return null;
 
     const removed = data.stories.splice(idx, 1)[0];
+    // A narrative woven from the deleted text repeats it.
+    data.stories = data.stories.map(s => withoutNarrativeOf(s, new Set([removed.id])));
     data.deletedStories = recordTombstone(data.deletedStories, removed.id, { keyField: 'id' });
     await saveStories(data);
     return removed;
@@ -771,14 +774,17 @@ export async function getStoryChain(storyId) {
 /**
  * Weave a story chain into a single cohesive first-person narrative.
  *
- * Takes the full chain for a story (ancestors → story → descendants, the same
- * ordering as getStoryChain) and asks the LLM to synthesize every prompt/answer
- * turn into one flowing memoir passage — the "progressively richer narrative"
- * the chained follow-ups were building toward. The result is returned to the
- * caller (not persisted as a story) so the user can review or copy it.
+ * Takes the whole chain that a story belongs to, from its first story on, and
+ * asks the LLM to synthesize every prompt/answer turn into one flowing memoir
+ * passage — the "progressively richer narrative" the chained follow-ups were
+ * building toward. The first story keeps the result as `wovenNarrative`, with
+ * the ids of the woven stories, so a later change of the chain can be told.
  */
 export async function weaveChainNarrative(storyId, { providerId, model: modelId, effort } = {}) {
-  const chain = await getStoryChain(storyId);
+  // Stamped from before the read, so an edit made mid-run still marks it out of date.
+  const wovenAt = new Date().toISOString();
+  const [first] = await getStoryChain(storyId);
+  const chain = first ? await getStoryChain(first.id) : [];
   if (chain.length === 0) return { error: 'Story not found' };
 
   const { provider, selectedModel: model } = await resolveProviderAndModel({ providerId, model: modelId });
@@ -818,9 +824,19 @@ Rules:
   const narrative = (result.text || '').trim();
   if (!narrative) return { error: 'AI returned an empty narrative' };
 
-  console.log(`📖 Autobiography narrative woven for chain of ${chain.length} stories (root ${chain[0]?.id})`);
+  const storyIds = chain.map(s => s.id);
+  const stored = await queueAutobiographyStoriesWrite(async () => {
+    const data = await loadStories();
+    if (!storyIds.every(id => data.stories.some(s => s.id === id))) return false;
+    data.stories.find(s => s.id === first.id).wovenNarrative = { text: narrative, storyIds, wovenAt };
+    await saveStories(data);
+    return true;
+  });
+  if (!stored) return { error: 'A story of this chain was deleted meanwhile. Weave it again.' };
 
-  return { narrative, storyCount: chain.length };
+  console.log(`📖 Autobiography narrative woven for chain of ${chain.length} stories (root ${first.id})`);
+
+  return { narrative, storyIds, wovenAt, storyCount: chain.length, firstStoryId: first.id };
 }
 
 /**

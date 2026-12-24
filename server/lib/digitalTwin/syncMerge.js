@@ -813,6 +813,22 @@ const STORY_TOMBSTONE_OPTS = { keyField: 'id' };
 // Story LWW compares the edit stamp, falling back to creation (not the max of the two).
 const storyEditStamp = (story) => story.updatedAt || story.createdAt;
 
+// A model's text on a story carries its own stamp and leaves the story's edit stamp alone, so the newer edit of the
+// story must not take it away.
+const withNewerNarrative = (story, other) => {
+  const theirs = other.wovenNarrative;
+  if (!isPlainObject(theirs)) return story;
+  return !story.wovenNarrative || compareNewerWins(theirs.wovenAt, story.wovenNarrative.wovenAt)
+    ? { ...story, wovenNarrative: theirs } : story;
+};
+
+/** The story without its woven narrative when that was made from one of the deleted stories. */
+export function withoutNarrativeOf(story, deletedIds) {
+  if (!story.wovenNarrative?.storyIds?.some((id) => deletedIds.has(id))) return story;
+  const { wovenNarrative: _woven, ...rest } = story;
+  return rest;
+}
+
 export function mergeAutobiographyStories(local, remote) {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
   if (!isPlainObject(local)) return { merged: remote, changed: true };
@@ -827,13 +843,14 @@ export function mergeAutobiographyStories(local, remote) {
     if (!isPlainObject(rs) || typeof rs.id !== 'string' || rs.id === '') continue;
     const ls = byId.get(rs.id);
     if (!ls) { byId.set(rs.id, rs); continue; }
-    if (compareNewerWins(storyEditStamp(rs), storyEditStamp(ls))) byId.set(rs.id, rs);
+    byId.set(rs.id, compareNewerWins(storyEditStamp(rs), storyEditStamp(ls)) ? withNewerNarrative(rs, ls) : withNewerNarrative(ls, rs));
   }
 
   const { survivors, pruned: deletedStories } = settleTombstones(
     Array.from(byId.values()).map((st) => [st.id, st]), tombstonesUnion, 'id'
   );
-  const stories = survivors.map(([, st]) => st)
+  const deletedIds = new Set(deletedStories.map((t) => t.id));
+  const stories = survivors.map(([, st]) => withoutNarrativeOf(st, deletedIds))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const localUsed = Array.isArray(local.usedPrompts) ? local.usedPrompts : [];
