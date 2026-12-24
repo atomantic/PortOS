@@ -58,7 +58,7 @@ describe('local confidence and answered questions', () => {
     expect(await gapFor('values')).toBeUndefined();
     expect(await gapFor('communication')).toBeUndefined();
     expect(await gapFor('neuroticism')).toBeUndefined();
-    expect(await gapFor('boundaries')).toMatchObject({ answerCount: 1 });
+    expect(await gapFor('boundaries')).toMatchObject({ evidenceCount: 1 });
     // No answers: unchanged.
     expect(first.dimensions.agreeableness).toBe(before.agreeableness);
   });

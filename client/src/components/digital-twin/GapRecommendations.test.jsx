@@ -18,7 +18,7 @@ import GapRecommendations from './GapRecommendations';
 import NextActionBanner from './NextActionBanner';
 import InterviewTab from './tabs/InterviewTab';
 
-const gaps = [{ dimension: 'neuroticism', confidence: 0.2, answerCount: 1, suggestedCategory: 'personality_assessments' }];
+const gaps = [{ dimension: 'neuroticism', confidence: 0.2, evidenceCount: 1, requiredEvidence: 5, suggestedCategory: 'personality_assessments' }];
 const Address = () => { const { pathname, search } = useLocation(); return <output>{pathname + search}</output>; };
 
 describe('a gap card', () => {

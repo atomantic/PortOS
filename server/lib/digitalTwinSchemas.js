@@ -315,7 +315,8 @@ export const confidenceDimensionEnum = z.enum([
 export const gapRecommendationSchema = z.object({
   dimension: confidenceDimensionEnum,
   confidence: z.number().min(0).max(1),
-  answerCount: z.number().int().min(0),
+  evidenceCount: z.number().int().min(0),
+  requiredEvidence: z.number().int().min(1),
   suggestedQuestions: z.array(z.string().max(500)).max(5),
   suggestedCategory: enrichmentCategoryEnum.optional()
 });

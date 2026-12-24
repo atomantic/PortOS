@@ -808,7 +808,8 @@ export function generateGapRecommendations(dimensions, answerCounts = {}) {
       gaps.push({
         dimension,
         confidence: score,
-        answerCount: answerCounts[dimension] ?? 0,
+        evidenceCount: answerCounts[dimension] ?? 0,
+        requiredEvidence: 5, // Not shown: stored gaps and older peers need the field to pass the schema.
         suggestedQuestions: config?.questions || [],
         suggestedCategory: config?.suggestedCategory || 'core_memories'
       });

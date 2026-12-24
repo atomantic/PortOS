@@ -98,7 +98,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                     </span>
                   </div>
                   <div className="text-xs text-gray-500 mt-1">
-                    {plural(gap.answerCount, 'answer')} • {Math.round(gap.confidence * 100)}% confidence
+                    {plural(gap.evidenceCount, 'answer')} • {Math.round(gap.confidence * 100)}% confidence
                   </div>
                 </div>
                 <button
