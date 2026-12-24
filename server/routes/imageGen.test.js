@@ -463,11 +463,13 @@ describe('Image Gen Routes', () => {
       expect(response.body.connected).toBe(false);
     });
 
-    it('gives the paths of a runtime remedy to an operator only', async () => {
-      const status = { connected: false, mode: 'local', reason: 'Not installed', remedy: { kind: 'install-torch-venv', label: 'Install runtime', venvPath: '/example/HOST-venv', pythonPath: '/example/HOST-python' } };
-      imageGen.checkConnection.mockResolvedValue(status);
+    it('gives the paths of a runtime remedy and the raw cause to an operator only', async () => {
+      const status = { connected: false, mode: 'local', reason: 'Not installed', remedy: { kind: 'install-torch-venv', label: 'Install runtime' } };
+      imageGen.checkConnection.mockResolvedValue({
+        ...status, technicalDetail: 'spawn /example/HOST-bin/codex ENOENT', remedy: { ...status.remedy, venvPath: '/example/HOST-venv', pythonPath: '/example/HOST-python' },
+      });
       const { device } = await expectHostDetailsHidden(['/api/image-gen', imageGenRoutes], '/status', /HOST-/);
-      expect(device).toEqual({ ...status, remedy: { kind: 'install-torch-venv', label: 'Install runtime' } });
+      expect(device).toEqual(status);
     });
 
     it('forwards a valid ?mode= query into checkConnection', async () => {
