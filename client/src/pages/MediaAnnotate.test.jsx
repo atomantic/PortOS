@@ -376,6 +376,21 @@ describe('MediaAnnotate saved-state safety', () => {
     expect(screen.getByTitle('Clear all strokes')).toBeDisabled();
   });
 
+  it('brings every cleared stroke back, and the next Undo removes the last one', async () => {
+    const three = ['#111111', '#222222', '#333333'].map((color) => ({ ...SAVED[0], color }));
+    getMediaSketch.mockResolvedValueOnce({ sketch: { strokes: three } });
+    saveMediaSketch.mockResolvedValue({ sketch: {} });
+    renderSketch();
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Clear all strokes')));
+    fireEvent.click(screen.getByTitle('Undo clear'));
+    fireEvent.click(screen.getByTitle('Save sketch'));
+    await waitFor(() => expect(saveMediaSketch.mock.calls.at(-1)?.[1].strokes).toEqual(three));
+
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Undo last stroke')));
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Save sketch')));
+    await waitFor(() => expect(saveMediaSketch.mock.calls.at(-1)[1].strokes).toEqual(three.slice(0, 2)));
+  });
+
   it('does not offer to restore the previous picture strokes after navigating to another one', async () => {
     const A = 'sketch:11111111-1111-1111-1111-111111111111';
     const B = 'sketch:22222222-2222-2222-2222-222222222222';
