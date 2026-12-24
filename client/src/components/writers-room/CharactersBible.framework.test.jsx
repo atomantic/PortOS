@@ -63,12 +63,7 @@ describe('CharactersBible — narrative framework editing (#6417)', () => {
     const [workId, characterId, payload] = updateWritersRoomCharacter.mock.calls[0];
     expect(workId).toBe('wr-work-1');
     expect(characterId).toBe('wr-char-1');
-    expect(payload).toMatchObject({ lie: LIE, need: NEED });
-    // Untouched framework fields ride along as their empty value so the server
-    // sees an explicit state, and the authored Ghost is preserved verbatim.
-    expect(payload.ghost).toBe(CHARACTER.ghost);
-    expect(payload.arcType).toBeNull();
-    expect(payload.secrets).toEqual([]);
+    expect(payload).toEqual({ lie: LIE, need: NEED });
 
     // Reload: a fresh mount refetches and renders what the server persisted.
     unmount();
