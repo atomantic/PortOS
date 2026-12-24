@@ -13,6 +13,8 @@ const SONG_STATE_FIELDS = ['audioAnalysis', 'midiTranscription', 'vocalStemFilen
 // `lyricMarkers` point into `lyricCues`, and `lyricTimingMasterFilename` names the file those cues were timed on.
 const EDIT_FIELDS = [...SONG_SOURCE_FIELDS, 'audioLayers', 'soundBed', 'lyricCues', 'lyricMarkers', 'lyricTimingMasterFilename',
   'phrases', 'composition', 'filmLook', 'renderHistoryId'];
+// Timed on the song beside the shots; removing a range moves and trims them too (rangeRemoval.js).
+const TIMED_FIELDS = ['titleCard', 'voiceOverLines', 'previz'];
 // The basis names the timing `draft.timingStatus` was verified on; it matches only that timing again.
 const REVIEW_FIELDS = ['draft', 'alignmentBasis'];
 
@@ -27,6 +29,7 @@ const settled = (revision) => (revision?.status === 'selected' ? revision : null
 export function cutDataOf(project) {
   return structuredClone({
     ...pick(project, [...EDIT_FIELDS, ...SONG_STATE_FIELDS]),
+    timed: pick(project, TIMED_FIELDS),
     audioTimingRevisions: project.audioTimingRevisions ?? [],
     scenes: (project.scenes || []).map(({ takes: _takes, lastFailure: _lastFailure, ...shot }) => shot),
     productionReview: pick(project.productionReview, REVIEW_FIELDS),
@@ -87,7 +90,9 @@ export function restoreCutRecord(project, data, { renderDependencies = null, now
   const base = songChanged ? onCutSong(project, data) : project;
   const shots = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
   const scenes = data.scenes.map((shot) => restoreShot(shot, shots.get(shot.sceneId), now));
-  const next = touchProjectRecord(putBack(base, data, EDIT_FIELDS), structuredClone({
+  // A cut from before it kept `timed` says nothing about those fields, so the current ones stay.
+  const edit = data.timed ? putBack(base, data.timed, TIMED_FIELDS) : base;
+  const next = touchProjectRecord(putBack(edit, data, EDIT_FIELDS), structuredClone({
     scenes,
     status: restoredStatus(project, base, data.renderHistoryId, songChanged),
     ...restoreSongRevision(project, data.songRevision),

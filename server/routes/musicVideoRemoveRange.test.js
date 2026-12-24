@@ -184,7 +184,13 @@ describe.skipIf(!ffmpeg)('removing a time range from a Music Video', () => {
   });
 
   it('puts the whole edit back from its cut, with the hand-set tempo and the approval it had', async () => {
-    const before = await seed();
+    const timed = {
+      titleCard: { enabled: true, title: 'Example', startSec: 5, endSec: 8, outroStartSec: 9, outroEndSec: 11 },
+      voiceOverLines: [{ id: 'vo-1', text: 'Spoken inside the range', voice: 'example:voice', startSec: 5 }, { id: 'vo-2', text: 'Spoken after it', voice: 'example:voice', startSec: 9 }],
+      previz: { cuts: [{ id: 'cut-d', sceneId: 'd', startSec: 5.2, endSec: 8 }],
+        tracks: [{ id: 'track-1', keys: [1, 5, 9].map((timeSec) => ({ id: `key-${timeSec}`, timeSec })) }] },
+    };
+    const before = await seed(timed);
     await store.mutateProjectRecord(before.id, (p) => {
       const basis = productionReviewBasis(p);
       return { project: { ...p, productionReview: { ...p.productionReview, approvals: { storyboard: { basis: basis.storyboard, shotsBasis: basis.storyboardShots } } } } };
@@ -192,9 +198,12 @@ describe.skipIf(!ffmpeg)('removing a time range from a Music Video', () => {
     const approved = (project) => project.productionReview.approvals.storyboard.basis === productionReviewBasis(project).storyboard;
     const { project: edited, cut } = await removeRange(before.id, { startSec: 4, endSec: 6 });
     expect(approved(edited)).toBe(true);
+    expect(edited.voiceOverLines.map(({ id, startSec }) => [id, startSec])).toEqual([['vo-2', 7]]);
+    expect(edited.previz.tracks[0].keys.map(({ timeSec }) => timeSec)).toEqual([1, 7]);
     const { project: restored, analysisError } = await send('post', `music-video/${before.id}/cuts/${cut.id}/restore`);
     expect(analysisError).toBeNull();
     expect(spans(restored)).toEqual(SPANS);
+    expect(restored).toMatchObject(timed);
     expect(restored).toMatchObject({ status: 'ready', trackId: track.id, audioAnalysis: ANALYSIS, audioTimingRevisions: [] });
     expect(restored.trackRenderId ?? null).toBeNull();
     // A cut on the edited song brings that song back too.
