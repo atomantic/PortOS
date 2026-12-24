@@ -35,12 +35,24 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     return { t: Math.min(time, duration), playing: since != null && time < duration };
   }, [duration]);
 
-  const preview = useCallback((time, playing = false) => {
+  // The stretches `playRanges` still has to play; any other seek, play or pause drops them.
+  const queue = useRef([]);
+  const move = useCallback((time, playing) => {
     const t = playing && time >= duration ? 0 : Math.min(duration, time);
     clock.current = { t, since: playing ? performance.now() : null };
     setPosition({ t, playing });
     setError('');
   }, [duration]);
+  const preview = useCallback((time, playing = false) => {
+    queue.current = [];
+    move(time, playing);
+  }, [move]);
+  // Plays each `{ startSec, endSec }` in turn, then stops at the last one's end.
+  const playRanges = useCallback((ranges) => {
+    if (!ranges.length) return;
+    queue.current = [...ranges];
+    move(ranges[0].startSec, true);
+  }, [move]);
   useEffect(() => { preview(start); }, [preview, start]);
 
   const shot = timelineShotAt(scenes, position.t);
@@ -49,8 +61,14 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     let frame;
     const tick = () => {
       const next = read();
-      if (stopAt !== null && next.t >= stopAt) preview(stopAt);
-      else if (loopShot && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
+      const range = queue.current[0];
+      if (range && next.t >= range.endSec - 1e-3) {
+        queue.current.shift();
+        if (queue.current.length) move(queue.current[0].startSec, true);
+        else move(range.endSec, false);
+      }
+      else if (stopAt !== null && next.t >= stopAt) preview(stopAt);
+      else if (loopShot && !range && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
       else if (!next.playing || !shot) preview(duration);
       else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
         // A track starting or stopping between whole seconds must do so on time.
@@ -60,7 +78,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, duration, shot, soundtrack, loopShot, stopAt]);
+  }, [position, read, preview, move, duration, shot, soundtrack, loopShot, stopAt]);
 
   const sync = useCallback((media, offset, onFail, stopAt = null, timing = null) => {
     if (!media?.readyState) return;
@@ -128,5 +146,5 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0), undefined, null, shotTiming);
     for (const track of soundtrack) syncTrack(trackMedia.current.get(soundtrackTrackKey(track)), track);
   }, [position, shot, sync, soundtrack, syncTrack, clipStarts, shotTiming]);
-  return { read, preview, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack };
+  return { read, preview, playRanges, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack };
 }

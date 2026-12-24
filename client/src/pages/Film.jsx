@@ -88,6 +88,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const [rename, setRename] = useState(false);
   const mounted = useMounted();
   const playingShotRef = useRef(null);
+  // A "Play changes" or "Compare" from the header, held until the lazily loaded workspace takes it.
+  const [changeRequest, setChangeRequest] = useState(null);
   const [scriptEditReset, setScriptEditReset] = useState(0);
   // Auditions and the narration take are valid in any copy of this text, so they outlive the workspace remount a new version causes.
   const [takes, setTakes] = useState({});
@@ -155,6 +157,10 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   }, [navigate, base]);
 
   const handleOpenCast = () => handleFocusPanel('cast');
+  const handleChangeRequest = (next) => {
+    setChangeRequest(next);
+    if (script) onView(next.shotId ?? next.shotIds[0], false);
+  };
 
   const subtitle = revision?.label
     ? `${revision.label} · ${formatDateTime(data.updatedAt)}`
@@ -184,7 +190,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               playingShotRef={playingShotRef} shotId={shotId} takes={takes} castLoaded={castLoaded} soundtrack={soundtrack}
               finishing={finishing} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
               onView={onView} onOpenCast={handleOpenCast} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
-              onReplaceBody={replaceBody} />
+              onReplaceBody={replaceBody} onChangeRequest={handleChangeRequest} />
           }
         />
       }
@@ -234,6 +240,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onReplaceBody={replaceBody}
             onView={onView}
             playingShotRef={playingShotRef}
+            changeRequest={changeRequest}
+            onChangeRequestTaken={() => setChangeRequest(null)}
             dockLayout={dock.layout}
             panelRequest={dock.panelRequest}
             onDockLayoutChange={dock.setLayout}

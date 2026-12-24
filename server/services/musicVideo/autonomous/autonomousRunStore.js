@@ -24,6 +24,7 @@ import { getTrack } from '../../tracks/index.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { supportsSourceAudioWindow } from '../../federatedMedia/sourceAudio.js';
 import { autonomousRunHoldsIdea } from '../../../lib/musicVideo/musicVideoAutonomous.js';
+import { maintenance, maintenanceEnded } from '../../../lib/maintenanceAdmission.js';
 
 export const mutateProjectRecord = (id, transform) => mutateRecord(id, transform, { source: 'orchestrator' });
 
@@ -181,6 +182,28 @@ export async function ownsProduction(projectId, productionRunId) {
 
 export const RENDER_STEP = 'rendering';
 export const CAST_STEP = 'cast-and-sets';
+
+// projectId → the one continuation waiting for a maintenance hold to end. In memory only:
+// after a restart the run reads interrupted, and only an explicit Resume continues it.
+const maintenanceWaits = new Map();
+
+export function dropMaintenanceWait(projectId) {
+  maintenanceWaits.get(projectId)?.abort();
+  maintenanceWaits.delete(projectId);
+}
+
+/** Run `resume` when the hold ends, replacing any earlier wait. `resume` rechecks the run. */
+export function resumeAfterMaintenance(projectId, resume) {
+  dropMaintenanceWait(projectId);
+  const controller = new AbortController();
+  maintenanceWaits.set(projectId, controller);
+  console.log(`⏸️ Autonomous music video for ${short(projectId)} waits for maintenance to end`);
+  maintenanceEnded(maintenance, controller.signal).then(async (ended) => {
+    if (!ended) return;
+    maintenanceWaits.delete(projectId);
+    await resume();
+  }).catch((err) => parkReconcileFailure(projectId, err, 'could not continue after maintenance'));
+}
 
 export function logParkedRun(run, status, error) {
   const log = status === 'failed' ? console.error : status === 'completed' ? console.log : console.warn;

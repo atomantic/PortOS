@@ -10,7 +10,7 @@ import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -25,6 +25,19 @@ import {
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
 const router = Router();
+
+// Film versions (#25769): every version's one-line change summary, then one version's changed shots.
+router.get('/works/:id/versions', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listFilmVersions } = await import('../../services/writersRoom/film/versionChanges.js');
+  res.json(await listFilmVersions(req.params.id));
+}));
+
+router.get('/works/:id/versions/:draftId/changes', asyncHandler(async (req, res) => {
+  const query = validateRequest(filmVersionChangesQuerySchema, req.query);
+  const { getFilmVersionChanges } = await import('../../services/writersRoom/film/versionChanges.js');
+  res.json(await getFilmVersionChanges(req.params.id, req.params.draftId, query));
+}));
 
 router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
@@ -247,6 +260,13 @@ router.post('/works/:id/film/shots/:shotId/refine/reference/runs/:runId', asyncH
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
   res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
+}));
+
+// The built files a version's Follow shots tracks play in rehearsal, made now when its shots changed since the last build.
+router.post('/works/:id/versions/:draftId/soundtrack/follow-shots', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { buildFollowShots } = await import('../../services/writersRoom/film/followShotsBuild.js');
+  res.json(await buildFollowShots(req.params.id, req.params.draftId));
 }));
 
 router.post('/works/:id/versions/:draftId/soundtrack/audio-cue/preview', asyncHandler(async (req, res) => {

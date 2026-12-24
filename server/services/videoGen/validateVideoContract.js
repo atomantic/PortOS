@@ -449,6 +449,10 @@ export async function resolveVideoRequestModel({ backend, body, uploads, setting
     );
   }
 
+  // A FableLoom scene and a Music Video shot ask for a silent clip; a model that always renders its audio track is not asked to mute it.
+  if (backend === VIDEO_GEN_MODE.LOCAL && (body.musicVideo?.projectId || body.fableLoom) && effectiveModel?.supportsDisableAudio === false) {
+    delete body.disableAudio;
+  }
   const musicVideoContractMode = await prepareMusicVideoShot({ backend, body, uploads, effectiveModel });
   // Reference inputs condition a local reference-to-video model only; a hosted
   // lane would enqueue an ordinary render that silently ignores them.
@@ -464,9 +468,6 @@ async function prepareMusicVideoShot({ backend, body, uploads, effectiveModel })
   // against the model its kind of shot needs (musicVideoLocalModels.js).
   let musicVideoContractMode = null;
   if (backend === VIDEO_GEN_MODE.LOCAL && body.musicVideo?.projectId) {
-    // A clip's own audio never reaches the music video (the song does), so a
-    // model that always renders its audio track is not asked to mute it.
-    if (effectiveModel?.supportsDisableAudio === false) delete body.disableAudio;
     const unsized = body.width == null && body.height == null;
     const audioOnlyModel = !!effectiveModel && (!body.mode || body.mode === 'image') && !localModelRendersCutaway(effectiveModel);
     const project = unsized || audioOnlyModel

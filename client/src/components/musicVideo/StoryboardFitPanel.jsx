@@ -4,6 +4,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { fitMusicVideoToStoryboard } from '../../services/apiStoryboards.js';
 import { formatCount, formatTimecode, plural } from '../../lib/formatters';
 import { fitStoryboardToSong, STORYBOARD_FIT_MIN_SHOT_SEC, storyboardFitSong } from '../../../../server/lib/storyboard/storyboardFit.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 const SNAP_LABELS = { start: 'Song start', section: 'On a section', lyric: 'On a sung line', downbeat: 'On a downbeat', picked: 'Your pick' };
@@ -19,6 +20,7 @@ const MARK_KINDS = { section: 'Section', lyric: 'Line' };
  */
 export default function StoryboardFitPanel({ project, board, disabled, onFitted, onBoardStale }) {
   const [open, setOpen] = useState(false);
+  const openRef = useSwapFocus(open);
   const [starts, setStarts] = useState({});
   const [confirming, setConfirming] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -32,7 +34,7 @@ export default function StoryboardFitPanel({ project, board, disabled, onFitted,
   if (!song) return <p className="text-xs text-gray-400">Analyze the song on the Song step to fit this board to it.</p>;
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} disabled={disabled || !board.beats.length} className={actionButton}>
+      <button ref={openRef} type="button" onClick={() => setOpen(true)} disabled={disabled || !board.beats.length} className={actionButton}>
         <AudioLines size={16} aria-hidden="true" /> Fit to song
       </button>
     );
@@ -63,7 +65,7 @@ export default function StoryboardFitPanel({ project, board, disabled, onFitted,
   });
 
   return (
-    <section aria-label="Fit to song" className="space-y-2 rounded-lg border border-port-border p-2">
+    <section ref={openRef} aria-label="Fit to song" className="space-y-2 rounded-lg border border-port-border p-2">
       <p className="text-xs text-gray-400">
         {plural(fit.beats.length, 'beat')} become {plural(fit.shots.length, 'shot')} over <span className="tabular-nums">{formatTimecode(song.durationSec)}</span>, one per panel{preludeBeats > 0 && <>, after <span className="tabular-nums">{formatTimecode(preludeSec)}</span> before the song</>}. Pick where a beat starts to move it.
       </p>

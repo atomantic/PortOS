@@ -38,6 +38,8 @@ import { nullIfMissing } from '../../lib/codedError.js';
 import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
 import { blockedStageReason, closeDeliverableStreak, exhaustedDeliverableStreak } from './deliverableGate.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
+import { failedJobHold } from './sceneRetryPolicy.js';
+import { finishedJobResult } from './finishedJobResult.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 
 // The registry tool that runs Series Autopilot as a plan step. A long-running
@@ -572,6 +574,16 @@ async function handlePlanStepFailure(projectId, step) {
   );
 }
 
+// A re-plan submits a new render, so a paid job that may be billed, or a provider out
+// of quota, blocks the step for the user instead (the scene rule, sceneRetryPolicy.js).
+// The Video workspace reconciles its own receipts in handlePlanStepFailure.
+async function planJobHold(projectId, job) {
+  if ((await getProject(projectId))?.workspace === 'video') return null;
+  // A canceled job that never reached the provider cost nothing.
+  if (job.status === 'canceled' && !job.remoteSubmittedAt) return null;
+  return failedJobHold({ job, subject: 'This step' });
+}
+
 // Register a one-shot listener that settles a long-running plan step when its
 // media job reaches a terminal state. Idempotent teardown; closes the race where
 // the job already settled between dispatch returning and the listener attaching.
@@ -597,9 +609,15 @@ function armPlanJobListener(projectId, stepId, jobId, runId, expectedProductionR
     maintenance.continueSettlement(async () => {
       if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : `job ${job.status}`)) return;
       if (success) {
-        await patchPlanStep(projectId, stepId, { status: 'done', result: { jobId } }, expectedProductionRevision);
+        await patchPlanStep(projectId, stepId, { status: 'done', result: await finishedJobResult(job) }, expectedProductionRevision);
         await advanceAfterPlanStepSettled(projectId);
       } else {
+        const hold = await planJobHold(projectId, job);
+        if (hold) {
+          await patchPlanStep(projectId, stepId, { status: 'blocked', result: { jobId, jobStatus: job.status, reason: hold.reason } }, expectedProductionRevision);
+          await advanceAfterPlanStepSettled(projectId);
+          return;
+        }
         await patchPlanStep(projectId, stepId, { status: 'failed', result: { jobId, jobStatus: job.status } }, expectedProductionRevision);
         await handlePlanStepFailure(projectId, { stepId, toolName: '(long-running job)', retryCount: 0 });
       }

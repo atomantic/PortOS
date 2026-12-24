@@ -314,8 +314,8 @@ describe('budget charging', () => {
     expect(enqueued.params).not.toHaveProperty('aspectRatio');
     // Creative content the planner owns is preserved.
     expect(enqueued.params.prompt).toBe('a surreal hallway');
-    // A shorter per-beat duration wins for numFrames (6s × 30fps → 180, /8-rounded).
-    expect(enqueued.params.numFrames).toBe(184);
+    // A shorter per-beat duration wins for numFrames. The exact count follows the default model's frame grid.
+    expect(enqueued.params.numFrames / enqueued.params.fps).toBeCloseTo(6, 0);
     expect(enqueued.params.fps).toBe(30); // high quality
   });
 

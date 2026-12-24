@@ -11,6 +11,8 @@ import { ServerError } from './errorHandler.js';
 
 const scalar = z.string().optional();
 export const emptyQuerySchema = z.strictObject({});
+/** `locations=omit` packs clean copies of the media that names where it was recorded. */
+export const projectBundleStreamQuerySchema = z.strictObject({ locations: z.literal('omit').optional() });
 
 /** `?limit=&offset=` as read by `parsePagination` / `isPaginationRequested` / `paginateArray`. */
 export const paginationQuerySchema = z.object({ limit: scalar, offset: scalar });

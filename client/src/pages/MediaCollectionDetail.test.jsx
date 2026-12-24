@@ -625,7 +625,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     await selectAll(user);
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
-    expect(screen.getByText('Verifying 1 of 2…')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
     const { signal } = mockVerifyImageNow.mock.lastCall[1];
     expect(signal.aborted).toBe(false);
 
@@ -653,7 +653,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     mockListImageGallery.mockClear();
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.queryByRole('group', { name: 'Remove 3 selected?' })).toBeNull();
-    await screen.findByText('Verifying 2 of 2…');
+    await screen.findByText('2 of 2');
     expect(mockListImageGallery).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Cancel verification' }));

@@ -5,6 +5,7 @@ import { request } from '../lib/testHelper.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
 
 vi.mock('../services/askConversations.js', () => ({ eraseSources: vi.fn().mockResolvedValue(0) }));
+vi.mock('../services/activityDigest.js', () => ({ refreshDigestsAfterErase: vi.fn(async () => {}) }));
 vi.mock('../services/humanActivity.js', () => ({ deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/tribe.js', () => ({ deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }) }));
 vi.mock('../services/calendarAccounts.js', () => ({
@@ -62,6 +63,7 @@ vi.mock('../services/userTimezone.js', () => ({
 import calendarRoutes from './calendar.js';
 import * as calendarAccounts from '../services/calendarAccounts.js';
 import * as calendarSync from '../services/calendarSync.js';
+import { refreshDigestsAfterErase } from '../services/activityDigest.js';
 import * as humanActivity from '../services/humanActivity.js';
 import * as tribe from '../services/tribe.js';
 import { getUserTimezone } from '../services/userTimezone.js';
@@ -118,6 +120,7 @@ describe('Calendar Routes — normalized error handling', () => {
       expect(failed.body.error).toBe('Filesystem operation failed');
       expect(observeError).toHaveBeenCalledWith(expect.objectContaining({ status: 500 }), expect.any(Object));
       expect(io.emit).not.toHaveBeenCalledWith('calendar:changed', {});
+      humanActivity.deleteEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
       for (let attempt = 0; attempt < 2; attempt++) {
         const retried = await request(app).delete(`/api/calendar/accounts/${ACCOUNT_ID}`);
         expect(retried.status).toBe(204);
@@ -128,6 +131,7 @@ describe('Calendar Routes — normalized error handling', () => {
       ]);
       // Derived Timeline/Tribe copies go only after the cache is gone, and again on retry (#12984).
       expect(humanActivity.deleteEvents).toHaveBeenCalledTimes(2);
+      expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
       expect(eraseSources).toHaveBeenCalledTimes(2);
       const matches = eraseSources.mock.calls[0][0];
       expect(matches({ kind: 'calendar', meta: { accountId: ACCOUNT_ID } })).toBe(true);

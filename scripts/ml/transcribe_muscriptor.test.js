@@ -114,7 +114,7 @@ describe.skipIf(!python)('MuScriptor transcription CLI', () => {
     const result = run('stale-runtime');
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('MuScriptor version mismatch (installed 0.2.1, expected 0.4.0)');
-    expect(result.stderr).toContain('INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh');
+    expect(result.stderr).toContain('Start the MIDI transcription again in PortOS to repair the runtime.');
     expect(result.stderr).not.toContain('STAGE:download-model');
   });
 });

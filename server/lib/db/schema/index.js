@@ -22,6 +22,7 @@ import { userActionsDdl } from './userActions.js';
 import { featureUsageDdl } from './featureUsage.js';
 import { reviewQueueTriageDdl } from './reviewQueueTriage.js';
 import { autonomousJobNotepadsDdl } from './autonomousJobNotepads.js';
+import { conversationTextDdl } from './conversationText.js';
 import { cosTasksDdl } from './cosTasks.js';
 import { cosAgentsDdl } from './cosAgents.js';
 import { aiGraphDdl } from './aiGraph.js';
@@ -61,6 +62,7 @@ export {
   aiGraphDdl,
   usageLedgerDdl,
   peerExecutionDdl,
+  conversationTextDdl,
   catalogDdl,
   catalogIdentityDdl,
   buildCatalogIdentityViewsDdl,
@@ -107,6 +109,7 @@ export function buildUpgradeDdl() {
     ...aiGraphDdl,
     ...usageLedgerDdl,
     ...peerExecutionDdl,
+    ...conversationTextDdl,
   ];
 }
 

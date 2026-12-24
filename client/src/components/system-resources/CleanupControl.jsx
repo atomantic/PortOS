@@ -14,7 +14,7 @@ export default function CleanupControl({
   if (confirming) {
     return (
       <ConfirmButtonPair
-        prompt="Remove?"
+        prompt={candidate.confirmPrompt ?? 'Remove?'}
         confirmText="Remove"
         busyText="Removing"
         busy={busy || disabled}

@@ -8,11 +8,17 @@
 
 export const SUNO_SONG_MENU_SELECTOR = "button[aria-label^='More options']";
 
-/** Wait for an authenticated song UI or an explicit sign-in redirect. A slow UI is a timeout, not proof of logout. */
-export async function waitForSunoSongPage(page, { timeoutMs = 60_000 } = {}) {
+// Poll by time: Playwright's default waits for a paint, and a tab behind another one never paints.
+const SUNO_SONG_PAGE_POLL_MS = 250;
+
+/**
+ * Wait for an authenticated song UI (`ready`, its menu marked) or an explicit sign-in redirect (`signed-out`).
+ * A slow UI is a timeout, not proof of logout. `songId` names the wanted song; without it the page's own is used.
+ */
+export async function waitForSunoSongPage(page, { songId = null, timeoutMs = 60_000 } = {}) {
   const result = await page.waitForFunction(markSunoSongMenu, {
-    menuSelector: SUNO_SONG_MENU_SELECTOR, readiness: true,
-  }, { timeout: timeoutMs });
+    songId, menuSelector: SUNO_SONG_MENU_SELECTOR, readiness: true,
+  }, { timeout: timeoutMs, polling: SUNO_SONG_PAGE_POLL_MS });
   return result.jsonValue();
 }
 
@@ -34,7 +40,7 @@ export async function waitForSunoSongPage(page, { timeoutMs = 60_000 } = {}) {
 export function markSunoSongMenu({ songId, menuSelector, readiness = false }) {
   if (readiness) {
     if (/sign-?in|login|accounts\./i.test(location.href)) return 'signed-out';
-    songId = location.pathname?.match(/\/song\/([0-9a-f-]{36})/i)?.[1]
+    songId ||= location.pathname?.match(/\/song\/([0-9a-f-]{36})/i)?.[1]
       || location.href.match(/\/song\/([0-9a-f-]{36})/i)?.[1];
   }
   if (!songId) return false;

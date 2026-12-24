@@ -159,12 +159,14 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const drafts = sourceWork.drafts.map((source, index) => {
         const id = draftIds.get(source.id);
         const body = remapFilmTakeReferences(bodies.get(source.id), published);
+        const takeOf = filename => (published.get(sourceKey('videos', filename)) ?? published.get(sourceKey('images', filename)))?.filename ?? filename;
         const remapAudio = audio => ({ ...audio, filename: published.get(sourceKey('music', audio.filename)).filename,
           ...(audio.runwayCue ? { runwayCue: { ...audio.runwayCue, picture: audio.runwayCue.picture.map(shot => {
             const match = /^\/data\/(images|videos)\/([^/]+)$/.exec(shot.take);
             const mapped = match && published.get(sourceKey(match[1], match[2]));
             return mapped ? { ...shot, take: `/data/${match[1]}/${mapped.filename}` } : shot;
-          }) } } : {}) });
+          }) } } : {}),
+          ...(audio.followShots?.pieces ? { followShots: { pieces: audio.followShots.pieces.map(piece => (piece.take ? { ...piece, take: takeOf(piece.take) } : piece)) } } : {}) });
         const soundtrack = source.soundtrack ? { revision: fileBackend ? randomUUID() : stableId('soundtrack', source.id),
           tracks: source.soundtrack.tracks.map(track => ({ ...remapAudio(track), ...(track.takes ? { takes: track.takes.map(remapAudio) } : {}) })),
           ...(source.soundtrack.voices ? { voices: source.soundtrack.voices } : {}) } : undefined;

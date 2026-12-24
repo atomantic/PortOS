@@ -167,18 +167,22 @@ async function withholdLowConfidenceReview({ app, metadata, target, targetPullRe
   };
 }
 
-/** A sweep goes on past a request it could not read, so Review Hub names it once per revision. */
-export async function noteUnreadablePullRequest({ app, target, scan }) {
+/** A sweep goes on past a request it could not read or clear, so Review Hub names it once per revision. */
+export async function notePassedPullRequest({ app, target, scan }) {
   const [pr] = target.prs;
-  const referenceId = `pr-review-unreadable:${app.id}:${target.repoFullName}:${pr.number}:${pr.headRefOid}`;
+  const uncertain = scan.code === 'security-model-uncertain';
+  const referenceId = `pr-review-${uncertain ? 'uncertain' : 'unreadable'}:${app.id}:${target.repoFullName}:${pr.number}:${pr.headRefOid}`;
+  const cause = uncertain
+    ? `The security screening of pull request #${pr.number} was uncertain. Commit ${pr.headRefOid.slice(0, 12)} is not cleared`
+    : `${scan.message} Commit ${pr.headRefOid.slice(0, 12)} was not screened`;
   const { addNotificationOnce, NOTIFICATION_TYPES } = await import('../notifications.js');
   await addNotificationOnce('referenceId', referenceId, {
     type: NOTIFICATION_TYPES.CODE_REVIEW,
     title: `Not reviewed: ${target.repoFullName} #${pr.number}`,
-    description: `${scan.message} Commit ${pr.headRefOid.slice(0, 12)} was not screened and no review was posted. Each review run tries again and then goes on with the later pull requests.`,
+    description: `${cause} and no review was posted. Each review run tries again and then goes on with the later pull requests.`,
     link: `/apps/${encodeURIComponent(app.id)}/pull-requests`,
     metadata: { referenceId, appId: app.id, headSha: pr.headRefOid, code: scan.code },
-  }).catch(() => emitLog('warn', `Could not record unreadable PR #${pr.number} in Review Hub`, { appId: app.id }));
+  }).catch(() => emitLog('warn', `Could not record unreviewed PR #${pr.number} in Review Hub`, { appId: app.id }));
 }
 
 export async function handlePreflightDisposition({

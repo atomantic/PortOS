@@ -918,7 +918,7 @@ describe('Cast & Sets tab: undo, regenerate and guide import', () => {
   it('names what changed since an approved sheet and keeps it approved on request (#10141)', async () => {
     const stale = { approvedAt: '2026-01-01T00:00:00.000Z', changedFields: ['concept', 'style'] };
     api.reconfirmMusicVideoCastAndSets.mockResolvedValue({ project: withStatus('approved') });
-    open(withStatus('approved'), { productionReadiness: { castAndSets: { approved: true, stale } } });
+    open({ ...withStatus('approved'), automation: {} }, { productionReadiness: { castAndSets: { approved: true, stale } } });
     expect(screen.getByText('approved · stale')).toBeInTheDocument();
     expect(screen.getByText(/^Approved earlier — changed since: concept, style\./)).toBeInTheDocument();
     // Nothing is revertible: the only ways out are the Keep approved and Rebuild buttons shown (#14796).
@@ -932,7 +932,7 @@ describe('Cast & Sets tab: undo, regenerate and guide import', () => {
   it('offers Rebuild beside Keep approved on a stale sheet, each saying what it does', async () => {
     const stale = { approvedAt: '2026-01-01T00:00:00.000Z', changedFields: ['subjects'] };
     api.startMusicVideoCastAndSets.mockResolvedValue({ project: withStatus('directing', { revision: 2 }) });
-    open(withStatus('approved'), { productionReadiness: { castAndSets: { approved: true, stale } } });
+    open({ ...withStatus('approved'), automation: {} }, { productionReadiness: { castAndSets: { approved: true, stale } } });
     const choices = screen.getByRole('group', { name: 'Keep or redo this approval' });
     expect(within(choices).getByText('Use these images as they are.')).toBeInTheDocument();
     expect(within(choices).getByText(/Redo the direction from the current inputs.*Faces can drift/)).toBeInTheDocument();
@@ -957,7 +957,7 @@ describe('Cast & Sets tab: undo, regenerate and guide import', () => {
   it('offers Revert only for changed inputs whose approved value was kept (#10241)', () => {
     const onRevertApproval = vi.fn();
     const stale = { approvedAt: '2026-01-01T00:00:00.000Z', changedFields: ['concept', 'song'], revertible: ['concept'] };
-    open(withStatus('approved'), { productionReadiness: { castAndSets: { approved: true, stale } }, onRevertApproval });
+    open({ ...withStatus('approved'), automation: {} }, { productionReadiness: { castAndSets: { approved: true, stale } }, onRevertApproval });
     expect(screen.getByRole('button', { name: 'Keep approved' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Revert concept' }));
     expect(onRevertApproval).toHaveBeenCalledWith('castAndSets', 'concept');

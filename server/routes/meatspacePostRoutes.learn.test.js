@@ -451,4 +451,80 @@ describe('delayed recall of mastered memory items', () => {
     expect((await request(app).put(`${POST}/memory-items/${item.id}`).send({ mastery })).status).toBe(200);
     expect(await delayed()).toEqual([100, 1]);
   });
+
+  it('enforces composed dueOnly checks on explicit memoryItemId through POST /post/drill while keeping explicit practice working', async () => {
+    // Seed config with elements-song disabled so only our test items are eligible.
+    await request(app).put(`${POST}/config`).send({
+      sessionModules: ['mental-math', 'memory'],
+      memory: { enabled: true, items: { 'elements-song': { enabled: false } } },
+    });
+
+    // Item A is already mastered and not due yet (spot check 30-90d out).
+    const notDueItem = await masteredItem('Not Due Item');
+    // Item B is actively learning and due now.
+    const dueCreate = await request(app).post(`${POST}/memory-items`).send({
+      title: 'Due Replacement Item',
+      type: 'text',
+      lines: ['Alpha line one', 'Beta line two', 'Gamma line three'],
+    });
+    expect(dueCreate.status).toBe(201);
+    const dueItem = dueCreate.body;
+
+    // Composed request naming the non-due item replaces it with the eligible due item.
+    const replaced = await request(app).post(`${POST}/drill`).send({
+      type: 'memory-sequence',
+      config: { count: 2, memoryItemId: notDueItem.id, dueOnly: true },
+    });
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.memoryItemId).toBe(dueItem.id);
+
+    // Deleting the due item leaves no due enabled items: composed request gets 409 MEMORY_NO_DUE_ITEMS
+    // instead of falling back to the non-due or disabled item.
+    expect((await request(app).delete(`${POST}/memory-items/${dueItem.id}`)).status).toBe(200);
+    const staleDeleted = await request(app).post(`${POST}/drill`).send({
+      type: 'memory-sequence',
+      config: { count: 2, memoryItemId: dueItem.id, dueOnly: true },
+    });
+    expect(staleDeleted.status).toBe(409);
+    expect(staleDeleted.body.code).toBe('MEMORY_NO_DUE_ITEMS');
+
+    // Explicit practice outside composition (no dueOnly) still drills the non-due explicit item.
+    const explicit = await request(app).post(`${POST}/drill`).send({
+      type: 'memory-sequence',
+      config: { count: 2, memoryItemId: notDueItem.id },
+    });
+    expect(explicit.status).toBe(200);
+    expect(explicit.body.memoryItemId).toBe(notDueItem.id);
+  });
+
+  it('exposes 30-day and 90-day memory recall horizons and [1, 3, 7, 30, 90]-day Learn intervals without leaking text', async () => {
+    await createDeck([{ prompt: 'Secret Learn Prompt', answer: 'Secret Learn Answer' }]);
+    await recall({ 'Secret Learn Prompt': 'Secret Learn Answer' });
+    at(1);
+    await recall({ 'Secret Learn Prompt': 'Secret Learn Answer' });
+    at(4);
+    await recall({ 'Secret Learn Prompt': 'Secret Learn Answer' });
+
+    const item = await masteredItem('Secret Memory Title');
+    at(95);
+    await practice(item, [result(true), result(false)]);
+    at(135);
+
+    const report = await metrics();
+    expect(report.post.learning.recallHorizons.memory).toEqual({
+      status: 'ok',
+      horizons: [
+        { windowDays: 30, reviews: 0, recallPct: null },
+        { windowDays: 90, reviews: 1, recallPct: 50 },
+      ],
+    });
+    expect(report.post.learning.recallHorizons.learn.status).toBe('ok');
+    expect(report.post.learning.recallHorizons.learn.intervals.map(b => b.intervalDays)).toEqual([1, 3, 7, 30, 90]);
+
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain('Secret Learn Prompt');
+    expect(serialized).not.toContain('Secret Learn Answer');
+    expect(serialized).not.toContain('Secret Memory Title');
+    expect(serialized).not.toContain('Example deck');
+  });
 });

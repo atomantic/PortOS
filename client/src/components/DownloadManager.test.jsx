@@ -116,7 +116,8 @@ it('shows how much of the file has loaded while it is prepared', async () => {
   await waitFor(() => expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0'));
   await act(async () => stream.step());
   await waitFor(() => expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30'));
-  expect(screen.getByRole('status')).toHaveTextContent('(30%)');
+  expect(screen.getByRole('status').parentElement).toHaveTextContent('(30%)');
+  expect(screen.getByRole('status')).toHaveTextContent(/^Loading the file onto this device$/);
   expect(screen.getByText('300 B of 1000 B')).toBeInTheDocument();
   await act(async () => stream.step());
   await act(async () => stream.step());

@@ -40,6 +40,8 @@ vi.mock('../../services/apiAgents.js', () => ({
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,
 }));
 vi.mock('../ui/Toast');
+const systemApi = vi.hoisted(() => ({ recoverSpace: vi.fn() }));
+vi.mock('../../services/apiSystem.js', () => systemApi);
 
 const ActionableInsightsBanner = (await import('./ActionableInsightsBanner')).default;
 
@@ -252,5 +254,20 @@ describe('ActionableInsightsBanner (presentational)', () => {
     // which app to pick.
     expect(screen.getByTestId('location')).toHaveTextContent('/');
     expect(screen.getByTestId('location')).not.toHaveTextContent('/cos/schedule');
+  });
+});
+
+describe('low disk space', () => {
+  it('clears every recommended cache with one click, then refreshes', async () => {
+    systemApi.recoverSpace.mockResolvedValue({ recovery: { results: [{ id: 'cache:uv', label: 'uv package cache', status: 'cleared' }], freeBytesBefore: 1, freeBytesAfter: 2 } });
+    const onRefresh = vi.fn();
+    renderBanner({ onRefresh, insights: [{
+      type: 'space-recovery', priority: 'critical', icon: 'HardDrive', title: 'Low disk space: 2.0 GB free', description: 'Clears uv package cache.',
+      action: { label: 'Review storage', route: '/system-resources/storage' }, recovery: { ids: ['cache:uv'], estimatedBytes: 5 * 1024 ** 3 },
+    }] });
+    expect(screen.getByRole('button', { name: 'Review storage' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Recover 5/ }));
+    await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+    expect(systemApi.recoverSpace).toHaveBeenCalledExactlyOnceWith(['cache:uv'], { silent: true });
   });
 });

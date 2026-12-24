@@ -12,9 +12,11 @@ import DevelopAsMenu from '../../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../../threads/DevelopedAsLinks';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 import { resolveReviewQueueItem } from '../../../services/apiReview.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 export default function IngredientHeader({ heading, title, record, name, backPath, backLabel, isDirty, overlongVideoDescription, saving, saveDisabled, onSave, readOnly, onDelete, onReopened, children }) {
   const [armedDelete, setArmedDelete] = useState(false);
+  const deleteRef = useSwapFocus(armedDelete);
   const badgeClass = CATALOG_BADGE_BY_ID[record.type] || 'bg-gray-500/20 text-gray-300 border-gray-500/40';
   const [reopening, setReopening] = useState(false);
   // "Drop" on the Brain's daily question marked this note done; nothing else on the page can say so.
@@ -75,13 +77,13 @@ export default function IngredientHeader({ heading, title, record, name, backPat
                   className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-lg bg-port-error/20 text-port-error hover:bg-port-error/30 font-medium">
                   <Trash2 size={14} aria-hidden="true" /> Yes, delete
                 </button>
-                <button type="button" onClick={() => setArmedDelete(false)}
+                <button ref={deleteRef} type="button" onClick={() => setArmedDelete(false)}
                   className="min-h-[40px] px-3 py-2 rounded-lg text-gray-400 hover:text-white">
                   Cancel
                 </button>
               </span>
             ) : (
-              <button type="button" onClick={() => setArmedDelete(true)} disabled={readOnly}
+              <button ref={deleteRef} type="button" onClick={() => setArmedDelete(true)} disabled={readOnly}
                 className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg text-sm border border-port-border text-gray-400 hover:text-port-error"
                 aria-label="Delete ingredient" title="Delete">
                 <Trash2 size={14} aria-hidden="true" /> <span className="hidden sm:inline">Delete</span>

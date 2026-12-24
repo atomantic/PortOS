@@ -31,7 +31,7 @@
 .film-btn:disabled, .film-field:disabled { opacity: .55; }
 .film-row-open:hover { color: var(--film-fg); }
 .film-eyebrow { font: 550 11px/1.45 var(--film-mono); text-transform: uppercase; letter-spacing: .11em; color: var(--film-muted); }
-.film-count { padding: 1px 7px; font: 500 12px/1.45 var(--film-mono); color: var(--film-muted); border-radius: 5px; background: rgb(var(--port-text) / .08); }
+.film-count { padding: 1px 7px; font: 500 12px/1.45 var(--film-mono); color: var(--film-fg); border-radius: 5px; background: rgb(var(--port-text) / .08); }
 
 /* Library */
 .film-library { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }

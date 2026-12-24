@@ -13,7 +13,7 @@ import { StringDecoder } from 'string_decoder';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const SNAPSHOT_EXCLUDED_TABLE_DATA = Object.freeze(['restore_receipts', 'media_assets']);
+export const SNAPSHOT_EXCLUDED_TABLE_DATA = Object.freeze(['restore_receipts', 'media_assets', 'conversation_text']);
 
 // The snapshot backup's pg_dump flags, shared with the live restore test so it
 // replays a dump made exactly as production makes one.
@@ -29,7 +29,8 @@ export const SNAPSHOT_PG_DUMP_FLAGS = Object.freeze([
   '--if-exists',
   // Machine-local replay receipts (#9725) describe this install's past
   // restores, not application data; the table definition is still dumped.
-  // The media mirror can lag its files and is rebuilt after restore.
+  // The media mirror can lag its files and is rebuilt after restore, as is the
+  // full-text index of the imported conversations.
   ...SNAPSHOT_EXCLUDED_TABLE_DATA.map(table => `--exclude-table-data=${table}`),
 ]);
 

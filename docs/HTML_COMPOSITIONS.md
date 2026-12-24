@@ -231,8 +231,9 @@ earlier takes.
 
 ## Motion studio setup
 
-`npm run setup:motion -- --status` reports optional tooling.
-`npm run setup:motion` can install ffmpeg and `--skills` selects optional
-authoring packs. `npm run setup:browser` sets up the managed browser.
+PortOS installs the optional authoring skill packs itself: from the motion
+toolkit's install button, or when a launch video asks for motion skills and
+none are installed. FFmpeg installs from Settings → Software.
+`npm run setup:motion -- --status` reports the same tooling from a terminal. `npm run setup:browser` sets up the managed browser.
 See the [real-browser renderer suite](../server/services/htmlComposition/index.test.js)
 for temporary-profile coverage and Chrome/ffmpeg prerequisites.

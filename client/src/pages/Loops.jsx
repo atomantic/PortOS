@@ -25,6 +25,7 @@ import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
 import InlineStatus from '../components/ui/InlineStatus';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 function formatLoopInterval(ms) {
   const formatted = formatDurationMs(ms);
@@ -249,6 +250,7 @@ function LoopForm({ loop, providers, onSave, onClose, onCreated, promptRef }) {
 
 function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onToggle }) {
   const [editing, setEditing] = useState(false);
+  const runRef = useSwapFocus(loop.isRunning);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const outputRef = useRef(null);
   const [liveOutput, setLiveOutput] = useState([]);
@@ -332,12 +334,12 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
               <button type="button" disabled={actionDisabled || loop.isExecuting} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title={loop.isExecuting ? 'An iteration is running' : 'Run now'} aria-label="Run now">
                 <Zap size={14} />
               </button>
-              <button type="button" disabled={actionDisabled} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
+              <button ref={runRef} type="button" disabled={actionDisabled} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
                 <Square size={14} />
               </button>
             </>
           ) : (
-            <button type="button" disabled={actionDisabled} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
+            <button ref={runRef} type="button" disabled={actionDisabled} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
               <Play size={14} />
             </button>
           )}

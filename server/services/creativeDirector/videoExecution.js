@@ -426,7 +426,9 @@ function assertSingleClipBounds(params, seconds, clip) {
 }
 
 async function validateVideoProductionClip(project, { params, sceneId, stepId }) {
-  const { validateVideoShot, videoShotClipOptions } = await import('../../lib/creative/creativeDirectorVideoCompiler.js');
+  const [{ validateVideoShot }, { videoShotClipOptions }] = await Promise.all([
+    import('../../lib/creative/creativeDirectorVideoCompiler.js'), import('../../lib/hostedVideoClipOptions.js'),
+  ]);
   const clip = videoShotClipOptions(params, Boolean(params.sourceImagePath));
   const seconds = submittedClipSeconds(params, clip);
   assertSingleClipBounds(params, seconds, clip);

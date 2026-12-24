@@ -371,30 +371,24 @@ async function referencePaths(stage, item) {
 
 /** Job params for one image on the stage's route (cloud provider bag or the local model). */
 export async function imageJobParams(settings, route, common) {
-  const [{ resolveRenderTargetConfig }, { resolveImageCleaners }, { resolveLocalImageModel }] = await Promise.all([
-    import('../../imageGen/cloudProviderConfig.js'),
-    import('../../../lib/image/imageCleanDefaults.js'),
-    import('../../imageGen/prepareParams.js'),
+  const [{ imageJob, resolveQueueableImage }, { resolveLocalImageModel }] = await Promise.all([
+    import('../../imageGen/queueableParams.js'), import('../../imageGen/prepareParams.js'),
   ]);
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {
-    mode: route.mode, model: route.model, needsInputImages: requestTakesInputImages(common),
-  });
-  // Never substitute another backend for the one the stage chose.
-  if (resolved.mode !== route.mode) throw new ServerError(`The ${route.mode} image backend is not available`, { status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE' });
-  if (resolved.cloud && !resolved.cloud.enabled) throw resolved.cloud.disabledError;
-  const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, route.mode);
-  if (route.mode === IMAGE_GEN_MODE.EXTERNAL) {
-    const { externalImageJobParams } = await import('../../imageGen/external.js');
-    return externalImageJobParams(settings, { ...common, cleanC2PA, denoise });
+  const target = await resolveQueueableImage(settings, {
+    // Never substitute another backend for the one the stage chose.
+    exact: true, mode: route.mode, model: route.model, target: RENDER_TARGET.MUSIC_VIDEO,
+    usableInstallFallback: false, needsInputImages: requestTakesInputImages(common),
+    pickLocalModel: () => resolveLocalImageModel(settings, { modelId: route.model || undefined }).selectedModel,
+  }, { message: `The ${route.mode} image backend is not available`, status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE' });
+  let input = common;
+  // External takes no input image at all; its own job builder refuses one.
+  if (common.referenceImagePaths && route.mode !== IMAGE_GEN_MODE.EXTERNAL) {
+    const capacity = musicVideoReferenceCapacity(route.mode, { modelId: target.cloud?.modelId || route.model, localModel: target.localModel });
+    if (common.referenceImagePaths.length && !capacity) throw new ServerError('The selected image renderer cannot use the Cast & Sets reference images', { status: 409, code: 'CAST_SETS_ROUTE_INELIGIBLE' });
+    input = { ...common, referenceImagePaths: common.referenceImagePaths.slice(0, capacity),
+      ...(common.referenceImageStrengths ? { referenceImageStrengths: common.referenceImageStrengths.slice(0, capacity) } : {}) };
   }
-  const local = resolved.cloud ? null : resolveLocalImageModel(settings, { modelId: route.model || undefined });
-  const capacity = musicVideoReferenceCapacity(route.mode, { modelId: resolved.cloud?.modelId || route.model, localModel: local?.selectedModel });
-  if (common.referenceImagePaths?.length && !capacity) throw new ServerError('The selected image renderer cannot use the Cast & Sets reference images', { status: 409, code: 'CAST_SETS_ROUTE_INELIGIBLE' });
-  const referenceImagePaths = common.referenceImagePaths?.slice(0, capacity);
-  const referenceImageStrengths = common.referenceImageStrengths?.slice(0, capacity);
-  const params = { ...common, ...(referenceImagePaths ? { referenceImagePaths } : {}), ...(referenceImageStrengths ? { referenceImageStrengths } : {}), cleanC2PA, denoise };
-  if (resolved.cloud) return { ...resolved.cloud.jobParams, ...params };
-  return { ...params, pythonPath: local.pythonPath, ...(local.selectedModel?.id ? { modelId: local.selectedModel.id } : {}) };
+  return (await imageJob(target, input)).params;
 }
 
 async function prepareImage(project, stage, key) {

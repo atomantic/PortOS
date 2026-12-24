@@ -31,6 +31,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 // Cap for the card title AFTER the auto-creator prefix moves to its badge.
 // Middle-truncating at this length keeps the trailing date/qualifier — the only
@@ -96,6 +97,7 @@ export default function MediaCollections() {
   // null is the ordinary browsing mode. Selection survives changes to the
   // search and sort, but only collections still present in the list can join.
   const selecting = selectedIds !== null;
+  const selectionRef = useSwapFocus(selecting);
   const selected = selecting ? collections?.filter((c) => selectedIds.has(c.id)) ?? [] : [];
   const deleting = deletingId !== null || removedId !== null;
 
@@ -337,6 +339,7 @@ export default function MediaCollections() {
         </button>
         {collections?.length >= 2 && !selecting && (
           <button
+            ref={selectionRef}
             type="button"
             onClick={() => {
               cancelDelete();
@@ -351,7 +354,7 @@ export default function MediaCollections() {
       </div>
 
       {selecting && (
-        <form onSubmit={handleJoin} className="rounded-lg border border-port-border bg-port-card p-3 space-y-2">
+        <form ref={selectionRef} aria-label="Join collections" onSubmit={handleJoin} className="rounded-lg border border-port-border bg-port-card p-3 space-y-2">
           <p className="text-sm text-gray-400">
             <span role="status">{formatCount(selected.length)} selected.</span>{' '}
             Join at least two collections. Items go into the selected collection with this name, or a new one,

@@ -96,7 +96,7 @@ import {
   MAX_PENDING_APPROVAL_TICKS,
   MAX_PENDING_ISSUE_COMMENT_TICKS,
 } from './issueWatcher.js';
-import { advanceApprovedPullRequest, eligibilityFactsStillCurrent, notifyPendingApproval, withdrawClosedPullRequestWarnings } from './issueWatcher/pullRequestApprovals.js';
+import { advanceApprovedPullRequest, eligibilityFactsStillCurrent, MAX_DIFF_CHARS, notifyPendingApproval, withdrawClosedPullRequestWarnings } from './issueWatcher/pullRequestApprovals.js';
 import { linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js';
 import { screenedPullRequestFingerprint } from '../lib/prReviewContent.js';
 import { MAX_PR_REMEDIATION_ATTEMPTS } from '../lib/prHandbackPolicy.js';
@@ -1472,6 +1472,67 @@ describe('processTaskOutput', () => {
 
     expect(mergePrMock).toHaveBeenCalledWith(APP.repoPath, 7, { expectedHeadSha: 'a'.repeat(40), forgeAccount: null });
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
+  });
+
+  const queuedApproval = (overrides = {}) => ({
+    number: 7, headSha: 'a'.repeat(40), url: 'https://github.com/o/r/pull/7', ciPolicy: 'required',
+    contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF), ...overrides,
+  });
+  const queueApproval = (approval, diff) => {
+    installDefaultGhMock();
+    const forgeRead = execGhMock.getMockImplementation();
+    execGhMock.mockImplementation(async (args, ...rest) => (
+      args[0] === 'pr' && args[1] === 'diff' ? diff() : forgeRead(args, ...rest)
+    ));
+    apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [approval] } });
+  };
+  const queuedApprovals = () => apps.get(APP.id).issueWatcherState.approvedPullRequests;
+
+  it('keeps an approval whose diff could not be read, and merges it at a later run', async () => {
+    let readable = false;
+    queueApproval(queuedApproval(), () => {
+      if (!readable) throw new Error('connection reset');
+      return DIFF;
+    });
+    mergePrMock.mockResolvedValue({ success: true });
+
+    await buildTaskInput({ app: apps.get(APP.id) });
+    expect(queuedApprovals()).toEqual([expect.objectContaining({ number: 7, ticks: 1 })]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+
+    readable = true;
+    await buildTaskInput({ app: apps.get(APP.id) });
+    expect(mergePrMock).toHaveBeenCalledTimes(1);
+    expect(queuedApprovals()).toEqual([]);
+  });
+
+  it('stops polling an unreadable diff at the budget, with that reason and no hand-back', async () => {
+    queueApproval(queuedApproval({ ticks: MAX_PENDING_APPROVAL_TICKS - 1 }), () => { throw new Error('connection reset'); });
+
+    await buildTaskInput({ app: apps.get(APP.id) });
+
+    expect(queuedApprovals()).toEqual([]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(spawnPrRemediationFollowUpMock).not.toHaveBeenCalled();
+    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'pr' && args[1] === 'edit')).toBe(false);
+    expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({
+      description: expect.stringContaining('its diff could not be read'),
+    }), expect.any(Function));
+  });
+
+  it.each([
+    ['does not match', `${DIFF}\n+another();`, 'its content no longer matches the approved revision'],
+    ['is too large', 'x'.repeat(MAX_DIFF_CHARS + 1), 'its diff is larger than the security scan accepts'],
+  ])('drops an approval, with its own reason, when the diff read %s', async (_name, diff, reason) => {
+    queueApproval(queuedApproval(), () => diff);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await buildTaskInput({ app: apps.get(APP.id) });
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(reason));
+    expect(queuedApprovals()).toEqual([]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('bounds polling for an approved PR whose CI never settles', async () => {
