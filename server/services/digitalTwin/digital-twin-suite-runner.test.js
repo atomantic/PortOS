@@ -293,7 +293,7 @@ describe('scoreWithTemplateFallback', () => {
   });
 });
 
-describe('a test whose scorer gave no verdict', () => {
+describe('a test that could not be scored', () => {
   const block = (heading, fields) => `### ${heading} 1: Example\n\n${fields.map(([name, text]) => `**${name}**\n${text}`).join('\n\n')}\n`;
   const SUITES = [
     ['behavioral', runTests, 'testHistory', 'BEHAVIORAL_TEST_SUITE.md',
@@ -327,6 +327,39 @@ describe('a test whose scorer gave no verdict', () => {
       expect(result).toMatchObject({ score: null, total: 0, partial: 0, notScored: 1 });
       expect(result.results[0].result).toBe('unscored');
       expect(result.results[0].reasoning).toMatch(why);
+      expect((await loadMeta())[historyKey]).toEqual([]);
+    });
+
+    const twoTests = `${content}\n---\n\n${content.replace(' 1: Example', ' 2: Second')}`;
+
+    it('keeps the other results when one answer call fails', async () => {
+      writeFileSync(join(twinDir, filename), twoTests);
+      buildPrompt.mockResolvedValue('SCORER');
+      let answers = 0;
+      callProviderAI.mockImplementation(async (_provider, _model, prompt) => {
+        if (prompt.startsWith('SCORER')) return { text: 'result: partial' };
+        answers += 1;
+        return answers === 1 ? { error: 'Provider timeout' } : { text: 'An example answer' };
+      });
+
+      const result = await run(REMOTE_PROVIDER.id, 'example-model', null, null, { concurrency: 1 });
+      const [parsed] = result.results;
+
+      expect(parsed).toMatchObject({ testId: 1, testName: 'Example', result: 'unscored', reasoning: 'The answer call failed: Provider timeout' });
+      expect(parsed.prompt ?? parsed.scenario ?? parsed.setup ?? parsed.turns).toBeTruthy();
+      expect(result.results[1]).toMatchObject({ testId: 2, result: 'partial' });
+      expect(result).toMatchObject({ score: 0.5, total: 1, notScored: 1 });
+      expect((await loadMeta())[historyKey]).toHaveLength(1);
+    });
+
+    it('returns the reason and records nothing when every answer call fails', async () => {
+      writeFileSync(join(twinDir, filename), twoTests);
+      callProviderAI.mockResolvedValue({ error: 'Quota used up' });
+
+      const result = await run(REMOTE_PROVIDER.id, 'example-model');
+
+      expect(result).toMatchObject({ score: null, total: 0, notScored: 2 });
+      expect(result.results.map(r => r.reasoning)).toEqual(Array(2).fill('The answer call failed: Quota used up'));
       expect((await loadMeta())[historyKey]).toEqual([]);
     });
   });
