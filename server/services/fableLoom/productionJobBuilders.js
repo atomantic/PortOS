@@ -20,6 +20,7 @@ import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
 import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
+import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval } from '../../lib/fableLoom/fableLoomProduction.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -200,9 +201,10 @@ const sceneNow = async (run, asset) => (
 /** Why the scene, as it is now, needs nothing for this asset any more, or null. */
 function skipReasonNow(node, asset) {
   if (sceneRender(node, asset) === undefined) return 'The scene no longer needs this. It or its path was changed or deleted.';
-  return sceneRenderChanged(node, { ...asset, replaces: asset.existingAssetId })
-    ? 'The scene got this while the batch was running.'
-    : null;
+  if (sceneRenderChanged(node, { ...asset, replaces: asset.existingAssetId })) {
+    return 'The scene got this while the batch was running.';
+  }
+  return asset.type !== 'image' && needsStoryboardApproval(node) ? LOCKED_STORYBOARD_APPROVAL_BLOCKER : null;
 }
 
 async function prepareVideoJob(run, asset, node) {

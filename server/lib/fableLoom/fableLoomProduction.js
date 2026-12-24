@@ -230,7 +230,29 @@ const plannedMediaAssetStatus = ({ existingAssetId, reuseAllowed, ready }) => {
   return ready ? 'ready' : 'blocked';
 };
 
-const LOCKED_STORYBOARD_APPROVAL_BLOCKER = 'Locked canon video requires an author-approved storyboard image.';
+export const LOCKED_STORYBOARD_APPROVAL_BLOCKER = 'Locked canon video requires an author-approved storyboard image.';
+
+export const needsStoryboardApproval = (node) => isLockedCanon(node) && node.visualCanon.storyboardImageApproved !== true;
+
+/**
+ * Blocks the clips that a locked scene would render without an approved image. Existing clips stay usable.
+ * An image that this batch makes can only be approved afterwards. Its clips get `awaitsApproval`: a batch
+ * leaves them for the next one and renders the rest.
+ */
+export function holdClipsForApproval(plannedAssets, nodes) {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const newImages = new Set(plannedAssets
+    .filter(({ type, status }) => type === 'image' && status === 'ready').map(({ nodeId }) => nodeId));
+  for (const clip of plannedAssets) {
+    const node = nodeById.get(clip.nodeId);
+    if (!clip.type.startsWith('video_') || clip.status === 'already_rendered' || !isLockedCanon(node)) continue;
+    if (!newImages.has(node.id) && !needsStoryboardApproval(node)) continue;
+    const others = clip.readiness.reasons.filter((reason) => reason !== LOCKED_STORYBOARD_APPROVAL_BLOCKER);
+    clip.status = 'blocked';
+    clip.readiness = { ready: false, reasons: [...others, LOCKED_STORYBOARD_APPROVAL_BLOCKER] };
+    clip.awaitsApproval = newImages.has(node.id) && !others.length;
+  }
+}
 
 const CLIP_ID_SUFFIX = Object.freeze({ entry: 'entry', hold: 'hold-0', exit: 'exit' });
 
@@ -317,7 +339,6 @@ function evaluateNodeVisualAndConvergence({
   if (problem && lockedCanon) nodeBlockers.push(problem.lockedBlocker);
   return {
     nodeBlockers,
-    lockedCanon,
     temporalSourceNodeId: source?.id || null,
     convergenceDetail: problem ? {
       nodeId: node.id, nodeTitle: node.title || node.id, predecessorCount: incomingCount, reason, remediation: problem.remediation,
@@ -361,7 +382,7 @@ function collectLiveInteractionBlockers({
 }
 
 function buildNodePlannedAssets({
-  node, depth, lockedCanon, temporalSourceNodeId, nodeBlockers,
+  node, depth, temporalSourceNodeId, nodeBlockers,
 }) {
   const planned = [];
   const nodeBase = { nodeId: node.id, nodeTitle: node.title || node.id };
@@ -405,10 +426,6 @@ function buildNodePlannedAssets({
       clipBlockers.push(transition
         ? 'Transition has no description or scene video prompt.'
         : 'Scene has neither videoPrompt nor prose for video.');
-    }
-    // Locked canon may only render a missing video from an author-approved storyboard.
-    if (lockedCanon && !videoHistoryId && node.visualCanon.storyboardImageApproved !== true) {
-      clipBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
     }
     const clipReady = clipBlockers.length === 0;
     planned.push({
@@ -511,7 +528,7 @@ export function buildEpisodeProductionPlan({
   const { characterById, canonicalProtagonistId, canonicalProtagonistBlockers } = resolveEpisodeProtagonistContext(loom, universe);
   for (const node of orderedNodes) {
     const {
-      nodeBlockers, lockedCanon, temporalSourceNodeId, convergenceDetail,
+      nodeBlockers, temporalSourceNodeId, convergenceDetail,
     } = evaluateNodeVisualAndConvergence({
       node,
       continuity: continuityByNodeId.get(node.id),
@@ -530,11 +547,11 @@ export function buildEpisodeProductionPlan({
     plannedAssets.push(...buildNodePlannedAssets({
       node,
       depth: depthById.get(node.id) ?? 0,
-      lockedCanon,
       temporalSourceNodeId,
       nodeBlockers,
     }));
   }
+  holdClipsForApproval(plannedAssets, orderedNodes);
 
   const executionStages = buildExecutionStages(plannedAssets);
 

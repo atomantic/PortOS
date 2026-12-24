@@ -185,7 +185,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...[...(plan?.planningIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
       .map((message) => ({ message, nodeId: null })),
     ...scopedAssets
-      .filter((asset) => !assetIsReady(asset))
+      .filter((asset) => !assetIsReady(asset) && !asset.awaitsApproval)
       .flatMap((asset) => (asset.readiness?.reasons || []).map((message) => ({
         message,
         nodeId: asset.nodeId,
@@ -267,6 +267,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
               plan={plan}
               renderFormat={renderFormat}
               readinessBlockers={readinessBlockers}
+              waitingClips={scopedAssets.filter((asset) => asset.awaitsApproval)}
               onSelectNode={onSelectNode}
             />
             <LoomAssetProgressList
@@ -359,7 +360,7 @@ function ProductionPlanSummary({ assetScope, plan, plannedCount, readyCount, ren
   );
 }
 
-function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectNode }) {
+function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, waitingClips, onSelectNode }) {
   return (
     <>
       {plan.formatMismatches?.length > 0 && (
@@ -400,6 +401,28 @@ function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectN
               className={`block w-full text-left text-[11px] text-port-text-muted pl-4 ${blocker.nodeId ? 'hover:text-port-text' : ''}`}
             >
               {blocker.message}{blocker.nodeId ? ` · scene [${blocker.nodeId}]` : ''}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {waitingClips.length > 0 && (
+        <div className="p-2.5 rounded bg-port-card border border-port-border text-xs space-y-1">
+          <div className="font-semibold flex items-center gap-1">
+            <Info size={12} />
+            Left for your next batch
+          </div>
+          <p className="text-[11px] text-port-text-muted pl-4">
+            This batch makes a new image for these locked scenes. Approve it, then start another batch for the clips.
+          </p>
+          {waitingClips.map((asset) => (
+            <button
+              key={asset.id}
+              type="button"
+              onClick={() => onSelectNode?.(asset.nodeId)}
+              className="block w-full text-left text-[11px] text-port-text-muted pl-4 hover:text-port-text"
+            >
+              {asset.nodeTitle || asset.nodeId} · {asset.type.replaceAll('_', ' ')}
             </button>
           ))}
         </div>

@@ -17,6 +17,7 @@ import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
   buildEpisodeProductionPlan,
+  holdClipsForApproval,
   inspectEpisodeProductionOrder,
 } from '../../lib/fableLoom/fableLoomProduction.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
@@ -117,6 +118,7 @@ async function flagRenderFormatMismatches(plan, episode, render) {
     }
   }
   plan.formatMismatches = formatMismatches;
+  holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
   plan.readyAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'ready').length;
   plan.alreadyRenderedCount = plan.plannedAssets.filter((asset) => asset.status === 'already_rendered').length;
   plan.skippedAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'skipped').length;

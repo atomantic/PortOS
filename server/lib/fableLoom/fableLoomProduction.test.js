@@ -329,10 +329,10 @@ describe('fableLoomProduction', () => {
       });
 
       const approved = plan(sceneEpisode({
-        node: { visualCanon: { mode: 'locked', storyboardImageApproved: true }, image: null },
+        node: { visualCanon: { mode: 'locked', storyboardImageApproved: true } },
         assets: noExisting,
       }), { universe });
-      expect(Object.values(sceneStatuses(approved)).map(([status]) => status)).toEqual(['ready', 'ready', 'ready', 'ready']);
+      expect(Object.values(sceneStatuses(approved)).map(([status]) => status)).toEqual(['already_rendered', 'ready', 'ready', 'ready']);
 
       const existing = plan(sceneEpisode({ node: lockedNode }), { universe });
       expect(Object.values(sceneStatuses(existing)).map(([status]) => status))
@@ -551,6 +551,7 @@ describe('fableLoomProduction', () => {
       expect(reasons(existing, 'video_entry')).toEqual([[]]);
       expect(reasons(existing, 'video_hold')).toEqual([[]]);
       expect(reasons(existing, 'video_exit')).toEqual([[], [message]]);
+      withVideos.nodes[0].image = 'still.png';
       withVideos.nodes[0].visualCanon.storyboardImageApproved = true;
       expect(reasons(buildEpisodeProductionPlan({ episode: withVideos, universe }), 'video_exit')).toEqual([[], []]);
     });
