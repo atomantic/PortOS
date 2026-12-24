@@ -191,8 +191,8 @@ describe('editorial prompt graph contract', () => {
     expect(JSON.parse(__testing.seriesPlanDigest(plain))).not.toHaveProperty('seriesDesign');
     expect(JSON.parse(__testing.seriesPlanDigest(designed)).seriesDesign).toEqual(designed.seriesPlan.seriesDesign);
     expect(__testing.storyContext(designed)).toContain('Series design (author-owned; do not rewrite this brief):');
-    expect(__testing.teleplayDigest(designed)).toContain('transition=take-left sourceNode=opening targetNode=left');
-    expect(__testing.teleplayDigest(designed)).toContain('transition=take-right sourceNode=opening targetNode=right');
+    expect(__testing.teleplayDigest(designed)).toContain('-> path take-left to [left]');
+    expect(__testing.teleplayDigest(designed)).toContain('-> path take-right to [right]');
     expect(__testing.editorialFingerprint(designed)).not.toBe(__testing.editorialFingerprint(plain));
     expect(() => __testing.assertEditorialSnapshotUnchanged(
       designed,
@@ -211,9 +211,8 @@ describe('editorial prompt graph contract', () => {
   it('gives the editor exact transition, source, and target ids for safe patches', () => {
     const digest = __testing.teleplayDigest(makeLoom());
 
-    expect(digest).toContain('Exact graph ids for patches (copy verbatim):');
-    expect(digest).toContain('transition=take-left sourceNode=opening targetNode=left');
-    expect(digest).toContain('transition=right-end sourceNode=right targetNode=ending');
+    expect(digest).toContain('-> path take-left to [left]');
+    expect(digest).toContain('-> path right-end to [ending]');
   });
 
   it('reviews complete narrative fields and rejects excess context instead of clipping their payoffs', async () => {
@@ -1085,8 +1084,6 @@ describe('character evolution branch coverage in the editorial diagnostics (#644
     expect(characterFindings.every((item) => item.pathId)).toBe(true);
     // Reported, never gating — and the graph the editor is handed is untouched.
     expect(diagnostics.passed).toBe(plain.passed);
-    expect(__testing.exactGraphIdContract(lensed.episodes[0]))
-      .toBe(__testing.exactGraphIdContract(makeLoom().episodes[0]));
     expect(__testing.teleplayDigest(lensed)).toBe(__testing.teleplayDigest(makeLoom()));
   });
 

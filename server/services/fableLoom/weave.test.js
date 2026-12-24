@@ -2012,3 +2012,24 @@ describe('an AI edit and a save made while the model is working', () => {
     expect(result.loom.episodes[0].nodes.map((node) => node.prose)).toEqual(['My words.', 'INT. GATE - NIGHT']);
   });
 });
+
+describe('feedbackEpisode path edits', () => {
+  it('changes a path named by the id in the model input and counts the unknown one', async () => {
+    const { loomId, episodeId } = await setup();
+    let loom = await addNode(loomId, episodeId, { title: 'Gate' });
+    const gateId = loom.episodes[0].nodes[0].id;
+    await addNode(loomId, episodeId, { title: 'Hall', fromNodeId: gateId, fromIntent: 'enter' });
+    runStagedLLM.mockImplementationOnce(async (_stage, variables) => {
+      const [, pathId] = variables.graphDigest.match(/-> path (\S+) to /);
+      return {
+        content: { scenes: [{ id: gateId, transitions: [{ id: pathId, intent: 'risk the dark' }, { id: 'tr-unknown', intent: 'nope' }] }] },
+        runId: 'run-example',
+      };
+    });
+
+    const result = await feedbackEpisode(loomId, episodeId, { feedback: 'Make the choice riskier.' });
+
+    expect(result.droppedPathEdits).toBe(1);
+    expect(result.loom.episodes[0].nodes[0].transitions[0].intent).toBe('risk the dark');
+  });
+});

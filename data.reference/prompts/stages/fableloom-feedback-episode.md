@@ -12,7 +12,7 @@ You are the story editor for one episode of an interactive branching narrative. 
 
 ## Existing episode graph
 
-The bracketed values are stable scene and path ids. They are the only records you may edit.
+The bracketed values are stable scene ids. Each path line starts with `-> path` and that path's id, followed by the scene it leads to. These scenes and paths are the only records you may edit.
 
 {{graphDigest}}
 

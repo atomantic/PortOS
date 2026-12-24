@@ -233,11 +233,12 @@
     "retired": []
   },
   "stages/fableloom-feedback-episode.md": {
-    "current": "1aaa6f17acad6a3215e48dcce14e8670",
+    "current": "3c9c22a07241a6c96263146bde4accbc",
     "retired": [
       "43d1525fcedce99b933ae5b003516a36",
       "9ff21b47c4251585da9500c306d91a28",
-      "d09bb405478d24c294b0c658ef365cd1"
+      "d09bb405478d24c294b0c658ef365cd1",
+      "1aaa6f17acad6a3215e48dcce14e8670"
     ]
   },
   "stages/fableloom-feedback-series-plan.md": {
