@@ -309,12 +309,12 @@ export default function Catalog() {
 
   const returnedTo = searchParams.get('at');
   useEffect(() => {
-    if (!returnedTo || loading || listError) return undefined;
+    if (!returnedTo || (view === 'grid' && (loading || listError))) return undefined;
     document.querySelector(`[data-ingredient-id="${CSS.escape(returnedTo)}"]`)?.scrollIntoView({ block: 'center' });
     // One frame later, so that the router has recorded the position for this history entry.
     const frame = requestAnimationFrame(() => updateParams({ at: '' }, { replace: true }));
     return () => cancelAnimationFrame(frame);
-  }, [returnedTo, loading, listError, updateParams]);
+  }, [returnedTo, view, loading, listError, updateParams]);
 
   const totalCount = stats?.total;
   const countForType = (id) => stats?.byType ? (stats.byType[id] ?? 0) : null;
