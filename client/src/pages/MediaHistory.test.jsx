@@ -15,6 +15,7 @@ const unusedApi = vi.hoisted(() => ({ getUnusedMediaSummary: vi.fn(), deleteUnus
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
@@ -1002,6 +1003,22 @@ describe('select many (#26670)', () => {
     }, { silent: true });
     expect(toast.success).toHaveBeenCalledWith('Added 5 to "Test Collection"');
     expect(screen.getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('selects the range up to a Shift-click, and to a Shift-press on the keyboard', async () => {
+    const user = userEvent.setup();
+    openTracked('/media/history?view=gallery');
+    await screen.findByRole('button', { name: 'Preview image: Picture 0' });
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    const tile = (n) => screen.getByRole('button', { name: `Select image: Picture ${n}` });
+    await user.click(tile(0));
+    await user.keyboard('{Shift>}');
+    await user.click(tile(7));
+    await user.keyboard('{/Shift}');
+    expect(screen.getByRole('button', { name: 'Cancel Select (8)' })).toBeInTheDocument();
+    act(() => tile(9).focus());
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(screen.getByRole('button', { name: 'Cancel Select (10)' })).toBeInTheDocument();
   });
 
   it('adds the loaded items to a selection from another search', async () => {

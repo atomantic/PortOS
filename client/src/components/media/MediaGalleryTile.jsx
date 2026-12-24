@@ -39,7 +39,9 @@ function MediaGalleryTile({
     >
       <button
         type="button"
-        onClick={() => handleTileClick(item)}
+        // Shift extends a selection; without this the browser also marks the text in between.
+        onMouseDown={(event) => { if (onClick && event.shiftKey) event.preventDefault(); }}
+        onClick={(event) => handleTileClick(item, event)}
         aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', prompt)}
         aria-pressed={onClick ? Boolean(selected) : undefined}
         aria-describedby={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}

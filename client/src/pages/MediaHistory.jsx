@@ -47,6 +47,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
+import useRangePick from '../hooks/useRangePick';
 import useUnusedMedia from '../hooks/useUnusedMedia';
 import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 import { plural } from '../lib/formatters';
@@ -237,11 +238,7 @@ export default function MediaHistory() {
     setVerifyMode(false);
   };
 
-  const toggleBulkPick = useCallback((item) => setBulkSelected((picks) => {
-    const next = new Map(picks);
-    if (!next.delete(item.key)) next.set(item.key, item);
-    return next;
-  }), []);
+  const toggleBulkPick = useRangePick(items, setBulkSelected, selectMode);
   const bulkItems = useMemo(
     () => [...bulkSelected.values()].map((pick) => items.find((it) => it.key === pick.key) ?? pick),
     [bulkSelected, items],
@@ -587,7 +584,7 @@ export default function MediaHistory() {
             ref={selectToggleRef}
             type="button"
             aria-pressed={selectMode}
-            title="Select several items to star, share, add to a collection or verify"
+            title="Select several items to star, share, add to a collection or verify. Shift-click selects a range"
             onClick={() => {
               if (selectMode) { leaveSelect(); return; }
               setSelectMode(true);

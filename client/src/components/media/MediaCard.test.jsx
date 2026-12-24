@@ -51,7 +51,7 @@ it.each([['card', MediaCard], ['gallery tile', MediaGalleryTile]])('exposes sele
   expect(tile).toHaveAttribute('type', 'button');
 
   fireEvent.click(tile);
-  expect(onClick).toHaveBeenCalledExactlyOnceWith(imageItem);
+  expect(onClick).toHaveBeenCalledExactlyOnceWith(imageItem, expect.anything());
   rerender(view({ onClick, selected: true, selectionLabel: 2 }));
   expect(screen.getByRole('button', { name: `Select image: ${imageItem.prompt}`, pressed: true })).toBe(tile);
   expect(tile).toHaveAccessibleDescription('Selection order 2');
@@ -515,4 +515,14 @@ describe('shared media-card file size', () => {
     expect(screen.getByText('⚠ defect')).toBeInTheDocument();
     expect(screen.getByTitle('Extra finger detected on right hand')).toBeInTheDocument();
   });
+});
+
+it('tells the selection click whether Shift was held, and marks no text with it', () => {
+  const onClick = vi.fn();
+  render(<MediaCard item={imageItem} onClick={onClick} selected={false} />);
+  const tile = screen.getByRole('button', { name: /^Select image/ });
+  expect(fireEvent.mouseDown(tile, { shiftKey: true })).toBe(false);
+  expect(fireEvent.mouseDown(tile)).toBe(true);
+  fireEvent.click(tile, { shiftKey: true });
+  expect(onClick).toHaveBeenCalledWith(imageItem, expect.objectContaining({ shiftKey: true }));
 });
