@@ -14,6 +14,22 @@ import { withDerivedDayKeys } from '../lib/post/postStreak.js';
 import { getUserTimezone } from './userTimezone.js';
 import { listStoredTrainingEntries } from './postRunStore.js';
 
+const MEMORY_PRACTICE_DRILLS = {
+  'fill-blank': 'memory-fill-blank', sequence: 'memory-sequence', 'element-flash': 'memory-element-flash', spaced: 'memory-spaced',
+};
+
+// Practice of a memorized text is stored as `correct` of `total` with a `mode`. Every reader counts by these names.
+function withPracticeNames(entry) {
+  if (entry?.scorerProvenance !== 'memory-practice' || !Number.isFinite(entry.total)) return entry;
+  return {
+    ...entry,
+    module: 'memory',
+    drillType: MEMORY_PRACTICE_DRILLS[entry.mode] ?? entry.mode,
+    correctCount: entry.correct,
+    questionCount: entry.total,
+  };
+}
+
 /**
  * All training-log entries in chronological (append) order — the feed the
  * unified progress aggregation reads (both meatspacePostTraining and
@@ -30,5 +46,5 @@ import { listStoredTrainingEntries } from './postRunStore.js';
  */
 export async function getAllTrainingEntries(options) {
   const entries = await listStoredTrainingEntries(options);
-  return withDerivedDayKeys(entries, await getUserTimezone());
+  return withDerivedDayKeys(entries.map(withPracticeNames), await getUserTimezone());
 }
