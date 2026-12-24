@@ -52,6 +52,7 @@ const {
   createGoal, linkActivity, linkCalendarToGoal, checkInGoal
 } = await import('./goals.js');
 const { callProviderAISimple } = await import('../aiProvider.js');
+const { getActivities } = await import('../meatspace/meatspaceCalendar.js');
 const { setBirthDate, reconcileCalendarProgress, unlinkActivity } = await import('./goals.js');
 const { addTodo } = await import('./todos.js');
 
@@ -109,9 +110,10 @@ describe('goal check-in', () => {
     h.goalsData = { goals: [{
       id: 'goal-1', title: 'Example goal', progress: 40, createdDate: '2026-01-01', targetDate: '2027-01-01',
       checkIns: [{ date: '2026-03-01', progressPct: 40 }, { date: '2026-02-01', progressPct: 10 }],
-      linkedActivities: [{ requiredFrequency: 2 }],
+      linkedActivities: [{ activityName: 'Example walk', requiredFrequency: 2 }],
       progressLog: [{ date: '2026-06-20', note: 'Example' }, { date: '2026-06-25', note: 'Example' }],
     }] };
+    getActivities.mockResolvedValueOnce([{ name: 'Example walk', cadence: 'week', frequency: 1 }]);
     h.aiText = JSON.stringify({ status: 'at-risk', assessment: 'Example', recommendations: ['Example'] });
     const checkIn = await checkInGoal('goal-1');
     vi.useRealTimers();
@@ -122,6 +124,24 @@ describe('goal check-in', () => {
     expect(prompt).toContain('Created: 2026-01-01');
     expect(prompt).toMatch(/Velocity: \d+(\.\d)?%\/month/);
     expect(prompt).not.toMatch(/undefined|NaN/);
+  });
+
+  it.each([
+    ['daily activity done on each of the last 28 days', { cadence: 'day', frequency: 1 }, 28, 100],
+    ['daily activity done on half of them', { cadence: 'day', frequency: 1 }, 14, 50],
+    ['monthly activity done once', { cadence: 'month', frequency: 1 }, 1, 100],
+  ])('measures the attendance of a %s by its cadence', async (_name, activity, sessions, attendanceRate) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-30T20:00:00Z'));
+    getActivities.mockResolvedValueOnce([{ name: 'Example habit', ...activity }]);
+    h.goalsData = { goals: [{
+      id: 'goal-1', title: 'Example goal', linkedActivities: [{ activityName: 'Example habit', requiredFrequency: null }],
+      progressLog: Array.from({ length: sessions }, (_, i) => ({ date: `2026-07-${String(30 - i).padStart(2, '0')}`, note: 'Example' })),
+    }] };
+    h.aiText = JSON.stringify({ status: 'on-track', assessment: 'Example' });
+    const checkIn = await checkInGoal('goal-1');
+    vi.useRealTimers();
+    expect(checkIn.attendanceRate).toBe(attendanceRate);
   });
 
   it.each([
