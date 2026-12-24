@@ -5,6 +5,7 @@ import { INSTALL_WIDE_TASK_TYPES } from '../../lib/taskTargetScope.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
+import { isProgrammaticRunActive } from './programmaticRuns.js';
 
 const IMPROVEMENT_APP_HOLD_MS = 2 * 60 * 60 * 1000;
 
@@ -20,7 +21,8 @@ export const isActiveTaskStatus = status => status === 'pending' || status === '
  * Without an app it covers every scope, because an install-wide task waits for
  * all of its dependency's runs. With an app it covers that app's runs, plus the
  * install-wide run of a type that has one. `continuation` names a drain that is about to
- * take its next hop, so its dependents keep waiting between two hops.
+ * take its next hop, so its dependents keep waiting between two hops. A task that
+ * PortOS runs itself counts for every app: it has only an install-wide run.
  */
 export function createActiveTypeCheck(tasks, { ignoreTaskId = null, continuation = null } = {}) {
   const appsByType = new Map();
@@ -34,6 +36,7 @@ export function createActiveTypeCheck(tasks, { ignoreTaskId = null, continuation
   }
   if (continuation) add(continuation.taskType, continuation.appId);
   return (taskType, appId) => {
+    if (isProgrammaticRunActive(taskType)) return true;
     const apps = appsByType.get(taskType);
     if (!apps) return false;
     return !appId || apps.has(appId) || (apps.has(null) && INSTALL_WIDE_TASK_TYPES.has(taskType));

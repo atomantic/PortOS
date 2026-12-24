@@ -4,6 +4,7 @@ import { isManualOnDemandRequest } from '../../lib/scheduledStepOrigin.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { isImprovementEnabled } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
+import { runProgrammaticTask } from './programmaticRuns.js';
 import { isProgrammaticScheduledTaskType } from '../taskScheduleRegistry.js';
 import { finishPreflightCard, recordPreflightOutcome } from '../preflightTaskCard.js';
 import { checkGhHealth } from '../github/github.js';
@@ -34,7 +35,6 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
   const pending = (requests || []).filter((request) => isProgrammaticScheduledTaskType(request.taskType));
   if (pending.length === 0) return handled;
 
-  const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
   for (const request of pending) {
     const taskConfig = schedule?.tasks?.[request.taskType];
     handled.add(request.id);
@@ -62,7 +62,7 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
     if (!claimed) continue;
 
     await taskScheduleMod.recordExecution(`task:${request.taskType}`);
-    const outcome = await runScheduledHandler({
+    const outcome = await runProgrammaticTask({
       taskType: request.taskType,
       params: taskConfig.taskMetadata || {},
       job: { model: taskConfig.model || null, effort: taskConfig.effort || null, providerId: taskConfig.providerId || null, ...(taskConfig.executionOptions ? { executionOptions: taskConfig.executionOptions } : {}) },

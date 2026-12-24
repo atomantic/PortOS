@@ -44,7 +44,7 @@ const { getCosTasks } = await import('./cosTaskStore.js');
 const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
 const taskSchedule = await import('../taskSchedule.js');
 const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
-const { emitLog } = await import('./cosEvents.js');
+const { cosEvents, emitLog } = await import('./cosEvents.js');
 const { invalidateCache, updateAppTaskTypeOverride } = await import('../apps.js');
 
 const APP = 'example-app';
@@ -491,6 +491,25 @@ describe('"Run after" outside the queue pass', () => {
     await tick('01T08:00');
     expect(active()).toEqual(['feature-ideas']);
     finishRun({ dispatched: true, summary: 'Described 1 bible entry' });
+  });
+
+  it.each([['same time', 8], ['later time', 9]])('waits at the %s until a programmatic dependency has ended', async (_name, hour) => {
+    install({ 'universe-bible-describe': daily(8), 'universe-bible-images': { ...daily(hour), runAfter: ['universe-bible-describe'] } });
+    const started = () => runScheduledHandler.mock.calls.map(([run]) => run.taskType);
+    runScheduledHandler.mockClear();
+    cosEvents.emit.mockClear();
+    let finishRun;
+    runScheduledHandler.mockReturnValueOnce(new Promise(resolve => { finishRun = resolve; }));
+    for (const time of ['01T08:00', '01T08:20', '01T09:00', '01T09:20']) await tick(time);
+    expect(started()).toEqual(['universe-bible-describe']);
+
+    finishRun({ dispatched: true, summary: 'Described 10 bible entries' });
+    const ended = ['schedule:programmatic-finished', { taskType: 'universe-bible-describe' }];
+    await vi.waitFor(() => expect(cosEvents.emit.mock.calls).toContainEqual(ended));
+    // What cos.js does on that event.
+    await queueDependentsOfFinishedTask({ metadata: { analysisType: ended[1].taskType } });
+
+    expect(started()).toEqual(['universe-bible-describe', 'universe-bible-images']);
   });
 
   it('claims a claim-issue batch slot only once the dependency has finished', async () => {

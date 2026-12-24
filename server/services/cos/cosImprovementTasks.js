@@ -33,6 +33,7 @@ import { appendTaskDataInputs, resolveTaskDataInputs } from '../taskDataInputs.j
 import { applyReleaseOptions, resolveRepoSyncBlock } from './cosTaskPreStepBlocks.js';
 import { finishPreflightCard, cardIdForRequest, reportPreflightStep } from '../preflightTaskCard.js';
 import { listProviders } from '../provider/providers.js';
+import { runProgrammaticTask } from './programmaticRuns.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
 import { resolveTaskApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
@@ -141,8 +142,7 @@ export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, 
  * hour, and the next clock check is only armed once the current one ends.
  */
 async function runClaimedHandler(taskType, { taskMetadata, providerId, model, effort, executionOptions }) {
-  const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
-  const outcome = await runScheduledHandler({ taskType, params: taskMetadata, job: { providerId, model, effort, executionOptions } });
+  const outcome = await runProgrammaticTask({ taskType, params: taskMetadata, job: { providerId, model, effort, executionOptions } });
   // A skipped run has already used its clock slot, so its reason must be visible.
   emitLog('info', `${taskType}: ${outcome.summary || outcome.reason}`);
 }
