@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { mergeDailyLogVersions } from '../../lib/brain/dailyLogVersions.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Several PortOS installs in one process: each has its own module graph, its own
@@ -204,6 +205,54 @@ describe('a Daily Log day written on two machines before they sync', () => {
     await desktop.pull(laptop);
     await phone.pull(laptop);
     await expectSettled('Three\n\nOne\n\nTwo', [laptop, desktop, phone]);
+  });
+
+  it('keeps every text when two merges of three machines end with the same stamp', async () => {
+    const phone = await startMachine('phone');
+    at('09:00');
+    await laptop.write('One');
+    at('10:00');
+    await desktop.write('Two');
+    at('11:00');
+    await phone.write('Three');
+    await desktop.pull(laptop);
+    await laptop.pull(phone);
+    await desktop.pull(phone);
+    const machines = [laptop, desktop, phone];
+    await expectSettled('One\n\nTwo\n\nThree', machines);
+    const [first, ...others] = await Promise.all(machines.map((machine) => machine.checksum()));
+    expect(others).toEqual([first, first]);
+  });
+
+  it('keeps the fuller day when the one with less text has the later stamp', async () => {
+    const phone = await startMachine('phone');
+    const tablet = await startMachine('tablet');
+    at('08:30');
+    await tablet.append('Four');
+    at('09:00');
+    await phone.append('One');
+    at('10:00');
+    await desktop.append('Two');
+    at('11:00');
+    await laptop.append('Three');
+    for (const peer of [phone, desktop, laptop]) await tablet.pull(peer);
+    for (const peer of [phone, desktop]) await laptop.pull(peer);
+    expect(await tablet.text()).toBe('Four\n\nOne\n\nTwo\n\nThree');
+    expect((await laptop.stored()).updatedAt > (await tablet.stored()).updatedAt).toBe(true);
+
+    const machines = [laptop, desktop, phone, tablet];
+    await expectSettled('Four\n\nOne\n\nTwo\n\nThree', machines);
+    const [first, ...others] = await Promise.all(machines.map((machine) => machine.checksum()));
+    expect(others).toEqual([first, first, first]);
+  });
+
+  it('merges a day with an unreadable stamp once, not on every sync', async () => {
+    at('09:00');
+    await laptop.append('Readable');
+    const readable = await laptop.stored();
+    const merged = mergeDailyLogVersions({ date: DAY, content: 'Damaged', updatedAt: 'not a time' }, readable);
+    expect(merged.content).toBe('Damaged\n\nReadable');
+    expect(mergeDailyLogVersions(merged, overTheWire(merged))).toBeNull();
   });
 
   it('removes text that a rewrite removed, also when the other machine added something meanwhile', async () => {
