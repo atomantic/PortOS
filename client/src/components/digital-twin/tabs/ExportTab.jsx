@@ -41,7 +41,10 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
   const [includeDisabled, setIncludeDisabled] = useState(false);
 
   // Export result
-  const [exportResult, setExportResult] = useState(null);
+  const [lastExport, setLastExport] = useState(null);
+  // It answers only for the format and documents it was made from.
+  const exportResult = lastExport?.format === selectedFormat && lastExport.docs === selectedDocs
+    && lastExport.includeDisabled === includeDisabled ? lastExport.result : null;
   const [exportStatus, setExportStatus] = useState('');
   const [copied, copy] = useCopied();
   // 'individual' returns { files } with no single `content`.
@@ -81,7 +84,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
         selectedDocs.length > 0 ? selectedDocs : null,
         includeDisabled
       );
-      setExportResult(result);
+      setLastExport({ result, format: selectedFormat, docs: selectedDocs, includeDisabled });
       setExportStatus(`Export ready: ${plural(result.documentCount, 'document')}`);
     } catch {
       // The request helper already shows the failure toast.
@@ -176,8 +179,8 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
                     // onClick, not onChange: re-activating the already-checked
                     // format fires no change but still dismisses the result.
                     // Chromium sends no click for Space on a checked radio.
-                    onClick={() => setExportResult(null)}
-                    onKeyDown={(e) => { if (e.key === ' ') setExportResult(null); }}
+                    onClick={() => setLastExport(null)}
+                    onKeyDown={(e) => { if (e.key === ' ') setLastExport(null); }}
                     className="sr-only"
                   />
                   <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${
@@ -261,7 +264,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
         </div>
 
         {/* Export Button */}
-        <p role="status" className="sr-only">{exportStatus}</p>
+        <p role="status" className="sr-only">{exportResult && exportStatus}</p>
         <button
           onClick={handleExport}
           disabled={exporting || selectedDocs.length === 0}

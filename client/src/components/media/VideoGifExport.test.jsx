@@ -19,6 +19,9 @@ describe('VideoGifExport', () => {
     expect(request).toHaveBeenCalledWith('/video-gen/history/history-record/gif',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ startSec: 1.25, durationSec: 3, width: 480, fps: 12 }) }));
     expect(screen.getByRole('link', { name: /Download GIF/ })).toHaveAttribute('download', 'portos-loop.gif');
+    // A changed range is another GIF: the finished one no longer answers for the fields.
+    fireEvent.change(screen.getByLabelText('Start (seconds)'), { target: { value: '2' } });
+    expect(screen.queryByRole('link', { name: /Download GIF/ })).toBeNull();
     unmount();
     await waitFor(() => expect(release).toHaveBeenCalledWith('blob:example'));
   });
