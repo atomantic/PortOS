@@ -9,6 +9,18 @@ const withoutSaved = (documents, saved) => documents
   .filter((doc) => doc !== saved)
   .map((doc) => (doc.filename === saved.filename ? { ...doc, replaces: true } : doc));
 
+// Keyed by text, not position, so an open preview stays with its document; the
+// count tells apart two identical suggestions.
+const withKeys = (documents) => {
+  const seen = new Map();
+  return documents.map((doc) => {
+    const text = `${doc.filename}\n${doc.content}`;
+    const n = seen.get(text) ?? 0;
+    seen.set(text, n + 1);
+    return { doc, key: `${n}\n${text}` };
+  });
+};
+
 // `onChange` receives an updater for the parent's document list.
 export default function SuggestedDocuments({ source, documents, onChange }) {
   const [saving, setSaving] = useState(false);
@@ -32,10 +44,10 @@ export default function SuggestedDocuments({ source, documents, onChange }) {
 
   return (
     <div className="space-y-3">
-      {documents.map((doc) => {
+      {withKeys(documents).map(({ doc, key }) => {
         const Icon = doc.replaces ? RefreshCw : Save;
         return (
-          <div key={`${doc.filename}\n${doc.content}`} className="p-4 bg-port-bg rounded-lg border border-port-border">
+          <div key={key} className="p-4 bg-port-bg rounded-lg border border-port-border">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <FileText className="w-4 h-4 shrink-0 text-port-text-muted" />
