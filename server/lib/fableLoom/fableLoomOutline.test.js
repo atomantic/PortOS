@@ -69,6 +69,17 @@ describe('FableLoom story beat outlines', () => {
     });
   });
 
+  it('needs no choice label on the one path of an automatic cut', () => {
+    const codesWith = (key, transitions) => analyzeStoryOutline(sanitizeStoryOutline({
+      ...validOutline, scenes: validOutline.scenes.map((scene) => (scene.key === key ? { ...scene, transitions } : scene)),
+    }), { participationMode: 'helper' }).issues.map((issue) => issue.code);
+    const [first, second] = [{ targetKey: 's3', intent: '' }, { targetKey: 's4', intent: '' }];
+    expect(codesWith('s1', [{ targetKey: 's2', intent: '' }])).toEqual([]);
+    expect(codesWith('s1', [])).toContain('CUT_TRANSITION_COUNT');
+    expect(codesWith('s1', [first, second])).toContain('CUT_TRANSITION_COUNT');
+    expect(codesWith('s2', [first, second])).toContain('EMPTY_INTENT');
+  });
+
   it('surfaces missing summaries, unreachable beats, invalid paths, and disconnected choices', () => {
     const outline = sanitizeStoryOutline({
       startKey: 's1',

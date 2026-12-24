@@ -44,7 +44,7 @@ export default function NodeTransitionsEditor({
             <div className="flex items-center gap-2">
               <input
                 className={fieldClass}
-                placeholder='Reader intent, e.g. "search the wreck"'
+                placeholder={form.playbackMode === 'cut' ? 'Optional note' : 'Reader intent, e.g. "search the wreck"'}
                 aria-label="Intent"
                 value={tr.intent}
                 onChange={(e) => applyTransition(index, { intent: e.target.value })}
