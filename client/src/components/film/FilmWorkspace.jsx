@@ -114,7 +114,8 @@ export default function FilmWorkspace({
   dockLayout, panelRequest = null, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
-  useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
+  // Cleared on leaving the script. Clearing while it is closed would also drop an Edit shot click made as the page shows.
+  useEffect(() => (reading ? () => setEditRequest(null) : undefined), [reading]);
   const [studying, setStudying] = useState(false);
   const studyShots = useMemo(() => linkableShots(plan), [plan]);
   const startStudy = () => setStudying(true);
