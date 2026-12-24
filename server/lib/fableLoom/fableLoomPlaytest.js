@@ -15,7 +15,7 @@
  */
 
 import { asArray } from '../arrayUtils.js';
-import { analyzeEpisodeGraph } from './fableLoomGraph.js';
+import { analyzeEpisodeGraph, pathsOut } from './fableLoomGraph.js';
 import { isNonBlankStr } from '../textUtils.js';
 
 export const FABLELOOM_PLAYTEST_LIMITS = Object.freeze({
@@ -68,9 +68,7 @@ const publicPath = (path, index) => ({
 const waysFromOpening = (byId, startNodeId) => {
   const ways = new Map([[startNodeId, null]]);
   for (const nodeId of ways.keys()) {
-    const node = byId.get(nodeId);
-    if (node.isEnding) continue;
-    asArray(node.transitions).forEach((transition, index) => {
+    pathsOut(byId.get(nodeId)).forEach((transition, index) => {
       const target = transition?.targetNodeId;
       if (byId.has(target) && !ways.has(target)) ways.set(target, { nodeId, index });
     });
@@ -82,8 +80,7 @@ const waysFromOpening = (byId, startNodeId) => {
 const waysToEnding = (nodes) => {
   const incoming = new Map(nodes.map((node) => [node.id, []]));
   for (const node of nodes) {
-    if (node.isEnding) continue;
-    asArray(node.transitions).forEach((transition, index) => {
+    pathsOut(node).forEach((transition, index) => {
       incoming.get(transition?.targetNodeId)?.push({ nodeId: node.id, index });
     });
   }
@@ -158,8 +155,7 @@ const coveringRoutes = (opening, byId, fromOpening, toEnding, maxPaths) => {
   const routes = [];
   for (const [nodeId] of fromOpening) {
     const node = byId.get(nodeId);
-    if (node.isEnding) continue;
-    for (const [index, transition] of asArray(node.transitions).entries()) {
+    for (const [index, transition] of pathsOut(node).entries()) {
       if (covered.has(transitionCoverageKey(nodeId, transitionKey(nodeId, transition, index), index))) continue;
       if (routes.length >= maxPaths) return routes;
       const steps = [index];
