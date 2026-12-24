@@ -3,6 +3,7 @@ import { Clapperboard, Plus, Trash2 } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import FormField from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
+import useSwapFocus from '../../hooks/useSwapFocus';
 import { focusGroup } from '../../lib/a11yKeyboard';
 import { LIGHT_MOODS, isRunActive, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
@@ -77,6 +78,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
   const dirty = draft !== null;
   const locked = editing.saving || directing;
+  const swapped = useSwapFocus(shots.length > 0);
 
   if (!filmId) {
     return (
@@ -183,7 +185,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
             <span className="min-w-0 break-words">{shot.label}</span>
           </li>
         ))}</ul>}
-        <ol className="space-y-2" aria-label="Shots">
+        <ol ref={shots.length ? swapped : undefined} className="space-y-2" aria-label="Shots">
           {shots.map((shot, index) => (
             <li key={shot.id} className="grid grid-cols-2 gap-2 rounded border border-port-border p-2 sm:grid-cols-4">
               <FormField label="Name" labelClassName={labelCls}>
@@ -240,7 +242,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
             <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => edit(() => ({ shots: [] }))}>Go back to the film's own shots</button>
           </div>
         ) : (
-          <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => edit(() => ({ shots: asEdited(ownShots) }))}>Change these shots</button>
+          <button ref={swapped} type="button" className="port-btn port-btn-secondary text-xs" onClick={() => edit(() => ({ shots: asEdited(ownShots) }))}>Change these shots</button>
         )}
       </SceneSection>
       </fieldset>
