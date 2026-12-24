@@ -489,7 +489,7 @@ describe('forceSpawnTask — refusals emit no task:ready', () => {
 
     const result = await forceSpawnTask('task-run-now');
 
-    expect(result.error).toMatch(/daemon is stopped/);
+    expect(result.code).toBe('COS_NOT_RUNNING');
     expect(readyIds(emit)).toEqual([]);
   });
 
