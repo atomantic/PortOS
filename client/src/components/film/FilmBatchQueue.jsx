@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import useRunMediaJobNext from '../../hooks/useRunMediaJobNext.js';
 import { formatCount, plural } from '../../lib/formatters.js';
+import { retryFailedLabel } from '../../lib/retryFailedLabel.js';
 import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import toast from '../ui/Toast';
@@ -39,10 +40,11 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
 }
 
 /**
- * `rendering` is the set of shots with a queued or running job, `waitingCount` how many of the jobs Cancel queued drops, `failedCount` how many shots a retry would re-queue.
+ * `rendering` is the set of shots with a queued or running job, `waitingCount` how many of the jobs Cancel queued drops, `failed` the failed job of each shot a retry would re-queue, by shot id.
  * `practiceOffer` puts the one-minute drill link beside the strip, outside its live region.
  */
-export function BatchQueueStrip({ noun, rendering, waitingCount, failedCount, queue, practiceOffer = false }) {
+export function BatchQueueStrip({ noun, rendering, waitingCount, failed, queue, practiceOffer = false }) {
+  const failedCount = failed.size;
   if (rendering.size === 0 && failedCount === 0) return null;
   const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
   return (
@@ -53,7 +55,7 @@ export function BatchQueueStrip({ noun, rendering, waitingCount, failedCount, qu
         </span>
         {failedCount > 0 && (
           <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
-            {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+            {busy === 'retry' ? 'Retrying…' : retryFailedLabel([...failed.values()])}
           </button>
         )}
         {confirmCancel && waitingCount > 0 ? (

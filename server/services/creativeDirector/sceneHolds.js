@@ -10,31 +10,16 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { heldScenesReason, isHeldScene, resumeBlockedByHeldScenes } from '../../lib/creative/creativeDirectorHeldScenes.js';
 import { PROJECT_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
-import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, estimateFalVideoCostUsd } from '../../lib/falVideoModels.js';
-import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, estimateRunwayVideoCostUsd } from '../../lib/runwayVideoModels.js';
+import { requestPriceUsd } from '../../lib/video/renderRetryPrice.js';
 import { addItem } from '../mediaCollections.js';
 import { getSettings } from '../settings.js';
 import { resolveVideoBackendPin } from '../videoGen/backendPin.js';
-import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { getProject, updateProject, updateScene } from './local.js';
 import { decideSceneRetry, renderHold, sceneName } from './sceneRetryPolicy.js';
 
 /** The backend a scene of this project would render on now. */
 export async function nextRenderBackend(project) {
   return resolveVideoBackendPin(project, await getSettings()).mode;
-}
-
-/** The list price of sending `params` again, or null when it is not known. */
-function requestPriceUsd(params) {
-  const { mode, duration: seconds, width, height, sourceImagePath } = params;
-  if (mode === VIDEO_GEN_MODE.FAL) {
-    const modelId = params.modelId || (sourceImagePath ? FAL_DEFAULT_IMAGE_VIDEO_MODEL : FAL_DEFAULT_TEXT_VIDEO_MODEL);
-    return estimateFalVideoCostUsd({ modelId, seconds, width, height });
-  }
-  if (mode === VIDEO_GEN_MODE.RUNWAY) {
-    return estimateRunwayVideoCostUsd({ modelId: params.modelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, seconds, inputImages: sourceImagePath ? 1 : 0 });
-  }
-  return null;
 }
 
 /** What the finished clip cost, which is what the same request costs again on the same backend. */
