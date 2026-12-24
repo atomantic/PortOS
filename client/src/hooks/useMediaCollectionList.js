@@ -1,6 +1,7 @@
 /**
- * `useMediaCollectionList(chosenId)` → `{ collections, collectionId, state, error, retry }`: every media collection by
- * name, read again when one changes. `collectionId` is `chosenId`, or '' for all media once that collection is gone.
+ * `useMediaCollectionList(chosenId)` → every media collection by name, read again when one changes.
+ *
+ * `collectionId` is `chosenId`, or '' for all media once that collection is gone. Also returns `state`, `error`, `retry`.
  */
 
 import { useCallback, useMemo } from 'react';
