@@ -204,10 +204,12 @@ async function exportAsLegacyPortrait(docs) {
   if (genomeSummary?.uploaded) {
     sections.push('---\n\n## Genome\n');
     const lines = [`- **SNPs analyzed**: ${genomeSummary.snpCount?.toLocaleString() || 'unknown'}`];
-    if (genomeSummary.markerCount) lines.push(`- **Markers tracked**: ${genomeSummary.markerCount}`);
-    if (genomeSummary.statusCounts) {
-      const c = genomeSummary.statusCounts;
-      lines.push(`- Beneficial: ${c.beneficial || 0} | Typical: ${c.typical || 0} | Concern: ${c.concern || 0}`);
+    const c = genomeSummary.statusCounts ?? {};
+    // A scan also saves the curated markers that the file does not contain.
+    const found = (genomeSummary.markerCount ?? 0) - (c.not_found ?? 0);
+    if (found > 0) {
+      lines.push(`- **Markers found**: ${found}`);
+      lines.push(`- Beneficial: ${c.beneficial || 0} | Typical: ${c.typical || 0} | Concern: ${c.concern || 0} | Major concern: ${c.major_concern || 0}`);
     }
     sections.push(lines.join('\n'));
   }
