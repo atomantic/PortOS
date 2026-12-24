@@ -585,11 +585,25 @@ describe('AppDetailView live process status', () => {
     renderDetail();
     await screen.findByRole('button', { name: 'Launch' });
     await pushProcesses([running]);
-    const reads = getApp.mock.calls.length;
     await pushProcesses([{ ...running, cpu: 80, memory: 900, uptime: 2500 }]);
-    await pushProcesses([running, { name: 'unmanaged', status: 'errored' }]);
+    await pushProcesses([running, { name: 'example-server-2', status: 'errored' }]);
     await pushProcesses([{ ...running, status: 'stopped' }], ['app-2']);
-    expect(getApp).toHaveBeenCalledTimes(reads);
+    expect(getApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not stay on a status that a read caught halfway through a restart (#26048)', async () => {
+    renderDetail();
+    await screen.findByRole('button', { name: 'Launch' });
+    await pushProcesses([running]);
+    getApp.mockResolvedValue(read('stopped', 'stopped'));
+    await act(async () => emitSocket('apps:changed', { appId: APP.id, action: 'restart' }));
+    expect(screen.getByRole('status', { name: 'Status: Stopped' })).toBeInTheDocument();
+
+    getApp.mockResolvedValue(read('online', 'online'));
+    await pushProcesses([{ ...running, pid: 2 }]);
+    expect(screen.getByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    await pushProcesses([{ ...running, pid: 2, cpu: 3 }]);
+    expect(getApp).toHaveBeenCalledTimes(3);
   });
 });
 
