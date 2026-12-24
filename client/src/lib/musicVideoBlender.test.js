@@ -159,6 +159,10 @@ describe('blenderBulkPlan', () => {
     const interrupted = blenderFilmState();
     interrupted.renders.s030 = { preview: { file: null, complete: false, stale: true, staleReasons: ['source'], partialFrames: 4 }, stills: [] };
     expect(blenderBulkPlan(interrupted, 'preview', 'stale').shotIds).toEqual(['s020', 's030']);
+    // A re-render that failed or was canceled left the shot's old video in the cut, so the shot is still out of date.
+    const canceled = blenderFilmState();
+    Object.assign(canceled.renders.s010.preview, { complete: false, partialFrames: 4, lastFinished: { finishedAt: '2026-10-01T09:00:00.000Z' } });
+    expect(blenderBulkPlan(canceled, 'preview', 'stale').shotIds).toEqual(['s010', 's020']);
   });
 });
 

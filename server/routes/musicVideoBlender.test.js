@@ -460,6 +460,28 @@ describe('Blender film shot renders', () => {
     expect((await request(app).post(api('/shots/s999/open')).send({})).status).toBe(404);
   });
 
+  it('takes a shot whose re-render was canceled as out of date, but not a shot that was never rendered', async () => {
+    await scaffold();
+    await syncFilm();
+    await renderAll('preview', { shotIds: ['s010'] });
+    await writeSource('shots/s010.py', '# a new idea for the opening\n');
+    let release;
+    blender.fake.control.hold = new Promise((resolve) => { release = resolve; });
+    events.length = 0;
+    const started = await request(app).post(api('/render')).send({ quality: 'preview', onlyStale: true });
+    await vi.waitFor(() => expect(events.some((event) => event.job?.index === 1)).toBe(true), WAIT);
+    await request(app).post(api(`/jobs/${started.body.jobs[0].id}/cancel`)).send({});
+    await settled();
+    blender.fake.control.hold = null;
+    release();
+    // The new frames match the scripts, but a cut still shows the old video.
+    expect((await state()).renders.s010.preview).toMatchObject({ complete: false, stale: false, lastFinished: { finishedAt: expect.any(String) } });
+    const { jobs, skipped } = await renderAll('preview', { onlyStale: true });
+    expect(jobs.map((job) => job.shotId)).toEqual(['s010']);
+    expect(skipped).toEqual(['s020', 's030']);
+    expect((await state()).renders.s010.preview).toMatchObject({ complete: true, stale: false });
+  });
+
   it('marks only the shots whose own source changed as stale, and re-renders just those', async () => {
     await scaffold();
     await syncFilm();

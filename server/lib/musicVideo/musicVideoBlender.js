@@ -332,10 +332,12 @@ export function blenderPlayableRender(render) {
 /**
  * Whether a render request takes a shot whose render at that quality is
  * `render` (undefined when it was never rendered). A render that is complete
- * and current is left alone unless `force`; `onlyStale` takes only a render
- * that exists and is out of date, so a shot never rendered is left out.
+ * and current is left alone unless `force`. `onlyStale` takes a shot whose
+ * video in a cut is out of date, also when its re-render failed or was
+ * canceled, and an unfinished render whose source changed since. A shot never
+ * rendered is left out.
  */
 export function blenderRenderWanted(render, { force = false, onlyStale = false } = {}) {
-  if (onlyStale) return render?.stale === true;
+  if (onlyStale) return (blenderPlayableRender(render) || render)?.stale === true;
   return force || !(render?.complete && !render.stale);
 }
