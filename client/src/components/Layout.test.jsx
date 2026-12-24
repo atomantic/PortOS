@@ -1013,6 +1013,8 @@ describe('Layout — dynamic third-level navigation', () => {
     expect(screen.getByRole('link', { name: 'Media Gen' })).toHaveAttribute('href', '/media');
     expect(screen.getByRole('link', { name: 'Casting' })).toHaveAttribute('href', '/catalog/casting');
     expect(screen.getByRole('link', { name: 'Writers Room' })).toHaveAttribute('href', '/writers-room');
+    // World Builder's tabs belong to one world, so they get no rows of their own.
+    expect(screen.getAllByRole('link', { name: /^World Builder/ })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Catalog' }));
     expect(screen.queryByRole('link', { name: 'Casting' })).toBeNull();

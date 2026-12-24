@@ -764,7 +764,8 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], agents: everyJob(blocked), suggestedAgent }));
     renderAt(`/world-builder/${ID}/assets`);
     const notice = within(await screen.findByRole('region', { name: 'Who should do the work?' }));
-    expect(notice.getByText(/No job has an AI yet\. Example TUI, the active provider, cannot do it\./)).toBeInTheDocument();
+    expect(notice.getByText(/Choose one AI for every job in this world\./)).toBeInTheDocument();
+    expect(notice.getByText('Example TUI, the active provider, cannot do it.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Suggest cast, objects and places' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'What would you like to add?' }), 'A porter.');
     expect(screen.getByRole('button', { name: 'Design' })).toBeDisabled();
