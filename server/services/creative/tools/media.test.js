@@ -1022,6 +1022,33 @@ describe('cloud video pins reach the queue without local model reconciliation', 
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
+  // 'Ink.' and the space before it are 5 characters; "\nAvoid: fog" is 11 more on a model without a field for it.
+  it.each([
+    ['fal.ai default text', { mode: 'fal' }, {}, 2000 - 5, /2001 characters\. MiniMax Hailuo-02 Standard \(text\) on fal\.ai takes at most 2000/],
+    ['fal.ai with an "Avoid:" clause', { mode: 'fal' }, { negativePrompt: 'fog' }, 2000 - 5 - 11, /negative prompt together are 2001 characters/],
+    ['Runway default', { mode: 'runway' }, { negativePrompt: 'fog' }, 1000 - 5 - 11, /1001 characters\. Runway Gen-4\.5 on Runway takes at most 1000/],
+    ['Runway with a field of its own', { mode: 'runway', modelId: 'veo3.1' }, { negativePrompt: 'fog' }, 1000 - 5, /1001 characters\. Veo 3\.1 on Runway/],
+  ])('refuses a prompt one character over the limit of %s and queues one at it', async (_case, pin, extra, fits, message) => {
+    getSettings.mockResolvedValue({ videoGen: { fal: { apiKey: 'example-test-key' }, runway: { apiKey: 'example-test-key' } } });
+    getProject.mockResolvedValue(cloudProject(pin));
+    const enqueue = (length) => run('media_enqueueVideoJob', { prompt: `${'x'.repeat(length - 1)}.`, style: 'Ink.', ...extra }, { projectId: 'cd-1' });
+    await expect(enqueue(fits + 1)).rejects.toMatchObject({ code: 'VIDEO_PROMPT_TOO_LONG', message: expect.stringMatching(message) });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    await enqueue(fits);
+    expect(enqueued().params.mode).toBe(pin.mode);
+  });
+
+  it.each([
+    ['a local model', null],
+    ['a hosted model without a known limit', { mode: 'fal', modelId: 'bytedance/seedance-2.5/text-to-video' }],
+    ['a hosted model PortOS does not list', { mode: 'fal', modelId: 'example/unlisted' }],
+  ])('queues a long prompt for %s', async (_case, pin) => {
+    getSettings.mockResolvedValue({ videoGen: { fal: { apiKey: 'example-test-key' } } });
+    getProject.mockResolvedValue(cloudProject(pin));
+    await run('media_enqueueVideoJob', { prompt: 'x'.repeat(5000) }, { projectId: 'cd-1' });
+    expect(enqueued().params.prompt).toHaveLength(5000);
+  });
+
   it('preserves Reactor native continuation parameters', async () => {
     getSettings.mockResolvedValue({ videoGen: { reactor: { apiKey: 'example-test-key' } } });
     getProject.mockResolvedValue(projectWithPin({ video: { mode: 'reactor' } }));

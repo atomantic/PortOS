@@ -18,6 +18,8 @@ import { getDefaultVideoModelId, getImageModels, getVideoModels, isEditOnly } fr
 import { localImageInputLimits } from '../../../lib/localImageInputRules.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { REACTOR_MAX_PROMPT_LENGTH } from '../../../lib/reactorVideoClip.js';
+import { hostedPromptOverLimit } from '../../../lib/hostedVideoClipOptions.js';
+import { GENERATION_MODE_LABELS } from '../../../lib/generationModes.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
 import { fitVideoParamsToModel } from '../../../lib/video/fitVideoParams.js';
@@ -399,9 +401,14 @@ const mediaTool = (kind, label) => ({
       }
       if (kind === 'image') params = enforceImageRenderPreset(params, project);
       params = await enforceRenderBackendPin(kind, params, project);
-      // Refused here, the planner reads why and writes a shorter one. A failed Reactor job would wait for the user as a possible bill.
+      // Refused here, the planner reads why and writes a shorter one. A failed job on a paid backend would wait for the user as a possible bill.
       if (params.mode === VIDEO_GEN_MODE.REACTOR && params.prompt?.length > REACTOR_MAX_PROMPT_LENGTH) {
         throw new ServerError(`The prompt and style together are ${params.prompt.length} characters. Reactor takes at most ${REACTOR_MAX_PROMPT_LENGTH}, so shorten them.`, { status: 400, code: 'VIDEO_PROMPT_TOO_LONG' });
+      }
+      const over = kind === 'video' ? hostedPromptOverLimit(params) : null;
+      if (over) {
+        const parts = params.negativePrompt?.trim?.() ? 'The prompt, style and negative prompt' : 'The prompt and style';
+        throw new ServerError(`${parts} together are ${over.length} characters. ${over.label} on ${GENERATION_MODE_LABELS[params.mode]} takes at most ${over.max}, so shorten them.`, { status: 400, code: 'VIDEO_PROMPT_TOO_LONG' });
       }
       if (kind === 'image') params = await applyStyleReferenceImages(params, project);
       // Resolve the selected local model AFTER the backend ladder has applied

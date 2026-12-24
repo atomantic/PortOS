@@ -1,8 +1,8 @@
 /** Reads clip lengths, output sizes and audio switches from the hosted video catalogs. */
 
-import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, getFalVideoModel, falVideoResolutions } from './falVideoModels.js';
-import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel, runwayVideoResolutions } from './runwayVideoModels.js';
-import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
+import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, falFoldedPrompt, getFalVideoModel, falVideoResolutions } from './falVideoModels.js';
+import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel, runwayFoldedPrompt, runwayVideoResolutions } from './runwayVideoModels.js';
+import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldVideoPromptText } from './higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoModels.js';
 import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from './video/vivixVideoModels.js';
 import { coverOrLongest, durationLengths, matchResolution } from './hostedVideoClipRules.js';
@@ -63,6 +63,24 @@ export function videoShotClipOptions(pin, hasImage = false) {
     vivix: VIVIX_DEFAULT_VIDEO_MODEL,
   };
   return hostedVideoClipOptions(mode, normalizeRenderPinValue(modelId) || defaults[mode]);
+}
+
+const PROMPT_TEXT = {
+  fal: (model, prompt, avoid) => falFoldedPrompt(model, prompt.trim(), avoid.trim()),
+  runway: (model, prompt, avoid) => runwayFoldedPrompt(model, prompt.trim(), avoid.trim()),
+  higgsfield: (_model, prompt, avoid) => higgsfieldVideoPromptText(prompt, avoid),
+};
+
+/**
+ * The prompt of a hosted render that is longer than its model takes, as `{ length, max, label }`, or null when
+ * it fits or the catalog names no limit. Counts what the request builder sends, "Avoid:" clause included.
+ */
+export function hostedPromptOverLimit({ mode, modelId, prompt, negativePrompt, sourceImagePath }) {
+  const { model, promptMaxChars: max } = videoShotClipOptions({ mode, modelId }, Boolean(sourceImagePath)) ?? {};
+  const text = (value) => (typeof value === 'string' ? value : '');
+  if (!max || model.prompt === 'none') return null;
+  const { length } = PROMPT_TEXT[mode](model, text(prompt), text(negativePrompt));
+  return length > max ? { length, max, label: model.label } : null;
 }
 
 /** The lengths of one clip a hosted backend makes, shortest first. Empty when its catalog names none. */

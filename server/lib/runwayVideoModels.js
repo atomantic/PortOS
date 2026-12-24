@@ -194,6 +194,14 @@ export function describeRunwayVideoRate(modelId, resolution) {
 }
 
 /**
+ * The prompt Runway receives. Without a native field the negative prompt rides along as an
+ * "Avoid:" clause, shown to the user as a labeled addition (same fallback as fal.ai). Both inputs are already trimmed.
+ */
+export function runwayFoldedPrompt(model, text, avoid) {
+  return !model.negativePrompt && avoid ? `${text}\nAvoid: ${avoid}`.trim() : text;
+}
+
+/**
  * Build the Runway request for a curated model: `/v1/image_to_video` with a
  * start frame (and any `referenceImageUris` on a model that takes them), `/v1/text_to_video` without one (a model with a `textToVideo`
  * rule). Returns `{ endpoint, body, model, seconds, resolution,
@@ -212,9 +220,7 @@ export function buildRunwayVideoRequest({
   const text = typeof prompt === 'string' ? prompt.trim() : '';
   const avoid = typeof negativePrompt === 'string' ? negativePrompt.trim() : '';
   if ((model.prompt === 'required' || (!imageUri && model.textToVideo?.promptRequired)) && !text) throw refuse(`${model.label} needs a prompt`);
-  // No native field: the negative prompt rides in the prompt as an "Avoid:"
-  // clause, shown to the user as a labeled addition (same fallback as fal.ai).
-  const sent = !model.negativePrompt && avoid ? `${text}\nAvoid: ${avoid}`.trim() : text;
+  const sent = runwayFoldedPrompt(model, text, avoid);
   if (sent && sent.length < model.promptMinChars) throw refuse(`${model.label} needs at least ${model.promptMinChars} prompt characters`);
   if (sent.length > model.promptMaxChars) {
     throw refuse(`The prompt is ${sent.length.toLocaleString('en-US')} characters${sent === text ? '' : ' with its "Avoid:" clause'}; ${model.label} takes ${model.promptMaxChars.toLocaleString('en-US')}. Shorten it to render.`);
