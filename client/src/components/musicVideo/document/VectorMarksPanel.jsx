@@ -1,22 +1,34 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { authorMusicVideoMark, musicVideoMarkPreviewUrl, deleteMusicVideoMark, renameMusicVideoMark, uploadMusicVideoMark } from '../../../services/apiMusicVideo.js';
 import { MARK_LIMIT, MARK_MAX_BYTES } from '../../../../../server/lib/musicVideo/vectorMarkLimits.js';
 import { MARK_DESCRIPTION_MAX, buildVectorMarkPrompt } from '../../../../../server/lib/musicVideo/vectorMarkPrompt.js';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import CollapsibleListItem from '../../ui/CollapsibleListItem.jsx';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { compactButtonClass as button, inputXsClass as input } from '../controlClasses.js';
 
-function MarkRow({ projectId, mark, busy, rename, remove }) {
+function MarkRow({ projectId, mark, busy, confirming, onRequestDelete, onCancelDelete, rename, remove }) {
   const id = useId();
   const [name, setName] = useState(mark.name);
-  const [confirming, setConfirming] = useState(false);
+  const deleteTriggerRef = useRef(null);
   return <div className="flex flex-wrap items-center gap-2">
     <img key={mark.svg} src={musicVideoMarkPreviewUrl(projectId, mark.id)} alt={mark.name} loading="lazy" className="size-12 rounded bg-gray-200" />
     <label htmlFor={id} className="sr-only">Mark name for {mark.name}</label>
     <input id={id} value={name} maxLength={100} onChange={e => setName(e.target.value)} className={input} />
     <button type="button" className={button} disabled={busy || !name.trim() || name.trim() === mark.name} onClick={() => rename(name)}>Rename</button>
-    <button type="button" className={button} disabled={busy} onClick={() => confirming ? remove() : setConfirming(true)}>{confirming ? 'Confirm delete' : 'Delete'}</button>
-    {confirming && <button type="button" className={button} onClick={() => setConfirming(false)}>Cancel</button>}
+    {confirming ? (
+      <ConfirmButtonPair
+        confirmText="Confirm delete"
+        busy={busy}
+        returnFocusRef={deleteTriggerRef}
+        ariaLabel={`Confirm delete mark ${mark.name}`}
+        onConfirm={remove}
+        onCancel={onCancelDelete}
+      />
+    ) : (
+      <button ref={deleteTriggerRef} type="button" className={button} disabled={busy} onClick={onRequestDelete}>Delete</button>
+    )}
   </div>;
 }
 
@@ -25,6 +37,7 @@ export default function VectorMarksPanel({ project, busy, run, provider, authori
   const [description, setDescription] = useState('');
   const [name, setName] = useState('');
   const [removed, setRemoved] = useState(null);
+  const { isConfirming, requestDelete, cancelDelete } = useConfirmDelete();
   const marks = project.marks || [];
   const rows = [...marks];
   if (removed && !marks.some(mark => mark.id === removed.mark.id)) rows.splice(removed.index, 0, removed.mark);
@@ -44,9 +57,12 @@ export default function VectorMarksPanel({ project, busy, run, provider, authori
     <summary className="cursor-pointer min-h-11">Marks ({marks.length}/{MARK_LIMIT})</summary>
     {rows.map((mark, index) => <CollapsibleListItem key={mark.id} removing={removed?.mark.id === mark.id && !marks.some(m => m.id === mark.id)}
       onExited={() => setRemoved(null)}>
-      <MarkRow projectId={project.id} key={mark.name} mark={mark} busy={!!busy} rename={value => run('rename-mark', () => renameMusicVideoMark(project.id, mark.id, value, options), 'Mark renamed')}
+      <MarkRow projectId={project.id} key={mark.name} mark={mark} busy={!!busy} confirming={isConfirming(mark.id)}
+        onRequestDelete={() => requestDelete(mark.id)} onCancelDelete={cancelDelete}
+        rename={value => run('rename-mark', () => renameMusicVideoMark(project.id, mark.id, value, options), 'Mark renamed')}
         remove={async () => {
           const result = await run('delete-mark', () => deleteMusicVideoMark(project.id, mark.id, options), 'Mark deleted');
+          cancelDelete();
           if (result) setRemoved({ mark, index });
         }} />
     </CollapsibleListItem>)}

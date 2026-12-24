@@ -1,18 +1,15 @@
+import { useRef } from 'react';
 import { GitBranch, RefreshCw, Download, Trash2, GitMerge, Globe } from '../../../icons';
 import BrailleSpinner from '../../../BrailleSpinner';
 import ListLoadError from '../../../ui/ListLoadError';
+import ConfirmButtonPair from '../../../ui/ConfirmButtonPair';
 import { formatDateNumeric } from '../../../../lib/formatters';
 import { iconBtnCls, touchBtnCls } from './gitButtonClasses';
-import { useRowConfirmFocus } from './useRowConfirmFocus';
 
 function RemoteBranchRow({ rb, actions }) {
   const { checkingOutRemote, handleCheckoutRemote, deleting, deleteConfirm, setDeleteConfirm, handleDeleteBranch } = actions;
   const deletable = !rb.isDefault && !rb.isProtected;
-  const { triggerRef: deleteTriggerRef, confirmProps: deleteConfirmProps } = useRowConfirmFocus(
-    deleteConfirm === rb.name,
-    deleteConfirm,
-    () => setDeleteConfirm(null),
-  );
+  const deleteTriggerRef = useRef(null);
   return (
     <div
       className={`py-2 px-2 rounded-lg hover:bg-port-bg ${rb.isDefault ? 'bg-port-accent/5' : ''}`}
@@ -69,34 +66,27 @@ function RemoteBranchRow({ rb, actions }) {
         </div>
       </div>
       {deletable && deleteConfirm === rb.name && (
-        <div
-          {...deleteConfirmProps}
-          aria-label={`Confirm delete branch ${rb.name}`}
-          className="flex flex-wrap items-center gap-1 mt-2 pl-6 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
-        >
-          <button
-            onClick={() => handleDeleteBranch(rb.name, { local: rb.hasLocal, remote: true })}
-            disabled={deleting === rb.name}
-            className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-error/20 text-port-error rounded hover:bg-port-error/30 disabled:opacity-50`}
-          >
-            {deleting === rb.name ? 'Deleting...' : rb.hasLocal ? 'Delete both' : 'Delete remote'}
-          </button>
-          {rb.hasLocal && (
+        <ConfirmButtonPair
+          confirmText={rb.hasLocal ? 'Delete both' : 'Delete remote'}
+          busyText="Deleting..."
+          busy={deleting === rb.name}
+          ariaLabel={`Confirm delete branch ${rb.name}`}
+          autoFocus
+          returnFocusRef={deleteTriggerRef}
+          className="mt-2 pl-6 flex-wrap gap-1"
+          alternateAction={rb.hasLocal ? (
             <button
+              type="button"
               onClick={() => handleDeleteBranch(rb.name, { local: false, remote: true })}
               disabled={deleting === rb.name}
-              className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-warning/20 text-port-warning rounded hover:bg-port-warning/30 disabled:opacity-50`}
+              className="port-btn border-port-warning/35 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 min-h-[36px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center px-2 py-1 text-xs rounded"
             >
               Remote only
             </button>
-          )}
-          <button
-            onClick={() => setDeleteConfirm(null)}
-            className={`px-2 py-1 ${touchBtnCls} text-xs text-gray-400 hover:text-white`}
-          >
-            Cancel
-          </button>
-        </div>
+          ) : null}
+          onConfirm={() => handleDeleteBranch(rb.name, { local: rb.hasLocal, remote: true })}
+          onCancel={() => setDeleteConfirm(null)}
+        />
       )}
     </div>
   );
@@ -106,11 +96,7 @@ function RemoteBranchRow({ rb, actions }) {
 // the shared merged-branch cleanup (only one cleanup confirm shows at a time).
 export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesError, remoteBranchesStale, loadingRemote, onRefresh, localWorktreeMergedCount = 0, actions }) {
   const { cleaningUp, cleanupConfirm, setCleanupConfirm, handleCleanupMerged } = actions;
-  const { triggerRef: cleanupTriggerRef, confirmProps: cleanupConfirmProps } = useRowConfirmFocus(
-    cleanupConfirm === 'remote',
-    cleanupConfirm,
-    () => setCleanupConfirm(false),
-  );
+  const cleanupTriggerRef = useRef(null);
   const mergedBranchCount = remoteBranches.filter(rb => rb.merged && !rb.isDefault && !rb.isProtected).length;
   const cleanupTitle = localWorktreeMergedCount > 0
     ? `Deletes merged branches locally and on the remote, removing the ${localWorktreeMergedCount} worktree${localWorktreeMergedCount === 1 ? '' : 's'} holding one — unless it still has uncommitted or unmerged work, or is in use`
@@ -140,30 +126,19 @@ export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesErro
             </button>
           )}
           {cleanupConfirm === 'remote' && (
-            <div
-              {...cleanupConfirmProps}
-              aria-label="Confirm delete of all merged remote branches"
-              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
-            >
-              <button
-                onClick={() => handleCleanupMerged()}
-                disabled={!!cleaningUp}
-                title={cleanupTitle}
-                className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-error/20 text-port-error rounded hover:bg-port-error/30 disabled:opacity-50`}
-              >
-                {cleaningUp === true
-                  ? 'Deleting...'
-                  : localWorktreeMergedCount > 0
-                    ? 'Delete all merged (local + remote + worktrees)'
-                    : 'Delete all merged (local + remote)'}
-              </button>
-              <button
-                onClick={() => setCleanupConfirm(false)}
-                className={`px-2 py-1 ${touchBtnCls} text-xs text-gray-400 hover:text-white`}
-              >
-                Cancel
-              </button>
-            </div>
+            <ConfirmButtonPair
+              confirmText={localWorktreeMergedCount > 0 ? 'Delete all merged (local + remote + worktrees)' : 'Delete all merged (local + remote)'}
+              busyText="Deleting..."
+              busy={cleaningUp === true}
+              confirmDisabled={!!cleaningUp}
+              confirmTitle={cleanupTitle}
+              ariaLabel="Confirm delete of all merged remote branches"
+              autoFocus
+              returnFocusRef={cleanupTriggerRef}
+              className="flex-wrap gap-1"
+              onConfirm={() => handleCleanupMerged()}
+              onCancel={() => setCleanupConfirm(false)}
+            />
           )}
           <button
             onClick={onRefresh}

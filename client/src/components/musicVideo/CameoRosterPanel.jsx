@@ -7,6 +7,7 @@ import MediaImage from '../MediaImage';
 import StageSection from './StageSection.jsx';
 import ResearchSeedForm from './ResearchSeedForm.jsx';
 import toast from '../ui/Toast';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { formatCount } from '../../lib/formatters.js';
 import { MUSIC_VIDEO_CAMEO_MAX_REFERENCES, MUSIC_VIDEO_CAMEO_MAX_VARIANTS, musicVideoCameoCoverage } from '../../../../server/lib/musicVideo/musicVideoCameos.js';
 import { parseCameoLines } from '../../lib/musicVideoCameos.js';
@@ -242,12 +243,21 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
       </div>
 
       <div className="flex justify-end">
-        <button type="button" className={`${BUTTON} text-port-error`}
-          onClick={() => (confirmDelete
-            ? run(() => deleteMusicVideoCameo(project.id, cameo.cameoId, { silent: true }), 'Failed to remove the cameo').then(onClose)
-            : setConfirmDelete(true))}>
-          <Trash2 size={12} aria-hidden="true" /> {confirmDelete ? 'Tap again to remove' : 'Remove cameo'}
-        </button>
+        {confirmDelete ? (
+          <ConfirmButtonPair
+            confirmText="Remove cameo"
+            busyText="Removing"
+            confirmIcon={Trash2}
+            busy={busy}
+            ariaLabel={`Confirm remove cameo ${cameo.name}`}
+            onConfirm={() => run(() => deleteMusicVideoCameo(project.id, cameo.cameoId, { silent: true }), 'Failed to remove the cameo').then(onClose)}
+            onCancel={() => setConfirmDelete(false)}
+          />
+        ) : (
+          <button type="button" className={`${BUTTON} text-port-error`} onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={12} aria-hidden="true" /> Remove cameo
+          </button>
+        )}
       </div>
       <GalleryImagePicker open={Boolean(picker)} onClose={() => setPicker(null)} allowUpload onSelect={onPicked} />
     </fieldset>

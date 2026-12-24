@@ -136,4 +136,48 @@ describe('ConfirmButtonPair', () => {
     expect(group.className).toContain('w-full');
     expect(group.className).not.toContain('items-center');
   });
+
+  it('dismisses on Escape when not busy and restores focus to the trigger', async () => {
+    const user = userEvent.setup();
+    function Actions() {
+      const [armed, setArmed] = useState(false);
+      return (
+        <div>
+          {armed ? <ConfirmButtonPair onCancel={() => setArmed(false)} /> : (
+            <button type="button" onClick={() => setArmed(true)}>Delete item</button>
+          )}
+        </div>
+      );
+    }
+
+    render(<Actions />);
+    screen.getByRole('button', { name: 'Delete item' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('group', { name: 'Delete?' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Delete?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete item' })).toHaveFocus();
+  });
+
+  it('ignores Escape while busy', () => {
+    const onCancel = vi.fn();
+    render(<ConfirmButtonPair busy onCancel={onCancel} />);
+    fireEvent.keyDown(screen.getByRole('group', { name: 'Delete?' }), { key: 'Escape' });
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('supports confirmDisabled, confirmTitle, and alternateAction', () => {
+    render(
+      <ConfirmButtonPair
+        confirmDisabled
+        confirmTitle="Deletes both local and remote"
+        alternateAction={<button type="button">Remote only</button>}
+      />,
+    );
+    const confirm = screen.getByRole('button', { name: 'Delete' });
+    expect(confirm.disabled).toBe(true);
+    expect(confirm.getAttribute('title')).toBe('Deletes both local and remote');
+    expect(screen.getByRole('button', { name: 'Remote only' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(false);
+  });
 });

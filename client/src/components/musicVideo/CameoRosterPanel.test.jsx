@@ -6,7 +6,7 @@ import { openDisclosure } from '../../test/openDisclosure.js';
 import CameoRosterPanel from './CameoRosterPanel.jsx';
 import SceneCameoLink from './scene/SceneCameoLink.jsx';
 import toast from '../ui/Toast';
-import { createMusicVideoCameos, linkMusicVideoCameoShots, removeMusicVideoCameoReference, updateMusicVideoCameo } from '../../services/apiMusicVideo.js';
+import { createMusicVideoCameos, deleteMusicVideoCameo, linkMusicVideoCameoShots, removeMusicVideoCameoReference, updateMusicVideoCameo } from '../../services/apiMusicVideo.js';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({
   createMusicVideoCameos: vi.fn(), updateMusicVideoCameo: vi.fn(), deleteMusicVideoCameo: vi.fn(),
@@ -85,6 +85,32 @@ describe('music video cameos', () => {
     const editor = screen.getByRole('group', { name: 'Example Dog' });
     fireEvent.change(within(editor).getByLabelText('Research'), { target: { value: 'verified' } });
     await waitFor(() => expect(updateMusicVideoCameo).toHaveBeenCalledWith('mv-1', 'mvcam-1', { research: { status: 'verified' } }, { silent: true }));
+  });
+
+  it('requires explicit ConfirmButtonPair confirmation to remove a cameo and restores focus on Escape', async () => {
+    let finishDelete;
+    deleteMusicVideoCameo.mockImplementation(() => new Promise((resolve) => { finishDelete = resolve; }));
+    const onApply = vi.fn();
+    render(<MemoryRouter initialEntries={['/music-video/mv-1/cast-sets?cameo=mvcam-1']}><CameoRosterPanel project={project} onApply={onApply} /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove cameo' }));
+    expect(deleteMusicVideoCameo).not.toHaveBeenCalled();
+    const confirmGroup = screen.getByRole('group', { name: 'Confirm remove cameo Example Dog' });
+    expect(within(confirmGroup).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    confirmGroup.focus();
+    fireEvent.keyDown(confirmGroup, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Confirm remove cameo Example Dog' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove cameo' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove cameo' }));
+    const armedGroup = screen.getByRole('group', { name: 'Confirm remove cameo Example Dog' });
+    fireEvent.click(within(armedGroup).getByRole('button', { name: 'Remove cameo' }));
+    expect(within(armedGroup).getByRole('button', { name: 'Removing' })).toBeDisabled();
+    expect(within(armedGroup).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    finishDelete({ cameos: [], scenes: project.scenes, updatedAt: 'now' });
+    await waitFor(() => expect(deleteMusicVideoCameo).toHaveBeenCalledWith('mv-1', 'mvcam-1', { silent: true }));
   });
 
   // Uniquely catches the shot editor picker linking the wrong shot or dropping the answer.

@@ -3,20 +3,21 @@
 // (`children`), then the unsaved status, Save, Thread and an inline-confirmed
 // Delete. An idea also shows what it became, or that it was dropped.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { ArrowLeft, Loader2, Save, Trash2 } from '../../icons';
 import PageHeader from '../../PageHeader';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import DevelopAsMenu from '../../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../../threads/DevelopedAsLinks';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 import { resolveReviewQueueItem } from '../../../services/apiReview.js';
-import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 export default function IngredientHeader({ heading, title, record, name, backPath, backLabel, isDirty, overlongVideoDescription, saving, saveDisabled, onSave, readOnly, onDelete, onReopened, children }) {
   const [armedDelete, setArmedDelete] = useState(false);
-  const deleteRef = useSwapFocus(armedDelete);
+  const [deleting, setDeleting] = useState(false);
+  const deleteTriggerRef = useRef(null);
   const badgeClass = CATALOG_BADGE_BY_ID[record.type] || 'bg-gray-500/20 text-gray-300 border-gray-500/40';
   const [reopening, setReopening] = useState(false);
   // "Drop" on the Brain's daily question marked this note done; nothing else on the page can say so.
@@ -26,9 +27,14 @@ export default function IngredientHeader({ heading, title, record, name, backPat
     setReopening(false);
     if (reopened) onReopened();
   };
-  const confirmDelete = () => {
-    setArmedDelete(false);
-    onDelete();
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
+      await onDelete?.();
+    } finally {
+      setDeleting(false);
+      setArmedDelete(false);
+    }
   };
   const unwrappedHeading = heading?.type === 'h1' ? heading.props?.children : heading;
   const resolvedTitle = title ?? unwrappedHeading ?? record.name ?? '(untitled)';
@@ -71,19 +77,19 @@ export default function IngredientHeader({ heading, title, record, name, backPat
             />
             {record.type === 'idea' && <DevelopAsMenu source={{ kind: 'catalog.ingredient', id: record.id }} />}
             {armedDelete ? (
-              <span className="inline-flex items-center gap-1 text-sm">
-                <span className="text-gray-400 px-1">Delete?</span>
-                <button type="button" onClick={confirmDelete} disabled={readOnly}
-                  className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-lg bg-port-error/20 text-port-error hover:bg-port-error/30 font-medium">
-                  <Trash2 size={14} aria-hidden="true" /> Yes, delete
-                </button>
-                <button ref={deleteRef} type="button" onClick={() => setArmedDelete(false)}
-                  className="min-h-[40px] px-3 py-2 rounded-lg text-gray-400 hover:text-white">
-                  Cancel
-                </button>
-              </span>
+              <ConfirmButtonPair
+                prompt="Delete?"
+                confirmText="Yes, delete"
+                confirmIcon={Trash2}
+                confirmDisabled={readOnly}
+                busy={deleting}
+                returnFocusRef={deleteTriggerRef}
+                ariaLabel="Confirm delete ingredient"
+                onConfirm={confirmDelete}
+                onCancel={() => setArmedDelete(false)}
+              />
             ) : (
-              <button ref={deleteRef} type="button" onClick={() => setArmedDelete(true)} disabled={readOnly}
+              <button ref={deleteTriggerRef} type="button" onClick={() => setArmedDelete(true)} disabled={readOnly}
                 className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg text-sm border border-port-border text-gray-400 hover:text-port-error"
                 aria-label="Delete ingredient" title="Delete">
                 <Trash2 size={14} aria-hidden="true" /> <span className="hidden sm:inline">Delete</span>

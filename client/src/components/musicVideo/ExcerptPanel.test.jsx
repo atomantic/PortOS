@@ -144,12 +144,19 @@ describe('ExcerptPanel roles and deletion (#10148)', () => {
     expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
   });
 
-  it('requires a second click to delete an ordinary excerpt', () => {
+  it('requires a second click to delete an ordinary excerpt and restores focus on Escape', () => {
     const deleteExcerpt = vi.fn();
     render(<ExcerptPanel project={documentProject} rendering={false} progress={0}
       excerpts={[done('d1')]} startExcerpt={vi.fn()} deleteExcerpt={deleteExcerpt} />);
     fireEvent.click(screen.getByRole('button', { name: /Delete/ }));
     expect(deleteExcerpt).not.toHaveBeenCalled();
+    const group = screen.getByRole('group', { name: /Confirm delete excerpt/i });
+    group.focus();
+    fireEvent.keyDown(group, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: /Confirm delete excerpt/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Delete/ })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: /Delete/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     expect(deleteExcerpt).toHaveBeenCalledWith('d1');
   });

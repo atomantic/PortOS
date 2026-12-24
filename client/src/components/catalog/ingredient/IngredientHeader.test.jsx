@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 const resolveReviewQueueItem = vi.hoisted(() => vi.fn());
@@ -45,5 +45,34 @@ describe('IngredientHeader', () => {
     renderHeader('character');
     expect(screen.queryByText('ing-1')).toBeNull();
     expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('title', 'Name\ning-1');
+  });
+
+  it('uses ConfirmButtonPair for delete, restores focus on Escape, and disables buttons while deleting', async () => {
+    let finishDelete;
+    const onDelete = vi.fn(() => new Promise((resolve) => { finishDelete = resolve; }));
+    render(
+      <MemoryRouter>
+        <IngredientHeader heading={<h1>Name</h1>} record={{ id: 'ing-1', type: 'character' }} name="Name" backPath="/catalog"
+          backLabel="Catalog" onSave={vi.fn()} onDelete={onDelete} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ingredient' }));
+    const group = screen.getByRole('group', { name: 'Confirm delete ingredient' });
+    expect(group).toBeInTheDocument();
+    group.focus();
+    fireEvent.keyDown(group, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Confirm delete ingredient' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete ingredient' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ingredient' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    expect(screen.getByRole('button', { name: 'Yes, delete' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await act(async () => { finishDelete(); });
+    expect(screen.queryByRole('group', { name: 'Confirm delete ingredient' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete ingredient' })).toBeInTheDocument();
+    expect(onDelete).toHaveBeenCalledOnce();
   });
 });

@@ -33,3 +33,41 @@ it('marks the version shown in the drawer as current in the version history', ()
   expect(history.getByRole('button', { name: /^v2 /, current: false })).toBe(latest);
   expect(screen.getByRole('combobox', { name: 'Version' })).toHaveValue('1');
 });
+
+it('uses InlineConfirmRow for removal and dismisses on Escape without closing the drawer', async () => {
+  const onClose = vi.fn();
+  const remove = vi.fn().mockResolvedValue(true);
+  const artifact = {
+    id: 'artifact',
+    title: 'Treatment',
+    kind: 'treatment',
+    version: 1,
+    versions: [{ version: 1, source: 'upload', createdAt: '2026-01-01' }],
+  };
+  render(
+    <DevArtifactDrawer
+      open
+      onClose={onClose}
+      project={{ id: 'project' }}
+      artifact={artifact}
+      version={1}
+      onVersionChange={vi.fn()}
+      ops={{ remove }}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  const confirmGroup = screen.getByRole('group', { name: 'Remove this file from the project?' });
+  expect(confirmGroup).toHaveFocus();
+
+  fireEvent.keyDown(confirmGroup, { key: 'Escape' });
+  expect(screen.queryByRole('group', { name: 'Remove this file from the project?' })).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  await Promise.resolve();
+  expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  const armed = screen.getByRole('group', { name: 'Remove this file from the project?' });
+  fireEvent.click(within(armed).getByRole('button', { name: 'Remove' }));
+  expect(remove).toHaveBeenCalledWith('artifact');
+});
