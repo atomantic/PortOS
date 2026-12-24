@@ -739,3 +739,58 @@ describe('personalized question text and unknown synced sections (#23832)', () =
     expect(body).toContain('### future-1');
   });
 });
+
+describe('resetting a section (#26505)', () => {
+  const twinDir = () => join(tempRoot, 'digital-twin');
+  const readDoc = () => readFile(join(twinDir(), 'AESTHETICS.md'), 'utf-8');
+
+  beforeEach(() => rm(twinDir(), { recursive: true, force: true }));
+
+  const answerTwoSections = async (taste) => {
+    await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One\n\nSecond paragraph.');
+    await taste.submitAnswer('movies', 'movies-p25-x', 'Example Film Two', {
+      source: 'personalized', generatedQuestion: 'Why that example?',
+    });
+    await taste.submitAnswer('food', 'food-core-1', 'Example Dish');
+    await taste.changeTasteMemory(withLike);
+  };
+
+  it('takes only that section\'s answers out of AESTHETICS.md', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await answerTwoSections(taste);
+    const added = 'A note the user wrote.';
+    await writeFile(join(twinDir(), 'AESTHETICS.md'), (await readDoc()).replace('Second paragraph.\n\n', `Second paragraph.\n\n${added}\n\n`));
+
+    await taste.resetSection('movies');
+
+    const body = await readDoc();
+    expect(body).not.toContain('Example Film');
+    expect(body).not.toContain('Second paragraph');
+    expect(body).not.toContain('Why that example?');
+    expect(body).toContain(added);
+    expect(body).toContain('Example Dish');
+    expect(body).toContain(LIKE.text);
+  });
+
+  it('cleans a newer peer document that never saw the reset and keeps later answers', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    const sync = await import('./digitalTwin/digital-twin-sync.js');
+    await answerTwoSections(taste);
+    const before = (await sync.getDigitalTwinSnapshot()).data;
+    await taste.resetSection('movies');
+    await taste.submitAnswer('movies', 'movies-core-2', 'Example Later Answer');
+
+    const peer = structuredClone(before);
+    for (const doc of peer.meta.documents) doc.updatedAt = '2999-01-01T00:00:00.000Z';
+    peer.documents['AESTHETICS.md'] += '## Peer heading\n\nPeer text.\n\n### Why that example?\n\nExample Film Two\n\n';
+    await sync.applyDigitalTwinRemote(peer);
+
+    const body = await readDoc();
+    expect(body).toContain('Peer text.');
+    expect(body).not.toContain('Example Film');
+    expect(body).not.toContain('Why that example?');
+    expect(body).toContain('Example Dish');
+    const responses = await taste.getSectionResponses('movies');
+    expect(responses.map((r) => r.answer)).toEqual(['Example Later Answer']);
+  });
+});

@@ -107,6 +107,45 @@ async function appendToAestheticsFile(sectionId, config, questionText, answer) {
   return true;
 }
 
+/**
+ * Take reset answers out of AESTHETICS.md. Each entry is `{ question, answers, wholeBlock }`:
+ * a block that still reads as one of `answers` loses only that, so text the user wrote below it stays.
+ * With `wholeBlock`, a block the user changed goes up to the next heading.
+ */
+export const removeAestheticsAnswers = (entries) => publishAestheticsDoc(async () => {
+  const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
+  const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? null;
+  if (current === null) return UNCHANGED;
+  const content = entries.reduce(takeOutAnswer, current);
+  if (content === current) return UNCHANGED;
+  await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
+  return true;
+});
+
+function takeOutAnswer(document, { question, answers, wholeBlock }) {
+  const heading = `### ${question}\n`;
+  // Longest first: one answer can be the first lines of another.
+  const bodies = answers.map((answer) => `\n${answer}`).sort((a, b) => b.length - a.length);
+  let content = document;
+  let at = content.indexOf(heading);
+  while (at > -1) {
+    const start = at + heading.length;
+    const body = bodies.find((text) => content.startsWith(text, start)
+      && [undefined, '\n'].includes(content[start + text.length]));
+    let end = null;
+    if (body) end = start + body.length;
+    else if (wholeBlock) {
+      const next = content.slice(start).search(/^#{1,3} /m);
+      end = next < 0 ? content.length : start + next;
+    }
+    const isHeading = at === 0 || content[at - 1] === '\n';
+    if (isHeading && end !== null) content = content.slice(0, at) + content.slice(end).replace(/^\n+/, '');
+    else at += 1;
+    at = content.indexOf(heading, at);
+  }
+  return content;
+}
+
 const TITLE = '# Aesthetic Preferences';
 // Only the heading and its list: text the user put below the list stays.
 const MEMORY_SECTION = new RegExp(`^(${Object.values(MEMORY_HEADINGS).join('|')})\\n\\n((?:- .*(?:\\n|$))+)\\n*`, 'gm');

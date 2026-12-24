@@ -4,6 +4,7 @@
  * Shared by the questionnaire service and the AESTHETICS.md renderer so
  * neither imports the other.
  */
+import { compareNewerWins } from '../lwwTimestamp.js';
 
 
 // Each section has core questions and conditional follow-ups.
@@ -372,3 +373,12 @@ export function resolveQuestionText(sectionId, response) {
     || findQuestionDef(sectionId, response.questionId)?.text
     || response.questionId;
 }
+
+/** Every static question text of a section, follow-ups included. */
+export const sectionQuestionTexts = (sectionId) => (TASTE_SECTIONS[sectionId]?.questions || [])
+  .flatMap((question) => [question.text, ...question.followUps.map((followUp) => followUp.text)]);
+
+export const answerStamp = (response) => response.updatedAt || response.answeredAt;
+
+/** Whether `response` was given or edited after a section reset, so the reset does not cover it. */
+export const answeredAfter = (response, resetAt) => compareNewerWins(answerStamp(response), resetAt);

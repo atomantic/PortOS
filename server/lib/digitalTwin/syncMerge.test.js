@@ -180,3 +180,34 @@ describe('mergeConfidence lastCalculated', () => {
     expect(merged.lastCalculated).toBe(EARLY_FRACTIONAL);
   });
 });
+
+describe('mergeTaste section reset', () => {
+  const RESET = '2026-03-01T00:00:00.000Z';
+  const answer = (questionId, answeredAt) => ({ questionId, answer: questionId, answeredAt });
+  const profile = (section) => ({ sections: { s: section } });
+  const reset = () => profile({ status: 'pending', responses: [], summary: null, resetAt: RESET });
+  const stale = () => profile({
+    status: 'completed', summary: 'old', skippedFollowUpIds: ['s-fu-a'],
+    responses: [answer('old', '2026-02-01T00:00:00.000Z')],
+  });
+
+  it('leaves the section empty in both directions', () => {
+    for (const [local, remote] of [[reset(), stale()], [stale(), reset()]]) {
+      const { merged } = mergeTaste(local, remote);
+      expect(merged.sections.s).toMatchObject({ status: 'pending', responses: [], summary: null, resetAt: RESET });
+      expect(merged.sections.s.skippedFollowUpIds ?? []).toEqual([]);
+    }
+    expect(mergeTaste(reset(), stale()).changed).toBe(false);
+  });
+
+  it('keeps an answer given on the other machine after the reset', () => {
+    const other = stale();
+    other.sections.s.responses.push(answer('new', '2026-04-01T00:00:00.000Z'));
+    for (const [local, remote] of [[reset(), other], [other, reset()]]) {
+      const { merged, changed } = mergeTaste(local, remote);
+      expect(changed).toBe(true);
+      expect(merged.sections.s.responses.map((r) => r.questionId)).toEqual(['new']);
+      expect(merged.sections.s).toMatchObject({ status: 'in_progress', summary: null, resetAt: RESET });
+    }
+  });
+});
