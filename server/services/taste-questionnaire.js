@@ -24,6 +24,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { TASTE_SECTIONS, findQuestionDef, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
 import { emptyTasteMemory, liveEntries } from '../lib/digitalTwin/tasteMemory.js';
+import { loadMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
 import { appendToAestheticsDoc, writeAestheticsMemory } from './tasteAestheticsDoc.js';
 
 // Existing importers read the section catalog from this module.
@@ -510,7 +511,7 @@ export async function resetSection(sectionId) {
 // PERSONALIZED QUESTION GENERATION
 // =============================================================================
 
-const IDENTITY_DOCS = ['BOOKS.md', 'AUDIO.md', 'CREATIVE.md', 'PREFERENCES.md', 'PERSONALITY.md'];
+const IDENTITY_DOCS = ['BOOKS.md', 'AUDIO.md', 'MUSIC.md', 'MOVIES.md', 'CREATIVE.md', 'PREFERENCES.md', 'PERSONALITY.md'];
 const CONTEXT_SEPARATOR = '\n\n---\n\n';
 
 /**
@@ -519,8 +520,18 @@ const CONTEXT_SEPARATOR = '\n\n---\n\n';
 async function aggregateIdentityContext(sectionId) {
   const sources = [];
 
+  // A switched-off document must never reach the provider. The lock makes an
+  // unreadable meta.json throw instead of serving defaults that list nothing.
+  const meta = await withMetaLock(loadMeta);
+  const disabled = new Set(
+    (Array.isArray(meta.documents) ? meta.documents : [])
+      .filter(d => d?.enabled === false)
+      .map(d => d.filename)
+  );
+
   // Read identity documents in their established priority order.
   for (const docName of IDENTITY_DOCS) {
+    if (disabled.has(docName)) continue;
     const docPath = join(DIGITAL_TWIN_DIR, docName);
     if (!existsSync(docPath)) continue;
     const content = await readFile(docPath, 'utf-8');
@@ -529,20 +540,12 @@ async function aggregateIdentityContext(sectionId) {
     }
   }
 
-  // Read enrichment answers from meta.json
-  const metaPath = join(DIGITAL_TWIN_DIR, 'meta.json');
-  if (existsSync(metaPath)) {
-    const metaRaw = await readFile(metaPath, 'utf-8');
-    const meta = safeJSONParse(metaRaw, {});
-    if (meta.enrichment?.questionsAnswered) {
-      const enrichmentSummary = Object.entries(meta.enrichment.questionsAnswered)
-        .filter(([, count]) => count > 0)
-        .map(([cat, count]) => `${cat}: ${count} answers`)
-        .join(', ');
-      if (enrichmentSummary) {
-        sources.push({ name: 'enrichment', heading: 'Enrichment Progress', content: enrichmentSummary });
-      }
-    }
+  const enrichmentSummary = Object.entries(meta.enrichment?.questionsAnswered || {})
+    .filter(([, count]) => count > 0)
+    .map(([cat, count]) => `${cat}: ${count} answers`)
+    .join(', ');
+  if (enrichmentSummary) {
+    sources.push({ name: 'enrichment', heading: 'Enrichment Progress', content: enrichmentSummary });
   }
 
   // Read existing taste responses from other completed sections
