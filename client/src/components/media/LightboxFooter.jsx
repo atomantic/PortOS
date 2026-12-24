@@ -162,10 +162,10 @@ export default function LightboxFooter({
   ].filter(Boolean);
 
   return (
-    // On compact viewports the fields and action rows share one scroller.
-    // Roomier viewports pin the two rows and scroll the fields and open tools.
-    <div className="min-h-0 flex-1 overflow-y-auto roomy-viewport:overflow-hidden roomy-viewport:flex roomy-viewport:flex-col">
-      <div className="p-3 space-y-3 text-xs roomy-viewport:min-h-0 roomy-viewport:flex-1 roomy-viewport:overflow-y-auto">
+    // The two action rows stay pinned while the fields and open tools scroll.
+    // A `short-viewport` leaves the fields too little room, so all scroll together.
+    <div className="min-h-0 flex-1 flex flex-col overflow-hidden short-viewport:block short-viewport:overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3 text-xs short-viewport:overflow-visible">
         {children}
         {/* Keep opened tool state mounted while hidden so changing tools doesn't
             reset an in-flight request or restart it on re-open. */}
