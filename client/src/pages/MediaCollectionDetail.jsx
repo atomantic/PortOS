@@ -101,6 +101,7 @@ function MediaCollectionDetailContent() {
   const { id } = useParams();
   const isUnsorted = id === UNSORTED_ID;
   const [collection, setCollection] = useState(null);
+  const applyUpdate = useCallback(updated => setCollection(previous => keepLocations(previous, updated)), []);
   useRecordTitle(collection?.name);
   // Full collections list — fetched once for the bulk move/copy picker so it
   // doesn't pay a per-mount listMediaCollectionSummaries() round-trip when opened.
@@ -222,7 +223,7 @@ function MediaCollectionDetailContent() {
       return null;
     });
     if (updated) {
-      setCollection(updated);
+      applyUpdate(updated);
       setEditingName(false);
     }
   };
@@ -234,7 +235,7 @@ function MediaCollectionDetailContent() {
       return null;
     });
     if (updated) {
-      setCollection(updated);
+      applyUpdate(updated);
       toast.success(next ? 'Cover updated' : 'Cover reset to newest');
     }
   };
@@ -288,7 +289,7 @@ function MediaCollectionDetailContent() {
   );
 
   const { bulkBusy, ...bulkActions } = useCollectionBulkActions({
-    collection, setCollection, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
+    collection, setCollection: applyUpdate, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
     pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage: page.refresh,
   });
 

@@ -157,6 +157,7 @@ vi.mock('../components/media/normalize', () => {
 
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
+import { updateMediaCollection } from '../services/apiImageVideo';
 import MediaCollectionDetail from './MediaCollectionDetail';
 import { UNSORTED_ID } from '../lib/unsorted';
 
@@ -851,6 +852,13 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     // The stub row exists only because the collection annotates it as remote.
     expect(await screen.findByText('hosted-on-peer.png')).toBeInTheDocument();
     expect(screen.getByTitle(/Hosted by Studio Mac/)).toBeInTheDocument();
+    // A rename answers without the locations.
+    updateMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, name: 'Renamed', items: [{ kind: 'image', ref: IMAGE_A.filename }, { kind: 'image', ref: 'hosted-on-peer.png' }] });
+    await user.click(screen.getByRole('button', { name: REAL_COLLECTION.name }));
+    await user.clear(screen.getByRole('textbox', { name: 'Collection name' }));
+    await user.type(screen.getByRole('textbox', { name: 'Collection name' }), 'Renamed{Enter}');
+    expect(await screen.findByRole('button', { name: 'Renamed' })).toBeInTheDocument();
+    expect(screen.getByText('hosted-on-peer.png')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /copy 1 to this machine/i }));
     await waitFor(() => expect(mockLocalizeMediaCollection).toHaveBeenCalledWith(REAL_COLLECTION.id, ['image:hosted-on-peer.png'], { silent: true }));
   });
