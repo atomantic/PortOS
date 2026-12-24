@@ -22,6 +22,8 @@ The Brain asks at most one question a day, in the notification bell, on the dash
 
 Paste a single video URL into **Quick Capture**. Open the advanced controls to choose artifacts, tags and a prompt for follow-up. Review captures in **Brain → YouTube**. Downloads and provider calls happen through user actions or configured jobs.
 
+If the video is already in your links, that link keeps the title, description and type you gave it, and gets the new tags.
+
 ## Search an imported ChatGPT conversation
 
 ⌘K and the search box in **Brain → Memory** look through the whole text of each imported conversation, not only the beginning that its Memory entry holds. Type at least three characters. Every word must be in the conversation, and the last one can be unfinished. Punctuation separates words. A result opens the conversation at the first message with those words. ⌘K adds at most five conversations that matched only further down; the Memory list pages through all of them. No model is called.
