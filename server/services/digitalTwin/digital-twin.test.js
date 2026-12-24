@@ -1739,21 +1739,20 @@ Forgets the budget and recommends lodging that exceeds it.
 
   describe('getDigitalTwinStatus', () => {
     it('should return health score and document counts', async () => {
+      const categories = ['core', 'audio', 'creative', 'lifestyle', 'lifestyle'];
       const meta = makeMeta({
-        documents: [
-          makeDocMeta({ id: 'doc-1', category: 'core', enabled: true }),
-          makeDocMeta({ id: 'doc-2', filename: 'X.md', category: 'audio', enabled: true })
-        ],
+        documents: categories.map((category, i) => makeDocMeta({ id: `doc-${i}`, filename: `DOC-${i}.md`, category, enabled: true })),
         testHistory: [{ runId: 'r1', score: 0.8 }]
       });
       await setupMetaFile(meta);
 
       const result = await getDigitalTwinStatus();
       expect(result).toHaveProperty('healthScore');
-      expect(result.documentCount).toBe(2);
-      expect(result.enabledDocuments).toBe(2);
-      expect(result.documentsByCategory.core).toBe(1);
-      expect(result.documentsByCategory.audio).toBe(1);
+      expect(result.documentCount).toBe(5);
+      expect(result.enabledDocuments).toBe(5);
+      expect(result.documentsByCategory).toEqual({
+        core: 1, audio: 1, behavioral: 0, enrichment: 0, entertainment: 0, professional: 0, lifestyle: 2, social: 0, creative: 1
+      });
       expect(result.lastTestRun).not.toBeNull();
     });
   });

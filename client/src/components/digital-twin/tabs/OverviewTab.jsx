@@ -584,8 +584,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       <div className="bg-port-card rounded-lg border border-port-border p-4 sm:p-6">
         <h2 className="text-lg font-semibold text-white mb-4">Documents by Category</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-          {Object.entries(DOCUMENT_CATEGORIES).map(([key, config]) => {
-            const count = status.documentsByCategory?.[key] || 0;
+          {/* The server names the categories, so one it did not count gets no tile instead of a 0. */}
+          {Object.entries(status.documentsByCategory ?? {}).map(([key, count]) => {
+            const config = DOCUMENT_CATEGORIES[key] ?? { label: key, color: 'border-port-border', icon: FileText };
             const Icon = config.icon;
             return (
               <Link
