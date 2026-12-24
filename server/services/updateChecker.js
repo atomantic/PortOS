@@ -35,6 +35,11 @@ export { updateEvents };
 
 const withLock = createMutex();
 const releaseCheckFlight = createSingleFlight();
+// Shared across manual and scheduled flights so a slower, earlier-started
+// check cannot overwrite state or emit stale events after a newer check has
+// already committed (while still allowing intentional upstream rollbacks).
+let releaseCheckGeneration = 0;
+let lastCommittedReleaseCheckGeneration = 0;
 
 // Legacy runtime-update callers still own this process-local flag. PortOS
 // self-updates additionally read the shared owner across server restarts.
@@ -185,6 +190,7 @@ export async function syncFork({ branch, remoteInfo } = {}) {
  */
 export async function checkForUpdate({ manual = false } = {}) {
   return releaseCheckFlight.run(manual ? 'manual' : 'scheduled', async () => {
+    const generation = ++releaseCheckGeneration;
     // `backoffKey` opts the unattended periodic read into execGh's
     // consecutive-failure backoff — the 30-min scheduler retries a failure
     // on its very next tick with no cooldown of its own, which piled up
@@ -211,43 +217,68 @@ export async function checkForUpdate({ manual = false } = {}) {
       body: data.body || ''
     };
 
-    const { currentVersion, previousVersion, isNewer, isIgnored } = await withLock(async () => {
+    const commit = await withLock(async () => {
       const state = await loadState();
       const currentVersion = await getCurrentVersion();
+
+      if (generation < lastCommittedReleaseCheckGeneration) {
+        const effectiveRelease = state.latestRelease;
+        const effectiveVersion = effectiveRelease?.version;
+        const isIgnored = typeof effectiveVersion === 'string' && state.ignoredVersions.includes(effectiveVersion);
+        const { updateAvailable } = releaseAdvisory(state, currentVersion);
+        return {
+          superseded: true,
+          currentVersion,
+          latestRelease: effectiveRelease,
+          updateAvailable,
+          isIgnored
+        };
+      }
+
       const previousVersion = releaseAdvisory(state, currentVersion).updateAvailable ? state.latestRelease.version : null;
 
       state.lastCheck = new Date().toISOString();
       state.latestRelease = release;
       await saveState(state);
+      lastCommittedReleaseCheckGeneration = generation;
 
       const isNewer = compareSemver(release.version, currentVersion) > 0;
       const isIgnored = state.ignoredVersions.includes(release.version);
-      return { currentVersion, previousVersion, isNewer, isIgnored };
-    });
-
-    const updateAvailable = isNewer && !isIgnored;
-
-    if (previousVersion !== (updateAvailable ? release.version : null)) runtimeUpdateEvents.emit('changed');
-
-    updateEvents.emit('update:checked', {
-      currentVersion,
-      latestRelease: release,
-      updateAvailable
-    });
-
-    if (updateAvailable) {
-      updateEvents.emit('update:available', {
+      return {
+        superseded: false,
         currentVersion,
-        latestVersion: release.version,
-        latestRelease: release
+        previousVersion,
+        latestRelease: release,
+        updateAvailable: isNewer && !isIgnored,
+        isIgnored
+      };
+    });
+
+    if (!commit.superseded) {
+      if (commit.previousVersion !== (commit.updateAvailable ? commit.latestRelease.version : null)) {
+        runtimeUpdateEvents.emit('changed');
+      }
+
+      updateEvents.emit('update:checked', {
+        currentVersion: commit.currentVersion,
+        latestRelease: commit.latestRelease,
+        updateAvailable: commit.updateAvailable
       });
+
+      if (commit.updateAvailable) {
+        updateEvents.emit('update:available', {
+          currentVersion: commit.currentVersion,
+          latestVersion: commit.latestRelease.version,
+          latestRelease: commit.latestRelease
+        });
+      }
     }
 
     return {
-      currentVersion,
-      latestRelease: release,
-      updateAvailable,
-      isIgnored
+      currentVersion: commit.currentVersion,
+      latestRelease: commit.latestRelease,
+      updateAvailable: commit.updateAvailable,
+      isIgnored: commit.isIgnored
     };
   });
 }

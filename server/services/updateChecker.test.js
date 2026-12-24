@@ -1334,4 +1334,155 @@ describe('checkForUpdate concurrency, single-flight, and lock-free fast path', (
 
     await checkPromise;
   });
+
+  it('prevents an older scheduled check from overwriting state or emitting stale events after a newer manual check commits', async () => {
+    const scheduledDeferred = Promise.withResolvers();
+    const manualDeferred = Promise.withResolvers();
+    execGh
+      .mockImplementationOnce(() => scheduledDeferred.promise)
+      .mockImplementationOnce(() => manualDeferred.promise);
+
+    const onChanged = vi.fn();
+    const onChecked = vi.fn();
+    const onAvailable = vi.fn();
+    runtimeUpdateEvents.on('changed', onChanged);
+    updateEvents.on('update:checked', onChecked);
+    updateEvents.on('update:available', onAvailable);
+
+    try {
+      // Scheduled check starts first (older generation) and stalls
+      const scheduledPromise = checkForUpdate();
+      await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(1));
+
+      // Manual check starts second (newer generation) and completes first with v2.151.0
+      const manualPromise = checkForUpdate({ manual: true });
+      await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(2));
+
+      manualDeferred.resolve(JSON.stringify({
+        tag_name: 'v2.151.0',
+        html_url: 'https://github.com/atomantic/PortOS/releases/tag/v2.151.0',
+        published_at: '2026-03-02T00:00:00Z',
+        body: 'v2.151.0 release notes'
+      }));
+
+      const manualResult = await manualPromise;
+      expect(manualResult.latestRelease.version).toBe('2.151.0');
+      expect(manualResult.updateAvailable).toBe(true);
+      expect(persisted.latestRelease.version).toBe('2.151.0');
+      expect(atomicWrite).toHaveBeenCalledTimes(1);
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      expect(onChecked).toHaveBeenCalledTimes(1);
+      expect(onAvailable).toHaveBeenCalledTimes(1);
+
+      const committedLastCheck = persisted.lastCheck;
+      onChanged.mockClear();
+      onChecked.mockClear();
+      onAvailable.mockClear();
+
+      // Older scheduled check now completes with stale v2.150.0
+      scheduledDeferred.resolve(JSON.stringify({
+        tag_name: 'v2.150.0',
+        html_url: 'https://github.com/atomantic/PortOS/releases/tag/v2.150.0',
+        published_at: '2026-03-01T00:00:00Z',
+        body: 'v2.150.0 release notes'
+      }));
+
+      const scheduledResult = await scheduledPromise;
+
+      // Persisted state must not be overwritten with stale v2.150.0 or a new lastCheck
+      expect(atomicWrite).toHaveBeenCalledTimes(1);
+      expect(persisted.latestRelease.version).toBe('2.151.0');
+      expect(persisted.lastCheck).toBe(committedLastCheck);
+
+      // No stale events emitted by the superseded completion
+      expect(onChanged).not.toHaveBeenCalled();
+      expect(onChecked).not.toHaveBeenCalled();
+      expect(onAvailable).not.toHaveBeenCalled();
+
+      // Superseded caller receives the effective current state
+      expect(scheduledResult).toEqual({
+        currentVersion: '1.26.0',
+        latestRelease: expect.objectContaining({ version: '2.151.0', tag: 'v2.151.0' }),
+        updateAvailable: true,
+        isIgnored: false
+      });
+    } finally {
+      runtimeUpdateEvents.removeListener('changed', onChanged);
+      updateEvents.removeListener('update:checked', onChecked);
+      updateEvents.removeListener('update:available', onAvailable);
+    }
+  });
+
+  it('allows intentional upstream rollbacks while blocking stale higher-version responses from superseded flights', async () => {
+    readJSONFile.mockImplementation(async (p) =>
+      String(p).endsWith('package.json') ? { version: '2.150.0' } : structuredClone(persisted));
+
+    // Sequential rollback: a newer check returning a lower semver commits normally
+    execGh
+      .mockResolvedValueOnce(JSON.stringify({ tag_name: 'v2.151.0' }))
+      .mockResolvedValueOnce(JSON.stringify({ tag_name: 'v2.150.0' }));
+
+    const first = await checkForUpdate({ manual: true });
+    expect(first.latestRelease.version).toBe('2.151.0');
+    expect(first.updateAvailable).toBe(true);
+
+    const rolledBack = await checkForUpdate({ manual: true });
+    expect(rolledBack.latestRelease.version).toBe('2.150.0');
+    expect(rolledBack.updateAvailable).toBe(false);
+    expect(persisted.latestRelease.version).toBe('2.150.0');
+
+    // Concurrent race during rollback: older scheduled check saw v2.151.0, newer manual saw v2.150.0
+    const scheduledDeferred = Promise.withResolvers();
+    const manualDeferred = Promise.withResolvers();
+    execGh
+      .mockImplementationOnce(() => scheduledDeferred.promise)
+      .mockImplementationOnce(() => manualDeferred.promise);
+
+    const onAvailable = vi.fn();
+    updateEvents.on('update:available', onAvailable);
+
+    try {
+      const scheduledPromise = checkForUpdate();
+      await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(3));
+
+      const manualPromise = checkForUpdate({ manual: true });
+      await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(4));
+
+      manualDeferred.resolve(JSON.stringify({ tag_name: 'v2.150.0' }));
+      await manualPromise;
+
+      scheduledDeferred.resolve(JSON.stringify({ tag_name: 'v2.151.0' }));
+      const superseded = await scheduledPromise;
+
+      expect(persisted.latestRelease.version).toBe('2.150.0');
+      expect(superseded.latestRelease.version).toBe('2.150.0');
+      expect(superseded.updateAvailable).toBe(false);
+      expect(onAvailable).not.toHaveBeenCalled();
+    } finally {
+      updateEvents.removeListener('update:available', onAvailable);
+    }
+  });
+
+  it('still commits an earlier-started check when a newer overlapping check fails before committing', async () => {
+    const scheduledDeferred = Promise.withResolvers();
+    const manualDeferred = Promise.withResolvers();
+    execGh
+      .mockImplementationOnce(() => scheduledDeferred.promise)
+      .mockImplementationOnce(() => manualDeferred.promise);
+
+    const scheduledPromise = checkForUpdate();
+    await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(1));
+
+    const manualPromise = checkForUpdate({ manual: true });
+    await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(2));
+
+    manualDeferred.reject(new Error('gh rate limit'));
+    await expect(manualPromise).rejects.toThrow('gh rate limit');
+
+    scheduledDeferred.resolve(JSON.stringify({ tag_name: 'v2.150.0' }));
+    const result = await scheduledPromise;
+
+    expect(result.latestRelease.version).toBe('2.150.0');
+    expect(persisted.latestRelease.version).toBe('2.150.0');
+  });
 });
