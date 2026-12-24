@@ -47,7 +47,9 @@ export function useFableLoomRun({ loomId, episodeId = null, event, loadRun, onTe
       current = run;
       revision += 1;
       publishReady();
-      const terminalKey = `${run.id}:${run.attempt || 1}`;
+      // A stopped batch can still finish a render that had started. That one has to show up as well.
+      const finishedAssets = run.assets?.filter(({ status }) => status === 'completed').length || 0;
+      const terminalKey = `${run.id}:${run.attempt || 1}:${finishedAssets}`;
       if (terminal(run) && !handled.has(terminalKey)) {
         handled.add(terminalKey);
         callbacks.current.onTerminal?.(run, () => active() && current?.id === run.id);

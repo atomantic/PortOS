@@ -206,6 +206,27 @@ describe('LoomProductionPanel', () => {
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
   });
 
+  it('shows a clip that finishes after its batch was canceled', async () => {
+    const run = (revision, status, clip) => ({
+      id: 'batch-late', loomId: 'loom-1', episodeId: 'ep-1', status, revision, attempt: 1,
+      assets: [{ id: 'asset-2', nodeId: 'node-1', type: 'video_entry', status: clip }],
+    });
+    getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run: run(1, 'in_progress', 'queued') });
+    const onLoomUpdate = vi.fn();
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onLoomUpdate={onLoomUpdate} />);
+    await screen.findByRole('button', { name: 'Cancel Production Batch' });
+    const emit = payload => socket.on.mock.calls.filter(([name]) => name === 'fableloom:production:run').at(-1)[1](payload);
+    await act(async () => emit(run(2, 'canceled', 'queued')));
+    expect(onLoomUpdate).toHaveBeenCalledTimes(1);
+
+    const withClip = { ...sampleLoom, name: 'With the late clip' };
+    getLoom.mockResolvedValue(withClip);
+    await act(async () => emit(run(3, 'canceled', 'completed')));
+    expect(onLoomUpdate).toHaveBeenLastCalledWith(withClip);
+    await act(async () => emit(run(4, 'canceled', 'completed')));
+    expect(onLoomUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it('starts a batch without the clips that wait for the approval of an image it makes', async () => {
     const waiting = {
       id: 'asset-2', nodeId: 'node-1', nodeTitle: 'The gate', type: 'video_entry', status: 'blocked', awaitsApproval: true,
