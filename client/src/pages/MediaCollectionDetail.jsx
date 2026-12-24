@@ -521,6 +521,7 @@ function MediaCollectionDetailContent() {
               onClick: selectMode ? toggleSelect : undefined,
               selected: selected.has(item.key),
               marksHidden: true,
+              cornerControl: selectMode || !isUnsorted,
               ...(hostName ? { pendingPeerName: hostName } : {}),
             };
           }}

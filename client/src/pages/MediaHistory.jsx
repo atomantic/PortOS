@@ -812,6 +812,7 @@ export default function MediaHistory() {
                   : compareMode ? () => toggleComparePick(it) : selectMode ? toggleBulkPick : undefined,
                 selected: order !== -1 || (selectMode && bulkSelected.has(it.key)),
                 selectionLabel: order !== -1 ? order + 1 : null,
+                cornerControl: selectMode,
                 disabled: (stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image'),
               };
             }}
