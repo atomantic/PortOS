@@ -37,8 +37,8 @@ single PR instead of one PR per issue. Each fan-out agent claims its issue and
 commits locally after its local review, without pushing. The orchestrator then
 merges the finished `claim/issue-<num>` branches into one `claim/batch-…`
 branch, resolves conflicts between them locally, validates the combined head,
-and opens one PR with a `Closes #<num>` line per issue. That PR goes through the
+runs the local reviewers on the combined diff, and opens one PR with a `Closes #<num>` line per issue. That PR goes through the
 task's configured PR, review and merge (or hand-off) settings. An issue whose
 conflict cannot be resolved without dropping its intended behavior ships on its
-own PR afterwards. This saves CI runs and avoids merge conflicts between sibling
+own PR afterwards, under the same PR settings. This saves CI runs and avoids merge conflicts between sibling
 PRs.

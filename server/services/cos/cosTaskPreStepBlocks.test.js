@@ -309,6 +309,26 @@ describe('resolveSwarmBlock', () => {
       expect(block).not.toContain('After the combined merge and Phase 7');
     });
 
+    it.each([false, true])('ships a conflict-excluded child on its own under the same policy (leaveOpen %s)', (leaveOpen) => {
+      // The handoff and delivery verifiers need every bound branch to carry its
+      // own PR, so an excluded child must be published in both modes.
+      const block = resolveSwarmBlock('claim-issue', 3, { singlePr: true, leaveOpen });
+      const phaseD = block.slice(block.indexOf('## Phase D'));
+      expect(block).toContain('It stays bound and claimed, and Phase D step 5 ships it on its own.');
+      expect(phaseD).toContain('Ship every child left out in Phase C on its own');
+      expect(phaseD).toContain(leaveOpen ? 'left open for handoff once its configured review and CI pass' : 'merged once its configured review and CI pass');
+      expect(phaseD).toContain('stays bound with its claim markers');
+    });
+
+    it('always records a local review for the combined PR, even after clean merges', () => {
+      // The handoff verifier reads the combined checkout's own review receipt;
+      // children's receipts never cover the integrated head.
+      const block = resolveSwarmBlock('claim-issue', 3, { singlePr: true, leaveOpen: true });
+      const phaseC = block.slice(block.indexOf('## Phase C'), block.indexOf('## Phase D'));
+      expect(phaseC).toContain('**Always** run the single-issue Phase 5 local review in the combined worktree');
+      expect(phaseC).toContain('even when every merge was clean');
+    });
+
     it('leaves the per-issue flow unchanged when off', () => {
       expect(resolveSwarmBlock('claim-issue', 3, { singlePr: false })).toBe(resolveSwarmBlock('claim-issue', 3));
     });
