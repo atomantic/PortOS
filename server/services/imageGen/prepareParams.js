@@ -62,7 +62,7 @@ import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { QUICK_EDIT_PREFIX, QUICK_EDIT_PREFIX_WITH_REFERENCES } from '../../lib/quickEditPrompt.js';
-import { IMAGE_REFERENCE_REQUEST_LIMIT, resolveDefaultImageMode } from '../../lib/image/imageGenCapabilities.js';
+import { IMAGE_REFERENCE_REQUEST_LIMIT, localImagePythonPath, resolveDefaultImageMode } from '../../lib/image/imageGenCapabilities.js';
 import { reviewedReferenceDigest } from './reviewedReference.js';
 import { reconcileInputImageRoute } from './inputImageRoute.js';
 
@@ -142,9 +142,6 @@ export function selectLocalImageModelFromSettings(settings, modelId, allModels =
 // A compose-time preview (#11317) names uploads it never stages: each stands in
 // as this label, so the preview shows where the image goes without copying it.
 export const previewUploadLabel = (index) => `(uploaded image ${index + 1})`;
-
-/** The saved Python for local image renders, or null. The queue reads it again at dispatch. */
-export const localImagePythonPath = (settings) => settings.imageGen?.local?.pythonPath || null;
 
 export const localModelSupportsReferences = (model) => localImageInputLimits(model).maxReferences > 0;
 
