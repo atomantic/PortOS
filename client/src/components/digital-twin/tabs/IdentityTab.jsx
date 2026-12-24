@@ -451,7 +451,7 @@ export default function IdentityTab({ onRefresh }) {
                       className="flex items-center gap-1 text-xs"
                       title={`${section.label}: ${section.progress.coreAnswered}/${section.progress.coreTotal}`}
                     >
-                      <div className={`w-2 h-2 rounded-full ${TASTE_STATUS_DOTS[section.status] ?? 'bg-gray-600'}`} />
+                      <div className={`w-2 h-2 rounded-full ${TASTE_STATUS_DOTS[section.status] ?? 'bg-port-text-muted'}`} />
                       <span className="text-gray-400">{section.label}</span>
                     </div>
                   ))}

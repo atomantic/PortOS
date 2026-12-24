@@ -95,7 +95,7 @@ describe('ProgressBar', () => {
     ['success', 'bg-port-success'],
     ['warning', 'bg-port-warning'],
     ['error', 'bg-port-error'],
-    ['muted', 'bg-gray-600'],
+    ['muted', 'bg-port-text-muted'],
   ])('paints the %s tone', (tone, cls) => {
     const { container } = render(<ProgressBar percent={50} tone={tone} label="x" />);
     expect(fillOf(container).className).toContain(cls);

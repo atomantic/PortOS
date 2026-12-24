@@ -36,7 +36,7 @@ const TONES = {
   success: 'bg-port-success',
   warning: 'bg-port-warning',
   error: 'bg-port-error',
-  muted: 'bg-gray-600',
+  muted: 'bg-port-text-muted',
 };
 
 const SIZES = {

@@ -341,7 +341,7 @@ export default function EnrichTab({ onRefresh }) {
         ) : (
           <div className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
             <div className="flex items-center gap-3">
-              <Check className="w-5 h-5 text-port-success" />
+              <Check className="w-5 h-5 shrink-0 text-port-success" />
               <span className="text-port-success">
                 {skippedIndices.length > 0
                   ? 'No more questions for now. The ones you skipped come back when you open this category again.'
