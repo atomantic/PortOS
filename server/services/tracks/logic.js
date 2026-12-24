@@ -467,10 +467,18 @@ export function mergeTrackRecord(local, remoteRaw, { bundledByPeerId } = {}) {
         // An older peer's render has no Suno song id. Keep the local one on a take it still has.
         ...(!('sunoSongId' in take) && previous?.sunoSongId ? { sunoSongId: previous.sunoSongId } : {}),
         // Same for the rating, note and name (a current peer sends a clear as null or '').
-        ...Object.fromEntries([...TAKE_ANNOTATIONS, 'ratedAt']
+        ...Object.fromEntries(TAKE_ANNOTATIONS
           .filter((key) => !(key in take) && previous && key in previous)
           .map((key) => [key, previous[key]])),
       };
+    }).map((take) => {
+      if ('ratedAt' in take) return take;
+      // A ≤v14 peer sends no `ratedAt`. A judgement it changed is dated by its winning
+      // record's edit; an unchanged one keeps the local stamp.
+      const previous = localTakes.get(take.id);
+      const judged = (previous?.rating ?? null) !== (take.rating ?? null) || (previous?.note ?? '') !== (take.note ?? '');
+      if (judged) return { ...take, ratedAt: remote.updatedAt };
+      return previous?.ratedAt ? { ...take, ratedAt: previous.ratedAt } : take;
     });
     next = stampRestoredRecord('track', { ...remote, ...carry }, remote);
   }
