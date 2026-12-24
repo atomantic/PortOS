@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { X, Target } from '../icons';
 import Pill from '../ui/Pill';
@@ -20,7 +20,17 @@ export default function GoalEditForm({
   subcalendars, subcalendarsState, subcalendarsError, retrySubcalendars
 }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const firstDayRef = useRef(null);
   const preferredDaysId = useId();
+  const noTitle = !form.title.trim();
+  const noDay = Boolean(form.timeBlockConfig) && !form.timeBlockConfig.preferredDays?.length;
+  const save = () => {
+    setRefused(noTitle || noDay);
+    if (noTitle) titleRef?.current?.focus();
+    else if (noDay) firstDayRef.current?.focus();
+    else saveEdit();
+  };
   const selectedAreas = form.featureAreas || [];
   const timeBlocks = form.timeBlockConfig || DEFAULT_TIME_BLOCKS;
   const changeTimeBlocks = (patch) => setForm({ ...form, timeBlockConfig: { ...timeBlocks, ...patch } });
@@ -51,7 +61,7 @@ export default function GoalEditForm({
     .map(({ label }) => label);
   return (
     <div className="space-y-3">
-      <FormField label="Title" labelClassName="text-xs text-gray-500">
+      <FormField label="Title" error={refused && noTitle && 'A goal needs a title.'} labelClassName="text-xs text-gray-500">
         <input
           ref={titleRef}
           type="text"
@@ -130,6 +140,7 @@ export default function GoalEditForm({
                 return (
                   <button
                     key={d}
+                    ref={day === WEEKDAYS[0] ? firstDayRef : undefined}
                     type="button"
                     aria-label={day}
                     aria-pressed={active}
@@ -143,6 +154,9 @@ export default function GoalEditForm({
                 );
               })}
             </div>
+            {refused && noDay && (
+              <p role="alert" className="mt-1 text-xs text-port-error">Choose at least one preferred day, or clear the config.</p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <div className="flex-1 min-w-32">
@@ -282,7 +296,7 @@ export default function GoalEditForm({
         )}
       </div>
       <div className="flex gap-2">
-        <button onClick={saveEdit} disabled={saving} className="port-btn port-btn-primary">
+        <button onClick={save} disabled={saving} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : 'Save'}
         </button>
         <button onClick={() => (isDirty ? setConfirmingCancel(true) : onCancel())} className="px-3 py-1.5 text-sm rounded bg-port-border text-gray-300">
