@@ -1208,4 +1208,103 @@ describe('<DawStudio>', () => {
     expect(converted.type).toBe('audio/wav');
     expect(engine.current.decode).toHaveBeenCalled();
   });
+
+  describe('DAW workspace layout menu', () => {
+    const DOCK_KEY = 'portos.dock.music-daw.v2';
+    const PRESETS = [
+      { label: 'Arrange (3-column)', panel: 'Arrangement' },
+      { label: 'Mix console', panel: 'Mixer' },
+      { label: 'Synth & code', panel: 'Code' },
+    ];
+    let widthSpy;
+    const setWidth = (px) => {
+      widthSpy?.mockRestore();
+      widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(px);
+    };
+    // One panel mounts at a time here, so the Play button is not on screen: wait for the layout menu instead.
+    const openNarrowSession = async () => {
+      getDawSession.mockResolvedValue(session());
+      renderAt(`/music/daw/${SESSION_ID}`);
+      await screen.findByRole('button', { name: 'DAW workspace layout' });
+    };
+    const choose = async (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+      // Presets are radio items; panels and reset are plain menu items.
+      await screen.findByRole('menu');
+      const item = screen.queryByRole('menuitemradio', { name }) ?? screen.getByRole('menuitem', { name });
+      fireEvent.click(item);
+    };
+    const shownPanel = () => screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent;
+
+    afterEach(() => {
+      widthSpy?.mockRestore();
+      widthSpy = null;
+    });
+
+    describe('in a narrow window (390 px, one panel on screen)', () => {
+      beforeEach(() => setWidth(390));
+
+      it.each(PRESETS)('opens the main panel of $label when it is chosen', async ({ label, panel }) => {
+        await openNarrowSession();
+        await choose(label);
+        await waitFor(() => expect(shownPanel()).toMatch(panel));
+      });
+
+      it('opens the main panel again when the active preset is chosen after another panel was shown', async () => {
+        await openNarrowSession();
+        await choose('Mix console');
+        await waitFor(() => expect(shownPanel()).toMatch('Mixer'));
+        await choose('Track');
+        await waitFor(() => expect(shownPanel()).toMatch('Track'));
+        await choose('Mix console');
+        await waitFor(() => expect(shownPanel()).toMatch('Mixer'));
+      });
+
+      it('shows the Arrangement panel again when the layout is reset', async () => {
+        await openNarrowSession();
+        await choose('Synth & code');
+        await waitFor(() => expect(shownPanel()).toMatch('Code'));
+        await choose('Reset layout');
+        await waitFor(() => expect(shownPanel()).toMatch('Arrangement'));
+      });
+
+      it('marks the chosen preset and keeps it as the saved layout', async () => {
+        await openNarrowSession();
+        await choose('Mix console');
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('mix'));
+        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        expect(await screen.findByRole('menuitemradio', { name: 'Mix console' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: 'Arrange (3-column)' })).toHaveAttribute('aria-checked', 'false');
+      });
+    });
+
+    describe('in a wide window (1440 px)', () => {
+      beforeEach(() => setWidth(1440));
+
+      it.each(PRESETS)('applies the $label layout and marks it active', async ({ label }) => {
+        await openSession();
+        await choose(label);
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe(
+          { 'Arrange (3-column)': 'arrange', 'Mix console': 'mix', 'Synth & code': 'synth' }[label],
+        ));
+        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        expect(await screen.findByRole('menuitemradio', { name: label })).toHaveAttribute('aria-checked', 'true');
+      });
+
+      it('keeps a preset chosen while narrow as the wide layout, and a later wide choice still applies', async () => {
+        await openSession();
+        // Narrow choice, then back to wide: the wide view shows the chosen preset, not a stale one.
+        setWidth(390);
+        await choose('Mix console');
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('mix'));
+        cleanup();
+        setWidth(1440);
+        await openSession();
+        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        expect(await screen.findByRole('menuitemradio', { name: 'Mix console' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Synth & code' }));
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('synth'));
+      });
+    });
+  });
 });

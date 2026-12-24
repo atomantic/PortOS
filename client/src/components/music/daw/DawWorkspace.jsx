@@ -36,7 +36,7 @@ import { PRIMARY_BTN } from '../designerStyles';
 import {
   SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
-import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS } from './dawDockLayout.js';
+import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS, DAW_RESET_PANEL } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
 import { newCodeLane, newLane, SUPERCOLLIDER_STARTER, strudelStarter, synthStarter, tonejsStarter } from './dawLaneStarters.js';
 import { AiLanePanel } from './DawGeneratedLane';
@@ -247,6 +247,17 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     presets: DAW_LAYOUT_PRESETS,
     panelIds: DAW_PANEL_IDS,
   });
+
+  // A preset or reset also opens its panel: a narrow window shows one panel, so the layout alone would look unchanged.
+  // Not taking focus keeps the menu's own focus return, so the wide layout behaves as before.
+  const applyPreset = useCallback((presetId) => {
+    dock.applyPreset(presetId);
+    dock.showPanel(DAW_LAYOUT_PRESETS.find((preset) => preset.id === presetId)?.mainPanel ?? DAW_RESET_PANEL);
+  }, [dock]);
+  const resetLayout = useCallback(() => {
+    dock.resetLayout();
+    dock.showPanel(DAW_RESET_PANEL);
+  }, [dock]);
 
   // Focus the requested panel (or Code for coded sessions) once per loaded session.
   useEffect(() => {
@@ -791,9 +802,9 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             presets={DAW_LAYOUT_PRESETS}
             activePresetId={dock.activePresetId}
             panels={DAW_PANEL_META}
-            onApplyPreset={dock.applyPreset}
+            onApplyPreset={applyPreset}
             onFocusPanel={dock.showPanel}
-            onResetLayout={dock.resetLayout}
+            onResetLayout={resetLayout}
             label="DAW workspace layout"
           />
         </div>
