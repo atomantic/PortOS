@@ -1,7 +1,7 @@
 /**
  * Pick the representative produced asset for a Creative Director project (#2702) so list cards and the Overview tab show *what the director made*.
  *
- * Pure: everything it needs is already on the project payload from `GET /api/creative-director`, so a card renders a preview with no extra fetch.
+ * Pure: everything it needs is already on the project payload from the `GET /api/creative-director` row, so a card renders a preview with no extra fetch.
  *
  * Selection priority (first match wins):
  *   1. `finalVideoId`: the stitched final cut, or a directive plan's promoted last render.

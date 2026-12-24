@@ -116,11 +116,11 @@ beforeEach(() => {
 });
 
 describe('Blender Models: workspace, build, report, publish', () => {
-  it('lists full records by default and without build history for ?view=summary', async () => {
+  it('lists rows without build history by default and full records for ?view=full', async () => {
     const created = await request(app).post('/api/blender-models').send({ name: 'Summary lamp' });
-    const full = await request(app).get('/api/blender-models');
+    const full = await request(app).get('/api/blender-models?view=full');
     expect(full.body.models.find((model) => model.id === created.body.id)).toHaveProperty('builds');
-    const summary = await request(app).get('/api/blender-models?view=summary');
+    const summary = await request(app).get('/api/blender-models');
     const row = summary.body.models.find((model) => model.id === created.body.id);
     expect(row).toMatchObject({ name: 'Summary lamp', status: 'draft' });
     expect(row).not.toHaveProperty('builds');

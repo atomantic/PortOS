@@ -21,11 +21,24 @@ import { imageDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 
 const VERSION_RE = /(\d+\.\d+\.\d+)/;
 
+function formatCliProbeError(label, error) {
+  const code = error?.code;
+  const message = error?.message || String(error);
+  if (code === 'ENOENT' || /\bENOENT\b/.test(message)) {
+    return `${label} CLI is not installed or not in PATH`;
+  }
+  if (code === 'EACCES' || /\bEACCES\b/.test(message)) {
+    return `${label} CLI is not executable`;
+  }
+  const cleaned = message.replace(/^spawn\s+\S+\s+/i, '').trim();
+  return cleaned ? `${label} CLI could not be started (${cleaned})` : `${label} CLI could not be started`;
+}
+
 export async function checkCliVersionConnection({ bin, mode, label, modelPrefix, versionRegex, env }) {
   const { command, args } = prepareCliSpawn(bin, ['--version']);
   const result = await bufferedSpawn(command, args, { timeoutMs: 15_000, shell: false, ...(env ? { env } : {}) });
   if (result.error) {
-    return { connected: false, mode, reason: `${label} CLI not found (${result.error?.message || String(result.error)})` };
+    return { connected: false, mode, reason: formatCliProbeError(label, result.error) };
   }
   if (result.timedOut) return { connected: false, mode, reason: `${mode} --version timed out` };
   if (result.code !== 0) return { connected: false, mode, reason: `${mode} --version exited ${result.code}` };

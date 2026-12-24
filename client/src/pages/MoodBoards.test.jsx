@@ -18,7 +18,7 @@ const renderPage = async () => {
   return result;
 };
 
-// A `GET /api/mood-boards?view=summary` row: counts, flags and previews instead of items.
+// A `GET /api/mood-boards` row: counts, flags and previews instead of items.
 const summary = (overrides = {}) => ({
   id: 'x', name: 'X', description: '', posterImageRef: '', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   itemCounts: { images: 0, videos: 0, texts: 0, total: 0 }, analysis: { analyzed: 0, media: 0 },

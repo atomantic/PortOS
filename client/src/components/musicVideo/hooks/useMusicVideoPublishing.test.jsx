@@ -341,4 +341,13 @@ describe('music-video publish platforms read', () => {
     expect(screen.queryByText(/Could not load the drafts already filled/)).toBeNull();
     expect(await screen.findByText('Example A')).toBeInTheDocument();
   });
+
+  it('shows no drafts and no error on a device that may not read them', async () => {
+    api.getMusicVideoPublishDrafts.mockRejectedValueOnce(Object.assign(new Error('Operator only'), { code: 'HOST_CONTROL_FORBIDDEN' }));
+    render(<Posting id="project-a" />);
+    expect(await screen.findByText(rowLabel('YouTube'))).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the drafts already filled/)).toBeNull();
+    // A refusal here is not an answer to a button press, so the request layer must not announce it either.
+    expect(api.getMusicVideoPublishDrafts).toHaveBeenCalledWith('project-a', expect.objectContaining({ hostControlOptional: true }));
+  });
 });

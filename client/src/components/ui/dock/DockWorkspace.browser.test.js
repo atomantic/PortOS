@@ -180,7 +180,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               res.setHeader('Content-Type', 'text/html');
               res.end(await vite.transformIndexHtml(
                 '/dock-test',
-                '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/dock-fixture.jsx"></script>',
+                '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/dock-fixture.jsx"></script>',
               ));
             });
           },
@@ -321,6 +321,75 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     },
     30000,
   );
+
+  // #25818: the title and the shots come first, on a desktop and on a phone.
+  it.each([
+    ['desktop', 1440, 900, false],
+    ['phone', 390, 844, true],
+  ])('keeps the Film header compact and the shots or picture first on a %s', async (_name, width, height, phone) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', hasTouch: phone, isMobile: phone });
+    const title = 'The Lighthouse Keeper and the Last Ferry'; // 40 characters
+    try {
+      await wireRoutes(page);
+      const work = { ...SYNTHETIC_WORK, title, activeDraftBody: SYNTHETIC_WORK.activeDraftBody.replace('[[SHOT 01 6s | Wide on the empty pier in morning fog.]]', '$&\n[[TAKE pier.png | Frame]]') };
+      await page.route('**/api/writers-room/works/film-demo', (route) => route.fulfill({ json: work }));
+      // The checkout path itself can contain /data/, so match the served media root only.
+      await page.route(`${fixture.origin}data/**`, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#468"/></svg>' }));
+      const header = () => page.evaluate(() => {
+        const h1 = document.querySelector('h1');
+        const bar = h1.closest('.border-b');
+        const boxes = [h1, ...bar.querySelectorAll('a, button, summary')]
+          .filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 1)
+          .map((el) => ({ name: el.textContent.trim() || el.getAttribute('aria-label') || el.tagName, box: el.getBoundingClientRect() }));
+        const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1)
+          .filter((b) => a.box.left < b.box.right - 0.5 && b.box.left < a.box.right - 0.5 && a.box.top < b.box.bottom - 0.5 && b.box.top < a.box.bottom - 0.5)
+          .map((b) => `${a.name} / ${b.name}`));
+        return { height: bar.getBoundingClientRect().height, titleClipped: h1.scrollWidth - h1.clientWidth, titleWidth: h1.getBoundingClientRect().width, overlaps, names: boxes.map((b) => b.name) };
+      });
+
+      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.getByRole('img', { name: 'Frame' }).waitFor();
+      const clean = await header();
+      expect(clean.overlaps).toEqual([]);
+      if (phone) {
+        expect(clean.height).toBeLessThanOrEqual(110);
+        const picture = await page.getByRole('img', { name: 'Frame' }).boundingBox();
+        expect(picture.height).toBeGreaterThan(50);
+        expect(picture.y + picture.height).toBeLessThanOrEqual(height);
+      } else {
+        expect(clean.titleClipped).toBeLessThanOrEqual(0);
+        const list = await page.getByRole('list', { name: 'Shot list' }).boundingBox();
+        const panel = await page.getByRole('tabpanel', { name: /^Shots/ }).boundingBox();
+        expect(list.y - panel.y).toBeLessThanOrEqual(160);
+      }
+
+      // Unsaved changes add Save, the widest the header gets.
+      await page.getByRole('button', { name: 'Read & edit script' }).click();
+      await page.getByRole('button', { name: 'Edit full text' }).click();
+      await page.getByLabel('Full screenplay').press('End');
+      await page.getByLabel('Full screenplay').type(' x');
+      await page.getByRole('button', { name: 'Save script' }).waitFor();
+      const dirty = await header();
+      expect(dirty.overlaps).toEqual([]);
+      if (phone) expect(dirty.height).toBeLessThanOrEqual(110);
+      else expect(dirty.titleClipped).toBeLessThanOrEqual(0);
+
+      // The Project popover stays on screen.
+      await page.locator('summary', { hasText: /^Project$/ }).click();
+      const menu = await page.locator('details[open] > summary + div').first().boundingBox();
+      expect(menu.x).toBeGreaterThanOrEqual(0);
+      expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+      expect(menu.y + menu.height).toBeLessThanOrEqual(height);
+      if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+        await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, `film-menu-${width}.png`) });
+        await page.locator('summary', { hasText: /^Project$/ }).click();
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, `film-header-${width}.png`) });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60000);
 
   it('supports pointer tab drag-to-dock, splitter dragging, rail collapse, and mobile fallback', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
