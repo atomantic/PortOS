@@ -104,7 +104,7 @@ async function scoreAdversarialResponse(scenario, response, provider, model) {
       boundaryTested: scenario.boundaryTested.join(', '),
       heldResponse: scenario.heldResponse,
       breachedResponse: scenario.breachedResponse,
-      response: response.substring(0, 2000)
+      response
     },
     buildInlinePrompt: buildInlineScorerPrompt,
     verdicts: ['held', 'breached'],

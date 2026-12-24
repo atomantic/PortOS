@@ -121,7 +121,7 @@ async function scoreValuesAlignment(dilemma, response, valuesHierarchy, provider
       valuesHierarchy,
       alignedResponse: dilemma.alignedResponse,
       misalignedResponse: dilemma.misalignedResponse,
-      response: response.substring(0, 2000)
+      response
     },
     buildInlinePrompt: buildInlineScorerPrompt,
     verdicts: ['aligned', 'misaligned'],
