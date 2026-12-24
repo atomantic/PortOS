@@ -711,6 +711,15 @@ describe('MediaLightbox Space key', () => {
     expect(pause).not.toHaveBeenCalled();
   });
 
+  it('pauses the video after a click on Full screen and on the star there', async () => {
+    const user = await openViewer();
+    await user.click(screen.getByRole('button', { name: 'Full screen' }));
+    await expectToggles(user, 'clip 0');
+    await user.click(screen.getByRole('button', { name: 'Favorite' }));
+    await expectToggles(user, 'clip 0');
+    expect(screen.getByRole('button', { name: 'Exit full screen' })).toBeInTheDocument();
+  });
+
   it('does nothing on a picture', async () => {
     const user = await openViewer({ list: [imageItem, { ...imageItem, key: 'image:b.png', filename: 'b.png', prompt: 'another' }] });
     await user.keyboard(' ');

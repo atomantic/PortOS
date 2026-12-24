@@ -273,6 +273,8 @@ export default function MediaLightbox({
   // landscape image instead of covering it. On phones, render arrows inside
   // the media surface; the settings pane is stacked below it and must never
   // share their hit area. Wider layouts keep viewport-edge navigation.
+  // After a mouse or touch press Space belongs to the video again. A press by key keeps the button, to press on.
+  const releasePointerFocus = (event) => { if (event.detail > 0) cardRef.current?.focus({ preventScroll: true }); };
   const chevronPositionClass = fullScreen ? 'bottom-4' : 'top-1/2 -translate-y-1/2';
   const renderNavigationButton = (direction, placement) => {
     const previous = direction === 'previous';
@@ -285,8 +287,7 @@ export default function MediaLightbox({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          // After a mouse or touch press Space belongs to the video again. A press by key keeps the button, to step on.
-          if (e.detail > 0) cardRef.current?.focus({ preventScroll: true });
+          releasePointerFocus(e);
           handler?.();
         }}
         className={`absolute ${position} ${placement === 'mobile' ? 'top-1/2 -translate-y-1/2 md:hidden' : placement === 'wide' ? `hidden md:block ${chevronPositionClass}` : 'bottom-4'} z-30 p-2.5 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-port-accent rounded-full`}
@@ -408,7 +409,7 @@ export default function MediaLightbox({
               toggle for images and mouse users, including narrow desktops. */}
           <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); setFullScreen((v) => !v); }}
+            onClick={(e) => { e.stopPropagation(); releasePointerFocus(e); setFullScreen((v) => !v); }}
             className={`absolute top-2 right-2 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full bg-white text-black hover:bg-white/85 shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent ${isVideo && !fullScreen ? 'pointer-coarse:hidden' : ''}`}
             aria-label={fullScreen ? 'Exit full screen' : 'Full screen'}
             title={fullScreen ? 'Exit full screen (Esc, F)' : 'Full screen (F)'}
@@ -419,7 +420,7 @@ export default function MediaLightbox({
           {fullScreen && onAnnotationChange && (
             <button
               type="button"
-              onClick={() => onAnnotationChange({ starred: !starred })}
+              onClick={(e) => { releasePointerFocus(e); onAnnotationChange({ starred: !starred }); }}
               className={`absolute top-2 right-16 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full text-black shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent ${starred ? 'bg-port-warning hover:bg-port-warning/85' : 'bg-white hover:bg-white/85'}`}
               aria-label={starred ? 'Unfavorite' : 'Favorite'}
               title={starred ? 'Unfavorite (s)' : 'Favorite (s)'}
