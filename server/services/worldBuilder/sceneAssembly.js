@@ -126,11 +126,11 @@ function reconcileShell(previous, assets) {
   return places.find((a) => !previous.assets.some((b) => b.slug === a.slug))?.slug ?? null;
 }
 
-/** The room once the scene's assets change: a newly chosen shell gives it its size, else size and camera stay as they are. */
+/** The room once the scene's assets change: a newly chosen shell gives it its size, and whether it is outdoors is open again; else the room stays as it is. */
 function reconcileRoom(previous, assets) {
   const shell = reconcileShell(previous, assets);
   const size = shell && shell !== previous.room.shell ? assets.find((a) => a.slug === shell).sizeMeters : null;
-  return { ...previous.room, shell, ...(size ? { widthM: size.x, depthM: size.y, heightM: size.z } : {}) };
+  return { ...previous.room, shell, ...(size ? { widthM: size.x, depthM: size.y, heightM: size.z, outdoors: undefined } : {}) };
 }
 
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
@@ -331,15 +331,18 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = 
 
 /**
  * The newest still of each of the scene film's shots, in shot order:
- * `[{ shotId, label, absolute, path }]` (`path` under renders/, for the film's media route).
+ * `[{ shotId, label, absolute, path, stale }]` (`path` under renders/, for the film's media route;
+ * `stale` when the scene has changed since).
  */
 export async function sceneStills(owner) {
-  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }] = await Promise.all([
-    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'),
+  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }, hashing] = await Promise.all([
+    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/hashing.js'),
   ]);
   const manifest = await readBlenderManifest(owner).catch(() => null);
+  if (!manifest) return [];
+  const [{ files }, closures] = await Promise.all([hashing.hashBlenderSources(owner), hashing.codeModuleClosures(owner, manifest.shots)]);
   const stills = [];
-  for (const shot of manifest?.shots || []) {
+  for (const shot of manifest.shots) {
     let listed;
     try {
       listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
@@ -350,14 +353,15 @@ export async function sceneStills(owner) {
     const newest = Array.isArray(listed) ? listed[0] : null;
     if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
     const absolute = join(blenderShotDir(owner, shot.id, 'stills'), newest.file);
-    stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute) });
+    const stale = newest.srcHash !== hashing.blenderShotHash(shot, files, { closures }) || hashing.blenderImportsChanged(newest.imports, files);
+    stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute), stale });
   }
   return stills;
 }
 
 /**
- * Bring the film's starter code up to the one that plays everything world.json can hold, so a saved
- * direction is never ignored by a starter an earlier PortOS shipped. A starter someone edited is left
+ * Bring the film's starter code up to the one that plays everything world.json can hold, so what is
+ * saved is never ignored by a starter an earlier PortOS shipped. A starter someone edited is left
  * as it is, and the save is refused until they refresh it on the Scene tab.
  */
 async function requirePlayingStarter(owner) {
@@ -416,6 +420,14 @@ export async function saveWorldDirection(projectId, direction, { expectedRevisio
   return { saved: result.saved, findings: result.findings, scene: await getWorldScene(projectId) };
 }
 
+/** Set whether the scene is outdoors (world.json's `room.outdoors`); answers the scene. */
+export const setWorldSceneOutdoors = (projectId, outdoors) => queueSceneWrite(projectId, async () => {
+  const { owner, data } = await readWorldScene(projectId);
+  await requirePlayingStarter(owner);
+  await writeWorldData(owner, { ...data, room: { ...data.room, outdoors } });
+  return getWorldScene(projectId);
+});
+
 /**
  * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
  * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
@@ -471,7 +483,7 @@ async function sceneOf(project, owner) {
     // The world.json this answer read, for an edit to be saved onto (saveWorldDirection).
     revision,
     findings: checkSceneLayout(data),
-    renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
+    renders: (await sceneStills(owner)).map(({ shotId, label, path, stale }) => ({ shotId, label, path, stale })),
     // Starter files someone edited, so the film may not build all of world.json.
     starter: { edited: await editedWorldStarterFiles(owner) },
   };
@@ -490,8 +502,8 @@ export async function readWorldScene(projectId) {
 
 /**
  * Lay the scene out as the assembler answered: its placements and anchors, and
- * the wide camera, doors, windows and ceiling when it gave them. The room's
- * size, shell and assets stay.
+ * the wide camera, whether it is outdoors, and the doors, windows and ceiling
+ * when it gave them. The room's size, shell and assets stay.
  * Saved only when world.json is still at `expectedRevision` (the one the
  * answer was made from) and the layout passes every check. Returns
  * `{ saved, changed, findings, revision }`: `changed` when the file moved on
@@ -505,7 +517,7 @@ export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }
   const parsed = worldSceneSchema.safeParse({
     ...data,
     room: {
-      ...data.room, ...(layout.camera || {}),
+      ...data.room, ...(layout.camera || {}), ...(layout.outdoors !== undefined ? { outdoors: layout.outdoors } : {}),
       ...(layout.openings ? { openings: layout.openings } : {}), ...(layout.ceiling !== undefined ? { ceiling: layout.ceiling } : {}),
     },
     placements: layout.placements,

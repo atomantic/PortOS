@@ -116,12 +116,12 @@ it('shoots the directed shots, following the subject as the beats move it, and l
     // The close-up's 30 degree lens.
     expect(out.samples['close@12.0'].camera.lens).toBeCloseTo(18 / Math.tan((15 * Math.PI) / 180), 6);
 
-    // Without direction the scene keeps its first two white lights; with it, the preset's warm lights and a lamp on the chair.
-    expect(out.plain.world).toBe(0.6);
-    expect(out.plain.lights.map((l) => [l.name, l.energy, l.color])).toEqual([['Ceiling', 120 * 6 * 5, [1, 1, 1]], ['Window', 2, [1, 1, 1]]]);
-    expect(out.lights.world).toBe(0.12);
+    // Without direction the light is plain and white; with it, the preset's warm lights and a lamp on the chair.
+    expect(out.plain.lights.map((l) => [l.name, l.color])).toEqual([['Key', [1, 1, 1]], ['Fill', [1, 1, 1]]]);
+    expect(out.lights.world).toBeLessThan(out.plain.world);
     expect(out.lights.lights.map((l) => l.name)).toEqual(['Key', 'Fill', 'Rim', 'Lamp 1 chair']);
-    expect(out.lights.lights[0].energy).toBeCloseTo(0.15, 6);
+    // `key: 0.5` halves the preset's own.
+    expect(out.lights.lights[0].energy).toBeCloseTo(0.05, 6);
     const lamp = out.lights.lights[3];
     expect(lamp).toMatchObject({ type: 'POINT', energy: 90 });
     expect(lamp.location[2]).toBeCloseTo(0.95, 6);
@@ -149,6 +149,89 @@ it('finds direction that cannot be shot', () => {
     'DIRECTION_UNKNOWN_ASSET',
   ]);
 });
+
+const LIGHT_SCRIPT = `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from kit import layout
+data = json.loads(sys.argv[2])
+out = {}
+for outdoors in (False, True):
+    for mood in [None] + list(layout.LIGHTING):
+        for scale in (1, 3):
+            size = {"widthM": 6 * scale, "depthM": 5 * scale}
+            scene = {**data, "room": {**data["room"], **size, "outdoors": outdoors}, "direction": {"lighting": {"preset": mood} if mood else {}}}
+            out["%s/%s/%d" % ("out" if outdoors else "in", mood, scale)] = layout.lights(scene)
+print(json.dumps(out))
+`;
+
+it('keeps every mood readable: enough light to see by and never so much that white burns out, in a room of any size and in the open air', async () => {
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', LIGHT_SCRIPT, WORLD, JSON.stringify(beatScene())], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  for (const [name, lit] of Object.entries(JSON.parse(stdout))) {
+    const [where, mood, scale] = name.split('/');
+    const floor = 30 * scale ** 2;
+    // Watts on each square meter: a sun's strength as it is, an area light's spread over the floor.
+    const watts = lit.lights.reduce((sum, light) => sum + (light.type === 'SUN' ? light.energy : light.energy / floor), 0);
+    expect(watts, name).toBeLessThan(7.5);
+    if (['None', 'daylight', 'studio'].includes(mood)) expect(watts, name).toBeGreaterThan(2);
+    // Outdoors the sky lights everything and there is no ceiling to hang a lamp from; in a room the walls keep most of the sky out.
+    if (where === 'out') expect([lit.share, ...new Set(lit.lights.map((l) => l.type))], name).toEqual([1, 'SUN']);
+    else expect(lit.share, name).toBeLessThan(0.5);
+  }
+}, PY_TEST_TIMEOUT_MS);
+
+const GROUND_SCRIPT = `
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+from kit import layout
+from portos_film import actions
+data = json.loads(sys.argv[3])
+timeline = actions.plan(data)
+hill = lambda x, y: 2.0 + 0.1 * x
+low = layout.setting({**data["room"]}, hill, top=2.6, back=1.5)
+out = {}
+for name, room, place in (("room", {}, None), ("low", {}, low), ("out", {"outdoors": True}, None), ("hill", {"outdoors": True}, low)):
+    scene = {**data, "room": {**data["room"], "widthM": 60, "depthM": 40, **room}}
+    cams = {}
+    for kind in ("wide", "plan", "hero", "medium", "over_shoulder"):
+        entry = {"kind": kind, "start": 0.0, "end": 4.0, "move": "static", "subject": "reader", "over": "reader"}
+        cams[kind] = layout.camera(scene, entry, 0.0, 16 / 9, actions.state_at(scene, timeline, 0.0), place)
+    out[name] = {"area": layout.stage_area(scene), "cams": cams, "lights": layout.lights(scene, place)["lights"]}
+print(json.dumps(out))
+`;
+
+it('frames the open air around what stands there, and holds every camera and lamp to the ground and the inside of the place', async () => {
+  const data = { ...beatScene(), direction: { lighting: { preset: 'warm_desk_lamp', practicals: [{ slug: 'chair' }] } } };
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', GROUND_SCRIPT, WORLD, PY, JSON.stringify(data)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const out = JSON.parse(stdout);
+  // The whole 60 m room, against the few meters of open air where the scene is.
+  expect(out.room.area).toMatchObject({ width: 60, depth: 40 });
+  expect(out.out.area.width).toBeLessThan(12);
+  for (const kind of ['wide', 'plan', 'hero']) {
+    const away = (name) => Math.hypot(...out[name].cams[kind].location.map((v, i) => v - out[name].cams[kind].target[i]));
+    expect(away('out'), kind).toBeLessThan(away('room') / 2);
+  }
+  // Out there the land goes on for kilometers, so the cameras have to see that far.
+  expect(out.out.cams.wide.clipEnd).toBeGreaterThan(5000);
+  const hill = (x) => 2 + 0.1 * x;
+  for (const [kind, { location: [x, y, z] }] of Object.entries(out.hill.cams)) {
+    expect(z - hill(x), kind).toBeGreaterThan(0.19);
+    // On a hill each camera stands as high over it as it did over level ground, or higher where the hill is in the way.
+    expect(z - out.out.cams[kind].location[2], kind).toBeGreaterThan(1);
+    expect([x, y].map((n) => n.toFixed(3)), kind).toEqual(out.out.cams[kind].location.slice(0, 2).map((n) => n.toFixed(3)));
+  }
+  // A room model whose own ceiling and back wall end sooner than its size says: cameras and lights stay inside them.
+  for (const kind of ['medium', 'over_shoulder']) {
+    expect(out.low.cams[kind].location[1], kind).toBeLessThan(1.5);
+  }
+  // Straight down, the room is cut open just under that ceiling.
+  expect(out.low.cams.plan.location[2] - out.low.cams.plan.clipStart).toBeCloseTo(2.58, 6);
+  const lamp = (name, light) => out[name].lights.find((l) => l.name === light).location;
+  expect(lamp('low', 'Fill')[2]).toBeLessThan(2.6);
+  expect(lamp('low', 'Rim')[1]).toBeLessThan(1.5);
+  const [x, , z] = lamp('low', 'Lamp 1 chair');
+  expect(z - lamp('room', 'Lamp 1 chair')[2]).toBeCloseTo(hill(x), 6);
+}, PY_TEST_TIMEOUT_MS);
 
 const MOVE_SCRIPT = `
 import json, sys

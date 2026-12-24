@@ -1,14 +1,15 @@
 """World scene film for a PortOS World Builder project.
 
 PortOS made this workspace from the World Builder Scene tab. src/world.json
-holds the world: the room (size, doors, windows and ceiling, the wide
-camera's height and field of view, and the environment's own model when it
-has one), every asset with
-its real-world size, where each one stands, and the named anchors that later
-stages aim at. src/models/<slug>.glb are the published asset models.
+holds the world: the room (size, doors, windows and ceiling, or that it is
+outdoors, the wide camera's height and field of view, and the environment's
+own model when it has one), every asset with its real-world size, where each
+one stands, and the named anchors that later stages aim at. Heights are
+measured from the floor or ground right there. src/models/<slug>.glb are the
+published asset models.
 
     describe(ctx)               the shots tiling the timeline: the directed ones, else Wide, Plan, Hero
-    build_shot(ctx, shot)       the room, its lights and every placed asset
+    build_shot(ctx, shot)       the room or the open air, its lights and every placed asset
     frame(ctx, shot, t, frame)  the cast and props as the beats have them at time `t`, and the shot's camera
 
 world.json's `beats` say what the cast and props do over the timeline (walk to
@@ -19,7 +20,8 @@ preset, its key, fill and rim, lamps on assets).
 
 The layout is data: edit world.json (by hand, or with the Assembler on the
 Scene tab) and the shots follow. kit/layout.py turns it into cameras with the
-standard library only; kit/stage.py builds it in Blender.
+standard library only; kit/stage.py builds it in Blender, on the ground that
+kit/land.py finds there.
 """
 
 from kit import layout
@@ -28,9 +30,9 @@ from kit import layout
 current = {}
 
 SUMMARIES = {
-    "wide": "The room from its open front, at the environment's camera height and field of view.",
-    "plan": "Straight down on the floor plan, every asset and anchor in view.",
-    "hero": "A slow three-quarter push across the room toward its center.",
+    "wide": "The whole scene from the front, at the environment's camera height and field of view.",
+    "plan": "Straight down on the scene, every asset and anchor in view.",
+    "hero": "A slow three-quarter push across the scene toward its center.",
     "medium": "A medium shot of the subject, following it.",
     "close_up": "A close-up of the subject's face, following it.",
     "over_shoulder": "Over one cast member's shoulder toward the subject.",
@@ -68,4 +70,4 @@ def frame(ctx, shot, t, frame):
     stage = current["stage_module"]
     now = stage.state(current["stage"], t)
     stage.act(current["stage"], now)
-    stage.pose(current["stage"], layout.camera(current["data"], current["entry"], t, ctx.width / ctx.height, now))
+    stage.pose(current["stage"], layout.camera(current["data"], current["entry"], t, ctx.width / ctx.height, now, current["stage"].place))

@@ -81,6 +81,9 @@ export const addNewWorldSceneModels = (id, options) => request(`${scenePath(id)}
 export const updateWorldSceneModel = (id, slug, options) =>
   request(`${scenePath(id)}/models/${encodeURIComponent(slug)}/update`, { ...json('POST', {}), ...options });
 
+/** Say whether the scene is outdoors; answers the scene. */
+export const setWorldSceneOutdoors = (id, outdoors, options) => request(`${scenePath(id)}/room`, { ...json('PATCH', { outdoors }), ...options });
+
 /** Save how the scene is shot and lit (null clears it) onto the world.json `revision` read; answers `{ saved, findings, scene }`. */
 export const saveWorldDirection = (id, direction, revision, options) =>
   request(`${scenePath(id)}/direction`, { ...json('PUT', { direction, ...(revision ? { revision } : {}) }), ...options });

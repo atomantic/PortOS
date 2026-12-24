@@ -95,7 +95,7 @@ export function buildBeatReviewPrompt(context, beats, sheets) {
     '',
     `Each image is a contact sheet of one beat: its start, middle and end, left to right, from whichever of the scene's cameras is on at that moment.${beats.length > sheets.length
       ? ` Only beats ${shown.join(', ')} of ${beats.length} are shown; judge only what they show, and say in a finding when the brief cannot be checked from them.` : ''}`,
-    'Check that the action does what the brief asks and reads as living figures moving: on the floor or on the seat, facing where they go and what they use, not passing through furniture, walls or each other; a held prop in the hand, not floating or left behind; a put-down prop resting on its surface; and each action plainly visible from the camera. Name the beat in each finding\'s target, such as "beat 2".',
+    'Check that the action does what the brief asks and reads as living figures moving: on the ground or on the seat, facing where they go and what they use, not passing through furniture, walls or each other; a held prop in the hand, not floating or left behind; a put-down prop resting on its surface; and each action plainly visible from the camera. Name the beat in each finding\'s target, such as "beat 2".',
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"beat <n>","summary":"<what is wrong>","suggestedFix":"<what to change in the beats>"}]}. Use an empty findings list when the action is right.',
   ].join('\n');
 }

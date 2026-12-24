@@ -219,6 +219,9 @@ export const putWorldDirectionSchema = z.object({
   revision: z.string().trim().min(1).max(128).optional(),
 }).strict();
 
+/** Whether the scene is outdoors: open sky and land out to the horizon in place of walls. */
+export const patchWorldSceneRoomSchema = z.object({ outdoors: z.boolean() }).strict();
+
 /** Scene actions (make, add new models, update one model) take no body. */
 export const worldSceneActionSchema = z.object({}).strict();
 

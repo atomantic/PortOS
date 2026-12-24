@@ -36,8 +36,9 @@ export function worldManifest(project, data, files) {
     format: WORLD_MANIFEST_FORMAT,
     version: 1,
     name: project.name,
-    // world.json's own frame: Blender's, right-handed with +Z up and the room's open front at -Y.
-    coordinates: { units: 'meters', up: '+z', front: '-y', handedness: 'right', rotations: 'euler-xyz-degrees' },
+    // world.json's own frame: Blender's, right-handed with +Z up and the open front at -Y. Heights are above the
+    // floor or ground right there, which an environment model can raise.
+    coordinates: { units: 'meters', up: '+z', front: '-y', handedness: 'right', rotations: 'euler-xyz-degrees', heights: 'above-ground' },
     room: data.room,
     assets: data.assets.map((asset) => ({
       slug: asset.slug,

@@ -8,8 +8,9 @@
  * rig agents make: each is built and checked by the Blender model driver like
  * a built model. The scene is the World Builder's own world starter film with
  * the fixture world.json, rendered by the film driver: once as laid out, once
- * with a direction (warm desk lamp, directed shots). A probe film around the
- * starter records each rendered frame's transforms (fixtures/.../probe_film.py).
+ * with a direction (warm desk lamp, directed shots) and once outdoors on a hill.
+ * A probe film around the starter records each rendered frame's transforms
+ * (fixtures/.../probe_film.py).
  *
  * The verdict: every model publishable with its actions; the layout, beats and
  * direction pass PortOS's checks; the reader reaches each anchor; the book stays
@@ -17,7 +18,9 @@
  * every cut, whether the shots render in sequence or the next shot renders on
  * its own, matching in position and turn) and on the desk after the release;
  * the direction changes the lights and cameras in the scene and in the stills
- * and leaves the cast and props where the beats put them.
+ * and leaves the cast and props where the beats put them; on the hill everyone
+ * and everything stands as high as the ground is there, and the land goes on to
+ * the horizon.
  *
  * Usage: node scripts/world-builder-room-acceptance.js --executable <Blender> --out <new directory>
  *   [--engine CYCLES|BLENDER_EEVEE_NEXT] [--size 320x180] [--samples 4]
@@ -51,6 +54,9 @@ export const SAME_FRAME_TOLERANCE_M = 1e-4;
 export const SAME_FRAME_TOLERANCE_DEG = 0.01;
 // How far the book may turn in the hand from one frame to the next across a cut (the hand swings a little as it walks).
 export const CUT_TURN_DEG = 10;
+/** How high the ground is at a spot: level in the room, and the slope of fixtures/.../hill.py outdoors. */
+const levelGround = () => 0;
+export const hillGround = ([x]) => 0.9 + 0.1 * x;
 
 export function parseRoomAcceptanceArgs(args) {
   const { values } = parseArgs({ args, options: {
@@ -66,18 +72,23 @@ export function parseRoomAcceptanceArgs(args) {
   return { executable: values.executable, out: values.out, engine: values.engine, width: Number(size[1]), height: Number(size[2]), samples };
 }
 
-/** The fixture's world.json (each asset naming its model file) and the direction for the second pass. */
+/** The fixture's world.json (each asset naming its model file), the direction for the second pass and the place of the third. */
 export async function loadRoomFixture() {
-  const [world, direction] = await Promise.all(['world.json', 'direction.json']
+  const [world, direction, hill] = await Promise.all(['world.json', 'direction.json', 'hill.json']
     .map(async (name) => JSON.parse(await readFile(join(FIXTURE_DIR, name), 'utf8'))));
-  return { world, direction };
+  return { world, direction, hill };
 }
 
-/** world.json as PortOS would save it: each asset's size and actions from its build, no fixture-only fields. */
-export function sceneData(world, builds, direction = null) {
+/** world.json as PortOS would save it: each asset's size and actions from its build, no fixture-only fields. With `place`, the scene stands outdoors on it. */
+export function sceneData(world, builds, { direction = null, place = null } = {}) {
+  const size = place && builds[place.slug].sizeMeters;
   const data = {
     ...world,
-    assets: world.assets.map(({ model: _model, ...asset }) => ({
+    ...(place ? {
+      room: { ...world.room, widthM: size.x, depthM: size.y, heightM: size.z, shell: place.slug, outdoors: true },
+      placements: [{ slug: place.slug, position: [0, 0, 0], rotationDeg: 0 }, ...world.placements],
+    } : {}),
+    assets: [...world.assets, ...(place ? [place] : [])].map(({ model: _model, ...asset }) => ({
       ...asset, sizeMeters: builds[asset.slug].sizeMeters, actions: builds[asset.slug].actions,
     })),
     ...(direction ? { direction } : {}),
@@ -159,9 +170,10 @@ export function ownSamples(samples, shots, fps = WORLD_SCENE_FPS) {
  * `own` maps a frame to its sample (ownSamples). `alone` lists each shot that
  * follows a cut, rendered in a process of its own: `{ shot, samples }` with
  * `samples` mapping a frame to its sample there. Every sampled frame in such a
- * shot must be in both renders and agree.
+ * shot must be in both renders and agree. `ground` says how high the ground is
+ * at a spot, which world.json's heights are measured from.
  */
-export function judgeChoreography(data, moments, own, alone = [], fps = WORLD_SCENE_FPS) {
+export function judgeChoreography(data, moments, own, alone = [], { fps = WORLD_SCENE_FPS, ground = levelGround } = {}) {
   const checks = [];
   const check = (id, ok, detail) => checks.push({ id, ok: Boolean(ok), detail });
   const anchors = new Map(data.anchors.map((anchor) => [anchor.id, anchor]));
@@ -172,7 +184,7 @@ export function judgeChoreography(data, moments, own, alone = [], fps = WORLD_SC
     const anchor = anchors.get(anchorId).position;
     if (!sample) return { ok: false, detail: `frame ${frame} not sampled` };
     const off = distance(sample.pages, anchor, 2);
-    const above = sample.pages[2] - anchor[2];
+    const above = sample.pages[2] - anchor[2] - ground(anchor);
     return { ok: off <= PLACE_TOLERANCE_M && above > 0 && above <= 0.05, detail: `frame ${frame}: ${off.toFixed(4)} m from ${anchorId}, ${above.toFixed(4)} m above it` };
   };
   const held = (frame) => {
@@ -192,6 +204,10 @@ export function judgeChoreography(data, moments, own, alone = [], fps = WORLD_SC
     const sample = own.get(frame);
     const off = sample ? distance(sample.roots[walk.actor].location, anchors.get(walk.anchor).position, 2) : Infinity;
     check(`reader-at-${walk.anchor}`, off <= PLACE_TOLERANCE_M, `frame ${frame}: ${off.toFixed(4)} m from the anchor`);
+  }
+  for (const slug of ['reader', 'desk']) {
+    const off = Math.max(0, ...[...own.values()].map(({ roots }) => (roots[slug] ? Math.abs(roots[slug].location[2] - ground(roots[slug].location)) : Infinity)));
+    check(`${slug}-on-the-ground`, off <= PLACE_TOLERANCE_M, `at most ${off.toFixed(4)} m off it`);
   }
   for (const cut of moments.cuts) {
     const before = own.get(cut - 1);
@@ -288,10 +304,10 @@ export async function runRoomAcceptance(options, { buildModel = runBlenderModelD
   try {
     // Fingerprint the executable; never record a machine-local path.
     evidence.executableHash = sha(await readFile(options.executable));
-    const { world, direction } = await loadRoomFixture();
+    const { world, direction, hill } = await loadRoomFixture();
 
     const builds = {};
-    for (const asset of world.assets) {
+    for (const asset of [...world.assets, hill]) {
       const base = join(out, 'models', asset.slug);
       await mkdir(join(base, 'src'), { recursive: true });
       await mkdir(join(base, 'out'), { recursive: true });
@@ -317,8 +333,8 @@ export async function runRoomAcceptance(options, { buildModel = runBlenderModelD
 
     const song = { durationSec: Math.ceil(planBeats(sceneData(world, builds)).end + 1) };
     const passes = {};
-    for (const [label, directed] of [['plain', null], ['directed', direction]]) {
-      const data = sceneData(world, builds, directed);
+    for (const [label, setup, ground] of [['plain', {}], ['directed', { direction }], ['outdoors', { place: hill }, hillGround]]) {
+      const data = sceneData(world, builds, setup);
       const errors = checkSceneLayout(data).filter((finding) => finding.severity === 'error');
       check(`${label}-layout`, errors.length === 0, errors.map((finding) => finding.message).join(' ') || 'layout, beats and direction pass');
       const film = join(out, label);
@@ -354,7 +370,9 @@ export async function runRoomAcceptance(options, { buildModel = runBlenderModelD
       for (const shot of after) {
         alone.push({ shot, samples: ownSamples(await readSamples(join(film, 'alone', shot.id, `probe-alone-${shot.id}.jsonl`)), shots, fps) });
       }
-      for (const entry of judgeChoreography(data, moments, own, alone, fps)) check(`${label}-${entry.id}`, entry.ok, entry.detail);
+      for (const entry of judgeChoreography(data, moments, own, alone, { fps, ground })) check(`${label}-${entry.id}`, entry.ok, entry.detail);
+      const land = [...own.values()].map((sample) => sample.landM);
+      check(`${label}-land`, land.every((reach) => (setup.place ? reach > 1000 : reach === null)), `land out to ${land[0] ?? 'the walls'} m`);
       passes[label] = { data, shots, moments, own };
       evidence.passes[label] = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), cuts: moments.cuts, marks: moments.marks,
         samples: Object.fromEntries([...own].map(([frame, sample]) => [frame, { shot: sample.shot, pages: sample.pages, handCenter: sample.handCenter,

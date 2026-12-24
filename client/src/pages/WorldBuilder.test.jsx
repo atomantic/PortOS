@@ -17,7 +17,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
   editWorldItem: vi.fn(), addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
-  saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
+  saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(), setWorldSceneOutdoors: vi.fn(),
   saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
 }));
 vi.mock('../services/apiProviders.js', async (original) => ({ ...await original(), getProviderCatalog: vi.fn() }));
@@ -327,6 +327,24 @@ describe('World Project workspace', () => {
       'Try 1: not saved. Lamp and desk pass through each other.', 'Try 2: not saved. The scene changed meanwhile.', 'Try 3: saved. Desk by the wall.']);
     expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('Check 1: found nothing to fix')).toBeInTheDocument();
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
+  });
+
+  it('turns a room into an outdoor scene with one click, and says that the pictures are older than the change', async () => {
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    const room = { widthM: 40, depthM: 30, heightM: 5, cameraHeightM: 1.2, fovDeg: 60, shell: 'beach' };
+    const read = { filmId: 'film-9', dataValid: true, room, assets: [], anchors: [], findings: [], renders: [{ shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png', stale: false }] };
+    api.getWorldScene.mockResolvedValue(read);
+    renderAt(`/world-builder/${ID}/scene`);
+    const outdoors = await screen.findByRole('checkbox', { name: /^Outdoors/ });
+    await waitFor(() => expect(outdoors).toBeEnabled());
+    expect(outdoors).not.toBeChecked();
+    expect(screen.queryByText(/changed since these pictures/)).toBeNull();
+    api.setWorldSceneOutdoors.mockResolvedValue({ ...read, room: { ...room, outdoors: true }, renders: [{ ...read.renders[0], stale: true }] });
+    await userEvent.click(outdoors);
+    expect(api.setWorldSceneOutdoors).toHaveBeenCalledWith(ID, true, { silent: true });
+    await waitFor(() => expect(outdoors).toBeChecked());
+    expect(screen.getByText('The scene has changed since these pictures. Render it to see how it looks now.')).toBeInTheDocument();
+    expect(screen.getByText(/The scene is outdoors, on the place model, 40 m wide and 30 m deep/)).toBeInTheDocument();
   });
 
   it('animates the scene from a brief and reports its tries and reviews on the Activity tab', async () => {

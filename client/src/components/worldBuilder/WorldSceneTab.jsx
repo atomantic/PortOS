@@ -5,7 +5,7 @@ import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { plural } from '../../lib/formatters';
 import { LIGHT_MOODS, isSceneBusy, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
-import { addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
+import { addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, setWorldSceneOutdoors, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
@@ -89,6 +89,7 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
             ))}
           </ul>
         ) : <p className="text-sm text-port-text-muted">{arranged ? 'Render the scene to see it here.' : 'Pictures of the scene appear here once it is arranged.'}</p>}
+        {renders.some((still) => still.stale) && <p className="text-sm text-port-text-muted">The scene has changed since these pictures. Render it to see how it looks now.</p>}
         <Link to={sceneFilmPath(filmId)} className={`port-btn port-btn-${arranged ? 'primary' : 'secondary'}`}>Watch and render</Link>
       </section>
 
@@ -121,6 +122,12 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
               onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>Update the scene</button>
           </div>
         )}
+        <label className="flex w-fit items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1 accent-port-accent" checked={scene?.room?.outdoors === true} disabled={busy || locked || editedFiles.length > 0}
+            onChange={(event) => act(() => setWorldSceneOutdoors(project.id, event.target.checked, { silent: true }))} />
+          <span><span className="text-port-text">Outdoors</span>{' '}
+            <span className="text-port-text-muted">Open sky and land out to the horizon, instead of walls and a ceiling.</span></span>
+        </label>
         {findings.length > 0 && (
           <div className="space-y-1 text-sm">
             <ul className="space-y-1" aria-label="Layout problems">{findings.map((f) => (
@@ -175,13 +182,16 @@ function Measurements({ scene: { room, assets, anchors } }) {
   const openings = room.openings || [];
   const doors = openings.filter((o) => o.kind === 'door').length;
   const plain = [doors && plural(doors, 'door'), openings.length - doors && plural(openings.length - doors, 'window'), room.ceiling && 'a ceiling'].filter(Boolean);
+  const place = room.outdoors
+    ? `The scene is outdoors, ${room.shell ? `on the place model, ${fixed(room.widthM)} m wide and ${fixed(room.depthM)} m deep` : 'on plain ground'}`
+    : `The room is ${fixed(room.widthM)} m wide, ${fixed(room.depthM)} m deep and ${fixed(room.heightM)} m high, ${room.shell ? 'made from the place model' : `with plain walls${plain.length ? `, ${list(plain)}` : ''}`}`;
   const spot = (position) => position.map(fixed).join(', ');
   return (
     <details className="text-xs text-port-text-muted">
       <summary className="cursor-pointer py-1">Measurements</summary>
       <div className="space-y-2 py-1">
         <p>
-          The room is {fixed(room.widthM)} m wide, {fixed(room.depthM)} m deep and {fixed(room.heightM)} m high, {room.shell ? 'made from the place model' : `with plain walls${plain.length ? `, ${list(plain)}` : ''}`}. The wide camera is {fixed(room.cameraHeightM)} m up and sees {room.fovDeg}°.
+          {place}. The wide camera is {fixed(room.cameraHeightM)} m up and sees {room.fovDeg}°.
         </p>
         <ul className="space-y-0.5" aria-label="Sizes and positions">{assets.map((a) => (
           <li key={a.slug}>{a.name}: {sizeText(a.sizeMeters)}, {a.placement ? `at ${spot(a.placement.position)}${a.placement.rotationDeg ? `, turned ${a.placement.rotationDeg}°` : ''}` : 'not placed'}</li>
@@ -189,7 +199,7 @@ function Measurements({ scene: { room, assets, anchors } }) {
         {anchors.length > 0 && <ul className="space-y-0.5" aria-label="Named spots">{anchors.map((a) => (
           <li key={a.id}>{a.label} ({a.id}): at {spot(a.position)}, facing {a.facingDeg}°</li>
         ))}</ul>}
-        <p>These numbers are in world.json among the film's files. Meters, from the center of the room: right, back, up.</p>
+        <p>These numbers are in world.json among the film's files. Meters: right and back from the center, and up from the {room.outdoors ? 'ground' : 'floor'}.</p>
       </div>
     </details>
   );

@@ -62,6 +62,7 @@ const CONTRACT = [
   '- Use only bpy, bmesh, mathutils and the Python standard library math. Read and write no files, start no processes and use no network.',
   '- Give parts plain Principled BSDF materials with the colours of the reference views. Keep the triangle budget modest (a prop a few thousand, a figure under 30000).',
 ].join('\n');
+const PLACE = 'If the place is outdoors, let its ground run plain to its edge on every side: the scene gives it a sky and carries the ground on to the horizon from there.';
 const MAPS = 'Use the depth maps (nearer is lighter) and normal maps for the shape and depth of each view, and the masks for the silhouette. Some candidates are poor: compare them with the view and use the ones that agree with it.';
 
 /** The modeler prompt; a retry adds the previous script and its build report's errors. */
@@ -77,6 +78,7 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
     ...imageLines(workImages(context, previous)),
     '',
     CONTRACT,
+    ...(context.item.type === 'place' ? [PLACE] : []),
     ...(context.images.some((image) => image.type) ? [MAPS] : []),
     '',
   ];
