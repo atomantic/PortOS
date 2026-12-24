@@ -400,7 +400,7 @@ export default function MediaLightbox({
         </div>
 
         {!fullScreen && filmLookShown && (
-          <aside className={`${ASIDE_CLASSES} ${FILM_LOOK_ASIDE_SIZE}`} onClick={(e) => e.stopPropagation()}>
+          <aside className={`${ASIDE_CLASSES} ${FILM_LOOK_ASIDE_SIZE}`}>
             <FilmLookPane item={item} draft={filmLook} onBack={() => setFilmLookOpen(false)} onComplete={onFilmLookComplete} projectLook={filmLookProject} />
           </aside>
         )}
@@ -480,7 +480,6 @@ function SettingsPane({
     <aside
       hidden={hidden}
       className={`${ASIDE_CLASSES} ${DETAILS_ASIDE_SIZE}`}
-      onClick={(e) => e.stopPropagation()}
     >
       {item.raw?.appId && <a className="block p-3 text-port-accent" href={`/apps/${encodeURIComponent(item.raw.appId)}/overview`}>Open source app</a>}
       <LightboxPaneHeader item={item} title={paneTitle ?? `${isVideo ? 'Video' : 'Image'} settings`} rating={rating} starred={!!annotation?.starred}
