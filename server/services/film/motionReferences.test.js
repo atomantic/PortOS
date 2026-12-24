@@ -123,14 +123,15 @@ it('refuses a fourth reference and a video that is not in Media History, and dro
   expect(existsSync(path)).toBe(false);
 });
 
-it('drops the references of a shot that a sync removed', async () => {
+it('keeps the references of a shot that a sync removed, and lists them only while the film has it', async () => {
   const owner = await syncedFilm();
   addVideo('example-walk.mp4');
   await saveBlenderMotionReferences(owner, 's020', [ref()]);
+  const saved = (await owner.readRecord()).motionReferences;
   runtime.blender.control.manifest.shots = runtime.blender.control.manifest.shots.filter((shot) => shot.id !== 's020');
   await settled(owner, [(await startBlenderSync(owner)).job.id]);
   expect((await getBlenderState(owner)).motionReferences).toEqual({});
-  expect((await owner.readRecord()).motionReferences).toEqual({});
+  expect((await owner.readRecord()).motionReferences).toEqual(saved);
 });
 
 it('lets a sibling be edited while another reference video is gone, and ignores a sheet that starts before the shot', async () => {
