@@ -63,8 +63,9 @@ npm test # Server, then client
 npm test --prefix server -- services/creativeDirector/videoAssembly.test.js
 ```
 
-Report focused runs as coverage of the selected tests. See [Pregate](docs/internal/PREGATE.md)
-for the focused plan, coverage limits, and full CI plan.
+Report focused runs as coverage of the selected tests. `npm run pregate -- --tests`
+picks the tests nearest to your change. See [Pregate](docs/internal/PREGATE.md)
+for what it selects, its limits, and the full CI plan.
 
 When invoking Vite or Vitest directly, pass `--configLoader native` to use
 the same JavaScript config loader as the workspace scripts.
@@ -115,13 +116,14 @@ See [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) for PortOS's binding CI
 - Link the issue, explain the change and how you verified it, and include
   screenshots when they help review a visible change. Use descriptive
   conventional commits. Release notes are generated from commits.
-- Every push needs pregate, also after a rebase. `npm run setup` and
-  `npm run install:all` install a pre-push hook that runs it (`npm run setup:hooks`
-  adds the hook to an existing clone), so where `git config core.hooksPath` prints
-  `.githooks`, let the push finish before opening the pull request. Without the
-  hook, or to check early, run `npm run pregate` (`node scripts/pregate.js` on
-  Windows). `git push --no-verify` bypasses the hook. Report testing limits and
-  address review feedback. Required hosted CI checks must pass before merge.
+- Every push needs pregate, also after a rebase: a hidden-content scan and lint
+  of the changed files, in seconds. `npm run setup` and `npm run install:all`
+  install a pre-push hook that runs it (`npm run setup:hooks` adds the hook to an
+  existing clone). Where `git config core.hooksPath` does not print `.githooks`,
+  run `npm run pregate` (`node scripts/pregate.js` on Windows) before you push.
+  `git push --no-verify` bypasses the hook. Report testing limits and address
+  review feedback. Hosted CI runs the guards and tests; its required check must
+  pass before merge.
 
 The maintainer assesses contributions for project fit, correctness, scope, and
 validation. Claiming an issue or passing CI does not guarantee acceptance.

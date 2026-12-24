@@ -170,7 +170,7 @@ export default function VideoTimeline() {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
                     <span className="flex items-center gap-1"><Film className="w-3 h-3" />{plural(blockCount, 'clip')}</span>
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{formatDurationSec(totalSec)}</span>
-                    {project.updatedAt && <span title={formatDateTime(project.updatedAt)}>edited {timeAgo(project.updatedAt)}</span>}
+                    {project.updatedAt && <span title={timeAgo(project.updatedAt)}>edited {formatDateTime(project.updatedAt)}</span>}
                   </div>
                 </div>
               </div>

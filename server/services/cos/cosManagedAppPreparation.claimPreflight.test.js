@@ -343,8 +343,8 @@ it('keeps swarm mode intact for overlapping scheduled claim-issue batches instea
 });
 
 it.each([
-  [true, 'ONE combined PR', 'serialize the merges'],
-  [false, 'serialize the merges', 'ONE combined PR'],
+  [true, 'ONE combined PR', 'let each child merge its own PR'],
+  [false, 'let each child merge its own PR', 'ONE combined PR'],
 ])('renders the scheduled swarm as one combined PR only when swarmSinglePr is %s', async (singlePr, present, absent) => {
   state.interval = { type: 'cron', perpetual: false, taskMetadata: { swarmCount: 4, swarmSinglePr: singlePr } };
   const result = await prepareManagedAppImprovementTask('claim-issue', APP, COS_STATE);

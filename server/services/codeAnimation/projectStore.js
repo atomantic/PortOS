@@ -68,17 +68,20 @@ export async function listFilmProjectIds() {
 
 // Most recently edited first, for a "what is in flight" read. Keyset paging is by creation time, so this
 // sort is a bounded head (`limit` rows plus the filtered total) and never carries a cursor.
-async function pageRecentProjectRecords({ limit, kind }) {
+async function pageRecentProjectRecords({ limit, kind, ids }) {
   const [page, count] = await Promise.all([
     query(`SELECT ${summaryColumns} FROM code_animation_projects
-      WHERE ($1::text IS NULL OR ${KIND_SQL} = $1) ORDER BY updated_at DESC, id DESC LIMIT $2`, [kind || null, limit]),
-    query(`SELECT COUNT(*)::integer AS total FROM code_animation_projects WHERE ($1::text IS NULL OR ${KIND_SQL} = $1)`, [kind || null]),
+      WHERE ($1::text IS NULL OR ${KIND_SQL} = $1) AND ($3::text[] IS NULL OR id = ANY($3::text[]))
+      ORDER BY updated_at DESC, id DESC LIMIT $2`, [kind || null, limit, ids]),
+    query(`SELECT COUNT(*)::integer AS total FROM code_animation_projects
+      WHERE ($1::text IS NULL OR ${KIND_SQL} = $1) AND ($2::text[] IS NULL OR id = ANY($2::text[]))`, [kind || null, ids]),
   ]);
   return { items: page.rows, total: count.rows[0].total, nextCursor: null };
 }
 
-export async function pageProjectRecords({ limit, cursor, kind, sort }) {
-  if (sort === 'updated') return pageRecentProjectRecords({ limit, kind });
+/** `ids`, when given, keeps the page and its total to those projects (a rating filter). */
+export async function pageProjectRecords({ limit, cursor, kind, sort, ids = null }) {
+  if (sort === 'updated') return pageRecentProjectRecords({ limit, kind, ids });
   let after = decodePageCursor(cursor);
   if (after?.legacyOffset) {
     const { rows } = await query(`SELECT created_at::text AS "createdAt", id FROM code_animation_projects
@@ -92,8 +95,10 @@ export async function pageProjectRecords({ limit, cursor, kind, sort }) {
       updated_at AS "updatedAt" FROM code_animation_projects
       WHERE ($1::timestamptz IS NULL OR (created_at, id) < ($1::timestamptz, $2::text))
         AND ($4::text IS NULL OR ${KIND_SQL} = $4)
-      ORDER BY created_at DESC, id DESC LIMIT $3`, [after?.createdAt || null, after?.id || null, limit + 1, kind || null]),
-    query(`SELECT COUNT(*)::integer AS total FROM code_animation_projects WHERE ($1::text IS NULL OR ${KIND_SQL} = $1)`, [kind || null]),
+        AND ($5::text[] IS NULL OR id = ANY($5::text[]))
+      ORDER BY created_at DESC, id DESC LIMIT $3`, [after?.createdAt || null, after?.id || null, limit + 1, kind || null, ids]),
+    query(`SELECT COUNT(*)::integer AS total FROM code_animation_projects
+      WHERE ($1::text IS NULL OR ${KIND_SQL} = $1) AND ($2::text[] IS NULL OR id = ANY($2::text[]))`, [kind || null, ids]),
   ]);
   const rows = page.rows.slice(0, limit);
   const last = rows.at(-1);

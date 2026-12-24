@@ -30,6 +30,8 @@ describe('parseArgs', () => {
   it('accepts guard-only validation and refuses conflicting or retired flags', () => {
     expect(parseArgs(['--guards-only', '--base', 'origin/main'])).toMatchObject({ guardsOnly: true, base: 'origin/main' });
     expect(() => parseArgs(['--guards-only', '--full'])).toThrow('cannot be combined');
+    expect(() => parseArgs(['--guards-only', '--tests'])).toThrow('cannot be combined');
+    expect(() => parseArgs(['--tests', '--full'])).toThrow('cannot be combined');
     expect(() => parseArgs(['--guards-only', '--skip-lint'])).toThrow('cannot be combined');
     expect(() => parseArgs(['--guards-only', '--merged-with', 'origin/main'])).toThrow('Unknown option: --merged-with');
   });
@@ -214,6 +216,28 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
   const fixture = usePregateFixture();
   const { trackedPath, clean, hidden, git, write, run, snapshot, prepareWindowsInventory, prepareGuardFixture } = fixture;
 
+  it('scans and lints by default, and leaves every guard and test to hosted CI', () => {
+    prepareGuardFixture();
+    write('scripts/repo-health-audit.js', 'process.exit(1);\n');
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint.');
+    expect(readFileSync(join(fixture.root, '.cache/events'), 'utf8')).toBe('lint\n');
+    expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
+  });
+
+  // A push must not wait for an install: hosted CI lints with the locked tools.
+  it('still scans, and leaves lint to hosted CI, when the installed tools do not match the lockfile', () => {
+    prepareGuardFixture();
+    write('server/package-lock.json', JSON.stringify({ packages: { '': {}, 'node_modules/fixture-tool': { version: '2.0.0' } } }));
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Lint is left to hosted CI');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(readFileSync(join(fixture.root, '.cache/events'), 'utf8')).toBe('');
+    expect(run('--tests').status).toBe(1);
+  });
+
   it('runs the unreferenced-module gate before optional validation stages', () => {
     write('scripts/repo-health-audit.js', `
       if (JSON.stringify(process.argv.slice(2)) !== '["--section","hygiene","--fail-on","unreferenced"]') {
@@ -222,7 +246,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
       console.log('fixture found an unreferenced module');
       process.exit(1);
     `);
-    const result = run();
+    const result = run('--tests');
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('fixture found an unreferenced module');
     expect(result.stderr).toContain('repository hygiene failed');
@@ -384,7 +408,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     git('commit', '-qm', 'film fixture');
     write('client/src/components/film/Shot.jsx', 'export default null;\n');
     write('client/src/pages/Other.browser.test.js', 'export const edited = true;\n');
-    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', 'HEAD', '--plan-only', '--skip-lint'], {
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--tests', '--base', 'HEAD', '--plan-only', '--skip-lint'], {
       cwd: fixture.root, encoding: 'utf8', env: { ...process.env, CHROME_PATH: process.execPath },
     });
     expect(result.status, result.stderr).toBe(0);
@@ -406,10 +430,10 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     expect(snapshot()).toEqual(before);
   });
 
-  it('leaves DB-only changes to hosted CI by default and plans portos_test only with explicit full validation', () => {
+  it('leaves DB-only changes to hosted CI and plans portos_test only with explicit full validation', () => {
     mkdirSync(join(fixture.root, 'server/routes'), { recursive: true });
     write('server/routes/decks.db.test.js', "import { it } from 'vitest';\nit('db contract', () => {});\n");
-    const focused = run('--plan-only');
+    const focused = run('--tests', '--plan-only');
     expect(focused.status, focused.stderr).toBe(0);
     expect(focused.stdout).toContain('Hosted CI may also run: db');
     expect(focused.stdout).not.toContain('• DB suite');
@@ -420,7 +444,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     expect(result.stdout).not.toContain('CI will also run: db');
     expect(result.stdout).not.toContain('FULL suite');
 
-    const skipped = run('--plan-only', '--skip-db');
+    const skipped = run('--tests', '--plan-only', '--skip-db');
     expect(skipped.status, skipped.stderr).toBe(0);
     expect(skipped.stdout).toContain('Hosted CI may also run: db — not run here (skipped by --skip-db)');
     expect(skipped.stdout).not.toContain('DB suite (portos_test)');
