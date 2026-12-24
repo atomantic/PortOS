@@ -45,8 +45,8 @@ concurrency:
   # that related selection narrows with (#16424). `github.ref` is the
   # caller's ref when release.yml calls this workflow. The schedule has its
   # own group: in the ref group it was the pending run a merge to main
-  # dropped before it started, so the enforced guard budget, ungated native
-  # jobs, cache seeding and Full CI Gate silently lapsed for 12 hours.
+  # dropped before it started, so the enforced guard budget, native jobs,
+  # cache seeding and Full CI Gate silently lapsed for 12 hours.
   # Cold timing dispatches use one group per profile so they can run together.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -66,15 +66,13 @@ jobs:
     outputs:
       # Every planner decision as one JSON object, read as
       # `fromJSON(needs.impact.outputs.plan).<key>` (githubPlanOutput() in
-      # scripts/ci-test-plan.js; a test fails on a key it does not emit). A
-      # new gated job adds a key there and reads it in its own `if:`.
-      # The browser pre-filter below replaces `plan` only to drop the browser job
-      # when the memo covers every shard on a run that needs no browser evidence.
-      plan: ${{ steps.browser-prune.outputs.plan || steps.plan.outputs.plan }}
+      # scripts/lib/ciPlanOutput.js; a test fails on a key it does not emit).
+      # A job that only the schedule and releases run reads `.native`.
+      plan: ${{ steps.plan.outputs.plan }}
       # JSON arrays of shard indexes — `[1]` for a scoped plan, `[1..n]` for a
       # full one. Each leaf job builds its matrix from these, because a
       # job-level `if` cannot read `matrix` and so cannot skip extra shards on
-      # its own. See FULL_SUITE_SHARDS in scripts/ci-test-plan.js.
+      # its own. See FULL_SUITE_SHARDS in scripts/lib/ciPlanOutput.js.
       server_shards: ${{ steps.plan.outputs.server_shards }}
       client_shards: ${{ steps.plan.outputs.client_shards }}
       # Pruned by the pre-filter when it ran; `browser_shard_count` stays the
@@ -122,10 +120,10 @@ jobs:
       # CI_BASE_SHA to the rest of the job. On a push to main (not a release
       # workflow_call, which passes inputs.full) it also exports
       # CI_GATED_BASE_SHA, the last green push or schedule run's head, fetched
-      # at depth 1; a failed lookup exports nothing and every native job runs.
+      # at depth 1; a failed lookup exports nothing and the database job runs.
       # CI_PREDECESSOR_GREEN_SHA is that sha only when it is this push's first
-      # parent: the planner then runs the generated-data plan for a diff that
-      # is only the quality snapshot (#18457).
+      # parent: the planner then runs nothing for a diff that is only the
+      # quality snapshot (#18457).
       - name: Resolve the pull-request diff base
         env:
           CI_GATED_BASE_LOOKUP: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.full != true }}
@@ -155,26 +153,21 @@ jobs:
       - name: Select affected test surfaces
         id: plan
         env:
-          # `inputs.full` is only decisive for a caller that invokes this
-          # reusable workflow from a pull_request-triggered workflow — every
-          # call site in this repo comes from a push, which the first clause
-          # already covers. It stays honored so the declared input is real.
-          CI_FORCE_FULL: ${{ github.event_name != 'pull_request' || inputs.full == true }}
-          # Tiered CI placement (docs/TESTING_STRATEGY.md): ordinary PRs run the
-          # fast PR gate (`pr`), ordinary pushes to main run full primary server
-          # + happy-dom client (`push`), and schedule/dispatch/release runs certify
-          # the complete cross-platform, browser and DB matrix (`full`).
+          # Tiered CI placement (docs/TESTING_STRATEGY.md): pull requests run the
+          # tests nearest to their diff (`pr`), pushes to main every server and
+          # happy-dom client test (`push`), and schedule/dispatch/release runs the
+          # complete cross-platform, browser and DB matrix (`full`).
           CI_EVENT_TIER: ${{ (inputs.full == true || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || (github.event_name == 'push' && 'push' || 'pr') }}
         run: node scripts/ci-test-plan.js
 
       # Browser shard pre-filter (#24522). A shard the merged browser memo fully
-      # covers would boot a runner, install ffmpeg and run nothing. Multi-shard
-      # browser plans ask the memo here first; every other run pays nothing.
+      # covers would boot a runner, install ffmpeg and run nothing. A run with
+      # browser jobs asks the memo here first; every other run pays nothing.
       # Each step is continue-on-error and the job outputs fall back to the
       # planner's, so a miss, a missing tool or an error keeps every shard.
       - name: Decide the browser shard pre-filter
         id: browser-prefilter
-        if: fromJSON(steps.plan.outputs.plan).browser && fromJSON(steps.plan.outputs.browser_shards)[1] != null && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
+        if: fromJSON(steps.plan.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
         run: echo "run=true" >> "$GITHUB_OUTPUT"
 
       # The memo key carries the Node version; the browser job runs 26.x.
@@ -222,8 +215,6 @@ jobs:
           PORTOS_CI_BROWSER_OWNER: browser
           PORTOS_REQUIRE_BROWSER_SUITES: '1'
           PORTOS_TEST_QUIET: 1
-          # Whether the Full CI Gate job below reads this run's browser result.
-          CI_FULL_GATE_ELIGIBLE: ${{ fromJSON(steps.plan.outputs.plan).full && fromJSON(steps.plan.outputs.plan).windows && !fromJSON(steps.plan.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(steps.plan.outputs.plan).release_version_changed || inputs.full == true) }}
         run: node scripts/ci-test-plan.js --prune-browser-shards
 
       # The entry-point syntax check must not ride a skippable job.
@@ -824,14 +815,12 @@ jobs:
 
   browser:
     # Owns the registered browser suites; the Linux unit job excludes that
-    # exact registry. PRs run the smoke profile; scheduled, release and
-    # ordinary manual runs use the complete profile. No Postgres: the suites run on
-    # the file backend under NODE_ENV=test. The planner keeps one-, two-, and
-    # four-shard scoped plans and gives broad plans seven runners. Quiet-project
-    # sequencing and the per-runner watchdog are unchanged.
+    # exact registry. Scheduled, release and ordinary manual runs use the
+    # complete profile; a cold-smoke timing run uses the smoke profile. No
+    # Postgres: the suites run on the file backend under NODE_ENV=test.
     name: Browser suites (${{ matrix.shard }}/${{ needs.impact.outputs.browser_shard_count }})
     needs: impact
-    if: fromJSON(needs.impact.outputs.plan).browser
+    if: fromJSON(needs.impact.outputs.plan).native
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -985,7 +974,7 @@ jobs:
     # in the primary server/client jobs.
     name: Windows native contracts
     needs: impact
-    if: fromJSON(needs.impact.outputs.plan).windows
+    if: fromJSON(needs.impact.outputs.plan).native
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -1009,15 +998,13 @@ jobs:
           vitest-key-suffix: -1of1
 
       # The server contracts cover native Vitest launch and DB config discovery.
-      # Exercise the client config imports once when this plan also builds the UI.
+      # Exercise the client config imports once too.
       - uses: ./.github/actions/setup-client
-        if: fromJSON(needs.impact.outputs.plan).build
         with:
           setup-node: 'false'
           save-cache: 'true'
 
       - name: Check client config loading on Windows
-        if: fromJSON(needs.impact.outputs.plan).build
         env:
           PORTOS_CI_MAX_WORKERS: 2
         run: npm run test:ci --prefix client -- src/test/viteBuildOutDir.test.js src/test/workspaceTests.test.js
@@ -1079,7 +1066,7 @@ jobs:
   node-minimum:
     name: Node minimum compatibility
     needs: impact
-    if: fromJSON(needs.impact.outputs.plan).node_minimum
+    if: fromJSON(needs.impact.outputs.plan).native
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1148,7 +1135,7 @@ jobs:
   linux-containment:
     name: Linux worker containment
     needs: impact
-    if: fromJSON(needs.impact.outputs.plan).linux_containment
+    if: fromJSON(needs.impact.outputs.plan).native
     # 22.04 allows unprivileged user namespaces without changing the runner's
     # AppArmor policy. Restricted hosts must remain fail-closed in the product.
     runs-on: ubuntu-22.04
@@ -1163,17 +1150,14 @@ jobs:
       - name: Install containment prerequisite and exercise real namespaces, seccomp, limits and cancellation
         env:
           PORTOS_REQUIRE_LINUX_CONTAINMENT: '1'
-        # Keep this list equal to the impact planner's LINUX_CONTAINMENT_TESTS:
-        # the job is gated on those files' import closure.
+        # scripts/ci-test-plan.test.js fails when a file named here no longer exists.
         run: bash scripts/ci-install-containment-tools.sh npm test --prefix server -- --run ../autofixer/sandbox.verify.test.js lib/codeAnimation/containment.test.js routes/codeAnimationExecution.test.js services/codeAnimation/containedWorker.test.js ../scripts/ci-install-containment-tools.test.js
 
   docker-containment-live:
     name: Docker containment live
     # Impact must succeed before this job can install or execute dependencies.
     needs: impact
-    # Path-gated by the impact planner's static import closure of the live
-    # suite (DOCKER_CONTAINMENT_LIVE_ENTRIES), and part of CI Gate.
-    if: fromJSON(needs.impact.outputs.plan).docker_containment_live
+    if: fromJSON(needs.impact.outputs.plan).native
     # Native Docker Engine on a hosted runner. Docker Desktop on macOS is
     # verified manually (docs/CONTAINMENT.md); CI has no macOS Docker.
     runs-on: ubuntu-24.04
@@ -1195,9 +1179,8 @@ jobs:
   macos-native:
     name: macOS native release-agent supervision
     needs: impact
-    # Path-gated by the impact planner's MACOS_NATIVE_PATH_RE, and part of CI
-    # Gate. These suites skip on every other platform (#14781).
-    if: fromJSON(needs.impact.outputs.plan).macos_native
+    # These suites skip on every other platform (#14781).
+    if: fromJSON(needs.impact.outputs.plan).native
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -1230,9 +1213,7 @@ jobs:
     name: SuperCollider native ${{ matrix.arch }}
     # Impact must succeed before this job can install or execute dependencies.
     needs: impact
-    # Path-gated by the impact planner's static import closure of the live
-    # suite and setup script, and part of CI Gate: a red run blocks the merge.
-    if: fromJSON(needs.impact.outputs.plan).supercollider_live
+    if: fromJSON(needs.impact.outputs.plan).native
     permissions:
       contents: read
     defaults:
@@ -1438,13 +1419,11 @@ jobs:
     # It mirrors the aggregate gate rather than re-aggregating every job, so it
     # costs one comparison instead of a second fan-in.
     name: Full CI Gate
-    # Full supported coverage means full primary suites plus the native
-    # Windows contract set. A primary-only full plan with Windows skipped
-    # cannot supply the release-reuse marker, and neither can a push whose
-    # native jobs were gated on its diff (native_gated). A manual cold smoke
-    # run also omits browser fidelity and cannot certify full coverage.
+    # Only the complete tier runs the browser, native and container jobs, so
+    # only it can supply the release-reuse marker. A manual cold smoke run
+    # omits browser fidelity and cannot certify full coverage.
     # `!cancelled()` for the same reason as `gate` above.
-    if: ${{ !cancelled() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke') }}
+    if: ${{ !cancelled() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke') }}
     needs: [impact, server, client, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1539,7 +1518,7 @@ jobs:
     # PORTOS_TEST_MEMO=off and writes no shard caches to merge.
     name: Publish merged test memo (browser)
     needs: [impact, browser]
-    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

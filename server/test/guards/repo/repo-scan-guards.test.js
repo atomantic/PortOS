@@ -11,26 +11,25 @@
  * (a server test reading a client file, or vice versa) instead of importing
  * it — `server/lib/navManifest.js` reading 20+ client files by path, or any
  * `*.mirror.test.js` / `*.parity.test.js` diffing a server module against its
- * client copy. `pathContractTests` in `ci-test-plan.js` reaches most of these
- * by `git grep`-ing tracked tests for the changed file's basename, but only
+ * client copy. `collectPathContractTests` in `ciPlanInputs.js` reaches most of
+ * these by `git grep`-ing tracked tests for the changed file's basename, but only
  * when the test actually spells that basename out as a literal — a test that
  * instead resolves the path through a bare directory constant (`join(DIR,
  * someVariable)`) never names it and stays as unreachable as a #5055 scanner.
  *
- * CI selects tests by impact (`scripts/ci-test-plan.js`) through Vitest's
- * changed-source import graph, feature-path matching, or (for a named
- * text-reading contract) the basename lookup above. None of those can reach a
- * scanner or an unnamed cross-root reader: the file that violates the
- * convention is never imported by the guard and its basename never appears in
- * the guard's own source, so no edge exists to follow. The consequence is not
- * a flaky selection, it is a structural one — a scanner can sit red on `main`
+ * A pull request runs the tests nearest to its sources (`scripts/lib/nearestTests.js`),
+ * found through imports or (for a named text-reading contract) the basename lookup
+ * above. Neither can reach a scanner or an unnamed cross-root reader: the file that
+ * violates the convention is never imported by the guard and its basename never
+ * appears in the guard's own source, so no edge exists to follow. The consequence is
+ * not a flaky selection, it is a structural one — a scanner can sit red on `main`
  * indefinitely while every PR reports green, which is exactly what happened
  * to the agent-instructions guard.
  *
  * The planner therefore selects these guards by filename (#16553): every tracked
  * `*.guard.test.js` rides every plan — or, under client/src, any client js(x)
  * change — and the test memo never skips one (`getGuardTests` in
- * ci-test-plan.js). Nearly every scan is a check module in a runner's guard
+ * ciPlanRules.js). Nearly every scan is a check module in a runner's guard
  * directory instead (#16996): each `server/test/guards/<subject>.guard.test.js`
  * loads every `server/test/guards/<subject>/*.test.js` into one worker over one
  * shared corpus, so placement is the registration there. A registration nobody

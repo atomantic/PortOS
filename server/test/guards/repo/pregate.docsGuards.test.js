@@ -12,9 +12,7 @@ describe('focused local policy: documentation guards (#16475)', () => {
   // The structural guard runner loads the repository documentation checks.
   const runner = 'server/test/guards/repo.guard.test.js';
   const tracked = [runner, 'docs/internal/GITHUB_ACTIONS.md', 'ETHOS.md', 'AGENTS.md', 'server/AGENTS.md'];
-  // The planner's plan lacks the local-only stages pregate adds; give them their idle defaults.
-  const local = { browser: { files: [] }, linuxContainment: false, supercolliderLive: false, dockerContainmentLive: false, macosNative: false };
-  const focusedFor = async (changed) => (await focusedLocalPlan({ ...local, ...buildCiTestPlan(changed, { trackedFiles: tracked }) }, tracked, changed, () => null)).server.files;
+  const focusedFor = async (changed) => (await focusedLocalPlan(buildCiTestPlan(changed, { trackedFiles: tracked }), tracked, changed, () => null)).server.files;
 
   it('runs documentation checks for a docs or root markdown edit', async () => {
     expect(await focusedFor(['docs/internal/GITHUB_ACTIONS.md'])).toContain(runner);

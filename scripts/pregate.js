@@ -6,25 +6,27 @@
  *
  * Hosted CI runs the guards and tests on its own runners.
  * `--tests` adds the structural guards and the tests nearest to the change.
- * `--full` opts into the CI plan locally, including selected resource suites.
+ * `--full` runs every suite this machine can, as the scheduled CI run does.
  * `--guards-only` runs just the structural checks.
  * A passing run requires a stable working tree. Cancellation settles every
  * owned stage process group.
  */
 
-import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
-import { collectDependencyChanges, collectPathContractTests, collectPreviousTexts } from './lib/ciPlanInputs.js';
+import { BROWSER_SUITES } from './lib/browserSuites.js';
+import { collectPathContractTests, collectPreviousTexts } from './lib/ciPlanInputs.js';
 import { isKnownByName, isLintSurface, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
 import { installOwnerCancellation, pregateWorkerEnv } from './lib/pregateProcessGroup.js';
 import { createWorkingTreeHasher, finalizePregateVerdict } from './lib/pregateTreeStability.js';
-import { announceUncovered, describeBrowserSelection, hygieneAffected, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
+import {
+  announceUncovered, describeBrowserSelection, describeStageCommand, hygieneAffected, macosNativeAffected, planPregateStages, runPregateStages,
+} from './lib/pregateStages.js';
 import { selectShellFiles } from './lib/shellcheck.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
@@ -37,7 +39,7 @@ Scans the change for hidden content and lints the changed files. Hosted CI runs 
   --tests         also run repository hygiene, structural guards and the tests nearest to the change
   --guards-only   run only always-run and diff-selected structural guards
   --base <ref>    compare against <ref> instead of the remote default branch
-  --full          opt into CI-selected broad suites locally
+  --full          run every suite locally, as the scheduled CI run does (long; no push needs it)
   --skip-lint     skip linting in both client and server workspaces
   --skip-db       leave the portos_test DB suite to CI (reported as not run)
   --skip-browser  leave the cross-workspace and edited client browser suites to CI (reported as not run)
@@ -83,50 +85,6 @@ export function parseArgs(argv) {
   return options;
 }
 
-/** Run the CI planner against the changed files and return its raw step outputs; exits 2 when it fails. */
-function runCiTestPlan(baseSha, changedFiles) {
-  const planned = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts', 'ci-test-plan.js')], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-    // The planner writes step outputs when Actions' env is present; stripping
-    // it keeps a local run from appending to a stale $GITHUB_OUTPUT file.
-    env: {
-      ...process.env,
-      CI_BASE_SHA: baseSha,
-      CI_CHANGED_FILES: JSON.stringify(changedFiles),
-      CI_FORCE_FULL: 'false',
-      GITHUB_OUTPUT: '',
-      GITHUB_STEP_SUMMARY: '',
-    },
-  });
-  if (planned.status !== 0) {
-    console.error(`❌ ci-test-plan.js failed: ${planned.stderr || planned.error?.message || 'unknown error'}`);
-    process.exit(2);
-  }
-  return JSON.parse(planned.stdout);
-}
-
-/** Map the planner's printed plan (githubPlanOutput() keys) into the plan shape the stages consume. */
-function pregatePlanFromRaw(raw) {
-  return {
-    full: raw.full,
-    reason: raw.reason,
-    server: { mode: raw.server_mode, files: raw.server_files, sources: raw.server_sources },
-    client: { mode: raw.client_mode, files: raw.client_files, sources: raw.client_sources },
-    lint: { mode: raw.lint_mode, files: raw.lint_files },
-    shellLint: Boolean(raw.shell_lint),
-    browser: { files: raw.browser_files },
-    db: raw.db,
-    windows: raw.windows,
-    build: raw.build,
-    smoke: raw.smoke,
-    linuxContainment: raw.linux_containment,
-    supercolliderLive: raw.supercollider_live,
-    dockerContainmentLive: raw.docker_containment_live,
-    macosNative: raw.macos_native,
-  };
-}
-
 /** The scan always runs; lint covers the changed sources, scripts and workflows that still exist. */
 function quickPlan(changedFiles, presentFiles, { shellFiles = null } = {}) {
   const present = new Set(presentFiles);
@@ -148,39 +106,31 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
     return { plan: quickPlan(changedFiles, presentFiles, { shellFiles }), guardPlan: null, downgraded: false, hygiene: false };
   }
   const downgraded = options.tests;
-  // The pure planner supplies direct resource risk and suite ownership for the
-  // focused summary. The hosted reach/closure/input walks belong to --full.
-  let plan;
-  let pathContractTests;
+  let plan = { reason: 'structural guards', browser: { files: [] } };
   if (options.full) {
-    plan = pregatePlanFromRaw(runCiTestPlan(baseSha, changedFiles));
-  } else if (options.guardsOnly) {
-    plan = { reason: 'structural guards', browser: { files: [] } };
-  } else {
-    const namedSources = changedFiles.filter(isKnownByName);
-    pathContractTests = collectPathContractTests(namedSources, presentFiles, {
-      cwd: REPO_ROOT,
-      testFiles: namedSources.length ? presentFiles.filter(runnerForTest) : [],
-    });
-    const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
-      trackedFiles: presentFiles,
-      shellFiles,
-      dependencyChanges: collectDependencyChanges(changedFiles, { cwd: REPO_ROOT, baseSha }),
-      pathContractTests,
-      linuxContainmentInputs: [],
-      supercolliderLiveInputs: [],
-      dockerContainmentLiveInputs: [],
-    });
-    plan = { ...summary, browser: { files: browserFiles } };
+    const every = buildCiTestPlan(changedFiles, { ciTier: 'full', trackedFiles: presentFiles });
+    plan = { ...every, browser: { files: every.browserFiles }, macosNative: true };
+  } else if (options.tests) {
+    // The pull request's own plan names what hosted CI adds to the focused run.
+    plan = {
+      ...buildCiTestPlan(changedFiles, { ciTier: 'pr', trackedFiles: presentFiles, shellFiles }),
+      browser: { files: changedFiles.filter((path) => presentSet.has(path) && BROWSER_SUITES.includes(path)) },
+      macosNative: macosNativeAffected(changedFiles),
+    };
   }
   console.log(`📋 ${changedFiles.length} changed file(s) — ${plan.reason}.`);
 
   const guardPlan = downgradeFullPlan(plan, downgraded ? presentFiles : trackedFiles, changedFiles);
   if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] }, shellLint: false };
   if (downgraded) {
+    const namedSources = changedFiles.filter(isKnownByName);
+    const pathContractTests = collectPathContractTests(namedSources, presentFiles, {
+      cwd: REPO_ROOT,
+      testFiles: namedSources.length ? presentFiles.filter(runnerForTest) : [],
+    });
     const previousTexts = collectPreviousTexts(changedFiles, { cwd: REPO_ROOT, baseSha });
     plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests, previousTexts, workingTreeFiles });
-    console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full for the complete CI plan locally.');
+    console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full to run every suite locally.');
   }
 
   const clientBrowser = plan.clientBrowser ?? { inClientStage: options.full && plan.client.mode !== 'skip' };

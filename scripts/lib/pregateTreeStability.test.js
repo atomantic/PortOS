@@ -89,13 +89,13 @@ describe('CLI tree stability', () => {
   const fixture = usePregateFixture();
   const { write, prepareGuardFixture } = fixture;
 
-  it.each([0, 1, 21])('verifies tree stability after all full-plan stages (%i added files)', (added) => {
+  it.each([0, 1, 21])('verifies tree stability after every stage has run (%i added files)', (added) => {
     prepareGuardFixture();
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
     write('server/lib/removed.js', 'export {};\n');
     if (added) write('.cache/mutate', String(added));
     const trace = join(fixture.root, '.cache/git-trace.jsonl');
-    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base, '--full'], {
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base, '--full', '--skip-build', '--skip-browser', '--skip-db'], {
       cwd: fixture.root, encoding: 'utf8',
       env: { ...process.env, PATH: `${join(fixture.scratch, 'fake-bin')}${delimiter}${process.env.PATH}`, GIT_TRACE2_EVENT: trace },
     });

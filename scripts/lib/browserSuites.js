@@ -56,6 +56,9 @@ export const HARDWARE_BROWSER_SUITES = [
 ];
 export const FULL_BROWSER_SHARD_COUNT = 7;
 
+/** A real-Chromium suite the client runner collects (`client/**\/*.browser.test.js`). */
+export const isClientBrowserSuite = (path) => /^client\/.+\.browser\.test\.[cm]?[jt]sx?$/.test(path);
+
 // Spread the visual and audio/timeline renders, HTML composition, and
 // animatic capture across the four runners. Pair template parity with
 // audio/timeline and keep the split effects suite on another runner.

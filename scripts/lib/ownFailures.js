@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, relative, sep } from 'node:path';
 import { runWorktreeGit } from '../../lib/gitWorktree.js';
 import { vitestEntry } from './ciNpmRunner.js';
-import { DEPENDENCY_MANIFEST_RE } from './ciPlanDependencies.js';
+import { DEPENDENCY_MANIFEST_RE } from './ciPlanRiskRules.js';
 import { formatWarningAnnotation, writeStepOutput } from './githubOutput.js';
 import { fileResultsFromReport, writeSelectionFile } from './testMemoVitestDeps.js';
 import { workspaceOf } from './workspaceTests.js';

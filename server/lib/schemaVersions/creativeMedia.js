@@ -2,7 +2,7 @@
  * Creative media wire versions (collections, video history, decks, storyboards, mood boards, FableLoom, Creative Director, Commissions) and render pins.
  *
  * One domain slice of `PORTOS_SCHEMA_VERSIONS` (`server/lib/schemaVersions.js` composes every slice in the shipped key order).
- * Bump a value here, never in the composer, so a routine bump runs scoped CI instead of the full matrix; a NEW category also needs its composer entry.
+ * Bump a value here, never in the composer; a NEW category also needs its composer entry.
  * A new pinnable render backend adds its first-supported sender version to `RENDER_PIN_SENDER_VERSIONS` in the same change that bumps its category.
  */
 

@@ -83,7 +83,7 @@ describe('resolveGatedBaseSha', () => {
     }
   });
 
-  it('fails open to every native job on any lookup or fetch failure', async () => {
+  it('resolves no base on any lookup or fetch failure', async () => {
     const restore = quiet();
     try {
       const git = vi.fn(() => true);
@@ -124,8 +124,6 @@ describe('resolveGatedBaseSha', () => {
     for (const [id, body] of Object.entries(jobs)) {
       if (id !== 'impact') expect(body, id).not.toContain('CI_GATED_BASE_LOOKUP');
     }
-    // The planner reads the exported sha, and a forced-full run stays forced.
-    expect(jobs.impact).toContain("CI_FORCE_FULL: ${{ github.event_name != 'pull_request' || inputs.full == true }}");
     expect(WORKFLOW).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]\n/m);
   });
 });
@@ -188,17 +186,12 @@ describe('ci.yml required checks', () => {
     }
   });
 
-  it('requires full primary coverage and the supported Windows native contract set for the full gate', () => {
-    // Release reuse needs both full primary suites and the native Windows
-    // job; primary-only full plans skip the Windows job.
+  it('publishes the full gate only for a plan that ran every job', () => {
+    // verify-ci-status.js reuses this marker for a release of an identical tree, and a push to `main` or an
+    // ordinary pull request leaves out the browser, native and container jobs.
     // The impact result comes first: fromJSON of a failed or skipped impact
     // job's empty output is an expression error, not a skip.
-    expect(jobs['full-gate']).toMatch(/if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && /);
-    expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.full && /);
-    expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.windows && /);
-    // A push whose native jobs were gated on its diff ran a partial native set,
-    // and verify-ci-status.js would reuse its marker for an identical tree.
-    expect(jobs['full-gate']).toMatch(/!fromJSON\(needs\.impact\.outputs\.plan\)\.native_gated && /);
+    expect(jobs['full-gate']).toMatch(/if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && fromJSON\(needs\.impact\.outputs\.plan\)\.native && /);
   });
 
 });

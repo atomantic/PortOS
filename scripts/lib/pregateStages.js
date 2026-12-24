@@ -31,6 +31,13 @@ export function hygieneAffected(changedFiles, presentFiles) {
   return changedFiles.some((path) => HYGIENE_ROOT.test(path) && (!HYGIENE_TEST_PATH.test(path) || !present.has(path)));
 }
 
+// No test names the Python supervisor, and the suites that start it skip on every other platform,
+// so the nearest tests cannot stand in for this list.
+const MACOS_NATIVE_SOURCE_RE = /^server\/lib\/(?:windowsAgentProcess[^/]*\.js|darwinAgentSupervisor\.py)$/;
+
+/** Whether a focused run should prove the macOS launchd boundary for this diff. */
+export const macosNativeAffected = (changedFiles) => changedFiles.some((path) => MACOS_NATIVE_SOURCE_RE.test(path));
+
 /**
  * Suites CI runs that a local run may have to leave to CI, each valued by what
  * the operator can do about it. Reported rather than silently dropped: a
@@ -46,10 +53,18 @@ export const UNCOVERED_SUITES = Object.freeze({
   build: 'npm run build',
   smoke: 'npm run smoke',
   windows: 'CI is the only proof',
-  linuxContainment: 'a Linux host with bubblewrap: PORTOS_REQUIRE_LINUX_CONTAINMENT=1 npm test --prefix server -- --run <LINUX_CONTAINMENT_TESTS>',
+  linuxContainment: 'a Linux host with bubblewrap: PORTOS_REQUIRE_LINUX_CONTAINMENT=1 and the test command of the linux-containment job in .github/workflows/ci.yml',
   supercolliderLive: 'a native amd64/arm64 Linux Docker engine: npm run setup:supercollider -- --yes, then PORTOS_SUPERCOLLIDER_LIVE=1 npx --no-install vitest run --configLoader native services/superColliderRender.live.test.js from server/',
   dockerContainmentLive: 'a local Docker engine with Linux containers and npm registry access: PORTOS_DOCKER_CONTAINMENT_LIVE=1 npx --no-install vitest run --configLoader native services/dockerContainment.live.test.js from server/',
   macosNative: 'a Mac: python3 -I server/lib/darwinAgentSupervisor.py --probe && npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
+});
+
+/** The jobs of the full CI tier that have no local runner (`plan.native`), each with the reason. */
+const NATIVE_JOBS = Object.entries({
+  windows: 'a Windows runner has no local equivalent',
+  linuxContainment: 'needs a Linux host with bubblewrap namespaces',
+  supercolliderLive: 'needs a native Linux Docker engine on amd64 and arm64',
+  dockerContainmentLive: 'needs a real Docker engine and pulls the pinned Node image',
 });
 
 /**
@@ -102,8 +117,8 @@ function clientBrowserBlock(options, prerequisites) {
  *
  * Pure. A `--skip-*` flag outranks a downgraded full plan, which outranks a
  * failed prerequisite probe (`prerequisites[suite].ok === false`), so the
- * reason names the operator's own choice first. Windows and the Linux
- * containment job are always here when selected: neither has a local runner.
+ * reason names the operator's own choice first. A `--full` run lists the native
+ * and container jobs too: none has a local runner.
  */
 export function uncoveredSuites(plan, { options = {}, downgraded = false, prerequisites = {}, platform = process.platform } = {}) {
   const flags = { db: options.skipDb, browser: options.skipBrowser, build: options.skipBuild, smoke: options.skipSmoke };
@@ -138,19 +153,10 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
   if (unrun.length > 0) {
     const why = blocked ?? 'matched by stem or owning page; only edited client browser suites run locally';
     uncovered.push({ suite: 'client browser suites', reason: `${why}: ${unrun.join(', ')}`,
-      remedy: `run \`${clientSuiteCommand(unrun)}\` (needs Chrome); CI runs them in the client test jobs` });
+      remedy: `run \`${clientSuiteCommand(unrun)}\` (needs Chrome); CI runs them on the schedule and for releases` });
   }
-  if (suiteSelected(plan, 'windows')) {
-    uncovered.push({ suite: 'windows', reason: 'a Windows runner has no local equivalent', remedy: UNCOVERED_SUITES.windows });
-  }
-  if (suiteSelected(plan, 'linuxContainment')) {
-    uncovered.push({ suite: 'linuxContainment', reason: 'needs a Linux host with bubblewrap namespaces', remedy: UNCOVERED_SUITES.linuxContainment });
-  }
-  if (suiteSelected(plan, 'supercolliderLive')) {
-    uncovered.push({ suite: 'supercolliderLive', reason: 'needs a native Linux Docker engine on amd64 and arm64', remedy: UNCOVERED_SUITES.supercolliderLive });
-  }
-  if (suiteSelected(plan, 'dockerContainmentLive')) {
-    uncovered.push({ suite: 'dockerContainmentLive', reason: 'needs a real Docker engine and pulls the pinned Node image', remedy: UNCOVERED_SUITES.dockerContainmentLive });
+  if (plan.native) {
+    for (const [suite, reason] of NATIVE_JOBS) uncovered.push({ suite, reason, remedy: UNCOVERED_SUITES[suite] });
   }
   if (suiteSelected(plan, 'macosNative') && platform !== 'darwin') {
     uncovered.push({ suite: 'macosNative', reason: 'requires a real macOS launchd domain', remedy: UNCOVERED_SUITES.macosNative });
@@ -164,7 +170,7 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
       : `${count} suite(s) referencing ${source} beyond the ${RELATED_SUITE_CAP}-suite cap`;
     const remedy = byName
       ? 'run the suites that spell it directly with `server/node_modules/.bin/vitest run --configLoader native <files>`; CI runs them'
-      : `run \`${relatedCommand(source)}\` to run the dropped suites that import it (Vitest does not follow a suite that only mocks it); CI runs them all`;
+      : `run \`${relatedCommand(source)}\` to run the dropped suites that import it (Vitest does not follow a suite that only mocks it); \`main\` runs them all after the merge`;
     uncovered.push({ suite: 'related tests', reason, remedy });
   }
   return uncovered;
@@ -172,8 +178,8 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
 
 /**
  * Plan lines for the cross-workspace browser selection CI consumes
- * (`browser_files`). PRs run the smoke profile; the `[fidelity]` cases run in
- * hosted CI on nightly, release and dispatched runs, and locally on request.
+ * (`browser_files`). The local stage runs the smoke profile; the `[fidelity]` cases
+ * run in hosted CI on nightly, release and dispatched runs, and locally on request.
  */
 export function describeBrowserSelection(files, { edited = [], related = [], inClientStage = false } = {}) {
   const client = [...edited, ...related];
@@ -379,7 +385,7 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
         CI_TEST_MODE: 'files',
         CI_TEST_FILES: JSON.stringify(plan.browser.files),
         CI_TEST_SOURCES: '[]',
-        // PRs run the smoke profile; the guards fail closed instead of skipping.
+        // The guards fail closed instead of skipping.
         PORTOS_BROWSER_TEST_PROFILE: 'smoke',
         PORTOS_REQUIRE_BROWSER_SUITES: '1',
         PORTOS_TEST_QUIET: '1',

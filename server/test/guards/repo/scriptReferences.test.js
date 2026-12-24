@@ -6,7 +6,8 @@
  * deleted (#16089, #16909).
  *
  * A file is referenced when another tracked file contains its name as a whole
- * token, or, for a Python module, its stem (`import ltx25_reference`). Exempt:
+ * token, or, for a Python module, its stem (`import ltx25_reference`), or, for a platform lock, the
+ * stem its installer adds the platform to (`sync_cuda_lock_venv` in scripts/setup-image-video.sh). Exempt:
  * `*.test.js`, which the server Vitest run collects through `../scripts/**` globs.
  * Sibling tests (`<stem>.test.js`, `<stem>_test.py`), migrations (`scripts/migrations/*`),
  * changelogs and decision records (ADRs) do not count:
@@ -20,6 +21,7 @@ import { guardCorpus, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/gu
 export const CANDIDATE_SCRIPT = /^(?:scripts\/(?:[^/]+|(?:ml|ops|fixtures|experiments|lib|perf)\/.+)|server\/scripts\/(?!db-migrations\/).+)$/;
 export const VITEST_COLLECTED = /\.test\.js$/;
 export const HISTORICAL = /^(?:\.changelog|docs\/decisions|scripts\/migrations)\//;
+const PLATFORM_LOCK = /^(requirements-.+)-(?:linux|windows)\.lock\.txt$/;
 const LIKELY_POINTER = /^(?:\.github\/|docs\/|scripts\/|server\/(?:AGENTS\.md$|lib\/|routes\/|services\/)|package\.json$)/;
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -48,13 +50,16 @@ const keyPattern = (keys) => {
   return new RegExp(`${boundary}(${byLength.map(escapeRegExp).join('|')})(?=\\.*(?:[^\\w.-]|$))`, 'g');
 };
 
-/** Map each candidate's referencing key (file name, plus stem for Python) to its owner path. */
+/** Map each referencing key (a file name, or the stem of a Python module or platform lock) to its owner paths. */
 export function referenceKeys(candidates) {
   const keys = new Map();
+  const add = (key, path) => keys.set(key, [...(keys.get(key) ?? []), path]);
   for (const path of candidates) {
     const name = basename(path);
-    keys.set(name, path);
-    if (name.endsWith('.py')) keys.set(name.slice(0, -3), path);
+    add(name, path);
+    if (name.endsWith('.py')) add(name.slice(0, -3), path);
+    const lockStem = name.match(PLATFORM_LOCK)?.[1];
+    if (lockStem) add(lockStem, path);
   }
   return keys;
 }
@@ -83,15 +88,14 @@ export async function unreferencedScripts(candidates, corpus) {
     // Stop testing the common names once enough owners have a live reference.
     // Rebuild between files and at most logarithmically across the corpus.
     if (canShrink && pending.size <= patternSize / 2) {
-      pattern = keyPattern(keys.keys().filter((token) => pending.has(keys.get(token))));
+      pattern = keyPattern(keys.keys().filter((token) => keys.get(token).some((owner) => pending.has(owner))));
       patternSize = pending.size;
     }
     for (const [, token] of source.matchAll(pattern)) {
-      const owner = keys.get(token);
-      if (pending.has(owner) && owner !== path && !isSiblingTest(owner, path)) {
-        pending.delete(owner);
-        if (pending.size === 0) return [];
+      for (const owner of keys.get(token)) {
+        if (owner !== path && !isSiblingTest(owner, path)) pending.delete(owner);
       }
+      if (pending.size === 0) return [];
     }
   }
   return candidates.filter((path) => pending.has(path));

@@ -2,7 +2,7 @@
  * Music wire versions: artists, albums, tracks with their render history, and music video projects.
  *
  * One domain slice of `PORTOS_SCHEMA_VERSIONS` (`server/lib/schemaVersions.js` composes every slice in the shipped key order).
- * Bump a value here, never in the composer, so a routine bump runs scoped CI instead of the full matrix; a NEW category also needs its composer entry.
+ * Bump a value here, never in the composer; a NEW category also needs its composer entry.
  * The live-push music video sender floor (`RECORD_SCHEMA_MIN_SENDER_VERSIONS.musicVideoProjects`) stays in the composer and does not move with a bump.
  */
 

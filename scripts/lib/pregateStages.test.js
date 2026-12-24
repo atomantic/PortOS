@@ -5,7 +5,7 @@ import { buildCiTestPlan } from '../ci-test-plan.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
-  hygieneAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
+  hygieneAffected, macosNativeAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand,
   uncoveredSuites, workflowLintSelected, shellLintSelected, pythonLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
@@ -199,36 +199,16 @@ describe('resolvePlanStages', () => {
 });
 
 describe('UNCOVERED_SUITES', () => {
-  /**
-   * The gate reports these by reading `plan[key]`. A rename in ci-test-plan.js
-   * would make every one of them read `undefined` — the warnings would just
-   * stop appearing, and a DB-risk diff would leave here looking fully covered.
-   */
-  it('names plan fields the planner actually emits', () => {
-    const plan = buildCiTestPlan([], { trackedFiles: BROWSER_SUITES, forceFull: true, forceFullReason: 'test' });
-    Object.keys(UNCOVERED_SUITES).forEach((key) => {
-      if (key === 'browser') {
-        expect(Array.isArray(plan.browserFiles)).toBe(true);
-        return;
-      }
-      // actionlint, shellcheck and ruff are tool probes over the lint selection, not plan flags.
-      if (key === 'actionlint') {
-        expect(typeof workflowLintSelected(plan)).toBe('boolean');
-        return;
-      }
-      if (key === 'shellcheck') {
-        expect(typeof shellLintSelected(plan)).toBe('boolean');
-        return;
-      }
-      if (key === 'ruff') {
-        expect(typeof pythonLintSelected(plan)).toBe('boolean');
-        return;
-      }
-      expect(plan, `plan has no '${key}' field`).toHaveProperty(key);
-      expect(typeof plan[key]).toBe('boolean');
+  // The gate reads these from the CI plan. A field renamed in ci-test-plan.js would read `undefined` here: its warning
+  // would just stop appearing, and a DB-risk diff would leave looking fully covered.
+  it('reports every one of them for the complete CI plan on a machine that has none of the tools', () => {
+    const { browserFiles, ...plan } = buildCiTestPlan([], { ciTier: 'full', trackedFiles: BROWSER_SUITES });
+    const tools = ['db', 'browser', 'actionlint', 'shellcheck', 'ruff'];
+    const uncovered = uncoveredSuites({ ...plan, browser: { files: browserFiles }, macosNative: true }, {
+      options: { skipBuild: true, skipSmoke: true }, platform: 'linux',
+      prerequisites: Object.fromEntries(tools.map((tool) => [tool, { ok: false, reason: 'missing' }])),
     });
-    const normalized = { ...plan, browser: { files: plan.browserFiles } };
-    expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint' && key !== 'shellcheck' && key !== 'ruff').every((key) => suiteSelected(normalized, key))).toBe(true);
+    expect(uncovered.map(({ suite }) => suite).sort()).toEqual(Object.keys(UNCOVERED_SUITES).sort());
   });
 
   /** A bare `npx vitest` can fetch an unpinned release when node_modules is missing; every emitted one must fail closed. */
@@ -328,7 +308,7 @@ describe('resource suite stages', () => {
     lint: { mode: 'full', files: [] },
     client: { mode: 'files', files: ['client/src/App.test.jsx'], sources: [] },
     browser: { files: BROWSER_SUITES.slice(0, 2) },
-    db: true, build: true, smoke: true, windows: true,
+    db: true, build: true, smoke: true,
   });
   const databaseEnv = { PGDATABASE: TEST_DATABASE, TEST_DB_OK: undefined };
 
@@ -401,23 +381,33 @@ describe('resource suite stages', () => {
     expect(resolvePlanStages(planWith(), { platform: 'darwin' }).some(s => s.suite === 'macosNative')).toBe(false);
   });
 
+  it('proves the macOS boundary for its supervisor and launcher alone', () => {
+    for (const path of ['server/lib/windowsAgentProcess.js', 'server/lib/windowsAgentProcess.darwin.test.js', 'server/lib/darwinAgentSupervisor.py']) {
+      expect(macosNativeAffected(['docs/README.md', path]), path).toBe(true);
+    }
+    for (const path of ['server/lib/windowsAgentSupervisor.ps1', 'server/lib/linuxAgentSupervisor.py', 'server/lib/bufferedSpawn.js']) {
+      expect(macosNativeAffected([path]), path).toBe(false);
+    }
+  });
+
   it('plans no resource stage the planner did not select', () => {
     expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
   });
 });
 
 describe('uncoveredSuites', () => {
-  const selected = planWith({ browser: { files: [BROWSER_SUITES[0]] }, db: true, build: true, smoke: true, windows: true });
+  const selected = planWith({ browser: { files: [BROWSER_SUITES[0]] }, db: true, build: true, smoke: true, native: true });
+  // The jobs of the complete CI plan that no local machine runs.
+  const CI_ONLY = [
+    ['windows', 'a Windows runner has no local equivalent'],
+    ['linuxContainment', 'needs a Linux host with bubblewrap namespaces'],
+    ['supercolliderLive', 'needs a native Linux Docker engine on amd64 and arm64'],
+    ['dockerContainmentLive', 'needs a real Docker engine and pulls the pinned Node image'],
+  ];
 
   it('reports only the CI-only jobs when every selected suite can run', () => {
     expect(uncoveredSuites(selected, { prerequisites: { db: { ok: true }, browser: { ok: true } } }))
-      .toEqual([{ suite: 'windows', reason: 'a Windows runner has no local equivalent', remedy: UNCOVERED_SUITES.windows }]);
-    expect(uncoveredSuites(planWith({ linuxContainment: true })))
-      .toEqual([{ suite: 'linuxContainment', reason: 'needs a Linux host with bubblewrap namespaces', remedy: UNCOVERED_SUITES.linuxContainment }]);
-    expect(uncoveredSuites(planWith({ supercolliderLive: true })))
-      .toEqual([{ suite: 'supercolliderLive', reason: 'needs a native Linux Docker engine on amd64 and arm64', remedy: UNCOVERED_SUITES.supercolliderLive }]);
-    expect(uncoveredSuites(planWith({ dockerContainmentLive: true })))
-      .toEqual([{ suite: 'dockerContainmentLive', reason: 'needs a real Docker engine and pulls the pinned Node image', remedy: UNCOVERED_SUITES.dockerContainmentLive }]);
+      .toEqual(CI_ONLY.map(([suite, reason]) => ({ suite, reason, remedy: UNCOVERED_SUITES[suite] })));
     expect(uncoveredSuites(planWith({ macosNative: true }), { platform: 'linux' }))
       .toEqual([{ suite: 'macosNative', reason: 'requires a real macOS launchd domain', remedy: UNCOVERED_SUITES.macosNative }]);
     expect(uncoveredSuites(planWith())).toEqual([]);
@@ -430,7 +420,7 @@ describe('uncoveredSuites', () => {
       ['smoke', 'local focused mode; hosted CI determines coverage (opt in locally with --full)'],
       ['browser', 'local focused mode; hosted CI determines coverage (opt in locally with --full)'],
       ['db', 'skipped by --skip-db'],
-      ['windows', 'a Windows runner has no local equivalent'],
+      ...CI_ONLY,
     ]);
     const probed = uncoveredSuites(selected, {
       prerequisites: {
@@ -441,7 +431,7 @@ describe('uncoveredSuites', () => {
     expect(probed.map(({ suite, reason }) => [suite, reason])).toEqual([
       ['browser', 'prerequisite missing: missing ffmpeg'],
       ['db', 'prerequisite missing: Postgres not reachable (ECONNREFUSED)'],
-      ['windows', 'a Windows runner has no local equivalent'],
+      ...CI_ONLY,
     ]);
     expect(probed.find(({ suite }) => suite === 'db').remedy).toBe(UNCOVERED_SUITES.db);
   });
@@ -470,7 +460,7 @@ describe('uncoveredSuites', () => {
     const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
     const stages = resolvePlanStages(selected, { skip });
     expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
-    expect(uncovered.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', 'windows']);
+    expect(uncovered.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', ...CI_ONLY.map(([suite]) => suite)]);
     expect(uncovered.find(({ suite }) => suite === 'db').reason).toBe('prerequisite missing: Postgres not reachable (ECONNREFUSED)');
   });
 });

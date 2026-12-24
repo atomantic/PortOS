@@ -1,84 +1,32 @@
-/** Declare path risks, fixture owners and platform job inputs for the CI planner. */
+/** The path lists of the CI planner: whole-suite triggers, database risks, fixture owners and native test registries. */
 
-import { DEPENDENCY_MANIFEST_RE } from './ciPlanDependencies.js';
+export const DEPENDENCY_MANIFEST_RE = /^(?:package|server\/package|client\/package)(?:-lock)?\.json$/;
 
-// Only what changes how code is installed, built, linted or tested. An application source is never
-// one, however many files import it: a pull request runs its nearest tests and `main` runs the rest.
-// `mainOnly`: a pull request runs the nearest tests of these too, and `main` proves them against both suites.
-//
-// A full primary plan selects the Windows native job only when its execution
-// inputs are relevant. Dependency verdicts distinguish the workspace Windows
-// actually installs; primary-only configuration changes do not need it.
+// Only what changes how code is installed, built, linted or tested makes a pull request run whole suites. An
+// application source never does, however many files import it, and neither do the scripts that decide what CI
+// runs: a pull request runs their nearest tests and `main` proves them against every suite.
+// The first match names the reason.
 export const FULL_TRIGGER_RULES = [
-  // ci.yml defines the windows-server job itself. The other workflows (release,
-  // acceptance) never run on windows-latest.
-  { re: /^\.github\/workflows\/ci\.yml$/, reason: 'workflow definition changed', windowsRelevant: true },
-  // ci.yml's composite actions (setup-server, diff-base, test-memo, …) are part
-  // of its job definitions, windows-server included.
-  { re: /^\.github\/actions\//, reason: 'workflow definition changed', windowsRelevant: true },
-  { re: /^\.github\/workflows\//, reason: 'workflow definition changed', windowsRelevant: false, mainOnly: true },
-  { re: DEPENDENCY_MANIFEST_RE, reason: 'dependency manifest changed', windowsRelevant: 'dependencies' },
-  // Every workspace's .npmrc pins ignore-scripts and install behavior; npm reads
-  // it on the Windows install too.
-  { re: /(?:^|\/)\.npmrc$/, reason: 'npm configuration changed', windowsRelevant: true },
-  { re: /^server\/vitest\.config(?:\.db)?\.js$/, reason: 'test runner configuration changed', windowsRelevant: true },
-  // Client-only changes get the complete primary plan. If a native input also
-  // selects Windows, that job verifies the client configs alongside its server checks.
-  { re: /^client\/vitest\.config\.js$/, reason: 'client test runner configuration changed', windowsRelevant: false },
-  { re: /^scripts\/vitestCiPool(?:\.test)?\.js$/, reason: 'test runner pool configuration changed', windowsRelevant: true },
-  { re: /^server\/vitest\.setup\.js$/, reason: 'server test setup changed', windowsRelevant: true },
-  // Client-only: this input does not schedule the Windows job on its own.
-  { re: /^client\/src\/test\/setup\.js$/, reason: 'client test setup changed', windowsRelevant: false },
-  // Biome configs and their enforced GritQL plugins.
-  // The .grit files carry real enforced rules — notably the crypto.randomUUID ban —
-  // so a change there is as load-bearing as a change to the config itself. The
-  // server and repo-root rules also have fixture coverage in the server suite.
-  // The Windows job runs no lint.
-  { re: /^(?:biome\.rules\.jsonc|(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit|ruff\.toml)$/, reason: 'lint configuration changed', windowsRelevant: false },
-  // Client-only: the Windows job builds no client bundle. The owned React plugin
-  // shapes every client build and test transform, and its refresh runtime is
+  { re: /^\.github\/(?:workflows\/ci\.yml$|actions\/)/, reason: 'workflow definition changed' },
+  { re: DEPENDENCY_MANIFEST_RE, reason: 'dependency manifest changed' },
+  // Every workspace's .npmrc pins ignore-scripts and install behavior.
+  { re: /(?:^|\/)\.npmrc$/, reason: 'npm configuration changed' },
+  { re: /^server\/vitest\.config(?:\.db)?\.js$/, reason: 'test runner configuration changed' },
+  { re: /^client\/vitest\.config\.js$/, reason: 'client test runner configuration changed' },
+  { re: /^scripts\/vitestCiPool(?:\.test)?\.js$/, reason: 'test runner pool configuration changed' },
+  { re: /^server\/vitest\.setup\.js$/, reason: 'server test setup changed' },
+  { re: /^client\/src\/test\/setup\.js$/, reason: 'client test setup changed' },
+  // Biome configs and their enforced GritQL plugins. The .grit files carry real rules, notably the
+  // crypto.randomUUID ban, so a change there is as load-bearing as a change to the config itself.
+  { re: /^(?:biome\.rules\.jsonc|(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit|ruff\.toml)$/, reason: 'lint configuration changed' },
+  // The owned React plugin shapes every client build and test transform, and its refresh runtime is
   // read by path, so no import edge would select the suites that check it.
-  { re: /^client\/vite\.(?:config|react|reactRefreshRuntime)\.js$/, reason: 'client build configuration changed', windowsRelevant: false },
-  // The scripts that decide what CI runs, run it, and gate the release on it.
-  // A bug in any of them can make a scoped plan silently test nothing, so the
-  // complete suite on `main` proves them, not their own scope.
-  // The Windows runner executes the diff-base and npm launch code and consumes
-  // the planner outputs. Lint, hidden-content scanning and status verification
-  // run on Linux only.
-  { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat|ffmpegSuites)|ci-base-sha|run-ci-tests(?:\.(?:launcherIntegration|selection|admission|memoShards|guardBudget|ctcAndTimings|workflow))?)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
-  // The planner, the modules it is split into and the module graph it walks (#16998).
-  { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
-  { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|install-ruff|run-ruff|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
-  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck|compositeActions|ruff)|fixtures\/(?:actionlint|shellcheck|ruff)\/.+)(?:\.test)?\.(?:js|py|sh|ya?ml)$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
+  { re: /^client\/vite\.(?:config|react|reactRefreshRuntime)\.js$/, reason: 'client build configuration changed' },
 ];
 
-// Native Windows coverage is intentionally limited to CLI/TUI execution,
-// cmd/PowerShell behavior, process settlement and filesystem/path contracts.
-// Platform-neutral application suites stay on the primary server/client jobs.
-export const WINDOWS_RISK_RULES = [
-  /\.(?:ps1|cmd|bat)$/i,
-  /^scripts\/(?:fix-windows-console|watch-ci-tests(?:\.windows)?)(?:\.test)?\.js$/,
-  /^(?:update\.sh|scripts\/(?:deferred-update\.mjs|update\.mjs|update-(?:headless-(?:recovery|checkout|revision)|submodules)\.test\.js|lib\/updateHeadlessFixtures\.js))$/,
-  /^server\/lib\/(?:bufferedSpawn|detachedSpawn|childProcess|bashResolver|processEnv|platform|spawnCwd|cliProviderRun|grok|execGit|windowsGitProcess|windowsGitSupervisor|windowsAgentProcess|windowsAgentSupervisor|nativeTrash|pathSafety|worktreeOwnership|staticImportGraph)\b/,
-  /^server\/lib\/aiToolkit\/internal\/windowsSafeSpawn\.js$/,
-  /^server\/lib\/shell(?:Cd|Exit|LivenessProbe|ReadinessProbe)(?:\.test)?\.js$/,
-  /^server\/lib\/agentGuard\//,
-  /^server\/lib\/gitRepositoryIdentity(?:\.test)?\.js$/,
-  /^server\/cos-runner\//,
-  // The log socket starts and supervises a real child process (#10030). #23763
-  // moved it behind a dynamic import, so its scoped server plan is small (#23982).
-  /^server\/sockets\/logs(?:\.test)?\.js$/,
-  /^server\/services\/shell\b/,
-  /^server\/services\/agentTuiSpawning(?:\/|(?:\.test)?\.js$)/,
-  /^server\/services\/tuiPromptRunner(?:\.test)?\.js$/,
-  /^server\/services\/releasePreflight(?:\.test)?\.js$/,
-  /^server\/index\.js$/,
-  /^server\/services\/worktree(?:Manager\.js$|\/)/,
-];
-
-// Each entry protects the supported native boundary. No import-graph expansion:
-// one shared process helper must not pull all its application consumers onto
-// Windows. Full, scheduled and release plans retain this same native set.
+// What the Windows job runs, on the schedule and for releases: CLI/TUI execution, cmd/PowerShell behavior,
+// process settlement and filesystem/path contracts. Platform-neutral application suites stay on the
+// primary server and client jobs, whatever shared process helper they import.
 export const WINDOWS_CONTRACT_TESTS = [
   'scripts/ci-test-diagnostics.test.js',
   'scripts/watch-ci-tests.windows.test.js',
@@ -174,14 +122,14 @@ const requirementsOwner = (name, tests) => ({
 
 // Text snapshots are executable test inputs, but their extension is deliberately
 // outside EXECUTABLE_RE. Keep this mapping explicit rather than treating every
-// `.txt` file as a test fixture: an unmapped text artifact must still widen CI.
+// `.txt` file as a test fixture.
 // `dir` names the directory the test memo (scripts/lib/testMemo.js) hashes for
 // an owning test. `fileRe`, when set, keeps only that directory's direct
 // children — `scripts/` is past the memo's directory limit, and hashing the
 // whole tree would fail the installer suites closed instead of keying the pins.
 export const FIXTURE_OWNERS = [
   // The snapshot contract executes this shell verifier against signed fixtures;
-  // neither the planner's import graph nor the test memo can see those reads.
+  // no import and no test memo record shows those reads.
   {
     re: /^docker\/supercollider\/(?:verify-snapshot\.sh|debian-inrelease\.sha256)$/,
     dir: 'docker/supercollider',
@@ -276,12 +224,10 @@ export const FIXTURE_OWNERS = [
   },
 ];
 
-// The bundled slashdo submodule (see AGENTS.md "Slashdo Commands") ships no
-// source into the tree the planner scans — `git diff` reports only the gitlink
-// pointer at this path, never the files inside it — so it can't be detected the
-// way an ordinary source change is. The contract suites below exercise the
-// real bundled renderer and only mean anything with the submodule checked out,
-// so CI initializes it (see ci.yml) exactly when one of them is set to run.
+// The bundled slashdo submodule (see AGENTS.md "Per-directory conventions") ships no source into the
+// tree the planner scans: `git diff` reports only the gitlink at this path. The contract suites below
+// exercise the real bundled renderer, so a changed gitlink selects them, and CI initializes the
+// submodule (see ci.yml) exactly when one of them is set to run.
 export const SLASHDO_GITLINK_PATH = 'lib/slashdo';
 export const SLASHDO_CONTRACT_TEST_FILES = [
   'server/lib/slashdoLoader.test.js',
@@ -289,74 +235,9 @@ export const SLASHDO_CONTRACT_TEST_FILES = [
   'server/lib/auditCatalog.test.js',
   'server/services/github/githubExternalRepositoryPrompt.test.js',
 ];
-export const SLASHDO_CONTRACT_SOURCE_FILES = [
-  'server/lib/slashdoLoader.js',
-  'server/lib/slashdoInvocation.js',
-];
 
-// The narrow CI jobs below observe a small, enumerable input set, so a pull
-// request that touches none of it skips them, and so does a push to `main`
-// whose tree diff against the last green push or schedule run touches none of
-// it (CI_GATED_BASE_SHA). Schedule, dispatch, workflow_call and version-bump PR
-// runs always run every one. A gate takes one of two forms:
-// - the head tree's static import closure of the job's entry points, computed
-//   per run so it cannot drift from a hand-kept list, plus the non-module
-//   inputs named by the job's pattern (linux-containment, supercollider-live,
-//   docker-containment-live);
-// - an explicit path list alone, when the closure would select the job on most
-//   diffs (macos-native; see its note).
-// Every pattern names ci.yml so a workflow edit proves the job still runs.
-// The files the `linux-containment` job passes to `npm test --prefix server`.
-export const LINUX_CONTAINMENT_TESTS = [
-  'autofixer/sandbox.verify.test.js',
-  'server/lib/codeAnimation/containment.test.js',
-  'server/routes/codeAnimationExecution.test.js',
-  'server/services/codeAnimation/containedWorker.test.js',
-  'scripts/ci-install-containment-tools.test.js',
-];
-// Keep containment and live-runtime closures scoped to their actual test and
-// runtime modules — not shared Vitest harness files (server/vitest.setup.js,
-// scripts/vitestTempRootSetup.js) whose transitive edges pull in unrelated
-// registries like browserSuites.js and dbTestFiles.js (docs/TESTING_STRATEGY.md).
-export const LINUX_CONTAINMENT_ENTRIES = [
-  ...LINUX_CONTAINMENT_TESTS,
-];
-// The job installs server dependencies from these before running anything.
-export const LINUX_CONTAINMENT_PATH_RE = /^(?:server\/(?:package(?:-lock)?\.json|\.npmrc)|scripts\/(?:ci-install-containment-tools\.sh|trusted-rebuild(?:s|-stamp)\.js)|\.github\/workflows\/ci\.yml|\.github\/actions\/setup-server\/action\.yml)$/;
-// The `supercollider-live` job builds docker/supercollider/ through the setup
-// script and runs the opt-in live suite on native amd64 and arm64 runners. The
-// setup script and the live test reach the runtime, render service and the
-// spawn/kill plumbing through static imports, so the closure — not a literal
-// path list — selects the job. The server Vitest config and setup files load
-// around the live test; vitestTempRootSetup.js is named by URL, not import.
-export const SUPERCOLLIDER_LIVE_ENTRIES = [
-  'server/services/superColliderRender.live.test.js',
-  'scripts/setup-supercollider.js',
-];
-// The recipe directory and the dependency manifests the job installs from are
-// not modules, so the closure cannot see them.
-export const SUPERCOLLIDER_LIVE_PATH_RE = /^(?:docker\/supercollider\/|server\/package(?:-lock)?\.json|server\/\.npmrc$|package(?:-lock)?\.json|scripts\/trusted-rebuild(?:s|-stamp)\.js$|\.github\/workflows\/ci\.yml$|\.github\/actions\/setup-server\/action\.yml$)/;
-// The `docker-containment-live` job runs the opt-in live suite of the Docker
-// containment profile (#12844) against the runner's native Docker Engine. The
-// suite reaches the profile, the executor, the egress proxy and the engine
-// resolver through static imports, so the closure selects the job.
-export const DOCKER_CONTAINMENT_LIVE_ENTRIES = [
-  'server/services/dockerContainment.live.test.js',
-];
-// The job installs server dependencies from these before running anything.
-export const DOCKER_CONTAINMENT_LIVE_PATH_RE = /^(?:server\/(?:package(?:-lock)?\.json|\.npmrc)|scripts\/trusted-rebuild(?:s|-stamp)\.js|\.github\/workflows\/ci\.yml|\.github\/actions\/setup-server\/action\.yml)$/;
-// The `macos-native` job runs the macOS launchd-coalition release-agent
-// boundary (#14781): suites that skip on every other platform, so the Linux
-// and Windows jobs can never prove them. macOS runners are the scarcest hosted
-// capacity, so the gate is this explicit path list, not an import closure —
-// application import closures reach most of the server.
+// The macOS launchd-coalition release-agent boundary (#14781): suites that skip on every other
+// platform, so the Linux and Windows jobs can never prove them. ci.yml's macOS job runs the same list.
 export const MACOS_NATIVE_TESTS = [
   'server/lib/windowsAgentProcess.darwin.test.js',
 ];
-// The supervision path itself, possible dependency inputs and Vitest harness,
-// plus the workflow and setup/cache actions. The planner uses the actual
-// dependency verdict to narrow manifest-only changes, not the filename alone.
-export const MACOS_NATIVE_PATH_RE = /^(?:server\/lib\/(?:windowsAgentProcess[^/]*\.js|darwinAgentSupervisor\.py)|server\/vitest\.(?:config|setup)\.js|scripts\/vitestTempRootSetup\.js|scripts\/trusted-rebuilds\.js|server\/(?:package(?:-lock)?\.json|\.npmrc)|\.github\/workflows\/ci\.yml|\.github\/actions\/(?:setup-server|vitest-cache)\/action\.yml)$/;
-// The `node-minimum` job installs every workspace and runs the runtime gate on
-// the oldest supported Node; only these files can change its answer.
-export const NODE_MINIMUM_PATH_RE = /^(?:(?:server\/|client\/)?(?:package(?:-lock)?\.json|\.npmrc)|\.nvmrc|scripts\/checkNodeVersion(?:\.test)?\.js|scripts\/lib\/directInvocation\.js|server\/test\/guards\/repo\/node-version-drift\.test\.js|server\/test\/guards\/repo\.guard\.test\.js|\.github\/workflows\/ci\.yml)$/;

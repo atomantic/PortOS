@@ -40,7 +40,7 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 | `npm run pregate -- --tests` | The same, plus repository hygiene, structural guards and focused unit tests |
 | `node scripts/pregate.js --guards-only` | Early structural checks |
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |
-| `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
+| `npm run pregate -- --full` | Early checks, then every suite of a scheduled CI run that this machine can run: server, client, smoke, build, browser and database |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts and composite action `run:` blocks (`.github/actions/*/action.yml`) |
 | `node scripts/run-ruff.js` | Standalone pinned ruff (`E9`, `F`) pass over all tracked Python scripts |
 
@@ -54,11 +54,10 @@ schema parity suite outside the related-suite caps. Changed files known only by
 name (Python under `scripts/` or `server/`, shell, PowerShell and cmd scripts
 outside `docker/` and `scripts/ci-*.sh`, `.githooks/` and `.env.example`) use
 the hosted basename lookup against tracked and newly added local tests. One that
-no test names, and that has no declared fixture owner, keeps the conservative
-plan. Pregate reports
-remaining coverage for hosted CI. On macOS, when the native supervision diff
-is selected, the focused plan also runs the real launchd probe and all native supervision
-tests without memo reuse; elsewhere it reports that a Mac is required. When a related-suite cap drops suites, the
+no test names selects none. Pregate reports remaining coverage for hosted CI. On
+macOS, a change to the native supervision sources also runs the real launchd probe
+and all native supervision tests without memo reuse; elsewhere pregate reports that a
+Mac is required. When a related-suite cap drops suites, the
 ones kept are ranked by likelihood of breaking: first suites that factory-mock a
 module the changed source imports, then suites in its directory, then the rest.
 The skipped line names the `vitest related --run` command that runs the
@@ -77,7 +76,8 @@ each test stage selects under that stage. Exercise the changed behavior at its p
 boundary when the selector has no matching test. The [test memo](TEST_MEMO.md)
 can reuse verified file passes.
 
-Full mode uses CI's job environment and unit shard partition sequentially.
+Full mode selects every suite, whatever the diff. It uses CI's job environment and
+runs the unit shards one after another.
 The browser stage uses the smoke profile and requires its local prerequisites.
 The DB stage runs last and alone against `portos_test`. CI-only native checks,
 missing prerequisites and explicit `--skip-db`, `--skip-browser`,

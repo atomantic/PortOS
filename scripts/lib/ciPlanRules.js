@@ -1,32 +1,24 @@
 /**
- * Path rules of the CI impact planner: which changed path forces a full plan, selects Windows, a runner, a fixture owner or a guard.
+ * Path rules of the CI planner: which changed path needs whole suites, a runner, a fixture owner or a guard.
  *
- * Pure data and predicates over repo-relative paths, split out of
- * `scripts/ci-test-plan.js` (#16998), which re-exports the public names.
- * Builtins only: the planner runs before `npm ci`.
+ * Pure data and predicates over repo-relative paths. Builtins only: the planner runs before `npm ci`.
  */
 
 import { join } from 'node:path';
-import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
 import { selectWorkflowFiles } from './actionlint.js';
 import { selectShellFiles } from './shellcheck.js';
 import { selectPythonFiles } from './ruff.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
-import { BROWSER_SUITES } from './browserSuites.js';
-import { describeDependencyVerdict, escalated, windowsInstalls } from './ciPlanDependencies.js';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
 import {
-  FULL_TRIGGER_RULES, WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DOCUMENTATION_RULES, GENERATED_DATA_RULES, FIXTURE_OWNERS,
+  DOCUMENTATION_RULES, FIXTURE_OWNERS, FULL_TRIGGER_RULES, GENERATED_DATA_RULES, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH,
 } from './ciPlanRiskRules.js';
 
 export {
-  WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DB_RISK_RULES, DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, SLASHDO_GITLINK_PATH,
-  SLASHDO_CONTRACT_TEST_FILES, SLASHDO_CONTRACT_SOURCE_FILES, LINUX_CONTAINMENT_TESTS, LINUX_CONTAINMENT_ENTRIES,
-  LINUX_CONTAINMENT_PATH_RE, SUPERCOLLIDER_LIVE_ENTRIES, SUPERCOLLIDER_LIVE_PATH_RE,
-  DOCKER_CONTAINMENT_LIVE_ENTRIES, DOCKER_CONTAINMENT_LIVE_PATH_RE, MACOS_NATIVE_TESTS, MACOS_NATIVE_PATH_RE,
-  NODE_MINIMUM_PATH_RE,
+  DB_RISK_RULES, DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH,
+  WINDOWS_CONTRACT_TESTS,
 } from './ciPlanRiskRules.js';
 
 const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
@@ -47,21 +39,16 @@ export const isLintSurface = (path, { shellFiles = null } = {}) => CLIENT_LINT_R
   || selectWorkflowFiles([path]).length > 0
   || selectPythonFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
-export const MAX_CHANGED_CODE_FILES = 100;
 
 // Files known only by name: Python sidecars, shell scripts, git hooks and `.env.example`.
-// Vitest's import graph cannot reach into them, but their contracts are pinned by suites
-// that read them as text, so collectPlanInputs() finds the suites naming each changed one
-// with `git grep` and the plan runs those — failing closed to the full suite for a file
-// nothing names. `docker/` and the `scripts/ci-*.sh` that CI jobs run stay unclassified.
+// No import reaches them, but their contracts are pinned by suites that read them as text,
+// so collectPlanInputs() finds the suites naming each changed one with `git grep`.
+// `docker/` and the `scripts/ci-*.sh` that CI jobs run stay unclassified.
 const KNOWN_BY_NAME_RE = /^(?:(?:scripts|server)\/.+\.py|(?!docker\/|scripts\/ci-[^/]*\.sh$).+\.(?:sh|ps1|cmd)|\.githooks\/.+|\.env\.example)$/;
 
 // Contract tests read a subject file with `readFileSync` (a cross-tree mirror
 // parity test, `server/lib/navManifest.js` reading 20+ client files by path)
-// instead of importing it, so no `vitest related` import edge reaches them
-// either. `collectPlanInputs()` finds the tests naming a changed file's basename,
-// the same mechanism the python case above uses, and generalizes
-// it to every changed source — not only `.py` (issue #6363).
+// instead of importing it, so the lookup by name covers every changed source (issue #6363).
 /** Matches a test that names this source file by its literal basename. */
 export const sourceReferencePattern = (sourcePath) => (
   `(^|[^A-Za-z0-9_])${escapeRegExp(sourcePath.slice(sourcePath.lastIndexOf('/') + 1))}([^A-Za-z0-9_]|$)`
@@ -69,9 +56,9 @@ export const sourceReferencePattern = (sourcePath) => (
 
 // Contract guards that run on EVERY plan, whatever the impact scope selects.
 //
-// Two kinds of test land here, and both share one property: no impact scope can
-// be trusted to select them, because what they assert is not reachable through
-// the import graph the scoped modes walk.
+// Two kinds of test land here, and both share one property: the nearest tests
+// cannot be trusted to include them, because what they assert is not reachable
+// through imports.
 //
 //   1. Cross-install contract snapshots. `taskPromptDefaults.test.js` pins the
 //      prompt-upgrade contract (AGENTS.md "Distribution model"): edit a
@@ -81,12 +68,10 @@ export const sourceReferencePattern = (sourcePath) => (
 //
 //   2. Repo-hygiene guards that enumerate the tracked tree with `git grep` /
 //      `git ls-files` and assert over files they never import (issue #5055).
-//      Impact selection is import-graph-driven by construction, so it has no
-//      edge that can reach them: the violating file is some *other* file, in
+//      No import reaches them: the violating file is some *other* file, in
 //      some other directory, that the guard only ever sees as a path string.
-//      They sat structurally unselectable — the agent-instructions guard
-//      went red on `main` and stayed there while every PR reported green — and
-//      the always-run list is the only mechanism that can reach them at all.
+//      The agent-instructions guard went red on `main` and stayed there while
+//      every PR reported green.
 //      This half is selected by filename (#16553): every tracked
 //      `*.guard.test.js` (getGuardTests). Nearly all of them are checks in a
 //      `server/test/guards/<subject>/` directory that the subject's runner
@@ -146,17 +131,12 @@ export const getAlwaysRunTests = (trackedFiles) => trackedFiles
   ? alwaysRunFrom(trackedFiles.filter(isGuardTest))
   : (alwaysRun ??= alwaysRunFrom(getGuardTests()));
 
-// The gate-tooling suites exercise CI/pregate machinery. Suites that spawn git
-// or carry `test-memo: never` cannot earn a narrowing record, and `related`
-// selection used to fail closed into every plan whatever the diff touched (#16798).
-// The planner now selects them when a diff touches a TOOLING_OWNER_RE path, and
-// `planTestMemo` keeps one from the related walk only when a changed source reaches
-// its closure or inputs. That rule covers every `scripts/` suite, listed here or not,
-// unless a changed source is a tooling owner. Full plans and every push to main still run all of them.
+// The gate-tooling suites exercise CI/pregate machinery and spawn whole runs of it, so the test memo and the
+// nearest tests take one only for a change its closure reaches or one that touches a TOOLING_OWNER_RE path (#16798).
+// Every push to `main` runs all of them.
 // Before adding a file, audit its real-tree reads: each must sit under
 // TOOLING_OWNER_RE or inside the test's module closure. A test that asserts over
-// other tracked files stays out (runCiTestsClientFixture.test.js is that half of
-// run-ci-tests.test.js, split off so the rest can be listed).
+// other tracked files stays out.
 export const TOOLING_TESTS = [
   'scripts/browser-fidelity.test.js',
   'scripts/ci-base-sha.test.js',
@@ -202,7 +182,7 @@ export const TOOLING_TESTS = [
 
 // Split planner suites contain synthetic path literals like the integration suite.
 // Their real dependencies select them; unrelated tooling diffs need no explicit selector.
-const PLANNER_MODULE_TEST_RE = /^scripts\/lib\/ciPlan(?:Rules|Inputs|Dependencies|Output)\.test\.js$/;
+const PLANNER_MODULE_TEST_RE = /^scripts\/lib\/ciPlan(?:Rules|Inputs|Output)\.test\.js$/;
 
 export const isGateToolingTest = (path) => TOOLING_TESTS.includes(path) || PLANNER_MODULE_TEST_RE.test(path);
 
@@ -211,14 +191,7 @@ export const isGateToolingTest = (path) => TOOLING_TESTS.includes(path) || PLANN
 // and the Vitest environment modules the real configs load in the fixtures' child runs.
 export const TOOLING_OWNER_RE = /^(?:scripts\/|\.github\/|(?:[^/]+\/)*(?:package(?:-lock)?\.json|\.npmrc)$|(?:server|client)\/vitest[^/]*\.js$|server\/test\/(?:admissionSetup|dbRunExclusivity|mediaRegistryEnvironment|runTempRoot)\.js$)/;
 
-export const toolingTestsFor = (changedFiles, trackedSet) => (
-  changedFiles.some((path) => TOOLING_OWNER_RE.test(path)) ? TOOLING_TESTS.filter((path) => trackedSet.has(path)) : []);
-
 export const fixtureOwnerFor = (path) => FIXTURE_OWNERS.find(({ re }) => re.test(path));
-
-/** True when the diff reaches a gated job's inputs; null inputs fail open to running it. */
-export const touchesJobInputs = (changed, inputs, pattern) => inputs === null
-  || changed.some((path) => pattern.test(path) || inputs.includes(path));
 
 const RUNNER_ROOTS = {
   server: [
@@ -234,37 +207,6 @@ const RUNNER_ROOTS = {
   client: ['client/src/'],
 };
 
-const FEATURE_DIRECTORY_RULES = [
-  /^server\/(?:integrations|lib|routes|services|sockets)\/([^/]+)\//,
-  /^client\/src\/components\/([^/]+)\//,
-];
-
-const normalizeFeature = (value) => String(value || '')
-  .replace(/\.(?:test|spec)$/i, '')
-  .replace(/[^a-z0-9]/gi, '')
-  .toLowerCase();
-
-const featureVariants = (feature) => {
-  const normalized = normalizeFeature(feature);
-  const singular = normalized.endsWith('s') ? normalized.slice(0, -1) : normalized;
-  return new Set([normalized, singular].filter(Boolean));
-};
-
-const normalizedPathParts = (path) => path
-  .split('/')
-  .flatMap((part) => {
-    const withoutExt = part.replace(/\.[^.]+$/, '').replace(/\.(?:test|spec)$/i, '');
-    const camelParts = withoutExt.split(/[-_.]|(?=[A-Z])/).filter(Boolean);
-    const normalized = normalizeFeature(withoutExt);
-    const withoutPrefix = normalizeFeature(withoutExt.replace(/^(?:api|use)/i, ''));
-    return [normalized, withoutPrefix, ...camelParts.map(normalizeFeature)].filter(Boolean);
-  });
-
-export const pathMatchesFeature = (path, feature) => {
-  const variants = featureVariants(feature);
-  return normalizedPathParts(path).some((part) => variants.has(part));
-};
-
 export const isTestFile = (path) => TEST_FILE_RE.test(path);
 export const isKnownByName = (path) => KNOWN_BY_NAME_RE.test(path);
 export const isExecutable = (path) => EXECUTABLE_RE.test(path) || isKnownByName(path);
@@ -276,7 +218,7 @@ const isClientRunnerFile = (path) => RUNNER_ROOTS.client.some((root) => path.sta
 
 // Model-capability fixtures ship deliberately broken `*.test.mjs` sandboxes that
 // a model is asked to repair. They are data, not suites: no runner collects them,
-// and a feature-name match ("models") must not hand one to vitest as a target.
+// and a lookup by name must not hand one to vitest as a target.
 const RUNNER_EXCLUDED_FIXTURES = /^server\/fixtures\//;
 
 export const runnerForTest = (path) => {
@@ -288,11 +230,11 @@ export const runnerForTest = (path) => {
 };
 
 // Server-owned JSON seeds under `data.reference/` (provider catalog, prompt
-// defaults, shipped hashes, starter configs). Client production code and native
-// Windows contracts do not consume them, so updates stay scoped to server contract
-// tests + boot smoke rather than forcing a full matrix (#18220). Client test suites
-// do read some seeds directly; they are selected by path reference
-// (collectPathContractTests), so each must import the seed by its path, not a helper.
+// defaults, shipped hashes, starter configs). Client production code does not
+// consume them, so a change runs server contract tests and the boot smoke, and no
+// client build (#18220). Client test suites do read some seeds directly; they are
+// selected by path reference (collectPathContractTests), so each must import the
+// seed by its path, not a helper.
 const SERVER_SEED_RE = /^data\.reference\/.+\.json$/i;
 export const isServerSeed = (path) => SERVER_SEED_RE.test(path);
 
@@ -325,18 +267,10 @@ export const serverSeedTestsFor = (path, trackedSet) => (
     .filter((test) => trackedSet.has(test) && runnerForTest(test))
 );
 
-export const featureDirectory = (path) => {
-  for (const rule of FEATURE_DIRECTORY_RULES) {
-    const match = path.match(rule);
-    if (match) return normalizeFeature(match[1]);
-  }
-  return null;
-};
-
 // The cache boundary copies configs/helpers into synthetic checkouts and reads
-// launcher arguments as data. Those runtime edges are invisible to Vitest's
-// import graph; select their shared contract explicitly instead of running its
-// subprocesses on every unrelated or documentation-only change.
+// launcher arguments as data. No import shows those runtime edges, so select
+// their shared contract explicitly instead of running its subprocesses on every
+// unrelated or documentation-only change.
 const WORKSPACE_CACHE_COMMON_INPUTS = new Set([
   '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', '.github/actions/vitest-cache/action.yml',
   'package.json', 'scripts/lib/workspaceCacheFixture.js',
@@ -385,19 +319,12 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedFiles.some((path) => ENSURE_DEPS_INPUTS.has(path))) {
     add('scripts/ensure-deps.test.js');
   }
-  // These guards read the tree rather than importing it, so no import edge
-  // selects them: the parity guard catches a client wrapper stranded by a
-  // renamed mount, and the prompt-stage drift test a stale manifest — which is
-  // what a scoped plan let merge before this rule existed (#5898). The
-  // route-graph guard (a route file nothing mounts) is a structural guard
-  // check (server/test/guards/modules/apiRouteGraph.test.js) and rides every plan.
-  const changedApiSources = changedFiles.some((path) => /^server\/.*\.js$/.test(path) || /^server\/lib\/.*\.generated\.json$/.test(path) || /^client\/src\/services\/api.*\.js$/.test(path));
-  if (changedApiSources || changedFiles.some((path) => OPERATOR_SCRIPT_CALLER_FILES.includes(path))) {
-    add('server/lib/apiRouteParity.test.js');
+  // Regenerates the manifest of literal prompt-stage calls from every server source, and imports none of them (#5898).
+  if (changedFiles.some((path) => /^server\/(?:.+\.js|lib\/.+\.generated\.json)$/.test(path))) {
+    add(PROMPT_STAGE_GUARD);
   }
-  if (changedApiSources) {
-    add('scripts/generate-prompt-stage-call-sites.test.js');
-  }
+  // The submodule's files never appear in the diff, only its gitlink.
+  if (changedFiles.includes(SLASHDO_GITLINK_PATH)) SLASHDO_CONTRACT_TEST_FILES.forEach(add);
   // Reads the route tree out of App.jsx as text and requires a navigation entry for each page.
   if (changedFiles.includes('client/src/App.jsx')) {
     add('server/lib/navManifest.test.js');
@@ -442,74 +369,15 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
 
 export const uniqueSorted = (values) => [...new Set(values)].sort();
 
-/**
- * Split a set of always-run selectors across the two Vitest runners.
- *
- * The docs-only plan names its files directly instead of going through the
- * runner split the scoped branches use, so it has to do that split itself: an
- * entry added to the always-run set under client/src would otherwise be handed to
- * the server runner, which does not glob client/, and the guard would report
- * green having run nowhere.
- */
-export const splitByRunner = (paths) => ({
-  server: paths.filter((path) => runnerForTest(path) === 'server'),
-  client: paths.filter((path) => runnerForTest(path) === 'client'),
-});
-export const windowsContractTests = (trackedSet) => {
-  return WINDOWS_CONTRACT_TESTS.filter(path => trackedSet.has(path)).sort();
-};
-
-/**
- * Does this diff touch a surface only a real Windows runner can prove?
- *
- * Deliberately NOT restricted to isExecutable() paths: .bat, and the .ps1/.cmd
- * under `docker/`, are not executable to the planner. This answers the
- * question directly, and is what selects the native job alongside a primary-only trigger.
- */
-export const hasWindowsRiskFile = (paths) => paths.some((path) => (
-  !isDocumentationOnly(path) && WINDOWS_RISK_RULES.some((rule) => rule.test(path))
-));
-
-/**
- * Every FULL_TRIGGER_RULES match in `changed`, each with its Windows relevance
- * resolved (a manifest through its dependency verdict), plus the verdict notes.
- * A pull request leaves the `mainOnly` rules out.
- */
-export function fullTriggersFor(changed, dependencyChanges, { ciTier = null } = {}) {
-  const dependencyVerdicts = [];
-  const rules = FULL_TRIGGER_RULES.filter(({ mainOnly }) => !(mainOnly && ciTier === 'pr'));
-  const fullTriggers = changed
-    .flatMap((path) => rules
-      .filter(({ re }) => re.test(path))
-      .map(({ reason, windowsRelevant }) => {
-        const scopedToWindows = windowsRelevant === 'dependencies' || (windowsRelevant === true && /(?:^|\/)\.npmrc$/.test(path));
-        if (!scopedToWindows) return { path, reason, windowsRelevant };
-        if (!windowsInstalls(path)) {
-          dependencyVerdicts.push(`${path} does not select Windows native contracts: dependency changes in this workspace do not schedule the Windows job`);
-          return { path, reason, windowsRelevant: false };
-        }
-        if (windowsRelevant === true) return { path, reason, windowsRelevant };
-        const verdict = dependencyChanges[path] ?? escalated('no manifest comparison available');
-        dependencyVerdicts.push(describeDependencyVerdict(path, verdict));
-        return { path, reason, windowsRelevant: verdict.escalate };
-      }));
-  return { fullTriggers, windowsNote: dependencyVerdicts.join('; ') };
+/** The first changed path that needs whole suites, with its reason; null when the nearest tests are enough. */
+export function fullTriggerFor(changed) {
+  for (const path of changed) {
+    const rule = FULL_TRIGGER_RULES.find(({ re }) => re.test(path));
+    if (rule) return { path, reason: rule.reason };
+  }
+  return null;
 }
-
-/**
- * Whether a diff selects the native Windows contract job: the same answer a
- * pull request with this diff gets, whatever its primary plan.
- */
-export const windowsSelectionFor = (changed, dependencyChanges) => {
-  const { fullTriggers, windowsNote } = fullTriggersFor(changed, dependencyChanges);
-  return {
-    windows: fullTriggers.some((trigger) => trigger.windowsRelevant) || hasWindowsRiskFile(changed),
-    windowsNote,
-  };
-};
 
 export function isSharedClientDependency(path) {
   return path.startsWith('server/lib/') || path.startsWith('scripts/lib/');
 }
-
-export const browserSuitesIn = (paths) => uniqueSorted(paths.filter((path) => BROWSER_SUITES.includes(path)));

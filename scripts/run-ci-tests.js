@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
-import { browserShardSlice } from './lib/browserSuites.js';
+import { browserShardSlice, isClientBrowserSuite } from './lib/browserSuites.js';
 import { EXPECT_FFMPEG_ENV, isFfmpegSuite } from './lib/ffmpegSuites.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 import {
@@ -21,7 +21,6 @@ import { SERVED_FILES_ENV, readServedFiles } from './lib/browserServedFiles.js';
 import { clientTestSelectors, listWorkspaceTests, serverTestSelectors, TEST_SCOPES, toRepoPath, workspaceOf } from './lib/workspaceTests.js';
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
-import { isClientBrowserSuite } from './lib/importReach.js';
 import { statusOfOwnFailures } from './lib/ownFailures.js';
 import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
