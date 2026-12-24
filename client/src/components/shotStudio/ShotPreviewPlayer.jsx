@@ -39,6 +39,8 @@ export default function ShotPreviewPlayer({
   const [mode, setMode] = useState('cut'); // 'cut' | 'source'
   const [loop, setLoop] = useState(true);
   const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
+  playingRef.current = playing;
   const [duration, setDuration] = useState(null);
   const [currentTime, setCurrentTime] = useState(startSec);
 
@@ -60,9 +62,10 @@ export default function ShotPreviewPlayer({
   }, [src]);
 
   // Keep video synced to the In frame whenever the offset or reverse changes while paused in Cut mode.
+  // Pausing itself moves nothing, so Set In and Set Out use the frame it stopped on.
   useEffect(() => {
     const video = videoRef.current;
-    if (!take?.video || !video || playing) return;
+    if (!take?.video || !video || playingRef.current) return;
     const anchor = mode === 'cut'
       ? (reverse && duration != null ? Math.max(cutIn, Math.min(duration - 0.001, cutOut)) : cutIn)
       : video.currentTime;
@@ -71,7 +74,7 @@ export default function ShotPreviewPlayer({
       if (Math.abs(video.currentTime - clamped) > 0.002) video.currentTime = clamped;
       reportPlayhead(clamped);
     }
-  }, [take?.video, mode, cutIn, cutOut, reverse, duration, playing, videoRef, reportPlayhead]);
+  }, [take?.video, mode, cutIn, cutOut, reverse, duration, videoRef, reportPlayhead]);
 
   // Apply playbackRate and volume whenever they change.
   useEffect(() => {

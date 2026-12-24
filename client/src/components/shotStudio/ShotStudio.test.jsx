@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ShotTakeBin from './ShotTakeBin.jsx';
 import ShotClipTimingBar from './ShotClipTimingBar.jsx';
 import ShotPreviewPlayer from './ShotPreviewPlayer.jsx';
@@ -273,6 +273,40 @@ describe('Shot length in the clip timing bar', () => {
     bar(shotLength, { playheadSec: 71 / 24, speedFps: 24 });
     fireEvent.click(screen.getByRole('button', { name: 'Set Out here' }));
     expect(shotLength.onChange.mock.lastCall[0]).toBeCloseTo(1, 6);
+  });
+
+  it('ends the shot on the frame the player was paused on, not the In frame', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const shotLength = lengthOf();
+    function Studio() {
+      const [playheadSec, setPlayheadSec] = useState(null);
+      return (
+        <>
+          <ShotPreviewPlayer take={{ name: 'Walk', src: '/data/videos/walk.mp4', video: true }} shotSec={4} startSec={1} onPlayheadChange={setPlayheadSec} />
+          <ShotClipTimingBar clipSec={8} shotSec={4} startSec={1} playheadSec={playheadSec} onChangeStartSec={vi.fn()} shotLength={shotLength} />
+        </>
+      );
+    }
+    render(<Studio />);
+    const video = screen.getByLabelText('Walk');
+    Object.defineProperties(video, { readyState: { value: 4 }, duration: { value: 8 } });
+    fireEvent.loadedMetadata(video);
+    fireEvent.click(screen.getByRole('button', { name: 'Play cut' }));
+    video.currentTime = 3;
+    await waitFor(() => expect(screen.getByText('0:03.00')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(video.currentTime).toBe(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Set Out here' }));
+    // 1 s to 3 s, and the paused frame itself.
+    expect(shotLength.onChange.mock.lastCall[0]).toBeCloseTo(2 + 1 / 24, 6);
+    play.mockRestore();
+    pause.mockRestore();
+  });
+
+  it('leaves out Set Out here on a reversed clip, which ends on its start frame', () => {
+    bar(lengthOf(), { playheadSec: 3, reverse: true });
+    expect(screen.queryByRole('button', { name: 'Set Out here' })).toBeNull();
   });
 
   it('offers the choice of what gives way and says why it cannot', () => {

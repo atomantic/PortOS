@@ -296,8 +296,8 @@ export default function ShotClipTimingBar({
     if (clamped !== speedFps) onChangeSpeedFps(clamped);
   };
 
-  // Ends the shot after the frame on screen, at the clip's speed.
-  const endHereSec = playheadSec == null ? null
+  // Ends the shot after the frame on screen, at the clip's speed. A reversed cut ends on its start frame, which the length does not move.
+  const endHereSec = playheadSec == null || reverse ? null
     : ((Math.floor(playheadSec * fps + 0.01) + 1) / fps - inSec - startSec) / rate;
 
   const field = 'min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs tabular-nums pointer-coarse:min-h-11';
