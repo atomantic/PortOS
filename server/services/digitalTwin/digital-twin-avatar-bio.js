@@ -283,7 +283,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   const goals = Array.isArray(goalsData?.goals) ? goalsData.goals : [];
   const activeGoals = goals
     .filter(g => g.status && g.status !== 'abandoned' && g.status !== 'completed')
-    .sort((a, b) => (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0));
+    .sort((a, b) => (b.urgency ?? -1) - (a.urgency ?? -1));
   const topGoalTitles = activeGoals.slice(0, useLength === 'blurb' ? 3 : 6).map(g => g.title).filter(Boolean);
 
   // ---- WHO I AM ----
