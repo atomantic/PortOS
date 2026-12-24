@@ -27,7 +27,7 @@ export default function RepoDocumentEditor({ editor }) {
           onLoadNewer={editor.loadNewer}
           onSaveMine={editor.saveAnyway}
           disabled={editor.saving || editor.opening}
-          className="rounded border"
+          className="rounded border px-3"
         />
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
