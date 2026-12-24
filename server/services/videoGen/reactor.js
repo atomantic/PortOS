@@ -254,6 +254,7 @@ async function generateVideoPrepared({
     modelId: `reactor:${REACTOR_MODEL_ID}`,
     ...(continueFromClipId ? { continueFromClipId } : {}),
     ...(seconds ? { seconds } : {}),
+    ...(request.seed != null ? { seed: request.seed } : {}),
     filename,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',

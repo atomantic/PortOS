@@ -89,7 +89,7 @@ describe('Reactor SDK adapter', () => {
     child.stdout.emit('data', Buffer.from('{"type":"complete","clipId":"clip-example","seconds":6}\n'));
     expect(mocks.finalize).not.toHaveBeenCalled();
     child.emit('close', 0);
-    await vi.waitFor(() => expect(mocks.finalize).toHaveBeenCalledWith(expect.objectContaining({ jobId: job.jobId, meta: expect.objectContaining({ clipId: 'clip-example', seconds: 6, durationSec: 6 }) })));
+    await vi.waitFor(() => expect(mocks.finalize).toHaveBeenCalledWith(expect.objectContaining({ jobId: job.jobId, meta: expect.objectContaining({ clipId: 'clip-example', seconds: 6, durationSec: 6, seed: 42 }) })));
   });
 
   it.each(['optimize', 'thumbnail', 'history'])('refuses late cancellation during %s and retains the published video', async (stage) => {
