@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, act, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BrowserPage from './Browser';
 import * as systemApi from '../services/apiSystem.js';
@@ -85,6 +85,92 @@ it('shows an unreadable downloads folder as an error with Retry, then the capped
   expect(await screen.findByText('Showing the newest 1 of 250 files.')).toBeInTheDocument();
   expect(api.getBrowserStatus).toHaveBeenLastCalledWith({ fresh: true, silent: true });
   expect(screen.getByText('250 files')).toBeInTheDocument();
+});
+
+describe('Downloads delete confirmation', () => {
+  const files = [
+    { name: 'alpha.pdf', size: 10, modified: '2026-01-01T00:00:00.000Z' },
+    { name: 'beta-with-a-very-long-file-name-that-would-overflow-a-phone-width-container.zip', size: 20, modified: '2026-01-02T00:00:00.000Z' },
+    { name: 'gamma.txt', size: 30, modified: '2026-01-03T00:00:00.000Z' },
+  ];
+  // Scope to one row by its file name link, which stays visible while that row asks.
+  const rowOf = (name) => screen.getByText(name, { selector: '.text-sm' }).closest('.p-3');
+  const binOf = (name) => screen.getByRole('button', { name: `Delete ${name}` });
+
+  beforeEach(() => {
+    api.getBrowserStatus.mockResolvedValue({ ...disconnected, connected: true, downloads: { total: files.length, files } });
+  });
+
+  it('asks before deleting: the first click sends no request and names the file', async () => {
+    const user = userEvent.setup();
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: 'Delete beta-with-a-very-long-file-name-that-would-overflow-a-phone-width-container.zip' }));
+    const row = rowOf(files[1].name);
+    expect(api.deleteBrowserDownload).not.toHaveBeenCalled();
+    expect(within(row).getByRole('group', { name: new RegExp(files[1].name) })).toBeInTheDocument();
+    expect(within(row).getByText('This cannot be undone.', { exact: false })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('deletes only the confirmed file and keeps focus off the page body', async () => {
+    const user = userEvent.setup();
+    api.deleteBrowserDownload.mockResolvedValue({});
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: `Delete ${files[0].name}` }));
+    await user.click(within(rowOf(files[0].name)).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText(files[0].name)).not.toBeInTheDocument());
+    expect(api.deleteBrowserDownload).toHaveBeenCalledTimes(1);
+    expect(api.deleteBrowserDownload).toHaveBeenCalledWith(files[0].name, { silent: true });
+    expect(screen.getByText(files[2].name)).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('keeps the file and its row when the delete fails', async () => {
+    const user = userEvent.setup();
+    api.deleteBrowserDownload.mockRejectedValue(new Error('EBUSY'));
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: `Delete ${files[2].name}` }));
+    await user.click(within(rowOf(files[2].name)).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to delete: EBUSY'));
+    expect(within(rowOf(files[2].name)).getByRole('group', { name: new RegExp(files[2].name) })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Cancel', async (user) => user.click(within(rowOf(files[1].name)).getByRole('button', { name: 'Cancel' }))],
+    ['Escape', async (user) => user.keyboard('{Escape}')],
+  ])('%s keeps the file, sends nothing and returns focus to that row bin', async (_label, dismiss) => {
+    const user = userEvent.setup();
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: `Delete ${files[1].name}` }));
+    await dismiss(user);
+    expect(api.deleteBrowserDownload).not.toHaveBeenCalled();
+    expect(rowOf(files[1].name)).toBeInTheDocument();
+    expect(binOf(files[1].name)).toHaveFocus();
+  });
+
+  it('leaves the question another row opened while a delete was in flight', async () => {
+    const user = userEvent.setup();
+    const deleting = Promise.withResolvers();
+    api.deleteBrowserDownload.mockReturnValue(deleting.promise);
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: `Delete ${files[0].name}` }));
+    await user.click(within(rowOf(files[0].name)).getByRole('button', { name: 'Delete' }));
+    await user.click(binOf(files[2].name));
+    await act(async () => { deleting.resolve({}); });
+    expect(screen.queryByText(files[0].name)).not.toBeInTheDocument();
+    expect(within(rowOf(files[2].name)).getByRole('group', { name: new RegExp(files[2].name) })).toHaveFocus();
+  });
+
+  it('shows one question at a time across rows', async () => {
+    const user = userEvent.setup();
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: `Delete ${files[0].name}` }));
+    await user.click(binOf(files[2].name));
+    expect(screen.getAllByText('This cannot be undone.', { exact: false })).toHaveLength(1);
+    expect(within(rowOf(files[2].name)).getByRole('group', { name: new RegExp(files[2].name) })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: new RegExp(files[0].name) })).not.toBeInTheDocument();
+    expect(binOf(files[0].name)).toBeInTheDocument();
+  });
 });
 
 describe('Browser recovery', () => {

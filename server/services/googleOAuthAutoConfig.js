@@ -18,13 +18,14 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { findOrOpenPage, evaluateOnPage, getPages } from './messagePlaywrightSync.js';
 import { navigateToUrl } from './browserService.js';
+import { isCdpTab } from '../lib/cdpOriginMatch.js';
 import { saveCredentials, getAuthUrl, OAUTH_REDIRECT_URI } from './googleAuth.js';
 import { sleep } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 
 async function getGcpPage() {
   const pages = await getPages();
-  return pages.find(p => p.url?.includes('console.cloud.google.com'));
+  return pages.find(p => isCdpTab(p) && p.url?.includes('console.cloud.google.com'));
 }
 
 async function waitForPageLoad(maxWait = 15000) {

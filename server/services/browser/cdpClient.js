@@ -146,7 +146,8 @@ export async function cdpRequest(path, options = {}) {
   return fetchWithTimeout(url, rest, timeout || CDP_DEFAULT_TIMEOUT_MS);
 }
 
-// Returns raw CDP page objects (includes webSocketDebuggerUrl, unlike getOpenPages)
+// Returns raw CDP page objects (includes webSocketDebuggerUrl, unlike getOpenPages), and not only
+// tabs: pinnedNavigation looks up a hidden one of type 'other' here. Filter with isCdpTab.
 export async function listCdpPages({ strict = false } = {}) {
   const response = await cdpRequest('/json/list', { timeout: HEALTH_TIMEOUT_MS }).catch(() => null);
   if (!response || !response.ok) {

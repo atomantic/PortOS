@@ -46,7 +46,7 @@ function PosterControls({ item, onPosterChange, getPlayhead }) {
 }
 
 export default function LightboxFooter({
-  item, isVideo, usages, onClose, onScrollToVerification,
+  paneHidden = false, item, isVideo, usages, onClose, onScrollToVerification,
   onRefine, onPromptFrom, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onFilmLook,
   imageUpscale, onClean, onRemoveWatermark, onRegenerate, regenAvailable, regenBounds,
   onPosterChange, getPlayhead, onTrimClip, videoRef, onDelete, onToggleHidden,
@@ -77,8 +77,12 @@ export default function LightboxFooter({
     returnFocus.current = trigger.current;
     setPanels({ key: item.key, active: id, visited: { ...current?.visited, [id]: true } });
   };
-  useEffect(() => { if (active) panelRef.current?.focus(); }, [active]);
-  useEscapeKey(Boolean(active), closePanel);
+  // A tool that marks its main field gets the focus there, so typing starts at once.
+  useEffect(() => {
+    if (active) (panelRef.current?.querySelector('[data-panel-focus]:not([disabled])') ?? panelRef.current)?.focus();
+  }, [active]);
+  // A hidden pane must not take the Escape that closes what covers it.
+  useEscapeKey(Boolean(active) && !paneHidden, closePanel);
 
   const closeThenRun = (handler) => {
     onClose?.();
@@ -129,12 +133,14 @@ export default function LightboxFooter({
   ].filter(Boolean);
 
   const tools = [
-    active === 'edit' && {
+    hasImageFile && {
       id: 'edit', title: 'Edit image',
       contents: <QuickImageEdit item={item}
         generateParams={quickEditParams} referenceChoices={quickEditReferenceChoices || []}
         onDone={(result, editInfo) => {
           closePanel();
+          // A sent draft is spent: drop the form, in case the viewer stays open.
+          setPanels(previous => ({ ...previous, visited: { ...previous.visited, edit: false } }));
           onClose?.();
           if (result) onQuickEditQueued?.(result, { item, instruction: editInfo?.instruction });
         }} />,

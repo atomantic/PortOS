@@ -27,7 +27,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { getProject, updateProject, updatePlanStep, recordRun, updateRun } from './local.js';
 import { enqueuePlanTask } from './agentBridge.js';
-import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
+import { cancelJob, listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 // Import the modules that DECLARE these, not the `seriesAutopilot.js` barrel that
 // forwards them (#5920): a barrel re-entry from outside the package pulls the whole
 // autopilot cluster in and is what closed the old import cycle through this file.
@@ -250,9 +250,8 @@ export function resolvePlanStepArgs(step, plan) {
 
 // In-memory dedup, same role as completionHook's inflight sets. `inflightPlanner`
 // covers the updateProject→enqueue window for the planner; `inflightPlanStep`
-// covers the getProject→recordRun window for a dispatch (released once the
-// persisted `running` step+run guard re-entry; an autopilot start keeps it until
-// the dispatch returns, so a stop can mark it and a Resume cannot join it).
+// covers a step dispatch until the tool returns, so a stop can mark it and a
+// Resume cannot start the step again before what it queued is canceled.
 // `planJobCleanups` holds the teardown for every armed long-running listener; an
 // autopilot teardown returns the series id of a run this project started.
 const inflightPlanner = new Set();
@@ -472,67 +471,110 @@ async function runPlanStep(project, step) {
   if (alreadyRunning) return;
   const dispatching = { stopped: false };
   inflightPlanStep.set(key, dispatching);
-  const startsAutopilot = step.toolName === AUTOPILOT_TOOL_NAME;
   let run;
+  let resolved;
+  let resolvedStep = step;
+  let dispatch;
+  let discarded = false;
   try {
-    if (project.status !== 'rendering') await updateProject(projectId, { status: 'rendering' });
-    await patchPlanStep(projectId, step.stepId, { status: 'running', startedAt: nowISO() }, step.expectedProductionRevision);
-    run = await recordRun(projectId, {
-      kind: 'plan-step', stepId: step.stepId, toolName: step.toolName, status: 'running',
-    });
+    try {
+      if (project.status !== 'rendering') await updateProject(projectId, { status: 'rendering' });
+      await patchPlanStep(projectId, step.stepId, { status: 'running', startedAt: nowISO() }, step.expectedProductionRevision);
+      run = await recordRun(projectId, {
+        kind: 'plan-step', stepId: step.stepId, toolName: step.toolName, status: 'running',
+      });
+      // Resolve cross-step result references in the args (#2773) so this step can
+      // consume a prior step's minted id (e.g. a created series' `result.id`). The
+      // RESOLVED step flows onward so downstream settle logic (e.g. the autopilot
+      // listener's `step.args.seriesId`) sees the concrete id, not the ref.
+      resolved = resolvePlanStepArgs(step, project.plan);
+      resolvedStep = { ...step, args: resolved.args };
+      if (!resolved.error && !dispatching.stopped) dispatch = await dispatchPlanStep(project, resolvedStep, dispatching);
+    } catch (error) {
+      // A stop can supersede a Video revision under these writes. A Resume that
+      // already bailed on the key still needs the re-fire below.
+      if (!dispatching.stopped) throw error;
+      console.log(`⚠️ CD stop ${projectId}: step "${step.stepId}" dispatch abandoned: ${error.message}`);
+    }
+    if (dispatching.stopped && !survivesStop(step, dispatch)) {
+      await discardStoppedDispatch(projectId, resolvedStep, run?.runId, dispatch);
+      discarded = true;
+    }
   } finally {
-    // The persisted 'running' step + run row now guard re-entry — release the
-    // in-memory key so a raced advance sees the persisted state and bails.
-    if (!startsAutopilot || !run) inflightPlanStep.delete(key);
-  }
-  // Resolve cross-step result references in the args (#2773) so this step can
-  // consume a prior step's minted id (e.g. a created series' `result.id`). A
-  // reference that can't be resolved is a planning error (a mis-authored plan) →
-  // fail the step and route through bounded re-plan, never dispatch a literal
-  // `{{…}}`. The RESOLVED step flows onward so downstream settle logic (e.g. the
-  // autopilot listener's `step.args.seriesId`) sees the concrete id, not the ref.
-  const resolved = resolvePlanStepArgs(step, project.plan);
-  if (resolved.error) {
     inflightPlanStep.delete(key);
+  }
+  // No-op while the project stays stopped; dispatches again if it was resumed meanwhile.
+  if (discarded) return advanceAfterPlanStepSettled(projectId);
+  // A reference that can't be resolved is a planning error (a mis-authored plan) →
+  // fail the step and route through bounded re-plan, never dispatch a literal `{{…}}`.
+  if (resolved.error) {
     await finishRun(projectId, run?.runId, 'failed', resolved.error);
     const bumped = (step.retryCount || 0) + 1;
     await patchPlanStep(projectId, step.stepId, { status: 'failed', retryCount: bumped, result: { error: resolved.error } }, step.expectedProductionRevision);
     console.error(`❌ CD plan ${projectId}: step "${step.stepId}" ${resolved.error}`);
     return handlePlanStepFailure(projectId, { ...step, retryCount: bumped });
   }
-  const resolvedStep = { ...step, args: resolved.args };
+  // Settle arms a long-running listener before its first await, so no stop can
+  // slip between releasing the key and having a listener to detach.
+  return settlePlanStepDispatch(projectId, resolvedStep, run?.runId, dispatch);
+}
+
+// Resolves to undefined, without calling the tool, when a stop lands during the service load.
+function dispatchPlanStep(project, step, dispatching) {
+  const projectId = project.id;
   console.log(`▶️  CD plan ${projectId}: dispatching step "${step.stepId}" (${step.toolName})`);
-  // Outside the request lifecycle — catch so a throw becomes a settle, never an
-  // unhandled rejection.
   const targetAbility = project.directive?.constraints?.targetAbility;
   const budgetCap = project.directive?.constraints?.budgetCap;
   // The commission form's Episodes number, enforced by the server so the planner can't widen it.
   const episodeCount = targetAbility === 'series' ? project.directive.constraints.generation?.episodeCount : null;
-  const dispatch = await loadLateBoundService('creativeToolRegistry')
-    .then(({ dispatchCreativeTool }) => dispatchCreativeTool(resolvedStep.toolName, resolvedStep.args, {
+  // Outside the request lifecycle — catch so a throw becomes a settle, never an
+  // unhandled rejection.
+  return loadLateBoundService('creativeToolRegistry')
+    .then(({ dispatchCreativeTool }) => (dispatching.stopped ? undefined : dispatchCreativeTool(step.toolName, step.args, {
       projectId,
       ...(project.workspace === 'video' ? { videoStepId: step.stepId } : {}),
       ...(targetAbility ? { targetAbility } : {}),
       ...(budgetCap != null ? { budgetCap } : {}),
       ...(episodeCount ? { episodeCount } : {}),
-    }))
+    })))
     .catch((err) => ({ ok: false, threw: true, error: err.message }));
-  if (startsAutopilot) {
-    inflightPlanStep.delete(key);
-    if (dispatching.stopped && dispatch?.ok === true && dispatch.longRunning) {
-      return discardStoppedAutopilotStart(projectId, resolvedStep, run?.runId, dispatch.result);
-    }
-  }
-  return settlePlanStepDispatch(projectId, resolvedStep, run?.runId, dispatch);
 }
 
-// Stop landed while the start call was in flight, before there was a listener to detach.
-async function discardStoppedAutopilotStart(projectId, step, runId, result) {
-  if (result?.runId && !result.alreadyRunning) cancelStartedAutopilot(projectId, step.args?.seriesId);
-  await finishRun(projectId, runId, 'failed', 'stopped while the autopilot was starting');
-  await patchPlanStep(projectId, step.stepId, { status: 'pending' }, step.expectedProductionRevision);
-  // No-op while the project stays stopped; dispatches again if it was resumed meanwhile.
-  return advanceAfterPlanStepSettled(projectId);
+// What a stop cannot take back: a finished result, or a long-running start with no
+// handle to cancel (re-running it on Resume would repeat the work).
+function survivesStop(step, dispatch) {
+  return dispatch?.ok === true
+    && (!dispatch.longRunning || (!dispatch.result?.jobId && step.toolName !== AUTOPILOT_TOOL_NAME));
+}
+
+// Stop landed while the step was dispatching, before there was a job or listener for
+// it to reach. Cancel what this dispatch started and leave the step to run on Resume.
+// The caller still holds the in-flight key, so no newer run of the step can exist.
+async function discardStoppedDispatch(projectId, step, runId, dispatch) {
+  const result = dispatch?.ok === true ? dispatch.result : null;
+  // `alreadyRunning`: the tool joined work someone else started.
+  if (result && !result.alreadyRunning) {
+    if (step.toolName === AUTOPILOT_TOOL_NAME) {
+      if (result.runId) cancelStartedAutopilot(projectId, step.args?.seriesId);
+    } else if (result.jobId) {
+      const outcome = await cancelJob(result.jobId).catch((e) => ({ ok: false, error: e.message }));
+      if (outcome?.ok === false) {
+        console.log(`⚠️ CD stop ${projectId}: cancel job ${result.jobId} failed: ${outcome.error}`);
+        // It rendered before the cancel: keep it rather than render it twice.
+        if (outcome.status === 'completed') {
+          const job = listJobs().find((j) => j.id === result.jobId) || { id: result.jobId };
+          await finishRun(projectId, runId, 'completed');
+          await patchPlanStep(projectId, step.stepId, { status: 'done', result: await finishedJobResult(job) });
+          return;
+        }
+      }
+    }
+  }
+  const stillRunning = await isCurrentPlanRun(projectId, step.stepId, runId);
+  await finishRun(projectId, runId, 'failed', 'stopped while the step was dispatching');
+  // stopProject resets the steps it saw running; this covers one marked running after its read.
+  // No revision guard: the stop itself bumped a Video project's revision.
+  if (stillRunning) await patchPlanStep(projectId, step.stepId, { status: 'pending' });
 }
 
 function describeGateRejection(step, dispatch) {

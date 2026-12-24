@@ -64,8 +64,8 @@ describe('QuickImageEdit with the unified picker', () => {
     await waitFor(() => expect(previewImagePrompt).toHaveBeenLastCalledWith(expect.objectContaining({
       referenceImageFiles: ['shot.png', 'bicycle.png', 'pin.png'],
     }), expect.anything()));
-    await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(generateImage).toHaveBeenCalledWith(expect.objectContaining({
       referenceImageFiles: ['shot.png', 'bicycle.png', 'pin.png'],
     }), { silent: true }));
