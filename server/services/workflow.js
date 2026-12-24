@@ -17,7 +17,7 @@
  *   3. plan     — replan based on current state of the repo
  *   4. audit    — quality/security audits that don't depend on planning
  *   5. build    — implement new work from the (now fresh) plan
- *   6. report   — externalize status (JIRA, briefing, etc.)
+ *   6. report   — externalize status (JIRA, releases, etc.)
  *   7. ambient  — recurring jobs that don't fit the dev-loop ordering
  */
 
@@ -63,7 +63,7 @@ export const WORKFLOW_STAGES = [
     label: 'Review',
     description: 'Review existing in-flight work — open pull requests and the current codebase — before planning new work.',
     taskTypes: ['pr-reviewer', 'code-reviewer-a', 'code-reviewer-b', 'reference-watch'],
-    jobIds: ['job-brain-review']
+    jobIds: []
   },
   {
     id: 'plan',
@@ -94,9 +94,9 @@ export const WORKFLOW_STAGES = [
   {
     id: 'report',
     label: 'Report',
-    description: 'Externalize status — JIRA tickets, daily briefing, releases — once the build cycle has settled.',
+    description: 'Externalize status — JIRA tickets, releases — once the build cycle has settled.',
     taskTypes: ['jira-sprint-manager', 'jira-status-report', 'do-release'],
-    jobIds: ['job-daily-briefing', 'job-datadog-error-monitor']
+    jobIds: ['job-datadog-error-monitor']
   },
   {
     id: 'ambient',
@@ -106,8 +106,7 @@ export const WORKFLOW_STAGES = [
     jobIds: [
       'job-github-repo-maintenance',
       'job-system-health-check',
-      'job-autobiography-prompt',
-      'job-goal-check-in'
+      'job-autobiography-prompt'
     ]
   }
 ];

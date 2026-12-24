@@ -72,9 +72,6 @@ export function jobToFormValues(job, { showTaskMetadata = false } = {}) {
       : job.taskMetadata || {},
     command: job.command || ''
   };
-  if (job.id === 'job-daily-briefing') {
-    values.config = { dailyJoke: false, dailyQuote: false, dailyImage: false, ...job.config };
-  }
   return values;
 }
 

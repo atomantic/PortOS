@@ -42,7 +42,6 @@ const LEGACY_TAB_LOADING_GUARD_ALLOWLIST = new Set([
   'brain/tabs/SpotifyTab.jsx',
   'brain/tabs/TrustTab.jsx',
   'brain/tabs/YoutubeTab.jsx',
-  'cos/tabs/BriefingTab.jsx',
   'cos/tabs/DigestTab.jsx',
   'cos/tabs/MemoryGraph.jsx',
   'cos/tabs/RunEventsTab.jsx',

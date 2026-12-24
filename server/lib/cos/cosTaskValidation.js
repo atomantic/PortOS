@@ -31,7 +31,6 @@ import {
   normalizeReviewerModels,
 } from '../reviewerConfig.js';
 import { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidation.js';
-import { calendarDateSchema, } from '../sharedSchemas.js';
 import {
   CLAIM_OVERRIDE_CONTEXT_MAX_CHARS,
   cosTaskTypeSchema,
@@ -505,16 +504,6 @@ export const cosTaskListQuerySchema = paginationQuerySchema.extend({
 export const cosTaskCompletedQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25) });
 
 export const cosCachedHealthQuerySchema = z.object({ cachedHealth: z.literal('1').optional() });
-
-export const cosBriefingDateParamsSchema = z.object({
-  date: calendarDateSchema
-});
-
-// A briefing is prose the Daily Briefing agent writes once a day; 200k chars is far above any real one.
-export const COS_BRIEFING_CONTENT_MAX_CHARS = 200_000;
-export const cosBriefingBodySchema = z.object({
-  content: z.string().trim().min(1).max(COS_BRIEFING_CONTENT_MAX_CHARS)
-});
 
 // `since` is the client's last-visit marker (ISO-8601). Optional and tolerant:
 // `getWhileAwayActivity` already clamps an absent/garbage/future marker to a
