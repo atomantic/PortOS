@@ -24,12 +24,6 @@ function getConfidenceColor(confidence) {
   return 'text-gray-400';
 }
 
-function getConfidenceBg(confidence) {
-  if (confidence >= 0.8) return 'bg-port-success';
-  if (confidence >= 0.6) return 'bg-port-warning';
-  return 'bg-gray-500';
-}
-
 export default function PersonalityMap({ traits, confidence, providers, onAnalyze }) {
   const [analyzing, setAnalyzing] = useState(false);
   // Providers load asynchronously in the parent, so the default is derived each
@@ -225,7 +219,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
                   cx={x}
                   cy={y}
                   r="5"
-                  className={getConfidenceBg(getDimensionConfidence(trait))}
+                  className={`fill-current ${getConfidenceColor(getDimensionConfidence(trait))}`}
                 />
               ))}
 
