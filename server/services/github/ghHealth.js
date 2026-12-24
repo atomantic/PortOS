@@ -136,7 +136,7 @@ export function classifyGhError(error) {
 export function ghRemedy(status, { hostname = null } = {}) {
   switch (status) {
     case 'not-installed':
-      return 'Install the GitHub CLI (brew install gh) to let PortOS read pull requests and issues.';
+      return 'Install the GitHub CLI from Settings › Software to let PortOS read pull requests and issues.';
     case 'not-authenticated':
       // gh keeps one credential per host, and SSH access to a repo's git remote
       // grants no API access — so an enterprise host needs its own login.
@@ -342,10 +342,13 @@ export async function getPinnedGitHubAuth() {
 }
 
 /** Test seam — drops the memoized probe results. */
-export function __resetGhHealthCache() {
+/** Drop cached verdicts after the active login changes (an account switch). */
+export function forgetGitHubAuthStatus() {
   ghHealthCache.clear();
   ghAuthStatusCache.clear();
 }
+
+export const __resetGhHealthCache = forgetGitHubAuthStatus;
 
 /**
  * Gate for a forge-dependent scheduled job (#3358). Runs the probe and, when the

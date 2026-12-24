@@ -73,12 +73,12 @@ router.get('/:id/generate', asyncHandler(async (req, res) => {
   res.json(getGenerateJob(req.params.id));
 }));
 
-// Backward-compatible by default: returns the full boards array. When a client
+// Returns board cards; `?view=full` returns the boards. When a client
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(moodBoardListQuerySchema, req.query);
-  const boards = query.view === 'summary' ? await listBoardSummaries() : await listBoards();
+  const boards = query.view === 'full' ? await listBoards() : await listBoardSummaries();
   if (!isPaginationRequested(query)) {
     return res.json(boards);
   }

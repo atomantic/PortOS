@@ -65,6 +65,12 @@ Paste `guidance` and `relight` into shot prompts or notes only when asked. Adopt
 
 Read the work or project again. Confirm that the saved look carries the adopted values and that the other controls and the shot's camera direction are unchanged. To compare the take with the reference over time, run `POST /api/video-gen/look-compare` with `{"source":{"kind":"video","id":"<take>","trim":{"startSec":0,"endSec":4}},"target":{"kind":"image","id":"<reference>.png"}}`, adding `"candidate"` for a re-rendered take. It is read-only (#25118) and the studio's **Compare look** panel shows the same measurement.
 
+## Compare look
+
+`POST /api/video-gen/look-compare` is read-only and calls no provider. Body `{source, target, candidate?, samples?}`. A ref is `{kind:"image"|"video", id, trim?:{startSec?, endSec?, fromEnd?}, stage?:"original"|"rendered"}`: `id` is a gallery file name, a Media History id or a video file name. Trim seconds are clamped to the clip; `fromEnd:true` counts both bounds back from the end. `samples` is 1 to 12 (default 5) frames at the midpoints of equal slices.
+
+The answer has `target`, `source` and `candidate` (null when absent), each `{status:"ok", stage, kind, window, cuts, samples, unavailable, summary, vsTarget, observations}` or `{status:"unavailable", code, reason}` with `MEDIA_NOT_FOUND`, `MEDIA_UNREADABLE`, `TRIM_EMPTY`, `DECODE_FAILED`, `FFMPEG_UNAVAILABLE` or `MEASURE_FAILED`. Luma, cast (`chromaU`, `chromaV`), `chroma` and clip shares are fractions of full scale; `hueDeg` is degrees, null when near neutral. `summary` carries the mean, per-stat `spread` and per-cut `segments`; `acrossCut` marks a window crossing a cut. `vsTarget` is source minus target per sample with `start`, `mean` and `largest`. `observations` are prompts to look, not verdicts.
+
 ## Known traps
 
 - `LOOK_FRAME_NOT_FOUND` (400) is raised when a filename is not in the gallery or Media History. `LOOK_FRAME_TIME` (400) is raised when a time is past the end of the video. `LOOK_FRAME_NOT_LOCAL` (422) is raised for a Mood Board pin with no local image.

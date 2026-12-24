@@ -50,6 +50,18 @@ export async function listCodeAnimationJobsByMoodBoard(moodBoardId, { limit = 50
   return rows;
 }
 
+/** `{ id, name }` of the jobs whose soundtrack is this library track. */
+export async function listCodeAnimationJobsByTrack(trackId) {
+  const { rows } = await query(
+    `SELECT id, COALESCE(NULLIF(title, ''), LEFT(concept, 120)) AS name
+       FROM code_animation_jobs
+      WHERE data->'soundtrack'->>'trackId' = $1 OR data->'input'->'audio'->>'trackId' = $1
+      ORDER BY created_at DESC, id DESC`,
+    [trackId],
+  );
+  return rows;
+}
+
 export async function listRunningCodeAnimationJobIds() {
   const { rows } = await query("SELECT id FROM code_animation_jobs WHERE status = 'running'");
   return rows.map(({ id }) => id);

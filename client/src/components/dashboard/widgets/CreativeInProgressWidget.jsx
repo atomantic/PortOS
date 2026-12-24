@@ -62,12 +62,12 @@ const newest = (suite, list) => async (limit, visits) => {
 
 const fetchMusicVideo = newest('music-video', (limit) => listMusicVideoProjectSummaries({ limit, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
 const fetchFilm = async () => itemsOf(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
-const fetchCreativeDirector = async () => itemsOf(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
+const fetchCreativeDirector = async () => itemsOf(await listCreativeDirectorProjects({ silent: true }));
 const fetchPipelineIssues = newest('pipeline-issue', (limit) => listRecentPipelineIssues({ limit, status: 'draft,running,needs-review' }, { silent: true }));
 const fetchCodeAnimation = newest('code-animation', (limit) => listCodeAnimationProjects({ limit, kind: 'film', sort: 'updated' }));
 const fetchStories = newest('story-builder', (limit) => listStorySessionsPage({ limit, status: 'in-progress' }, { silent: true }));
 const fetchStoryboards = newest('storyboard', (limit) => listStoryboards({ silent: true }, { limit, offset: 0 }));
-const fetchMoodBoards = newest('mood-board', (limit) => listMoodBoards({ view: 'summary', limit, silent: true }));
+const fetchMoodBoards = newest('mood-board', (limit) => listMoodBoards({ limit, silent: true }));
 // Pictures come first: a strip of thumbnails says more than a strip of titles.
 const fetchIdeas = async () => {
   const ideas = itemsOf(await listSketches({ unrated: true, limit: 12 }, { silent: true }));

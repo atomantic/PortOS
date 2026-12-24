@@ -202,7 +202,8 @@ export const panel = (key) => within(screen.getByRole('tabpanel', { name: PANELS
 
 // The header has no landmark role; its bar is the only one on the page.
 const header = () => within(document.querySelector('.port-studio-bar'));
-export const saveScriptButton = () => header().getByRole('button', { name: 'Save script' });
+// Shown only while there are unsaved changes.
+export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
 export const saveScript = () => fireEvent.click(saveScriptButton());
 export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });

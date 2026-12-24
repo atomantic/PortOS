@@ -111,3 +111,9 @@ export const startGitHubSignIn = (host, options = {}) =>
 export const gitHubSignInEventsUrl = (jobId) => `/api/github/sign-in/${encodeURIComponent(jobId)}/events`;
 export const cancelGitHubSignIn = (jobId, options = {}) =>
   request(`/github/sign-in/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
+
+// Switch gh's active login on a host from the UI (`gh auth switch`): list the keyring logins, then pick one.
+export const getGitHubLogins = (host = 'github.com', options = {}) =>
+  request(`/github/logins?host=${encodeURIComponent(host)}`, options);
+export const switchGitHubAccount = (host, login, options = {}) =>
+  request('/github/switch', { method: 'POST', body: JSON.stringify({ host, login }), ...options });
