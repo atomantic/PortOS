@@ -49,11 +49,12 @@ describe('migration 534: move edited job skill markdown into the jobs', () => {
     expect(readJobs()[0].promptTemplate).toBe('Tasks to perform:\nScan the repos.');
   });
 
-  it('lets the markdown win over a prompt already on the job, the one that ran before', async () => {
+  it('lets the markdown win as it did before, and saves the prompt it masked beside it', async () => {
     writeJobs([{ id: 'job-datadog-error-monitor', promptTemplate: 'typed in the editor' }]);
     writeSkill('datadog-error-monitor', DATADOG_MD);
     await migration.up({ rootDir });
     expect(readJobs()[0].promptTemplate).toBe(DATADOG_PROMPT);
+    expect(readFileSync(skillPath('datadog-error-monitor.replaced-job-prompt'), 'utf8')).toBe('typed in the editor');
   });
 
   it('does not copy a markdown file that matches its shipped snapshot, or one with no usable section', async () => {

@@ -12,14 +12,16 @@
  *
  * Not copied: a file that matches a retired shipped body, or the `.shipped` snapshot of
  * the last shipped body, is an untouched default; a file with no usable section never ran.
- * The markdown file is never deleted, so the user's text stays on disk either way. A job
+ * The markdown file is never deleted, so the user's text stays on disk either way. The job's
+ * own prompt, which the markdown masked, may be the user's text too, so it is saved beside the
+ * markdown as <skill>.replaced-job-prompt.md before the job file changes. A job
  * whose stored prompt already equals the copy is left alone, so a second run writes nothing.
  * The job file is written once, atomically, after every job is computed.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
+import { readJsonOrNull, writeJsonAtomic, writeTextAtomic } from './_lib.js';
 
 // Bodies the DataDog markdown shipped with before the fenced inline prompt (#20596). A copy of
 // one is an untouched default, so it stays out of the job.
@@ -86,6 +88,7 @@ export default {
       if (prompt === null) continue;
       const job = jobsDoc.jobs.find((entry) => entry?.id === jobId);
       if (!job || job.promptTemplate === prompt) continue;
+      if (job.promptTemplate) await writeTextAtomic(join(skillsDir, `${skill}.replaced-job-prompt.md`), job.promptTemplate);
       job.promptTemplate = prompt;
       job.updatedAt = new Date().toISOString();
       copied.push(jobId);

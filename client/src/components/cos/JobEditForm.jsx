@@ -170,7 +170,7 @@ export default function JobEditForm({
           onChange={dataInputs => setEditData(d => ({ ...d, dataInputs }))}
         />
       )}
-      {isAgent && !job?.portosOnly && (
+      {isAgent && (
         <JobFormFieldsEditor
           fields={editData.formFields}
           onChange={formFields => setEditData(d => ({ ...d, formFields }))}

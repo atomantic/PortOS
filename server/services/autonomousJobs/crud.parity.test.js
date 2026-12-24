@@ -127,16 +127,6 @@ describe('autonomous job schema and CRUD parity', () => {
       expect(data.jobs[0]).toMatchObject({ maintenance: shipped.maintenance, whenDisabled: shipped.whenDisabled })
     })
 
-    it('re-pins appId, taskMetadata and formFields on a portosOnly built-in', async () => {
-      // No shipped job is portosOnly any more (#25790), so the contract is pinned on a synthetic built-in.
-      const { pinStructuralFields } = await import('./defaults.js')
-      const builtIn = { type: 'agent', appId: 'portos', portosOnly: true, taskMetadata: { useWorktree: true }, formFields: [{ key: 'depth' }] }
-      const job = { ...builtIn, appId: 'example-app', taskMetadata: { useWorktree: false }, formFields: [] }
-      expect(pinStructuralFields(job, builtIn)).toBe(true)
-      expect(job).toMatchObject({ appId: 'portos', taskMetadata: builtIn.taskMetadata, formFields: builtIn.formFields })
-      expect(pinStructuralFields(job, builtIn)).toBe(false)
-    })
-
     it('still lets a custom job change its type', async () => {
       const created = await createJob(createCosJobSchema.parse(sampleValues))
       const saved = await updateJob(created.id, { type: 'shell', command: 'pm2 jlist' })

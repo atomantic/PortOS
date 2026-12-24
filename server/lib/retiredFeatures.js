@@ -123,7 +123,7 @@ export const RETIRED_FEATURES = Object.freeze([
     id: 'job-skill-files',
     label: 'Job skill prompt files',
     retiredIn: 'v10.0.0',
-    description: 'The markdown prompt overrides the Job Skills editor saved for built-in jobs. Each edited file was copied into its job\'s prompt at upgrade, so the files are only a record.',
+    description: 'The markdown prompt overrides the Job Skills editor saved for built-in jobs. Each edited file was copied into its job\'s prompt at upgrade, and the prompt it replaced was saved beside it, so the files are only a record.',
     dataDirs: Object.freeze(['prompts/skills/jobs']),
     tables: Object.freeze([]),
   }),

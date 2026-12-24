@@ -366,8 +366,7 @@ function applyAdditiveFields(existing, defaultJob) {
 
 /**
  * Overwrite `job`'s code-contract fields from its shipped definition: every
- * `JOB_STRUCTURAL_FIELDS` entry the built-in declares, plus `taskMetadata` and
- * `formFields` for `portosOnly` jobs. Shared by the load-time merge and
+ * `JOB_STRUCTURAL_FIELDS` entry the built-in declares. Shared by the load-time merge and
  * `updateJob`, so a PUT response always matches what the next load would
  * persist. Returns true when anything changed.
  */
@@ -377,14 +376,6 @@ function pinStructuralFields(job, builtIn) {
     if (Object.hasOwn(builtIn, field) && job[field] !== builtIn[field]) {
       job[field] = builtIn[field]
       changed = true
-    }
-  }
-  if (builtIn.portosOnly) {
-    for (const field of ['taskMetadata', 'formFields']) {
-      if (JSON.stringify(job[field]) !== JSON.stringify(builtIn[field])) {
-        job[field] = builtIn[field]
-        changed = true
-      }
     }
   }
   return changed
