@@ -307,6 +307,20 @@ describe('a hosted video render accepted before a restart', () => {
     expect(api).toMatchObject({ submits: 1, cancels: 1 });
   });
 
+  it('is canceled at the provider when the restart comes while its cancel waits for the lane', async () => {
+    const id = await failedButAccepted();
+    api.status = never;
+    const { jobId: ahead } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    await waitFor(() => saved(ahead)?.remoteRequest);
+    await mediaJobQueue.checkRemoteRequestAgain(id);
+    await expect(mediaJobQueue.cancelJob(id)).resolves.toEqual({ ok: true, status: 'canceling' });
+    expect(saved(id)).toMatchObject({ status: 'queued', cancelRequested: true });
+    api.status = done;
+    await restart();
+    await settles(id, 'canceled');
+    expect(api).toMatchObject({ submits: 2, cancels: 1 });
+  });
+
   it('leaves none of its uploaded pictures behind', async () => {
     mkdirSync(join(tempDataDir, 'uploads'), { recursive: true });
     const uploads = ['start.png', 'end.png'].map((name) => join(tempDataDir, 'uploads', name));

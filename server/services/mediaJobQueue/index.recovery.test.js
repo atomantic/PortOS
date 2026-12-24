@@ -597,12 +597,15 @@ describe('mediaJobQueue', () => {
     expect(JSON.parse(readFileSync(path, 'utf8')).jobs).toEqual([completed]);
   });
 
-  it('boot recovery: a running job under a maintenance hold is archived with its inputs, never failed or replayed', async () => {
+  it('boot recovery: a running job under a maintenance hold is archived with its inputs, never stopped, failed or replayed', async () => {
     const id = '00000000-0000-4000-8000-000000000103';
     const uploads = join(tempDataDir, 'uploads');
     mkdirSync(uploads, { recursive: true });
     const staged = join(uploads, 'held-frame.png');
     writeFileSync(staged, 'staged');
+    // The start stops the render of each directory here and deletes the directory.
+    const detached = join(tempDataDir, 'videos', '.detached', id);
+    mkdirSync(detached, { recursive: true });
     writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
       id, kind: 'video', status: 'running',
       queuedAt: '2026-04-30T10:00:00.000Z', startedAt: '2026-04-30T10:00:01.000Z',
@@ -621,6 +624,7 @@ describe('mediaJobQueue', () => {
       expect(saved).toMatchObject({ id, status: 'running' });
       expect(saved).not.toHaveProperty('completedAt');
       expect(existsSync(staged)).toBe(true);
+      expect(existsSync(detached)).toBe(true);
       expect(stubs.generateVideo).not.toHaveBeenCalled();
     } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
   });

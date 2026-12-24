@@ -114,6 +114,15 @@ describe('busy-provider requeue (#24580)', () => {
     expect(mediaJobQueue.getJob(jobId).transientAttempts).toBeUndefined();
   });
 
+  it('does not start a chained clip again by itself, since its first chunks can be finished', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    scriptCli(stubs.generateChainedVideo, videoGenEvents, [{ error: BUSY, notRendered: true }], 'local');
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { modelId: 'example-mlx', prompt: 'a harbour', chunks: 2 } });
+    await waitFor(() => ['failed', 'completed'].includes(status(jobId)));
+    expect(status(jobId)).toBe('failed');
+    expect(stubs.generateChainedVideo).toHaveBeenCalledOnce();
+  });
+
   it('requeues an unbilled fal 429 on submit, but never resends a 5xx with an unreadable submit response', async () => {
     mediaJobQueue.setTransientRetryDelaysForTests([10, 10, 10, 10]);
     scriptCli(stubs.generateImageFal, imageGenEvents, [
