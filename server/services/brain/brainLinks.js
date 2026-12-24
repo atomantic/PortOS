@@ -6,6 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import * as repoCloner from '../repoCloner.js';
 import { defaultLinkTitle, deriveRepoLinkFields } from '../../lib/repoLinkFields.js';
 import { normalizeRepoIntake } from '../../lib/repoIntakeActions.js';
+import { patchIfUrl } from '../../lib/brainLinkLocalFields.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 
 // Matches the client's clone stall window (#5442). Past it, a `cloning` record
@@ -174,7 +175,7 @@ export async function cloneRepoInBackground(linkId, url) {
       // Load the CoS task graph only when a successful clone requests intake.
       await import('../repoIntake.js')
         .then(({ runRepoIntake }) => runRepoIntake(link, link.repoIntake))
-        .then(patch => (Object.keys(patch).length ? storage.updateLink(linkId, patch) : null))
+        .then(patch => (Object.keys(patch).length ? storage.updateLinkWith(linkId, patchIfUrl(url, patch)) : null))
         .catch(err => console.error(`❌ Post-clone intake failed for ${linkId}: ${err.message}`));
     })
     .catch(async (err) => {

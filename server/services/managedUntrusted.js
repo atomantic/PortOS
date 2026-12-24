@@ -144,8 +144,8 @@ export async function startRepoScanForApp(auth, body) {
   requireRepoScan(auth);
   const url = normalizeManagedRepoUrl(body.url);
   if (!url) throw badRequest('Only https://github.com/<owner>/<repo> URLs can be scanned.', 'MANAGED_UNTRUSTED_REPO_URL');
-  const [storage, brainLinks, { queueMalwareScan }] = await Promise.all([
-    import('./brain/brainStorage.js'), import('./brain/brainLinks.js'), import('./repoIntake.js'),
+  const [storage, brainLinks, { queueMalwareScan }, { patchIfUrl }] = await Promise.all([
+    import('./brain/brainStorage.js'), import('./brain/brainLinks.js'), import('./repoIntake.js'), import('../lib/brainLinkLocalFields.js'),
   ]);
   const existing = await storage.getLinkByUrl(url);
   if (!existing) {
@@ -163,7 +163,7 @@ export async function startRepoScanForApp(auth, body) {
   if (!activeScan) {
     if (link.cloneStatus === 'cloned') {
       const queued = await queueMalwareScan(link);
-      if (queued.queued) link = await storage.updateLink(link.id, queued.linkPatch);
+      if (queued.queued) link = await storage.updateLinkWith(link.id, patchIfUrl(url, queued.linkPatch)) ?? link;
       else if (queued.reason === 'not-cloned') {
         // The recorded clone is gone from disk; clone again, and the stored intake queues the scan.
         link = await brainLinks.cloneRepoInBackground(link.id, url) ?? link;
