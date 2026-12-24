@@ -190,6 +190,20 @@ describe('dock menus', () => {
   });
 });
 
+describe('the Arrange menu of a pane near the bottom of the window', () => {
+  it('scrolls inside the window, so its last choices can be reached', () => {
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Arrange Stage' });
+    trigger.getBoundingClientRect = () => ({ bottom: window.innerHeight - 40, right: 600 });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole('menu', { name: 'Arrange Stage' });
+    const top = parseFloat(menu.style.top);
+    expect(top).toBe(window.innerHeight - 240);
+    expect(menu.style.maxHeight).toBe(`calc(100dvh - ${top + 8}px)`);
+    expect(menu).toHaveClass('overflow-y-auto');
+  });
+});
+
 describe('keyboard focus after a layout change', () => {
   const panelIds = ['shots', 'prompt', 'stage', 'script', 'cast'];
   const titleOf = (id) => id[0].toUpperCase() + id.slice(1);
