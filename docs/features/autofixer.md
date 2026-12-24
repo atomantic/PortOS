@@ -7,7 +7,7 @@ It runs as its own process, `portos-autofixer`, so it keeps working when `portos
 ## What it does
 
 1. Every 15 minutes it looks for registered processes that PM2 reports as `errored`.
-2. It gives the last error log lines to the provider selected in **Settings → Autofixer**, which works in an isolated checkout. Only a Claude Code or Codex CLI provider can run a repair.
+2. It gives the last log lines to the provider selected in **Settings → Autofixer**, which works in an isolated checkout. Only a Claude Code or Codex CLI provider can run a repair.
 3. It validates the patch and runs your verify command, if you set one.
 4. It stages the patch for review, or applies it if you turned that on.
 
