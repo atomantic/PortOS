@@ -9,7 +9,8 @@ import { execFileSync } from 'child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { commandExists, ensureFfmpeg, wingetFfmpegCandidates } from './ensure-ffmpeg.js';
+import { commandExists, ensureFfmpeg } from './ensure-ffmpeg.js';
+import { wingetFfmpegCandidates } from '../lib/wingetFfmpeg.js';
 
 const SCRIPT = join(import.meta.dirname, 'ensure-ffmpeg.js');
 
