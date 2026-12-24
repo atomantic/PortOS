@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
 import { initFableLoomSceneImageHook, __testing as sceneImageHookTesting } from '../fableLoomSceneImageHook.js';
+import { initFableLoomSceneVideoHook, __testing as sceneVideoHookTesting } from '../fableLoomSceneVideoHook.js';
+import { withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { fableLoomRunEvents } from './runEvents.js';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import {
   _resetProductionBatchRuns,
@@ -207,6 +209,20 @@ describe('fableLoom production service', () => {
     queueMocks.enqueueJob.mockImplementation(() => ({ jobId: `job-${nextJobId++}`, position: 1, status: 'queued' }));
     queueMocks.cancelJob.mockResolvedValue({ ok: true, status: 'canceled' });
   });
+
+  // The opening scene offers a choice between two endings.
+  const decisionLoom = () => {
+    const loom = structuredClone(sampleLoom);
+    const [episode] = loom.episodes;
+    episode.nodes[0].playbackMode = 'decision';
+    episode.nodes[0].transitions.push({ id: 'tr-2', targetNodeId: 'node-3', intent: 'Turn back' });
+    episode.nodes.push({ ...episode.nodes[1], id: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    const [opening, ending] = episode.storyOutline.scenes;
+    opening.playbackMode = 'decision';
+    opening.transitions.push({ targetKey: 'node-3', intent: 'Turn back' });
+    episode.storyOutline.scenes.push({ ...ending, key: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    return loom;
+  };
 
   // Completes every queued job until the batch is over.
   const finishBatch = (run) => vi.waitFor(() => {
@@ -604,17 +620,8 @@ describe('fableLoom production service', () => {
   });
 
   it('renders a live conversation scene that has no clips yet', async () => {
-    const loom = structuredClone(sampleLoom);
-    const [episode] = loom.episodes;
-    Object.assign(episode.nodes[0], {
-      playbackMode: 'decision', interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' },
-    });
-    episode.nodes[0].transitions.push({ id: 'tr-2', targetNodeId: 'node-3', intent: 'Turn back' });
-    episode.nodes.push({ ...episode.nodes[1], id: 'node-3', title: 'Node 3', endingLabel: 'Back' });
-    const [opening, ending] = episode.storyOutline.scenes;
-    opening.playbackMode = 'decision';
-    opening.transitions.push({ targetKey: 'node-3', intent: 'Turn back' });
-    episode.storyOutline.scenes.push({ ...ending, key: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    const loom = decisionLoom();
+    loom.episodes[0].nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };
     loom.defaultVoiceId = 'example-voice';
     records.getLoom.mockResolvedValue(loom);
 
@@ -904,18 +911,10 @@ describe('fableLoom production service', () => {
   });
 
   it('renders an episode with a path back to its opening scene to the end', async () => {
-    const loom = structuredClone(sampleLoom);
+    const loom = decisionLoom();
     const [episode] = loom.episodes;
-    Object.assign(episode.nodes[0], { playbackMode: 'decision', transitions: [
-      { id: 'tr-1', targetNodeId: 'node-2', intent: 'Go forward' }, { id: 'tr-2', targetNodeId: 'node-3', intent: 'Look around' },
-    ] });
-    episode.nodes.push({ ...episode.nodes[0], id: 'node-3', title: 'Node 3', playbackMode: 'cut',
-      transitions: [{ id: 'tr-3', targetNodeId: 'node-1', intent: 'Go back' }] });
-    const [opening] = episode.storyOutline.scenes;
-    opening.playbackMode = 'decision';
-    opening.transitions = [{ targetKey: 'node-2', intent: 'Go forward' }, { targetKey: 'node-3', intent: 'Look around' }];
-    episode.storyOutline.scenes.push({ ...opening, key: 'node-3', title: 'Node 3', playbackMode: 'cut',
-      transitions: [{ targetKey: 'node-1', intent: 'Go back' }] });
+    Object.assign(episode.nodes[2], { playbackMode: 'cut', isEnding: false, endingLabel: '', transitions: [{ id: 'tr-3', targetNodeId: 'node-1', intent: 'Go back' }] });
+    Object.assign(episode.storyOutline.scenes[2], { isEnding: false, endingLabel: '', transitions: [{ targetKey: 'node-1', intent: 'Go back' }] });
     records.getLoom.mockResolvedValue(loom);
 
     const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
@@ -923,6 +922,39 @@ describe('fableLoom production service', () => {
     expect(run.status).toBe('completed');
     expect(queueMocks.enqueueJob.mock.calls.map(([job]) => job.params.fableLoom).filter(({ role }) => role === 'image')
       .map(({ nodeId }) => nodeId)).toEqual(['node-1', 'node-2', 'node-3']);
+  });
+
+  it('renders a hold loop in the old shape once and keeps the other loops', async () => {
+    const loom = decisionLoom();
+    const [node] = loom.episodes[0].nodes;
+    node.playbackAssets = {
+      holdLoopVideoHistoryIds: ['portrait-loop', 'other-loop'], audioOccupancy: { 'portrait-loop': { durationMs: 5000 } },
+    };
+    records.getLoom.mockResolvedValue(loom);
+    videoHistoryMocks.loadHistory.mockResolvedValue([{ id: 'portrait-loop', width: 576, height: 1024 }]);
+    records.attachNodePlaybackAsset.mockImplementation(async (_loomId, _episodeId, nodeId, clip) => {
+      const target = loom.episodes[0].nodes.find(({ id }) => id === nodeId);
+      return Object.assign(target, withPlaybackClip(target, clip));
+    });
+    sceneVideoHookTesting.reset();
+    initFableLoomSceneVideoHook();
+    onTestFinished(() => sceneVideoHookTesting.reset());
+    const hold = async () => (await planEpisodeProduction('loom-1', 'ep-1')).plannedAssets.find(({ role }) => role === 'hold');
+    expect(await hold()).toMatchObject({ existingAssetId: 'portrait-loop', status: 'ready' });
+
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['video_hold'] });
+    await vi.waitFor(() => expect(run.assets.some(({ status }) => status === 'queued')).toBe(true));
+    for (const [job] of queueMocks.enqueueJob.mock.calls.filter(([{ kind }]) => kind === 'image')) {
+      queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', kind: 'image', params: {}, result: { filename: `${job.params.fableLoom.nodeId}.png` } });
+    }
+    await vi.waitFor(() => expect(queueMocks.enqueueJob.mock.calls.some(([{ kind }]) => kind === 'video')).toBe(true));
+    const [job] = queueMocks.enqueueJob.mock.calls.map(([call]) => call).filter(({ kind }) => kind === 'video');
+    queueMocks.mediaJobEvents.emit('completed', { id: 'job-2', kind: 'video', params: job.params, result: { generationId: 'landscape-loop' } });
+    await sceneVideoHookTesting.settled();
+
+    expect(node.playbackAssets.holdLoopVideoHistoryIds).toEqual(['landscape-loop', 'other-loop']);
+    expect(node.playbackAssets.audioOccupancy).toEqual({});
+    expect(await hold()).toMatchObject({ existingAssetId: 'landscape-loop', status: 'already_rendered' });
   });
 
   it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {

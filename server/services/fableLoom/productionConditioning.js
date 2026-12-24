@@ -75,6 +75,8 @@ export function productionTag(run, asset) {
   if (asset.type === 'image') tag.role = 'image';
   if (asset.type !== 'image' && asset.role) tag.role = asset.role;
   if (asset.transitionId) tag.transitionId = asset.transitionId;
+  // A scene can have several hold loops, so the save has to know which one this render is for.
+  if (asset.role === 'hold' && asset.existingAssetId) tag.replaces = asset.existingAssetId;
   return tag;
 }
 
