@@ -28,9 +28,9 @@ const params = { mode: 'higgsfield', prompt: 'A dancer turns', musicVideo: { pro
 
 beforeEach(() => {
   vi.stubEnv('HIGGSFIELD_API_KEY', 'example-key');
-  api = { submits: 0, cancels: 0, status: never };
+  api = { submits: 0, cancels: 0, status: never, clip: () => new Response('clip') };
   vi.stubGlobal('fetch', vi.fn(async (url) => {
-    if (url === CLIP) return new Response('clip');
+    if (url === CLIP) return api.clip();
     if (url.endsWith('/status')) return api.status();
     if (url.endsWith('/cancel')) { api.cancels += 1; return new Response(null, { status: 202 }); }
     if (api.refuseSubmit) return new Response(null, { status: 401 });
@@ -65,6 +65,11 @@ async function acceptThenRestart(status, { beforeBoot = () => {} } = {}) {
   beforeBoot();
   await restart(snapshot);
   return jobId;
+}
+async function retry(id, body = {}) {
+  const { retryMediaJob } = await import('../mediaJobRetry/retryMediaJob.js');
+  await waitFor(() => saved(id)?.status === 'failed');
+  return retryMediaJob(mediaJobQueue.getJob(id), body);
 }
 const settles = (id, status) => waitFor(() => mediaJobQueue.getJob(id)?.status === status);
 
@@ -123,6 +128,33 @@ describe('a hosted video render accepted before a restart', () => {
     expect(saved(id)).not.toHaveProperty('remoteRequest');
   });
 
+  it('is given up at the second look for a file that the provider deleted, and Retry then renders anew', async () => {
+    Object.assign(api, { status: done, clip: () => new Response(null, { status: 404 }) });
+    const { jobId: id } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    await settles(id, 'failed');
+    expect(mediaJobQueue.getJob(id).error).toMatch(/HTTP 404.*does not pay for a new one$/);
+
+    await expect(retry(id)).resolves.toMatchObject({ jobId: id });
+    await settles(id, 'failed');
+    expect(mediaJobQueue.getJob(id).error).toMatch(/^Higgsfield no longer has this clip: .*HTTP 404.*look for hf-1 in your Higgsfield account.*Retry renders it again at the normal price$/);
+    expect(api.submits).toBe(1);
+    const settled = readFileSync(jobsFile());
+    const { jobId: next } = await retry(id);
+    await settles(next, 'failed');
+    expect(next).not.toBe(id);
+    expect(api.submits).toBe(2);
+
+    await restart(settled);
+    await expect(mediaJobQueue.removeFailedCanceledJobs({ kind: 'video' })).resolves.toEqual({ deletedIds: [id], skipped: 0 });
+  });
+
+  it('is kept when a second look is refused its file', async () => {
+    const id = await acceptThenRestart(done, { beforeBoot: () => { api.clip = () => new Response(null, { status: 403 }); } });
+    await settles(id, 'failed');
+    expect(mediaJobQueue.getJob(id).error).toMatch(/HTTP 403.*does not pay for a new one$/);
+    expect(saved(id)).toHaveProperty('remoteRequest');
+  });
+
   it.each([
     ['refuses the status read', () => new Response(null, { status: 401 }), () => {}],
     ['has no API key', done, () => vi.stubEnv('HIGGSFIELD_API_KEY', '')],
@@ -133,9 +165,7 @@ describe('a hosted video render accepted before a restart', () => {
     await expect(mediaJobQueue.removeFailedCanceledJobs({ kind: 'video' })).resolves.toMatchObject({ deletedIds: [], skipped: 1 });
     vi.stubEnv('HIGGSFIELD_API_KEY', 'example-key');
     api.status = done;
-    const { retryMediaJob } = await import('../mediaJobRetry/retryMediaJob.js');
-    await waitFor(() => saved(id)?.status === 'failed');
-    await expect(retryMediaJob(mediaJobQueue.getJob(id), {})).resolves.toMatchObject({ jobId: id, retriedFrom: id });
+    await expect(retry(id)).resolves.toMatchObject({ jobId: id, retriedFrom: id });
     await settles(id, 'completed');
     expect(api).toMatchObject({ submits: 1, cancels: 0 });
   });

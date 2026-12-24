@@ -27,6 +27,9 @@ export const isPermanentReadRefusal = (err) => {
   return status >= 400 && status < 500 && !isTransientReadStatus(status);
 };
 
+/** The finished render's result is gone (`err.resultStatus`, the answer to its read), so reading it again cannot help. */
+export const isResultGone = (err) => err?.resultStatus === 404 || err?.resultStatus === 410;
+
 /** The exchange broke or timed out, before or during the body (undici reports a cut body as `terminated`). */
 export const isConnectionFailure = (err) => err?.name === 'AbortError' || err?.name === 'TimeoutError'
   || /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up|terminated/i
