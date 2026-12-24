@@ -28,6 +28,14 @@ const LONGEST_CLIP_FRAMES = FRAME_OPTIONS.at(-1);
 
 const paramsSchema = z.object({ params: z.record(z.any()).default({}), owner: z.string().optional() });
 
+/** No video backend reads `style`, so the look the planner wrote there becomes the last sentence of the prompt. */
+function foldStyleIntoPrompt({ style, ...params }) {
+  const look = typeof style === 'string' ? style.trim() : '';
+  const prompt = typeof params.prompt === 'string' ? params.prompt.trim() : '';
+  if (!look || !prompt || prompt.includes(look)) return params;
+  return { ...params, prompt: `${prompt}${/[.!?…]$/.test(prompt) ? '' : '.'} ${look}` };
+}
+
 /**
  * Force a video render's dimensions + quality knobs onto the project's LOCKED
  * preset, overriding whatever the planner LLM authored.
@@ -384,7 +392,10 @@ const mediaTool = (kind, label) => ({
       // geometry preset, both for a pinned render backend (#3135).
       const project = owningVideo || owningProject;
       if (ctx.targetAbility && !project) throw new Error('commission-project-unavailable');
-      if (kind === 'video') params = enforceVideoRenderPreset(params, project);
+      if (kind === 'video') {
+        if (ctx.projectId) params = foldStyleIntoPrompt(params);
+        params = enforceVideoRenderPreset(params, project);
+      }
       if (kind === 'image') params = enforceImageRenderPreset(params, project);
       params = await enforceRenderBackendPin(kind, params, project);
       if (kind === 'image') params = await applyStyleReferenceImages(params, project);
