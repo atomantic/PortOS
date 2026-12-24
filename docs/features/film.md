@@ -91,11 +91,13 @@ still or take. It only reads and calls no model.
 - Rehearsal auditions are temporary until you keep them. Keep your original
   files outside the browser.
 - Undo goes back 30 script edits. There is no redo, and saving clears the list.
+- In the Video Timeline, Undo goes back 30 edits of the cut, saved ones too.
+  **Update cut** in Film, or a save from another tab, clears the list.
 - A shot you remove, or merge into its neighbor, leaves its looks, blocking and
   render jobs under its old name until you choose **Remove them**. The name is
   not used again.
-- The header's count of changed shots leaves out alternate takes, prompts and
-  camera directions. It counts what you would see or hear in the cut.
+- The changed-shots count under **Project** leaves out alternate takes, prompts
+  and camera directions. It counts what you would see or hear in the cut.
 - **Follow shots** keeps a full-length score or effects mix in step when you
   move, trim or remove shots. Every shot needs a shot note. A new shot, or the
   added end of a longer one, is silent. Your file is never changed. Each version

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { X, ArrowLeft, Library, Edit2, NotebookPen } from '../icons';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { getChatgptArchive } from '../../services/apiBrain.js';
@@ -12,6 +12,7 @@ import CopyableId from '../ui/CopyableId';
 import ConversationStoryPicker from './ConversationStoryPicker';
 import ConversationTranscript from './ConversationTranscript';
 import { timeAgo } from '../../lib/formatters';
+import { findMatch, queryTerms } from '../../../../server/lib/brain/conversationTextIndex.js';
 
 const THREAD_EVENTS = ['brain:threads:changed'];
 
@@ -46,9 +47,17 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
   }, [record?.source, record?.sourceRef]);
 
   const messages = Array.isArray(archive?.messages) && archive.messages.length ? archive.messages : null;
-  // A search result names the message its words are in. An unknown id shows the conversation from the top.
+  // A search result names the message its words are in, or for a large conversation the words. A named
+  // message wins. With neither found, the conversation shows from the top.
   const [params] = useSearchParams();
-  const focusId = messages?.find((message) => message.id === params.get('message'))?.id;
+  const messageId = params.get('message');
+  const words = params.get('find');
+  const focusId = useMemo(() => {
+    const named = messages?.find((message) => message.id === messageId);
+    if (named) return named.id;
+    const terms = messages && queryTerms(words);
+    return terms ? findMatch(messages, terms)?.messageId : undefined;
+  }, [messages, messageId, words]);
   const { data: works, loading: worksLoading } = useSocketResource(() => fetchWorks(record.id), {
     events: THREAD_EVENTS, resourceKey: record?.id, enabled: record?.source === 'chatgpt-import',
   });

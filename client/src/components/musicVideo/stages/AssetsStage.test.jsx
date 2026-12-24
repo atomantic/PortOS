@@ -3,6 +3,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from '../../../lib/router/index.js';
 import socket from '../../../services/socket';
 import { Toaster } from '../../ui/Toast.jsx';
+import { locator } from '../../../test/locator.js';
+import { addButton, alertBox, retryButton } from '../../../test/musicVideoControls.js';
+
+const badButton = locator('Role', 'button', { name: 'Bad' });
+const searchingText = locator('Text', 'Searching…');
+const splicerCloseUpButton = locator('Role', 'button', { name: /Splicer close-up/ });
+const stillFromShot1SplicerCloseButton = locator('Role', 'button', { name: /still from shot 1: Splicer close-up/ });
+const undoButton = locator('Role', 'button', { name: /Undo/i });
 
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -42,7 +50,7 @@ const tiles = () => within(screen.getByRole('list', { name: 'Stills' })).getAllB
 describe('Music video Assets page', () => {
   it('labels the active Assets panel with its media type tab', async () => {
     renderPage();
-    await screen.findByRole('button', { name: /Splicer close-up/ });
+    await splicerCloseUpButton.find();
     const tabs = within(screen.getByRole('tablist', { name: 'Asset types' }));
     for (const name of ['Stills', 'Clips']) {
       fireEvent.click(tabs.getByRole('tab', { name: new RegExp(name) }));
@@ -63,7 +71,7 @@ describe('Music video Assets page', () => {
     ['connect', undefined, 'image'],
   ])('refreshes the mounted assets on %s', async (event, payload, kind) => {
     renderPage();
-    await screen.findByRole('button', { name: /Splicer close-up/ });
+    await splicerCloseUpButton.find();
     if (kind === 'video') fireEvent.click(screen.getByRole('tab', { name: /Clips/ }));
     api.getMusicVideoMediaPool.mockResolvedValueOnce({
       items: [...pool, { kind, assetId: 'fresh', prompt: 'Fresh render' }],
@@ -76,7 +84,7 @@ describe('Music video Assets page', () => {
 
   it('ignores other projects and keeps loaded assets through a failed refresh', async () => {
     renderPage();
-    const asset = await screen.findByRole('button', { name: /Splicer close-up/ });
+    const asset = await splicerCloseUpButton.find();
     const readCount = api.getMusicVideoMediaPool.mock.calls.length;
     await act(async () => {
       socket.emit('music-video:project:changed', { id: 'mv-other' });
@@ -86,17 +94,17 @@ describe('Music video Assets page', () => {
 
     api.getMusicVideoMediaPool.mockRejectedValueOnce(new Error('Connection lost'));
     await act(async () => { socket.emit('music-video:project:changed', { id: 'mv-1' }); });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
+    expect(await alertBox.find()).toHaveTextContent('Connection lost');
     expect(asset).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    retryButton.click();
+    await waitFor(() => expect(alertBox.query()).toBeNull());
     expect(asset).toBeVisible();
   });
 
   it('keeps a local mark when an older refresh finishes and reconciles the pending update', async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /Splicer close-up/ }));
+    fireEvent.click(await splicerCloseUpButton.find());
     const stale = Promise.withResolvers();
     const reconciled = Promise.withResolvers();
     api.getMusicVideoMediaPool.mockReturnValueOnce(stale.promise).mockReturnValueOnce(reconciled.promise);
@@ -123,20 +131,20 @@ describe('Music video Assets page', () => {
     const input = screen.getByLabelText('Search the media library by prompt');
 
     fireEvent.change(input, { target: { value: 'reel' } });
-    expect(screen.getByText('Searching…')).toBeVisible();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Library unavailable');
-    expect(screen.queryByText('Searching…')).toBeNull();
+    expect(searchingText.get()).toBeVisible();
+    expect(await alertBox.find()).toHaveTextContent('Library unavailable');
+    expect(searchingText.query()).toBeNull();
 
     fireEvent.change(input, { target: { value: 'director' } });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText('Searching…')).toBeVisible();
+    expect(alertBox.query()).toBeNull();
+    expect(searchingText.get()).toBeVisible();
     expect(await screen.findByRole('button', { name: 'still: Director sheet' })).toBeVisible();
-    expect(screen.queryByText('Searching…')).toBeNull();
+    expect(searchingText.query()).toBeNull();
   });
 
   it('loads the tile derivative first, falls back to its original, and opens the original directly', async () => {
     const { container } = renderPage();
-    const button = await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ });
+    const button = await stillFromShot1SplicerCloseButton.find();
     const tile = button.querySelector('img');
     expect(tile).toHaveAttribute('src', '/data/image-thumbnails/early.webp');
     fireEvent.error(tile);
@@ -161,8 +169,8 @@ describe('Music video Assets page', () => {
     const applyPoolMarks = vi.fn();
     const onEditShot = vi.fn();
     renderPage({ takes: { applyPoolMarks }, onEditShot });
-    fireEvent.click(await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bad' }));
+    fireEvent.click(await stillFromShot1SplicerCloseButton.find());
+    badButton.click();
     await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'early.png' }], 'bad', { silent: true }));
     await waitFor(() => expect(applyPoolMarks).toHaveBeenCalledWith('mv-1', { assetMarks: { 'image:early.png': 'bad' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Open shot 1' }));
@@ -192,7 +200,7 @@ describe('Music video Assets page', () => {
     const picker = screen.getByLabelText('Add media from');
     await waitFor(() => expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pick a video', 'Early draft']));
     fireEvent.change(picker, { target: { value: 'mv-draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    addButton.click();
     await waitFor(() => expect(api.importMusicVideoPool).toHaveBeenCalledWith('mv-1', 'mv-draft', { silent: true }));
     expect(await screen.findByText('Added 2 stills and clips from Early draft (1 were already here).')).toBeTruthy();
     await waitFor(() => expect(tiles()).toHaveLength(5));
@@ -219,14 +227,14 @@ describe('Music video Assets page', () => {
     const applyPoolMarks = vi.fn();
     const applySceneEdit = vi.fn();
     renderPage({ takes: { applyPoolMarks, applySceneEdit } });
-    fireEvent.click(await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bad' }));
+    fireEvent.click(await stillFromShot1SplicerCloseButton.find());
+    badButton.click();
 
     const toastEl = await screen.findByText(/Shot 1 moved to next take/);
     expect(toastEl).toBeTruthy();
 
     api.markMusicVideoPoolAssets.mockResolvedValueOnce({ assetMarks: {} });
-    fireEvent.click(screen.getByRole('button', { name: /Undo/i }));
+    undoButton.click();
     await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'early.png' }], null, { expectedMark: 'bad', silent: true }));
     await waitFor(() => expect(api.selectMusicVideoSceneTake).toHaveBeenCalledWith('mv-1', 's1', 'take-early', { expectedSelectedAssetId: 'floor.png', silent: true }));
     await waitFor(() => expect(applySceneEdit).toHaveBeenCalledWith('mv-1', { sceneId: 's1' }));
@@ -237,9 +245,9 @@ describe('Music video Assets page', () => {
     api.getMusicVideoMediaPool.mockResolvedValueOnce({ items: pool.map((item) => item.assetId === 'early.png' ? { ...item, mark: 'ingredient' } : item) });
     api.markMusicVideoPoolAssets.mockResolvedValueOnce({ changes: [{ sceneId: 's1', action: 'flagged' }] });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bad' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+    fireEvent.click(await stillFromShot1SplicerCloseButton.find());
+    badButton.click();
+    fireEvent.click(await undoButton.find());
     await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'early.png' }], 'ingredient', { expectedMark: 'bad', silent: true }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Ingredient' })).toHaveAttribute('aria-pressed', 'true'));
   });
@@ -248,9 +256,9 @@ describe('Music video Assets page', () => {
     api.markMusicVideoPoolAssets.mockResolvedValueOnce({ changes: [{ sceneId: 's1', action: 'moved', previousTakeId: 'take-early', toAssetId: 'floor.png' }] });
     const applyPoolMarks = vi.fn(), applySceneEdit = vi.fn();
     renderPage({ takes: { applyPoolMarks, applySceneEdit } });
-    fireEvent.click(await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bad' }));
-    const undo = await screen.findByRole('button', { name: /Undo/i });
+    fireEvent.click(await stillFromShot1SplicerCloseButton.find());
+    badButton.click();
+    const undo = await undoButton.find();
     const conflict = Object.assign(new Error('A newer decision was saved'), { code: 'MUSIC_VIDEO_UNDO_CONFLICT' });
     api.markMusicVideoPoolAssets.mockRejectedValueOnce(conflict);
     api.selectMusicVideoSceneTake.mockRejectedValueOnce(conflict);

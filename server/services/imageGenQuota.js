@@ -127,8 +127,6 @@ export function parseImageQuotaSignal(text, { now = Date.now() } = {}) {
   const s = String(text || '');
   if (!s.trim()) return { exhausted: false, resetsAt: null };
   if (!IMAGE_QUOTA_PATTERNS.some((re) => re.test(s))) return { exhausted: false, resetsAt: null };
-  // Shared with the quota-burn denial ledger — a refusal's own stated reset is
-  // parsed the same way wherever it is observed (see `parseObservedReset`).
   return { exhausted: true, resetsAt: parseObservedReset(s, { now }) };
 }
 
@@ -264,7 +262,6 @@ export async function getImageGenQuota({ enabledModes = [], now = Date.now(), pe
       family: IMAGE_GEN_FAMILY,
       label: 'Image Gen',
       supported: true,
-      burnable: false,
       limits: [],
       activity: [],
       metrics: [],
@@ -396,10 +393,6 @@ export async function getImageGenQuota({ enabledModes = [], now = Date.now(), pe
     family: IMAGE_GEN_FAMILY,
     label: 'Image Gen',
     supported: true,
-    // Not a burnable quota target: these cards carry no measurable headroom,
-    // so the quota-burn candidate feed must never treat a blocked image
-    // backend as capacity to spend down.
-    burnable: false,
     limits,
     activity: [],
     metrics,

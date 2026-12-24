@@ -2,6 +2,7 @@ import { Loader2, RotateCcw, Send, Flag, Volume2, Mic, CheckCircle2, AlertCircle
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
+import { resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 import LoomHostedSessionModal from './LoomHostedSessionModal';
 
 export function LoomPlayEmpty({ onClose }) {
@@ -419,13 +420,13 @@ function SceneMedia({
   playbackPhase = 'hold', activeAsset = null, videoFailed = false, onVideoError,
 }) {
   if (!node) return null;
-  const videoId = activeAsset?.videoHistoryId || node.videoHistoryId || null;
+  const { entry, holds } = resolveSceneClips(node);
+  const videoId = activeAsset?.videoHistoryId || entry;
   const showVideo = previewMode === 'video' && Boolean(videoId) && !videoFailed;
   const showImage = previewMode === 'image' && node.image;
 
   // Decision nodes with single hold loop loop natively; otherwise ended event rotates or advances phase
-  const holdLoopCount = node.playbackAssets?.holdLoopVideoHistoryIds?.length || 0;
-  const shouldLoopNatively = !automaticCut && !node.isEnding && playbackPhase === 'hold' && holdLoopCount <= 1;
+  const shouldLoopNatively = !automaticCut && !node.isEnding && playbackPhase === 'hold' && holds.length <= 1;
 
   if (!showVideo && !showImage) {
     const message = previewMode === 'image'

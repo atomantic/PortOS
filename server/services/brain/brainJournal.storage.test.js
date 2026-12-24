@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -7,7 +8,10 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
   dataRoot: () => lazyTempDataRoot('journal-storage-'),
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
-vi.mock('../obsidian.js', () => ({ upsertNote: vi.fn(), deleteNote: vi.fn() }));
+vi.mock('../../lib/icloudFile.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, readIfMaterialized: vi.fn(actual.readIfMaterialized) };
+});
 vi.mock('./brainSyncLog.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, appendLocalChanges: vi.fn(actual.appendLocalChanges) };
@@ -16,7 +20,9 @@ vi.mock('./brainSyncLog.js', async (importOriginal) => {
 import * as journal from './brainJournal.js';
 import * as storage from './brainStorage.js';
 import { appendLocalChanges } from './brainSyncLog.js';
+import * as obsidian from '../obsidian.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { ICLOUD_NOT_MATERIALIZED, readIfMaterialized } from '../../lib/icloudFile.js';
 
 const store = storage.brainCollectionStores().find(item => item.type === 'journals');
 const markers = { start: '<!-- test:start -->', end: '<!-- test:end -->' };
@@ -122,5 +128,169 @@ describe('journal writes sharing the Brain record queue', () => {
     } finally {
       storage.brainEvents.off('journals:upserted', emitted);
     }
+  });
+});
+
+// The Obsidian mirror owns one marked region of a note. Every case runs the real
+// vault adapter against a temporary folder.
+describe('Obsidian mirror of a note the user also writes in', () => {
+  const start = '<!-- portos:daily-log:start -->';
+  const end = '<!-- portos:daily-log:end -->';
+  const region = (body) => `${start}\n${body ? `${body}\n` : ''}${end}`;
+  const header = (date) => `---\ndate: ${date}\ntags: [daily-log, portos]\n---\n\n# Daily Log — ${date}\n`;
+  const digest = { start: '<!-- portos:activity-digest:start -->', end: '<!-- portos:activity-digest:end -->' };
+  let vaultPath;
+  let vaultId;
+  let day = 0;
+  let date;
+
+  beforeEach(async () => {
+    day += 1;
+    date = `2026-03-${String(day).padStart(2, '0')}`;
+    vaultPath = mkdtempSync(join(tmpdir(), 'journal-vault-'));
+    ({ id: vaultId } = await obsidian.addVault({ name: 'vault', path: vaultPath }));
+    await journal.updateSettings({ obsidianVaultId: vaultId, obsidianFolder: 'Daily Log', autoSync: false });
+  });
+  afterEach(async () => {
+    await journal.updateSettings({ obsidianVaultId: null });
+    rmSync(vaultPath, { recursive: true, force: true });
+  });
+
+  const notePath = (folder = 'Daily Log') => join(vaultPath, folder, `${date}.md`);
+  const read = (folder) => readFileSync(notePath(folder), 'utf8');
+  const write = (text) => {
+    mkdirSync(join(vaultPath, 'Daily Log'), { recursive: true });
+    writeFileSync(notePath(), text);
+  };
+  const mirror = () => journal.syncToObsidian({ date }, { force: true });
+
+  it('creates a new note with the entry inside the region', async () => {
+    await journal.setJournalContent(date, 'Cost $& and $1 stay as typed');
+    expect(await mirror()).toBe(`Daily Log/${date}.md`);
+    expect(read()).toBe(`${header(date)}\n${region('Cost $& and $1 stay as typed')}\n`);
+  });
+
+  it.each([['Daily Log'], ['']])('keeps a handwritten note with folder "%s"', async (folder) => {
+    await journal.updateSettings({ obsidianFolder: folder });
+    mkdirSync(join(vaultPath, folder), { recursive: true });
+    writeFileSync(notePath(folder), 'My own plans\n- call $& back\n');
+    await journal.setJournalContent(date, 'From PortOS');
+
+    await mirror();
+    await mirror();
+
+    expect(read(folder)).toBe(`My own plans\n- call $& back\n\n${region('From PortOS')}\n`);
+  });
+
+  it('keeps text added outside the region across append, edit, digest and re-sync', async () => {
+    await journal.setJournalContent(date, 'First');
+    await mirror();
+    write(`Above\n\n${read()}\nBelow\n`);
+    const expected = (body) => `Above\n\n${header(date)}\n${region(body)}\n\nBelow\n`;
+
+    await journal.appendJournal(date, 'Second');
+    await mirror();
+    expect(read()).toBe(expected('First\n\nSecond'));
+
+    await journal.setJournalContent(date, 'Edited');
+    await mirror();
+    expect(read()).toBe(expected('Edited'));
+
+    await journal.upsertAutoSection(date, 'Digest text', digest);
+    await mirror();
+    expect(read()).toBe(expected(`Edited\n\n${digest.start}\nDigest text\n${digest.end}`));
+
+    await journal.upsertAutoSection(date, '', digest);
+    expect(await journal.resyncAllToObsidian()).toMatchObject({ skipped: 0 });
+    expect(read()).toBe(expected('Edited'));
+  });
+
+  it('keeps CRLF line endings and the text around the region', async () => {
+    await journal.setJournalContent(date, 'one\ntwo');
+    write('Mine\r\n');
+    await mirror();
+    await mirror();
+    expect(read()).toBe(`Mine\r\n\r\n${start}\r\none\r\ntwo\r\n${end}\r\n`);
+  });
+
+  it.each([['start', start], ['end', end]])('loses no text when only the %s marker is left', async (_name, marker) => {
+    await journal.setJournalContent(date, 'From PortOS');
+    write(`Before\n${marker}\nAfter\n`);
+
+    await mirror();
+    await mirror();
+
+    expect(read()).toBe(`Before\n${marker}\nAfter\n\n${region('From PortOS')}\n`);
+  });
+
+  it('is not cut short by daily-log markers typed into the entry', async () => {
+    await journal.setJournalContent(date, `a\n${end}\nb`);
+    await mirror();
+    const once = read();
+    await mirror();
+    expect(read()).toBe(once);
+    expect(once.split(end)).toHaveLength(2);
+  });
+
+  it('empties the region for an empty entry and leaves a note without one alone', async () => {
+    await journal.setJournalContent(date, 'Text');
+    await mirror();
+    await journal.setJournalContent(date, '');
+    await mirror();
+    expect(read()).toBe(`${header(date)}\n${region('')}\n`);
+
+    write('Handwritten\n');
+    expect(await mirror()).toBe(`Daily Log/${date}.md`);
+    expect(read()).toBe('Handwritten\n');
+  });
+
+  it('converts an old-format note once, keeping added lines and dropping the old digest', async () => {
+    await journal.setJournalContent(date, 'kept line\n\nsecond line');
+    write(`${header(date)}\nkept line\n\n${digest.start}\nerased event\n${digest.end}\n\nsecond line\nadded in Obsidian\n`);
+
+    await mirror();
+    const converted = `${header(date)}\n${region('kept line\n\nsecond line')}\n\nadded in Obsidian\n`;
+    expect(read()).toBe(converted);
+    await mirror();
+    expect(read()).toBe(converted);
+  });
+
+  it('deletes a note that holds only PortOS text, in either format', async () => {
+    await journal.setJournalContent(date, 'Text');
+    await mirror();
+    await journal.deleteJournal(date);
+    expect(existsSync(notePath())).toBe(false);
+
+    await journal.setJournalContent(date, 'Text');
+    await mirror();
+    write(`${header(date)}\nText\n`);
+    await journal.deleteJournal(date);
+    expect(existsSync(notePath())).toBe(false);
+  });
+
+  it('deletes only the region when the note has other text', async () => {
+    write('Handwritten\n');
+    await journal.setJournalContent(date, 'From PortOS');
+    await mirror();
+    write(`${read()}Later\n`);
+
+    await journal.deleteJournal(date);
+
+    expect(read()).toBe('Handwritten\n\nLater\n');
+  });
+
+  it('neither writes nor deletes a note it cannot read', async () => {
+    write('Handwritten\n');
+    await journal.setJournalContent(date, 'From PortOS');
+    await mirror();
+    const before = read();
+    await journal.setJournalContent(date, 'Changed');
+    const evicted = Object.assign(new Error('evicted'), { code: ICLOUD_NOT_MATERIALIZED });
+    vi.mocked(readIfMaterialized).mockRejectedValueOnce(evicted).mockRejectedValueOnce(evicted);
+
+    expect(await mirror()).toBeNull();
+    expect(read()).toBe(before);
+    await journal.deleteJournal(date);
+    expect(read()).toBe(before);
   });
 });

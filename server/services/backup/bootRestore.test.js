@@ -161,6 +161,24 @@ describe.skipIf(!rsyncAvailable)('file restore while PortOS starts', { timeout: 
     expect(readLive('cos/quota-burn.json').families.grok.jobs[0].taskRef).toEqual({ kind: 'custom', jobId: 'job-burn-grok-step-1' });
   });
 
+  it('restarts quietly beside the stored files of the removed Quota Burn feature', () => {
+    const stored = {
+      'cos/quota-burn.json': JSON.stringify({ enabled: true, families: { grok: { enabled: true, jobs: [{ id: 'step-1', enabled: true, taskRef: { kind: 'builtin', taskType: 'security', appId: 'app-example' } }] } } }),
+      'cos/quota-burn-runs.json': '{ not a run log',
+      'cos/quota-burn-pending.json': '[]',
+      'cos/quota-burn-dispatches.json': '{}',
+      'cos/quota-burn-completions.json': '{}',
+      'cos/quota-burn-denials.json': '',
+      'cos/quota-burn-inflight.json': '{}',
+    };
+    for (const [path, value] of Object.entries(stored)) put(live(path), value);
+    put(live('migrations.applied.json'), LEDGER);
+    const run = start();
+    expect(run.appStarted, run.stderr).toBe(true);
+    expect(run.stderr).toBe('');
+    for (const [path, value] of Object.entries(stored)) expect(readFileSync(live(path), 'utf8'), path).toBe(value);
+  });
+
   it('says in the restored Persistent Mind history that it is a checkpoint', () => {
     const saved = buildRunEvent({ kind: 'mind.wake', mindId: 'cos-persistent-mind', at: '2026-01-02T03:00:00.000Z', sequence: 41 });
     putSnapshot('cos/mind-events.jsonl', `${JSON.stringify(saved)}\n`);

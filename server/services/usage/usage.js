@@ -798,8 +798,8 @@ export const LIMIT_BLOCK_CAP = 200;
 /**
  * Record an observed provider limit block: a `usage-limit` bench the runner or
  * the agent finalizer actually applied (provider-origin, structured marker —
- * never a loose keyword sweep, never a transient 429 retry, which per
- * docs/QUOTA-BURN.md is a retry rather than a spent window).
+ * never a loose keyword sweep, never a transient 429 retry, which does
+ * not mean the window is spent).
  *
  * Fire-and-forget safe: callers invoke it beside a bench mark from completion
  * paths, so it owns its persistence and never rejects into them — chain a

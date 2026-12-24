@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import DawTimeline from './DawTimeline';
+import DawTimeline, { HEADER_WIDTH_REM } from './DawTimeline';
 
 afterEach(cleanup);
 
@@ -64,6 +64,16 @@ describe('DawTimeline loop range without a pointer', () => {
 
     await user.selectOptions(screen.getByLabelText('First bar'), '2');
     expect(range()).toEqual({ startSec: 2, endSec: 11.25 });
+  });
+});
+
+describe('DawTimeline scroll area', () => {
+  it('keeps what takes focus out from under the sticky lane headers', () => {
+    mount();
+    const area = document.querySelector('[data-daw-timeline]');
+    const corner = screen.getByRole('button', { name: 'Loop' }).parentElement;
+    expect(corner.style.width).toBe(`${HEADER_WIDTH_REM}rem`);
+    expect(area.style.scrollPaddingLeft).toBe(corner.style.width);
   });
 });
 

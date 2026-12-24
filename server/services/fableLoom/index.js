@@ -101,7 +101,6 @@ export {
   checkHostedSessionReadiness,
   createHostedSession,
   endHostedSession,
-  initialPhaseForNode,
   processHostedUtterance,
   releaseHostedSpeechOutput,
   revokeAllHostedSessions,

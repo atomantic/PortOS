@@ -13,7 +13,6 @@ import {
   createHostedSession,
   endHostedSession,
   sanitizeHostedSession,
-  initialPhaseForNode,
   processHostedUtterance,
   releaseHostedSpeechOutput,
   revalidateLiveConversationGate,
@@ -155,20 +154,6 @@ describe('fableLoom hostedSession', () => {
     vi.spyOn(stt, 'transcribe').mockResolvedValue({
       text: 'I want to enter the forest',
       latencyMs: 100,
-    });
-  });
-
-  describe('initialPhaseForNode', () => {
-    it('returns ended for ending nodes', () => {
-      expect(initialPhaseForNode({ isEnding: true })).toBe('ended');
-    });
-
-    it('returns entry when entry clip is present', () => {
-      expect(initialPhaseForNode({ playbackAssets: { entryVideoHistoryId: 'vid-entry-1' } })).toBe('entry');
-    });
-
-    it('returns hold when hold loops exist', () => {
-      expect(initialPhaseForNode({ playbackAssets: { holdLoopVideoHistoryIds: ['vid-hold-1'] } })).toBe('hold');
     });
   });
 

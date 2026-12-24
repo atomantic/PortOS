@@ -4,7 +4,7 @@
  * much usage do I have left." Every adapter returns the common shape:
  *
  *   { family, label, supported, plan?, limits[], activity[], metrics?[],
- *     approximate, fetchedAt, note?, error?, burnable? }
+ *     approximate, fetchedAt, note?, error? }
  *
  * `supported: false` means the provider has no queryable usage surface at all
  * (the UI renders a muted "not available" note, never an error). A supported
@@ -23,9 +23,7 @@
  *
  * `metrics[]` is for a backend whose quota cannot be queried at all: it renders
  * as labelled stat tiles instead of a meter, so an adapter never has to invent
- * a percentage to have something to show. `burnable: false` marks a card the
- * quota-burn candidate feed must skip — a limit with no measurable headroom is
- * not capacity to spend down.
+ * a percentage to have something to show.
  *
  * AI Provider Usage Policy: these fetches run only on user request from the
  * usage page — never at server boot — and none of them consume tokens (the

@@ -663,7 +663,7 @@ describe('grok provider — checkConnection', () => {
     await flush();
     spawnCalls[0].child.emit('error', new Error('ENOENT'));
     const status = await p;
-    expect(status.connected).toBe(false);
+    expect(status).toMatchObject({ connected: false, reason: expect.stringContaining('Grok') });
     expect(status.reason).toMatch(/not installed/i);
     expect(status.technicalDetail).toBe('ENOENT');
   });
