@@ -95,7 +95,7 @@ export default function GoalTodoList({
                 disabled={pendingActions.has(`todo:${todo.id}`)}
                 aria-label={`Mark ${todo.title} as done`}
                 aria-pressed={todo.status === 'done'}
-                className="group/toggle pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center justify-center shrink-0 disabled:opacity-50"
+                className="group/toggle port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center justify-center shrink-0 disabled:opacity-50"
               >
                 <span aria-hidden="true" className={`w-4 h-4 rounded border flex items-center justify-center ${
                   todo.status === 'done'
