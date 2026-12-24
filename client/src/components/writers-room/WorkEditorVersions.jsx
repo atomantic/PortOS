@@ -11,7 +11,8 @@ const DRAFT_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.writersRoomDraft];
 // WorkEditorVersions — the Versions drawer body for WorkEditor: the draft
 // version list with the referenced-ingredient chips under each row.
 // Extracted from WorkEditor (#3387). Each version takes a good/bad rating and
-// a note, and the list can be narrowed to good or bad versions.
+// a note, and the list can be narrowed to good or bad versions. A rating belongs
+// to the version, so the active version keeps it while it is edited.
 export default function WorkEditorVersions({ work, dirty, pending = false, disabled = false, onSwitch }) {
   const drafts = (work.drafts || []).slice().reverse();
 

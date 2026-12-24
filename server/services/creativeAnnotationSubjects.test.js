@@ -9,6 +9,7 @@ vi.mock('./storyBuilder/crud.js', () => ({ getStorySession: stores.getStorySessi
 vi.mock('./writersRoom/workManifest.js', () => ({ getWork: stores.getWork, readDraftFile: stores.readDraftFile }));
 
 const { describeCreativeKeys } = await import('./creativeAnnotationSubjects.js');
+const { contentHash } = await import('./writersRoom/textIndex.js');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -42,5 +43,20 @@ describe('describeCreativeKeys', () => {
     expect(described.get('code-animation-production:p-old')).toEqual({ domain: 'video', subject: '', link: null });
     expect(described.get('sprite:robot')).toEqual({ domain: 'image', subject: '', link: null, unread: true });
     expect(described.get('writers-room-draft:wr-work-1~wr-draft-x').subject).toBe('');
+  });
+
+  it('holds a draft whose synced text has not arrived as unread, then describes it once it has', async () => {
+    const text = 'The tide turned at dawn.';
+    stores.getWork.mockResolvedValue({ id: 'wr-work-1', title: 'Harbor', drafts: [{ id: 'wr-draft-a', label: 'Draft 3', contentHash: contentHash(text) }] });
+    const key = 'writers-room-draft:wr-work-1~wr-draft-a';
+    // The manifest arrived first; the body on disk is still the older text.
+    stores.readDraftFile.mockResolvedValue('The fog came in early.');
+    expect((await describeCreativeKeys([key])).get(key)).toEqual({ domain: 'text', subject: '', link: null, unread: true });
+    stores.readDraftFile.mockResolvedValue('');
+    expect((await describeCreativeKeys([key])).get(key)).toMatchObject({ subject: '', unread: true });
+    stores.readDraftFile.mockResolvedValue(text);
+    expect((await describeCreativeKeys([key])).get(key)).toEqual({
+      domain: 'text', subject: 'Harbor. Draft 3. The tide turned at dawn.', link: '/writers-room/works/wr-work-1',
+    });
   });
 });

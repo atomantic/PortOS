@@ -141,8 +141,12 @@ async function storySubjects(refs) {
   }));
 }
 
+// A peer sync installs the manifest before the draft body, so a body that does not
+// match its row's hash has not arrived yet: it is pending, not the rated text.
 async function draftSubjects(refs) {
-  const { getWork, readDraftFile } = await import('./writersRoom/workManifest.js');
+  const [{ getWork, readDraftFile }, { contentHash }] = await Promise.all([
+    import('./writersRoom/workManifest.js'), import('./writersRoom/textIndex.js'),
+  ]);
   const ids = [...new Set(refs.map((ref) => splitRef(ref)[0]))];
   const works = new Map(await Promise.all(ids.map(async (id) => [id, await getWork(id).catch(missingAsNull)])));
   return Promise.all(refs.map(async (ref) => {
@@ -151,6 +155,7 @@ async function draftSubjects(refs) {
     const draft = work?.drafts?.find((d) => d.id === draftId);
     if (!draft) return [ref, null];
     const body = await readDraftFile(workId, draftId);
+    if (draft.contentHash && contentHash(body) !== draft.contentHash) return [ref, { pending: true }];
     return [ref, {
       subject: joined([work.title, draft.label, trimTo(body, DRAFT_EXCERPT_MAX)]),
       link: `/writers-room/works/${encodeURIComponent(workId)}`,
@@ -170,8 +175,9 @@ const READERS = {
 };
 
 /**
- * `Map<key, { domain, subject, link }>` for the creative keys given. A key whose
- * item is gone or whose store failed keeps its domain with no subject or link.
+ * `Map<key, { domain, subject, link, unread? }>` for the creative keys given. A key whose
+ * item is gone or whose store failed keeps its domain with no subject or link;
+ * `unread` marks one that may still be described later (failed store, pending content).
  */
 export async function describeCreativeKeys(keys) {
   const byKind = new Map();
@@ -196,8 +202,9 @@ export async function describeCreativeKeys(keys) {
         domain: CREATIVE_KIND_DOMAIN[kind],
         subject: trimTo(item?.subject || '', SUBJECT_MAX),
         link: item?.link ?? null,
-        // The store failed, not the record: the item may still say what it is later.
-        ...(unread && { unread: true }),
+        // The store failed or the item's content has not arrived, not the record:
+        // the item may still say what it is later.
+        ...((unread || item?.pending) && { unread: true }),
       });
     }
   }));
