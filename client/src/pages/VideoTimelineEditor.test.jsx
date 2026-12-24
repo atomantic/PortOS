@@ -470,11 +470,11 @@ describe('the length of an added song', () => {
     expect(await addSong('Song')).toBe('28.00');
   });
 
-  it('is the whole song on an empty timeline, up to the longest track a save accepts', async () => {
+  it('is the whole song on an empty timeline, also past ten minutes', async () => {
     api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }, { filename: 'mix.mp3', label: 'Mix', durationSec: 900 }] };
     await renderEditor();
     expect(await addSong('Song')).toBe('180.00');
-    expect(await addSong('Mix')).toBe('600.00');
+    expect(await addSong('Mix')).toBe('900.00');
   });
 });
 

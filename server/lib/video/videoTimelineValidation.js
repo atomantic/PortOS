@@ -10,6 +10,7 @@ import {
   MAX_OVERLAYS,
   MAX_FADE_SEC,
   MAX_STILL_SEC,
+  MAX_AUDIO_TRACK_SEC,
   MAX_VOLUME,
   MAX_HOLD_SEC,
 } from './videoTimelineConstraints.js';
@@ -111,7 +112,7 @@ const audioTrackSchema = z.object({
   label: z.string().trim().max(TRACK_LABEL_MAX).optional(),
   startSec: z.number().min(0),
   offsetSec: z.number().min(0).optional(),
-  durationSec: z.number().gt(0).max(MAX_STILL_SEC),
+  durationSec: z.number().gt(0).max(MAX_AUDIO_TRACK_SEC),
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
   ...fadeFields,
 });
