@@ -338,7 +338,7 @@ function ComicScriptStageContent({ issue, series, onStageUpdate, actionsGated = 
       const next = new URLSearchParams(prev);
       next.delete('settings');
       return next;
-    });
+    }, { replace: true, stepBack: true });
   }, [setSearchParams]);
 
   // Comic pages and covers send an EXPLICIT `mode`, which outranks every pin on

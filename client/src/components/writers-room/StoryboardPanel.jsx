@@ -103,7 +103,7 @@ function StoryboardPanel({
       const next = new URLSearchParams(prev);
       next.delete('settings');
       return next;
-    });
+    }, { replace: true, stepBack: true });
   }, [setSearchParams]);
   const [latestScript, setLatestScript] = useState(null);
   const [latestFailure, setLatestFailure] = useState(null);
