@@ -2,6 +2,7 @@ import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useMemo } from 'react';
 import { ChevronLeft, Check, RotateCw } from '../../../icons';
 import { submitMemoryPractice } from '../../../../services/apiMeatspace.js';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import PostCompletionActions from '../PostCompletionActions';
 import useCompletionSave from '../useCompletionSave';
 import { weakestFirstElements } from './elementsData';
@@ -29,6 +30,7 @@ export default function ElementStudyMode({ item, mastery, onBack, onComplete }) 
   const [flipped, setFlipped] = useState(false);
   const [results, setResults] = useState([]);
   const [startTime] = useState(Date.now());
+  const swapRef = useSwapFocus(`${idx} ${flipped}`);
 
   const { ensureSaved, saveError } = useCompletionSave(cards.length > 0 && idx >= cards.length, () => [
     () => submitMemoryPractice(item.id, {
@@ -66,7 +68,7 @@ export default function ElementStudyMode({ item, mastery, onBack, onComplete }) 
     const scoreColor = pct >= 80 ? 'text-port-success' : pct >= 50 ? 'text-port-warning' : 'text-port-error';
 
     return (
-      <div className="space-y-6 max-w-2xl">
+      <div ref={swapRef} role="group" aria-label={`Flash cards complete. ${known} of ${results.length} marked known`} className="space-y-6 max-w-2xl">
         <div className="flex items-center gap-3">
           <button aria-label="Back" onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
             <ChevronLeft size={20} />
@@ -127,13 +129,14 @@ export default function ElementStudyMode({ item, mastery, onBack, onComplete }) 
 
       {/* The card: tap the front to flip; the back shows the full pairing. */}
       {flipped ? (
-        <div className="bg-port-card border border-emerald-500/40 rounded-lg p-8 text-center">
+        <div ref={swapRef} role="group" aria-label={`Answer: ${card.symbol}, ${info.name}`} className="bg-port-card border border-emerald-500/40 rounded-lg p-8 text-center">
           <div className="text-[11px] text-gray-600 mb-1">{info.atomicNumber}</div>
           <div className="text-5xl font-bold font-mono text-white mb-2">{card.symbol}</div>
           <div className="text-xl text-emerald-400">{info.name}</div>
         </div>
       ) : (
         <button
+          ref={swapRef}
           type="button"
           onClick={() => setFlipped(true)}
           className="w-full bg-port-card border border-port-border rounded-lg p-8 text-center hover:border-port-accent/50 transition-colors"

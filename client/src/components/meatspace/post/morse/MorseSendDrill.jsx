@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../../icons';
 import { selectMorsePrompt } from '../../../../lib/morsePractice.js';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import PostCompletionActions from '../PostCompletionActions';
 import { startRetryableSaves } from '../completionSave';
 import { KOCH_ORDER } from './morseData';
@@ -17,6 +18,8 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
   const [selection, setSelection] = useState(() => pickPrompt());
   const [prompt, setPrompt] = useState(() => selection.text);
   const [feedback, setFeedback] = useState(null);
+  const swapRef = useSwapFocus(Boolean(feedback));
+  const resultId = useId();
   const promptStartRef = useRef(Date.now());
   const saveRef = useRef(() => Promise.resolve());
 
@@ -111,14 +114,15 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
       </div>
 
       {feedback ? (
-        <div className="space-y-3">
-          <div className="text-center">
+        <div ref={swapRef} role="group" aria-labelledby={resultId} className="space-y-3">
+          <div id={resultId} role="status" className="text-center">
             {feedback.correct ? (
               <CheckCircle size={36} className="text-port-success mx-auto" />
             ) : (
               <XCircle size={36} className="text-port-error mx-auto" />
             )}
-            <div className="text-xs text-gray-400 mt-2">
+            <div className={`text-sm font-medium mt-2 ${feedback.correct ? 'text-port-success' : 'text-port-error'}`}>{feedback.correct ? 'Correct' : 'Not quite'}</div>
+            <div className="text-xs text-gray-400 mt-1">
               Decoded <span className="font-mono text-white">{feedback.decoded || '—'}</span>{' '}
               vs target <span className="font-mono text-port-accent">{feedback.target}</span>
             </div>
@@ -134,7 +138,7 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
         </div>
       ) : (
         <div className="flex gap-3">
-          <button onClick={decodeNow} className="port-btn port-btn-primary flex-1">
+          <button ref={swapRef} onClick={decodeNow} className="port-btn port-btn-primary flex-1">
             Check
           </button>
           <button onClick={keying.clear} className="px-4 py-2.5 bg-port-card border border-port-border hover:border-port-accent text-gray-300 rounded-lg transition-colors">
