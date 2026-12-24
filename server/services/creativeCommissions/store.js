@@ -642,6 +642,7 @@ export async function createCommission(input) {
 }
 
 export async function updateCommission(id, patch) {
+  if (patch.schedule) assertValidSchedule(patch.schedule);
   const store = commissionStore();
   if (patch.sketchSet || patch.assignment) {
     const current = sanitizeCommission(await store.readRaw(id));
@@ -694,8 +695,8 @@ export async function updateCommission(id, patch) {
       // leaves it at the prior value (< updatedAt).
       briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
-    // Judge the MERGED result, not the patch: a paused commission may have no time
-    // (synced in from another machine), and only enabling one needs a runnable schedule.
+    // Judge the merged result too: a commission synced from another machine has no
+    // time, and a patch of only `enabled` would arm nothing.
     if (next.enabled && !commissionRunnable(next.schedule)) {
       throw codedError('Set when this commission runs first.', ERR_VALIDATION);
     }

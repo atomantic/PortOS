@@ -262,9 +262,9 @@ describe('resuming a commission synced from another machine (#26656)', () => {
     expect(records.get(before.id).updatedAt).toBe(before.updatedAt);
   });
 
-  it('refuses a patch that sets an enabled commission to an unrunnable schedule', async () => {
+  it.each([true, false])('refuses a patch with an unrunnable schedule (enabled: %s)', async (enabled) => {
     const before = syncedIn();
-    await expect(updateCommission(before.id, { schedule: { kind: 'DAILY' }, enabled: true })).rejects.toMatchObject({ code: ERR_VALIDATION });
+    await expect(updateCommission(before.id, { schedule: { kind: 'DAILY' }, enabled })).rejects.toMatchObject({ code: ERR_VALIDATION });
     expect(await getCommission(before.id)).toMatchObject({ enabled: false, schedule: { atLocalTime: null } });
   });
 
@@ -288,7 +288,7 @@ describe('resuming a commission synced from another machine (#26656)', () => {
 
   it('lets a commission without a time be paused and edited while paused', async () => {
     const before = syncedIn();
-    await expect(updateCommission(before.id, { enabled: false, schedule: { kind: 'DAILY', atLocalTime: null } }))
+    await expect(updateCommission(before.id, { enabled: false }))
       .resolves.toMatchObject({ enabled: false });
     await expect(updateCommission(before.id, { name: 'Renamed while paused' }))
       .resolves.toMatchObject({ enabled: false, name: 'Renamed while paused' });
