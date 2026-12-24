@@ -375,9 +375,10 @@ async function runActivityCheck() {
   }
   activityCheckInFlight = true;
   lastActivityCheckAt = Date.now();
+  const gen = watchGeneration;
   try {
     const processing = await getSystemActivity().catch(() => null);
-    if (!unsubscribeActivity) return;
+    if (!unsubscribeActivity || gen !== watchGeneration) return;
     const blockers = runningActivityBlockers(processing);
     if (!blockers || blockers.length) return;
     await runAutoUpdateTick();
@@ -407,11 +408,22 @@ async function runIdleGatedLaunch({ config, detail, prepare, launch }) {
   // update path's own preflight re-checks the agent and Persistent Mind halves
   // under the update lock — this gate is broader (renders, queued work), not a
   // replacement for it.
-  const processing = await getSystemActivity().catch(() => null);
-  const blockers = runningActivityBlockers(processing);
-  if (!blockers) return standDown('activity-unknown', 'could not read the activity snapshot');
-  if (blockers.length) {
-    return standDown('busy', describeActivityBlockers(blockers));
+  // Subscribe before reading the activity snapshot so a completion announced
+  // while the snapshot or stand-down write is still in flight is not missed.
+  let sawActivity = false;
+  let stoodDownBusy = false;
+  const unsub = onSystemActivity(() => { sawActivity = true; });
+  try {
+    const processing = await getSystemActivity().catch(() => null);
+    const blockers = runningActivityBlockers(processing);
+    if (!blockers) return standDown('activity-unknown', 'could not read the activity snapshot');
+    if (blockers.length) {
+      stoodDownBusy = true;
+      return await standDown('busy', describeActivityBlockers(blockers));
+    }
+  } finally {
+    unsub();
+    if (stoodDownBusy && sawActivity) activityRecheckPending = true;
   }
 
   const { verdict, actions } = await prepare();
