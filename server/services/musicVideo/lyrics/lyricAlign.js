@@ -12,10 +12,11 @@ import { getProject, updateProject } from '../projects/projects.js';
 import { pickAlignmentPath } from './lyricAlignCore.js';
 import { applyLyricAlignment, decodeSourceToWav, runLyricAlignment } from '../../lyricAlignment/index.js';
 import { relabelAnalysisSections } from '../../../lib/lyricMarkers.js';
+import { songSourceKey } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 export { decodeSourceToWav };
 
-const audioKey = (project) => `${project?.trackId ?? ''}\u0000${project?.uploadedAudioFilename ?? ''}\u0000${project?.vocalStemFilename ?? ''}`;
+const audioKey = (project) => `${songSourceKey(project)}\u0000${project?.vocalStemFilename ?? ''}`;
 const textKey = (cues) => (cues || []).map((cue) => `${cue.id ?? ''}\u0000${cue.text ?? ''}`).join('\n');
 
 /** The analysis with its sections named after the lyric sheet, or null when nothing changes. */

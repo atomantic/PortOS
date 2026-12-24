@@ -14,6 +14,7 @@ import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { DEFAULT_NUM_FRAMES } from './renderArgs.js';
 import { audioDurationToFrames } from './audioDuration.js';
 import { validateVideoSourceContract } from './validateVideoContract.js';
+import { songSourceFilename } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 /**
  * Best-effort unlink of every multipart temp file the parser wrote before the
@@ -116,7 +117,7 @@ async function prepareLocalAudio({ body, uploads, numFrames, stageUploadDurable,
       throw new ServerError('Music-video project or scene not found', { status: 404, code: 'NOT_FOUND' });
     }
     const track = project.trackId ? await getTrack(project.trackId) : null;
-    const filename = track?.audioFilename || project.uploadedAudioFilename;
+    const filename = songSourceFilename(project, track);
     const sourceAudioPath = filename ? safeUnder(PATHS.music, filename) : null;
     if (!sourceAudioPath || !existsSync(sourceAudioPath)) {
       throw new ServerError('Music-video project audio is unavailable', { status: 400, code: 'VIDEO_GEN_PROJECT_AUDIO_MISSING' });

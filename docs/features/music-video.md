@@ -50,13 +50,34 @@ a second video that goes its own way.
 - Restore first saves the edit it replaces as "Before restoring …", so you can
   return to it the same way.
 - Shots keep every take they have now. The cut decides which take is chosen.
-- A cut made with another song brings that song back and analyzes it again.
+- A cut made with another song brings that song back with its tempo, sections and
+  vocal stem. A cut from an older version has that song analyzed again.
 - Media a cut uses counts as in use. If you delete it anyway, the restore leaves
   its place empty and names it.
 - When the cut's shots differ from the board's, the board stops following the
   storyboard.
 - Cuts stay on this machine. The database backup covers them, and deleting the
   project deletes them.
+
+## Remove part of the song
+
+On the Editor timeline, set In and Out, or choose **Select Shot** for the shot at
+the playhead (a shot next to the range is added to it). Then choose **Remove and
+close the gap**. PortOS says what goes and what moves before you confirm.
+
+- The song is joined with a short crossfade. A range that ends with the song
+  trims its tail.
+- A shot inside the range goes. A shot across an edge is trimmed there, and its
+  picture does not slip. A shot with the whole range inside it gets shorter.
+- Lyrics, sound layers, text, song sections and storyboard rows move with it.
+  The tempo you set stays.
+- The video gets its own take of the song, named "Video edit" on its track. The
+  track's active take and other videos keep their audio.
+- The previous edit is saved as a cut first. Restore it to go back.
+- A lip-sync shot stays in sync unless the range was cut through it.
+
+For a song edited in another application, use **Preview audio timing revision**
+in the project settings.
 
 ## Before you spend
 

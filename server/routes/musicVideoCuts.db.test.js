@@ -1,6 +1,8 @@
 /** Music Video cuts on PostgreSQL: their rows, what deletes them, and the media-in-use check that reads them. Restore behavior is in musicVideoCuts.test.js. */
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { makePathsProxy, createTempDataRoot, mockNoPeers, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
@@ -33,6 +35,7 @@ const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const { default: videoHistoryRoutes } = await import('./videoGenHistory.js');
 const store = await import('../services/musicVideo/projects/projects.js');
 const { saveCutOf } = await import('../services/musicVideo/cuts/cuts.js');
+const { findFfmpeg } = await import('../lib/ffmpeg.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
 
 const app = express();
@@ -101,6 +104,27 @@ describe.skipIf(!ready)('Music Video cuts on PostgreSQL', () => {
 
     await request(app).delete(`/api/music-video/${id}/cuts/${cut.id}`);
     expect((await request(app).delete(`/api/video-gen/history/${clip}`)).status).toBe(200);
+  });
+
+  it('refuses to delete the clip of a shot removed with its part of the song, which only the saved cut uses', async () => {
+    const ffmpeg = await findFfmpeg();
+    if (!ffmpeg) return;
+    const [clip, song] = [`clip-${randomUUID()}`, 'example-song.wav'];
+    await mkdir(join(fixture.root, 'music'), { recursive: true });
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=6', '-y', join(fixture.root, 'music', song)]);
+    await saveHistory([{ id: clip, filename: `${clip}.mp4` }]);
+    const id = await seed([{ sceneId: 's1', order: 0, startSec: 0, endSec: 4 }, { sceneId: 's2', order: 1, startSec: 4, endSec: 6, videoHistoryId: clip }]);
+    await store.mutateProjectRecord(id, (project) => ({ project: { ...project, uploadedAudioFilename: song,
+      audioAnalysis: { bpm: 120, durationSec: 6, masterFilename: song, beats: [], downbeats: [], sections: [] } } }));
+    const removed = await request(app).post(`/api/music-video/${id}/audio-timing/remove-range`).send({ startSec: 4, endSec: 6 });
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expect(removed.body.project.scenes.map(({ sceneId }) => sceneId)).toEqual(['s1']);
+    expect(await rows(id)).toEqual(['Before removing 0:04.0 to 0:06.0']);
+
+    const refused = await request(app).delete(`/api/video-gen/history/${clip}`);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'MEDIA_IN_USE' } });
+    await request(app).post(`/api/music-video/${id}/cuts/${removed.body.cut.id}/restore`);
+    expect((await store.getProject(id)).scenes.find(({ sceneId }) => sceneId === 's2').videoHistoryId).toBe(clip);
   });
 
   it('deletes cuts with their project here, and with the pruned tombstone after a synced deletion', async () => {

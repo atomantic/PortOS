@@ -16,6 +16,7 @@ import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import SoundBedControl from './SoundBedControl.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
+import { projectSongFilename } from '../../lib/musicVideoStages.js';
 import { isTrackMissing } from '../../lib/trackReference.js';
 
 const hasTime = (e) => Number.isFinite(e?.startSec) || Number.isFinite(e?.endSec);
@@ -173,9 +174,7 @@ export default function TrackPanel({
  */
 export function AdvancedTrackControls({ project, tracks, renderBound, onProjectUpdated, separation = null }) {
   const midiFile = project.midiTranscription?.filename;
-  const masterFilename = project.trackId
-    ? (tracks || []).find((track) => track.id === project.trackId)?.audioFilename || null
-    : project.uploadedAudioFilename || null;
+  const masterFilename = projectSongFilename(project, tracks);
   return (
     <>
       <VocalStemControl

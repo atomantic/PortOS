@@ -7,6 +7,7 @@ import {
   updateMusicVideoProject,
 } from '../../../services/apiMusicVideo.js';
 import { getTrack, trackAudioUrl } from '../../../services/apiTracks.js';
+import { projectSongFilename } from '../../../lib/musicVideoStages.js';
 import useMusicVideoManualTempo from './useMusicVideoManualTempo.js';
 
 /**
@@ -101,9 +102,7 @@ export default function useSetupStageWiring({
   // track's stored audio or the project's own uploaded file: the bare basename
   // (or null when the project has no audio yet) for the preview/download
   // controls; the bytes are served statically via trackAudioUrl().
-  const audioFilename = selected.trackId
-    ? tracks.find((t) => t.id === selected.trackId)?.audioFilename || null
-    : selected.uploadedAudioFilename || null;
+  const audioFilename = projectSongFilename(selected, tracks);
   const audioUrl = audioFilename ? trackAudioUrl(audioFilename) : null;
 
   return {

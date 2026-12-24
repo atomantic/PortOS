@@ -7,8 +7,9 @@ import { mutateProjectRecord } from '../projects/projects.js';
 import { musicVideoEvents } from '../events.js';
 import { isHandTimedLine } from '../../../lib/musicVideo/musicVideoManualWords.js';
 import { verifyLyricSheet, verifyPrerequisites } from './lyricVerify.js';
+import { songSourceKey } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
-const fingerprint = project => JSON.stringify([project.trackId, project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename, project.lyricCues]);
+const fingerprint = project => JSON.stringify([songSourceKey(project), project.vocalStemFilename, project.vocalStemMasterFilename, project.lyricCues]);
 const runner = createProjectJobRunner({ label: 'Lyric check', onBusy: 'reuse', active });
 const alignBusy = jobId => new ServerError('Lyric alignment is running.', { status: 409, code: 'LYRIC_ALIGN_BUSY', context: { jobId } });
 const canceled = () => Object.assign(new Error('cancelled'), { canceled: true });

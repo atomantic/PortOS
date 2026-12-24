@@ -22,6 +22,7 @@ vi.mock('../lib/audioFingerprint.js', async (original) => ({
 const { default: routes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
+const { getCut } = await import('../services/musicVideo/cuts/cutStore.js');
 const { windowFingerprint } = await import('../lib/audioFingerprint.js');
 const { compareSchemaVersions, PORTOS_SCHEMA_VERSIONS } = await import('../lib/schemaVersions.js');
 const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
@@ -66,7 +67,11 @@ describe('audio timing preview and Apply', () => {
     expect(applied.body.project.lyricCues[0]).toMatchObject({ startSec: 10, endSec: 12, words: [{ startSec: 10, endSec: 11 }, { startSec: 11, endSec: 12 }] });
     expect(applied.body.project.composition.textCues[0]).toMatchObject({ startSec: 10, endSec: 12 });
     expect(applied.body.project.composition.posterSec).toBeNull();
-    expect(applied.body.revision.before.scenes[1]).toMatchObject({ startSec: 6, endSec: 8 });
+    // The previous edit is a cut now, not a copy in the receipt; the two requests saved it once.
+    expect(applied.body.revision).not.toHaveProperty('before');
+    const { cuts } = (await request(app).get(`/api/music-video/${before.id}/cuts`)).body;
+    expect(cuts.map(({ label }) => label)).toEqual(['Before the edited song']);
+    expect((await getCut(before.id, cuts[0].id)).data.scenes[1]).toMatchObject({ startSec: 6, endSec: 8 });
     // A fresh public call reads the persisted receipt, with no in-memory token.
     const replay = await post(before.id, 'apply', body);
     expect(replay.body.alreadyApplied).toBe(true);
