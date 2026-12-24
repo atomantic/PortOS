@@ -105,6 +105,16 @@ describe('IdentityTab update from genome', () => {
     expect(screen.getAllByText('Your genome is not used here yet.')).toHaveLength(1);
     fireEvent.click(longevityButton);
     await waitFor(() => expect(deriveLongevity).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toast.success.mock.calls).toEqual([['Chronotype updated'], ['Longevity updated']]));
+  });
+
+  it('announces no update that failed', async () => {
+    deriveChronotype.mockRejectedValue(new Error('offline'));
+    renderTab();
+    const [button] = await screen.findAllByRole('button', { name: 'Update from genome' });
+    fireEvent.click(button);
+    await waitFor(() => expect(getIdentityStatus).toHaveBeenCalledTimes(2));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('is not offered without a genome', async () => {

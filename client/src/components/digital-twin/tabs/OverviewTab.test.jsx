@@ -169,7 +169,7 @@ describe('OverviewTab announcements (#22890)', () => {
   it('announces the completeness analysis while it loads', async () => {
     getDigitalTwinCompleteness.mockReturnValue(new Promise(() => {}));
     renderTab();
-    expect(await screen.findByRole('status')).toHaveTextContent('Analyzing completeness…');
+    expect(await screen.findByText('Analyzing completeness…')).toHaveAttribute('role', 'status');
   });
 
   it('renders a failed contradiction check in an alert', async () => {
@@ -178,6 +178,22 @@ describe('OverviewTab announcements (#22890)', () => {
     await screen.findByTestId('picker');
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
+  });
+
+  it.each([
+    [[], 'No contradictions detected'],
+    [[{ docs: ['A.md'], explanation: 'x' }], '1 contradiction found'],
+  ])('announces the result of a check, and nothing when the next one fails (%j)', async (issues, text) => {
+    detectDigitalTwinContradictions.mockResolvedValueOnce({ issues }).mockRejectedValueOnce(new Error('provider timed out'));
+    renderTab();
+    await screen.findByTestId('picker');
+    const button = screen.getByRole('button', { name: 'Check for Contradictions' });
+    const announced = () => screen.getAllByRole('status').map((region) => region.textContent).join('');
+    fireEvent.click(button);
+    await waitFor(() => expect(announced()).toBe(text));
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
+    expect(announced()).toBe('');
   });
 
   it('shows contradiction severity as visible text, not color alone', async () => {
@@ -230,7 +246,7 @@ describe('OverviewTab contradiction context chip', () => {
 
   it('shows only the reason when there was nothing to compare', async () => {
     await check({ message: 'Need at least 2 documents to detect contradictions' });
-    expect(await screen.findByText('Need at least 2 documents to detect contradictions')).toBeInTheDocument();
+    expect(await screen.findByText('Need at least 2 documents to detect contradictions', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.queryByText('No contradictions detected')).toBeNull();
   });
 
@@ -241,7 +257,7 @@ describe('OverviewTab contradiction context chip', () => {
 
     detectDigitalTwinContradictions.mockResolvedValue({ issues: [], summary: 'The documents are consistent.' });
     fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
-    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(await screen.findByText('No contradictions detected', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.getByText('The documents are consistent.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -251,7 +267,7 @@ describe('OverviewTab contradiction context chip', () => {
       issues: [],
       context: { truncated: false, chars: 900, limit: 15000, documentsUsed: ['A.md', 'B.md'], documentsOmitted: 0 },
     });
-    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(await screen.findByText('No contradictions detected', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.queryByTestId('twin-context-chip')).toBeNull();
   });
 });

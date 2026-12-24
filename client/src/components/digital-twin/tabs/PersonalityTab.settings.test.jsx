@@ -59,7 +59,7 @@ describe('PersonalityTab Run gating on saved Options', () => {
 
     fireEvent.change(screen.getByLabelText('History cap'), { target: { value: '300' } });
     expect(run).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent(/Save or revert/);
+    expect(screen.getByText(/Save or revert/)).toHaveAttribute('role', 'status');
 
     fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
     expect(screen.getByLabelText('History cap')).toHaveValue(200);
@@ -72,6 +72,6 @@ describe('PersonalityTab Run gating on saved Options', () => {
     expect(run).toBeDisabled();
     finish({ historyCap: 300, defaultIncludeAlignment: true });
     await waitFor(() => expect(run).toBeEnabled());
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/Save or revert/)).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   setBirthDate,
   deriveLongevity,
 } from '../../../services/apiGoals.js';
+import toast from '../../ui/Toast';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
 import { urgencyColor } from './urgencyColor';
@@ -78,6 +79,7 @@ export default function GoalsTab({ onRefresh }) {
     setSavingBirthDate(true);
     try {
       await setBirthDate(birthDateInput);
+      toast.success('Birth date saved');
       setShowBirthDate(false);
       await loadData();
       onRefresh?.();
@@ -92,6 +94,7 @@ export default function GoalsTab({ onRefresh }) {
     setDerivingLongevity(true);
     try {
       await deriveLongevity();
+      toast.success('Life expectancy updated');
       await loadData();
     } catch {
       // The request helper already shows the failure toast.

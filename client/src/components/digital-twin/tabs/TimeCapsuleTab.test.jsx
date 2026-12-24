@@ -126,6 +126,7 @@ describe('TimeCapsuleTab personality traits (#26132)', () => {
     await user.click(screen.getAllByRole('button', { name: 'Compare' }).at(-1));
 
     expect((await screen.findByText('Openness')).parentElement).toHaveTextContent('Openness72/100 → 60/100');
+    expect(screen.getByRole('status')).toHaveTextContent('3 differences between the snapshots');
     expect(screen.getByText('Preferred tone').parentElement).toHaveTextContent('Preferred tonenot set → warm');
     expect(screen.getByText('Documents added').parentElement).toHaveTextContent('Documents addedA.md, B.md');
   });

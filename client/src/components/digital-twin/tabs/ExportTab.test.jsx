@@ -46,6 +46,16 @@ describe('ExportTab', () => {
     await waitFor(() => expect(exportDigitalTwin).toHaveBeenCalledWith('system_prompt', ['doc-1'], false));
   });
 
+  it('announces a finished export, and nothing when the next one fails', async () => {
+    exportDigitalTwin.mockResolvedValueOnce({ content: 'x', documentCount: 4 }).mockRejectedValueOnce(new Error('export unavailable'));
+    render(<ExportTab />);
+    const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
+    await act(async () => { fireEvent.click(exportButton); });
+    expect(screen.getByText('Export ready: 4 documents')).toHaveAttribute('role', 'status');
+    await act(async () => { fireEvent.click(exportButton); });
+    expect(screen.queryByText(/Export ready/)).toBeNull();
+  });
+
   it('fails into a retry when only the formats read fails', async () => {
     getDigitalTwinExportFormats.mockRejectedValueOnce(new Error('boom'));
 
