@@ -6,6 +6,11 @@ import { createServer } from 'node:http';
 import { expect, it, vi } from 'vitest';
 import { openCodingTrialRelay, resolveCodingTrialExecutable } from './codingTrialHarness.js';
 import { verifyCodingTrialModel } from './codingTrialCandidates.js';
+import { localServerKeyForUrl } from '../lib/localServerKeys.js';
+
+vi.mock('../lib/localServerKeys.js', async (importOriginal) => ({
+  ...await importOriginal(), localServerKeyForUrl: vi.fn(() => ''),
+}));
 
 it('relays only pinned-model inference and strips credentials and redirects', async () => {
   const upstream = vi.fn((req, res) => {
@@ -30,6 +35,29 @@ it('relays only pinned-model inference and strips credentials and redirects', as
     expect(upstream).toHaveBeenCalledTimes(1);
   } finally {
     relay.close();
+    server.close();
+  }
+});
+
+it('sends the key of a server PortOS launched to it, in place of what the harness sent', async () => {
+  localServerKeyForUrl.mockReturnValueOnce('portos-local-example');
+  let sent;
+  const server = createServer((req, res) => {
+    sent = req.headers.authorization;
+    res.writeHead(200).end('{}');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const endpoint = `http://127.0.0.1:${server.address().port}`;
+  const relay = await openCodingTrialRelay({ endpoint, harness: 'claude', model: 'example-model' });
+  try {
+    await fetch(`${relay.url}/v1/messages`, {
+      method: 'POST', body: JSON.stringify({ model: 'example-model' }), headers: { Authorization: 'Bearer example' },
+    });
+    expect(sent).toBe('Bearer portos-local-example');
+    expect(localServerKeyForUrl).toHaveBeenLastCalledWith(endpoint);
+  } finally {
+    await relay.close();
     server.close();
   }
 });
