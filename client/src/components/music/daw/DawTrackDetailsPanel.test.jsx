@@ -262,6 +262,19 @@ describe('DawTrackDetailsPanel keyboard focus', () => {
     expect(createTrack).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Save instrumental as a track' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Save track' }));
-    expect(updateTrack).toHaveBeenCalledWith('track-1', expect.objectContaining({ title: 'Example Song', audioFilename: 'one.mp3' }), { silent: true });
+    expect(updateTrack).toHaveBeenCalledWith('track-1', {}, { silent: true });
+  });
+
+  it('saves only the edited field, so a take, album or lyric changed elsewhere stays', async () => {
+    getTrackUsage.mockResolvedValue(noUsage);
+    getTrack.mockResolvedValue({ ...track, audioFilename: 'one.mp3', lyrics: 'Old words' });
+    updateTrack.mockImplementation(async (id, patch) => ({
+      ...track, audioFilename: 'two.mp3', lyrics: 'Words from the other tab', albumId: 'album-2', ...patch, id,
+    }));
+    renderPanel();
+    fireEvent.change(await screen.findByDisplayValue('Example Song'), { target: { value: 'New name' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save track' })); });
+    expect(updateTrack).toHaveBeenCalledWith('track-1', { title: 'New name' }, { silent: true });
+    expect(screen.getByDisplayValue('Words from the other tab')).toBeInTheDocument();
   });
 });

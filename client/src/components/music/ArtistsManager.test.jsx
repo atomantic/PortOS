@@ -77,7 +77,7 @@ describe('<ArtistsManager> press & submission profile', () => {
 
     updateArtist.mockImplementation(async (id, patch) => ({ ...LEGACY, ...patch, id }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(updateArtist).toHaveBeenCalledWith('artist-1', expect.objectContaining({ bioShort: 'Writes folk songs.', bio: 'Long bio.', creditName: '' }), { silent: true });
+    expect(updateArtist).toHaveBeenCalledWith('artist-1', { bioShort: 'Writes folk songs.' }, { silent: true });
     expect(copy).not.toBeDisabled();
 
     getArtistSubmissionProfile.mockResolvedValue({ markdown: '# Nova Vale\n' });

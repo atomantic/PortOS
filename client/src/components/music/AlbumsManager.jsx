@@ -26,6 +26,7 @@ import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../hooks/useCoalescedRead';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
+import { changedFields, keepTyped } from '../../lib/changedFields';
 import { formatTimecode } from '../../lib/formatters';
 import ArtistPicker from './ArtistPicker';
 import AlbumTrackPicker from './AlbumTrackPicker';
@@ -165,7 +166,12 @@ export default function AlbumsManager() {
   // change (incl. idle / not-found) so a stray render can't land on the previous
   // album (see Authors.jsx for the base pattern).
   const hydratedRef = useRef(null);
+  // What the form was last filled with: a save sends only the fields that differ from it.
+  const baselineRef = useRef(null);
+  const preservedCreateRef = useRef(null);
   const selectionKey = id ?? null;
+  const selectionRef = useRef(selectionKey);
+  selectionRef.current = selectionKey;
   useEffect(() => {
     if (loading || loadError) return;
     if (hydratedRef.current === selectionKey) return;
@@ -173,8 +179,13 @@ export default function AlbumsManager() {
     cancelDelete();
     clearGeneration();
     setTrackPickerOpen(false);
+    const preserveCreatedForm = preservedCreateRef.current === selectionKey;
+    preservedCreateRef.current = null;
     if (isCreate) setForm(emptyForm());
-    else if (selected) setForm(formFromAlbum(selected));
+    else if (selected && !preserveCreatedForm) {
+      baselineRef.current = formFromAlbum(selected);
+      setForm(baselineRef.current);
+    }
   }, [selectionKey, isCreate, selected, loading, loadError]);
 
   const handleGenerateCover = async () => {
@@ -218,47 +229,34 @@ export default function AlbumsManager() {
     return { ...f, trackIds: next };
   });
 
-  // `includeTrackIds` gates the membership field: on an UPDATE we send `trackIds`
-  // only when the user actually reordered/added/removed tracks vs the loaded
-  // record — otherwise a metadata-only save on a stale form would re-send an old
-  // list and the server's reconcile would clobber a track another tab/API added.
-  const buildPayload = ({ includeTrackIds }) => {
-    const yearNum = form.releaseYear.trim() === '' ? null : Number(form.releaseYear);
-    const payload = {
-      title: form.title.trim(),
-      artistId: form.artistId,
-      artist: form.artist,
-      description: form.description,
-      genre: form.genre,
-      releaseYear: Number.isFinite(yearNum) ? yearNum : null,
-      coverImageUrl: form.coverImageUrl,
-    };
-    if (includeTrackIds) payload.trackIds = form.trackIds;
-    return payload;
+  // Form text back to stored values; `releaseYear` is a string in the form and a number or null in the record.
+  const payloadOf = (fields) => {
+    if (!('releaseYear' in fields)) return fields;
+    const year = fields.releaseYear.trim() === '' ? null : Number(fields.releaseYear);
+    return { ...fields, releaseYear: Number.isFinite(year) ? year : null };
   };
 
   const handleSave = async () => {
     const title = form.title.trim();
     if (!title) { toast.error('Album title is required'); return; }
+    const submitted = { ...form, title };
     setSaving(true);
-    if (isCreate) {
-      const created = await createAlbum(buildPayload({ includeTrackIds: true }), { silent: true }).catch((err) => { toast.error(err.message || 'Failed to create album'); return null; });
-      setSaving(false);
-      if (!created) return;
-      setAlbums((prev) => [...prev, created].sort((a, b) => (a.title || '').localeCompare(b.title || '')));
-      navigate(`/music/albums/${encodeURIComponent(created.id)}`);
-      toast.success(`Created "${created.title}"`);
-    } else {
-      // Did the track list actually change vs the loaded record?
-      const original = selected?.trackIds || [];
-      const trackIdsChanged = original.length !== form.trackIds.length
-        || original.some((id, i) => id !== form.trackIds[i]);
-      const updated = await updateAlbum(id, buildPayload({ includeTrackIds: trackIdsChanged }), { silent: true }).catch((err) => { toast.error(err.message || 'Failed to save album'); return null; });
-      setSaving(false);
-      if (!updated) return;
-      setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)).sort((a, b) => (a.title || '').localeCompare(b.title || '')));
-      toast.success('Saved');
+    const saved = await (isCreate
+      ? createAlbum(payloadOf(submitted), { silent: true })
+      : updateAlbum(id, payloadOf(changedFields(submitted, baselineRef.current)), { silent: true })
+    ).catch((err) => { toast.error(err.message || `Failed to ${isCreate ? 'create' : 'save'} album`); return null; });
+    setSaving(false);
+    if (!saved) return;
+    setAlbums((prev) => [...prev.filter((a) => a.id !== saved.id), saved].sort((a, b) => (a.title || '').localeCompare(b.title || '')));
+    if (selectionRef.current === selectionKey) {
+      baselineRef.current = formFromAlbum(saved);
+      setForm((current) => keepTyped(current, form, formFromAlbum(saved)));
+      if (isCreate) {
+        preservedCreateRef.current = saved.id;
+        navigate(`/music/albums/${encodeURIComponent(saved.id)}`);
+      }
     }
+    toast.success(isCreate ? `Created "${saved.title}"` : 'Saved');
   };
 
   const handleDelete = async () => {

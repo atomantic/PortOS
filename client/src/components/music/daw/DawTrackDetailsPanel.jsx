@@ -25,6 +25,7 @@ import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { focusGroup } from '../../../lib/a11yKeyboard';
+import { changedFields, keepTyped } from '../../../lib/changedFields';
 import { formatBytes, libraryAudioName } from '../../../lib/formatters';
 import { useAnnotationMap } from '../../../hooks/useMediaAnnotations';
 import { CREATIVE_ANNOTATION_KINDS, trackAnnotationKey } from '../../../lib/creativeAnnotationKeys.js';
@@ -55,7 +56,7 @@ import { currentCodeLanguage } from '../studio/savedCodeSong.js';
 const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
 
 const emptyForm = (title = '') => ({
-  title, albumId: '', artistId: '', artist: '', lyrics: '', prompt: '', audioFilename: '',
+  title, albumId: '', artistId: '', artist: '', lyrics: '', prompt: '',
 });
 
 const formFromTrack = (track) => ({
@@ -65,7 +66,6 @@ const formFromTrack = (track) => ({
   artist: track.artist || '',
   lyrics: track.lyrics || '',
   prompt: track.prompt || '',
-  audioFilename: track.audioFilename || '',
 });
 
 const initialGenMode = (track) => {
@@ -111,6 +111,8 @@ export default function DawTrackDetailsPanel({
   const libraryRequestRef = useRef(0);
   const activeIdRef = useRef(trackId);
   const hydratedIdRef = useRef(null);
+  // What the form was last filled with: a save sends only the fields that differ from it.
+  const baselineRef = useRef(null);
 
   activeIdRef.current = trackId;
 
@@ -150,7 +152,8 @@ export default function DawTrackDetailsPanel({
         setMvProjects(Array.isArray(mvList) ? mvList : []);
         if (hydratedIdRef.current !== trackId) {
           hydratedIdRef.current = trackId;
-          setForm(formFromTrack(loadedTrack));
+          baselineRef.current = formFromTrack(loadedTrack);
+          setForm(baselineRef.current);
           setGenMode(initialGenMode(loadedTrack));
           setModalRender(null);
           setRemix(null);
@@ -191,35 +194,32 @@ export default function DawTrackDetailsPanel({
   const persisted = creating ? null : track;
   const overLimit = isTextOverLimit(form.prompt, TRACK_PROMPT_MAX) || isTextOverLimit(form.lyrics, TRACK_LYRICS_MAX);
 
-  const applyUpdate = (updated) => {
-    setTrack(updated);
-    if (activeIdRef.current === updated.id) {
-      setForm((prev) => ({ ...prev, audioFilename: updated.audioFilename || prev.audioFilename }));
-    }
-  };
-
   const persistForm = async () => {
     const title = form.title.trim();
     if (!title) { toast.error('Track title is required'); return null; }
+    const submitted = { ...form, title };
+    const settle = (saved) => {
+      setTrack(saved);
+      baselineRef.current = formFromTrack(saved);
+      setForm((current) => keepTyped(current, form, formFromTrack(saved)));
+    };
     setSaving(true);
     if (!persisted) {
-      const created = await createTrack({ ...form, title }, { silent: true })
+      const created = await createTrack(submitted, { silent: true })
         .catch((err) => { toast.error(err.message || 'Failed to create track'); return null; });
       setSaving(false);
       if (!created) return null;
       setCreating(false);
-      setTrack(created);
+      settle(created);
       hydratedIdRef.current = created.id;
       onLinkTrack?.(created.id);
       return created;
     }
-    const payload = { ...form, title };
-    if ((persisted.albumId || '') === form.albumId) delete payload.albumId;
-    const updated = await updateTrack(persisted.id, payload, { silent: true })
+    const updated = await updateTrack(persisted.id, changedFields(submitted, baselineRef.current), { silent: true })
       .catch((err) => { toast.error(err.message || 'Failed to save track'); return null; });
     setSaving(false);
     if (!updated) return null;
-    setTrack(updated);
+    if (activeIdRef.current === updated.id) settle(updated);
     return updated;
   };
 
@@ -276,7 +276,7 @@ export default function DawTrackDetailsPanel({
       .catch((err) => { toast.error(err.message || 'Upload failed'); return null; });
     setUploading(false);
     if (res?.track) {
-      applyUpdate(res.track);
+      setTrack(res.track);
       toast.success(fields.source === 'suno' ? 'Suno export imported' : 'Audio uploaded');
     }
   };
@@ -313,7 +313,7 @@ export default function DawTrackDetailsPanel({
     const res = await attachTrackAudio(persisted.id, filename, { silent: true })
       .catch((err) => { toast.error(err.message || 'Attach failed'); return null; });
     if (res?.track) {
-      applyUpdate(res.track);
+      setTrack(res.track);
       toast.success('Audio attached');
     }
   };
@@ -322,7 +322,7 @@ export default function DawTrackDetailsPanel({
     if (!persisted) return;
     const res = await selectTrackRender(persisted.id, render.id, { silent: true })
       .catch((err) => { toast.error(err.message || 'Failed to select render'); return null; });
-    if (res?.track) applyUpdate(res.track);
+    if (res?.track) setTrack(res.track);
   };
 
   const deleteRender = async (render) => {
@@ -330,7 +330,7 @@ export default function DawTrackDetailsPanel({
     setModalRender((current) => (current?.id === render.id ? null : current));
     const res = await deleteTrackRender(persisted.id, render.id, { silent: true })
       .catch((err) => { toast.error(err.message || 'Failed to delete render'); return null; });
-    if (res?.track) applyUpdate(res.track);
+    if (res?.track) setTrack(res.track);
   };
 
   // Resolves true once stored, so the note box knows it may show the saved text.
@@ -338,7 +338,7 @@ export default function DawTrackDetailsPanel({
     if (!persisted) return false;
     const res = await updateTrackRender(persisted.id, render.id, changes, { silent: true })
       .catch((err) => { toast.error(err.message || 'Failed to save the take'); return null; });
-    if (res?.track) applyUpdate(res.track);
+    if (res?.track) setTrack(res.track);
     return Boolean(res?.track);
   };
 
@@ -572,9 +572,9 @@ export default function DawTrackDetailsPanel({
         {!persisted && genMode === 'chiptune' ? (
           <p className="text-xs text-port-text-muted">Save the track first, then generate a chiptune score.</p>
         ) : genMode === 'drawn' && persisted?.waveSketch ? (
-          <TrackWaveformHost track={persisted} description={form.prompt} lyrics={form.lyrics} title={form.title} onTrackUpdate={applyUpdate} />
+          <TrackWaveformHost track={persisted} description={form.prompt} lyrics={form.lyrics} title={form.title} onTrackUpdate={setTrack} />
         ) : genMode === 'chiptune' ? (
-          <ChiptunePanel track={persisted} sourcePrompt={form.prompt} sourceLyrics={form.lyrics} remix={chiptuneRemix} onTrackUpdate={applyUpdate} />
+          <ChiptunePanel track={persisted} sourcePrompt={form.prompt} sourceLyrics={form.lyrics} remix={chiptuneRemix} onTrackUpdate={setTrack} />
         ) : (
           <MusicGenPanel
             track={persisted}
@@ -586,8 +586,9 @@ export default function DawTrackDetailsPanel({
             lyrics={form.lyrics}
             remix={remix}
             onGenerated={(updated) => {
-              applyUpdate(updated);
+              setTrack(updated);
               if (!persisted) {
+                baselineRef.current = formFromTrack(updated);
                 setCreating(false);
                 hydratedIdRef.current = updated.id;
                 onLinkTrack?.(updated.id);
