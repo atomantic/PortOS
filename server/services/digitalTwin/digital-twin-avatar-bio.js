@@ -310,7 +310,8 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
 
   // ---- HOW I SPEAK ----
   const howLines = [];
-  const toneTarget = soul?.match(/Tone target:\s*\n>\s*(.+)/i)?.[1]?.trim() ?? pullLabeledLine(soul, 'Preferred Tone');
+  const toneTarget = soul?.match(/Tone target:\s*\n>\s*(.+)/i)?.[1]?.trim() ?? pullLabeledLine(soul, 'Preferred Tone')
+    ?? comm?.preferredTone;
   if (toneTarget) howLines.push(`Tone: ${stripTrailingPunct(toneTarget)}.`);
   const commPrefs = bulletsToPhrase(extractSection(soul, 'Communication Preferences'));
   if (commPrefs) howLines.push(`Style: ${commPrefs}.`);
