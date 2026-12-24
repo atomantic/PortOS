@@ -11,6 +11,8 @@ import { fetchExportDownload } from './apiDownload.js';
 
 const json = (method, body) => ({ method, body: JSON.stringify(body ?? {}) });
 
+// Returns projected summary cards (`{ id, name, format, pitch, createdAt, updatedAt, completion }`),
+// omitting `components`, `rulebook`, `rules`, and `writerHistory`; use `getTabletopGame(id)` for full records.
 export const listTabletopGames = (options) => request('/tabletop', options);
 
 export const getTabletopGame = (id, options) => request(`/tabletop/${encodeURIComponent(id)}`, options);

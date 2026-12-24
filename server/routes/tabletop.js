@@ -31,6 +31,9 @@ const router = Router();
 const noQuery = (req) => validateRequest(emptyQuerySchema, req.query);
 const gameId = (req) => validateRequest(tabletopParams, req.params).id;
 
+// Returns projected summary cards (`id`, `name`, `format`, `pitch`, `createdAt`,
+// `updatedAt`, `completion`), omitting `components`, `rulebook`, `rules`, and
+// `writerHistory`. Fetch `GET /api/tabletop/:id` for the full game record.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(paginationQuerySchema, req.query);
   const { listTabletopGameSummaries } = await records();
@@ -45,6 +48,7 @@ router.post('/', asyncHandler(async (req, res) => {
   res.status(201).json(await createTabletopGame(body));
 }));
 
+// Returns the full sanitized game record (`components`, `rulebook`, `rules`, `writerHistory`).
 router.get('/:id', asyncHandler(async (req, res) => {
   noQuery(req);
   const { getTabletopGame } = await records();

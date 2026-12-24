@@ -6,7 +6,7 @@ The Tabletop studio (Create → Board & Card Games, `/tabletop`) designs physica
 |---|---|
 | `store.js` | PostgreSQL/collectionStore dispatcher plus per-game write serialization. |
 | `db.js` | PostgreSQL leaf I/O for `tabletop_games` JSONB records. |
-| `records.js` | Sanitizer, game CRUD, component and rulebook-section curation, the rules spec, render bookkeeping. |
+| `records.js` | Sanitizer, summary card projection (`GET /api/tabletop`), game CRUD (`GET /api/tabletop/:id` returns the full record including components, rulebook, rules, and writer history), component and rulebook-section curation, the rules spec, render bookkeeping. |
 | `render.js` | Queues one `tabletopComponent`-tagged image job per component through the shared media queue (`RENDER_TARGET.TABLETOP`). |
 | `renderHook.js` | Files finished renders back onto their components; records failed/canceled jobs. |
 | `deckImport.js` | Seeds cards from a Decks record (art, approvals, back) or a standard roster; re-importing refreshes the cards it added. |

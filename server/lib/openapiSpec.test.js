@@ -311,6 +311,19 @@ describe('route-derived request contracts', () => {
     expect(primary.responses[200].description).toMatch(/stats/);
   });
 
+  it('documents GET /api/tabletop summary projection and points callers to GET /api/tabletop/:id for full records', async () => {
+    const spec = await getInternalSpec();
+    const listOp = operation(spec, 'GET /api/tabletop');
+    expect(listOp['x-portos-contract-status']).toBe('modeled');
+    expect(listOp.description).toMatch(/GET \/api\/tabletop\/:id/);
+    expect(listOp.description).toMatch(/components/);
+    expect(listOp.description).toMatch(/rules/);
+    expect((listOp.parameters ?? []).map((p) => p.name)).toEqual(expect.arrayContaining(['limit', 'offset']));
+    const detailOp = operation(spec, 'GET /api/tabletop/:id');
+    expect(detailOp['x-portos-contract-status']).toBe('modeled');
+    expect(detailOp.responses[200].description).toMatch(/components.*rulebook.*rules/i);
+  });
+
   it('agrees with the catalog about which operations are modeled', async () => {
     const spec = await getInternalSpec();
     const disagreements = buildApiCatalog({}).operations
