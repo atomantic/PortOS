@@ -8,9 +8,16 @@
  * editor and the stacked-parts view.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getRound, listRounds } from '../services/apiRounds.js';
 import { PARTNERS_MAX } from '../lib/roundDraft.js';
+
+const EMPTY_FULL_PARTNERS = Object.freeze({
+  forId: null,
+  partnerIdsKey: '',
+  gen: 0,
+  byId: new Map(),
+});
 
 /**
  * Round partners — the rounds sung at the same time as the open one (the
@@ -31,7 +38,8 @@ import { PARTNERS_MAX } from '../lib/roundDraft.js';
  */
 export default function useRoundPartners({ id, song, setSong, stackOpen = false }) {
   const [allSongs, setAllSongs] = useState([]);
-  const [fullPartnersState, setFullPartnersState] = useState({ forId: null, byId: {} });
+  const [fullPartnersState, setFullPartnersState] = useState(EMPTY_FULL_PARTNERS);
+  const loadGenRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,34 +61,43 @@ export default function useRoundPartners({ id, song, setSong, stackOpen = false 
   );
 
   // Lazily hydrate full partner records (score, sections, recordings) only when
-  // the stack view is open. Discards stale responses on navigation and falls
-  // back to the summary card if an individual partner fetch fails.
+  // the stack view is open. Keyed by round id + partner set + load generation so
+  // closing/reopening or a failed refresh clears prior full records and falls
+  // back to summary metadata instead of serving stale scores/takes.
   useEffect(() => {
-    if (!stackOpen || !partnerIdsKey) return undefined;
+    const gen = (loadGenRef.current += 1);
+    if (!stackOpen || !partnerIdsKey) {
+      setFullPartnersState((prev) => (prev.forId === null ? prev : EMPTY_FULL_PARTNERS));
+      return undefined;
+    }
     let cancelled = false;
+    setFullPartnersState({ forId: id, partnerIdsKey, gen, byId: new Map() });
     const ids = partnerIdsKey.split('\0');
     Promise.allSettled(
       ids.map((pid) => getRound(pid, { silent: true }).then((data) => [pid, data?.round || null])),
     ).then((results) => {
-      if (cancelled) return;
-      const loaded = {};
+      if (cancelled || loadGenRef.current !== gen) return;
+      const loaded = new Map();
       for (const result of results) {
         if (result.status === 'fulfilled' && result.value[1]) {
-          loaded[result.value[0]] = result.value[1];
+          loaded.set(result.value[0], result.value[1]);
         }
       }
-      setFullPartnersState((prev) => ({
-        forId: id,
-        byId: prev.forId === id ? { ...prev.byId, ...loaded } : loaded,
-      }));
+      setFullPartnersState({ forId: id, partnerIdsKey, gen, byId: loaded });
     });
     return () => { cancelled = true; };
   }, [id, stackOpen, partnerIdsKey]);
 
   const partnerSongs = useMemo(() => {
-    if (!stackOpen || fullPartnersState.forId !== id) return partnerSummaries;
-    return partnerSummaries.map((summary) => fullPartnersState.byId[summary.id] || summary);
-  }, [stackOpen, fullPartnersState, id, partnerSummaries]);
+    if (
+      !stackOpen
+      || fullPartnersState.forId !== id
+      || fullPartnersState.partnerIdsKey !== partnerIdsKey
+    ) {
+      return partnerSummaries;
+    }
+    return partnerSummaries.map((summary) => fullPartnersState.byId.get(summary.id) || summary);
+  }, [stackOpen, fullPartnersState, id, partnerIdsKey, partnerSummaries]);
 
   // Other songs to offer as partners in the editor, alphabetical.
   const otherSongs = useMemo(
