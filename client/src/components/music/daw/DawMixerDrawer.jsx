@@ -12,9 +12,9 @@ import { Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { GHOST_BTN } from '../designerStyles';
 import { newDawId } from './dawArrangement.js';
 import { CommitSlider, CommitText } from './DawFields';
+import StudioButton from '../studio/StudioButton';
 import TakeComparison from '../studio/TakeComparison';
 
 const MAX_GROUPS = 8;
@@ -123,7 +123,7 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-semibold text-port-text">Mix buses</h2>
-              <button type="button" className={GHOST_BTN} disabled={groups.length >= MAX_GROUPS} onClick={addGroup}><Plus className="h-4 w-4" /> Bus</button>
+              <StudioButton off={groups.length >= MAX_GROUPS} onClick={addGroup}><Plus className="h-4 w-4" /> Bus</StudioButton>
             </div>
             {groups.length ? (
               <ul className="space-y-2">
