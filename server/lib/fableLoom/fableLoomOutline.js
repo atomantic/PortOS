@@ -658,6 +658,33 @@ export function settleExpandedEpisode(episode, { participationMode, before = nul
 }
 
 /**
+ * The enabled viewer handoffs that have no transcript yet: each between-episode
+ * voicemail in episode order, then the finale teaser. `authored` says whether a
+ * voicemail record exists for the pair.
+ */
+export function listMissingFableLoomHandoffs(loom) {
+  const episodes = asArray(loom?.episodes);
+  const plan = loom?.seriesPlan || {};
+  const options = plan.deliveryOptions || {};
+  const missing = [];
+  if (options.overnightVoicemails === true) {
+    const voicemails = new Map(asArray(plan.interEpisodeVoicemails)
+      .map((item) => [`${item?.fromEpisodeId}::${item?.toEpisodeId}`, item]));
+    episodes.slice(0, -1).forEach((fromEpisode, index) => {
+      const toEpisode = episodes[index + 1];
+      const voicemail = voicemails.get(`${fromEpisode.id}::${toEpisode.id}`);
+      if (!isNonBlankStr(voicemail?.transcript)) {
+        missing.push({ kind: 'voicemail', fromEpisode, toEpisode, index, authored: Boolean(voicemail) });
+      }
+    });
+  }
+  if (options.nextSeasonTeaser === true && !isNonBlankStr(plan.nextSeasonTeaser?.transcript)) {
+    missing.push({ kind: 'teaser' });
+  }
+  return missing;
+}
+
+/**
  * Validate outline coverage for the complete series. This is the hard gate
  * used by teleplay expansion: authors can draft episodes in order, but no
  * episode is expanded until the whole series has a validated beat arc and its
@@ -668,10 +695,6 @@ export function analyzeSeriesStoryOutlines(loom, { replacingEpisodeId = null } =
   const issues = [];
   const readyEpisodeIds = new Set();
   const push = (code, severity, message, extra = {}) => outlineIssue(issues, code, severity, message, extra);
-  const validVoicemails = new Map(asArray(loom?.seriesPlan?.interEpisodeVoicemails)
-    .filter((item) => item?.fromEpisodeId && item?.toEpisodeId)
-    .map((item) => [`${item.fromEpisodeId}::${item.toEpisodeId}`, item]));
-
   episodes.forEach((episode, index) => {
     if (!episode?.storyOutline) {
       push(
@@ -729,37 +752,25 @@ export function analyzeSeriesStoryOutlines(loom, { replacingEpisodeId = null } =
     }
   });
 
-  const delivery = loom?.seriesPlan?.deliveryOptions || {};
-  if (delivery.overnightVoicemails === true) {
-    episodes.slice(0, -1).forEach((fromEpisode, index) => {
-      const toEpisode = episodes[index + 1];
-      const key = `${fromEpisode.id}::${toEpisode.id}`;
-      const voicemail = validVoicemails.get(key);
-      if (!voicemail) {
-        push(
-          OUTLINE_ISSUE_CODES.MISSING_OVERNIGHT_VOICEMAIL,
-          'error',
-          `The handoff from Episode ${fromEpisode.number} to Episode ${toEpisode.number} needs an overnight voicemail.`,
-          { episodeId: fromEpisode.id },
-        );
-      } else if (!isNonBlankStr(voicemail.transcript)) {
-        push(
-          OUTLINE_ISSUE_CODES.EMPTY_OVERNIGHT_VOICEMAIL,
-          'error',
-          `The overnight voicemail from Episode ${fromEpisode.number} to Episode ${toEpisode.number} has no transcript.`,
-          { episodeId: fromEpisode.id },
-        );
-      }
-    });
-  }
-  if (delivery.nextSeasonTeaser === true && !isNonBlankStr(loom?.seriesPlan?.nextSeasonTeaser?.transcript)) {
+  listMissingFableLoomHandoffs(loom).forEach(({ kind, fromEpisode, toEpisode, authored }) => {
+    if (kind === 'teaser') {
+      push(
+        OUTLINE_ISSUE_CODES.MISSING_NEXT_SEASON_TEASER,
+        'error',
+        'The final episode needs a next-season teaser or cliffhanger transcript.',
+        { episodeId: episodes.at(-1)?.id },
+      );
+      return;
+    }
     push(
-      OUTLINE_ISSUE_CODES.MISSING_NEXT_SEASON_TEASER,
+      authored ? OUTLINE_ISSUE_CODES.EMPTY_OVERNIGHT_VOICEMAIL : OUTLINE_ISSUE_CODES.MISSING_OVERNIGHT_VOICEMAIL,
       'error',
-      'The final episode needs a next-season teaser or cliffhanger transcript.',
-      { episodeId: episodes.at(-1)?.id },
+      authored
+        ? `The overnight voicemail from Episode ${fromEpisode.number} to Episode ${toEpisode.number} has no transcript.`
+        : `The handoff from Episode ${fromEpisode.number} to Episode ${toEpisode.number} needs an overnight voicemail.`,
+      { episodeId: fromEpisode.id },
     );
-  }
+  });
 
   const readyEpisodeCount = readyEpisodeIds.size;
   return {
