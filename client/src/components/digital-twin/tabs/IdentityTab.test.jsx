@@ -67,6 +67,38 @@ describe('IdentityTab load failures', () => {
   });
 });
 
+describe('IdentityTab aesthetic taste sections', () => {
+  // The shape getTasteProfile returns (server/services/taste-questionnaire.js).
+  const section = (id, label, status, coreAnswered) => ({
+    id, label, status, description: '', icon: 'Film', color: 'red', summary: null,
+    progress: { coreAnswered, coreTotal: 3, followUpsAnswered: 0, percentage: Math.round((coreAnswered / 3) * 100) },
+  });
+
+  it('shows each section by name with its state and count', async () => {
+    vi.clearAllMocks();
+    getIdentityStatus.mockResolvedValue({ sections: {} });
+    getChronotype.mockResolvedValue(null);
+    getLongevity.mockResolvedValue(null);
+    getGoals.mockResolvedValue({ goals: [] });
+    getCrossInsights.mockResolvedValue(null);
+    getTasteProfile.mockResolvedValue({
+      sections: [
+        section('movies', 'Movies & Film', 'completed', 3),
+        section('visual_art', 'Visual Art', 'in_progress', 1),
+        section('food', 'Food & Dining', 'pending', 0),
+      ],
+      completedCount: 1, totalSections: 3, overallPercentage: 33, profileSummary: null, lastSessionAt: null,
+    });
+    renderTab();
+
+    const dotOf = (title) => screen.getByTitle(title).firstChild;
+    expect(await screen.findByText('Movies & Film')).toBeInTheDocument();
+    expect(dotOf('Movies & Film: 3/3')).toHaveClass('bg-port-success');
+    expect(dotOf('Visual Art: 1/3')).toHaveClass('bg-port-warning');
+    expect(dotOf('Food & Dining: 0/3')).toHaveClass('bg-gray-600');
+  });
+});
+
 describe('IdentityTab chronotype sleep schedule', () => {
   const CHRONOTYPE = {
     type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
