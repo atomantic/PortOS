@@ -296,8 +296,8 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
       if (!active || frame.backend !== active.backend || frame.modelId !== active.modelId || frame.testId !== active.testId) return;
       if (frame.event === 'output' && frame.line) {
         setLiveLines((lines) => (lines.length >= MAX_LIVE_LINES
-          ? [...lines.slice(1 - MAX_LIVE_LINES), frame.line]
-          : [...lines, frame.line]));
+          ? [...lines.slice(1 - MAX_LIVE_LINES), { text: frame.line }]
+          : [...lines, { text: frame.line }]));
         return;
       }
       if (frame.event === 'complete') { setProgress(''); return; }

@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import {
+  DEPTH_MAP_CHECK,
   DEPTH_MAP_MODEL,
   DEPTH_MAP_PYTHON_IMPORTS,
   DEPTH_MAP_PYTHON_PACKAGES,
@@ -189,10 +190,23 @@ export async function measureSurfaceMap(mapPath) {
   };
 }
 
+// Both planes on one small grid, for the depth check's content comparison.
+async function sampleLumaPair(imagePath, mapPath, image) {
+  const scale = Math.min(1, DEPTH_MAP_CHECK.detailSamplePx / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const plane = (path) => sharp(path).autoOrient().removeAlpha()
+    .resize(width, height, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer();
+  const [imageLuma, mapLuma] = await Promise.all([plane(imagePath), plane(mapPath)]);
+  return { width, height, image: imageLuma, map: mapLuma };
+}
+
 /** Does a map of `type` line up with its image? `{ ok, reasons, stats }`. */
 export async function checkSurfaceMap({ type, imagePath, mapPath }) {
   const [image, stats] = await Promise.all([imageSize(imagePath), measureSurfaceMap(mapPath).catch(() => null)]);
-  return { ...assessSurfaceMap(type, { imageWidth: image.width, imageHeight: image.height, stats }), stats };
+  // Pixels that will not decode skip the comparison; the other checks still report.
+  const luma = type === 'depth' && stats ? await sampleLumaPair(imagePath, mapPath, image).catch(() => null) : null;
+  return { ...assessSurfaceMap(type, { imageWidth: image.width, imageHeight: image.height, stats, luma }), stats };
 }
 
 /** Does a depth map the image model returned line up with its image? `{ ok, reasons, stats }`. */

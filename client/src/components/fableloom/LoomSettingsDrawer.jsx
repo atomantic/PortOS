@@ -28,6 +28,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import { modelOptions } from './loomModelOptions';
+import useLoomVideoBackends from './useLoomVideoBackends';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -50,15 +51,6 @@ const IMAGE_RENDER_BACKENDS = [
   { id: 'codex', label: 'Codex', icon: Cloud },
   { id: 'grok', label: 'Grok', icon: Cloud },
   { id: 'agy', label: 'Agy', icon: Sparkles },
-  { id: 'runway', label: 'Runway', icon: Cloud },
-];
-
-const VIDEO_RENDER_BACKENDS = [
-  { id: 'auto', label: 'Auto', icon: Layers },
-  { id: 'local', label: 'Local', icon: Cpu },
-  { id: 'grok', label: 'Grok', icon: Cloud },
-  { id: 'fal', label: 'fal.ai', icon: Cloud },
-  { id: 'reactor', label: 'Reactor.inc', icon: Cloud },
   { id: 'runway', label: 'Runway', icon: Cloud },
 ];
 
@@ -95,6 +87,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
   const [renderEffort, setRenderEffort] = useState(savedRender.effort);
   const imageModelList = useListResource(fetchImageModels, { enabled: open });
   const videoModelList = useListResource(fetchVideoModels, { enabled: open });
+  const videoBackends = useLoomVideoBackends(videoMode, open);
   const imageModels = imageModelList.items;
   const videoModels = videoModelList.items;
   useEffect(() => {
@@ -565,7 +558,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-port-text-muted">Video renderer</span>
               <BackendChipStrip
-                availableBackends={VIDEO_RENDER_BACKENDS}
+                availableBackends={videoBackends.backends}
                 value={videoMode || 'auto'}
                 onChange={chooseVideoMode}
                 size="sm"
@@ -574,6 +567,12 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
                 titlePrefix="Use for story video"
               />
             </div>
+            {!videoMode && !videoModel && videoBackends.autoLabel && (
+              <p className="text-[11px] text-port-text-muted">Auto renders on {videoBackends.autoLabel}, the default in Media Gen Settings.</p>
+            )}
+            {videoBackends.error && (
+              <ListLoadError what="video providers" error={videoBackends.error} onRetry={videoBackends.retry} />
+            )}
             {(videoMode === 'local' || !videoMode) && (
               <FormField
                 label="Local video model"

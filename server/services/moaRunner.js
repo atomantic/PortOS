@@ -21,6 +21,8 @@
  *   signal) for a `completion` caller, else the streamed path with every caller
  *   option, pinned (`allowFallback: false`) because the preset names the
  *   acting, billed model.
+ * - The caller's `persistContent` reaches every member, because each record
+ *   would hold its own full copy of the caller's prompt.
  * - A disabled preset skips the advisors and runs the aggregator directly.
  * - The caller's `beforeExecute` admission gate runs before every member's
  *   dispatch, and a refusal stops the whole run. An advisor never inherits a
@@ -66,7 +68,7 @@ const advisorTimeout = (timeout) => (provider) => {
   return Number.isFinite(bound) && bound > 0 ? bound : undefined;
 };
 
-async function runReferences({ preset, prompt, source, timeout, cwd, controller, stopped, runPrompt, onRunCreated, onRunSettled, beforeExecute }) {
+async function runReferences({ preset, prompt, source, timeout, cwd, controller, stopped, runPrompt, onRunCreated, onRunSettled, beforeExecute, persistContent }) {
   const advisorPrompt = buildAdvisorPrompt(prompt);
   let admissionError = null;
   const settled = await Promise.allSettled(preset.referenceModels.map(async (member, index) => {
@@ -90,7 +92,7 @@ async function runReferences({ preset, prompt, source, timeout, cwd, controller,
       const reply = await runPrompt({
         provider, prompt: advisorPrompt, source, model, timeout: advisorTimeout(timeout), signal: stopped, cwd,
         completion: { maxTokens: preset.advisorMaxTokens, ...(member.temperature !== undefined ? { temperature: member.temperature } : {}) },
-        onRunCreated, onRunSettled,
+        onRunCreated, onRunSettled, persistContent,
       });
       return { ...base, ok: true, runId: reply.runId, text: reply.text };
     } catch (err) {
@@ -134,7 +136,7 @@ async function tagRuns({ preset, references, aggregatorRunId }) {
 export async function runMoaPreset(args, { runPrompt }) {
   const {
     provider, prompt, source, timeout, signal = null, cwd, completion, onRunCreated, onRunSettled,
-    reportFailure, model: _callerModel, allowFallback: _allowFallback, ...streamArgs
+    persistContent, reportFailure, model: _callerModel, allowFallback: _allowFallback, ...streamArgs
   } = args;
   // A completion caller's options are exactly what the bounded path accepts
   // (plus the admission gate, honoured below); anything else would be dropped
@@ -163,7 +165,7 @@ export async function runMoaPreset(args, { runPrompt }) {
   const stopped = anyAbortSignal([controller.signal, signal]);
   const startedAt = Date.now();
   const { references, admissionError } = preset.enabled
-    ? await runReferences({ preset, prompt, source, timeout, cwd, controller, stopped, runPrompt, onRunCreated, onRunSettled, beforeExecute: streamArgs.beforeExecute })
+    ? await runReferences({ preset, prompt, source, timeout, cwd, controller, stopped, runPrompt, onRunCreated, onRunSettled, persistContent, beforeExecute: streamArgs.beforeExecute })
     : { references: [], admissionError: null };
   if (admissionError || stopped.aborted) {
     await tagRuns({ preset, references, aggregatorRunId: null });
@@ -184,10 +186,10 @@ export async function runMoaPreset(args, { runPrompt }) {
     }
     result = completion
       ? await runPrompt({
-        provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, signal: stopped, cwd, completion, onRunCreated, onRunSettled, reportFailure,
+        provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, signal: stopped, cwd, completion, onRunCreated, onRunSettled, persistContent, reportFailure,
       })
       : await runPrompt({
-        ...streamArgs, reportFailure, provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, cwd, onRunCreated, onRunSettled, allowFallback: false,
+        ...streamArgs, persistContent, reportFailure, provider: aggregator.provider, prompt: aggregatorPrompt, source, model: aggregator.model, timeout, cwd, onRunCreated, onRunSettled, allowFallback: false,
       });
   } catch (err) {
     failure = err;

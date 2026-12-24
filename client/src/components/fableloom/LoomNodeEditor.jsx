@@ -27,7 +27,7 @@ import NodeTransitionsEditor from './NodeTransitionsEditor';
 
 export default function LoomNodeEditor({
   loom, episode, node, universe, onLoomUpdate, onClearSelection, onMakeStart,
-  mediaJobs = {}, onGenerateImage, onGenerateVideo, onAutomateFalVideo, onCancelFalVideo,
+  mediaJobs = {}, onGenerateImage, onGenerateVideo, onAutomateFalVideo, onCancelFalVideo, clipLabel,
   generationDisabled = false, generationDisabledReason = '',
 }) {
   const {
@@ -158,6 +158,7 @@ export default function LoomNodeEditor({
           onAutomateFalVideo={runAutomateFalVideo}
           onAttachVideo={attachGalleryVideo}
           onCancelFalVideo={onCancelFalVideo}
+          clipLabel={clipLabel?.(node)}
           generationDisabled={mediaGenerationDisabled}
           generationDisabledReason={mediaDisabledReason}
           falDisabled={mediaGenerationDisabled}

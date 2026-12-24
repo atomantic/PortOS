@@ -8,7 +8,7 @@
 
 import MediaImage from '../components/MediaImage.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from '../lib/router/index.js';
+import { useNavigate } from '../lib/router/index.js';
 import { LayoutPanelLeft, Plus, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -16,7 +16,9 @@ import EmptyState from '../components/EmptyState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import ListLoadError from '../components/ui/ListLoadError';
-import SearchField from '../components/ui/SearchField';
+import LibraryToolbar from '../components/ui/LibraryToolbar';
+import ProjectCard from '../components/ui/ProjectCard';
+import useSortParam from '../hooks/useSortParam';
 import useSearchQuery from '../hooks/useSearchQuery';
 import { filterBySearchQuery } from '../lib/listSearch';
 import useListResource from '../hooks/useListResource';
@@ -24,45 +26,34 @@ import useCoalescedRead from '../hooks/useCoalescedRead';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { createStoryboard, deleteStoryboard, listStoryboards } from '../services/apiStoryboards.js';
 import { formatCount, formatTimecode, timeAgo } from '../lib/formatters';
-import { aspectClass, takeSrc } from '../components/storyboards/storyboardArt';
+import { takeSrc } from '../components/storyboards/storyboardArt';
 
 const fetchStoryboards = () => listStoryboards({ silent: true });
 
+const STORYBOARD_SORTS = [['updated', 'Last updated'], ['name', 'Name A–Z']];
+
 function StoryboardCard({ board, mountNonce, confirming, onAskDelete, onCancelDelete, onDelete }) {
   const cover = takeSrc(board.cover, mountNonce);
+  const title = board.name?.trim() || 'Untitled storyboard';
   return (
-    <div className="h-full bg-port-card border border-port-border rounded-xl overflow-hidden flex flex-col hover:border-port-accent/40 transition-colors">
-      {confirming ? (
+    <ProjectCard
+      to={`/storyboards/${board.id}`}
+      title={title}
+      cover={cover
+        ? <MediaImage thumbnail src={cover} alt="" loading="lazy" />
+        : <LayoutPanelLeft className="h-10 w-10 stroke-[1.5] text-gray-400" aria-hidden="true" />}
+      meta={`${formatCount(board.beatCount, { fallback: '0' })} beats · ${formatCount(board.panelCount, { fallback: '0' })} panels · ${formatTimecode(board.runtimeSec)} · ${timeAgo(board.updatedAt)}`}
+      menu={[{ id: 'delete', label: 'Delete', icon: Trash2, tone: 'danger', onSelect: () => onAskDelete(board.id) }]}
+      confirm={confirming ? (
         <InlineConfirmRow
           variant="separator"
-          question={`Delete "${board.name}"?`}
+          question={`Delete "${title}"?`}
           onConfirm={() => onDelete(board.id)}
           onCancel={onCancelDelete}
           autoFocus
         />
       ) : null}
-      <Link to={`/storyboards/${board.id}`} aria-label={`Open ${board.name?.trim() || 'storyboard'}`} className={`block ${aspectClass(board.aspectRatio)} max-h-56 w-full bg-port-bg overflow-hidden`}>
-        {cover ? (
-          <MediaImage thumbnail src={cover} alt="" loading="lazy" className="w-full h-full object-cover" />
-        ) : (
-          <span className="w-full h-full flex items-center justify-center">
-            <LayoutPanelLeft className="w-10 h-10 text-gray-600 stroke-[1.5]" aria-hidden="true" />
-          </span>
-        )}
-      </Link>
-      <div className="p-3 flex-1 flex flex-col gap-1.5">
-        <Link to={`/storyboards/${board.id}`} className="text-white font-medium hover:text-port-accent line-clamp-1">{board.name}</Link>
-        {board.logline ? <p className="text-xs text-gray-400 line-clamp-2">{board.logline}</p> : null}
-        <div className="mt-auto flex items-center gap-2 pt-1 text-xs text-gray-500">
-          <span className="tabular-nums">{formatCount(board.beatCount, { fallback: '0' })} beats · {formatCount(board.panelCount, { fallback: '0' })} panels · {formatTimecode(board.runtimeSec)}</span>
-          <span className="truncate">· {timeAgo(board.updatedAt)}</span>
-          <button type="button" onClick={() => onAskDelete(board.id)} aria-label={`Delete ${board.name}`}
-            className="ml-auto min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-gray-500 hover:text-port-error">
-            <Trash2 className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-    </div>
+    />
   );
 }
 
@@ -70,7 +61,12 @@ export default function Storyboards() {
   const navigate = useNavigate();
   const { items: boards, state, error, retry, setItems: setBoards } = useListResource(fetchStoryboards);
   const [query, setQuery] = useSearchQuery();
-  const matchingBoards = useMemo(() => filterBySearchQuery(boards, query, (b) => [b.name]), [boards, query]);
+  // The server returns boards most-recently-updated first; `?sort=name` re-sorts alphabetically.
+  const [sort, setSort] = useSortParam(STORYBOARD_SORTS);
+  const orderedBoards = useMemo(() => (
+    sort === 'name' ? [...boards].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })) : boards
+  ), [boards, sort]);
+  const matchingBoards = useMemo(() => filterBySearchQuery(orderedBoards, query, (b) => [b.name]), [orderedBoards, query]);
   const [creating, setCreating] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
   const [removingIds, setRemovingIds] = useState(() => new Set());
@@ -140,7 +136,9 @@ export default function Storyboards() {
           />
         ) : (
           <>
-          <SearchField label="Search storyboards" value={query} onChange={setQuery} placeholder="Search storyboards…" className="mb-4 sm:max-w-xs" />
+          <div className="mb-3">
+            <LibraryToolbar searchLabel="Search storyboards" placeholder="Search storyboards…" query={query} onQueryChange={setQuery} sorts={STORYBOARD_SORTS} sort={sort} onSortChange={setSort} />
+          </div>
           {matchingBoards.length === 0 ? (
             <EmptyState icon={LayoutPanelLeft} title="No matches" message={`No storyboards match "${query}".`} actionLabel="Clear search" onAction={() => setQuery('')} />
           ) : (

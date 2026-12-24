@@ -4,21 +4,11 @@ import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
+import { categoryLabel } from '../settings/library/useLocalLlmCatalog';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
 import { formatBytes, recommendedRamGb, timeUntil } from '../../lib/formatters';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 
-const CATEGORY_LABELS = {
-  general: 'General purpose',
-  coding: 'Coding & agents',
-  reasoning: 'Reasoning & analysis',
-  vision: 'Image Analysis',
-  chat: 'Chat & voice',
-  audio: 'Audio & Music',
-  embedding: 'Text Embeddings',
-  lightweight: 'Small & Fast',
-  multilingual: 'Multilingual',
-};
 const CAPABILITY_LABELS = {
   chat: 'Chat',
   code: 'Code',
@@ -42,7 +32,7 @@ function modelSizeLabel(model) {
 
 function getUseCaseTags(model) {
   const tags = [];
-  if (model?.catalog?.category) tags.push(CATEGORY_LABELS[model.catalog.category] || model.catalog.category);
+  if (model?.catalog?.category) tags.push(categoryLabel(model.catalog.category));
   for (const capability of model?.catalog?.capabilities || []) {
     const label = CAPABILITY_LABELS[capability] || capability;
     if (!tags.includes(label)) tags.push(label);

@@ -202,14 +202,19 @@ export const panel = (key) => within(screen.getByRole('tabpanel', { name: PANELS
 
 // The header has no landmark role; its bar is the only one on the page.
 const header = () => within(document.querySelector('.port-studio-bar'));
-export const saveScriptButton = () => header().getByRole('button', { name: 'Save script' });
+// Shown only while there are unsaved changes.
+export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
 export const saveScript = () => fireEvent.click(saveScriptButton());
 export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
 export const allDraftsLink = () => header().getByRole('link', { name: /All drafts/ });
 export const savedStatus = () => header().getByText('Saved in Writers Room');
-export const activeVersion = () => header().getByLabelText('Active version');
-export const switchVersion = (id) => fireEvent.change(activeVersion(), { target: { value: id } });
+// The Project popover's version switcher: the button names the active version and opens the list.
+export const activeVersion = () => header().getByRole('button', { name: /^Active version/ });
+export const switchVersion = (label) => {
+  if (activeVersion().getAttribute('aria-expanded') !== 'true') fireEvent.click(activeVersion());
+  fireEvent.click(within(header().getByRole('list', { name: 'Versions' })).getByRole('button', { name: new RegExp(label) }));
+};
 export const openProjectMenu = async () => fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
 export const openChapters = async (work, path = '/film/example/script') => {
   if (work) open(path, work);

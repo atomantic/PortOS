@@ -102,8 +102,8 @@ def pinned_dependencies(music_gen):
     tokenizer = getattr(t5_runtime, "Tokenizer", None)
     if t5 is None or encodec is None or tokenizer is None:
         raise RuntimeError(
-            "The MusicGen runtime no longer matches the loader PortOS pins. Run "
-            "`INSTALL_MUSICGEN=1 bash scripts/setup-image-video.sh` with MLX_EXAMPLES_PIN unset."
+            "The MusicGen runtime no longer matches the loader PortOS pins. "
+            "Open Music → Generate → Render, pick MusicGen and use Install runtime."
         )
 
     # The T5 weights and tokenizer share one snapshot, resolved once.

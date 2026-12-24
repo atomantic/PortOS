@@ -48,6 +48,44 @@ describe('useStickToBottom', () => {
     expect(el.scrollTop).toBe(2500);
   });
 
+  it('leaves the tail at the first small step up, so a slow scroll is not undone by the next line', () => {
+    const { el, userScrollTo } = makeContainer(1000);
+    const ref = { current: el };
+    const { rerender } = renderHook(({ revision }) => useStickToBottom(ref, { revision }), { initialProps: { revision: 0 } });
+    userScrollTo(800); // the browser stops at scrollHeight - clientHeight
+    userScrollTo(790);
+    el.scrollHeight = 1100;
+    rerender({ revision: 1 });
+    expect(el.scrollTop).toBe(790);
+  });
+
+  it('follows again after the log is cleared, when another log is shown, and on request', () => {
+    const { el, userScrollTo } = makeContainer(1000);
+    const ref = { current: el };
+    const { result, rerender } = renderHook(({ name, revision }) => useStickToBottom(ref, { enabled: name, revision }), {
+      initialProps: { name: 'api', revision: 0 },
+    });
+    const append = (props) => { el.scrollHeight += 100; rerender(props); };
+
+    userScrollTo(300);
+    el.scrollHeight = 200;
+    rerender({ name: 'api', revision: 1 });
+    el.scrollHeight = 900;
+    rerender({ name: 'api', revision: 2 });
+    expect(el.scrollTop).toBe(900);
+
+    userScrollTo(300);
+    append({ name: 'api', revision: 3 });
+    expect(el.scrollTop).toBe(300);
+    append({ name: 'worker', revision: 4 });
+    expect(el.scrollTop).toBe(el.scrollHeight);
+
+    userScrollTo(300);
+    result.current();
+    append({ name: 'worker', revision: 5 });
+    expect(el.scrollTop).toBe(el.scrollHeight);
+  });
+
   it('attaches nothing and leaves the scroll position alone while disabled', () => {
     const { el, listeners } = makeContainer(1000);
     el.scrollTop = 120;

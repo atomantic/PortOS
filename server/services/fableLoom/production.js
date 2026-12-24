@@ -15,7 +15,6 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { cancelJob, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
-import { FABLELOOM_PRODUCTION_MODE_DEFAULT } from '../../lib/fableLoom/fableLoomProduction.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import {
   effectiveParameters,
@@ -328,11 +327,7 @@ for (const event of TERMINAL_JOB_EVENTS) {
 
 /** Start a user-triggered batch production run. */
 export async function startEpisodeProductionBatch(loomId, episodeId, options = {}) {
-  const {
-    mode = FABLELOOM_PRODUCTION_MODE_DEFAULT,
-    assetTypes = null,
-    nodeIds = null,
-  } = options;
+  const { assetTypes = null, nodeIds = null } = options;
   cleanStaleRuns();
   const activeRuns = [..._batchRuns.values()].filter((run) => run.status === 'in_progress').length;
   if (activeRuns >= MAX_CONCURRENT_RUNS) {
@@ -342,24 +337,23 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
     });
   }
 
-  const requestedRender = normalizedRenderOptions(options);
-  const plan = await planEpisodeProduction(loomId, episodeId, { mode, ...requestedRender });
+  const plan = await planEpisodeProduction(loomId, episodeId, normalizedRenderOptions(options));
   const render = plan.renderOptions;
   const targetAssets = selectAssets(plan, { assetTypes, nodeIds });
   const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked');
-  if (blockedAssets.length > 0 || plan.exactInputIssues.length > 0 || plan.planningIssues.length > 0) {
+  const planningIssues = targetAssets.some((asset) => asset.type.startsWith('video_'))
+    ? [...plan.planningIssues, ...plan.videoIssues]
+    : plan.planningIssues;
+  if (blockedAssets.length > 0 || planningIssues.length > 0) {
     throw new ServerError(
-      plan.mode === 'exact_inputs'
-        ? 'Exact-input reproduction refused: recorded assets or revisions are missing or mismatched.'
-        : 'Production batch is not ready: resolve the reported asset and continuity blockers first.',
+      `Production batch is not ready: ${planningIssues.join(' ') || 'resolve the reported asset blockers first.'}`,
       {
         status: 409,
-        code: plan.mode === 'exact_inputs' ? 'EXACT_INPUTS_REFUSED' : 'PRODUCTION_NOT_READY',
+        code: 'PRODUCTION_NOT_READY',
         context: {
           details: {
             blockedAssetCount: blockedAssets.length,
-            exactInputIssueCount: plan.exactInputIssues.length,
-            planningIssueCount: plan.planningIssues.length,
+            planningIssueCount: planningIssues.length,
           },
         },
       },
@@ -372,7 +366,6 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
     id: runId,
     loomId,
     episodeId,
-    mode: plan.mode,
     status: 'in_progress',
     createdAt,
     updatedAt: createdAt,
@@ -381,7 +374,6 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
     error: null,
     render,
     plan: {
-      mode: plan.mode,
       totalNodes: plan.totalNodes,
       totalAssets: targetAssets.length,
       executionStages: plan.executionStages

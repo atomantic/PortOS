@@ -34,6 +34,7 @@ import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/c
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
+import { filmChangeRanges } from './versions/filmVersionText.js';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
@@ -109,7 +110,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
-  disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
+  disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
@@ -120,6 +121,8 @@ export default function FilmWorkspace({
   const studyShots = useMemo(() => linkableShots(plan), [plan]);
   const startStudy = () => setStudying(true);
   const [reviewing, setReviewing] = useState(false);
+  // The version comparison the shot editor was opened for, if any (#25769).
+  const [versionCompare, setVersionCompare] = useState(null);
   // The saved clip take Refine clip is open for (#25120).
   const [refining, setRefining] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
@@ -318,6 +321,26 @@ export default function FilmWorkspace({
     select(item);
     setReviewing(true);
   };
+  useEffect(() => {
+    if (!changeRequest || reading || !ready) return;
+    onChangeRequestTaken();
+    openPanel('stage');
+    if (changeRequest.type === 'play') {
+      setAudition(null);
+      setStage3d(false);
+      setReviewing(false);
+      playback.playRanges(filmChangeRanges(plan.scenes, plan.duration, changeRequest.shotIds));
+      return;
+    }
+    const target = plan.scenes.find((item) => item.sceneId === changeRequest.shotId);
+    if (!target) {
+      toast.error(`Shot ${changeRequest.shotId} is not in the script.`);
+      return;
+    }
+    setVersionCompare(changeRequest);
+    reviewShot(target);
+  });
+  const shotCompare = versionCompare && versionCompare.shotId === shot?.sceneId ? versionCompare : null;
   const changeTakes = (list) => {
     if (!shot) return;
     playback.preview(shot.startSec);
@@ -1016,6 +1039,8 @@ export default function FilmWorkspace({
           prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
         panelRequest={panelRequest}
+        // A phone opens on the picture; a script link, or a draft with no timed shots, opens on the script.
+        initialMobilePanel={reading || !ready ? 'script' : 'stage'}
         onLayoutChange={onDockLayoutChange}
         panels={panels}
         ariaLabel="Film editor workspace"
@@ -1027,8 +1052,8 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
-          onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
+        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
+          onClose={() => { setReviewing(false); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}

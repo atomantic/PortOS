@@ -92,6 +92,7 @@ export default function PageSkeleton({
   // that break at a different width — or never stack at all — pass their own,
   // otherwise the skeleton reserves one row where the page renders two.
   headerRowClass,
+  className = '',
 }) {
   const headerRow = headerRowClass || (header === 'bar'
     ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2'
@@ -217,7 +218,7 @@ export default function PageSkeleton({
 
   return (
     <div
-      className={`@container/skeleton min-w-0 ${padded ? 'p-4 md:p-6' : ''} ${fullHeight ? 'h-full overflow-y-auto' : ''}`}
+      className={`@container/skeleton min-w-0 ${padded ? 'p-4 md:p-6' : ''} ${fullHeight ? 'h-full overflow-y-auto' : ''} ${className}`.trim()}
       role="status"
       aria-busy="true"
       aria-label={label}

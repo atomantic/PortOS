@@ -442,6 +442,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/browser/logs',
   // Browser configuration includes private host filesystem paths.
   'GET /api/browser/config',
+  // Filled post drafts: a picture of the signed-in account page, and each read may reconnect to its tab (#26131).
+  'GET /api/music-video/:id/making-of/x-drafts',
+  'GET /api/music-video/:id/publish/drafts',
   'GET /api/harnesses/update-reference',
   // The private FableLoom package an export produced.
   'GET /api/fableloom/:id/export/:jobId/download',

@@ -154,16 +154,16 @@ describe('apiFableLoom', () => {
   });
 
   it('posts production planning and batch operations', async () => {
-    await api.planLoomEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' });
+    await api.planLoomEpisodeProduction('loom-1', 'ep-1', { videoMode: 'grok' });
     expect(request).toHaveBeenCalledWith('/fableloom/loom-1/episodes/ep-1/production/plan', {
       method: 'POST',
-      body: JSON.stringify({ mode: 'current_canon' }),
+      body: JSON.stringify({ videoMode: 'grok' }),
     });
 
-    await api.startLoomEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs' });
+    await api.startLoomEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['image'] });
     expect(request).toHaveBeenCalledWith('/fableloom/loom-1/episodes/ep-1/production/batch', {
       method: 'POST',
-      body: JSON.stringify({ mode: 'exact_inputs' }),
+      body: JSON.stringify({ assetTypes: ['image'] }),
     });
 
     await api.getLoomEpisodeProductionBatchStatus('loom-1', 'ep-1', { silent: true });

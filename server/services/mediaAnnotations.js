@@ -97,10 +97,11 @@ async function readAnnotations({ kind, keys } = {}) {
   // don't have a real local identity, otherwise we'd just rename the phantom.
   const healUnknownAuthor = localInstanceId && localInstanceId !== UNKNOWN_INSTANCE_ID;
   const out = {};
-  const kindPrefix = kind && `${kind}:`;
+  // `kind` is one kind or a list of them.
+  const kindPrefixes = kind ? [kind].flat().map(k => `${k}:`) : null;
   const selectedKeys = keys ? new Set(keys) : Object.keys(annotations);
   for (const key of selectedKeys) {
-    if (!isValidKey(key) || (kindPrefix && !key.startsWith(kindPrefix)) || !Object.hasOwn(annotations, key)) continue;
+    if (!isValidKey(key) || (kindPrefixes && !kindPrefixes.some(prefix => key.startsWith(prefix))) || !Object.hasOwn(annotations, key)) continue;
     const lifted = liftLegacyEntry(annotations[key], liftCtx);
     if (!lifted || !lifted.authors || typeof lifted.authors !== 'object') continue;
     const authors = {};

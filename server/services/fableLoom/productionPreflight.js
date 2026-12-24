@@ -1,35 +1,34 @@
 /** Plans FableLoom production and checks render formats and backend readiness. */
 
-import { recordedAdapterFiles, restoreRequestInputs } from './requestInputs.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { resolveImageInputPath } from '../../lib/fileUtils.js';
 import { getImageModels } from '../../lib/mediaModels.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { readImageSidecar } from '../imageGen/local.js';
-import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
+import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
+import { shotClipLength } from '../../lib/video/shotClipLength.js';
 import { getSettings } from '../settings.js';
 import { listVideoModels } from '../videoGen/local.js';
 import { loadHistory as loadVideoHistory } from '../videoGen/history.js';
-import { VIDEO_GEN_MODE, VIDEO_GEN_MODES } from '../videoGen/modes.js';
+import { videoBackendIssue, videoFormatIssue } from '../videoGen/backendPin.js';
+import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
   buildEpisodeProductionPlan,
-  FABLELOOM_PRODUCTION_MODE_DEFAULT,
   inspectEpisodeProductionOrder,
 } from '../../lib/fableLoom/fableLoomProduction.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLinkedUniverse } from './linkedRecords.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
-import { listLoras } from '../loras.js';
 import { getLoom, findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
   normalizedRenderOptions,
-  unverifiableCanonMessage,
+  requestedLocalVideoModelId,
+  requestedVideoBackend,
 } from './productionConditioning.js';
 
 const aspectMismatch = (width, height, expectedWidth, expectedHeight) => {
@@ -75,7 +74,6 @@ function inspectVideoDimensions(asset, node, historyById) {
 
 async function flagRenderFormatMismatches(plan, episode, render) {
   plan.formatMismatches = [];
-  if (plan.mode === 'exact_inputs') return plan;
   const nodeById = new Map((episode.nodes || []).map((node) => [node.id, node]));
   const existingAssets = plan.plannedAssets.filter((asset) => asset.existingAssetId
     && (asset.type === 'image' || asset.type.startsWith('video_')));
@@ -124,75 +122,12 @@ async function flagRenderFormatMismatches(plan, episode, render) {
   plan.skippedAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'skipped').length;
   plan.blockedAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'blocked').length;
   plan.isFullyReady = plan.blockedAssetsCount === 0
-    && plan.exactInputIssues.length === 0
     && plan.planningIssues.length === 0;
   return plan;
 }
 
-function recordedVideoIssue(capability, settings) {
-  if (!VIDEO_GEN_MODES.includes(capability.backend)) {
-    return `Recorded visual conditioning names unsupported video backend "${capability.backend || 'unknown'}".`;
-  }
-  return capability.backend === VIDEO_GEN_MODE.GROK && settings.imageGen?.grok?.enabled !== true
-    ? 'Recorded visual conditioning requires Grok video, which is disabled in Media Gen Settings.'
-    : null;
-}
-
-function recordedImageIssue(capability, settings) {
-  if (!QUEUEABLE_IMAGE_MODES.includes(capability.backend)) {
-    return `Recorded visual conditioning names unsupported image backend "${capability.backend || 'unknown'}".`;
-  }
-  if (capability.backend === IMAGE_GEN_MODE.LOCAL) return null;
-  const provider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-    mode: capability.backend, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-  }).cloud;
-  return provider && !provider.enabled ? provider.disabledError.message : null;
-}
-
-/** The message when this machine cannot run the backend a manifest recorded, else null. */
-function recordedEnvironmentIssue(capability, settings) {
-  return capability.kind === 'video'
-    ? recordedVideoIssue(capability, settings)
-    : recordedImageIssue(capability, settings);
-}
-
-/** Audit every node's recorded conditioning for exact-input reproduction; returns plan.exactInputIssues entries. */
-async function collectExactInputIssues(episode, settings) {
-  const issues = [];
-  const addError = (nodeId, error) => issues.push({ nodeId, errors: [error], warnings: [] });
-  const seenEnvironmentIssues = new Set();
-  for (const node of episode.nodes || []) {
-    const manifests = [
-      node.visualConditioning,
-      ...Object.values(node.playbackAssets?.visualConditioningByAsset || {}),
-    ].filter((manifest) => manifest && typeof manifest === 'object');
-    for (const manifest of manifests) {
-      const unverifiable = unverifiableCanonMessage(manifest);
-      if (unverifiable) addError(node.id, unverifiable);
-      if (typeof manifest.authoredPrompt === 'string') {
-        if (typeof manifest.authoredNegativePrompt !== 'string') {
-          addError(node.id, 'Recorded authored negative prompt is unavailable.');
-        }
-        const restored = await restoreRequestInputs(manifest);
-        if (restored.error) addError(node.id, restored.error);
-        if (manifest.capability?.backend === IMAGE_GEN_MODE.LOCAL && typeof manifest.renderedPrompt !== 'string') {
-          addError(node.id, 'Recorded local image has no executed prompt to verify.');
-        }
-      }
-      const capability = manifest.capability || {};
-      const issue = recordedEnvironmentIssue(capability, settings);
-      const key = `${node.id}:${capability.kind || 'media'}:${capability.backend || 'unknown'}:${capability.modelId || 'unknown'}:${issue}`;
-      if (issue && !seenEnvironmentIssues.has(key)) {
-        seenEnvironmentIssues.add(key);
-        addError(node.id, issue);
-      }
-    }
-  }
-  return issues;
-}
-
-/** Planning issues for the requested render backends/models this machine cannot run. */
-function renderEnvironmentIssues(render, settings) {
+/** Planning issues for the requested image backend or model this machine cannot run. */
+function imageEnvironmentIssues(render, settings) {
   const issues = [];
   if (render.imageMode && render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
     const imageProvider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
@@ -208,49 +143,58 @@ function renderEnvironmentIssues(render, settings) {
       issues.push(`Image model "${imageModelId}" is not available on this machine.`);
     }
   }
-  if (render.videoMode === VIDEO_GEN_MODE.GROK
-    && settings.imageGen?.grok?.enabled !== true) {
-    issues.push('Grok video is disabled in Media Gen Settings.');
-  }
-  if (render.videoMode === VIDEO_GEN_MODE.LOCAL || render.videoModel) {
-    const videoModelId = render.videoModel || settings.videoGen?.defaultModelId;
-    if (videoModelId && !listVideoModels().some((model) => model.id === videoModelId)) {
-      issues.push(`Video model "${videoModelId}" is not available on this machine.`);
-    }
-  }
   return issues;
+}
+
+/** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
+function videoEnvironmentIssues(render, settings) {
+  const backendIssue = videoBackendIssue(settings, render.videoMode) || videoFormatIssue(render.videoMode, render.aspectRatio);
+  if (backendIssue) return [backendIssue];
+  const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL && (render.videoModel || settings.videoGen?.defaultModelId);
+  return modelId && !listVideoModels().some((model) => model.id === modelId)
+    ? [`Video model "${modelId}" is not available on this machine.`]
+    : [];
+}
+
+/** The clip length of each video the batch will render, so it is on screen before a start. */
+function addClipLengths(plan, episode, render, settings) {
+  const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL ? requestedLocalVideoModelId(settings, render) : null;
+  const model = modelId && listVideoModels().find((candidate) => candidate.id === modelId);
+  const shotById = new Map((episode.nodes || []).map((node) => [node.id, node.shot]));
+  for (const asset of plan.plannedAssets) {
+    if (!asset.type.startsWith('video_') || ['already_rendered', 'skipped'].includes(asset.status)) continue;
+    const shotSeconds = shotById.get(asset.nodeId)?.durationSeconds;
+    const clip = shotClipLength(render.videoMode, shotSeconds, { model });
+    if (clip) asset.clip = { shotSeconds, seconds: clip.seconds };
+  }
 }
 
 /** Plan production assets and topological execution for an episode. */
 export async function planEpisodeProduction(loomId, episodeId, options = {}) {
-  const { mode = FABLELOOM_PRODUCTION_MODE_DEFAULT } = options;
   const loom = await getLoom(loomId);
   if (!loom) throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
   const episode = findEpisode(loom, episodeId);
   if (!episode) throw new ServerError('Episode not found', { status: 404, code: 'NOT_FOUND' });
-  const [universe, voiceProfiles, loras] = await Promise.all([
+  const [universe, voiceProfiles] = await Promise.all([
     loom.universeId ? findLinkedUniverse(loom.universeId) : null,
     listVoiceProfiles(),
-    listLoras(),
   ]);
-  const exactAdapters = mode === 'exact_inputs' ? await recordedAdapterFiles(episode) : [];
   const plan = buildEpisodeProductionPlan({
     loom,
     episode,
     universe,
-    mode,
     localVoiceProfiles: voiceProfiles,
-    localLoras: [...exactAdapters, ...loras],
-    availableImageModels: getImageModels(),
-    availableVideoModels: listVideoModels(),
-    resolveAsset: resolveImageInputPath,
   });
   const render = {
     ...asFableLoomRenderPreferences(loom.renderSettings),
     ...normalizedRenderOptions(options),
     ...asFableLoomRenderSettings(loom.renderSettings),
   };
+  const settings = await getSettings();
+  // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
+  render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
+  addClipLengths(plan, episode, render, settings);
   const episodeOrderReadiness = inspectEpisodeProductionOrder(loom, episode);
   plan.episodeOrderReadiness = episodeOrderReadiness;
   if (!episodeOrderReadiness.ready) {
@@ -261,12 +205,11 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   for (const issue of seriesStoryReadiness.issues.filter((candidate) => candidate.severity === 'error')) {
     plan.planningIssues.push(`Story arc: ${issue.message}`);
   }
-  const settings = await getSettings();
-  if (plan.mode === 'exact_inputs') plan.exactInputIssues.push(...await collectExactInputIssues(episode, settings));
-  plan.planningIssues.push(...renderEnvironmentIssues(render, settings));
+  plan.planningIssues.push(...imageEnvironmentIssues(render, settings));
+  plan.videoIssues = videoEnvironmentIssues(render, settings);
   plan.isFullyReady = plan.blockedAssetsCount === 0
-    && plan.exactInputIssues.length === 0
-    && plan.planningIssues.length === 0;
+    && plan.planningIssues.length === 0
+    && plan.videoIssues.length === 0;
   return {
     ...plan,
     renderOptions: render,
