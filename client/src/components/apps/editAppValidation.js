@@ -10,7 +10,6 @@ import {
 import { priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
 import { APP_FEATURE_IDS, getAppFeatureOverride } from './constants';
 import { changedFormKeys } from './editAppPayload';
-import { LAYERED_RULES_LIMIT } from './LayeredIntelligenceTab';
 
 export const DEPLOYMENT_MODEL_LIMIT = 2000;
 // Mirrors the server bound in server/lib/appValidation.js.
@@ -86,7 +85,7 @@ export function buildInitialAppForm(app) {
 }
 
 /** Validate all EditAppDrawer tabs and return `{ tab, error }` for the first failure, or `null`. */
-export function validateEditAppForm({ initialForm, formData, liConfig }) {
+export function validateEditAppForm({ initialForm, formData }) {
   // The required Name/Repository Path inputs live on the General tab and are
   // unmounted while any other tab is active, so the browser's `required`
   // constraint validation can't block a Save triggered from another tab.
@@ -141,14 +140,8 @@ export function validateEditAppForm({ initialForm, formData, liConfig }) {
     }
   }
 
-  const textLimits = [
-    ['workflow', 'Deployment model for quality audits', formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT],
-    ['intelligence', 'Guidance rules', liConfig?.rules, LAYERED_RULES_LIMIT],
-  ];
-  const overLimit = textLimits.find(([, , value, limit]) => isTextOverLimit(value, limit));
-  if (overLimit) {
-    const [tab, label, , limit] = overLimit;
-    return { tab, error: `${label} must be ${formatCount(limit)} characters or fewer.` };
+  if (isTextOverLimit(formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT)) {
+    return { tab: 'workflow', error: `Deployment model for quality audits must be ${formatCount(DEPLOYMENT_MODEL_LIMIT)} characters or fewer.` };
   }
 
   return null;

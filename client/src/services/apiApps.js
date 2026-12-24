@@ -198,17 +198,6 @@ export const cancelAppForgeRefresh = (id, jobId, options = {}) =>
     method: 'POST',
     ...options,
   });
-// Effective Layered Intelligence config (self-improvement loop) for an app —
-// stored partial merged over the shipped defaults. Read-only; saved through
-// updateApp (the `layeredIntelligence` key routes to the merge helper server-
-// side). Caller owns its own .catch fallback, so default to silent.
-export const getAppLayeredIntelligence = (id, options) =>
-  request(`/apps/${enc(id)}/layered-intelligence`, { silent: true, ...options });
-// Read-only LI proposal-outcome dashboard data (#2689): merge-rate stats, the
-// rejection-reason tally, and a capped recent list. The panel owns its own error
-// UI, so default to silent.
-export const getAppLayeredIntelligenceOutcomes = (id, options) =>
-  request(`/apps/${enc(id)}/layered-intelligence/outcomes`, { silent: true, ...options });
 export const createApp = (data, options) => request('/apps', {
   method: 'POST',
   ...options,
@@ -307,8 +296,7 @@ export const toggleAllAppTaskTypes = (id, enabled, options = {}) => request(`/ap
   body: JSON.stringify({ enabled }),
   ...options
 });
-// `intervalMs` / `providerId` / `model` are the per-app scheduling fields for
-// handler-backed task types (layered-intelligence). Sent only when defined so
+// `intervalMs` / `providerId` / `model` are sent only when defined, so
 // existing callers (enabled/interval-only toggles) are unaffected.
 export const updateAppTaskTypeOverride = (id, taskType, { enabled, interval, intervalMs, providerId, model, taskMetadata } = {}, options = {}) => request(`/apps/${enc(id)}/task-types/${enc(taskType)}`, {
   method: 'PUT',

@@ -8,16 +8,9 @@ import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 const { getInstanceFeatures } = vi.hoisted(() => ({ getInstanceFeatures: vi.fn() }));
 vi.mock('../../services/apiApps.js', () => ({
   getAppWorkTracker: vi.fn(),
-  getAppLayeredIntelligence: vi.fn(),
-  getAppLayeredIntelligenceOutcomes: vi.fn(),
-  getAppTaskTypes: vi.fn(),
-  updateAppTaskTypeOverride: vi.fn(),
   updateApp: vi.fn(),
   upgradeAppTls: vi.fn(),
   getDatadogInstances: vi.fn(),
-}));
-vi.mock('../../services/apiProviders.js', () => ({
-  getProviders: vi.fn(),
 }));
 
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
@@ -28,13 +21,8 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 import {
   getDatadogInstances,
   getAppWorkTracker,
-  getAppLayeredIntelligence,
-  getAppLayeredIntelligenceOutcomes,
-  getAppTaskTypes,
-  updateAppTaskTypeOverride,
   updateApp,
 } from '../../services/apiApps.js';
-import { getProviders } from '../../services/apiProviders.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import { PORTOS_APP_ID } from '../../services/apiCore';
 import EditAppDrawer from './EditAppDrawer';
@@ -80,25 +68,6 @@ beforeEach(() => {
     forge: 'gh',
     source: 'origin',
   });
-  getAppLayeredIntelligence.mockResolvedValue({
-    appId: 'app-1',
-    isPortos: false,
-    config: {
-      enabled: false,
-      intervalMs: 86400000,
-      providerId: null,
-      model: null,
-      rules: '',
-      sources: { goals: true, appMetrics: true, cosMetrics: true, healthReport: true, planMd: true, openIssues: true, custom: [] },
-      allowedScopes: ['app-improvement', 'app-data-gap'],
-    },
-  });
-  getAppLayeredIntelligenceOutcomes.mockResolvedValue({ read: true, stats: { total: 0 }, recent: [] });
-  getProviders.mockResolvedValue({ providers: [] });
-  // Scheduling (enabled/interval/provider/model) is read from the per-app task
-  // override now (#2322); default to an empty override.
-  getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: {} });
-  updateAppTaskTypeOverride.mockResolvedValue({ success: true });
   updateApp.mockResolvedValue({});
 });
 
@@ -171,9 +140,9 @@ describe('EditAppDrawer tabbed layout', () => {
     expect(screen.queryByLabelText('Work Tracker')).not.toBeInTheDocument();
   });
 
-  it('renders all six section tabs', async () => {
+  it('renders all five section tabs', async () => {
     renderDrawer();
-    for (const label of ['General', 'Ports & TLS', 'Commands', 'Workflow', 'Intelligence', 'Features']) {
+    for (const label of ['General', 'Ports & TLS', 'Commands', 'Workflow', 'Features']) {
       expect(await screen.findByRole('tab', { name: label })).toBeInTheDocument();
     }
   });
@@ -207,8 +176,7 @@ describe('EditAppDrawer unsaved changes', () => {
   it.each(['Close settings', 'Cancel'])('closes a clean drawer immediately via %s', async (action) => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
-    await openTab('Intelligence');
-    await screen.findByText(/No recent tracked proposals/);
+    await openTab('Workflow');
     fireEvent.click(screen.getByRole('button', { name: action }));
 
     expect(onClose).toHaveBeenCalledOnce();
@@ -236,23 +204,6 @@ describe('EditAppDrawer unsaved changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(updateApp).not.toHaveBeenCalled();
-  });
-
-  it('confirms a draft that changes only Layered Intelligence scheduling', async () => {
-    const onClose = vi.fn();
-    renderDrawer({ onClose });
-    await openTab('Intelligence');
-    await screen.findByText(/No recent tracked proposals/);
-    const enabled = screen.getByLabelText('Enable the self-improvement loop for this app');
-    fireEvent.click(enabled);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('group', { name: 'Discard unsaved changes?' })).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
-    fireEvent.click(enabled);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('closes without confirmation when a feature override is restored', async () => {
@@ -333,10 +284,8 @@ describe('EditAppDrawer guarded exits and text limits', () => {
     expect(await screen.findByRole('heading', { name: 'DataDog settings' })).toBeInTheDocument();
   });
 
-  it.each([
-    ['Workflow', 'Deployment model for quality audits', 2000],
-    ['Intelligence', 'Guidance rules', 8000],
-  ])('returns to the %s tab when Save finds %s over its limit', async (tab, field, limit) => {
+  it('returns to the Workflow tab when Save finds the deployment model over its limit', async () => {
+    const [tab, field, limit] = ['Workflow', 'Deployment model for quality audits', 2000];
     renderDrawer();
     await openTab(tab);
     fireEvent.change(await screen.findByLabelText(field), { target: { value: 'x'.repeat(limit + 1) } });
@@ -760,21 +709,6 @@ describe('EditAppDrawer required-field validation across tabs', () => {
 });
 
 describe('EditAppDrawer failed reads', () => {
-  it('fails the Intelligence tab, not the loop state, when the schedule override read fails', async () => {
-    // A defaulted override would render an enabled loop as off, and unticking it
-    // would then diff as no change — the loop could not be stopped from here.
-    getAppTaskTypes.mockRejectedValueOnce(new Error('boom'));
-    getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: { 'layered-intelligence': { enabled: true } } });
-    renderDrawer();
-    await openTab('Intelligence');
-
-    expect(await screen.findByText(/Couldn.t load the Layered Intelligence config/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Enable the self-improvement loop for this app')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByLabelText('Enable the self-improvement loop for this app')).toBeChecked();
-  });
-
   it('shows a retryable error instead of "no instances configured" when the DataDog read fails', async () => {
     getDatadogInstances.mockRejectedValueOnce(new Error('boom'));
     getDatadogInstances.mockResolvedValue({ instances: { dd1: { id: 'dd1', name: 'Prod', site: 'datadoghq.com' } } });

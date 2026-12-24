@@ -123,8 +123,6 @@ function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName })
     // The single PR a pr-reviewer run was narrowed to; without it `perpetualRefillPlan`'s untargeted re-issue would widen a
     // per-row click into a sweep of every open PR.
     taskTargetPullRequest: metadata.targetPullRequest || null,
-    // LI hand-off provenance: lets `recordTaskCompletion` attribute the run's outcome back to the proposal's domain.
-    taskLiProposal: metadata.liProposal || null,
     // Step provenance: `maintenanceRun.js` dispatches the NEXT step on `agent:completed` and must tell its own
     // agents from the agent record alone. Spread from the ONE block definition (`lib/scheduledStepOrigin.js`) so no field is
     // persisted but unprojected. Values are coerced: rows stored before #16407 and peers on older versions hold every scalar as a string.

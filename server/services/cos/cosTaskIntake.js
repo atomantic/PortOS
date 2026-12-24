@@ -40,9 +40,9 @@ const BOOLEAN_KEYS = ['noChangeSuccess', 'useWorktree', 'openPR', 'simplify', 'w
   'reviewLoop', 'reviewerApplies', 'useAutoMerge', 'autoApprovePR', 'adminMerge'];
 const DEFINED_KEYS = ['executionOptions', 'temperature', 'thinking'];
 const NON_EMPTY_STRING_KEYS = ['jobId', 'claimTarget', 'replanTarget'];
-// Structured records (diagnostics, LI hand-off provenance, malware scan, repo-study link); a
+// Structured records (diagnostics, malware scan, repo-study link); a
 // non-object / array is ignored.
-const PLAIN_OBJECT_KEYS = ['malwareScan', 'repoStudy', 'diagnostics', 'liProposal'];
+const PLAIN_OBJECT_KEYS = ['malwareScan', 'repoStudy', 'diagnostics'];
 const NON_EMPTY_ARRAY_KEYS = ['affectedTasks', 'screenshots', 'attachments'];
 
 /**

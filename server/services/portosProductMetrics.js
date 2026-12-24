@@ -23,7 +23,6 @@ import { getUserTimezone } from './userTimezone.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FEEDBACK_WINDOW_DAYS = 30;
-const SOURCE_MAX_CHARS = 8000;
 const COMPLETED_PROJECT_STATUSES = new Set(['complete', 'completed']);
 const NON_REVIEWABLE_RUN_STATUSES = new Set(['failed', 'skipped', 'cancelled', 'canceled', 'error']);
 
@@ -231,7 +230,7 @@ export function toProductMetricsAggregate(metrics) {
 /**
  * Read all product signals. Each feature has an explicit unavailable sentinel,
  * so a failed read cannot masquerade as an empty history and trigger a false
- * user reminder or a misleading LI recommendation.
+ * user reminder or a misleading recommendation.
  */
 export async function getProductEngagement({ now = new Date(), timezone: configuredTimezone, includePostHistory = false } = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
@@ -302,10 +301,4 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     timezone: timezone || null,
     ...(includePostHistory && postData ? { postHistory } : {}),
   };
-}
-
-/** Return only aggregate metrics suitable for a Layered Intelligence prompt. */
-export async function getProductMetricsSource(options = {}) {
-  const result = await getProductEngagement(options);
-  return JSON.stringify(toProductMetricsAggregate(result)).slice(0, SOURCE_MAX_CHARS);
 }

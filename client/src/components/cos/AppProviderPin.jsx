@@ -17,8 +17,7 @@ import { providerPinPatch } from './constants';
  *
  * Fully controlled: it renders `providerId`/`model` and hands the caller a
  * complete normalized `{ providerId, model }` patch. The caller decides whether
- * that patch is PUT immediately (Automation / Schedule rows) or staged in a form
- * (the Intelligence tab's drawer save).
+ * that patch is PUT immediately or staged in a form.
  *
  * @param {Array}    props.providers      Selectable providers (already type/enabled filtered).
  * @param {string}   [props.providerId]   Currently pinned provider id ('' / null = inherit).
