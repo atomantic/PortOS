@@ -268,6 +268,7 @@ function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLe
         gl={{ preserveDrawingBuffer: true, antialias: true }}
         dpr={[1, 2]}
         frameloop="demand"
+        ariaLabel={scout ? '3D greybox scene scout view' : '3D greybox scene viewer'}
       >
         <SceneBackground color={GREYBOX_SKY_COLOR} />
         <Light type={THREE.AmbientLight} intensity={0.9} />

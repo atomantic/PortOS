@@ -258,6 +258,7 @@ export default function CyberCoSAvatar({ state, speaking, background = false }) 
   return (
     <CoSCanvasGuard label="Cyber 3D avatar. Drag to rotate." background={background}>
       <ThreeCanvas
+        decorative
         camera={{ position: [0, 0, 3.5], fov: 45 }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
         gl={{ alpha: true, antialias: true }}

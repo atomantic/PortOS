@@ -45,7 +45,27 @@ function measure(element) {
   return { width, height };
 }
 
-export function ThreeCanvas({ children, camera, gl, dpr, shadows, frameloop = 'always', onPointerMissed, style, ...props }) {
+export function ThreeCanvas({
+  children,
+  camera,
+  gl,
+  dpr,
+  shadows,
+  frameloop = 'always',
+  onPointerMissed,
+  style,
+  ariaLabel,
+  ariaLabelledBy,
+  ariaDescribedBy,
+  canvasRole = 'img',
+  decorative = false,
+  fallbackText,
+  'aria-label': rawAriaLabel,
+  'aria-labelledby': rawAriaLabelledBy,
+  'aria-describedby': rawAriaDescribedBy,
+  'aria-hidden': rawAriaHidden,
+  ...props
+}) {
   const wrapperRef = useRef(null);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
@@ -105,6 +125,17 @@ export function ThreeCanvas({ children, camera, gl, dpr, shadows, frameloop = 'a
   }, [root, ready]);
 
   if (failure) throw failure;
+
+  const isDecorative = Boolean(decorative) || rawAriaHidden === true || rawAriaHidden === 'true';
+  const canvasA11yProps = isDecorative
+    ? { 'aria-hidden': 'true', tabIndex: -1 }
+    : {
+        role: canvasRole,
+        'aria-label': ariaLabel ?? rawAriaLabel,
+        'aria-labelledby': ariaLabelledBy ?? rawAriaLabelledBy,
+        'aria-describedby': ariaDescribedBy ?? rawAriaDescribedBy,
+      };
+
   return (
     <div
       ref={wrapperRef}
@@ -112,7 +143,9 @@ export function ThreeCanvas({ children, camera, gl, dpr, shadows, frameloop = 'a
       {...props}
     >
       <div ref={containerRef} style={{ width: '100%', height: '100%' }}>
-        <canvas ref={canvasRef} style={{ display: 'block' }} />
+        <canvas ref={canvasRef} style={{ display: 'block' }} {...canvasA11yProps}>
+          {!isDecorative && fallbackText ? fallbackText : null}
+        </canvas>
       </div>
       {ready && <SceneRoot root={root}>{children}</SceneRoot>}
     </div>

@@ -147,7 +147,7 @@ export default function PublishVerticalPreview({
       <div className="grid gap-4 md:grid-cols-[240px_minmax(0,1fr)] items-start">
         <div className="mx-auto w-full max-w-[240px] space-y-2">
           <div className="relative aspect-[9/16] w-full overflow-hidden rounded-lg border border-port-border bg-black">
-            <canvas ref={backdropRef} width={135} height={240}
+            <canvas ref={backdropRef} tabIndex={-1} aria-hidden="true" width={135} height={240}
               className="pointer-events-none absolute inset-0 h-full w-full"
               style={{ filter: `blur(${Math.round(theme.backdropBlurPx * 0.45)}px) brightness(${(1 - theme.backdropDim * 0.55).toFixed(2)}) saturate(1.12)`, transform: 'scale(1.12)' }} />
             <div className="absolute overflow-hidden bg-black"

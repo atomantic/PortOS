@@ -212,6 +212,7 @@ export default function MemoryGraph() {
             style={{ background: 'rgb(var(--port-bg))' }}
             gl={{ antialias: true }}
             onPointerMissed={handlePointerMissed}
+            ariaLabel="Memory knowledge graph"
           >
             <GraphScene
               graph={graph}

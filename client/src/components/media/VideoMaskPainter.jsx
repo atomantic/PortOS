@@ -207,6 +207,7 @@ function VideoMaskPainter({
           {dims && (
             <canvas
               ref={canvasRef}
+              role="img"
               width={dims.w}
               height={dims.h}
               {...pointerHandlers}

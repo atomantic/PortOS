@@ -171,7 +171,7 @@ export default function PosterBuilderModal({
           </button>
         </div>
         <div className="flex-1 min-w-0 bg-port-bg p-4 md:p-6 flex items-start justify-center overflow-auto">
-          <canvas ref={canvasRef} className="block border border-port-border" />
+          <canvas ref={canvasRef} role="img" aria-label="Poster preview" className="block border border-port-border" />
         </div>
       </div>
     </Modal>

@@ -311,6 +311,7 @@ export default function MuseCoSAvatar({ state, speaking, background = false }) {
       background={background}
     >
       <ThreeCanvas
+        decorative
         camera={{ position: [0, 0, 3.3], fov: 45 }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
         gl={{ alpha: true, antialias: true }}

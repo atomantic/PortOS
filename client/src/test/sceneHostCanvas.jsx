@@ -43,7 +43,27 @@ function canvasHandle({ props, canvas, getState, frame }) {
  */
 export function createTestCanvas({ width = 400, height = 200 } = {}) {
   const canvases = [];
-  function TestCanvas({ children, camera, gl, dpr, shadows, frameloop, onPointerMissed, style, ...props }) {
+  function TestCanvas({
+    children,
+    camera,
+    gl,
+    dpr,
+    shadows,
+    frameloop,
+    onPointerMissed,
+    style,
+    ariaLabel,
+    ariaLabelledBy,
+    ariaDescribedBy,
+    canvasRole = 'img',
+    decorative = false,
+    fallbackText,
+    'aria-label': rawAriaLabel,
+    'aria-labelledby': rawAriaLabelledBy,
+    'aria-describedby': rawAriaDescribedBy,
+    'aria-hidden': rawAriaHidden,
+    ...props
+  }) {
     const wrapperRef = useRef(null);
     const canvasRef = useRef(null);
     const handleRef = useRef(null);
@@ -67,9 +87,22 @@ export function createTestCanvas({ width = 400, height = 200 } = {}) {
       root.setShadows(shadows);
       handleRef.current.props = recorded;
     });
+    const isDecorative = Boolean(decorative) || rawAriaHidden === true || rawAriaHidden === 'true';
+    const canvasA11yProps = isDecorative
+      ? { 'aria-hidden': 'true', tabIndex: -1 }
+      : {
+          role: canvasRole,
+          'aria-label': ariaLabel ?? rawAriaLabel,
+          'aria-labelledby': ariaLabelledBy ?? rawAriaLabelledBy,
+          'aria-describedby': ariaDescribedBy ?? rawAriaDescribedBy,
+        };
     return (
       <div ref={wrapperRef} style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', pointerEvents: 'auto', ...style }} {...props}>
-        <div style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block' }} /></div>
+        <div style={{ width: '100%', height: '100%' }}>
+          <canvas ref={canvasRef} style={{ display: 'block' }} {...canvasA11yProps}>
+            {!isDecorative && fallbackText ? fallbackText : null}
+          </canvas>
+        </div>
         {root && <SceneRoot root={root}>{children}</SceneRoot>}
       </div>
     );

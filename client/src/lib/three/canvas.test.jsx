@@ -162,4 +162,62 @@ describe('ThreeCanvas', () => {
     runFrames();
     expect(screen.getByRole('alert')).toHaveTextContent('frame failed');
   });
+
+  it('forwards accessible name, role, describedby, and fallback text to the inner canvas without duplicating on the wrapper', () => {
+    render(
+      <ThreeCanvas
+        data-testid="wrapper"
+        ariaLabel="3D model viewer"
+        ariaDescribedBy="model-desc"
+        fallbackText="Interactive 3D model preview"
+      />,
+    );
+    const wrapper = screen.getByTestId('wrapper');
+    const canvas = wrapper.querySelector('canvas');
+    expect(wrapper).not.toHaveAttribute('aria-label');
+    expect(wrapper).not.toHaveAttribute('aria-describedby');
+    expect(wrapper).not.toHaveAttribute('role');
+    expect(canvas).toHaveAttribute('role', 'img');
+    expect(canvas).toHaveAttribute('aria-label', '3D model viewer');
+    expect(canvas).toHaveAttribute('aria-describedby', 'model-desc');
+    expect(canvas).not.toHaveAttribute('aria-hidden');
+    expect(canvas).toHaveTextContent('Interactive 3D model preview');
+  });
+
+  it('supports custom canvasRole and ariaLabelledBy on the inner canvas', () => {
+    render(
+      <ThreeCanvas
+        data-testid="wrapper"
+        canvasRole="application"
+        ariaLabelledBy="scene-heading"
+      />,
+    );
+    const wrapper = screen.getByTestId('wrapper');
+    const canvas = wrapper.querySelector('canvas');
+    expect(wrapper).not.toHaveAttribute('aria-labelledby');
+    expect(canvas).toHaveAttribute('role', 'application');
+    expect(canvas).toHaveAttribute('aria-labelledby', 'scene-heading');
+    expect(canvas).not.toHaveAttribute('aria-label');
+  });
+
+  it('hides the inner canvas when decorative is true and strips raw aria-* props from the wrapper', () => {
+    render(
+      <ThreeCanvas
+        data-testid="wrapper"
+        decorative
+        ariaLabel="Ignored when decorative"
+        fallbackText="Ignored fallback"
+        aria-label="Also ignored"
+      />,
+    );
+    const wrapper = screen.getByTestId('wrapper');
+    const canvas = wrapper.querySelector('canvas');
+    expect(wrapper).not.toHaveAttribute('aria-hidden');
+    expect(wrapper).not.toHaveAttribute('aria-label');
+    expect(canvas).toHaveAttribute('aria-hidden', 'true');
+    expect(canvas).toHaveAttribute('tabindex', '-1');
+    expect(canvas).not.toHaveAttribute('role');
+    expect(canvas).not.toHaveAttribute('aria-label');
+    expect(canvas).toHaveTextContent('');
+  });
 });

@@ -60,6 +60,8 @@ export default function TransitionGlitch({ scenes, figureRef, audioRef = null, c
   return (
     <canvas
       ref={canvasRef}
+      tabIndex={-1}
+      aria-hidden="true"
       data-testid="animatic-glitch"
       style={{ visibility: 'hidden' }}
       className="pointer-events-none absolute inset-0 h-full w-full"

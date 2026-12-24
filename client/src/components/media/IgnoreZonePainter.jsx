@@ -76,6 +76,8 @@ function IgnoreZonePainter({ imageSrc, tool = 'brush', brushSize = 40, onHasMask
       {dims && (
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label="Ignore zone mask painting canvas"
           width={dims.w}
           height={dims.h}
           {...pointerHandlers}
