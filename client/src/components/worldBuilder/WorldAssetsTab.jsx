@@ -17,7 +17,7 @@ const shelves = [
   { type: 'place', title: 'Places', icon: Mountain, hint: 'A room, landscape or building' },
 ];
 
-export default function WorldAssetsTab({ project, adding, setAdding, brief, setBrief, onSaved, refresh }) {
+export default function WorldAssetsTab({ project, adding, setAdding, itemDrafts, setItemDrafts, brief, setBrief, onSaved, refresh }) {
   const { catalogId } = useParams();
   const items = project.conceptItems || [];
   const linked = new Set(items.flatMap((c) => [c.catalogId, c.item?.id]));
@@ -28,7 +28,7 @@ export default function WorldAssetsTab({ project, adding, setAdding, brief, setB
   const blocked = !project.tool.ready || Boolean(roleReason);
   const imageReason = project.imageSource?.reason || project.mapSource.reason;
   const props = (subject) => ({
-    project, subject, busy, act, blocked: blocked || Boolean((imageReason && subject?.item?.path.needsImages) || (project.mapSource.reason && !subject?.item?.path.steps.depth)),
+    project, subject, busy, act, edited: Boolean(itemDrafts[subject?.catalogId]), blocked: blocked || Boolean((imageReason && subject?.item?.path.needsImages) || (project.mapSource.reason && !subject?.item?.path.steps.depth)),
   });
   const eligible = items.filter((c) => c.approved && ['prepare', 'save'].includes(c.item?.path.action));
   const all = () => act(async () => {
@@ -37,6 +37,8 @@ export default function WorldAssetsTab({ project, adding, setAdding, brief, setB
     setSummary({ ...buildAll, skipped: buildAll.skipped.filter((s) => requested.has(s.catalogId)) });
     return next;
   });
+  // An empty draft is no edit, so its item leaves the list.
+  const setItemDraft = (id) => (draft) => setItemDrafts(({ [id]: _, ...rest }) => (Object.keys(draft).length ? { ...rest, [id]: draft } : rest));
   return (
     <div className="@container min-w-0 space-y-6">
       {items.length === 0 ? (
@@ -49,7 +51,7 @@ export default function WorldAssetsTab({ project, adding, setAdding, brief, setB
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">{plural(items.length, 'item')} · {plural(items.filter((c) => c.item?.model).length, 'model')} ready</p>
             {eligible.length > 1 && <button type="button" className="port-btn port-btn-primary" onClick={all}
-              disabled={busy || blocked || eligible.every((c) => props(c).blocked)}>Make all models ({formatCount(eligible.length)})</button>}
+              disabled={busy || blocked || eligible.some((c) => itemDrafts[c.catalogId]) || eligible.every((c) => props(c).blocked)}>Make all models ({formatCount(eligible.length)})</button>}
           </div>
           {items.length === 1 && eligible[0]?.item.path.action === 'prepare' && <p className="text-sm text-port-text-muted">Choose Make the model. You can leave this page while it works.</p>}
           <details className="text-xs text-port-text-muted">
@@ -80,7 +82,8 @@ export default function WorldAssetsTab({ project, adding, setAdding, brief, setB
         })}
       </div>
       <WorldConceptDesign project={project} brief={brief} setBrief={setBrief} onSaved={onSaved} />
-      {catalogId && <WorldItemDrawer refresh={refresh} key={catalogId} {...props(items.find((c) => c.catalogId === catalogId))} />}
+      {catalogId && <WorldItemDrawer refresh={refresh} key={catalogId} {...props(items.find((c) => c.catalogId === catalogId))}
+        draft={itemDrafts[catalogId] || {}} setDraft={setItemDraft(catalogId)} />}
     </div>
   );
 }
