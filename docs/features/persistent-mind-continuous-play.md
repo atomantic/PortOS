@@ -16,7 +16,7 @@ Give the Mind only the task and managed-app grants you intend it to use. Review 
 
 ## Creative play
 
-**Chief of Staff → Mind → Wake inputs → Creative play** lets the Mind use a quiet wake for something of its own. It starts off and needs the **Create tasks** grant. A wake that offers it carries two starting points from your mood boards, ideas and unfinished work, what you like and avoid, your last five ratings with their notes, and the open questions about your taste. The Mind may then make one sketch, join an idea to a mood board, ask one question about your taste, or do nothing. Doing nothing is a good result.
+**Chief of Staff → Mind → Wake inputs → Creative play** lets the Mind use a quiet wake for something of its own. It starts off and needs the **Create tasks** grant. A wake that offers it carries two starting points from your mood boards, ideas and unfinished work, what you like and avoid, what you last said about five sketches, a rating or a note, and the open questions about your taste. The Mind may then make one sketch, join an idea to a mood board, ask one question about your taste, or do nothing. Doing nothing is a good result.
 
 - Sketches go to the Ideas feed (**Create → Creative Commissions**), where a like, a dislike or a note reaches the Mind on a later wake. A question waits on **Digital Twin → Taste**, where you answer it or choose **Do not ask again**. One you leave alone goes away after two weeks.
 - Pictures and clips render on this machine only, behind every other render, and only while the local image or video rule under **Render providers** allows it. A text needs no render.

@@ -128,6 +128,7 @@ describe('a sketch set', () => {
     f.reply = items('image');
     f.earlier = [
       { title: 'Night bus', premise: 'A driver reads.', rating: null },
+      { title: 'Salt road', premise: 'A van at dusk.', rating: null, note: 'More like this at night.', rated_at: new Date() },
       { title: 'Low tide', premise: 'A piano on the flats.', rating: 'good', note: 'The wet light.', rated_at: new Date() },
     ];
     await runSet({ image: 1 });
@@ -135,7 +136,7 @@ describe('a sketch set', () => {
     const [{ sentPrompt, request }] = f.sketches;
     expect(sentPrompt).toBe(prompt);
     expect(request.promptAdditions.map(({ id }) => id)).toEqual(['creative-latitude', 'sketch-rules', 'look', 'creative-twin', 'reactions', 'already-made']);
-    for (const words of ['Things people leave outside at night.', 'chalky film, low sun', 'Likes plain light.', 'Liked "Low tide": A piano on the flats. The owner\'s note: The wet light.', '"Night bus", "Low tide"']) expect(prompt).toContain(words);
+    for (const words of ['Things people leave outside at night.', 'chalky film, low sun', 'Likes plain light.', 'Liked "Low tide": A piano on the flats. The owner\'s note: The wet light.', 'Remarked on "Salt road": A van at dusk. The owner\'s note: More like this at night.', '"Night bus", "Salt road", "Low tide"']) expect(prompt).toContain(words);
     expect(prompt).not.toContain('a red boat'); // A composed style replaces the notes on the pinned pictures.
   });
 

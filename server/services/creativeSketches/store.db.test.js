@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
+  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listLatestRatings, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
   readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, updateRunningPrompt,
 } from './store.js';
 
@@ -251,6 +251,14 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       await Promise.all([rateSketch(sketch.id, { rating: 'good' }), rateSketch(sketch.id, { rating: null })]);
       expect(told).toEqual(['liked', 'taken back']);
       expect((await readSketch(sketch.id)).rating).toBeNull();
+    });
+
+    it('dates a note without a rating and gives it to the next run', async () => {
+      const [sketch] = await insertSketches([image({ status: 'ready' })]);
+      expect(await rateSketch(sketch.id, { note: 'More at night.' })).toMatchObject({ rating: null, note: 'More at night.', rated_at: expect.any(Date) });
+      expect(await listLatestRatings(5)).toEqual([expect.objectContaining({ title: 'Low tide', rating: null, note: 'More at night.' })]);
+      expect(await rateSketch(sketch.id, { note: '' })).toMatchObject({ rating: null, note: null, rated_at: null });
+      expect(await listLatestRatings(5)).toEqual([]);
     });
 
     it('still saves the rating when the commission or its run is gone', async () => {
