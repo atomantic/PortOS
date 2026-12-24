@@ -36,6 +36,8 @@ import {
 } from '../../services/apiGoals.js';
 import useListResource from '../../hooks/useListResource';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
+import toast from '../ui/Toast';
+import { plural } from '../../lib/formatters';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
 import { MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
@@ -301,8 +303,18 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const handleReschedule = () => runSchedulingAction(rescheduleGoalTimeBlocks);
 
   const handleDelete = async () => {
-    const ok = await runGuarded('delete-goal', () => deleteGoal(goal.id));
-    if (!ok) return;
+    let timeBlocksLeft = 0;
+    const ok = await runGuarded('delete-goal', async () => {
+      timeBlocksLeft = (await deleteGoal(goal.id))?.timeBlocksLeft ?? 0;
+    });
+    if (!ok) {
+      // Some of its time blocks can be gone from the calendar before the failure.
+      if (goal.scheduledEvents?.length) onRefresh();
+      return;
+    }
+    if (timeBlocksLeft) {
+      toast.warning(`Goal deleted. ${plural(timeBlocksLeft, 'time block')} ${timeBlocksLeft === 1 ? 'stays' : 'stay'} in Google Calendar because it is not connected.`);
+    }
     onClose();
     onRefresh();
   };
