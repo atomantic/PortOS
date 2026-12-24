@@ -107,7 +107,7 @@ describe('Runway video-input workflows', () => {
     const job = await runway.generateVideo({ apiKey: 'test-key', modelId, videoMode: modelId === 'aleph2' ? 'video-edit' : 'character-performance',
       prompt: modelId === 'aleph2' ? 'Make it snow' : '', runwayVideoPath: video,
       ...(variant === 'act_two_video' ? { runwayCharacterVideoPath: video } : { sourceImagePath: framePath }),
-      uploadedTempPaths: [video], bodyControl: false, expressionIntensity: 5,
+      uploadedTempPaths: [video], bodyControl: false, expressionIntensity: 5, seed: 0,
     });
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
     const storage = calls.find((c) => c.url === 'https://storage.example/upload');
@@ -126,7 +126,7 @@ describe('Runway video-input workflows', () => {
     }
     await expect(stat(video)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await stat(framePath)).toBeTruthy();
-    expect((await loadHistory())[0]).toMatchObject({ modelId: `runway:${modelId}`, duration: durationSec, mode: modelId === 'aleph2' ? 'video-edit' : 'character-performance' });
+    expect((await loadHistory())[0]).toMatchObject({ modelId: `runway:${modelId}`, duration: durationSec, seed: 0, mode: modelId === 'aleph2' ? 'video-edit' : 'character-performance' });
   });
 
   it.each([

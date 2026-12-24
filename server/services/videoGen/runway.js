@@ -149,6 +149,7 @@ async function generateVideoPrepared({
     duration: planned.seconds,
     ...(planned.body.ratio ? { aspectRatio: planned.body.ratio } : {}),
     ...(planned.resolution ? { resolution: planned.resolution } : {}),
+    ...(planned.body.seed != null ? { seed: planned.body.seed } : {}),
     // What PortOS expected this render to cost at Runway's list price.
     estimatedCostUsd: planned.estimatedCostUsd,
     ...sentRecord,
@@ -222,7 +223,7 @@ async function runRunwayVideo(job, jobId, {
     emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
     const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: RUNWAY_DOWNLOAD_TIMEOUT_MS, label: 'Runway video' });
     if (entry.aborted) return finishFailure('Canceled');
-    if (await publish({ buffer, meta })) void autoDeleteHostedCopy('runway', 'video', jobId, { apiKey });
+    if (await publish({ buffer, meta, actualSeed: body.seed ?? null })) void autoDeleteHostedCopy('runway', 'video', jobId, { apiKey });
   } catch (err) {
     return fail(err);
   }
