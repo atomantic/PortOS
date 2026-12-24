@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
+import { openGroupedTab, readGroupedTabs } from '../test/groupedTabs.js';
 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -64,21 +65,17 @@ const renderSettledAt = async (tab) => {
 };
 
 describe('Brain grouped tab navigation', () => {
-  it('renders labeled desktop link groups and a grouped select on phones', async () => {
+  it('shows the active group in the row, the others as menus, and a grouped select on phones', async () => {
     await renderSettledAt('links');
 
     const nav = screen.getByRole('navigation', { name: 'Brain sections' });
     const navQueries = within(nav);
     expect(navQueries.queryByRole('tablist')).toBeNull();
-    const groups = [...nav.querySelectorAll('[role="group"]')];
-    expect(groups).toHaveLength(4);
-    expect(groups[0]).toHaveAccessibleName('Capture');
-    expect(groups[1]).toHaveAccessibleName('Knowledge');
-    expect(groups[2]).toHaveAccessibleName('Sources');
-    expect(groups[3]).toHaveAccessibleName('System');
+    expect(readGroupedTabs(nav).map(([name]) => name)).toEqual(['Capture', 'Knowledge', 'Sources', 'System']);
     const linksTab = navQueries.getByRole('link', { name: 'Links', current: 'page' });
     expect(linksTab).toHaveAttribute('href', '/brain/links');
     expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([linksTab]);
+    expect(linksTab.closest('[role="group"]')).toHaveAccessibleName('Knowledge');
     const select = screen.getByRole('combobox', { name: 'Brain sections' });
     expect(select).toHaveClass('min-h-[44px]');
     expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
@@ -92,7 +89,7 @@ describe('Brain grouped tab navigation', () => {
     expect(await screen.findByTestId('inbox-tab')).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: 'Brain sections' });
-    fireEvent.click(within(nav).getByRole('link', { name: 'Memory' }));
+    fireEvent.click(openGroupedTab(nav, 'Memory'));
     expect(await screen.findByTestId('memory-tab')).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Brain sections' }), { target: { value: 'links' } });

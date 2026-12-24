@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { TABS } from '../components/settings/SettingsTabsHeader';
+import { openGroupedTab } from '../test/groupedTabs.js';
 
 vi.mock('../services/apiCore.js', () => ({
   request: vi.fn().mockResolvedValue({}),
@@ -57,7 +58,7 @@ describe('Settings lazy tabs', () => {
     renderAt('/settings/general');
     expect(await screen.findByTestId('settings-general')).toBeTruthy();
     const { label } = TABS.find((t) => t.id === id);
-    fireEvent.click(screen.getByRole('link', { name: label }));
+    fireEvent.click(openGroupedTab(screen.getByRole('navigation', { name: 'Settings sections' }), label));
     expect(await screen.findByTestId(`settings-${id}`)).toBeTruthy();
   });
 });

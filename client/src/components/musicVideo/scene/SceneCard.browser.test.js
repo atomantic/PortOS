@@ -392,8 +392,11 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.waitForFunction(([el, oldHeight]) => el.clientHeight > oldHeight && el.scrollHeight <= el.clientHeight + 1,
         [await start.elementHandle(), middleHeight], { timeout: 5000 });
       expect(await start.evaluate(el => el.clientWidth)).toBeLessThan(middleWidth);
-      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Clip' }).click();
-      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' }).click();
+      // The tabs no longer fit in this width on a phone, so the switch is a select.
+      const show = page.getByRole('combobox', { name: 'Show', exact: true });
+      await show.selectOption({ label: 'Clip' });
+      await start.waitFor({ state: 'hidden' });
+      await show.selectOption({ label: 'Frames' });
       await fit(start);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       expect(await page.evaluate(() => window.frameLayoutErrors)).toEqual([]);

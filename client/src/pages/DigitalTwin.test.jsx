@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
+import { readGroupedTabs } from '../test/groupedTabs.js';
 
 const api = vi.hoisted(() => ({
   getDigitalTwinStatus: vi.fn(),
@@ -98,16 +99,11 @@ describe('Digital Twin section tabs', () => {
     const nav = screen.getByRole('navigation', { name: 'Digital Twin sections' });
     const navQueries = within(nav);
     expect(navQueries.queryByRole('tablist')).toBeNull();
-    const groups = [...nav.querySelectorAll('[role="group"]')];
-    expect(groups).toHaveLength(5);
-    expect(groups[0]).toHaveAccessibleName('Profile');
-    expect(groups[1]).toHaveAccessibleName('Sources');
-    expect(groups[2]).toHaveAccessibleName('Assessment');
-    expect(groups[3]).toHaveAccessibleName('Presence');
-    expect(groups[4]).toHaveAccessibleName('Legacy');
+    expect(readGroupedTabs(nav).map(([name]) => name)).toEqual(['Profile', 'Sources', 'Assessment', 'Presence', 'Legacy']);
     const overview = navQueries.getByRole('link', { name: 'Overview', current: 'page' });
     expect(overview).toHaveAttribute('href', '/digital-twin/overview');
     expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([overview]);
+    expect(overview.closest('[role="group"]')).toHaveAccessibleName('Profile');
     const select = screen.getByRole('combobox', { name: 'Digital Twin sections' });
     expect(select).toHaveClass('min-h-[44px]');
     expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([

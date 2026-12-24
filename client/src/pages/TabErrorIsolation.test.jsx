@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { openGroupedTab } from '../test/groupedTabs.js';
 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -105,7 +106,7 @@ describe('multi-tab hub error isolation', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     crashDigitalTwinOverview = true;
-    fireEvent.click(screen.getByRole('link', { name: 'Documents' }));
+    fireEvent.click(openGroupedTab(screen.getByRole('navigation', { name: 'Digital Twin sections' }), 'Documents'));
     expect(await screen.findByTestId('dt-documents-ok')).toBeInTheDocument();
   });
 

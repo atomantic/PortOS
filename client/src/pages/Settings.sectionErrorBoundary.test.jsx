@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { openGroupedTab } from '../test/groupedTabs.js';
 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -49,7 +50,7 @@ describe('Settings tab error isolation', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
 
     // Switching to another tab clears the error automatically via resetKey={activeTab}.
-    fireEvent.click(screen.getByRole('link', { name: 'Credentials' }));
+    fireEvent.click(openGroupedTab(screen.getByRole('navigation', { name: 'Settings sections' }), 'Credentials'));
     expect(await screen.findByTestId('credentials-tab')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

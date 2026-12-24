@@ -13,6 +13,7 @@ import {
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
+import { openGroupedTab } from '../test/groupedTabs.js';
 
 installChiefOfStaffHooks();
 
@@ -871,7 +872,7 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     let resolveAgents;
     api.getCosAgents.mockReturnValueOnce(new Promise(resolve => { resolveAgents = resolve; }));
     api.getCosStatus.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Chief of Staff sections' })).getByRole('link', { name: 'Agents' }));
+    fireEvent.click(openGroupedTab(screen.getByRole('navigation', { name: 'Chief of Staff sections' }), 'Agents'));
     expect(await screen.findByText('Loading active agents…')).toBeInTheDocument();
     expect(screen.queryByText(/No active agents/)).toBeNull();
     await act(async () => resolveAgents([agent]));
@@ -894,10 +895,10 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     await renderSettledAt('agents');
     expect(await screen.findByText('Example active work')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    fireEvent.click(within(nav).getByRole('link', { name: 'Mind' }));
+    fireEvent.click(openGroupedTab(nav, 'Mind'));
     await screen.findByTestId('mind-tab');
     api.getCosAgents.mockRejectedValue(new Error('Unavailable'));
-    fireEvent.click(within(nav).getByRole('link', { name: 'Agents' }));
+    fireEvent.click(openGroupedTab(nav, 'Agents'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Showing the last loaded agents.');
     expect(screen.getByText('Example active work')).toBeInTheDocument();
     expect(screen.queryByText(/No active agents/)).toBeNull();
@@ -907,7 +908,7 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     await renderSettledAt('mind');
     let resolveAgents;
     api.getCosAgents.mockReturnValueOnce(new Promise(resolve => { resolveAgents = resolve; }));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Chief of Staff sections' })).getByRole('link', { name: 'Agents' }));
+    fireEvent.click(openGroupedTab(screen.getByRole('navigation', { name: 'Chief of Staff sections' }), 'Agents'));
     await waitFor(() => expect(api.getCosAgents).toHaveBeenCalled());
     await act(async () => {
       socketHandler('cos:agent:updated')({ ...agent, status: 'paused' });

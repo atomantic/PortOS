@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { readGroupedTabs } from '../test/groupedTabs.js';
 import Post from './Post';
 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
@@ -32,14 +33,11 @@ describe('POST header', () => {
     const nav = screen.getByRole('navigation', { name: 'Brain Training sections' });
     const navQueries = within(nav);
     expect(navQueries.queryByRole('tablist')).toBeNull();
-    const groups = [...nav.querySelectorAll('[role="group"]')];
-    expect(groups.map((group) => group.getAttribute('aria-labelledby'))).toHaveLength(3);
-    expect(groups[0]).toHaveAccessibleName('Practice');
-    expect(groups[1]).toHaveAccessibleName('Tracking');
-    expect(groups[2]).toHaveAccessibleName('Trainers');
+    expect(readGroupedTabs(nav).map(([name]) => name)).toEqual(['Practice', 'Tracking', 'Trainers']);
     const launcher = navQueries.getByRole('link', { name: 'Launcher', current: 'page' });
     expect(launcher).toHaveAttribute('href', '/post/launcher');
     expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([launcher]);
+    expect(launcher.closest('[role="group"]')).toHaveAccessibleName('Practice');
     const select = screen.getByRole('combobox', { name: 'Brain Training sections' });
     expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
       'Practice', 'Tracking', 'Trainers',

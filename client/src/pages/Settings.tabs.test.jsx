@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { TABS } from '../components/settings/SettingsTabsHeader';
+import { openGroupedTab, readGroupedTabs } from '../test/groupedTabs.js';
 
 // Same stub as Settings.redirects.test.jsx — Settings.jsx imports every tab
 // component, and those pull in the API client at import time.
@@ -83,25 +84,24 @@ describe('Settings — Orchestration tab', () => {
 });
 
 describe('Settings — grouped navigation', () => {
-  it('shows one current page across the labeled link groups', async () => {
+  it('shows one current page across the tab groups and moves it to a tab picked from a menu', async () => {
     renderTab('/settings/general');
     await act(async () => {});
     const navigation = screen.getByRole('navigation', { name: 'Settings sections' });
     const links = within(navigation);
     expect(links.queryByRole('tablist')).toBeNull();
-    const groups = [...navigation.querySelectorAll('[role="group"]')];
-    const groupNames = ['Access', 'Agents', 'Integrations', 'Media', 'System'];
-    expect(groups).toHaveLength(groupNames.length);
-    groups.forEach((group, index) => expect(group).toHaveAccessibleName(groupNames[index]));
+    expect(readGroupedTabs(navigation).map(([name]) => name)).toEqual(['Access', 'Agents', 'Integrations', 'Media', 'System']);
     const general = links.getByRole('link', { name: 'General', current: 'page' });
     expect(general.closest('[role="group"]')).toHaveAccessibleName('System');
     expect(general).toHaveAttribute('href', '/settings/general');
     expect(links.getAllByRole('link', { current: 'page' })).toEqual([general]);
 
-    const credentials = links.getByRole('link', { name: 'Credentials' });
-    expect(credentials).toHaveAttribute('href', '/settings/credentials');
-    fireEvent.click(credentials);
+    const credentialsItem = openGroupedTab(navigation, 'Credentials');
+    expect(credentialsItem).toHaveAttribute('href', '/settings/credentials');
+    fireEvent.click(credentialsItem);
     expect(await screen.findByTestId('credentials-tab')).toBeInTheDocument();
+    const credentials = links.getByRole('link', { name: 'Credentials' });
+    expect(credentials.closest('[role="group"]')).toHaveAccessibleName('Access');
     expect(links.getAllByRole('link', { current: 'page' })).toEqual([credentials]);
   });
 
