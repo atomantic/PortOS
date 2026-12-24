@@ -227,7 +227,8 @@ export default function ImageGenProviderSections({ mediaTab, form, parallelBound
             Used by every local render that doesn&apos;t choose its own model — the Image Gen
             form, deck cards, sprite references, pipeline visuals, character sheets and
             FableLoom. A model picked on one of those surfaces still wins for that render.
-            Most models download weights on first use; MOSS requires its separate download action. Check what&apos;s already cached in{' '}
+            Most models download weights on first use. MOSS, FLUX.1, FLUX.3 and MiniMax H3-Image refuse to render until you use Download beside the model in{' '}
+            {getNavPageForPath('/media/image')?.breadcrumb || 'the image generation page'}. Check what&apos;s already cached in{' '}
             <Link to="/models/media" className="text-port-accent hover:underline">{getNavPageForPath('/models/media')?.breadcrumb || 'its management page'}</Link>.
           </p>
           {localModels?.length === 0 && (
