@@ -18,6 +18,7 @@ import {
   validateAudioOccupancy,
   evaluateFableLoomLiveInput,
 } from './fableLoomPlayback.js';
+import { liveInputAllowed } from '../../services/fableLoom/static-player/runtime.js';
 import { analyzeEpisodeContinuity } from './fableLoomContinuity.js';
 import { FABLELOOM_PARTICIPATION_MODES } from './fableLoomParticipation.js';
 
@@ -411,6 +412,24 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
         expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).passed, label).toBe(allowed);
       }
     }
+  });
+
+  // Play waits on the main clip when a scene has no hold loop, and it refuses clipped sound like speech.
+  it.each([
+    ['speech in the main clip, which play repeats without a hold loop', { entryVideoHistoryId: 'main' }, 'main', { characterDialogue: [{ startMs: 0, endMs: 900 }] }],
+    ['clipped sound in the hold loop', { holdLoopVideoHistoryIds: ['loop'] }, 'loop', { clipping: true }],
+    ['clean sound in the main clip', { entryVideoHistoryId: 'main' }, 'main', { music: [{ startMs: 0, endMs: 900 }] }],
+  ])('answers as hosted play and the exported player do for %s', (_label, clips, clipId, occupancy) => {
+    const loom = { participationMode: 'protagonist', protagonistCharacterId: 'char-1' };
+    const node = {
+      id: 'talk', playbackMode: 'decision', audienceConnection: 'connected', transitions: [],
+      interactionWindow: { enabled: true, protagonistPresence: 'offscreen' },
+      playbackAssets: { ...clips, audioOccupancy: { [clipId]: occupancy } },
+    };
+    const asset = resolvePlaybackPhaseAsset({ node, phase: 'hold' });
+    const { allowed } = evaluateFableLoomLiveInput({ node, phase: 'hold', asset, participationMode: 'protagonist' });
+    expect(liveInputAllowed(node, 'hold', asset, 'protagonist').allowed).toBe(allowed);
+    expect(inspectNodeProductionReadiness(node, { loom }).ready).toBe(allowed);
   });
 
   it('validates sound production scene with ready: true', () => {
