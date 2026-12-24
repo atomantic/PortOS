@@ -1529,6 +1529,21 @@ describe('series plan AI', () => {
     expect(feedback.loom.seriesPlan.seriesDesign).toEqual(seriesDesign);
   });
 
+  it('rejects a series plan that was drafted for another audience role', async () => {
+    const { loomId } = await setup();
+    let finishDraft;
+    runStagedLLM.mockImplementationOnce(() => new Promise((resolve) => { finishDraft = resolve; }));
+
+    const pending = generateSeriesPlan(loomId);
+    await vi.waitFor(() => expect(runStagedLLM).toHaveBeenCalledOnce());
+    expect(runStagedLLM.mock.calls[0][1].storyContext).toContain('The audience acts as the protagonist');
+    await updateLoom(loomId, { participationMode: 'helper', audienceCommunicationMedium: 'a field radio' });
+    finishDraft({ content: { storyArc: 'You choose the crown.', plotPoints: [{ title: 'A' }], sideQuests: [{ title: 'B' }] } });
+
+    await expect(pending).rejects.toMatchObject({ code: 'LOOM_CHANGED_DURING_GENERATION' });
+    expect((await getLoom(loomId)).seriesPlan.storyArc).toBe('');
+  });
+
   it('rejects stale series-plan feedback when the author changes the series design in flight', async () => {
     const { loomId } = await setup();
     await updateLoom(loomId, { seriesPlan: { seriesDesign: finiteSeriesDesign() } });
