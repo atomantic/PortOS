@@ -10,7 +10,7 @@
  */
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Link } from '../lib/router/index.js';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
@@ -93,6 +93,7 @@ function announceCleanup({ deleted, elsewhere, skipped, failed, stopped }) {
 }
 
 export default function MediaHistory() {
+  const navigate = useNavigate();
   const [searchParams, updateParams] = useUrlParams();
   const viewParam = searchParams.get('view');
   const kind = searchParams.get('kind');
@@ -253,9 +254,28 @@ export default function MediaHistory() {
   const settleStitch = useCallback((id, error = null) => {
     if (!stitchJobsRef.current.delete(id)) return false;
     if (error) toast.error(error);
-    else toast.success('Stitched videos');
+    else {
+      // Search and filters can hide the new video, so the toast opens it over the list as it stands.
+      toast.success(({ id: toastId }) => (
+        <span className="flex items-center gap-3">
+          Stitched videos
+          <button
+            type="button"
+            className="port-btn port-btn-secondary"
+            onClick={() => {
+              const params = new URLSearchParams(window.location.pathname === '/media/history' ? window.location.search : '');
+              params.set('preview', `video:${id}`);
+              navigate(`/media/history?${params}`);
+              toast.dismiss(toastId);
+            }}
+          >
+            Open
+          </button>
+        </span>
+      ), { duration: 10000 });
+    }
     return true;
-  }, []);
+  }, [navigate]);
 
   const recheckStitch = useCallback(async (jobId) => {
     const current = await getMediaJob(jobId).catch(() => null);
