@@ -83,10 +83,16 @@ async function prepareImageJob(run, asset) {
   };
 }
 
+/** What the plan added to the scene's text, then what the compiler added, as a scene button lists them. */
+function additionFields(conditioned, asset) {
+  const promptAdditions = [...(asset.promptAdditions || []), ...(conditioned?.promptAdditions || [])];
+  return promptAdditions.length ? { promptAdditions } : {};
+}
+
 function buildSharedImageParams(run, asset, conditioned) {
   return {
     prompt: conditioned?.prompt ?? asset.prompt,
-    ...(conditioned?.promptAdditions?.length ? { promptAdditions: conditioned.promptAdditions } : {}),
+    ...additionFields(conditioned, asset),
     negativePrompt: conditioned?.negativePrompt || '',
     ...geometryFields(run.render),
     referenceImagePaths: conditioned?.referenceImagePaths || [],
@@ -119,7 +125,7 @@ function localImageFields({ settings, localModel, conditioned, shared }) {
 function videoPromptFields(conditioned, asset) {
   return {
     prompt: conditioned?.prompt || asset.prompt,
-    ...(conditioned?.promptAdditions?.length ? { promptAdditions: conditioned.promptAdditions } : {}),
+    ...additionFields(conditioned, asset),
     negativePrompt: conditioned?.negativePrompt || '',
   };
 }

@@ -540,6 +540,40 @@ describe('fableLoom production service', () => {
     });
   });
 
+  it('queues the style notes and camera direction with each render, with and without a linked universe', async () => {
+    const loom = { ...structuredClone(sampleLoom), styleNotes: 'Muted watercolor.' };
+    loom.episodes[0].nodes[0].image = 'example-frame.png';
+    loom.episodes[0].nodes[0].cameraMovement = 'handheld drift';
+    records.getLoom.mockResolvedValue(loom);
+    const style = { id: 'loom-style', label: 'Loom style', text: 'Style: Muted watercolor.' };
+    const camera = { id: 'camera-direction', label: 'Camera direction', text: 'Camera direction: handheld drift' };
+    const queued = async (assetTypes, nodeIds) => {
+      _resetProductionBatchRuns();
+      queueMocks.enqueueJob.mockClear();
+      await startEpisodeProductionBatch('loom-1', 'ep-1', { videoMode: 'local', assetTypes, nodeIds });
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+      const { prompt, promptAdditions } = queueMocks.enqueueJob.mock.calls[0][0].params;
+      return { prompt, promptAdditions };
+    };
+
+    // The compiler answers null for a story with no universe.
+    expect(await queued(['image'], ['node-2'])).toEqual({
+      prompt: 'Visual prompt 2\n\nStyle: Muted watercolor.', promptAdditions: [style],
+    });
+    expect(await queued(['video_entry'], ['node-1'])).toEqual({
+      prompt: 'Video prompt 1\n\nCamera direction: handheld drift\n\nStyle: Muted watercolor.', promptAdditions: [camera, style],
+    });
+
+    const environment = { id: 'environment', label: 'Environment', text: 'Environment: Atrium' };
+    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(async ({ authoredPrompt }) => ({
+      prompt: `${environment.text}\n\n${authoredPrompt}`, promptAdditions: [environment], sourceImagePath: libraryFrame,
+    }));
+    expect(await queued(['video_entry'], ['node-1'])).toEqual({
+      prompt: 'Environment: Atrium\n\nVideo prompt 1\n\nCamera direction: handheld drift\n\nStyle: Muted watercolor.',
+      promptAdditions: [camera, style, environment],
+    });
+  });
+
   it('sends an edit-only local image model its lead reference as the init image, not twice', async () => {
     mediaModelMocks.isEditOnly.mockReturnValue(true);
     visualConditioningMocks.compileFableLoomVisualRequest.mockResolvedValue({

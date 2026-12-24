@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { buildEpisodeProductionPlan } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 import { buildFableLoomImageRequest, buildFableLoomVideoRequest } from './sceneMediaRequests';
 
 const loom = { id: 'loom-1', styleNotes: 'cool rim light' };
@@ -126,5 +127,31 @@ describe('FableLoom scene media request composition', () => {
       backend: 'grok',
       node: { id: 'node-1', videoPrompt: 'A lantern flickers.' },
     })).toMatchObject({ backend: 'grok' });
+  });
+
+  // A batch used to leave out the style notes and the camera direction (#26262).
+  it('sends the same text and additions for a scene as an episode batch', () => {
+    const node = {
+      id: 'node-1',
+      imagePrompt: 'A lantern in the fog.',
+      videoPrompt: 'The lantern sways.',
+      cameraMovement: 'slow-dolly-in',
+      transitions: [{ id: 'leave', targetNodeId: 'node-2', intent: 'Leave', description: 'She walks out.' }],
+    };
+    const episode = { id: 'ep-1', startNodeId: 'node-1', nodes: [node, { id: 'node-2', prose: 'Home.', isEnding: true, transitions: [] }] };
+    const plan = buildEpisodeProductionPlan({ loom, episode });
+    const sent = ({ prompt, promptAdditions }) => ({ prompt, promptAdditions });
+    const planned = (role) => sent(plan.plannedAssets.find((asset) => asset.nodeId === 'node-1' && asset.role === role));
+
+    const request = { loom, episodeId: 'ep-1', node };
+    const clip = sent(buildFableLoomVideoRequest({ ...request, backend: 'local' }));
+    expect(planned('image')).toEqual(sent(buildFableLoomImageRequest(request)));
+    expect(planned('entry')).toEqual(clip);
+    expect(planned('hold')).toEqual(clip);
+    // An exit clip leaves the scene, so the scene's camera move is not its own.
+    expect(planned('exit')).toEqual({
+      prompt: 'She walks out.\n\nStyle: cool rim light',
+      promptAdditions: [{ id: 'loom-style', label: 'Loom style', text: 'Style: cool rim light' }],
+    });
   });
 });
