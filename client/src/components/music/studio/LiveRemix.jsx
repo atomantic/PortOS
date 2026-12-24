@@ -230,8 +230,13 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
   const { min, max } = bus[effect];
   const log = min > 0 && max / min >= 100;
   const value = current(effect);
+  let step = '';
+  if (writing) step = 'Recording moves.';
+  else if (audition) step = 'Replaying the pass.';
+  else if (count > 0) step = 'Pass recorded.';
   return <details className="@container rounded-lg border border-port-border bg-port-bg p-3 text-xs">
     <summary className="cursor-pointer font-medium">Live remix · {writing ? 'Recording' : audition ? 'Preview' : 'Monitor'} · {count} recorded controls</summary>
+    <span role="status" className="sr-only">{step}</span>
     <div className="my-3 flex flex-wrap items-center gap-2">
       <select aria-label="Remix layer" className={FIELD_CLASS + ' max-w-full'} value={index}
         onChange={(e) => choose(Number(e.target.value))}>
@@ -272,7 +277,8 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
     <div className="my-2 grid grid-cols-2 items-center gap-2 @lg:grid-cols-4">
       <EffectChoice label="Live effect" value={effect} onChange={pick} />
       <span className="tabular-nums">{Number(value.toFixed(4))}</span>
-      <input aria-label={'Live ' + effect} type="range" aria-disabled={locked} className="col-span-2 h-9 w-full touch-none accent-port-accent"
+      {/* The slider can hold a logarithm: its text is the value beside it. */}
+      <input aria-label={'Live ' + effect} aria-valuetext={String(Number(value.toFixed(4)))} type="range" aria-disabled={locked} className="col-span-2 h-9 w-full touch-none accent-port-accent"
         min={log ? Math.log(min) : min} max={log ? Math.log(max) : max} step="any" value={log ? Math.log(value) : value}
         onChange={(e) => change(effect, log ? Math.exp(Number(e.target.value)) : Number(e.target.value))} />
     </div>
