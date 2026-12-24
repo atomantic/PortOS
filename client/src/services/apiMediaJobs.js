@@ -46,6 +46,10 @@ export const retryMediaJob = (id, paramOverrides = null, options = {}) =>
     ...options,
   });
 
+// Fetch the clip of a failed render that its provider accepted. The server refuses (409) instead of rendering at a new charge.
+export const collectPaidMediaJob = (id, options = {}) =>
+  request(`/media-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', body: JSON.stringify({ collectOnly: true }), ...options });
+
 export const previewMediaJobRetry = (id, paramOverrides, options = {}) =>
   request(`/media-jobs/${encodeURIComponent(id)}/retry/preview`, {
     method: 'POST',

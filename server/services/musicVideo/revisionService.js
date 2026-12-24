@@ -37,7 +37,6 @@ import {
 } from './revision.js';
 import { chargeAutoReviewGeneration, refundAutoReviewGeneration, runOwningRevision } from './production/autoReview.js';
 
-import { authoredShotPrompt } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { resolveMasterAudioPath } from './masterAudioPath.js';
 import { findStalePerformanceTakes } from './performanceShot.js';
 /** Open a revision from a reviewed excerpt. Returns `{ project, revision, skippedSceneIds }`. */
@@ -120,14 +119,8 @@ async function collectAcceptedClip(project, revisionId, { sceneId, kind }, queue
     && entry.params.musicVideo.sceneId === sceneId && entry.params.musicVideo.revisionId === revisionId && queue.canCheckAgain(entry));
   if (!job) return false;
   const backend = !job.params.musicVideo.productionRunId && project.videoSettings?.backend;
-  const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
-  if ((backend && backend !== job.params.mode) || job.params.musicVideoAuthoredPrompt !== authoredShotPrompt(scene)) return false;
-  const { assertMusicVideoRetryCurrent } = await import('./submissionGuards.js');
-  const current = await assertMusicVideoRetryCurrent(job).then(() => true, (err) => {
-    if (err.status !== 409) throw err;
-    return false;
-  });
-  if (!current) return false;
+  const { isCollectableClip } = await import('./collectableClips.js');
+  if ((backend && backend !== job.params.mode) || !isCollectableClip(project, job)) return false;
   await queue.checkRemoteRequestAgain(job.id);
   return true;
 }

@@ -1,10 +1,17 @@
 import { answerCreativeDirectorScene } from '../../services/apiCreativeDirector.js';
+import { getMediaJob } from '../../services/apiMediaJobs.js';
+import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { formatUsd } from '../../lib/formatters.js';
+
+const QUEUE_EVENTS = ['media-jobs:changed'];
 
 /** Why a scene waits for the user, and the answers the server accepts for it (#25880). */
 export default function HeldSceneDecision({ project, scene, onProject }) {
   const hold = scene.renderHold;
+  // The queue still holds the paid render when its clip can be fetched. A job it no longer knows answers 404.
+  const { data: job } = useSocketResource(() => getMediaJob(hold.jobId).catch(() => null),
+    { events: QUEUE_EVENTS, resourceKey: hold.jobId, enabled: hold.kind === 'uncertain' && Boolean(hold.jobId) });
   const [answer, running] = useAsyncAction(async (action) => {
     onProject(await answerCreativeDirectorScene(project.id, scene.sceneId, action, { silent: true }));
   }, { errorMessage: 'The scene was not updated' });
@@ -21,6 +28,11 @@ export default function HeldSceneDecision({ project, scene, onProject }) {
         </details>
       )}
       <div className="flex flex-wrap gap-2">
+        {job?.canCheckAgain && (
+          <button type="button" className="port-btn port-btn-secondary" disabled={running} aria-label={`Check again (no new charge) for ${name}`} onClick={() => answer('check-again')}>
+            Check again (no new charge)
+          </button>
+        )}
         {hold.kind === 'review' && (
           <button type="button" className="port-btn port-btn-secondary" disabled={running} aria-label={`Use this clip for ${name}`} onClick={() => answer('use-clip')}>
             Use this clip

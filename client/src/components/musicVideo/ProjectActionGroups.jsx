@@ -1,7 +1,7 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useId, useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
-import { formatCount, formatTimecode } from '../../lib/formatters.js';
+import { formatCount, formatTimecode, paidClipsText } from '../../lib/formatters.js';
 import ToggleChip from '../ui/ToggleChip.jsx';
 import JobProgress from '../ui/JobProgress.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
@@ -229,6 +229,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
       songDurationSec: project.audioAnalysis?.durationSec ?? null,
     })
     : null;
+  const paidClipCount = confirmVideos?.collectable.length ?? 0;
   const submit = (run) => { setConfirming(null); run(); };
   const footageBlocked = codeMode ? 'This render style draws its own scene and does not generate footage' : '';
   return (
@@ -271,8 +272,9 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
       )}
       {confirmVideos && (
         <div role="group" aria-label="Confirm clip batch" className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm">
-          <span className="min-w-0 break-words">{videoPreview?.text || 'Nothing to generate — no waiting scene has a frame, or the lane cannot render them'}</span>
-          {videoPreview && <button type="button" onClick={() => submit(sceneMedia.generateMissingVideos)} className={`port-btn port-btn-primary ${buttonCls}`}>Generate</button>}
+          <span className="min-w-0 break-words">{[videoPreview?.text, paidClipCount > 0 && paidClipsText(paidClipCount)].filter(Boolean).join('. ')
+            || 'Nothing to generate — no waiting scene has a frame, or the lane cannot render them'}</span>
+          {(videoPreview || paidClipCount > 0) && <button type="button" onClick={() => submit(sceneMedia.generateMissingVideos)} className={`port-btn port-btn-primary ${buttonCls}`}>{videoPreview ? 'Generate' : 'Fetch'}</button>}
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}

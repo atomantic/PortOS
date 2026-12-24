@@ -5,6 +5,8 @@ import { filmClipLaneOptions, filmClipModelOptions } from '../../../lib/filmClip
 import { filmDefaultTake } from '../../../lib/filmScript.js';
 import { formatUsd } from '../../../lib/formatters.js';
 import { modeLabel } from '../../../lib/imageGenBackends';
+import { useAsyncAction } from '../../../hooks/useAsyncAction.js';
+import { collectPaidMediaJob } from '../../../services/apiMediaJobs.js';
 import { listVideoModels } from '../../../services/apiImageVideo';
 import { previewFilmClips, previewFilmStills, queueFilmClips, queueFilmStills } from '../../../services/apiFilm';
 import { useHouseRulesRevision } from '../../../hooks/useHouseRulesRevision';
@@ -246,11 +248,21 @@ export default function FilmShotInlineRender({ workId, shot, revision, stable = 
   const clipRendering = Boolean(clipJobs?.rendering?.has(shot.sceneId));
   const stillFailed = !stillRendering ? stillJobs?.failed?.get(shot.sceneId) : null;
   const clipFailed = !clipRendering ? clipJobs?.failed?.get(shot.sceneId) : null;
+  const [checkAgain, checking] = useAsyncAction(async () => {
+    const { jobId } = await collectPaidMediaJob(clipFailed.jobId, { silent: true });
+    clipJobs.add([{ jobId, shotId: shot.sceneId }]);
+  }, { errorMessage: 'Could not check the clip again' });
   const reason = blocked || (!stable ? 'Give this shot its own [[SHOT]] note before rendering takes directly.' : !revision?.contentHash ? 'Save the draft before rendering.' : null);
 
   return (
     <section aria-label="Render a take for this shot" className="space-y-2 rounded border border-port-border/80 bg-port-bg/30 p-2">
       <div className="flex flex-wrap items-center gap-1.5">
+        {clipFailed?.collectable && (
+          <button type="button" className="port-studio-btn" disabled={checking} onClick={checkAgain}
+            title="The provider accepted this clip, but it never arrived. Fetch it without paying again.">
+            {checking ? 'Checking…' : 'Check again (no new charge)'}
+          </button>
+        )}
         <button
           type="button"
           className={`port-studio-btn ${panel === 'still' ? 'port-studio-btn-primary' : ''}`}

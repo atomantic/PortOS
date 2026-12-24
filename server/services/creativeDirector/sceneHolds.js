@@ -2,8 +2,8 @@
  * Creative Director: scenes that wait for the user (#25880).
  *
  * Writes the holds that sceneRetryPolicy.js decides on, pauses the project with
- * the reason, and applies the user's answer: Render again, Skip this scene, or
- * Use this clip.
+ * the reason, and applies the user's answer: Check again, Render again, Skip
+ * this scene, or Use this clip.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
@@ -120,6 +120,14 @@ export async function answerHeldScene(projectId, sceneId, action) {
     }
     if (action === 'use-clip' && scene.renderHold.kind !== 'review') {
       throw new ServerError(`${sceneName(scene)} has no finished clip to use.`, { status: 409, code: 'SCENE_HAS_NO_CLIP' });
+    }
+    if (action === 'check-again') {
+      const [{ getJob }, { retryMediaJob }] = await Promise.all([import('../mediaJobQueue/index.js'), import('../mediaJobRetry/retryMediaJob.js')]);
+      const job = getJob(scene.renderHold.jobId);
+      if (!job) throw new ServerError(`The paid clip of ${sceneName(scene)} is no longer in the Render Queue.`, { status: 409, code: 'CLIP_NOT_COLLECTABLE' });
+      // The Render Queue's Retry: it gives the scene back its render and lets the project go on.
+      await retryMediaJob(job, { collectOnly: true });
+      return await getProject(projectId);
     }
     await updateScene(projectId, sceneId, { ...HELD_SCENE_ANSWERS[action](scene), renderHold: null });
     if (action === 'use-clip' && project.collectionId && scene.renderedJobId) {

@@ -15,10 +15,11 @@ import {
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { appendTakesAcrossScenes } from '../../services/musicVideo/projects/projects.js';
+import { appendTakesAcrossScenes, getProject } from '../../services/musicVideo/projects/projects.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
 import { buildHandoffManifest, buildHandoffBundle, matchSceneByFileTag } from '../../services/musicVideo/handoff.js';
 import { listInFlightSceneJobs, listFailedSceneJobs } from '../../services/musicVideo/sceneJobs.js';
+import { collectableClip } from '../../services/musicVideo/collectableClips.js';
 import { cancelQueuedSceneJobs, retryFailedSceneJobs } from '../../services/musicVideo/sceneJobBatch.js';
 import { renderMusicVideo, attachRenderSseClient, cancelRender, getActiveRenderJobId } from '../../services/musicVideo/render/render.js';
 import { prepareCodeRender } from '../../services/musicVideo/composition/codeRender.js';
@@ -58,10 +59,12 @@ router.post('/:id/render-cleanup', asyncHandler(async (req, res) => {
 
 // Read-only: in-flight scene frame/clip renders (#10154) for page reload recovery.
 // `?include=failed` adds the archive's failed/canceled renders so the Renders strip survives a reload (#24583).
-router.get('/:id/scene-jobs', (req, res) => {
+router.get('/:id/scene-jobs', asyncHandler(async (req, res) => {
   const { include } = validateRequest(musicVideoSceneJobsQuerySchema, req.query);
-  res.json({ jobs: listInFlightSceneJobs(req.params.id), ...(include === 'failed' ? { failed: listFailedSceneJobs(req.params.id) } : {}) });
-});
+  const project = include === 'failed' ? await getProject(req.params.id) : null;
+  const isCollectable = (job) => Boolean(project) && collectableClip(project, job.params.musicVideo.sceneId)?.id === job.id;
+  res.json({ jobs: listInFlightSceneJobs(req.params.id), ...(include === 'failed' ? { failed: listFailedSceneJobs(req.params.id, isCollectable) } : {}) });
+}));
 
 // Cancel only this project's queued renders (running ones finish); the Render Queue's bulk cancel is per kind across projects.
 router.post('/:id/scene-jobs/cancel-queued', asyncHandler(async (req, res) => {

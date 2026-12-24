@@ -72,6 +72,15 @@ export function sceneJobSlot(job) {
   return job.kind === 'video-upscale' ? 'upscale' : 'clip';
 }
 
+const SLOT_TAKE_KIND = { start: 'image', end: 'endImage', clip: 'video', upscale: 'video' };
+
+/** Whether a take landed after the job ended: it fills the job's slot already, and re-rendering would pay twice for it. */
+export function hasNewerTake(scene, job) {
+  const endedAt = Date.parse(job.completedAt || job.queuedAt || 0);
+  const kind = SLOT_TAKE_KIND[sceneJobSlot(job)];
+  return (scene?.takes || []).some((take) => take.kind === kind && Date.parse(take.createdAt) > endedAt);
+}
+
 /** The `sceneId:slot` render slot a scene and slot name identify. */
 export const sceneSlotKey = (sceneId, slot) => `${sceneId}:${slot}`;
 
@@ -83,8 +92,11 @@ export function sceneJobSlotKeys(job) {
   return sceneIds.map((sceneId) => sceneSlotKey(sceneId, slot));
 }
 
-/** The project's failed and canceled scene renders still in the media queue's archive, newest first. */
-export function listFailedSceneJobs(projectId) {
+/**
+ * The project's failed and canceled scene renders still in the media queue's archive, newest first. `isCollectable(job)`
+ * marks a paid clip that can still be fetched for no new charge (collectableClips.js) with `collectable: true`.
+ */
+export function listFailedSceneJobs(projectId, isCollectable = () => false) {
   const out = [];
   for (const job of listJobs()) {
     if (job.status !== 'failed' && job.status !== 'canceled') continue;
@@ -97,6 +109,7 @@ export function listFailedSceneJobs(projectId) {
       status: job.status,
       error: typeof job.error === 'string' ? job.error : null,
       at: job.completedAt || job.queuedAt || null,
+      ...(isCollectable(job) ? { collectable: true } : {}),
     });
   }
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));

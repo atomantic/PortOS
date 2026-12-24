@@ -245,6 +245,31 @@ describe('a clip the picture check rejects', () => {
   });
 });
 
+describe('Check again on a held scene', () => {
+  const hold = async (facts) => {
+    setup();
+    await advanceAfterSceneSettled('cd-1');
+    settle(0, 'failed', { error: 'status checks failed: HTTP 401', remoteSubmittedAt: '2026-01-01T00:00:00.000Z', ...facts });
+    await vi.waitFor(() => expect(world.project.status).toBe('paused'));
+  };
+
+  it('fetches the paid clip for the scene without a second submit', async () => {
+    await hold({ remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    expect(await answerHeldScene('cd-1', 's1', 'check-again')).toMatchObject({ status: 'rendering', failureReason: null });
+    settle(0, 'completed');
+    await vi.waitFor(() => expect(sceneAt(0)).toMatchObject({ status: 'evaluating', renderedJobId: jobId(1), renderHold: null }));
+    expect(submits()).toBe(1);
+  });
+
+  it('refuses and keeps the hold when the clip can no longer be fetched', async () => {
+    await hold({});
+    await expect(answerHeldScene('cd-1', 's1', 'check-again')).rejects.toMatchObject({ code: 'CLIP_NOT_COLLECTABLE' });
+    expect(sceneAt(0).renderHold).toMatchObject({ jobId: jobId(1) });
+    expect(world.project.status).toBe('paused');
+    expect(submits()).toBe(1);
+  });
+});
+
 describe('the answer to a held scene', () => {
   const held = (kind, over = {}) => scene(0, {
     status: 'failed', renderedJobId: kind === 'review' ? 'clip-1' : null,
