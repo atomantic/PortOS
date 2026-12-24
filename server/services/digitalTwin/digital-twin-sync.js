@@ -236,7 +236,7 @@ function documentStamps(meta) {
 // A document the receiver is missing is written verbatim; an existing body is
 // replaced only when the peer's text (`documentContentStamp`) is strictly newer
 // than the local one — last writer wins on the text,
-// while title/priority/weight stay add-only in mergeDocumentsWithTombstones.
+// while its settings follow their own date in mergeDocumentsWithTombstones.
 // Equal or older stamps keep the local file. A tombstoned filename is skipped:
 // the user deleted it and the peer is simply behind. An empty remote body never
 // replaces a file: no document write produces one, so it is not an edit.

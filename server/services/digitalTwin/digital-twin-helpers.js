@@ -118,7 +118,8 @@ export function ensureDocumentInMeta(meta, filename, title, category, { enabled 
   // refresh its stamp and drop the tombstone rather than returning early.
   const createdAt = supersedingTimestamp(deletedAt);
   if (existing) existing.createdAt = createdAt;
-  else meta.documents.push({ id: generateId(), filename, title, category, enabled, priority, createdAt });
+  // A peer that has not seen the delete still holds the dated settings of the old document.
+  else meta.documents.push({ id: generateId(), filename, title, category, enabled, priority, createdAt, ...(deletedAt !== null && { settingsUpdatedAt: createdAt }) });
   meta.deletedDocuments = clearTombstone(meta.deletedDocuments, filename, 'filename');
 }
 
