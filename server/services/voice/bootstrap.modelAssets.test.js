@@ -63,6 +63,14 @@ describe('Piper voice with an ONNX but no sidecar (#9808)', () => {
     expect(models.ttsVoiceState).toBe('incomplete');
   });
 
+  it('reports missing instead of throwing when the selected Piper voicePath is blank', async () => {
+    const models = await verifyModels(cfg({
+      tts: { engine: 'piper', piper: { voicePath: '' } },
+    }));
+    expect(models.ttsVoice).toBeNull();
+    expect(models.ttsVoiceState).toBe('missing');
+  });
+
   it('repairs the voice once when overlapping downloads request the same voice', async () => {
     const ready = Promise.withResolvers();
     setupScriptCompletes(ready.promise);

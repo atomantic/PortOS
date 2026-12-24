@@ -144,22 +144,28 @@ export const inspectVoiceAssetAsync = async (kind, primaryPath) => {
   if (!VOICE_ASSET_KINDS.includes(kind)) throw new Error(`unknown voice asset kind: ${kind}`);
   if (!primaryPath) return { state: 'missing', reason: 'primary file absent' };
   const files = expectedFiles(kind, primaryPath);
-  const primary = await statFileAsync(files[0]);
-  if (primary.missing) return { state: 'missing', reason: 'primary file absent' };
-  if (!(primary.size > 0)) return { state: 'incomplete', reason: 'primary file empty' };
-
   const receiptPath = voiceAssetReceiptPath(primaryPath);
+
   if (kind === 'piper') {
-    const [sidecar, sidecarText, receiptText] = await Promise.all([
+    const [primary, sidecar] = await Promise.all([
+      statFileAsync(files[0]),
       statFileAsync(files[1]),
+    ]);
+    if (primary.missing) return { state: 'missing', reason: 'primary file absent' };
+    if (!(primary.size > 0)) return { state: 'incomplete', reason: 'primary file empty' };
+    if (sidecar.size === null) return { state: 'incomplete', reason: 'sidecar config missing' };
+    const [sidecarText, receiptText] = await Promise.all([
       readTextAsync(files[1]),
       readTextAsync(receiptPath),
     ]);
-    if (sidecar.size === null) return { state: 'incomplete', reason: 'sidecar config missing' };
     const reason = sidecarText === null ? 'sidecar config unreadable' : piperConfigProblem(sidecarText);
     if (reason) return { state: 'incomplete', reason };
     return evaluateReceipt(files, [primary.size, sidecar.size], parseReceiptText(receiptText));
   }
+
+  const primary = await statFileAsync(files[0]);
+  if (primary.missing) return { state: 'missing', reason: 'primary file absent' };
+  if (!(primary.size > 0)) return { state: 'incomplete', reason: 'primary file empty' };
 
   const receiptText = await readTextAsync(receiptPath);
   return evaluateReceipt(files, [primary.size], parseReceiptText(receiptText));

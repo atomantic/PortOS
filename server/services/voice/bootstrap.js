@@ -57,12 +57,12 @@ export const verifyBinaries = async (cfg) => {
 export const verifyModels = async (cfg) => {
   const modelPath = expandPath(cfg.stt.modelPath);
   const isPiper = cfg.tts.engine === 'piper';
-  const voicePath = isPiper ? expandPath(cfg.tts.piper.voicePath) : null;
+  const voicePath = isPiper ? expandPath(cfg.tts.piper?.voicePath || '') : null;
   const mlPath = cfg.stt.coreml ? modelPath.replace(/\.bin$/, '-encoder.mlmodelc') : null;
 
   const [sttAsset, voiceAsset, hasCoreml] = await Promise.all([
     inspectVoiceAssetAsync('whisper', modelPath),
-    voicePath ? inspectVoiceAssetAsync('piper', voicePath) : Promise.resolve(null),
+    isPiper ? inspectVoiceAssetAsync('piper', voicePath) : Promise.resolve(null),
     mlPath ? pathExists(mlPath) : Promise.resolve(false),
   ]);
 
