@@ -89,6 +89,7 @@ function ItemDetails(props) {
       </ModelPictures>}
       {showButton && <div className="space-y-2">
         {item.path.action === 'prepare' && <p className="text-xs text-port-text-muted">Blender uses AI-written code with your permissions. Only build items you trust.</p>}
+        {item.path.activeId && <p className="text-xs text-port-text-muted">{item.path.status}. You can leave this page.</p>}
         <NextStep {...props} tone="primary" edited={dirty} />
         {props.blocked && !locked && item.path.action === 'prepare' && <Link className="block text-port-accent" to={worldProjectPath(project.id, 'settings')}>Check the AI and Blender settings</Link>}
       </div>}

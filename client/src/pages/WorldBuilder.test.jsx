@@ -982,7 +982,7 @@ describe('Assets', () => {
     api.startWorldRun.mockResolvedValue(fish(ready, [job]));
     await userEvent.click(change);
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'build', target: job.target, brief }, { silent: true });
-    expect(await drawer.findByText(/Changing the model/)).toBeInTheDocument();
+    expect(await drawer.findByText(/^Changing the model.*You can leave this page\.$/)).toBeInTheDocument();
     expect(words).toBeDisabled();
 
     // The model stays, and the words are there after a reload to try again.
