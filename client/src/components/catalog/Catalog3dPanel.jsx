@@ -35,7 +35,7 @@ function sizeText(record) {
 }
 
 // A failed candidate says why in full and offers to make another of the same view and type.
-function MapTile({ m, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel }) {
+function MapTile({ m, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
   const map = m.library?.map || {};
   const check = map.check;
   const source = map.source?.model || map.source?.mode || '';
@@ -53,7 +53,7 @@ function MapTile({ m, missing, onDetach, armedDetach, onArmDetach, onRemake, rem
       extraContent={failed ? (
         <div className="px-2 pb-2 space-y-1">
           <p className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>
-          {onRemake && <button type="button" onClick={onRemake} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
+          {onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
         </div>
       ) : null} />
   );
@@ -271,7 +271,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                               const remake = readOnly ? null : remakeFor(image, type, m);
                               return <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
                                 onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach}
-                                onRemake={remake?.run} remakeLabel={remake?.label} />;
+                                onRemake={remake?.run} remakeLabel={remake?.label} disabled={busy !== null} />;
                             })}
                           </div>
                         )}
