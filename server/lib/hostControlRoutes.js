@@ -271,7 +271,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
  * complete a flow the operator started, admitted by one-use state in a cross-site
  * browser navigation that carries no PortOS session.
  */
-export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
+const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
   'GET /api/calendar/google/oauth/callback',
   'GET /api/spotify/oauth/callback',
 ]);
