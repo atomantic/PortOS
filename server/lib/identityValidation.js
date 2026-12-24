@@ -196,15 +196,17 @@ export const goalDecompositionProposalSchema = z.array(goalDecompositionMileston
 
 // --- Goal Progress Log Schemas ---
 
+export const GOAL_PROGRESS_NOTE_MAX_CHARS = 1000;
+
 export const addProgressEntrySchema = z.object({
   date: calendarDateSchema,
-  note: z.string().min(1).max(1000),
+  note: z.string().min(1).max(GOAL_PROGRESS_NOTE_MAX_CHARS),
   durationMinutes: z.number().int().min(1).max(1440).optional()
 });
 
 export const updateProgressEntrySchema = z.object({
   date: calendarDateSchema.optional(),
-  note: z.string().trim().min(1).max(1000).optional(),
+  note: z.string().trim().min(1).max(GOAL_PROGRESS_NOTE_MAX_CHARS).optional(),
   durationMinutes: z.number().int().min(1).max(1440).nullable().optional()
 });
 

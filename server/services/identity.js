@@ -23,7 +23,7 @@ export { getChronotype, deriveChronotype, updateChronotypeBehavioral, getEnergyS
 export { getLongevity, deriveLongevity } from './identity/longevity.js';
 
 // Goals
-export { getGoals, setBirthDate, createGoal, updateGoal, deleteGoal, getGoalsTree, linkActivity, unlinkActivity, addMilestone, updateMilestone, deleteMilestone, addProgressEntry, reconcileCalendarProgress, updateProgressEntry, deleteProgressEntry, completeMilestone, linkCalendarToGoal, unlinkCalendarFromGoal, generateGoalPhases, acceptGoalPhases, decomposeGoal, acceptGoalDecomposition, addMilestoneTask, deleteMilestoneTask, updateMilestoneTask, completeMilestoneTask, organizeGoals, applyGoalOrganization, checkInGoal, updateGoalProgress } from './identity/goals.js';
+export { computeGoalVelocity, getGoals, setBirthDate, createGoal, updateGoal, deleteGoal, getGoalsTree, linkActivity, unlinkActivity, addMilestone, updateMilestone, deleteMilestone, addProgressEntry, reconcileCalendarProgress, updateProgressEntry, deleteProgressEntry, completeMilestone, linkCalendarToGoal, unlinkCalendarFromGoal, generateGoalPhases, acceptGoalPhases, decomposeGoal, acceptGoalDecomposition, addMilestoneTask, deleteMilestoneTask, updateMilestoneTask, completeMilestoneTask, organizeGoals, applyGoalOrganization, checkInGoal, updateGoalProgress } from './identity/goals.js';
 
 // Todos
 export { addTodo, updateTodo, deleteTodo } from './identity/todos.js';

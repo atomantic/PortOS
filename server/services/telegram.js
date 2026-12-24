@@ -17,7 +17,9 @@ import { CHECKINS_DIR, loadCheckins, queueCheckinsWrite, saveCheckins } from './
 import { createTokenBucket } from '../lib/telegramRateLimit.js';
 import { escapeHtml } from '../lib/telegramMessage.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
-import { getGoals } from './identity.js';
+import { GOAL_PROGRESS_NOTE_MAX_CHARS } from '../lib/identityValidation.js';
+import { addProgressEntry, computeGoalVelocity, getGoals } from './identity.js';
+import { userLocalToday } from './userTimezone.js';
 
 const HEALTH_CHECK_INTERVAL_MS = 30_000;
 const RECONNECT_CEILING_MS = 5 * 60 * 1000;
@@ -396,9 +398,8 @@ async function handleGoalsCommand(msg) {
     const progress = goal.progress ?? 0;
     const filled = Math.round(progress / 10);
     const bar = '█'.repeat(filled) + '░'.repeat(10 - filled);
-    const velocity = goal.velocity?.percentPerMonth
-      ? ` (${goal.velocity.percentPerMonth.toFixed(1)}%/mo)`
-      : '';
+    const percentPerMonth = computeGoalVelocity(goal)?.percentPerMonth;
+    const velocity = percentPerMonth ? ` (${percentPerMonth.toFixed(1)}%/mo)` : '';
     lines.push(`${bar} ${progress}% — <b>${escapeHtml(goal.title)}</b>${velocity}`);
   }
 
@@ -474,7 +475,8 @@ async function handleCheckinResponse(msg) {
   // outstanding question, independent of whatever else mutates
   // pendingCheckins before the queued critical section below actually runs.
   const pending = pendingCheckins.get(chatId);
-  if (!pending) return;
+  // A photo or a sticker is no answer; the question stays open.
+  if (!pending || !msg.text?.trim()) return;
 
   // Serialize the load -> mutate -> save cycle on a single tail so two
   // concurrent responses can't interleave and drop or duplicate a record
@@ -510,6 +512,11 @@ async function handleCheckinResponse(msg) {
     }
 
     await saveCheckins(checkins);
+    // After the log, so a retry of a failed save cannot leave two entries on the goal's page.
+    const entry = await addProgressEntry(pending.goalId, {
+      date: await userLocalToday(),
+      note: msg.text.slice(0, GOAL_PROGRESS_NOTE_MAX_CHARS)
+    });
 
     // Consume `pending` only now that it's durably persisted, and only if it's
     // still the current entry — `loadCheckins`/`saveCheckins` both await, so a
@@ -517,12 +524,17 @@ async function handleCheckinResponse(msg) {
     // were reading/writing; an unconditional delete here would wipe THAT
     // still-unanswered question instead of the one we just recorded.
     if (pendingCheckins.get(chatId) === pending) pendingCheckins.delete(chatId);
-    return 'recorded';
+    return entry ? 'recorded' : 'goal-deleted';
   });
 
   if (status === 'stale') return; // another response already answered this question
   if (status === 'unreadable') {
     await bot.sendMessage(chatId, "⚠️ Couldn't read your check-in history, so I didn't record that. Nothing was overwritten — send it again once it's readable.", { parse_mode: 'HTML' });
+    return;
+  }
+
+  if (status === 'goal-deleted') {
+    await bot.sendMessage(chatId, '⚠️ That goal was deleted meanwhile, so your answer is not on any goal.', { parse_mode: 'HTML' });
     return;
   }
 
