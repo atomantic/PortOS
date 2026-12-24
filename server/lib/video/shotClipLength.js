@@ -6,14 +6,12 @@
  */
 
 import { VIDEO_GEN_MODE } from '../generationModes.js';
-import { GEMINI_OMNI_WEB_MODEL } from '../geminiWebVideo.js';
-import { planGrokClipDurations } from '../grokVideoClip.js';
-import { videoShotClipOptions } from '../hostedVideoClipOptions.js';
-import { REACTOR_MAX_CLIP_SECONDS, REACTOR_MIN_CLIP_SECONDS } from '../reactorVideoClip.js';
-import { framesCoveringShot } from './videoFrameOptions.js';
+import { hostedClipLengths } from '../hostedVideoClipOptions.js';
+import { coveringLength } from '../hostedVideoClipRules.js';
+import { fpsForModel, framesCoveringShot } from './videoFrameOptions.js';
 
-/** The frame rate a local model renders at when the request names none. */
-export const localClipFps = (model) => model?.fpsOptions?.[0] || 24;
+/** The frame rate a local model renders at when the request names none: the first it lists. */
+export const localClipFps = (model) => fpsForModel(model) ?? 24;
 
 /**
  * `{ seconds }` for a hosted provider, plus `numFrames` and `fps` for a local `model`. Null when the
@@ -22,20 +20,10 @@ export const localClipFps = (model) => model?.fpsOptions?.[0] || 24;
  */
 export function shotClipLength(backend, shotSeconds, { modelId = null, model = null, fps = localClipFps(model) } = {}) {
   if (!(shotSeconds > 0)) return null;
-  switch (backend) {
-    case VIDEO_GEN_MODE.LOCAL: {
-      const fit = model && framesCoveringShot(model, fps, shotSeconds);
-      return fit ? { seconds: fit.frames / fps, numFrames: fit.frames, fps } : null;
-    }
-    case VIDEO_GEN_MODE.GROK:
-      return { seconds: planGrokClipDurations(shotSeconds).reduce((sum, clip) => sum + clip, 0) };
-    case VIDEO_GEN_MODE.GEMINI:
-      return { seconds: GEMINI_OMNI_WEB_MODEL.clipSeconds };
-    case VIDEO_GEN_MODE.REACTOR:
-      return { seconds: Math.min(REACTOR_MAX_CLIP_SECONDS, Math.max(REACTOR_MIN_CLIP_SECONDS, shotSeconds)) };
-    default: {
-      const seconds = videoShotClipOptions({ mode: backend, modelId })?.coerceSeconds(shotSeconds);
-      return seconds ? { seconds } : null;
-    }
+  if (backend === VIDEO_GEN_MODE.LOCAL) {
+    const fit = model && framesCoveringShot(model, fps, shotSeconds);
+    return fit ? { seconds: fit.frames / fps, numFrames: fit.frames, fps } : null;
   }
+  const seconds = coveringLength(hostedClipLengths({ mode: backend, modelId }), shotSeconds);
+  return seconds ? { seconds } : null;
 }
