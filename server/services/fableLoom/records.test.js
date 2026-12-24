@@ -1347,6 +1347,25 @@ describe('the main clip of a scene', () => {
     expect(node.playbackAssets.audioOccupancy).toEqual({});
   });
 
+  it.each([
+    ['two different clips', { videoHistoryId: 'newer', playbackAssets: { entryVideoHistoryId: 'batch' } }, 'newer', 'newer'],
+    ['a hold loop next to an entry clip', {
+      videoHistoryId: 'loop', playbackAssets: { entryVideoHistoryId: 'batch', holdLoopVideoHistoryIds: ['loop'] },
+    }, 'batch', 'batch'],
+    ['only a scene-button clip', { videoHistoryId: 'own', playbackAssets: { exitByTransition: { go: 'exit' } } }, 'own', null],
+  ])('is the same in both fields after any save of an old record that names %s', async (_label, fields, main, entry) => {
+    const { target, read } = await setup();
+    await mutateLoom(target[0], (loom) => {
+      Object.assign(loom.episodes[0].nodes[0], fields, { visualConditioning: manifest('kept') });
+      return loom;
+    });
+    await updateNode(...target, { title: 'Renamed' });
+    expect((await read()).nodes[0]).toMatchObject({
+      title: 'Renamed', videoHistoryId: main, playbackAssets: { entryVideoHistoryId: entry },
+      visualConditioning: { capability: { modelId: 'kept' } },
+    });
+  });
+
   it('is cleared everywhere, and the hold loop stays', async () => {
     const { target, read, batch, inUse } = await setup();
     await batch('entry', 'old');

@@ -18,7 +18,7 @@ import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } f
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { resolveSceneClips, sceneRenderChanged, withMainClip, withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { resolveSceneClips, sceneRenderChanged, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
@@ -151,7 +151,11 @@ export async function createLoom({
 export async function mutateLoom(id, mutator) {
   if (!isValidLoomId(id)) throw notFound();
   const result = await queueLoomWrite(id, async () => {
-    const current = await requireLoomRaw(id);
+    const stored = await requireLoomRaw(id);
+    const current = {
+      ...stored,
+      episodes: stored.episodes.map((episode) => ({ ...episode, nodes: episode.nodes.map(withSettledMainClip) })),
+    };
     const currentEditorialSignature = editorialContentSignature(current);
     const currentDeliverySignature = deliveryContentSignature(current);
     const changed = await mutator(current);
