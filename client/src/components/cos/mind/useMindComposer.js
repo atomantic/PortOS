@@ -213,8 +213,10 @@ export default function useMindComposer({
   const resendMessage = ({ text, images } = {}) => {
     resetMessageDraft();
     setSubmitError(null);
-    setMessageText(typeof text === 'string' ? text : '');
-    setMessageImages(Array.isArray(images) ? images : []);
+    // A message being written stays, above the one that comes back.
+    const back = typeof text === 'string' ? text : '';
+    setMessageText((draft) => (draft.includes(back) ? draft : [draft, back].filter((part) => part.trim()).join('\n\n')));
+    setMessageImages((draft) => [...new Map([...draft, ...(images || [])].map((image) => [image.attachmentId, image])).values()].slice(0, MAX_MESSAGE_IMAGES));
     closePanel();
     document.getElementById('mind-input-text')?.focus();
   };

@@ -618,6 +618,12 @@ describe('MindTab async lifecycle and socket sync', () => {
     const input = screen.getByLabelText('Message');
     expect(input).toHaveValue('Please retry this prompt');
     expect(input).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Resend' }));
+    expect(input).toHaveValue('Please retry this prompt');
+    await user.clear(input);
+    await user.type(input, 'A new thought');
+    await user.click(screen.getByRole('button', { name: 'Resend' }));
+    expect(input).toHaveValue('A new thought\n\nPlease retry this prompt');
     expect(api.sendPersistentMindMessage).not.toHaveBeenCalled();
   });
 
