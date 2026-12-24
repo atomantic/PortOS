@@ -109,7 +109,7 @@ describe('fal SeedVR2 pricing & lane classification', () => {
 });
 
 describe('enqueueFalSeedvr2Upscale', () => {
-  it('refuses already-upscaled clips and missing FAL_KEY before queueing', async () => {
+  it('refuses already-upscaled clips, a missing FAL_KEY and a shot without a price before queueing', async () => {
     mocks.planUpscaleHistoryItem.mockResolvedValueOnce({ ...READY_PLAN, alreadyUpscaled: true });
     await expect(enqueueFalSeedvr2Upscale(SOURCE_ID)).rejects.toMatchObject({ code: 'ALREADY_UPSCALED', status: 400 });
 
@@ -118,6 +118,10 @@ describe('enqueueFalSeedvr2Upscale', () => {
       runtime: { ...READY_PLAN.runtime, installed: false, reason: 'Missing FAL_KEY' },
     });
     await expect(enqueueFalSeedvr2Upscale(SOURCE_ID)).rejects.toMatchObject({ code: 'FAL_KEY_MISSING', status: 400 });
+
+    // A shot upscale counts against the project's spend, so it needs a price.
+    mocks.planUpscaleHistoryItem.mockResolvedValueOnce({ ...READY_PLAN, estimatedCostUsd: null });
+    await expect(enqueueFalSeedvr2Upscale(SOURCE_ID, { musicVideo: { projectId: 'mv-1', sceneId: 'shot-1' } })).rejects.toMatchObject({ code: 'UPSCALE_GEOMETRY_UNKNOWN', status: 422 });
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
