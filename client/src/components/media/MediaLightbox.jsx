@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, Maximize2, Minimize2 } from '../icons';
+import { X, ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2 } from '../icons';
 import PromptRefineModal from './PromptRefineModal';
 import ImageVerificationDetails from './ImageVerificationDetails.jsx';
 import { PromptFromMediaModal } from './PromptFromMedia';
@@ -64,6 +64,9 @@ const FILM_LOOK_ASIDE_SIZE = 'md:w-96 lg:w-[28rem] xl:w-[32rem] [--dvh-cap:50vh]
 // inline confirm; MediaPreview moves to the neighboring item once the host
 // drops the item from its list.
 //
+// nextLoading / nextFailed — the next item is on a page that is still loading, or
+// that failed to load; onNext then waits, or tries again.
+//
 // variantGroup — optional `{ active, group: [{ label, item }, ...] }` shape
 // from `computeImageVariantGroup` (in `./variants.js`). When present, the
 // SettingsPane renders a segmented control to swap between the original
@@ -87,6 +90,8 @@ export default function MediaLightbox({
   onNext,
   hasPrevious = false,
   hasNext = false,
+  nextLoading = false,
+  nextFailed = false,
   annotation = null,
   onAnnotationChange,
   onPromptChange,
@@ -227,9 +232,11 @@ export default function MediaLightbox({
         onClick={(e) => { e.stopPropagation(); handler?.(); }}
         className={`absolute ${position} ${placement === 'mobile' ? 'top-1/2 -translate-y-1/2 md:hidden' : placement === 'wide' ? `hidden md:block ${chevronPositionClass}` : 'bottom-4'} z-30 p-2.5 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-port-accent rounded-full`}
         aria-label={label}
+        aria-busy={!previous && nextLoading ? true : undefined}
         title={previous ? 'Previous' : 'Next'}
       >
-        {previous ? <ChevronLeft className="w-6 h-6" /> : <ChevronRight className="w-6 h-6" />}
+        {previous ? <ChevronLeft className="w-6 h-6" />
+          : nextLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <ChevronRight className="w-6 h-6" />}
       </button>
     );
   };
@@ -281,6 +288,12 @@ export default function MediaLightbox({
         >
           {!fullScreen && hasPrevious && renderNavigationButton('previous', 'mobile')}
           {!fullScreen && hasNext && renderNavigationButton('next', 'mobile')}
+          {(nextLoading || nextFailed) && (
+            <p role={nextFailed ? 'alert' : 'status'}
+              className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-2rem)] rounded-lg bg-black/80 px-3 py-2 text-center text-sm text-white pointer-events-none">
+              {nextFailed ? 'The next items did not load. Press Next to try again.' : 'Loading more items…'}
+            </p>
+          )}
           {/* Fail-safe close — the SettingsPane's X is hidden in fullscreen
               and unreachable if iOS Safari mis-lays out the page. Keep it
               before the media so native video controls sit inside the trap's

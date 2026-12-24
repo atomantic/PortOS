@@ -108,9 +108,10 @@ vi.mock('../components/media/MediaCard', () => ({
 }));
 
 vi.mock('../components/media/MediaPreview', () => ({
-  default: ({ onFilmLookComplete }) => (
+  default: ({ onFilmLookComplete, items, paging }) => <>
     <button type="button" onClick={() => onFilmLookComplete({ filename: 'a_look.png', filmLookFrom: 'a.png' })}>Bake film look</button>
-  ),
+    <output data-testid="viewer-paging">{`${items.at(-1)?.key} ${paging.lastPagedKey} ${paging.hasMore}`}</output>
+  </>,
 }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind }) => <div data-testid="queue">{kind}</div> }));
@@ -982,4 +983,16 @@ it('shows a film-look copy the server filed into this collection without a reloa
   expect(await screen.findByText('a_look.png')).toBeInTheDocument();
   expect(mockAddMediaCollectionItem).toHaveBeenCalledWith('col-real', { kind: 'image', ref: 'a_look.png' }, { silent: true });
   expect(screen.queryByText('b.png')).toBeNull();
+});
+
+it('tells the viewer where the loaded rows end, before the ones held on another machine', async () => {
+  const images = Array.from({ length: 70 }, (_, n) => ({ filename: `img-${n}.png` }));
+  mockListImageGallery.mockResolvedValue(images);
+  mockListVideoHistory.mockResolvedValue([]);
+  mockGetMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, items: [
+    ...images.map(({ filename }) => ({ kind: 'image', ref: filename })),
+    { kind: 'image', ref: 'peer.png', location: 'remote', hostPeerName: 'Studio' },
+  ] });
+  renderReal();
+  await waitFor(() => expect(screen.getByTestId('viewer-paging')).toHaveTextContent('image:peer.png image:img-59.png true'));
 });

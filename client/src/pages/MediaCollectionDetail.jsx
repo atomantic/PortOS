@@ -163,8 +163,9 @@ function MediaCollectionDetailContent() {
       .map(item => ({ kind: 'image', data: { filename: item.ref, prompt: '', createdAt: item.addedAt, pendingDelete: item.pendingDelete } }));
     return remoteStubs.length ? [...page.items, ...remoteStubs] : page.items;
   }, [page.items, collection, isUnsorted]);
-  const items = useMemo(() => galleryRows.filter(row => isUnsorted || locationByKey.has(galleryRowKey(row)))
-    .map(normalizeMediaRow), [galleryRows, locationByKey, isUnsorted]);
+  const isMember = useCallback(row => isUnsorted || locationByKey.has(galleryRowKey(row)), [isUnsorted, locationByKey]);
+  const items = useMemo(() => galleryRows.filter(isMember).map(normalizeMediaRow), [galleryRows, isMember]);
+  const lastPagedRow = page.items.findLast(isMember);
   const remoteKeys = useMemo(() => (collection?.items || []).filter(item => item.location === 'remote').map(item => `${item.kind}:${item.ref}`), [collection]);
   const [runLocalize, localizing] = useAsyncAction(async () => {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
@@ -195,6 +196,8 @@ function MediaCollectionDetailContent() {
   }, [id, isUnsorted, rereadCollection]);
   const resolvePreview = useGalleryPreviewResolver({ collectionId: id });
   const [preview, setPreview] = useHydratedPreviewRoute(items, { resolveItem: resolvePreview });
+  const [reveal, setReveal] = useState(null);
+  const revealCard = useCallback(key => setReveal({ key }), []);
 
   // Unsorted-only action: pull gen-params sidecars for bare images from peers.
   const unsortedImageFilenames = useMemo(() => isUnsorted ? items.filter(item => item.kind === 'image').map(item => item.filename) : [], [items, isUnsorted]);
@@ -505,6 +508,7 @@ function MediaCollectionDetailContent() {
           galleryView={galleryView}
           density={GALLERY_DENSITY}
           selecting={selectMode}
+          reveal={reveal}
           onPreview={setPreview}
           getCardProps={getCardProps}
           onToggleStar={toggleStar}
@@ -550,6 +554,8 @@ function MediaCollectionDetailContent() {
         preview={preview}
         setPreview={setPreview}
         items={items}
+        paging={{ ...page, lastPagedKey: lastPagedRow && galleryRowKey(lastPagedRow) }}
+        onClosedAt={revealCard}
         annotations={annotations}
         updateAnnotation={updateAnnotation}
         {...actions.previewActions}
