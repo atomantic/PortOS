@@ -85,6 +85,7 @@ export async function getDailyReview(date, { limit = DAILY_REVIEW_PAGE_SIZE, off
   const goalMap = {};
   for (const goal of goalsData.goals) {
     goalMap[goal.id] = goal;
+    if (goal.status === 'completed' || goal.status === 'abandoned') continue;
     // Build reverse map: subcalendarId -> goalIds
     for (const lc of (goal.linkedCalendars || [])) {
       if (!subcalendarMap[lc.subcalendarId]) continue;
@@ -101,6 +102,9 @@ export async function getDailyReview(date, { limit = DAILY_REVIEW_PAGE_SIZE, off
       if (!lg.matchPattern) return true;
       return event.title?.toLowerCase().includes(lg.matchPattern.toLowerCase());
     });
+    // The goal of a saved answer stays on offer, so the answer can be changed without losing it.
+    const saved = goalMap[confirmation?.goalId];
+    if (saved && !matchingGoals.some(({ goalId }) => goalId === saved.id)) matchingGoals.push({ goalId: saved.id, goalTitle: saved.title });
 
     return {
       ...event,

@@ -240,6 +240,61 @@ describe('ReviewTab', () => {
     expect(screen.getAllByText('Happened')).toHaveLength(2);
   });
 
+  describe('changing an answer', () => {
+    const run = { id: 'run', title: 'Morning run', startTime: '2026-01-01T09:00:00', endTime: '2026-01-01T10:00:00',
+      matchingGoals: [{ goalId: 'goal-b', goalTitle: 'Run 10k' }, { goalId: 'goal-a', goalTitle: 'Run 5k' }] };
+    const plain = { id: 'plain', title: 'Dentist', startTime: '2026-01-01T12:00:00', endTime: '2026-01-01T13:00:00' };
+    const dayWith = (confirmations) => {
+      const answers = Object.values(confirmations);
+      const count = (happened) => answers.filter(answer => answer.happened === happened).length;
+      return { ...reviewPage([run, plain]), confirmations, summary: { totalEvents: 2, confirmed: count(true), skipped: count(false), unreviewed: 2 - answers.length } };
+    };
+    const open = async (user, before, after) => {
+      confirmDailyReviewEvent.mockReset().mockResolvedValue({ confirmation: {} });
+      getDailyReview.mockResolvedValueOnce(dayWith(before)).mockResolvedValueOnce(dayWith(after));
+      render(<MemoryRouter initialEntries={['/calendar/review?reviewDate=2026-01-01']}><ReviewTab /></MemoryRouter>);
+      (await screen.findByRole('button', { name: /^Change the answer for/ })).focus();
+      await user.keyboard('{Enter}');
+    };
+
+    it('opens the saved goal, minutes and note, and turns Happened into Skipped', async () => {
+      const user = userEvent.setup();
+      await open(user, { run: { happened: true, goalId: 'goal-a', durationMinutes: 25, note: 'Easy pace' } }, { run: { happened: false } });
+      expect(screen.getByLabelText('Goal')).toHaveValue('goal-a');
+      expect(screen.getByLabelText('Duration in minutes')).toHaveValue(25);
+      expect(screen.getByLabelText('Note')).toHaveValue('Easy pace');
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      expect(confirmDailyReviewEvent).toHaveBeenCalledExactlyOnceWith('2026-01-01', { eventId: 'run', happened: false });
+      expect(await screen.findByText('Skipped')).toBeInTheDocument();
+      expect(screen.getByText('1 skipped')).toBeInTheDocument();
+      expect(screen.queryByText(/confirmed/)).toBeNull();
+    });
+
+    it('moves the entry to another goal, and the keyboard returns to Change', async () => {
+      const user = userEvent.setup();
+      const saved = { happened: true, goalId: 'goal-a', durationMinutes: 25, note: 'Easy pace' };
+      await open(user, { run: saved }, { run: { ...saved, goalId: 'goal-b' } });
+      await user.selectOptions(screen.getByLabelText('Goal'), 'goal-b');
+      screen.getByRole('button', { name: 'Confirm', exact: true }).focus();
+      await user.keyboard('{Enter}');
+      expect(confirmDailyReviewEvent).toHaveBeenCalledExactlyOnceWith('2026-01-01', { eventId: 'run', happened: true, goalId: 'goal-b', durationMinutes: 25, note: 'Easy pace' });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Change the answer for Morning run' })).toHaveFocus());
+    });
+
+    it('fills a skipped event as if it was not answered, and offers no goal fields to an event without a goal', async () => {
+      const user = userEvent.setup();
+      await open(user, { run: { happened: false } }, { plain: { happened: false } });
+      expect(screen.getByLabelText('Goal')).toHaveValue('goal-b');
+      expect(screen.getByLabelText('Duration in minutes')).toHaveValue(60);
+      expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Confirm', exact: true }));
+      await user.click(await screen.findByRole('button', { name: 'Change the answer for Dentist' }));
+      expect(screen.queryByLabelText('Note')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Confirm', exact: true }));
+      expect(confirmDailyReviewEvent).toHaveBeenLastCalledWith('2026-01-01', { eventId: 'plain', happened: true });
+    });
+  });
+
   describe('paged days', () => {
     it('loads the 201st event, keeping the full-day counts visible', async () => {
       vi.setSystemTime(new Date(2026, 0, 1, 20));

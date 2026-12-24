@@ -34,7 +34,7 @@ vi.mock('./calendarSync.js', () => ({
     };
   }
 }));
-vi.mock('./calendarAccounts.js', () => ({ listAccounts: async () => [] }));
+vi.mock('./calendarAccounts.js', () => ({ listAccounts: async () => [{ name: 'Personal', subcalendars: [{ calendarId: 'runs', name: 'Runs' }] }] }));
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn(), parseLLMJSON: vi.fn() }));
 const purgeRuns = vi.hoisted(() => vi.fn());
 vi.mock('./privacy/runPurge.js', () => ({ purgeStoredRunsBySource: purgeRuns }));
@@ -138,6 +138,34 @@ describe('daily review pagination', () => {
     expect(page.events.map(event => event.id)).toEqual(['event-2', 'event-3']);
     expect(page).toMatchObject({ total: 5, nextOffset: 4, hasMore: true });
     expect(page.summary.unreviewed).toBe(5);
+  });
+});
+
+describe('goals offered for an event', () => {
+  const linkedCalendars = [{ subcalendarId: 'runs', matchPattern: '' }];
+  const offered = async () => (await review.getDailyReview(date)).events[0].matchingGoals.map(({ goalId }) => goalId);
+  const closeFirst = async (status) => write(goalsPath, { goals: [
+    { id: 'goal-a', title: 'Run 5k', status, linkedCalendars, progressLog: [] },
+    { id: 'goal-b', title: 'Run 10k', status: 'active', linkedCalendars, progressLog: [] },
+  ] });
+  beforeEach(() => { source.events = [{ id: 'event-a', subcalendarId: 'runs', title: 'Morning run' }]; });
+
+  it.each(['completed', 'abandoned'])('leaves out a goal that is %s', async (status) => {
+    await closeFirst(status);
+    expect(await offered()).toEqual(['goal-b']);
+  });
+
+  it('keeps the goal that an answer was logged to, also when it is completed by now', async () => {
+    await closeFirst('active');
+    await review.confirmEvent(date, input);
+    const saved = await read(goalsPath);
+    saved.goals[0].status = 'completed';
+    await write(goalsPath, saved);
+    const page = await review.getDailyReview(date);
+    expect(page.events[0].matchingGoals).toEqual([
+      expect.objectContaining({ goalId: 'goal-b' }), { goalId: 'goal-a', goalTitle: 'Run 5k' },
+    ]);
+    expect(page.progressEntries).toEqual([expect.objectContaining({ goalId: 'goal-a' })]);
   });
 });
 
