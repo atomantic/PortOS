@@ -25,6 +25,7 @@ vi.mock('../../services/apiGoals.js', () => ({
   updateGoalTodo: vi.fn(),
   updateMilestoneTask: vi.fn(),
   addMilestoneTask: vi.fn(),
+  acceptGoalDecomposition: vi.fn(),
   deleteMilestoneTask: vi.fn(),
   updateGoalProgressEntry: vi.fn(),
   acceptGoalPhases: vi.fn(),
@@ -49,7 +50,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, linkGoalActivity, linkGoalCalendar, scheduleGoalTimeBlocks, removeGoalSchedule, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, acceptGoalDecomposition, linkGoalActivity, linkGoalCalendar, scheduleGoalTimeBlocks, removeGoalSchedule, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -314,6 +315,27 @@ describe('a milestone of a goal', () => {
     expect(screen.getByText('Milestone deleted')).toBeInTheDocument();
     expect(toast.warning).toHaveBeenLastCalledWith('Milestone deleted. 1 time block stays in Google Calendar because it is not connected.');
   });
+});
+
+it('shows the date of each proposed milestone, saves a changed one, and an empty one as no date (#26856)', async () => {
+  const user = userEvent.setup();
+  decomposeGoal.mockResolvedValue([
+    { title: 'Kept', tasks: [], order: 0, targetDate: '2027-01-10' },
+    { title: 'Changed', tasks: [], order: 1, targetDate: '2027-02-10' },
+    { title: 'Emptied', tasks: [], order: 2, targetDate: '2027-03-10' },
+    { title: 'Invalid', tasks: [], order: 3, targetDate: '2027-02-30' },
+  ]);
+  acceptGoalDecomposition.mockResolvedValue({ ...baseGoal, updatedAt: '2026-05-02T00:00:00.000Z' });
+  await renderPanel();
+  await user.click(screen.getByRole('button', { name: 'Plan' }));
+  await user.click(screen.getByRole('button', { name: 'Decompose into Tasks' }));
+  const date = (n) => screen.getByLabelText(`Milestone ${n} target date`);
+  expect(await screen.findByLabelText('Milestone 1 target date')).toHaveValue('2027-01-10');
+  expect(date(4)).toHaveValue('');
+  fireEvent.change(date(2), { target: { value: '2027-02-15' } });
+  fireEvent.change(date(3), { target: { value: '' } });
+  await user.click(screen.getByRole('button', { name: 'Accept Tasks' }));
+  expect(acceptGoalDecomposition.mock.calls[0][1].map(({ targetDate }) => targetDate)).toEqual(['2027-01-10', '2027-02-15', null, null]);
 });
 
 describe('time blocks of a goal or milestone that is finished', () => {
