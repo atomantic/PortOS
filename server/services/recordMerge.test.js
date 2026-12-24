@@ -396,7 +396,7 @@ describe('recordMerge — mergeUniverses (integration)', () => {
     const ownStory = await loomSvc.createLoom({ name: 'Own', universeId: loser.id, protagonistCharacterId: chr('folded'), protagonistWardrobeId: 'wd-same' });
     await loomSvc.mutateLoom(ownStory.id, (loom) => ({ ...loom, episodes: [{ id: 'ep-1', nodes: [scene] }] }));
     const seriesStory = await loomSvc.createLoom({ name: 'Of the series', seriesId: series.id, protagonistCharacterId: chr('folded') });
-    const video = await musicVideoSvc.createProject({ name: 'Video', concept: { universeId: loser.id, subjects: [{ id: 'mvc-1', kind: 'character', name: 'Ada', canonId: chr('folded') }] } });
+    const video = await musicVideoSvc.createProject({ name: 'Video', concept: { universeId: loser.id, subjects: [{ id: 'mvc-1', kind: 'character', name: 'Ada', canonId: chr('folded') }, { id: chr('folded'), kind: 'character', name: 'Ada, older', canonId: chr('folded') }] } });
     mkdirSync(join(TEST_DATA_ROOT, 'loras'), { recursive: true });
     writeFileSync(join(TEST_DATA_ROOT, 'loras', 'lora-ada.safetensors'), 'x');
     const character = { entryId: chr('folded'), entryKind: 'characters', universeId: loser.id, name: 'Ada' };
@@ -415,7 +415,8 @@ describe('recordMerge — mergeUniverses (integration)', () => {
     expect(moved).toMatchObject({ universeId: survivor.id, protagonistCharacterId: chr('kept'), protagonistWardrobeId: 'wd-kept' });
     expect(moved.episodes[0].nodes[0].visualCanon.characterAppearances).toEqual([expect.objectContaining({ characterId: chr('kept'), wardrobeId: 'wd-new' })]);
     expect(await loomSvc.getLoom(seriesStory.id)).toMatchObject({ universeId: null, protagonistCharacterId: chr('kept') });
-    expect((await musicVideoSvc.getProject(video.id)).concept.subjects[0].canonId).toBe(chr('kept'));
+    // Scenes name a subject by its own id.
+    expect((await musicVideoSvc.getProject(video.id)).concept.subjects).toMatchObject([{ id: 'mvc-1', canonId: chr('kept') }, { id: chr('folded'), canonId: chr('kept') }]);
     expect(await findLorasByCharacter({ entryId: chr('kept') })).toEqual([expect.objectContaining({ character: { ...character, entryId: chr('kept'), universeId: survivor.id } })]);
   });
 
