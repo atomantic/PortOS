@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { useCatalogPreviewSequence } from './CatalogImagePreviewProvider';
 import { Compass, Loader2, Star, ThumbsDown, ThumbsUp, Trash2 } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
+import CatalogReferenceDetails, { ERAS } from './CatalogReferenceDetails';
 import CatalogReferenceReview from './CatalogReferenceReview';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import { REFERENCE_REVIEW_WRITE_STATUSES, isLeftOutOfLikeness, referenceReviewStatus, rejectedReferenceKeys } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
@@ -73,7 +74,6 @@ function PreviewActions({ media: m, isPortrait, busy, isGuide, guideFull, guideB
   );
 }
 
-const ERAS = ['child', 'teen', 'adult', 'elder'];
 const LIBRARY_KINDS = new Set(['portrait', 'reference', 'video']);
 const eraFor = (m) => m.library?.variant?.era
   || (Number.isInteger(m.library?.variant?.age) ? (m.library.variant.age < 13 ? 'child' : m.library.variant.age < 20 ? 'teen' : m.library.variant.age < 65 ? 'adult' : 'elder') : '');
@@ -100,6 +100,7 @@ export default function CatalogReferenceLibrary({
   const [filter, setFilter] = useState({ form: '', age: '', era: '', tag: '', review: 'active', guides: false, allMedia: false });
   const [error, setError] = useState('');
   const [busyKey, setBusyKey] = useState('');
+  const [detailSaves, setDetailSaves] = useState(0);
   const [boardId, setBoardId] = useState('');
   const [itemIds, setItemIds] = useState('');
   const previewRevision = useMemo(() => JSON.stringify({ revision, forms,
@@ -180,9 +181,7 @@ export default function CatalogReferenceLibrary({
   }), [sequenceKeys.join('|'), media, busyKey, readOnly, onSetPortrait, onDetach]);
   useCatalogPreviewSequence(sequence);
 
-  const save = async (m, patch) => {
-    setError('');
-    setBusyKey(`${m.kind}:${m.mediaKey}`);
+  const send = async (m, patch) => {
     try {
       const updated = await updateCatalogIngredientMediaLibrary(ingredientId, { mediaKey: m.mediaKey, kind: m.kind, ...patch }, { silent: true });
       if (onMediaUpdated) onMediaUpdated(updated);
@@ -190,9 +189,23 @@ export default function CatalogReferenceLibrary({
       return updated;
     } catch (err) {
       setError(err?.message || 'Could not update reference');
-    } finally {
-      setBusyKey('');
+      return undefined;
     }
+  };
+  const save = async (m, patch) => {
+    setError('');
+    setBusyKey(`${m.kind}:${m.mediaKey}`);
+    const updated = await send(m, patch);
+    setBusyKey('');
+    return updated;
+  };
+  // The details save when their field loses focus, so the same tap presses the next control: only Refine,
+  // which reads the saved age and look, waits for them.
+  const saveDetails = async (m, patch) => {
+    setDetailSaves((count) => count + 1);
+    const updated = await send(m, patch);
+    setDetailSaves((count) => count - 1);
+    return updated;
   };
 
   // One rating covers every attachment of the visual so they never disagree.
@@ -381,58 +394,11 @@ export default function CatalogReferenceLibrary({
                     </button>
                   ) : leftOut && <p className="text-xs text-gray-500">Left out of likeness</p>)}
                   {m.kind !== 'video' && <CatalogReferenceReview
-                    ingredientId={ingredientId} media={m} readOnly={!editable} saving={!!busyKey}
+                    ingredientId={ingredientId} media={m} readOnly={!editable} saving={!!busyKey} savingDetails={detailSaves > 0}
                     onSave={patch => save(m, patch)} onChanged={onChanged} revision={previewRevision} blockedReason={blockedReason} />}
                   {editable && (
-                    <details>
-                      <summary className="flex min-h-11 cursor-pointer items-center text-xs text-port-accent">Edit reference details</summary>
-                      <fieldset disabled={!!busyKey} className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2 text-xs disabled:opacity-50">
-                        <label htmlFor={`${id}-${key}-title`} className="col-span-full min-w-0 space-y-1"><span>Title</span>
-                          <input key={lib.variant?.label ?? ''} id={`${id}-${key}-title`} aria-label={`Title for ${m.mediaKey}`} maxLength={120} defaultValue={lib.variant?.label ?? ''}
-                            placeholder={m.caption || m.mediaKey} className={fieldClass}
-                            onBlur={(e) => {
-                              const label = e.target.value.trim() || undefined;
-                              if (label !== lib.variant?.label) save(m, { variant: { ...(lib.variant || {}), label } });
-                            }} />
-                        </label>
-                        {forms.length > 0 && (
-                          <label htmlFor={`${id}-${key}-form`} className="min-w-0 space-y-1"><span>Age or look</span>
-                            <select id={`${id}-${key}-form`} aria-label={`Age or look for ${m.mediaKey}`} value={lib.variant?.formId || ''} className={fieldClass}
-                              onChange={(e) => {
-                                const form = forms.find(f => f.id === e.target.value);
-                                const age = /^\d+$/.test(String(form?.age).trim()) ? Number(form.age) : undefined;
-                                save(m, { variant: { ...(lib.variant || {}), formId: e.target.value || undefined,
-                                  ...(age !== undefined ? { age, era: undefined } : {}) } });
-                              }}>
-                              <option value="">Canonical</option>
-                              {forms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                            </select>
-                          </label>
-                        )}
-                        <label htmlFor={`${id}-${key}-age`} className="min-w-0 space-y-1"><span>Age</span>
-                          <input key={lib.variant?.age ?? ''} id={`${id}-${key}-age`} aria-label={`Age for ${m.mediaKey}`} type="number" min="0" max="150" defaultValue={lib.variant?.age ?? ''} className={fieldClass}
-                            onBlur={(e) => {
-                              if (!e.target.validity.valid) return;
-                              const age = e.target.value === '' ? undefined : Number(e.target.value);
-                              if (age !== lib.variant?.age) save(m, { variant: { ...(lib.variant || {}), age } });
-                            }} />
-                        </label>
-                        <label htmlFor={`${id}-${key}-era`} className="min-w-0 space-y-1"><span>Era</span>
-                          <select id={`${id}-${key}-era`} aria-label={`Era for ${m.mediaKey}`} value={lib.variant?.era || ''} className={fieldClass}
-                            onChange={(e) => save(m, { variant: { ...(lib.variant || {}), era: e.target.value || undefined } })}>
-                            <option value="">From age</option>
-                            {ERAS.map((era) => <option key={era} value={era}>{era}</option>)}
-                          </select>
-                        </label>
-                        <label htmlFor={`${id}-${key}-tags`} className="col-span-full min-w-0 space-y-1"><span>Tags (comma separated)</span>
-                          <input key={(lib.tags || []).join(',')} id={`${id}-${key}-tags`} aria-label={`Tags for ${m.mediaKey}`} defaultValue={(lib.tags || []).join(', ')} placeholder="e.g. studio, winter" className={fieldClass}
-                            onBlur={(e) => {
-                              const next = e.target.value.split(',').map((tag) => tag.trim()).filter(Boolean);
-                              if (next.join(',') !== (lib.tags || []).join(',')) save(m, { tags: next });
-                            }} />
-                        </label>
-                      </fieldset>
-                    </details>
+                    <CatalogReferenceDetails key={key} media={m} forms={forms} disabled={!!busyKey} fieldClass={fieldClass}
+                      onEdit={() => setError('')} onSave={(patch) => saveDetails(m, patch)} />
                   )}
                 </div>
               </li>

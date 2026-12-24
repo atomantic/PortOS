@@ -81,6 +81,8 @@ describe.skipIf(!chrome).each(['idea', 'universeAesthetic', 'production'])('Stor
     try {
       await page.goto(`${fixture.origin}story-test?step=${step}`);
       await page.getByRole('heading', { name: steps.find(s => s.id === step).label, exact: true }).waitFor().catch(error => { throw new Error(errors.join('\n') || error.message); });
+      // The story rating moved out of the header below the step panel; it must stay reachable by its label.
+      await page.getByRole('button', { name: 'Good, Example story' }).waitFor({ state: 'attached' });
       for (const width of [320, 375, 390, 768, 1024, 1280, 1440]) {
         for (const expanded of [false, true]) {
           for (const zoom of [1, 2]) {

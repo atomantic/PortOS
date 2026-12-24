@@ -7,7 +7,7 @@ export * from './storage/peerMerge.js';
 export { ensureBrainDir, loadMeta, saveMeta, updateMeta } from './storage/settingsStore.js';
 export {
   BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainCollectionStores, brainEvents,
-  create, generateId, getAll, getById, getRawRecords, isDeleted, listLiveIds, listStoredIds,
+  create, generateId, getAll, getById, getByIdStrict, getRawRecords, listLiveIds, listStoredIds,
   now, query, remove, update, updateMany, updateWith, upsertWithId,
 } from './storage/recordStore.js';
 

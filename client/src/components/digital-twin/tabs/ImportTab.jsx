@@ -185,9 +185,8 @@ export default function ImportTab() {
         </div>
         <p className="text-port-text-muted">
           Import data from external services to extract personality insights. PortOS reads the file itself and sends
-          a summary of it to the AI provider you choose. With a model on this machine the summary stays here, unless
-          that provider fails and a fallback provider answers instead. The file is not stored. The run history keeps
-          the summary that was sent.
+          a summary of it to the AI provider you choose. With a model on this machine the summary stays here. The
+          file is not stored. The run history keeps the summary that was sent.
         </p>
       </div>
 

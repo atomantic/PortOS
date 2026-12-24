@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -263,6 +264,72 @@ describe('CatalogReferenceLibrary', () => {
     await waitFor(() => expect(within(row).getByRole('heading', { name: 'Original caption' })).toBeInTheDocument());
     expect(api.updateCatalogIngredientMediaLibrary).toHaveBeenCalledTimes(2);
     api.updateCatalogIngredientMediaLibrary.mockImplementation(async () => ({}));
+  });
+
+  describe('a tap that leaves a details field and presses another control', () => {
+    // The stored row changes only when a save is answered, one field at a time as on the server.
+    function mountWithHeldSaves() {
+      const held = [];
+      const stored = { library: { variant: { age: 27 }, tags: ['vhs'], review: { status: 'unreviewed', feedback: 'Open the eyes' } } };
+      api.updateCatalogIngredientMediaLibrary.mockImplementation((_id, { mediaKey, kind, ...patch }) => new Promise((resolve, reject) => {
+        held.push((ok) => act(async () => {
+          if (!ok) { reject(new Error('Not saved')); return; }
+          stored.library = { ...stored.library, ...patch };
+          resolve({ mediaKey, kind, library: stored.library });
+        }));
+      }));
+      function Gallery() {
+        const [rows, setRows] = useState([{ mediaKey: 'source.png', kind: 'reference', library: stored.library }]);
+        return <CatalogReferenceLibrary ingredientId="cast" media={rows} onMediaUpdated={(updated) => setRows([updated])} />;
+      }
+      render(<Gallery />);
+      fireEvent.click(screen.getByText('Edit reference details'));
+      return { held, sent: () => api.updateCatalogIngredientMediaLibrary.mock.calls.map(([, { mediaKey: _key, kind: _kind, ...patch }]) => patch) };
+    }
+    const title = () => screen.getByLabelText('Title for source.png');
+    const era = () => screen.getByLabelText('Era for source.png');
+
+    it('saves the title and the era in order, each on top of the one before it', async () => {
+      const { held, sent } = mountWithHeldSaves();
+      await userEvent.type(title(), 'Studio');
+      await userEvent.selectOptions(era(), 'adult');
+      expect(era()).toHaveValue('adult');
+      expect(sent()).toEqual([{ variant: { age: 27, label: 'Studio' } }]);
+      await held[0](true);
+      expect(sent()[1]).toEqual({ variant: { age: 27, label: 'Studio', era: 'adult' } });
+      await held[1](true);
+      expect(title()).toHaveValue('Studio');
+      expect(era()).toHaveValue('adult');
+    });
+
+    it('reports a failed title, goes back to the stored one and still saves the era', async () => {
+      const { held, sent } = mountWithHeldSaves();
+      await userEvent.type(title(), 'Studio');
+      await userEvent.selectOptions(era(), 'adult');
+      await held[0](false);
+      expect(sent()[1]).toEqual({ variant: { age: 27, era: 'adult' } });
+      await held[1](true);
+      expect(screen.getByRole('alert')).toHaveTextContent('Not saved');
+      expect(title()).toHaveValue('');
+      expect(era()).toHaveValue('adult');
+    });
+
+    it('makes the reference a guide with the same tap, but Refine waits for the title', async () => {
+      const { held, sent } = mountWithHeldSaves();
+      fireEvent.click(screen.getByText(/Review & refine/));
+      const refine = screen.getByRole('button', { name: 'Refine as new version' });
+      await waitFor(() => expect(refine).toBeEnabled());
+      await userEvent.type(title(), 'Studio');
+      await userEvent.click(refine);
+      expect(refine).toBeDisabled();
+      expect(api.refineCatalogMedia).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Make guide' }));
+      expect(sent()).toEqual([{ variant: { age: 27, label: 'Studio' } }, { guide: true }]);
+      await held[0](true);
+      await held[1](true);
+      await userEvent.click(refine);
+      expect(api.refineCatalogMedia).toHaveBeenCalledOnce();
+    });
   });
 
   it('blocks refinement while the profile is unsaved while allowing review guidance to be saved', () => {

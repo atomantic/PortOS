@@ -43,6 +43,7 @@ vi.mock('./brainStorage.js', () => {
     listInboxEntries: vi.fn(),
     getInboxPage: vi.fn(),
     getInboxLogById: vi.fn(),
+    getByIdStrict: vi.fn(async () => null),
     getInboxLogCounts: vi.fn(),
     getEntityPage: vi.fn(),
     toMemoryListItem: vi.fn((m) => m),

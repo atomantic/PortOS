@@ -21,6 +21,7 @@ const fixtureModule = `
   import { createBrowserRouter, Link, Outlet, RouterProvider, useLocation, useNavigate } from '/src/lib/router/index.js';
   import PageLayout from '/src/components/PageLayout.jsx';
   import { FullWidthMain, PaddedMain } from '/src/components/PageShell.jsx';
+  import Drawer from '/src/components/Drawer.jsx';
   import UnsavedChangesConfirm from '/src/components/ui/UnsavedChangesConfirm.jsx';
   import useUnsavedChangesGuard from '/src/hooks/useUnsavedChangesGuard.js';
 
@@ -38,15 +39,33 @@ const fixtureModule = `
       h('a', { href: '#example-anchor', id: 'example-anchor' }, 'Open native fragment'));
   }
 
+  function EditorDrawer({ onClose }) {
+    const [note, setNote] = useState('');
+    const guard = useUnsavedChangesGuard(note !== '');
+    return h(Drawer, { open: true, onClose, title: 'Example drawer' },
+      h(UnsavedChangesConfirm, {
+        guard, question: 'Discard the drawer note?', label: 'Discard drawer note',
+        onDiscard() {
+          setNote('');
+          guard.proceed();
+        },
+      }),
+      h('label', { htmlFor: 'fixture-note' }, 'Example note'),
+      h('input', { id: 'fixture-note', value: note, onChange: (event) => setNote(event.target.value) }));
+  }
+
   function Editor() {
+    const [drawerOpen, setDrawerOpen] = useState(false);
     const [name, setName] = useState('Saved');
     const guard = useUnsavedChangesGuard(name !== 'Saved');
     return h('section', null,
       h('h1', null, 'Example settings'),
       h('label', { htmlFor: 'fixture-name' }, 'Example name'),
       h('input', { id: 'fixture-name', value: name, onChange: (event) => setName(event.target.value) }),
+      h('button', { onClick: () => setDrawerOpen(true) }, 'Open example drawer'),
+      drawerOpen && h(EditorDrawer, { onClose: () => setDrawerOpen(false) }),
       h(UnsavedChangesConfirm, {
-        guard, question: 'Discard your edits?',
+        guard, question: 'Discard your edits?', label: 'Discard unsaved settings',
         onDiscard() {
           setName('Saved');
           guard.proceed();
@@ -171,7 +190,7 @@ const fixtureModule = `
     ] }] }];
   }
 
-  if (window.showVersionGuide) {
+  if (window.showVersionGuide || window.showFixtureStyles) {
     window.navigationFixtureStage = 'stylesheet-import';
     const stylesheetStarted = performance.now();
     await import('${stylesheetPath}');
@@ -209,7 +228,8 @@ const realPageResponses = {
   })) } },
 };
 
-async function loadFixture(page, origin, { showLayout, showScroll, showRealPages, showVersionGuide } = {}) {
+async function loadFixture(page, origin, { showLayout, showScroll, showRealPages, showVersionGuide, showStyles } = {}) {
+  if (showStyles) await page.addInitScript(() => { window.showFixtureStyles = true; });
   if (showRealPages) await page.addInitScript(() => { window.showRealPages = true; });
   if (showVersionGuide) await page.addInitScript(() => { window.showVersionGuide = true; });
   if (showLayout) await page.addInitScript(() => { window.showFixtureLayout = true; });
@@ -410,6 +430,71 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       expect(page.url()).toBe(new URL(editPath, fixture.origin).href);
       expect(await input.inputValue()).toBe('Saved');
     });
+  }, 30000);
+
+  // The question of an editor under a drawer (#26228): the drawer makes the page behind it inert.
+  describe.each([390, 1440])('with a drawer over the edited page at %d px', width => {
+    const withDrawer = run => withPage(async page => {
+      await page.setViewportSize({ width, height: 800 });
+      await editSettings(page);
+      await page.getByRole('button', { name: 'Open example drawer' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Example drawer' });
+      await drawer.waitFor();
+      await run(page, { drawer, question: page.getByRole('dialog', { name: 'Discard unsaved settings' }) });
+    }, { showLayout: true, showStyles: true });
+
+    async function jumpToAgenda(page) {
+      await page.keyboard.press('ControlOrMeta+k');
+      await page.getByRole('combobox', { name: 'Command palette' }).fill('agenda');
+      await page.getByRole('option').first().waitFor();
+      await page.keyboard.press('Enter');
+    }
+
+    it('asks in a dialog above the drawer, and Keep editing returns to the drawer', async () => {
+      await withDrawer(async (page, { drawer, question }) => {
+        await jumpToAgenda(page);
+        await question.waitFor();
+        expect(await question.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+        // A trial click checks that nothing covers the button.
+        await question.getByRole('button', { name: 'Discard', exact: true }).click({ trial: true });
+
+        await question.getByRole('button', { name: 'Keep editing' }).click();
+        await question.waitFor({ state: 'detached' });
+        expect(await drawer.isVisible()).toBe(true);
+        expect(await drawer.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+        // By id: the open drawer still hides the page from role queries.
+        expect(await page.locator('#fixture-name').inputValue()).toBe('Draft');
+        expect(new URL(page.url()).pathname).toBe(editPath);
+      });
+    }, 30000);
+
+    it('asks about the drawer first, then about the page, and Discard goes to the chosen page', async () => {
+      await withDrawer(async (page, { drawer, question }) => {
+        await drawer.getByRole('textbox', { name: 'Example note' }).fill('Note');
+        await jumpToAgenda(page);
+        const drawerQuestion = drawer.getByRole('group', { name: 'Discard drawer note' });
+        await drawerQuestion.waitFor();
+        expect(await question.count()).toBe(0);
+
+        await drawerQuestion.getByRole('button', { name: 'Discard', exact: true }).click();
+        await question.getByRole('button', { name: 'Discard', exact: true }).click();
+        await page.getByRole('heading', { name: '/calendar/agenda', exact: true }).waitFor();
+      });
+    }, 30000);
+  });
+
+  it('asks in the page itself when the palette was the only thing over it', async () => {
+    await withPage(async page => {
+      await editSettings(page);
+      await page.keyboard.press('ControlOrMeta+k');
+      await page.getByRole('combobox', { name: 'Command palette' }).fill('agenda');
+      await page.getByRole('option').first().waitFor();
+      await page.keyboard.press('Enter');
+      const row = page.getByRole('main').getByRole('group', { name: 'Discard unsaved settings' });
+      await row.waitFor();
+      expect(await row.evaluate(element => element === document.activeElement)).toBe(true);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+    }, { showLayout: true, showStyles: true });
   }, 30000);
 
   it('restores the editor after two queued Backs and guards the next Back', async () => {

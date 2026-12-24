@@ -39,13 +39,14 @@ describe('scheduled Claim Issue overlap', () => {
 });
 
 it('says that the app default decides worktree and PR when the schedule has no choice', () => {
-  const runUpdate = vi.fn();
-  render(<SwarmAndAgentOptionsSection taskType="security" runUpdate={runUpdate}
-    config={{ taskMetadata: { useWorktree: null, openPR: false } }} />);
+  const saved = [];
+  const taskMetadata = { useWorktree: null, openPR: false };
+  render(<SwarmAndAgentOptionsSection taskType="security" editMetadata={(edit) => saved.push(edit(taskMetadata))}
+    config={{ taskMetadata }} />);
   showOptions();
   expect(screen.getAllByText('app default decides')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Enable worktree' }));
-  expect(runUpdate).toHaveBeenCalledExactlyOnceWith({ taskMetadata: { useWorktree: true, openPR: false } });
+  expect(saved).toEqual([{ useWorktree: true, openPR: false }]);
 });
 
 describe('one PR per swarm', () => {

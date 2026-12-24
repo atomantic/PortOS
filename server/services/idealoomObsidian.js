@@ -17,6 +17,9 @@ import { ideaLoomListInputSchema } from '../lib/brainSchemas.js';
 export const IDEA_LOOM_FOLDER = 'Idea Loom';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NUMBERED_IDEA_RE = /^(\d+)\.\s+(.+)$/;
+const HEADING_RE = /^#{1,6}\s+\S/;
+// The properties an export writes, under every name the parser reads them by.
+const OWNED_PROPERTIES = new Set(['id', 'uuid', 'title', 'category', 'status', 'created', 'createdAt', 'modified', 'updatedAt', 'tags']);
 
 const RESULT_KEYS = ['imported', 'exported', 'skipped', 'conflicted', 'missing', 'malformed', 'unavailable', 'failed'];
 
@@ -80,6 +83,8 @@ const decodeScalar = (value) => {
   return trimmed || null;
 };
 
+const splitLines = (content) => content.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+
 const parseFrontmatter = (lines) => {
   if (lines[0] !== '---') return { error: 'missing frontmatter' };
   const end = lines.findIndex((line, index) => index > 0 && line === '---');
@@ -138,7 +143,7 @@ const parseFrontmatter = (lines) => {
 };
 
 const parseBody = (lines) => {
-  const headingIndex = lines.findIndex((line) => /^#{1,6}\s+\S/.test(line));
+  const headingIndex = lines.findIndex((line) => HEADING_RE.test(line));
   if (headingIndex < 0) return { error: 'missing prompt heading' };
 
   let prompt = lines[headingIndex].replace(/^#{1,6}\s+/, '').trim();
@@ -200,7 +205,7 @@ const parseBody = (lines) => {
 /** Parse the supported IdeaLoom Markdown shape into a local list document. */
 export function parseIdeaLoomMarkdown(content) {
   if (typeof content !== 'string') return { ok: false, error: 'content is not text' };
-  const lines = content.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  const lines = splitLines(content);
   const frontmatter = parseFrontmatter(lines);
   if (frontmatter.error) return { ok: false, error: frontmatter.error };
   const { values } = frontmatter;
@@ -246,8 +251,37 @@ export function parseIdeaLoomMarkdown(content) {
 
 const yamlString = (value) => JSON.stringify(String(value));
 
-/** Render a local list in the stable Markdown shape consumed by IdeaLoom. */
-export function renderIdeaLoomMarkdown(list) {
+/**
+ * What a note holds that a list has no field for: other properties, other tags
+ * and the text above the prompt heading. Lines are copied, never parsed and
+ * written again. `note` is text that `parseIdeaLoomMarkdown` accepts.
+ */
+const readUserParts = (note) => {
+  const lines = splitLines(note);
+  const { end, values } = parseFrontmatter(lines);
+  let owned = true;
+  const properties = lines.slice(1, end).filter((line) => {
+    if (/^\s*#/.test(line)) return true; // a comment belongs to nobody's property
+    const key = /^([^\s:]+):/.exec(line)?.[1];
+    if (key) owned = OWNED_PROPERTIES.has(key);
+    return !owned;
+  });
+  const body = lines.slice(end + 1);
+  return {
+    properties,
+    tags: values.tags.filter((tag) => tag.toLowerCase() !== 'idea-loom'),
+    preamble: body.slice(0, body.findIndex((line) => HEADING_RE.test(line))),
+  };
+};
+
+/**
+ * Render a local list in the stable Markdown shape consumed by IdeaLoom. Pass
+ * the note it will replace to keep the parts the user added to it.
+ */
+export function renderIdeaLoomMarkdown(list, currentNote) {
+  const { properties, tags, preamble } = currentNote
+    ? readUserParts(currentNote)
+    : { properties: [], tags: [], preamble: [] };
   const lines = [
     '---',
     `id: ${yamlString(list.id)}`,
@@ -256,9 +290,11 @@ export function renderIdeaLoomMarkdown(list) {
     `status: ${yamlString(list.status)}`,
     `created: ${yamlString(list.createdAt)}`,
     `modified: ${yamlString(list.updatedAt)}`,
+    ...properties,
     'tags:',
-    '  - "idea-loom"',
+    ...['idea-loom', ...tags].map((tag) => `  - ${yamlString(tag)}`),
     '---',
+    ...preamble,
     `# ${String(list.prompt).replace(/[\r\n]+/g, ' ').trim()}`,
   ];
   if (list.help?.trim()) lines.push('', '## Help', String(list.help));
@@ -348,8 +384,14 @@ export async function importFromObsidian() {
   }
   const imports = await Promise.allSettled(importable.map(async (note) => {
     const existing = await ideaLoomLists.getList(note.id);
-    if (existing?.sync?.notePath === note.notePath && existing.sync?.lastKnownContentHash === note.contentHash) {
-      return { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id };
+    if (existing?.sync?.lastKnownContentHash === note.contentHash) {
+      // The vault side is unchanged, even under a new name: importing it would
+      // overwrite local edits. Leave lastImportedAt so they still export.
+      if (existing.sync.notePath === note.notePath) {
+        return { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id };
+      }
+      await ideaLoomLists.updateSyncMetadata(note.id, { notePath: note.notePath });
+      return { kind: 'skipped', path: note.notePath, reason: 'note-moved', id: note.id };
     }
     if (existing?.sync?.lastKnownContentHash
       && existing.sync.lastKnownContentHash !== note.contentHash
@@ -429,7 +471,7 @@ const writeNote = async (vaultId, notePath, content, { allowCreate = true } = {}
  * nothing — automatic sync must never resurrect a note the user removed.
  */
 const exportOne = async (vaultId, list, { recreateMissing = false } = {}) => {
-  const content = renderIdeaLoomMarkdown(list);
+  let content = renderIdeaLoomMarkdown(list);
   const importedPath = list.sync?.notePath;
   const previouslyExchanged = Boolean(importedPath && list.sync?.lastKnownContentHash);
   const allowCreate = !previouslyExchanged || recreateMissing;
@@ -447,6 +489,7 @@ const exportOne = async (vaultId, list, { recreateMissing = false } = {}) => {
     const localChanged = hasLocalChanges(list);
     if (remoteChanged && localChanged) return { kind: 'conflicted', reason: 'both-sides-changed', notePath };
     if (remoteChanged) return { kind: 'skipped', reason: 'external-change', notePath };
+    content = renderIdeaLoomMarkdown(list, pathResult.content);
     // The note already reads exactly as this list renders. Writing it anyway is
     // what turns a just-imported list into an export, and that export into the
     // next import's "changed" note — so a no-op write is skipped, not repeated.

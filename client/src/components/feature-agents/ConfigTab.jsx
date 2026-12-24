@@ -92,9 +92,10 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   // runs always open a PR when their app does, so `openPR` is fixed here and
   // never stored; everything else is the agent's own `review` override.
   const reviewConfig = useMemo(() => ({ taskMetadata: { ...form.review, openPR: true } }), [form.review]);
-  const setReview = useCallback(({ taskMetadata: { openPR: _openPR, ...review } }) => {
+  const editReview = useCallback((edit) => {
+    const { openPR: _openPR, ...review } = edit(reviewConfig.taskMetadata);
     set('review', review);
-  }, [set]);
+  }, [reviewConfig, set]);
 
   const announceCreated = (created) => {
     if (created.startError) toast.error(`Saved as a draft. ${created.startError}`);
@@ -259,7 +260,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
       <div className="bg-port-card border border-port-border rounded-xl p-5">
         <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Code Review</h2>
         <p className="text-xs text-gray-500 mt-1">Choose "Merge on green CI" to skip review, or pick which reviewers check this agent's PRs. Unset fields use the app's default and the Code Review Defaults.</p>
-        <ReviewerPolicySection taskType="feature-agent" config={reviewConfig} updating={saving} runUpdate={setReview} />
+        <ReviewerPolicySection taskType="feature-agent" config={reviewConfig} updating={saving} editMetadata={editReview} />
       </div>
 
       {isCreate && form.autonomyLevel !== 'standby' && (

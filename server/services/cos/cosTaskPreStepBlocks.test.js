@@ -285,6 +285,22 @@ describe('resolveSwarmBlock', () => {
     expect(block).not.toMatch(/after all agents finish|merge queue|NO merge|merge admission|lease/);
   });
 
+  it.each([
+    ['one PR per issue', false, '## Phase B', '## Phase C'],
+    ['one PR per swarm', true, '## Phase D', '---\n'],
+  ])('names the configured reviewers only after the merge when they review afterwards (%s)', (_label, singlePr, from, to) => {
+    const block = resolveSwarmBlock('claim-issue', 3, { singlePr, reviewAfterMerge: true });
+    expect(block).not.toMatch(/LOCAL reviewers|local review|review gate|configured review and/);
+    expect(block.match(/\{reviewers\}/g)).toHaveLength(1);
+    const start = block.indexOf(from);
+    const shipping = block.slice(start, block.indexOf(to, start));
+    expect(shipping).toContain('**Review after the merge**');
+    expect(shipping).toMatch(singlePr ? /confirm the provider reports MERGED[\s\S]*\{reviewers\}/ : /merge it → have the configured reviewers \(\{reviewers\}\) read the merged change → clean up/);
+    // A PR left for a human has no merge to wait for, so its review stays first.
+    expect(resolveSwarmBlock('claim-issue', 3, { singlePr, leaveOpen: true, reviewAfterMerge: true }))
+      .toBe(resolveSwarmBlock('claim-issue', 3, { singlePr, leaveOpen: true }));
+  });
+
   it('keeps every merge with a human when the policy leaves the changes open', () => {
     const block = resolveSwarmBlock('claim-issue', 3, { leaveOpen: true });
     expect(block).toContain('Phases 2–6 below');

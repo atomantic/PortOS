@@ -7,6 +7,8 @@ import {
 import {
   CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, RENDER_TARGET, imageModeCandidates, pickUsableMode, resolveDefaultImageMode, resolveRenderTargetPins,
 } from './imageGenModes';
+import { deriveAvailableBackends } from './imageGenBackends';
+import { readWrImageSettings } from './wrImageDefaults';
 
 describe('readPipelineImageSettings', () => {
   it('prefers an enabled cloud backend over local, codex first', () => {
@@ -56,6 +58,32 @@ describe('readPipelineImageSettings', () => {
   it('keeps Qwen-Image 2.1 as the unresolved local form default', () => {
     expect(PIPELINE_IMAGE_DEFAULTS.modelId).toBe('qwen-image-2.1');
     expect(readPipelineImageSettings(null).modelId).toBe('qwen-image-2.1');
+  });
+});
+
+// A form submits the backend it shows, so a paid preselection bills the user (#26233).
+describe('the Pipeline and Writers Room forms show the backend the server picks (#26233)', () => {
+  const python = { local: { pythonPath: '/opt/example/bin/python3' } };
+  const fal = { fal: { enabled: true } };
+  it.each([
+    ['saved external without a URL, python path plus fal', { mode: 'external', ...python, ...fal }, {}, IMAGE_GEN_MODE.LOCAL],
+    ['saved codex switched off, python path plus fal', { mode: 'codex', codex: { enabled: false }, ...python, ...fal }, {}, IMAGE_GEN_MODE.LOCAL],
+    ['saved external without a URL, codex plus fal', { mode: 'external', codex: { enabled: true }, ...fal }, {}, IMAGE_GEN_MODE.CODEX],
+    ['the form stored codex, now switched off, python path plus fal', { mode: 'local', codex: { enabled: false }, ...python, ...fal }, { mode: 'codex' }, IMAGE_GEN_MODE.LOCAL],
+    ['the form stored fal, chosen by the user', { mode: 'local', ...python, ...fal }, { mode: 'fal' }, IMAGE_GEN_MODE.FAL],
+  ])('%s', (_label, imageGen, stored, expected) => {
+    const settings = { imageGen, pipeline: { imageGen: stored }, writersRoom: { imageGen: stored } };
+    expect({
+      server: resolveQueueImageMode(stored.mode, settings, { needsInputImages: false }),
+      pipeline: readPipelineImageSettings(settings).mode,
+      writersRoom: readWrImageSettings(settings, deriveAvailableBackends(settings)).mode,
+    }).toEqual({ server: expected, pipeline: expected, writersRoom: expected });
+  });
+
+  it('with no saved install mode, the comic-page form alone still prefers a hosted backend over local', () => {
+    const settings = { imageGen: { ...python, codex: { enabled: true } } };
+    expect(readPipelineImageSettings(settings).mode).toBe(IMAGE_GEN_MODE.CODEX);
+    expect(readWrImageSettings(settings, deriveAvailableBackends(settings)).mode).toBe(IMAGE_GEN_MODE.LOCAL);
   });
 });
 

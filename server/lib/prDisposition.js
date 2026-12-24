@@ -4,6 +4,7 @@
  */
 
 import { PORTOS_APP_ID } from './appIdentity.js';
+import { hasClaimFlowContract } from './claimFlowTaskTypes.js';
 import { isFalsyMeta, isTruthyMeta } from './metadataFlags.js';
 /**
  * PR disposition for CoS agent tasks: how a pull request completes. The default is that *something* lands it (the review-loop follow-up when a Review Loop is configured, otherwise a merge
@@ -19,9 +20,14 @@ export const PR_COMPLETIONS = Object.freeze({
   LEAVE_OPEN: 'leave-open',
   // A creation contract; lifecycle consumers resolve it to LEAVE_OPEN.
   DRAFT: 'draft',
+  // A claim merges on green CI, then runs its reviewers on the merged change. See `resolvePrCompletion`.
+  MERGE_THEN_REVIEW: 'merge-then-review',
 });
 
 export const PR_COMPLETION_VALUES = Object.freeze(Object.values(PR_COMPLETIONS));
+
+/** The policies an ordinary task can use: only a claim's own agent is still there after the merge to run a review. */
+export const TASK_PR_COMPLETION_VALUES = Object.freeze(PR_COMPLETION_VALUES.filter(value => value !== PR_COMPLETIONS.MERGE_THEN_REVIEW));
 
 // Direct forge merge methods are separate from the task's completion policy.
 export const MERGE_METHODS = Object.freeze(['merge', 'squash', 'rebase']);
@@ -99,14 +105,26 @@ export const isSelfReviewMode = (mode) => mode === PR_REVIEW_MODES.SELF;
  * Resolve a task's PR completion policy without migrating stored data: new tasks persist `prCompletion`; legacy records resolve their `reviewLoop` bit to the behavior they always had.
  * `openPR` stays the separate decision of whether to create a PR at all.
  *
+ * `merge-then-review` is merge-on-green for everything that lands or cleans up a claim's PR. On any other task it
+ * keeps the review before the merge, so a policy copied from a claim never skips the review.
+ *
  * @param {Object|null|undefined} metadata
  */
 export function resolvePrCompletion(metadata = {}) {
   if (metadata?.prCompletion === PR_COMPLETIONS.DRAFT) return PR_COMPLETIONS.LEAVE_OPEN;
+  if (metadata?.prCompletion === PR_COMPLETIONS.MERGE_THEN_REVIEW) {
+    return hasClaimFlowContract({ metadata }) ? PR_COMPLETIONS.MERGE_ON_GREEN : PR_COMPLETIONS.REVIEW_THEN_MERGE;
+  }
   if (PR_COMPLETION_SET.has(metadata?.prCompletion)) return metadata.prCompletion;
   return isTruthyMeta(metadata?.reviewLoop)
     ? PR_COMPLETIONS.REVIEW_THEN_MERGE
     : PR_COMPLETIONS.MERGE_ON_GREEN;
+}
+
+/** When a claim runs its configured reviewers: `before` the merge, `after` it, or `never`. Takes the stored policy, not the resolved one. */
+export function claimReviewTiming(prCompletion) {
+  if (prCompletion === PR_COMPLETIONS.MERGE_ON_GREEN) return 'never';
+  return prCompletion === PR_COMPLETIONS.MERGE_THEN_REVIEW ? 'after' : 'before';
 }
 
 /** Scheduled task types whose prompt hands the PR to a human. Keep tiny: every entry is a PR a person must remember to merge. */

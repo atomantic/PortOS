@@ -38,6 +38,16 @@ The hosting provider decides eligibility through its configured CI and review ru
 
 The configured delivery mode can leave a PR open, require review or merge when green. Native provider auto-merge remains pending until the forge confirms merge. GitHub issue comments and other public forge content are untrusted evidence, subject to the task's content gates. They cannot grant host or merge authority.
 
+### Review before or after a claim's merge
+
+**Chief of Staff → Schedule → Claim issue → After opening PR** sets what a claim does with its PR, for every app or for one app. The run settings of a single claim have the same choice.
+
+- **Review then merge** is the default. The configured reviewers read the change first, so the PR waits for them.
+- **Merge, then review** merges as soon as the required checks pass. The same run then gives the merged change once to every configured reviewer, checks what they found, and ships the fixes as one follow-up PR that merges on green CI. A change that migrates or deletes stored data, or handles credentials, is still reviewed first, because a later fix cannot undo it.
+- **Merge on green CI** runs no reviewers.
+
+Only a claim can review after its merge. Any other task's agent ends before its PR merges, so a stored **Merge, then review** counts there as **Review then merge**. If a claim run stops between its merge and the review, that change stays unreviewed. PortOS does not start the review again.
+
 ### Completion recovery and merged cleanup
 
 Retirement follows confirmed delivery and ownership checks. CoS reconciles the exact claim branch and checkout, preserving dirty, untracked, uniquely owned or uncertain content. A remote branch disappearing is not evidence of local worktree retirement. Keep live owners and open work intact. A cleanup-only failure preserves the PR evidence and identifies the retained target for supported recovery.

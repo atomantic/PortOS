@@ -131,13 +131,20 @@ export async function ensureSoulDir() {
  *
  * Returns `{ text }` on success, `{ error }` on failure — preserved from the
  * legacy shape so the parse-and-fallback patterns in callers keep working.
+ *
+ * The prompt holds the user's own documents, so it goes to the provider they chose
+ * and to no other: a failure is that provider's error. A model it no longer lists is
+ * replaced by one it does; a call that measures the model passes
+ * `allowModelCorrection: false`, or the answer is credited to the wrong one.
  */
-export async function callProviderAI(provider, model, prompt) {
+export async function callProviderAI(provider, model, prompt, { allowModelCorrection = true } = {}) {
   return runPromptThroughProvider({
     provider,
     prompt,
     model,
     source: 'digital-twin',
+    allowFallback: false,
+    allowModelCorrection,
   }).then(({ text }) => ({ text: text || '' }))
     .catch((err) => ({ error: err?.message || 'AI request failed' }));
 }

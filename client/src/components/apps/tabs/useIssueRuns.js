@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Rocket } from '../../icons';
 import toast from '../../ui/Toast';
+import { prCompletionReviews } from '../../cos/constants';
 import { useCosTaskUpdates } from '../../../hooks/useCosTaskUpdates';
 import { createSlashdoTask } from '../../../services/apiAgents.js';
 import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../../../../../server/lib/cos/issueContext.js';
@@ -171,7 +172,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       provider, model, effort,
       ...(action === 'claim' ? {
         ...(prCompletionTouched ? { prCompletion } : {}),
-        ...(prCompletion === 'review-then-merge' ? reviewOverrides : {}),
+        ...(prCompletionReviews(prCompletion) ? reviewOverrides : {}),
       } : {}),
       ...(trimmedOverrideContext ? { overrideContext: trimmedOverrideContext } : {}),
     }, { silent: true })

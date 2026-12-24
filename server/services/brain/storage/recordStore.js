@@ -32,7 +32,7 @@
 import { join } from 'path';
 import { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents } from '../brainEvents.js';
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
-import { PATHS, readJSONFileStrict } from '../../../lib/fileUtils.js';
+import { PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createCollectionStore } from '../../../lib/collectionStore.js';
 import { supersedingTimestamp } from '../../../lib/tombstones.js';
 import { getInstanceId } from '../../instanceIdentity.js';
@@ -336,13 +336,14 @@ export async function getById(type, id) {
 }
 
 /**
- * True only when the record is tombstoned or has no file (a pruned tombstone).
- * `getById` also answers null for a file it cannot read, which is not a delete.
+ * `getById` for a caller that acts on absence: throws when the record's file is
+ * present but unreadable or corrupt, where `getById` answers null.
  */
-export async function isDeleted(type, id) {
-  const absent = Symbol('absent');
-  const { ok, value } = await readJSONFileStrict(storeFor(type).recordPath(id), absent, { allowArray: false });
-  return ok && (value === absent || isTombstone(value));
+export async function getByIdStrict(type, id) {
+  const store = storeFor(type);
+  if (!store.isValidId(id)) return null;
+  const record = await readJSONFile(store.recordPath(id), null, { allowArray: false, strict: true });
+  return record && !isTombstone(record) ? { id, ...record } : null;
 }
 
 /**

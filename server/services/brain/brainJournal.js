@@ -123,6 +123,9 @@ async function saveObsidianLocation(date, { obsidianPath, obsidianVaultId }) {
   obsidianLocationsCacheTime = Date.now();
 }
 
+// A day whose record cannot be read is not a deleted one.
+const isDayDeleted = (date) => brainStorage.getByIdStrict('journals', date).then((day) => day === null, () => false);
+
 // Apply a bulk re-sync's changed locations in one sidecar write. Re-check each
 // record under the same mutex as individual writes so a day deleted while the
 // foreground re-sync was running cannot be resurrected in the local map.
@@ -133,7 +136,7 @@ async function saveObsidianLocations() {
     let changed = false;
     for (const [date, location] of pendingBulkLocations) {
       if (!location) {
-        if (map[date] && await brainStorage.isDeleted('journals', date)) {
+        if (map[date] && await isDayDeleted(date)) {
           delete map[date];
           changed = true;
         }
@@ -575,7 +578,7 @@ function removeDeletedDayMirror(date, { force = false, batch = false } = {}) {
   return queueObsidian(date, async (queue) => {
     const settings = await getSettings();
     if (!settings.obsidianVaultId || (!force && !settings.autoSync)) return;
-    if (!(await brainStorage.isDeleted('journals', date))) return;
+    if (!(await isDayDeleted(date))) return;
     const stored = await getObsidianLocation(date);
     if ((queue.location ?? stored).obsidianPath) await dropMirror({ date }, stored, queue, { batch });
   });

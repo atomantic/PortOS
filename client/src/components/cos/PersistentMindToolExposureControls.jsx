@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
+import { useSaveQueue } from '../../hooks/useSaveQueue.js';
 import useMindConfigDraft from './mind/useMindConfigDraft.js';
 import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 
@@ -24,31 +25,38 @@ const clampRetentionTurns = (value) => {
  * activated tool family stays at full schema, and the all-schemas escape
  * hatch that reproduces the pre-#7624 behavior for debugging. Neither field
  * changes what the mind is ALLOWED to do — only what it is shown each turn.
+ * `onSaved(patch)` gets the saved fields only: a grant can be saved at the same time.
  */
 export default function PersistentMindToolExposureControls({
   capabilities,
   disabled = false,
   onSaved,
-  onSavingChange,
 }) {
   const idPrefix = useId();
-  const form = useMindConfigDraft({ id: 'toolExposure', server: exposureSettings(capabilities), onSavingChange });
+  const form = useMindConfigDraft({ id: 'toolExposure', server: exposureSettings(capabilities) });
   const { retentionTurns, allSchemas } = form.values;
-  const { saving } = form;
+  // Both controls stay on during a save: the tap that leaves the retention field also presses the checkbox.
+  const queue = useSaveQueue(capabilities, async (patch, current) => {
+    try {
+      await updateCosConfig({ persistentMindCapabilities: patch }, { silent: true });
+      onSaved?.(patch);
+      return { ...current, ...patch };
+    } catch (error) {
+      toast.error(error.message);
+      return null;
+    }
+  });
 
   // `field` is the one draft key this save owns, so an unsaved edit to the other field stays dirty.
   const save = (patch, field, { successMessage }) => form.runSave(async () => {
     const [key] = Object.keys(field);
     const previous = form.values[key];
     form.set(key, field[key]);
-    try {
-      await updateCosConfig({ persistentMindCapabilities: patch }, { silent: true });
+    if (await queue.save(() => patch)) {
       form.markFieldsSaved(field);
-      onSaved?.({ ...capabilities, ...patch });
       toast.success(successMessage);
-    } catch (error) {
-      form.set(key, previous);
-      toast.error(error.message);
+    } else {
+      form.set(key, (shown) => (shown === field[key] ? previous : shown));
     }
   });
 
@@ -74,10 +82,10 @@ export default function PersistentMindToolExposureControls({
           max={MAX_RETENTION_TURNS}
           step={1}
           value={retentionTurns}
-          disabled={disabled || saving || allSchemas}
+          disabled={disabled || allSchemas}
           onChange={(event) => form.set('retentionTurns', clampRetentionTurns(event.target.value))}
           onBlur={() => {
-            if (retentionTurns === form.saved.retentionTurns) return;
+            if (retentionTurns === exposureSettings(queue.value).retentionTurns) return;
             save({ toolExposureRetentionTurns: retentionTurns }, { retentionTurns }, { successMessage: `Tool retention window set to ${retentionTurns} turn${retentionTurns === 1 ? '' : 's'}` });
           }}
           className="w-20 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-port-text disabled:opacity-50"
@@ -92,7 +100,7 @@ export default function PersistentMindToolExposureControls({
           id={allSchemasId}
           type="checkbox"
           checked={allSchemas}
-          disabled={disabled || saving}
+          disabled={disabled}
           onChange={(event) => {
             const next = event.target.checked;
             save({ toolExposureAllSchemas: next }, { allSchemas: next }, { successMessage: `Full-schema exposure ${next ? 'enabled' : 'disabled'}` });

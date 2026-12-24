@@ -34,13 +34,11 @@ import { resolveEffectiveProvider } from '../lib/providers/providerAssignments';
  *   an unpinned task runs on (see `resolveEffectiveProvider`).
  * @param {function} params.onUpdate - `(taskType, settings) => Promise<boolean>`;
  *   resolving falsy (or rejecting) rolls the local selection back.
- * @param {function} [params.onBusyChange] - Mirrors `saving` into a caller-owned
- *   updating flag (the drawer disables its whole form — and blocks Esc — off one).
  * @returns {{providerId: string, model: string, effort: string, provider: object|undefined,
  *   effectiveProviderId: string, defaultProviderLabel: string, availableModels: string[],
  *   saving: boolean, changeProvider: function, changeModel: function, changeEffort: function}}
  */
-export function useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate, onBusyChange }) {
+export function useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate }) {
   const persisted = useMemo(() => ({
     providerId: config?.providerId || '',
     model: config?.model || '',
@@ -61,12 +59,11 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
   useEffect(() => {
     if (busyTask && !saving) {
       setBusyTask(null);
-      onBusyChange?.(false);
     }
     if (saving || task.synced === persisted) return;
     task.synced = persisted;
     setDraft({ task, pins: persisted });
-  }, [busyTask, onBusyChange, persisted, saving, task]);
+  }, [busyTask, persisted, saving, task]);
 
   // The shared selector may emit model and effort together, or confirm a
   // composed provider before supplying the rest of its route. Merge callbacks
@@ -86,7 +83,6 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
     const write = { next: { ...patch }, done: null };
     task.write = write;
     setBusyTask(task);
-    onBusyChange?.(true);
     write.done = Promise.resolve().then(async () => {
       let saved = persisted;
       // Finish edits already accepted for this task, even if the view has
@@ -105,10 +101,9 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
       if (activeTask.current !== task) return;
       setDraft({ task, pins: saved });
       setBusyTask(null);
-      onBusyChange?.(false);
     });
     return write.done;
-  }, [onUpdate, taskType, persisted, onBusyChange, task]);
+  }, [onUpdate, taskType, persisted, task]);
 
   const { provider, usingActive } = useMemo(
     () => resolveEffectiveProvider(providers, pins.providerId, activeProviderId),

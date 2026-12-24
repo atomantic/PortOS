@@ -74,7 +74,10 @@ vi.mock('./brainStorage.js', () => ({
       .filter(([, rec]) => !rec._deleted)
       .map(([id, rec]) => ({ id, ...rec }))),
   listStoredIds: vi.fn(async () => [...journalRecords.keys()]),
-  isDeleted: vi.fn(async (_type, id) => journalRecords.get(id)?._deleted ?? true),
+  getByIdStrict: vi.fn(async (_type, id) => {
+    const rec = journalRecords.get(id);
+    return rec && !rec._deleted ? { id, ...rec } : null;
+  }),
   upsertWithId: vi.fn(async (_type, id, record) => {
     const existing = journalRecords.get(id);
     const live = existing && !existing._deleted ? { id, ...existing } : null;

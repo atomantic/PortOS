@@ -133,7 +133,7 @@ async function runSingleTest(test, soulContext, provider, model) {
   // Combine system prompt with user prompt for callProviderAI (single-message interface)
   const combinedPrompt = `You are embodying the following identity. Respond as this person would, based on the soul document below:\n\n${soulContext}\n\nUser: ${test.prompt}`;
 
-  const result = await callProviderAI(provider, model, combinedPrompt);
+  const result = await callProviderAI(provider, model, combinedPrompt, { allowModelCorrection: false });
   if (result.error) {
     throw new Error(result.error);
   }
