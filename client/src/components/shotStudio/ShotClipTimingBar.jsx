@@ -210,8 +210,8 @@ export default function ShotClipTimingBar({
   const rate = clipSpeedRate({ speedFps });
   const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
   const shortBy = clipSec != null ? roundSec(shortSource / rate) : 0;
-  // The longest whole-frame length the clip covers from its start, for a page whose shots may change the film's length.
-  const fitSec = Math.floor((shotSec - shortBy) * fps + 1e-6) / fps;
+  // The longest whole-frame length the clip covers from its start (from the unrounded shortfall, not the display one), for a page whose shots may change the film's length.
+  const fitSec = Math.floor((shotSec - shortSource / rate) * fps + 1e-6) / fps;
   const startDraft = useFieldDraft(roundSec(startSec), (text) => {
     const next = Number(text);
     if (onChangeStartSec && Number.isFinite(next) && next >= minStartSec && next !== startSec) onChangeStartSec(next);
