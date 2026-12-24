@@ -30,7 +30,7 @@ const STAGED_DRIVER_FILES = Object.freeze([
 ]);
 export const BLENDER_MODEL_STAGED_PATHS = STAGED_DRIVER_FILES.map(([path]) => path);
 
-export const BLENDER_MODEL_NEEDS_TRUSTED_LOCAL = 'A Blender model build runs the model\'s own Python on this host and writes into its workspace, so it needs Blender in Trusted local mode. Switch the execution mode under Blender execution (Code Animation > Production) and run the execution check.';
+export const BLENDER_MODEL_NEEDS_TRUSTED_LOCAL = 'A Blender model build runs the model\'s own Python on this host and writes into its workspace, so it needs Blender in Trusted local mode. Switch the execution mode under Blender setup (Code Animation > Production) and run the execution check.';
 
 /** The checked Blender tool for a model build; 409 when it is not ready or not Trusted local. */
 export const requireBlenderModelTool = () => requireTrustedLocalBlender(BLENDER_MODEL_NEEDS_TRUSTED_LOCAL);

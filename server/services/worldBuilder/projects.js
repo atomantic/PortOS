@@ -10,7 +10,7 @@ import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { resolveMoodBoardStyleSource, resolveUniverseStyleSource } from '../creativeStyleSources.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
-const NEEDS_TRUSTED_LOCAL = 'World Builder runs Blender Python on this host, so it needs Blender in Trusted local mode. Switch the execution mode under Blender execution (Code Animation > Production) and run the execution check.';
+const NEEDS_TRUSTED_LOCAL = 'World Builder runs Blender Python on this host, so it needs Blender in Trusted local mode. Switch the execution mode under Blender setup (Code Animation > Production) and run the execution check.';
 
 // A read carries this machine's Blender readiness and what each linked catalog item holds (`conceptItems`).
 // A run still marked running that this process is not running shows as stopped by the restart.

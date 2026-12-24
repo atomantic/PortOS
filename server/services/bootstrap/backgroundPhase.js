@@ -103,14 +103,14 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
     })
     .catch(err => logBootstrapFailure('⚠️ Docker containment boot reconcile deferred', err));
 
-  // Blender execution: re-run the saved configuration's own check when it last
+  // Blender setup: re-run the saved configuration's own check when it last
   // passed and has not changed, so the lane is ready without a manual check
   // after every restart. PortOS's synthetic probe scripts and fixed test scene
   // only (no project code, no provider call); an install that never passed a
   // check starts no process here.
   import('../codeAnimation/execution.js')
     .then(({ rearmCodeAnimationExecution }) => rearmCodeAnimationExecution())
-    .catch(err => logBootstrapFailure('❌ Blender execution re-check failed', err));
+    .catch(err => logBootstrapFailure('❌ Blender setup re-check failed', err));
 
   // Film batches a restart interrupted (Music Video, Code Animation, World Builder): the owner queued
   // these shots, and they render on this machine.

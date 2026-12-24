@@ -384,7 +384,7 @@ describe('Production project rendered interactions', () => {
     expect(screen.queryByText('Blender setup', { selector: 'summary', exact: false })).toBeNull();
   });
 
-  it('opens a link to Blender execution while allowing the panel to be closed', async () => {
+  it('opens a link to Blender setup while allowing the panel to be closed', async () => {
     const user = userEvent.setup();
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
     renderPage('/code-animation/production#blender-execution');
@@ -399,7 +399,7 @@ describe('Production project rendered interactions', () => {
     scroll.mockRestore();
   });
 
-  it('opens Blender execution when the selected project renders with Blender and the lane is not ready', async () => {
+  it('opens Blender setup when the selected project renders with Blender and the lane is not ready', async () => {
     const blender = { ...project, manifest: { ...project.manifest, renderer: { kind: 'blender', version: '4.2.0', engine: 'CYCLES' } } };
     api.listCodeAnimationProjects.mockResolvedValue(page([blender]));
     api.getCodeAnimationProject.mockResolvedValue(blender);

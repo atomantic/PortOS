@@ -172,7 +172,7 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockResolvedValue(project({ tool: { ready: false, reason: 'Needs Trusted local mode.' } }));
     renderAt(`/world-builder/${ID}/scene`);
     expect(await screen.findByText(/Needs Trusted local mode/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Blender execution' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
+    expect(screen.getByRole('link', { name: 'Open Blender setup' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
   });
 
   it('deletes after a confirmation and returns to the list, with unsaved edits too', async () => {
