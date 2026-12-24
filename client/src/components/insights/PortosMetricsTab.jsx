@@ -220,6 +220,9 @@ function BenchmarkTrend({ benchmark }) {
     benchmark.protocolVersion != null ? `v${benchmark.protocolVersion}` : null,
     benchmark.scorerVersion,
   ].filter(Boolean).join(' · ');
+  const domainEntries = benchmark.sessions > 0 && benchmark.byDomain && typeof benchmark.byDomain === 'object'
+    ? Object.entries(benchmark.byDomain)
+    : [];
   return (
     <Section title="Benchmark trend">
       {protocolMeta && <p className="text-xs text-port-text-muted">{protocolMeta}</p>}
@@ -229,6 +232,22 @@ function BenchmarkTrend({ benchmark }) {
         <Stat label="Delta from first" value={<Change value={benchmark.deltaFromFirst} />} />
         <Stat label="Excluded (legacy)" value={formatCount(benchmark.excludedCount, { fallback: '0' })} />
       </div>
+      {domainEntries.length > 0 && (
+        <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+          {domainEntries.map(([domain, stats]) => (
+            <li key={domain} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+              <span className="min-w-0 truncate text-port-text">{domain}</span>
+              <span className="flex items-center gap-3 shrink-0">
+                <span className="text-xs text-port-text-muted">
+                  {formatCount(stats?.sessions, { fallback: '0' })} {stats?.sessions === 1 ? 'session' : 'sessions'}
+                </span>
+                <span className="text-port-text font-medium">{stats?.latestScore ?? '—'}</span>
+                <Change value={stats?.deltaFromFirst} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }
