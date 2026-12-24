@@ -64,6 +64,19 @@ describe('mutateVideoHistory serialization', () => {
   });
 });
 
+describe('setHistoryItemHidden', () => {
+  it('saves Hide and Show for one video, and answers 404 for an unknown id', async () => {
+    const { setHistoryItemHidden } = await import('./historyOps.js');
+    const hiddenRows = async () => (await history.loadHistory()).filter((row) => row.hidden).map(({ id }) => id);
+    await history.saveHistory([{ id: 'a' }, { id: 'b' }]);
+    await setHistoryItemHidden('a', true);
+    expect(await hiddenRows()).toEqual(['a']);
+    await setHistoryItemHidden('a', false);
+    expect(await hiddenRows()).toEqual([]);
+    await expect(setHistoryItemHidden('missing', true)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('getHistoryItem', () => {
   const getHistoryItem = id => history.getHistoryItem(id);
 
