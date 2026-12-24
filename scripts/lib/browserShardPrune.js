@@ -13,7 +13,7 @@
  */
 
 import { browserShardSlice } from './browserSuites.js';
-import { browserProfileAcceptedVerdicts, browserTestProfileArgs, browserTestProfileFiles } from './browserTestProfiles.js';
+import { browserTestProfileArgs, browserTestProfileFiles } from './browserTestProfiles.js';
 import { writeStepOutput, writeStepSummary } from './githubOutput.js';
 import { planTestMemo, createToolVersionResolver } from './testMemoRunner.js';
 import { hasMemoEntries, resolveMemoDir } from './testMemoStore.js';
@@ -51,7 +51,7 @@ export function browserShardsRemaining({
   const facts = factsCache ?? loadFactsCache(memoDir, 'server');
   // One planner call over the union of every requested shard's slice: the planner's
   // git listing and cache loads then run once instead of once per shard.
-  const slices = new Map(shards.map((index) => [index, browserShardSlice(repoFiles, { index, count: shardCount }, profile)]));
+  const slices = new Map(shards.map((index) => [index, browserShardSlice(repoFiles, { index, count: shardCount })]));
   const unionFiles = [...new Set([...slices.values()].flat())];
   const { run } = plan({
     scope: 'server', mode: 'files', repoFiles: unionFiles, repoRoot, memoDir, env, toolVersion,
@@ -59,7 +59,6 @@ export function browserShardsRemaining({
     planBeforeClientSetup: true,
     planBeforeServerSetup: true,
     caseFilter: browserTestProfileArgs(profile),
-    acceptVerdictsFrom: browserProfileAcceptedVerdicts(profile),
     factsCache: facts,
   });
   const runSet = new Set(run);

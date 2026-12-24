@@ -196,7 +196,7 @@ describe('ci.yml shard wiring', () => {
     // Runs without the browser job and cold-timing runs skip every pre-filter step.
     const decide = step(names[0]);
     expect(decide).toContain('fromJSON(steps.plan.outputs.plan).native && ');
-    expect(decide).toContain("!(github.event_name == 'workflow_dispatch' && contains(fromJSON('[\"cold-smoke\",\"cold-full\"]'), inputs.browser_timing))");
+    expect(decide).toContain("!(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full')");
     for (const name of names.slice(1)) expect(step(name), name).toContain("steps.browser-prefilter.outputs.run == 'true'");
 
     // Same Node line as the browser job (the memo key carries it); the memo is only read.
@@ -227,8 +227,7 @@ describe('ci.yml shard wiring', () => {
     for (const name of ['PORTOS_TEST_MEMO_DIR', 'PORTOS_CI_BROWSER_OWNER', 'PORTOS_REQUIRE_BROWSER_SUITES', 'PORTOS_TEST_QUIET']) {
       expect(prune).toContain(test.match(new RegExp(`^ +${name}: .+$`, 'm'))[0].trim());
     }
-    const profile = (text, plan) => text.match(/^ +PORTOS_BROWSER_TEST_PROFILE: (.+)$/m)[1].replaceAll(plan, 'PLAN');
-    expect(profile(prune, 'steps.plan.outputs.plan')).toBe(profile(CI_JOBS.browser, 'needs.impact.outputs.plan'));
+    for (const text of [prune, CI_JOBS.browser]) expect(text).toMatch(/^ +PORTOS_BROWSER_TEST_PROFILE: full$/m);
 
     // The pruned matrix wins; the planner's is the fallback, and the plan and the shard count are never pruned.
     expect(impact).toContain('plan: ${{ steps.plan.outputs.plan }}');
@@ -258,11 +257,10 @@ describe('ci.yml shard wiring', () => {
     expect(step).not.toContain('/**');
   });
 
-  it('deduplicates only Linux browser ownership and uses full coverage for version-bump PRs', () => {
+  it('deduplicates only Linux browser ownership', () => {
     const jobs = CI_JOBS;
     expect(jobs.server).toContain('PORTOS_CI_BROWSER_OWNER: unit');
     expect(jobs['windows-server']).not.toContain('PORTOS_CI_BROWSER_OWNER');
-    expect(jobs.browser).toContain("github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full'");
     expect(jobs.database).not.toContain('Run cross-workspace browser suites');
     expect(jobs.gate).toContain('CI_GATE_RESULT_BROWSER: ${{ needs.browser.result }}');
     expect(jobs.gate).toContain('CI_GATE_RESULT_LINUX_CONTAINMENT:');

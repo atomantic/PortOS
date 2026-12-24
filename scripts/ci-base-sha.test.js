@@ -191,7 +191,7 @@ describe('ci.yml required checks', () => {
     // ordinary pull request leaves out the browser, native and container jobs.
     // The impact result comes first: fromJSON of a failed or skipped impact
     // job's empty output is an expression error, not a skip.
-    expect(jobs['full-gate']).toMatch(/if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && fromJSON\(needs\.impact\.outputs\.plan\)\.native && /);
+    expect(jobs['full-gate']).toMatch(/if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && fromJSON\(needs\.impact\.outputs\.plan\)\.native \}\}/);
   });
 
 });

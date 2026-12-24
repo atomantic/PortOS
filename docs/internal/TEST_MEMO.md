@@ -28,8 +28,8 @@ uncovered path and runs the test again when selected.
 
 Always-run guards execute when the plan requires them. Use
 `// test-memo: never` near the input boundary for tests that require live
-inputs the detector cannot capture. Smoke/full and browser project entries
-preserve their own context and verdict-strength rules. A browser profile can
+inputs the detector cannot capture. An entry of one browser profile (smoke,
+full) or browser project never skips a file in another. A browser profile can
 record a verdict when every skipped case falls outside its name filter.
 
 ## Git fixtures

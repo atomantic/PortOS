@@ -37,20 +37,11 @@ function lockedPackages(fs, workspace) {
  * most once per analyzer and only lets a directory input past
  * `DIRECTORY_INPUT_LIMIT` be keyed instead of failing closed (`listedTree`).
  *
- * `acceptVerdictsFrom` lists other run settings (`{ label, env, caseFilter }`,
- * `env` overriding this run's values) whose green verdict also proves this
- * run's cases. Each memoizable verdict then carries `acceptedKeys`: the key
- * those settings would compute for the same inputs, differing only in the
- * environment lines. They are lookup keys only; entries are written under
- * `key` alone. The caller owns the claim that the other run's cases include
- * this run's (`browserProfileAcceptedVerdicts`).
- *
  * `factsCache` (`createFactsCache`) answers `extractFileFacts` from an
  * earlier run when a file's bytes, the setup's replaced sources and every
  * cross-file constant it looked up are unchanged; null extracts every file.
  */
-export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = null, factsCache = null }) {
-  const host = { nodeVersion, platform, arch };
+export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], listFiles = null, factsCache = null }) {
   const a = {
     fs,
     factsCache,
@@ -72,11 +63,8 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
     listing: undefined, // undefined until first asked; null when git cannot list the tree
     setupMembers: (entry) => closureOf(a, entry, null, null, { followMockOnly: false }).members,
     setupReplaced: null,
-    environmentLines: environmentLinesFor(env, caseFilter, host),
+    environmentLines: environmentLinesFor(env, caseFilter, { nodeVersion, platform, arch }),
     testPython: env.PORTOS_TEST_PYTHON,
-    // Node, platform and arch stay this run's: only the env and case filter may differ.
-    acceptedEnvironments: acceptVerdictsFrom.map(({ label, env: overrides, caseFilter: otherFilter }) => (
-      { label, lines: environmentLinesFor({ ...env, ...overrides }, otherFilter, host) })),
   };
   return {
     analyzeTest: (testRel, options) => analyzeTest(a, testRel, options),
@@ -218,13 +206,11 @@ function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readC
     const reason = `unverified tool: ${unavailableTools.join(', ')}`;
     return { key: null, memoizable: false, reason, reasons: [reason], tools: gathered.tools, unavailableTools };
   }
-  const keyWith = (head) => sha256([...head, ...lines].join('\n'));
   return {
     // Directory listings (`readdir`/`glob`) inside a served root are accounted for by
     // the instrumented fixture; individual file reads are still checked against `files`.
     ...(readCoverage ? { files, directories: new Set([...baseClosure.directoryInputs, ...gathered.directoryInputs, ...gathered.servedRoots]) } : {}),
-    key: keyWith(a.environmentLines),
-    acceptedKeys: a.acceptedEnvironments.map(({ label, lines: head }) => ({ label, key: keyWith(head) })),
+    key: sha256([...a.environmentLines, ...lines].join('\n')),
     memoizable: true,
     reasons: [],
     tools: gathered.tools,

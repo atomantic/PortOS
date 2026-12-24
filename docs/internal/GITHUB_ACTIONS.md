@@ -145,10 +145,10 @@ Register a suite that calls `resolveTestChrome()` and use `browserSuiteCanRun()`
 so missing required prerequisites fail the browser job. Primary unit runs set
 `PORTOS_CI_BROWSER_OWNER=unit` to exclude those suites. The seven Chrome shards
 (`FULL_BROWSER_SHARD_COUNT` in `scripts/lib/browserSuites.js`) own disjoint files.
-The smoke profile (a `cold-smoke` dispatch, and local pregate) excludes cases tagged
-`[fidelity]`; full hosted CI runs those cases and still leaves the explicitly tagged
-`[local-performance]` case to local fidelity runs. Render settings, tolerances and
-cleanup assertions apply in both profiles.
+Hosted CI runs every case except the explicitly tagged `[local-performance]` one,
+which local fidelity runs cover. Local pregate uses the smoke profile, which also
+leaves out the cases tagged `[fidelity]`. Render settings, tolerances and cleanup
+assertions apply in both profiles.
 
 The browser plan is pre-filtered in the impact job
 (`scripts/lib/browserShardPrune.js`): it restores the merged browser memo
