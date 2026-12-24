@@ -7,7 +7,7 @@
  */
 
 import { analyzeEpisodeShots } from './fableLoomShots.js';
-import { computeGraphLayers } from './fableLoomGraph.js';
+import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { validateAudioOccupancy } from './fableLoomPlayback.js';
 import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
@@ -117,38 +117,16 @@ export function computeTopologicalNodeOrder(episode) {
     return {
       orderedNodes: [],
       depthById: new Map(),
-      predecessorsByNodeId: new Map(),
       convergenceNodeIds: new Set(),
       unreachableNodeIds: new Set(nodes.map((n) => n.id)),
     };
   }
 
   const { depthById } = computeGraphLayers(episode);
-  const predecessorsByNodeId = new Map();
-  for (const node of nodes) {
-    predecessorsByNodeId.set(node.id, []);
-  }
-
-  for (const node of nodes) {
-    if (!depthById.has(node.id)) continue;
-    for (const tr of (node.transitions || [])) {
-      const targetId = tr?.targetNodeId;
-      if (targetId && nodeById.has(targetId)) {
-        const preds = predecessorsByNodeId.get(targetId) || [];
-        if (!preds.some((p) => p.nodeId === node.id && p.transitionId === tr.id)) {
-          preds.push({ nodeId: node.id, transitionId: tr.id, intent: tr.intent || '' });
-        }
-        predecessorsByNodeId.set(targetId, preds);
-      }
-    }
-  }
-
-  const convergenceNodeIds = new Set();
-  for (const [nodeId, preds] of predecessorsByNodeId.entries()) {
-    if (preds.length > 1) {
-      convergenceNodeIds.add(nodeId);
-    }
-  }
+  const incomingByNodeId = computeIncomingScenes(episode, { depthById });
+  const convergenceNodeIds = new Set(nodes
+    .filter(({ id }) => depthById.has(id) && incomingByNodeId.get(id).length > 1)
+    .map(({ id }) => id));
 
   // Sort reachable nodes by BFS layer depth, then by array position for deterministic ordering
   const orderedNodes = nodes
@@ -166,7 +144,6 @@ export function computeTopologicalNodeOrder(episode) {
   return {
     orderedNodes,
     depthById,
-    predecessorsByNodeId,
     convergenceNodeIds,
     unreachableNodeIds,
   };
@@ -308,47 +285,23 @@ function collectBoundVisualCanonBlockers(visualCanon, universe, characterById) {
 // Convergent scenes never inherit an arbitrary predecessor. Drafts may still
 // render from their own prompt, while locked canon must choose an explicit
 // incoming source before continuity can be approved.
-function resolveTemporalContinuity(node, preds, lockedCanon) {
-  const explicitSource = isNonBlankStr(node.visualCanon?.continuitySourceNodeId)
-    ? node.visualCanon.continuitySourceNodeId
-    : null;
-  const noInheritance = (extra) => ({
-    nodeId: node.id,
-    nodeTitle: node.title || node.id,
-    predecessorCount: preds.length,
-    selectedPredecessorId: null,
-    policy: 'no-inheritance',
-    ...extra,
-  });
-
-  if (explicitSource && !preds.some((pred) => pred.nodeId === explicitSource)) {
-    return {
-      temporalSourceNodeId: null,
-      convergenceDetail: noInheritance({
-        reason: 'invalid-explicit-source',
-        remediation: 'Set visualCanon.continuitySourceNodeId to an incoming predecessor of this scene.',
-      }),
-      blocker: lockedCanon ? 'Locked visual canon names a predecessor that does not lead into this scene.' : null,
-    };
-  }
-  if (preds.length === 1) {
-    return { temporalSourceNodeId: explicitSource || preds[0].nodeId, convergenceDetail: null, blocker: null };
-  }
-  if (preds.length > 1) {
-    if (explicitSource) return { temporalSourceNodeId: explicitSource, convergenceDetail: null, blocker: null };
-    return {
-      temporalSourceNodeId: null,
-      convergenceDetail: noInheritance({
-        remediation: 'Set visualCanon.continuitySourceNodeId on this scene to explicitly select temporal continuity source.',
-      }),
-      blocker: lockedCanon ? 'Locked convergent scene needs an explicit temporal continuity source.' : null,
-    };
-  }
-  return { temporalSourceNodeId: null, convergenceDetail: null, blocker: null };
-}
+const CONTINUITY_PROBLEMS = Object.freeze({
+  'invalid-explicit-source': {
+    remediation: 'Its continuity source does not lead into it. Choose one that does.',
+    lockedBlocker: 'Locked visual canon names a predecessor that does not lead into this scene.',
+  },
+  'circular-source': {
+    remediation: 'Its continuity source follows from this scene. Choose an earlier scene.',
+    lockedBlocker: 'Locked visual canon names a continuity source that follows from this scene. Choose an earlier scene.',
+  },
+  'ambiguous-convergence': {
+    remediation: 'Choose a continuity source for it.',
+    lockedBlocker: 'Locked convergent scene needs an explicit temporal continuity source.',
+  },
+});
 
 function evaluateNodeVisualAndConvergence({
-  node, preds, universe, characterById, canonicalProtagonistBlockers,
+  node, continuity, universe, characterById, canonicalProtagonistBlockers,
 }) {
   const nodeBlockers = analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message);
   const lockedCanon = isLockedCanon(node);
@@ -359,9 +312,17 @@ function evaluateNodeVisualAndConvergence({
   if (node.visualCanon && universe) {
     nodeBlockers.push(...collectBoundVisualCanonBlockers(node.visualCanon, universe, characterById));
   }
-  const { temporalSourceNodeId, convergenceDetail, blocker } = resolveTemporalContinuity(node, preds, lockedCanon);
-  if (blocker) nodeBlockers.push(blocker);
-  return { nodeBlockers, lockedCanon, temporalSourceNodeId, convergenceDetail };
+  const { source, reason, incomingCount } = continuity;
+  const problem = CONTINUITY_PROBLEMS[reason];
+  if (problem && lockedCanon) nodeBlockers.push(problem.lockedBlocker);
+  return {
+    nodeBlockers,
+    lockedCanon,
+    temporalSourceNodeId: source?.id || null,
+    convergenceDetail: problem ? {
+      nodeId: node.id, nodeTitle: node.title || node.id, predecessorCount: incomingCount, reason, remediation: problem.remediation,
+    } : null,
+  };
 }
 
 function collectLiveInteractionBlockers({
@@ -499,27 +460,22 @@ function buildNodePlannedAssets({
   return planned;
 }
 
-// Execution stages come from asset dependencies, not only node depth. A scene's
-// video depends on its still, so grouping by scene depth alone would
-// incorrectly expose both as independent work in one batch. Stamps
-// `stageIndex` onto each asset.
+// An asset belongs one stage after the last asset it depends on, wherever the
+// two are listed. Stamps `stageIndex` onto each asset.
 function buildExecutionStages(plannedAssets) {
-  const stageByAssetId = new Map();
-  for (const asset of plannedAssets) {
-    const stageIndex = (asset.dependencies || []).reduce(
-      (maxStage, dependencyId) => Math.max(maxStage, (stageByAssetId.get(dependencyId) ?? -1) + 1),
-      0,
-    );
-    stageByAssetId.set(asset.id, stageIndex);
-    asset.stageIndex = stageIndex;
-  }
+  const assetById = new Map(plannedAssets.map((asset) => [asset.id, asset]));
+  const stageOf = (asset) => {
+    asset.stageIndex ??= 1 + Math.max(-1, ...asset.dependencies.map((id) => stageOf(assetById.get(id))));
+    return asset.stageIndex;
+  };
+  plannedAssets.forEach(stageOf);
   const stageGroups = new Map();
   for (const asset of plannedAssets) {
     const stage = stageGroups.get(asset.stageIndex) || [];
     stage.push(asset);
     stageGroups.set(asset.stageIndex, stage);
   }
-  return Array.from(stageGroups.entries()).map(([stageIndex, stageAssets]) => ({
+  return [...stageGroups].sort(([a], [b]) => a - b).map(([stageIndex, stageAssets]) => ({
     stageIndex,
     depth: Math.min(...stageAssets.map((asset) => asset.depth)),
     assetCount: stageAssets.length,
@@ -540,9 +496,9 @@ export function buildEpisodeProductionPlan({
   const {
     orderedNodes,
     depthById,
-    predecessorsByNodeId,
     unreachableNodeIds,
   } = computeTopologicalNodeOrder(episode);
+  const continuityByNodeId = resolveContinuitySources(episode);
 
   const plannedAssets = [];
   const convergenceDetails = [];
@@ -558,7 +514,7 @@ export function buildEpisodeProductionPlan({
       nodeBlockers, lockedCanon, temporalSourceNodeId, convergenceDetail,
     } = evaluateNodeVisualAndConvergence({
       node,
-      preds: predecessorsByNodeId.get(node.id) || [],
+      continuity: continuityByNodeId.get(node.id),
       universe,
       characterById,
       canonicalProtagonistBlockers,

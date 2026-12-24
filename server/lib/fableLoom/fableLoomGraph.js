@@ -3,6 +3,8 @@
  *
  * FableLoom branching-narrative graph analysis: `analyzeEpisodeGraph` (deterministic validation —
  * reachability, dead ends, dangling paths, intent hygiene), `computeGraphLayers` (BFS layering),
+ * `computeIncomingScenes` and `resolveContinuitySources` (which scene comes before, for the plan,
+ * the render, the continuity review and the scene editor),
  * `describeGraphForPrompt` (compact text rendering for LLM stages), `GRAPH_ISSUE_CODES`.
  *
  * A FableLoom episode is a directed graph of scene nodes. Each node carries
@@ -71,6 +73,67 @@ export function computeGraphLayers(episode) {
     frontier = next;
   }
   return { layers, depthById };
+}
+
+/**
+ * The scenes that lead into each scene, as `Map(sceneId → scenes)`. The opening
+ * scene follows nothing, a scene does not lead into itself, two links from one
+ * scene count once, and a scene no path reaches does not lead into one that a
+ * path does reach.
+ */
+export function computeIncomingScenes(episode, { depthById } = computeGraphLayers(episode)) {
+  const nodes = asArray(episode?.nodes);
+  const incoming = new Map(nodes.map((node) => [node.id, []]));
+  for (const node of nodes) {
+    for (const targetId of new Set(asArray(node.transitions).map((tr) => tr?.targetNodeId))) {
+      if (targetId === node.id || targetId === episode.startNodeId) continue;
+      if (depthById.has(targetId) !== depthById.has(node.id)) continue;
+      incoming.get(targetId)?.push(node);
+    }
+  }
+  return incoming;
+}
+
+const continuityPick = (episode, node, incoming) => {
+  if (node.id === episode.startNodeId) return { source: null, reason: 'opening-scene' };
+  const chosenId = node.visualCanon?.continuitySourceNodeId;
+  if (isNonBlankStr(chosenId)) {
+    const source = incoming.find((scene) => scene.id === chosenId) || null;
+    return { source, reason: source ? 'explicit' : 'invalid-explicit-source' };
+  }
+  if (incoming.length === 1) return { source: incoming[0], reason: 'single-predecessor' };
+  return { source: null, reason: incoming.length ? 'ambiguous-convergence' : 'no-predecessor' };
+};
+
+/**
+ * The scene whose image each scene continues from, as
+ * `Map(sceneId → { source: scene|null, reason, incomingCount })`. Following the
+ * sources never leads back to where it started, so images can be rendered in
+ * that order.
+ *
+ * The only source of a scene always lies nearer the opening. A circle therefore
+ * holds a chosen source that does not, and dropping that one opens it.
+ */
+export function resolveContinuitySources(episode) {
+  const nodes = asArray(episode?.nodes);
+  const layers = computeGraphLayers(episode);
+  const incoming = computeIncomingScenes(episode, layers);
+  const picks = new Map(nodes.map((node) => [node.id, continuityPick(episode, node, incoming.get(node.id))]));
+  const leadsBack = (id) => {
+    const seen = new Set();
+    let next = picks.get(id).source?.id;
+    while (next && next !== id && !seen.has(next)) {
+      seen.add(next);
+      next = picks.get(next).source?.id;
+    }
+    return next === id;
+  };
+  const depth = (id) => layers.depthById.get(id);
+  return new Map(nodes.map(({ id }) => {
+    const pick = picks.get(id);
+    const circular = pick.reason === 'explicit' && !(depth(pick.source.id) < depth(id)) && leadsBack(id);
+    return [id, { ...(circular ? { source: null, reason: 'circular-source' } : pick), incomingCount: incoming.get(id).length }];
+  }));
 }
 
 /**

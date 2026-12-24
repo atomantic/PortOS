@@ -208,6 +208,16 @@ describe('fableLoom production service', () => {
     queueMocks.cancelJob.mockResolvedValue({ ok: true, status: 'canceled' });
   });
 
+  // Completes every queued job until the batch is over.
+  const finishBatch = (run) => vi.waitFor(() => {
+    for (const asset of run.assets.filter(({ status }) => status === 'queued')) {
+      queueMocks.mediaJobEvents.emit('completed', {
+        id: asset.jobId, result: { filename: asset.type === 'image' ? `${asset.nodeId}.png` : `${asset.jobId}.mp4` },
+      });
+    }
+    expect(run.status).toBe('completed');
+  });
+
   it('plans episode production with topological asset enumeration', async () => {
     const plan = await planEpisodeProduction('loom-1', 'ep-1');
     expect(plan.totalNodes).toBe(2);
@@ -893,6 +903,28 @@ describe('fableLoom production service', () => {
     expect(snapshots.at(-1)).toMatchObject({ id: run.id, status: 'completed', summary: run.summary });
   });
 
+  it('renders an episode with a path back to its opening scene to the end', async () => {
+    const loom = structuredClone(sampleLoom);
+    const [episode] = loom.episodes;
+    Object.assign(episode.nodes[0], { playbackMode: 'decision', transitions: [
+      { id: 'tr-1', targetNodeId: 'node-2', intent: 'Go forward' }, { id: 'tr-2', targetNodeId: 'node-3', intent: 'Look around' },
+    ] });
+    episode.nodes.push({ ...episode.nodes[0], id: 'node-3', title: 'Node 3', playbackMode: 'cut',
+      transitions: [{ id: 'tr-3', targetNodeId: 'node-1', intent: 'Go back' }] });
+    const [opening] = episode.storyOutline.scenes;
+    opening.playbackMode = 'decision';
+    opening.transitions = [{ targetKey: 'node-2', intent: 'Go forward' }, { targetKey: 'node-3', intent: 'Look around' }];
+    episode.storyOutline.scenes.push({ ...opening, key: 'node-3', title: 'Node 3', playbackMode: 'cut',
+      transitions: [{ targetKey: 'node-1', intent: 'Go back' }] });
+    records.getLoom.mockResolvedValue(loom);
+
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    await finishBatch(run);
+    expect(run.status).toBe('completed');
+    expect(queueMocks.enqueueJob.mock.calls.map(([job]) => job.params.fableLoom).filter(({ role }) => role === 'image')
+      .map(({ nodeId }) => nodeId)).toEqual(['node-1', 'node-2', 'node-3']);
+  });
+
   it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {
     const loom = structuredClone(sampleLoom);
     loom.episodes[0].nodes[0].visualCanon = { mode: 'draft', characterAppearances: [], placeId: null, objectIds: [] };
@@ -904,15 +936,7 @@ describe('fableLoom production service', () => {
     await Promise.all(['node-1.png', 'node-2.png'].map((name) => writeFile(join(imagesDir, name), name)));
 
     const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
-    for (let stage = 0; stage < 6 && run.status === 'in_progress'; stage += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      for (const asset of run.assets.filter(({ status }) => status === 'queued')) {
-        queueMocks.mediaJobEvents.emit('completed', {
-          id: asset.jobId, result: { filename: asset.type === 'image' ? `${asset.nodeId}.png` : `${asset.jobId}.mp4` },
-        });
-      }
-    }
-    await vi.waitFor(() => expect(run.status).toBe('completed'));
+    await finishBatch(run);
 
     const clips = queueMocks.enqueueJob.mock.calls.map(([job]) => job).filter(({ kind }) => kind === 'video');
     expect(clips.map(({ params }) => [params.fableLoom.nodeId, params.sourceImagePath]).sort()).toEqual([

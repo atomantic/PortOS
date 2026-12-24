@@ -407,9 +407,7 @@ function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectN
           </div>
           {plan.convergenceIssues.map((c, i) => (
             <div key={i} className="text-[11px] text-port-text-muted">
-              "{c.nodeTitle}" ({c.predecessorCount} inputs) → {c.selectedPredecessorId
-                ? `using predecessor [${c.selectedPredecessorId}]`
-                : 'no predecessor inherited; set an explicit continuity source'}
+              "{c.nodeTitle}" ({c.predecessorCount} inputs) → no image carried over. {c.remediation}
             </div>
           ))}
         </div>
