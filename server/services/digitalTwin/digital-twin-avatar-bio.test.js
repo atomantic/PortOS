@@ -103,6 +103,7 @@ import { callProviderAI } from './digital-twin-helpers.js';
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  for (const name of Object.keys(DOCS)) delete DOCS[name];
   Object.assign(DOCS, DEFAULT_DOCS);
   const fsp = await import('node:fs/promises');
   fsp.readFile.mockImplementation(async (path) => {
@@ -154,6 +155,22 @@ describe('buildAvatarBio', () => {
     expect((await buildAvatarBio()).name).toBe('Example Person');
     DOCS['SOUL.md'] = '# Soul\n\n## Identity\n\n**Name**: Not specified\n';
     expect((await buildAvatarBio()).name).toBe('the user');
+  });
+
+  it('uses what the wizard and the Enrich tab write', async () => {
+    for (const name of Object.keys(DOCS)) delete DOCS[name];
+    DOCS['SOUL.md'] = [
+      '# Soul Document', '## Identity', '**Name:** Example Person', '**Role:** Bridge engineer', '**One-liner:** I make heavy things light',
+      '## Core Values', '1. **Honesty**', '2. **Patience**',
+      '## Communication Style', '- **Preferred Tone**: Dry', '- **Feedback Preference**: Not specified', '- **Verbosity**: Concise',
+      '## Non-Negotiables', '- **Boundary**: Flattery',
+    ].join('\n');
+    DOCS['COMMUNICATION.md'] = '# Communication\n\n### Disagreement\n\nI say it at once.\n\n### How direct are you?\n\nResponse: Very (5/5)\n';
+    DOCS['CAREER.md'] = '# Career & Skills\n\n### What I am known for\n\nI design footbridges.\n';
+    const { sections } = await buildAvatarBio();
+    expect(sections.whoIAm).toContain('Example Person — Bridge engineer.\n\nI make heavy things light.\n\nCore values: Honesty, Patience.\n\nBoundaries: Flattery.');
+    expect(sections.howISpeak).toBe('Tone: Dry.\n\nI say it at once.\n\nVerbosity: Concise.');
+    expect(sections.whatIKnow).toBe('I design footbridges.');
   });
 
   it('flags hasVoiceTraits false when no communication profile is stored', async () => {

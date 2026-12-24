@@ -43,7 +43,7 @@ const AVATAR_BIO_SECTION_TITLES = {
 const AVATAR_BIO_FALLBACK_SOURCE_FILES = {
   whoIAm: ['SOUL.md', 'VALUES.md', 'NON_NEGOTIABLES.md'],
   howISpeak: ['SOUL.md', 'COMMUNICATION.md', 'PERSONALITY.md'],
-  whatIKnow: ['TECHNICAL.md', 'CREATIVE.md', 'COGNITIVE.md'],
+  whatIKnow: ['TECHNICAL.md', 'CREATIVE.md', 'COGNITIVE.md', 'CAREER.md'],
 };
 const MAX_FALLBACK_SOURCE_CHARS = 12_000;
 const NO_FALLBACK_CONTEXT = { text: '', truncated: false, chars: 0, limit: MAX_FALLBACK_SOURCE_CHARS };
@@ -162,6 +162,22 @@ function pullEnrichmentAnswer(md, needle) {
   return null;
 }
 
+// How many answers of one document a section takes.
+const ANSWERS_BY_LENGTH = { blurb: 1, persona: 2, knowledge: 4 };
+
+/**
+ * The answers the Enrich tab saved in a document, one string each. The model
+ * that tidies an answer also words its `### ` heading, so a document has no
+ * fixed heading to look for. A rating (`Response: … (4/5)`) is no text to quote.
+ */
+function enrichmentAnswers(md, max) {
+  return (md ?? '').split(/^### .*$/m).slice(1)
+    .map(block => block.split(/^#{1,2} /m)[0])
+    .map(body => body.split('\n').map(line => line.replace(/^\s*[-*]\s+/, '').trim()).filter(Boolean).join(' '))
+    .filter(text => text && !/^Response: .*\(\d\/5\)$/.test(text))
+    .slice(0, max);
+}
+
 /** Strip markdown backslash-escapes (e.g. `\[._.]/` → `[._.]/`) and trim. */
 function unescapeMd(str) {
   return str == null ? str : str.replace(/\\([[\]._./*])/g, '$1').trim();
@@ -225,7 +241,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   );
   const readEnabled = (filename) => (disabled.has(filename) ? Promise.resolve(null) : readDoc(filename));
 
-  const [soul, communication, personality, cognitive, technical, creative, values, nonNegotiables, traits, goalsData] =
+  const [soul, communication, personality, cognitive, technical, creative, career, values, nonNegotiables, traits, goalsData] =
     await Promise.all([
       readEnabled('SOUL.md'),
       readEnabled('COMMUNICATION.md'),
@@ -233,6 +249,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
       readEnabled('COGNITIVE.md'),
       readEnabled('TECHNICAL.md'),
       readEnabled('CREATIVE.md'),
+      readEnabled('CAREER.md'),
       readEnabled('VALUES.md'),
       readEnabled('NON_NEGOTIABLES.md'),
       getTraits().catch(() => null),
@@ -246,6 +263,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
     'COGNITIVE.md': cognitive,
     'TECHNICAL.md': technical,
     'CREATIVE.md': creative,
+    'CAREER.md': career,
     'VALUES.md': values,
     'NON_NEGOTIABLES.md': nonNegotiables,
   };
@@ -253,8 +271,10 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   const name = unescapeMd(pullLabeledLine(soul, 'Name')) || 'the user';
   const aliases = unescapeMd(pullLabeledLine(soul, 'Aliases'));
   const orientation = pullLabeledLine(soul, 'Orientation');
-  const primaryMode = pullLabeledLine(soul, 'Primary Mode');
-  const topValues = pullEnrichmentAnswer(values, 'top three values') || pullEnrichmentAnswer(values, 'values that guide');
+  const mode = pullLabeledLine(soul, 'Primary Mode')?.toLowerCase() ?? pullLabeledLine(soul, 'Role');
+  const answerCount = ANSWERS_BY_LENGTH[useLength];
+  const wizardValues = [...(extractSection(soul, 'Core Values') ?? '').matchAll(/^\d+\. \*\*(.+)\*\*$/gm)].map(m => m[1]).join(', ');
+  const topValues = pullEnrichmentAnswer(values, 'top three values') || pullEnrichmentAnswer(values, 'values that guide') || wizardValues;
 
   const comm = traits?.communicationProfile || null;
   const hasVoiceTraits = Boolean(comm && (comm.formality != null || comm.verbosity != null ||
@@ -269,27 +289,38 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   // ---- WHO I AM ----
   const whoLines = [];
   const idBits = [name, aliases ? `also known as ${aliases}` : null].filter(Boolean).join(', ');
-  if (primaryMode || orientation) {
-    whoLines.push(`${idBits}${primaryMode ? ` — ${primaryMode.toLowerCase()}` : ''}${orientation ? `. ${orientation}` : ''}.`);
+  if (mode || orientation) {
+    whoLines.push(`${idBits}${mode ? ` — ${mode}` : ''}${orientation ? `. ${orientation}` : ''}.`);
   } else if (idBits && idBits !== 'the user') {
     whoLines.push(`${idBits}.`);
   }
   const corePurpose = extractSection(soul, 'Core Purpose');
   const purposeLead = corePurpose ? corePurpose.split('\n').map(l => l.trim()).find(l => l && !/^#/.test(l)) : null;
   if (purposeLead) whoLines.push(purposeLead);
-  if (topValues) whoLines.push(`Core values: ${topValues}.`);
+  const oneLiner = pullLabeledLine(soul, 'One-liner');
+  if (oneLiner) whoLines.push(`${stripTrailingPunct(oneLiner)}.`);
+  if (topValues) whoLines.push(`Core values: ${stripTrailingPunct(topValues)}.`);
+  else whoLines.push(...enrichmentAnswers(values, answerCount));
   const refuseTopic = pullEnrichmentAnswer(nonNegotiables, 'absolutely refuse');
-  if (refuseTopic && useLength !== 'blurb') whoLines.push(`Will not engage with: ${refuseTopic}.`);
+  if (refuseTopic && useLength !== 'blurb') whoLines.push(`Will not engage with: ${stripTrailingPunct(refuseTopic)}.`);
+  else if (useLength !== 'blurb') whoLines.push(...enrichmentAnswers(nonNegotiables, answerCount));
+  const boundaries = ['Boundary', 'Avoid'].map(label => pullLabeledLine(soul, label)).filter(Boolean).join('; ');
+  if (boundaries && useLength !== 'blurb') whoLines.push(`Boundaries: ${stripTrailingPunct(boundaries)}.`);
   if (topGoalTitles.length) whoLines.push(`Current goals: ${topGoalTitles.join('; ')}.`);
 
   // ---- HOW I SPEAK ----
   const howLines = [];
-  const toneTarget = soul?.match(/Tone target:\s*\n>\s*(.+)/i)?.[1]?.trim();
+  const toneTarget = soul?.match(/Tone target:\s*\n>\s*(.+)/i)?.[1]?.trim() ?? pullLabeledLine(soul, 'Preferred Tone');
   if (toneTarget) howLines.push(`Tone: ${stripTrailingPunct(toneTarget)}.`);
   const commPrefs = bulletsToPhrase(extractSection(soul, 'Communication Preferences'));
   if (commPrefs) howLines.push(`Style: ${commPrefs}.`);
   const feedbackPref = pullEnrichmentAnswer(communication, 'critical feedback');
-  if (feedbackPref) howLines.push(`Prefers ${feedbackPref} feedback.`);
+  if (feedbackPref) howLines.push(`On critical feedback: ${stripTrailingPunct(feedbackPref)}.`);
+  else howLines.push(...enrichmentAnswers(communication, answerCount));
+  for (const label of ['Feedback Preference', 'Verbosity']) {
+    const value = pullLabeledLine(soul, label);
+    if (value) howLines.push(`${label}: ${stripTrailingPunct(value)}.`);
+  }
   const mbti = pullEnrichmentAnswer(personality, 'Myers-Briggs');
   if (mbti) howLines.push(`Personality type: ${mbti}.`);
   if (hasVoiceTraits) {
@@ -318,6 +349,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   if (techPhilosophy) whatLines.push(`Building philosophy: ${techPhilosophy}.`);
   const creativeDna = bulletsToPhrase(extractSection(creative, 'Creative DNA'));
   if (creativeDna) whatLines.push(`Creative: ${creativeDna}.`);
+  whatLines.push(...enrichmentAnswers(career, answerCount));
   const reasoning = bulletsToPhrase(extractSection(cognitive, 'Reasoning Defaults'));
   if (reasoning) whatLines.push(`Reasoning: ${reasoning}.`);
   const epistemic = useLength === 'knowledge' ? bulletsToPhrase(extractSection(cognitive, 'Epistemic Style')) : null;
@@ -326,8 +358,8 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   const sectionLines = { whoIAm: whoLines, howISpeak: howLines, whatIKnow: whatLines };
   const sections = {
     whoIAm: sectionLines.whoIAm.length ? sectionLines.whoIAm.join('\n\n') : '_No identity data yet — add documents in the Enrich tab._',
-    howISpeak: sectionLines.howISpeak.length ? sectionLines.howISpeak.join('\n\n') : '_No communication data yet — run the Voice or Personality tab._',
-    whatIKnow: sectionLines.whatIKnow.length ? sectionLines.whatIKnow.join('\n\n') : '_No knowledge data yet — add Technical/Creative/Cognitive documents._',
+    howISpeak: sectionLines.howISpeak.length ? sectionLines.howISpeak.join('\n\n') : '_No communication data yet — answer the Communication questions in the Enrich tab._',
+    whatIKnow: sectionLines.whatIKnow.length ? sectionLines.whatIKnow.join('\n\n') : '_No knowledge data yet — answer the Career & Skills questions in the Enrich tab._',
   };
 
   const combined = [

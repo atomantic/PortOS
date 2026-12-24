@@ -175,7 +175,7 @@ export default function AvatarBioTab() {
             </p>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => navigate('/digital-twin/personality')}
+                onClick={() => navigate('/digital-twin/overview')}
                 className="px-3 py-1.5 min-h-[36px] text-xs rounded-md border border-port-border hover:border-gray-500 text-gray-300 hover:text-white"
               >
                 Analyze Personality
