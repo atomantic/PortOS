@@ -11,7 +11,7 @@ const repoRoot = join(import.meta.dirname, '..');
 
 /** Every tracked POSIX sh / bash script eligible for shellcheck, for a full run. */
 export function allShellFiles({ root = repoRoot } = {}) {
-  return selectShellFiles(trackedFiles(root, ['*.sh']), { repoRoot: root }).sort();
+  return selectShellFiles(trackedFiles(root), { repoRoot: root }).sort();
 }
 
 /**
