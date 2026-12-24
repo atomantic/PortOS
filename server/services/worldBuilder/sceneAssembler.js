@@ -18,7 +18,7 @@ import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { MAX_ASSEMBLE_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
-import { conceptContext } from './reviewLoop.js';
+import { conceptContext, worldLines } from './reviewLoop.js';
 import { applyWorldLayout, readWorldScene, sceneStills, sceneStillsAt } from './sceneAssembly.js';
 
 // Assets whose front view is attached, so the agent sees which way each faces.
@@ -70,7 +70,7 @@ export function sceneLines({ project, data, items }) {
   const { room } = data;
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
   return [
-    `World: ${project.name}${project.description ? `. ${project.description}` : ''}`,
+    ...worldLines(project),
     `Room: ${fixed(room.widthM)} m wide (X), ${fixed(room.depthM)} m deep (Y), ${fixed(room.heightM)} m high (Z). `
       + (room.shell ? `The environment model "${room.shell}" is the room itself: it stays at [0, 0, 0], rotation 0.` : plainRoom(room)),
     `Wide camera: ${fixed(room.cameraHeightM)} m high, ${fixed(room.fovDeg)} degree field of view, standing at the open front looking toward +Y.`,

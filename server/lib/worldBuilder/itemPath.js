@@ -13,7 +13,7 @@ function progress(job, next, now) {
   const checking = previous?.publishable && !previous.review;
   const attempt = (job.attempts?.length || 0) + (checking ? 0 : 1);
   const minutes = Math.floor((now - Date.parse(job.startedAt)) / 60000);
-  const action = checking ? 'Checking the model' : job.kind === 'rig' ? 'Adding movement' : 'Building';
+  const action = checking ? 'Checking the model' : job.kind === 'rig' ? 'Adding movement' : job.brief ? 'Changing the model' : 'Building';
   return [action, attempt > 1 && `${tries[attempt] || attempt} try`, minutes > 0 && `${minutes} min`].filter(Boolean).join(', ');
 }
 

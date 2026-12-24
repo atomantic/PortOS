@@ -16,72 +16,29 @@
  * a humanoid skeleton; a model built from parts has none to skin.
  */
 import { ServerError } from '../../lib/errorHandler.js';
-import { modelMedia } from '../../lib/catalog/catalogSurfaceMaps.js';
-import { CAST_ACTIONS, HAND_PARTS, findingsBrief, rigFindings } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { modelerContext } from './assetBuilder.js';
-import { listMediaForIngredient } from '../catalogDB/media.js';
+import { CAST_ACTIONS, HAND_PARTS, changeFindings, findingsBrief, rigFindings } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { imageLines, modelerContext, workImages } from './assetBuilder.js';
+import { publishedModel } from './publishedModel.js';
 import { subjectLines } from './reviewLoop.js';
 
 /** Concept types a rig run takes; an environment is the scene's shell and does not move. */
 export const RIGGABLE_TYPES = Object.freeze(['character', 'object']);
 
-const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
-
-/**
- * What a rig run starts from: the concept's views, its published Blender
- * model's model.py and declared size. Refuses an environment, a concept with
- * no published model, and a model whose source changed since it was published
- * (the rig would start from code that is not the model).
- */
+/** What a rig run starts from: the concept's views, its published Blender model and that model's declared size. Refuses an environment. */
 export async function rigContext(project, catalogId) {
-  const concept = project.concepts.find((c) => c.catalogId === catalogId);
-  if (!RIGGABLE_TYPES.includes(concept?.type)) {
-    throw refuse('An environment is the scene\'s shell and is not rigged. Rig its cast and objects.', 'WORLD_RIG_TYPE', 400);
+  const { type } = project.concepts.find((c) => c.catalogId === catalogId) || {};
+  if (!RIGGABLE_TYPES.includes(type)) {
+    throw new ServerError('An environment is the scene\'s shell and is not rigged. Rig its cast and objects.', { status: 400, code: 'WORLD_RIG_TYPE' });
   }
-  const [models, { readBuildReport }, { walkSourceTree }, { hashSourceEntries }, { blenderModelSrcDir }] = await Promise.all([
-    import('../blenderModels/models.js'), import('../blenderModels/review.js'), import('../blenderWorkspace/sourceTree.js'),
-    import('../blenderWorkspace/treeHash.js'), import('../blenderModels/workspace.js'),
-  ]);
-  const model = concept.blenderModelId ? await models.requireBlenderModel(concept.blenderModelId).catch(() => null) : null;
-  const published = model?.publishedBuildId ? (model.builds || []).find((b) => b.id === model.publishedBuildId) : null;
-  if (!published) throw refuse('Make the model before adding movement.', 'WORLD_RIG_NO_MODEL');
-  const { tree } = await hashSourceEntries(await walkSourceTree(blenderModelSrcDir(model.id)));
-  if (published.srcHash !== tree) {
-    throw refuse('Its Blender model\'s source changed after the published build. Build it again (or publish a build of the current source), then rig it.',
-      'WORLD_RIG_SOURCE_CHANGED');
-  }
-  const [{ content: modelPy }, report, base, media] = await Promise.all([
-    models.readBlenderModelFile(model.id, 'model.py'),
-    readBuildReport(model.id, published.id).catch(() => null),
-    modelerContext(catalogId),
-    listMediaForIngredient(catalogId),
-  ]);
+  const [base, model] = await Promise.all([modelerContext(catalogId, project), publishedModel(project, catalogId, 'Make the model before adding movement.')]);
   return {
     ...base,
+    ...model,
     // The rigger works from the views; the maps were for the shape, which is built.
     images: base.images.filter((image) => !image.type),
-    type: concept.type,
-    blenderModelId: model.id,
-    // Made elsewhere (#25624): the rig goes into a model of this concept's own, never this one.
-    modelShared: concept.modelShared === true,
-    ownModelId: concept.ownModelId ?? null,
-    publishedBuildId: published.id,
-    modelPy,
-    size: report?.describe?.sizeMeters ?? null,
-    builtFrom: publishedProvenance(project, concept, published.id, media),
+    type,
+    size: model.report?.describe?.sizeMeters ?? null,
   };
-}
-
-/**
- * The view images the published model was built from, so the rig is as up to
- * date as that model was: the catalog media the run that published it saved.
- * Null (unknown, never flagged out of date) when that run or media is gone or
- * published another build.
- */
-function publishedProvenance(project, concept, publishedBuildId, media) {
-  const run = project.runs.find((r) => r.id === concept.modelBuildId);
-  if (!run?.modelMediaKey || run.publishedBuildId !== publishedBuildId) return null;
-  return modelMedia(media).find((m) => m.mediaKey === run.modelMediaKey)?.library?.builtFrom ?? null;
 }
 
 const RIG_CONTRACT = [
@@ -114,7 +71,7 @@ export function buildRiggerPrompt(context, { previous = null } = {}) {
     'You are the rigger for a 3D world. Give this built model its moving parts and actions.',
     ...subjectLines(context),
     'Attached images, in order:',
-    ...context.images.map((image, index) => `${index + 1}. ${image.label} [${image.mediaKey}]`),
+    ...imageLines(workImages(context, previous)),
     '',
     ...typeLines(context.type),
     '',
@@ -126,7 +83,7 @@ export function buildRiggerPrompt(context, { previous = null } = {}) {
     '```',
   ];
   if (previous?.review) {
-    lines.push('', 'Your rigged model.py built, and a reviewer compared renders of it with the views. Their findings, most severe first:',
+    lines.push('', 'Your rigged model.py built, and a reviewer compared renders of it with the views. The last images are those renders. The findings, most severe first:',
       findingsBrief(previous.review), 'Your rigged model.py:', '```python', previous.modelPy.trim(), '```',
       'Fix the blocker and major findings and keep the rig.');
   } else if (previous) {
@@ -147,7 +104,13 @@ export async function rigBuildFindings(context, modelId, build) {
   return rigFindings({ type: context.type, report, size: context.size });
 }
 
-/** What the rigged model can play, saved with it on the catalog item. */
+/** The World Builder errors on a clean build of a changed model: it must still play what it played. */
+export async function changeBuildFindings(context, modelId, build) {
+  const { readBuildReport } = await import('../blenderModels/review.js');
+  return changeFindings(context.report, await readBuildReport(modelId, build.id).catch(() => null));
+}
+
+/** What the model can play, saved with it on the catalog item. */
 export async function rigMotion(modelId, build) {
   const { readBuildReport } = await import('../blenderModels/review.js');
   const motion = (await readBuildReport(modelId, build.id).catch(() => null))?.checks?.motion;

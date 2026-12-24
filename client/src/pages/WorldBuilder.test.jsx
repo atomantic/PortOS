@@ -858,6 +858,39 @@ describe('Assets', () => {
     expect(api.startWorldRun).not.toHaveBeenCalled();
   });
 
+  it('changes a finished model in the person\'s own words, from the suggestions too, and keeps the words of a change that failed', async () => {
+    const model = { id: 'bmodel-1', buildId: 'one', renders: {}, findings: [{ summary: 'The fins are short.', suggestedFix: 'Lengthen them.' }], earlier: [] };
+    const ready = { model, imageKey: 'sister.png', dimensions: { widthM: 1 } };
+    api.getWorldProject.mockResolvedValue(fish(ready));
+    renderAt(`/world-builder/${ID}/assets/fish`);
+    const drawer = within(await screen.findByRole('dialog'));
+    const change = drawer.getByRole('button', { name: 'Change the model' });
+    expect(change).toBeDisabled();
+    const words = drawer.getByLabelText('What should change?');
+    await userEvent.type(words, 'Make the tail red.');
+    await userEvent.click(drawer.getByRole('button', { name: 'Use the suggestions' }));
+    const brief = 'Make the tail red.\nThe fins are short. Lengthen them.';
+    expect(words).toHaveValue(brief);
+    expect(drawer.queryByRole('button', { name: 'Use the suggestions' })).toBeNull();
+
+    const job = { id: 'job', kind: 'build', status: 'running', startedAt: '2026-01-01T00:00:00Z', brief, target: { type: 'concept', catalogId: 'fish' } };
+    api.startWorldRun.mockResolvedValue(fish(ready, [job]));
+    await userEvent.click(change);
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'build', target: job.target, brief }, { silent: true });
+    expect(await drawer.findByText(/Changing the model/)).toBeInTheDocument();
+    expect(words).toBeDisabled();
+
+    // The model stays, and the words are there after a reload to try again.
+    await userEvent.click(drawer.getByRole('button', { name: 'Close item' }));
+    api.getWorldProject.mockResolvedValue(fish(ready, [{ ...job, status: 'failed', blenderModelId: 'bmodel-1', error: 'The AI did not answer.' }]));
+    await changed();
+    await userEvent.click(await screen.findByRole('link', { name: 'Sister' }));
+    const again = within(await screen.findByRole('dialog'));
+    expect(again.getByText('Model ready. The AI did not answer.')).toBeInTheDocument();
+    expect(again.getByLabelText('What should change?')).toHaveValue(brief);
+    expect(again.getByRole('button', { name: 'Change the model' })).toBeEnabled();
+  });
+
   it('corrects the estimated size inside a deep-linked item and waits for a click before redrawing', async () => {
     api.getWorldProject.mockResolvedValue(fish({ estimated: true, dimensions: { widthM: 1 }, pictures: { front: 'sister.png' }, imageKey: 'sister.png' }));
     renderAt(`/world-builder/${ID}/assets/fish`);

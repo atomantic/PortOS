@@ -23,9 +23,9 @@ import { admittedRenderMap } from '../renderActivity.js';
 import {
   applyConceptActions, buildConceptImprovePrompt, buildConceptReviewPrompt, conceptContext,
 } from './reviewLoop.js';
-import { buildModelerPrompt, modelerContext, runAssetBuild, saveModelToCatalog } from './assetBuilder.js';
+import { buildModelerPrompt, changeContext, modelerContext, runAssetBuild, saveModelToCatalog } from './assetBuilder.js';
 import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
-import { buildRiggerPrompt, rigBuildFindings, rigContext, rigMotion } from './rigging.js';
+import { buildRiggerPrompt, changeBuildFindings, rigBuildFindings, rigContext, rigMotion } from './rigging.js';
 import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
 import { animatorContext, buildAnimatorPrompt, runSceneAnimation } from './sceneAnimator.js';
 import { buildDirectorPrompt, directorContext, runSceneDirection } from './sceneDirector.js';
@@ -108,7 +108,7 @@ async function prepareWork(project, { kind, target, brief, conceptType }, parent
     return { context, prompt: buildDirectorPrompt(context) };
   }
   if (kind === 'build') {
-    const context = await modelerContext(target.catalogId);
+    const context = brief ? await changeContext(project, target.catalogId, brief) : await modelerContext(target.catalogId, project);
     return { context, prompt: await buildModelerPrompt(context) };
   }
   if (kind === 'rig') {
@@ -195,8 +195,8 @@ export async function startWorldRun(projectId, input) {
           error: null,
           target: input.target || null,
           parentRunId: input.parentRunId || null,
-          ...(input.kind === 'concept' ? { brief: input.brief, conceptType: input.conceptType || null } : {}),
-          ...(input.kind === 'animate' || input.kind === 'direct' ? { brief: input.brief } : {}),
+          ...(input.brief ? { brief: input.brief } : {}),
+          ...(input.kind === 'concept' ? { conceptType: input.conceptType || null } : {}),
           // The exact text sent, kept with the run (unattended work records its input).
           prompt: prepared.prompt,
           images: prepared.screenshots.length ? prepared.context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) : [],
@@ -392,7 +392,7 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
     concept,
     context: prepared.context,
     prompt: prepared.prompt,
-    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-build', timeoutMs: MODEL_TIMEOUT_MS }, signal),
+    ask: (prompt, screenshots) => promptAgent({ ...prepared, screenshots }, prompt, { source: 'world-builder-build', timeoutMs: MODEL_TIMEOUT_MS }, signal),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-build-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
@@ -410,34 +410,37 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
   }));
 }
 
-async function executeRig(projectId, runId, input, prepared, signal) {
+/** A rig or a change: a run that starts from the published model. */
+async function executeRevision(projectId, runId, input, prepared, signal) {
   const catalogId = input.target.catalogId;
   const { context } = prepared;
+  const rig = input.kind === 'rig';
+  const source = `world-builder-${rig ? 'rig' : 'change'}`;
   let motion = { controls: [], actions: [] };
   const result = await runAssetBuild({
-    // A shared model is rigged in a model of this concept's own, starting from its published source.
+    // A shared model is worked on in a model of this concept's own, starting from its published source.
     concept: { catalogId, blenderModelId: context.blenderModelId, modelShared: context.modelShared, ownModelId: context.ownModelId },
     seedModelPy: context.modelShared ? context.modelPy : null,
     context,
     prompt: prepared.prompt,
-    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-rig', timeoutMs: MODEL_TIMEOUT_MS }, signal),
+    ask: (prompt, screenshots) => promptAgent({ ...prepared, screenshots }, prompt, { source, timeoutMs: MODEL_TIMEOUT_MS }, signal),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
-      { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-rig-review' }, signal, prompt),
+      { predicate: isReviewResponse, schema: reviewResponseSchema, source: `${source}-review` }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
     onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, context.modelShared ? withConcept(catalogId, { ownModelId: blenderModelId }) : undefined),
     signal,
-    retryPrompt: (previous) => buildRiggerPrompt(context, { previous }),
-    checkBuild: (modelId, build) => rigBuildFindings(context, modelId, build),
+    ...(rig ? { noun: 'rig', retryPrompt: (previous) => buildRiggerPrompt(context, { previous }) } : {}),
+    checkBuild: (modelId, build) => (rig ? rigBuildFindings : changeBuildFindings)(context, modelId, build),
     catalogLibrary: async (modelId, build) => {
       motion = await rigMotion(modelId, build);
       // Unknown provenance stays unknown (null), never today's views.
-      return { motion, builtFrom: context.builtFrom };
+      return { builtFrom: context.builtFrom, ...(motion.actions.length ? { motion } : {}) };
     },
-    noun: 'rig',
   });
   const { mapsUsed: _maps, ...fields } = result;
-  await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...fields, rigActions: motion.actions },
-    withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, modelMediaKey: result.modelMediaKey, publishedBuildId: result.publishedBuildId, pendingCopy: null, rigRunId: runId, rigActions: motion.actions }));
+  const rigActions = motion.actions.length ? motion.actions : null;
+  await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...fields, rigActions },
+    withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, modelMediaKey: result.modelMediaKey, publishedBuildId: result.publishedBuildId, pendingCopy: null, ...(rig ? { rigRunId: runId } : {}), rigActions }));
 }
 
 async function executeAssemble(projectId, runId, prepared, signal) {
@@ -510,10 +513,10 @@ async function executeRun(projectId, runId, input, prepared, signal) {
       signal.throwIfAborted();
       if (build) await executeBuild(projectId, runId, input, { ...prepared, ...build }, signal);
       else await finishRun(projectId, runId, { status: 'complete' });
-    } else if (input.kind === 'build') {
+    } else if (input.kind === 'build' && !input.brief) {
       await executeBuild(projectId, runId, input, prepared, signal);
-    } else if (input.kind === 'rig') {
-      await executeRig(projectId, runId, input, prepared, signal);
+    } else if (input.kind === 'build' || input.kind === 'rig') {
+      await executeRevision(projectId, runId, input, prepared, signal);
     } else if (input.kind === 'concept') {
       const { concepts } = await askAgent(prepared, { predicate: isConceptResponse, schema: conceptResponseSchema, source: 'world-builder-concept' }, signal);
       const project = await getWorldProject(projectId);

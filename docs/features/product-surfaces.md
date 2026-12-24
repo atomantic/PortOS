@@ -67,10 +67,13 @@ page. After a stop, error or restart, choose **Make the model** again to
 continue from the saved steps. **Activity** shows what happened.
 
 Open an item to compare its views and model, replace or redraw a view, correct
-the size and read the check's suggestions. A model that passed the build can
-go into a scene even with suggestions. **More** also lets you make another
-model, reuse a published one or add movement. Create › 3D lists the worlds
-using a model.
+the size and read the check's suggestions. To change a finished model, say what
+should be different under **What should change?** The modeler edits the model
+there is, sees pictures of it before and after, and keeps the rest, movement
+included. The model you have stays in use until the changed one is ready. A
+model that passed the build can go into a scene even with suggestions. **More**
+also lets you make a new model from the pictures, reuse a published one or add
+movement. Create › 3D lists the worlds using a model.
 
 **Scene** brings the models together in a Code Animation film. Set the action
 there and use **Direct** for shots and lights. Share an asset pack ZIP

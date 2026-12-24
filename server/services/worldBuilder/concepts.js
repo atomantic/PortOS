@@ -15,6 +15,7 @@ import { itemModel } from './itemModel.js';
 import { WORLD_CONCEPT_TYPES } from '../../lib/worldBuilder/worldBuilderValidation.js';
 import { getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
+import { itemDescription } from './reviewLoop.js';
 import { getWorldProject, listWorldProjectRecords, mutateWorldProject } from './store.js';
 
 async function requireProject(id) {
@@ -40,7 +41,7 @@ export async function describeConcept(ref, runs = [], options) {
   const dimensions = normalizeDimensions(record.payload?.dimensions) || null;
   const item = {
     id: record.id, name: record.name, type: record.type,
-    description: record.payload?.[record.type === 'character' ? 'physicalDescription' : 'description'] || '',
+    description: itemDescription(record),
     imageKey: frontViewSource(media, views)?.mediaKey || null, views: filled,
     pictures: Object.fromEntries(filled.map((v) => [v, views[v].mediaKey])),
     maps, passingMaps: Object.fromEntries(SURFACE_MAP_TYPES.map((type) => [type, maps.filter((m) => m.type === type && m.ok).length])),

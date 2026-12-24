@@ -23,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
 import { REFERENCE_SLOTS, REFERENCE_SLOT_LABELS } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { MAX_BUILD_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { conceptContext, sheetLines, subjectLines } from './reviewLoop.js';
+import { publishedModel } from './publishedModel.js';
+import { conceptContext, sheetLines, subjectLines, worldLines } from './reviewLoop.js';
 
 const STARTER_MODEL = fileURLToPath(new URL('../blenderModels/py/starter/model.py', import.meta.url));
 // Candidates per view and map type the modeler is shown, newest first.
@@ -33,8 +34,22 @@ const MAX_FINDINGS_SENT = 12;
 const RENDER_VIEWS = ['front', 'right', 'back', 'left', 'three-quarter'];
 const needsWork = (review) => review.verdict === 'needs-work' && review.findings.some((f) => f.severity !== 'minor');
 
-/** The concept's item and the images the modeler sees: every view, then its passing map candidates. */
-export const modelerContext = (catalogId) => conceptContext(catalogId, { mapsPerType: MODELER_MAPS_PER_TYPE, skipFailed: true });
+/** The concept's item, its world and the images the modeler sees: every view, then its passing map candidates. */
+export const modelerContext = async (catalogId, project) => ({
+  ...await conceptContext(catalogId, { mapsPerType: MODELER_MAPS_PER_TYPE, skipFailed: true }), project,
+});
+
+/** What a change starts from: the person's words, the published model, the views, and pictures of the model as it is. */
+export async function changeContext(project, catalogId, change) {
+  const [base, model] = await Promise.all([modelerContext(catalogId, project), publishedModel(project, catalogId, 'Make the model before changing it.')]);
+  const renders = await readRenders(model.blenderModelId, model.publishedBuildId, 'the model before the change');
+  // The maps were for the shape, which is built.
+  return { ...base, ...model, change, images: [...base.images.filter((image) => !image.type), ...renders] };
+}
+
+/** The images of one request: the run's own, then renders of the last build when a reviewer sent it back. */
+export const workImages = (context, previous) => [...context.images, ...(previous?.renders || [])];
+export const imageLines = (images) => images.map(({ label, mediaKey }, index) => `${index + 1}. ${label}${mediaKey ? ` [${mediaKey}]` : ''}`);
 
 const CONTRACT = [
   'Write src/model.py for a PortOS Blender model. PortOS runs it in Blender, measures it, exports model.glb and re-imports it to check it.',
@@ -45,29 +60,34 @@ const CONTRACT = [
   '- Apply scale or build at size; never mirror with a negative scale. The scene starts empty. ctx has workspace, src, out_dir, quality ("draft" or "full"), log(message).',
   '- Use only bpy, bmesh, mathutils and the Python standard library math. Read and write no files, start no processes and use no network.',
   '- Give parts plain Principled BSDF materials with the colours of the reference views. Keep the triangle budget modest (a prop a few thousand, a figure under 30000).',
-  'Use the depth maps (nearer is lighter) and normal maps for the shape and depth of each view, and the masks for the silhouette. Some candidates are poor: compare them with the view and use the ones that agree with it.',
 ].join('\n');
+const MAPS = 'Use the depth maps (nearer is lighter) and normal maps for the shape and depth of each view, and the masks for the silhouette. Some candidates are poor: compare them with the view and use the ones that agree with it.';
 
 /** The modeler prompt; a retry adds the previous script and its build report's errors. */
 export async function buildModelerPrompt(context, { previous = null } = {}) {
-  const starter = await readFile(STARTER_MODEL, 'utf8');
+  const { change } = context;
   const lines = [
-    'You are the modeler for a 3D world. Build this subject as a Blender model.',
+    `You are the modeler for a 3D world. ${change ? 'Change this Blender model the way the person asks.' : 'Build this subject as a Blender model.'}`,
+    ...worldLines(context.project),
     ...subjectLines(context),
     `Views with an image: ${REFERENCE_SLOTS.filter((slot) => context.views[slot]).map((slot) => REFERENCE_SLOT_LABELS[slot]).join(', ')}.`,
     ...sheetLines(context),
     'Attached images, in order:',
-    ...context.images.map((image, index) => `${index + 1}. ${image.label} [${image.mediaKey}]`),
+    ...imageLines(workImages(context, previous)),
     '',
     CONTRACT,
+    ...(context.images.some((image) => image.type) ? [MAPS] : []),
     '',
-    'A working example (a three-part desk lamp):',
-    '```python',
-    starter.trim(),
-    '```',
   ];
+  if (change) {
+    lines.push(`What to change: ${change}`,
+      'Change only that. Keep everything else as it is: the other parts, their ids and materials, the size unless the change needs another, and any controls, actions and pose(ctx, action, t).');
+    if (!previous) lines.push('The model.py that builds it now:', '```python', context.modelPy.trim(), '```');
+  } else {
+    lines.push('A working example (a three-part desk lamp):', '```python', (await readFile(STARTER_MODEL, 'utf8')).trim(), '```');
+  }
   if (previous?.review) {
-    lines.push('', 'Your previous model.py built, and a reviewer compared renders of it with the views. Their findings, most severe first:',
+    lines.push('', 'Your previous model.py built, and a reviewer compared renders of it with the views. The last images are those renders, so look at your model yourself. The findings, most severe first:',
       findingsBrief(previous.review), 'Previous model.py:', '```python', previous.modelPy.trim(), '```',
       'Fix the blocker and major findings and keep what was right.');
   } else if (previous) {
@@ -133,31 +153,35 @@ export async function waitForBlenderBuild(modelId, buildId, signal) {
   }, signal);
 }
 
+/** The pictures PortOS has of one build, as images for a prompt. */
+async function readRenders(modelId, buildId, what) {
+  const { resolveBlenderModelReviewFile } = await import('../blenderModels/review.js');
+  const renders = await Promise.all(RENDER_VIEWS.map(async (view) => {
+    const file = await resolveBlenderModelReviewFile(modelId, buildId, `${view}-textured.png`).catch(() => null);
+    return file ? { label: `${what} from the ${view}`, path: file.absolute } : null;
+  }));
+  return renders.filter(Boolean);
+}
+
 /**
  * The review renders of a completed build: PortOS renders them right after the
  * build, so wait for its jobs to settle. Returns `[{ label, path }]`, empty when
  * none rendered (no ffmpeg is fine; a failed render leaves none).
  */
 export async function buildRenders(modelId, buildId, signal) {
-  const [{ blenderModelJobsSettled }, { resolveBlenderModelReviewFile }] = await Promise.all([
-    import('../blenderModels/jobs.js'), import('../blenderModels/review.js'),
-  ]);
+  const { blenderModelJobsSettled } = await import('../blenderModels/jobs.js');
   signal.throwIfAborted();
   await new Promise((resolve, reject) => {
     const onAbort = () => reject(signal.reason ?? new Error('aborted'));
     signal.addEventListener('abort', onAbort, { once: true });
     blenderModelJobsSettled(modelId).then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
   });
-  const renders = await Promise.all(RENDER_VIEWS.map(async (view) => {
-    const file = await resolveBlenderModelReviewFile(modelId, buildId, `${view}-textured.png`).catch(() => null);
-    return file ? { label: `render of the model from the ${view}`, path: file.absolute } : null;
-  }));
-  return renders.filter(Boolean);
+  return readRenders(modelId, buildId, 'render of the model');
 }
 
-/** The reviewer's images: the concept's view images, then renders of the built model. */
+/** The reviewer's images: the concept's view images (and the model before a change), then renders of the built model. */
 export const modelReviewImages = (context, renders) => [
-  ...context.images.filter((image) => !image.type).map((image) => ({ label: `${image.label} (reference)`, path: image.path })),
+  ...context.images.filter((image) => !image.type).map((image) => (image.mediaKey ? { label: `${image.label} (reference)`, path: image.path } : image)),
   ...renders,
 ];
 
@@ -171,6 +195,8 @@ export function buildModelReviewPrompt(context, renders) {
     '',
     'The renders use flat light and the model\'s own colours. Judge silhouette, proportions, size, part placement and colours against the references.',
     'A blocker means the model is not recognisably the subject; major means a clearly wrong shape, part or proportion; minor is a detail.',
+    ...(context.change ? [`The person asked for this change: ${context.change}`,
+      'Judge first whether it was made and the rest kept as it was. Where the change departs from the references, the change is right. If it was not made, that is a blocker.'] : []),
     'Write each summary and suggested fix as a short, plain sentence for the person looking at the model. Report visible differences only. Preserve the subject’s actual anatomy.',
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<part or view>","summary":"…","suggestedFix":"…"}]}',
   ].join('\n');
@@ -204,7 +230,7 @@ async function buildFindings(modelId, build) {
  * Save one build's GLB on the catalog item. `builtFrom` is the view images the
  * modeler was given (the run's input snapshot), not the slots as they are now,
  * so a view replaced during the build leaves this model out of date. `extra`
- * adds library fields; a rig passes the `builtFrom` of the model it rigged.
+ * adds library fields; a rig or a change passes the `builtFrom` of the model it started from.
  */
 export async function saveModelToCatalog(item, views, modelId, buildId, extra = {}) {
   const [{ getBlenderModelBuildFile }, { uploadIngredientMediaFile }] = await Promise.all([
@@ -222,7 +248,7 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
 }
 
 /**
- * Run the modeler → build → review loop for one concept. `ask(prompt)` asks
+ * Run the modeler → build → review loop for one concept. `ask(prompt, images)` asks
  * the modeler; `review(prompt, images)` asks the reviewer and returns
  * `{ verdict, findings }`, or is null to skip the review. `record(patch)`
  * stores progress on the run. A build with errors goes back to the modeler
@@ -231,11 +257,11 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
  * is published even when the review rounds run out, with its findings kept;
  * with none, nothing is published and the last good model stays, its source
  * included. A model never published keeps its last script, to be fixed by hand.
- * A rig run (#25622) reuses the loop: `retryPrompt(previous)` writes the next
+ * A rig (#25622) or a change to a model reuses the loop: `retryPrompt(previous)` writes the next
  * prompt, `checkBuild(modelId, build)` adds error findings a clean build can
  * still have, `catalogLibrary(modelId, build)` adds fields to the saved
- * model's catalog media, and `seedModelPy` is the source a rig of a shared
- * model starts from. Returns the run's final fields; `error` is set when the
+ * model's catalog media, and `seedModelPy` is the source a rig or change of a
+ * shared model starts from. Returns the run's final fields; `error` is set when the
  * model was published but could not be saved on the catalog item.
  */
 export async function runAssetBuild({
@@ -295,12 +321,17 @@ export async function runAssetBuild({
   async function buildLoop() {
     const attempts = [];
     let nextPrompt = prompt;
+    let nextImages = workImages(context);
     let choice = { mapsUsed: {}, notes: '' };
     let reviewRounds = 0;
     let clean = null;
+    const retry = async (previous) => {
+      nextPrompt = await retryPrompt(previous);
+      nextImages = workImages(context, previous);
+    };
     for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS + MAX_REVIEW_ROUNDS; attempt += 1) {
       signal.throwIfAborted();
-      const answer = parseModelerAnswer(await ask(nextPrompt));
+      const answer = parseModelerAnswer(await ask(nextPrompt, nextImages.map((image) => image.path)));
       if (!answer) throw new Error('The modeler did not answer with a model.py that defines describe(ctx) and build(ctx).');
       signal.throwIfAborted();
       choice = { mapsUsed: answer.mapsUsed, notes: answer.notes };
@@ -325,7 +356,7 @@ export async function runAssetBuild({
       const errorAttempts = attempts.filter((a) => !a.publishable).length;
       if (!entry.publishable) {
         if (errorAttempts >= MAX_BUILD_ATTEMPTS) break;
-        nextPrompt = await retryPrompt({ modelPy: answer.modelPy, error: build.error, findings: findings.filter((f) => f.severity === 'error') });
+        await retry({ modelPy: answer.modelPy, error: build.error, findings: findings.filter((f) => f.severity === 'error') });
         continue;
       }
       clean = { build, choice, modelPy: answer.modelPy };
@@ -341,7 +372,7 @@ export async function runAssetBuild({
       await record({ attempts, ...choice });
       if (!needsWork(verdict) || reviewRounds >= MAX_REVIEW_ROUNDS) break;
       reviewRounds += 1;
-      nextPrompt = await retryPrompt({ modelPy: answer.modelPy, review: verdict.findings });
+      await retry({ modelPy: answer.modelPy, review: verdict.findings, renders });
     }
     if (!clean) {
       const next = await restoreSource() ? 'The published model and its source were kept. Try again.' : 'Open it in the Blender model editor or try again.';

@@ -13,6 +13,7 @@ import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import {
   LOCAL_SURFACE_MAP_MODE, REFERENCE_SLOTS, REFERENCE_SLOT_LABELS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, mapCandidates, normalizeDimensions, viewImages,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { getCatalogType } from '../../lib/catalog/catalogTypes.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -59,11 +60,26 @@ export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, s
 export const sheetLines = ({ views }) => (views?.sheet
   ? ['The reference sheet shows the subject from several angles in separate panels of one image, and each of its maps covers every panel.'] : []);
 
+/** How an item looks, in the words of its catalog record. */
+export const itemDescription = (item) => String(item.payload?.[getCatalogType(item.type)?.primaryContentKey] || '').trim();
+
+/** The world an item belongs to: its name, description and the saved copy of its universe's and mood board's style. */
+export function worldLines({ name, description, style }) {
+  const { universe, moodBoard } = style?.styleSnapshot || {};
+  const sources = [['Universe', universe], ['Mood board', moodBoard]].filter(([, source]) => source?.text);
+  return [
+    `World: ${name}${description ? `. ${description}` : ''}`,
+    ...(sources.length ? ['Style to match:', ...sources.map(([label, source]) => `${label} "${source.name}": ${source.text}`)] : []),
+  ];
+}
+
 export function subjectLines({ item }) {
   const dims = normalizeDimensions(item.payload?.dimensions);
   const size = dims ? Object.entries(dims).map(([k, v]) => `${k.replace(/M$/, '')} ${v} m`).join(', ') : (item.payload?.size || 'not given');
+  const looks = itemDescription(item);
   return [
     `Subject: ${item.name} (${TYPE_NOUN[item.type] || item.type}).`,
+    ...(looks ? [`How it looks: ${looks}`] : []),
     `Real-world size: ${size}.`,
   ];
 }
