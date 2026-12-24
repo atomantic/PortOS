@@ -131,7 +131,7 @@ describe('ScheduleTab on-demand feedback', () => {
         </Routes>
       </MemoryRouter>
     );
-    await user.click(await screen.findByRole('link', { name: 'Agent Ops → Config' }));
+    await user.click(await screen.findByRole('link', { name: 'Chief of Staff → Config' }));
     expect(screen.getByRole('heading', { name: 'CoS configuration' })).toBeVisible();
   });
 
@@ -331,9 +331,9 @@ describe('ScheduleTab on-demand feedback', () => {
       { silent: true },
     ));
     expect(toast.error).toHaveBeenCalledWith(
-      'Queued review request for Example App — but the Agent Ops daemon is stopped, so it will not run until you start it',
+      'Queued review request for Example App — but Chief of Staff is stopped, so it will not run until you start it',
     );
-    expect(await screen.findByText(/Agent Ops daemon is stopped/)).toBeVisible();
+    expect(await screen.findByText(/Chief of Staff is stopped/)).toBeVisible();
   });
 });
 

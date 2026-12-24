@@ -65,7 +65,7 @@ export default function RepoIntakeOptions({ idPrefix, repo, options, toggle, ...
       {options.learn && <RepoStudyFields idPrefix={idPrefix} {...studyFields} />}
       {REPO_INTAKE_OPTIONS.some(({ key }) => options[key]) && (
         <p className="text-xs text-gray-500">
-          An Agent Ops agent starts once the clone finishes — track it in Chief of Staff.
+          An agent starts once the clone finishes — track it in Chief of Staff.
         </p>
       )}
     </div>

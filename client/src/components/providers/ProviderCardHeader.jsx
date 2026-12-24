@@ -6,7 +6,7 @@ import ProviderRuntimeBadge from './ProviderRuntimeBadge';
 
 // One phrasing for "this command isn't on the CoS Agent Runner's allowlist".
 // The editor states the same thing in its own inline banner, with repair actions.
-const RUNNER_NOT_ALLOWED_HINT = 'This command is rejected by the Agent Ops Runner (/spawn and /spawn-tui). Use a bare allowlisted command or configure PORTOS_COS_TRUSTED_BIN_DIRS — open Edit to migrate. The provider still works in direct-spawn mode.';
+const RUNNER_NOT_ALLOWED_HINT = 'This command is rejected by the Chief of Staff Runner (/spawn and /spawn-tui). Use a bare allowlisted command or configure PORTOS_COS_TRUSTED_BIN_DIRS — open Edit to migrate. The provider still works in direct-spawn mode.';
 
 export default function ProviderCardHeader({
   provider,

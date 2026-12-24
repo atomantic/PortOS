@@ -80,7 +80,7 @@ it('queues only the chosen comparison model, regardless of filtered efforts, and
   expect(triggerCosOnDemandTask).toHaveBeenCalledWith('model-comparison-refresh', null, { targetModels: ['example-model-1.2'], silent: true });
   expect(button).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Research other-model' }));
-  await screen.findByText(/Research request queued in Agent Ops/);
+  await screen.findByText(/Research request queued/);
   expect(triggerCosOnDemandTask).toHaveBeenLastCalledWith('model-comparison-refresh', null, { targetModels: ['other-model'], silent: true });
   finish({ success: true, request: { id: 'demand-example' } });
   await waitFor(() => expect(button).toHaveTextContent('Research requested'));

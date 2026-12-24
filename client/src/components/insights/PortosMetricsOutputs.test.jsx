@@ -12,7 +12,7 @@ describe('PortosMetricsOutputs', () => {
       creativeDirector: { status: 'unavailable', reason: 'creativeDirector-read-failed' },
       persistentMind: { status: 'disabled' },
     }} />);
-    const runs = screen.getByText('Agent Ops agent runs').closest('li');
+    const runs = screen.getByText('Agent runs').closest('li');
     expect(within(runs).getByRole('row', { name: '30 days 9 7' })).toBeTruthy();
     expect(within(runs).queryByText('Rated')).toBeNull();
     const card = screen.getByText('Media Gen renders').closest('li');

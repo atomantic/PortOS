@@ -29,9 +29,9 @@ const normalizeCapabilities = (value) => ({
 });
 
 const OPTIONS = [
-  { group: 'work', key: 'createTasks', label: 'Allow mind to queue Agent Ops agent tasks', hint: 'Queue a task on an authorized app. Budget, review, CI, and landing policy still apply. Model choice is the allowlist below, or every configured coding model when that list is empty.' },
+  { group: 'work', key: 'createTasks', label: 'Allow mind to queue agent tasks', hint: 'Queue a task on an authorized app. Budget, review, CI, and landing policy still apply. Model choice is the allowlist below, or every configured coding model when that list is empty.' },
   { group: 'work', key: 'fileIssues', label: 'Allow mind to read and file GitHub/GitLab issues', hint: 'Read and file issues on authorized trackers. No edits, comments, or closes.' },
-  { group: 'work', key: 'auditReports', label: 'Allow private Agent Ops process audits', hint: 'Review up to three finished jobs per turn. Filing a finding needs the issue grant.' },
+  { group: 'work', key: 'auditReports', label: 'Allow private agent process audits', hint: 'Review up to three finished jobs per turn. Filing a finding needs the issue grant.' },
   { group: 'work', key: 'repairManagedMkserve', label: 'Allow Mind to repair the local mkserve engine cache', hint: 'One local repair per pinned bundle, only for a stopped PortOS-owned mkserve. Requires the PortOS maintainer role and PortOS reads. No downloads or restarts.' },
   { group: 'work', key: 'manageToolRecipes', label: 'Allow mind to manage saved tool recipes', hint: 'Lets the mind edit recipes. You can edit the library with this off. Reads still need their own grants.' },
   { group: 'records', key: 'readPortos', label: 'Allow bounded PortOS reads', hint: 'Brain, goals, journal, calendar, health, feed, catalog, and runtime.' },

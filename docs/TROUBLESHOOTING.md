@@ -211,7 +211,7 @@ node scripts/ensure-deps.js
 node scripts/pm2-cli.js restart portos-cos
 ```
 
-### CoS Runner Command Allowlist and Trusted Directories
+### Chief of Staff Runner Command Allowlist and Trusted Directories
 
 `portos-cos` enforces bearer authentication (`data/cos/.runner-auth-token` or
 `PORTOS_COS_RUNNER_TOKEN`) and a strict executable boundary on `/spawn` and

@@ -725,7 +725,7 @@ describe('CoS Schedule Routes', () => {
     });
 
     it('should return 409 when triggerOnDemandTask returns an error', async () => {
-      taskSchedule.triggerOnDemandTask.mockResolvedValue({ error: 'Improvement is disabled — enable it in CoS → Config to run on-demand tasks' });
+      taskSchedule.triggerOnDemandTask.mockResolvedValue({ error: 'Improvement is disabled — enable it in Chief of Staff → Config to run on-demand tasks' });
 
       const response = await request(app)
         .post('/api/cos/schedule/trigger')

@@ -37,7 +37,7 @@ const renderSettledEmptyAgentsTab = async () => {
   await act(async () => {
     await Promise.all(mountReads.flatMap(read => read.mock.results.map(result => result.value)));
   });
-  expect(screen.getByText('No active agents. Start Agent Ops and add tasks to see agents working.')).toBeInTheDocument();
+  expect(screen.getByText('No active agents. Start Chief of Staff and add tasks to see agents working.')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: /Completed Agents/ })).toBeNull();
   return result;
 };
@@ -388,7 +388,7 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
     });
 
     const expectConfirmedValues = () => {
-      const mode = screen.getByRole('group', { name: 'CoS auto-run mode' });
+      const mode = screen.getByRole('group', { name: 'Chief of Staff auto-run mode' });
       expect(within(mode).getByRole('button', { name: 'Dry-run' })).toHaveAttribute('aria-pressed', 'true');
       const domain = within(mode.closest('article'));
       expect(domain.getByRole('spinbutton', { name: 'Actions/day' })).toHaveValue(7);

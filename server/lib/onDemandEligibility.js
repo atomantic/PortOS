@@ -42,8 +42,8 @@ function improvementVerdict(improvementEnabled) {
   return unavailable(
     STEP_UNAVAILABLE.IMPROVEMENT_DISABLED,
     improvementEnabled === null
-      ? 'CoS state could not be read, so Improvement cannot be confirmed'
-      : 'Improvement is disabled — enable it in CoS → Config to run on-demand tasks',
+      ? 'Chief of Staff state could not be read, so Improvement cannot be confirmed'
+      : 'Improvement is disabled — enable it in Chief of Staff → Config to run on-demand tasks',
   );
 }
 

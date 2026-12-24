@@ -346,7 +346,7 @@ describe('domain guardrails and embeddings', () => {
     api.updateCosConfig.mockResolvedValue({ ...config, domainAutonomy: { cos: 'off' } });
     renderConfig();
 
-    fireEvent.click(within(screen.getByRole('group', { name: 'CoS auto-run mode' })).getByRole('button', { name: 'Off' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Chief of Staff auto-run mode' })).getByRole('button', { name: 'Off' }));
 
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
       { domainAutonomy: { cos: 'off' } },
@@ -360,7 +360,7 @@ describe('domain guardrails and embeddings', () => {
       .mockRejectedValueOnce(new Error('autonomy save failed'))
       .mockResolvedValue({ ...config, domainAutonomy: { cos: 'off' } });
     renderConfig({ config: savedConfig });
-    const group = within(screen.getByRole('group', { name: 'CoS auto-run mode' }));
+    const group = within(screen.getByRole('group', { name: 'Chief of Staff auto-run mode' }));
     const off = group.getByRole('button', { name: 'Off' });
     const dryRun = group.getByRole('button', { name: 'Dry-run' });
 
@@ -384,7 +384,7 @@ describe('domain guardrails and embeddings', () => {
     const newer = Promise.withResolvers();
     api.updateCosConfig.mockReturnValueOnce(first.promise).mockReturnValueOnce(newer.promise);
     renderConfig({ config: { ...config, domainAutonomy: { cos: 'execute' } } });
-    const group = within(screen.getByRole('group', { name: 'CoS auto-run mode' }));
+    const group = within(screen.getByRole('group', { name: 'Chief of Staff auto-run mode' }));
     const off = group.getByRole('button', { name: 'Off' });
     const dryRun = group.getByRole('button', { name: 'Dry-run' });
     const execute = group.getByRole('button', { name: 'Execute' });
@@ -415,9 +415,9 @@ describe('domain guardrails and embeddings', () => {
     });
 
     const group = screen.getByRole('group', { name: 'Creative orchestrator mode' });
-    const inheritButton = within(group).getByRole('button', { name: 'Inherit CoS auto-run' });
+    const inheritButton = within(group).getByRole('button', { name: 'Inherit Chief of Staff' });
     expect(inheritButton).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/Inheriting Agent Ops \(Dry-run\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Inheriting Chief of Staff \(Dry-run\)/)).toBeInTheDocument();
 
     fireEvent.click(within(group).getByRole('button', { name: 'Execute' }));
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
@@ -427,14 +427,14 @@ describe('domain guardrails and embeddings', () => {
 
     rerender(configTree({ config: { ...config, domainAutonomy: { cos: 'dry-run', creative: 'execute' } } }));
     expect(within(group).getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(group).getByRole('button', { name: 'Inherit CoS auto-run' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(group).getByRole('button', { name: 'Inherit Chief of Staff' })).toHaveAttribute('aria-pressed', 'false');
 
-    fireEvent.click(within(group).getByRole('button', { name: 'Inherit CoS auto-run' }));
+    fireEvent.click(within(group).getByRole('button', { name: 'Inherit Chief of Staff' }));
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenLastCalledWith(
       { domainAutonomy: { creative: null } },
       { silent: true },
     ));
-    expect(within(group).getByRole('button', { name: 'Inherit CoS auto-run' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'Inherit Chief of Staff' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('saves the recommended embedding model to the shared settings.embeddings store, not CoS config', async () => {
@@ -655,7 +655,7 @@ describe('heading hierarchy and section labels', () => {
 describe('active autonomy mode text contrast tokens', () => {
   it('uses the on-warning token for the active Dry-run mode', async () => {
     renderConfig({ config: { ...config, domainAutonomy: { cos: 'dry-run' } } });
-    const dryRun = within(await screen.findByRole('group', { name: 'CoS auto-run mode' })).getByRole('button', { name: 'Dry-run' });
+    const dryRun = within(await screen.findByRole('group', { name: 'Chief of Staff auto-run mode' })).getByRole('button', { name: 'Dry-run' });
     expect(dryRun).toHaveAttribute('aria-pressed', 'true');
     expect(dryRun).toHaveClass('text-port-on-warning');
     expect(dryRun).not.toHaveClass('text-port-bg');
@@ -663,7 +663,7 @@ describe('active autonomy mode text contrast tokens', () => {
 
   it('uses the on-success token for the active Execute mode', async () => {
     renderConfig({ config: { ...config, domainAutonomy: { cos: 'execute' } } });
-    const execute = within(await screen.findByRole('group', { name: 'CoS auto-run mode' })).getByRole('button', { name: 'Execute' });
+    const execute = within(await screen.findByRole('group', { name: 'Chief of Staff auto-run mode' })).getByRole('button', { name: 'Execute' });
     expect(execute).toHaveAttribute('aria-pressed', 'true');
     expect(execute).toHaveClass('text-port-on-success');
     expect(execute).not.toHaveClass('text-white');

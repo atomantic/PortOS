@@ -197,7 +197,7 @@ describe('LoomEditorialAutomation', () => {
     const toggle = await screen.findByLabelText(/improve fableloom itself/i);
     expect(toggle).not.toBeChecked();
     await user.click(toggle);
-    expect(screen.getByText(/queues a deduplicated worktree \+ PR Agent Ops task for automated implementation/i)).toBeInTheDocument();
+    expect(screen.getByText(/queues a deduplicated worktree \+ PR agent task for automated implementation/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start editor autopilot' }));
 
     await waitFor(() => expect(startLoomEditorialAutopilot).toHaveBeenCalledWith(
@@ -221,7 +221,7 @@ describe('LoomEditorialAutomation', () => {
     renderPanel();
 
     expect(await screen.findByText(/Queued a FableLoom improvement \(prompt\)/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review Agent Ops task' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Review Chief of Staff task' })).toHaveAttribute(
       'href',
       '/cos/tasks?task=sys-example&source=internal',
     );

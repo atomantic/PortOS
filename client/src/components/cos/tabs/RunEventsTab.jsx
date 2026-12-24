@@ -187,7 +187,7 @@ export default function RunEventsTab() {
         <div>
           <h2 className="text-lg font-semibold text-port-text">Run Event Ledger</h2>
           <p className="text-sm text-port-text-muted">
-            The ordered lifecycle stream behind every Agent Ops run, and the status derived by replaying it.
+            The ordered lifecycle stream behind every agent run, and the status derived by replaying it.
           </p>
         </div>
         <button
@@ -226,7 +226,7 @@ export default function RunEventsTab() {
 
       {projections.length === 0 ? !loadError && !loading && (
         <Banner tone="info">
-          No lifecycle events recorded yet. The ledger fills as Agent Ops agents spawn, hand off, pause, and finish.
+          No lifecycle events recorded yet. The ledger fills as agents spawn, hand off, pause, and finish.
         </Banner>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">

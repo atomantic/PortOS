@@ -270,7 +270,7 @@ describe('AutopilotPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /options/i }));
     // uncheck draft visuals, check file-gaps
     fireEvent.click(screen.getByLabelText(/Draft cover \+ all interior pages/i));
-    fireEvent.click(screen.getByLabelText(/File Agent Ops tasks for gaps/i));
+    fireEvent.click(screen.getByLabelText(/File agent tasks for gaps/i));
     fireEvent.click(screen.getByRole('button', { name: /run autopilot/i }));
     await waitFor(() => expect(startPipelineAutopilot).toHaveBeenCalledWith(
       's1', { includeVisual: false, fileGaps: true }, { silent: true },
@@ -764,7 +764,7 @@ describe('AutopilotPanel', () => {
     await waitFor(() => expect(getPipelineAutopilotStatus).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /options/i }));
     expect(screen.getByRole('checkbox', { name: /draft cover \+ all interior pages/i })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /file Agent Ops tasks for gaps/i })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /file agent tasks for gaps/i })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: /resume autopilot/i }));
     await waitFor(() => expect(startPipelineAutopilot).toHaveBeenCalledWith(
       's1', { includeVisual: false, fileGaps: true }, { silent: true },
@@ -1137,7 +1137,7 @@ describe('AutopilotPanel', () => {
       };
       renderPanel({ id: 's1', targetFormat: 'comic' });
       await waitFor(() => expect(toast).toHaveBeenCalledWith(
-        expect.stringMatching(/Filed a PortOS fix task \(editorial-check\).*approve it in Agent Ops/i),
+        expect.stringMatching(/Filed a PortOS fix task \(editorial-check\).*approve it in Chief of Staff/i),
       ));
     });
 
@@ -1150,7 +1150,7 @@ describe('AutopilotPanel', () => {
           selfImprove: { verdict: 'pipeline', area: 'runner', title: 'Retry budget is never applied', filed: true },
         },
       });
-      expect(await screen.findByText(/Filed a PortOS fix task \(runner\).*approve it in Agent Ops/i)).toBeInTheDocument();
+      expect(await screen.findByText(/Filed a PortOS fix task \(runner\).*approve it in Chief of Staff/i)).toBeInTheDocument();
     });
 
     it('says nothing when the verdict was that the story, not the code, needs work', async () => {

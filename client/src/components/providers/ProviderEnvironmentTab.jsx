@@ -42,7 +42,7 @@ export default function ProviderEnvironmentTab({
         {blockedEnvKeys.length > 0 && (
           <Banner tone="warning" icon={AlertTriangle} className="mb-3">
             <p>
-              The Agent Ops Runner strips <code className="font-mono">{blockedEnvKeys.join(', ')}</code> before
+              The Chief of Staff Runner strips <code className="font-mono">{blockedEnvKeys.join(', ')}</code> before
               resolving or spawning commands (it always uses its own trusted <code className="font-mono">PATH</code>).
               Direct (non-runner) spawns still receive these entries.
             </p>

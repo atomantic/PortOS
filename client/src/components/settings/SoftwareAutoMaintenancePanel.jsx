@@ -15,7 +15,7 @@ const SKIP_LABELS = {
   busy: 'Waiting for the system to go idle',
   'no-categories-enabled': 'No maintenance categories enabled',
   'up-to-date': 'Everything enabled is current',
-  'harness-busy': 'Skipped a harness with an active Agent Ops agent',
+  'harness-busy': 'Skipped a harness with an active agent',
   'activity-unknown': 'Could not read the activity snapshot',
   'launch-failed': 'The last automatic run failed',
   'runtime-persistence-unavailable': 'Could not save maintenance state',
@@ -44,7 +44,7 @@ const CATEGORIES = [
     key: 'updateHarnesses',
     homebrew: false,
     label: 'Update coding-agent harnesses',
-    hint: 'Updates installed, enabled CLI harnesses when no active Agent Ops agent is running on that harness.',
+    hint: 'Updates installed, enabled CLI harnesses when no active agent is running on that harness.',
   },
 ];
 

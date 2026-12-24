@@ -967,10 +967,10 @@ describe('harness context editor', () => {
       });
 
       switchTab('Environment');
-      expect(screen.getByText(/Agent Ops Runner strips/i)).toBeInTheDocument();
+      expect(screen.getByText(/Chief of Staff Runner strips/i)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Remove runner-blocked variables/i }));
 
-      expect(screen.queryByText(/Agent Ops Runner strips/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Chief of Staff Runner strips/i)).not.toBeInTheDocument();
       expect(screen.getByLabelText('FOO value')).toHaveValue('bar');
       expect(screen.queryByLabelText('Path value')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('NODE_OPTIONS value')).not.toBeInTheDocument();

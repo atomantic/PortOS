@@ -123,7 +123,7 @@ export default function RunTaskButton({
         {lastRequest && <CheckCircle2 size={12} className="shrink-0" />}
         <span>{triggering ? 'Sending request' : lastRequest}</span>
       </span>
-      {lastRequest && <span className="text-gray-400">Checks and available capacity determine when {programmatic ? 'work starts' : 'an agent appears'}. See Agent Ops for progress.</span>}
+      {lastRequest && <span className="text-gray-400">Checks and available capacity determine when {programmatic ? 'work starts' : 'an agent appears'}. See Chief of Staff for progress.</span>}
     </span>
   );
 
