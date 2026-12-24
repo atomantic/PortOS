@@ -19,7 +19,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-conversation-text-') }));
 vi.mock('../../lib/pgFileFacade.js', async (importOriginal) => ({ ...await importOriginal(), isFileBackend: () => false }));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
-vi.mock('../sharing/peerSync.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
+vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('./conversationTextDb.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
