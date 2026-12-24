@@ -34,6 +34,7 @@ import * as journal from './brain/brainJournal.js';
 import { getPerson } from './tribe.js';
 import { getProviderById } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
+import { purgeStoredRunsBySource } from './privacy/runPurge.js';
 import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
 
 const SETTINGS_FILE = join(PATHS.brain, 'activity-digest-settings.json');
@@ -301,6 +302,9 @@ async function generateNarrative(template, date, settings) {
 const openDrafts = new Set();
 const withDigestWrite = createMutex();
 
+// Run history keeps the exact prompt of each narrative, whichever day it was for.
+const purgeNarrativeRuns = () => purgeStoredRunsBySource('activity-digest', { runsPath: PATHS.runs });
+
 // Whether an event came from a Google account. A calendar event names only its
 // account, so it counts as Google unless that account is a known Outlook one.
 async function googleEventCheck(events) {
@@ -343,15 +347,20 @@ function writeDigestSection(date, { forModels, google }, narrative = null) {
  * sync between machines but the Timeline does not, so another day's digest may
  * come from events this machine never had.
  *
- * Every day is attempted; a failure is then thrown so the user learns that a
+ * The saved narrative runs quote the same events, so they go too, all of them:
+ * they are only a record of what was sent (#26116).
+ *
+ * Every step is attempted; a failure is then thrown so the user learns that a
  * copy may remain.
  */
 export async function refreshDigestsAfterErase(days = []) {
+  if (!days.length) return;
   for (const draft of openDrafts) {
     if (days.includes(draft.date)) draft.erased = true;
   }
   let refreshed = 0;
   const errors = [];
+  await purgeNarrativeRuns().catch((err) => { errors.push(err); });
   for (const date of days) {
     await withDigestWrite(async () => {
       const entry = await journal.getJournal(date);
@@ -362,7 +371,7 @@ export async function refreshDigestsAfterErase(days = []) {
   }
   if (refreshed) console.log(`🗓️  Activity digest refreshed for ${refreshed} day(s) after an erase`);
   if (errors.length) {
-    console.error(`❌ Activity digest refresh failed for ${errors.length} day(s) after an erase: ${errors[0].message}`);
+    console.error(`❌ Activity digest cleanup after an erase failed in ${errors.length} step(s): ${errors[0].message}`);
     throw errors[0];
   }
 }
@@ -412,6 +421,8 @@ async function draftDigest(draft, { recordRun }) {
     // With no events this clears a stale section from a previous draft.
     await writeDigestSection(date, digest, narrative);
   });
+  // Its own run may have started after the erase removed the others.
+  if (draft.erased) await purgeNarrativeRuns();
   if (recordRun) await stampRun(date);
 
   if (!digest.eventCount) {

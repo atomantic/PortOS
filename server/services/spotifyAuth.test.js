@@ -71,6 +71,15 @@ describe('clearAuth', () => {
     mocks.eraseEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
     await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
     expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
+    expect(mocks.aggregateTwinEvidence).toHaveBeenLastCalledWith({ erased: true, deleted: 1 });
+  });
+
+  it('refreshes the taste evidence also when the digest cleanup fails, and reports that failure', async () => {
+    mocks.eraseEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
+    refreshDigestsAfterErase.mockRejectedValueOnce(new Error('Storage unavailable'));
+    mocks.aggregateTwinEvidence.mockClear();
+    await expect(clearAuth()).rejects.toThrow('Storage unavailable');
+    expect(mocks.aggregateTwinEvidence).toHaveBeenCalledExactlyOnceWith({ erased: true, deleted: 1 });
   });
 
   it.each([

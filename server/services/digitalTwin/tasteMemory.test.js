@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFile, rm, writeFile } from 'fs/promises';
+import { existsSync } from 'fs';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
@@ -31,7 +32,7 @@ const { getActiveTwinBriefing } = await import('./digital-twin-context.js');
 const taste = await import('../taste-questionnaire.js');
 const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
 
-const twinDir = (await import('../../lib/fileUtils.js')).PATHS.digitalTwin;
+const { digitalTwin: twinDir, runs: runsDir } = (await import('../../lib/fileUtils.js')).PATHS;
 let day = 0;
 /** `count` new commission reactions, each a day after the last. */
 function react(count, { rating = 'up', note = '', intent = 'worn tape footage' } = {}) {
@@ -174,6 +175,46 @@ describe('learning', () => {
     await learn();
     expect((await memory.getTasteMemory()).lastRun).toMatchObject({ sentPrompt: sent.prompt, status: 'too-few', newReactions: 0 });
     expect(await readFile(join(twinDir, 'taste-profile.json'), 'utf-8')).not.toContain('commission:run-1"');
+  });
+
+  describe('after the user erased listening history (#26116)', () => {
+    const savedRun = async (id, source) => {
+      await mkdir(join(runsDir, id), { recursive: true });
+      await writeFile(join(runsDir, id, 'metadata.json'), JSON.stringify({ id, source }));
+    };
+    const hasRun = (id) => existsSync(join(runsDir, id));
+
+    it('removes the saved learning runs and the last prompt, and keeps the result of the last run', async () => {
+      react(5);
+      await learn();
+      await savedRun('taste-run', 'taste-memory');
+      await savedRun('other-run', 'insights-narrative');
+      await memory.forgetSentPrompts();
+      const { lastRun } = await memory.getTasteMemory();
+      expect(lastRun).toMatchObject({ status: 'learned', newReactions: 5 });
+      expect(lastRun).not.toHaveProperty('sentPrompt');
+      expect(await readFile(join(twinDir, 'taste-memory-run.json'), 'utf-8')).not.toContain('sentPrompt');
+      expect([hasRun('taste-run'), hasRun('other-run')]).toEqual([false, true]);
+    });
+
+    it('keeps a run that was waiting for its model from saving its prompt', async () => {
+      react(5);
+      let answer;
+      fake.reply = () => new Promise((resolve) => { answer = resolve; });
+      const run = learn();
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+      await memory.forgetSentPrompts();
+      await savedRun('late-run', 'taste-memory');
+      answer([add()]);
+      expect(await run).toMatchObject({ status: 'learned' });
+      expect((await memory.getTasteMemory()).lastRun).not.toHaveProperty('sentPrompt');
+      expect(hasRun('late-run')).toBe(false);
+      // The next run reads what is left, so its prompt is kept again.
+      react(5);
+      fake.reply = () => [];
+      await learn();
+      expect((await memory.getTasteMemory()).lastRun).toHaveProperty('sentPrompt');
+    });
   });
 
   it('refuses a provider that can act on its own, and frees the next click', async () => {

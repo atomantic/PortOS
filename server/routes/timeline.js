@@ -126,14 +126,18 @@ router.delete('/events', asyncHandler(async (req, res) => {
   // clearAuth refreshes the digests and twin evidence itself, and returns no days.
   const { deleted, days } = disconnectSpotify ? await spotifyAuth.clearAuth() : await humanActivity.eraseEvents(filters);
   // Lazy imports keep activityDigest, twinEnrichment and tribe off timeline's boot closure.
-  // First, because a retry of this delete no longer knows the days; the later steps can be repeated.
-  if (days?.length) {
-    const { refreshDigestsAfterErase } = await import('../services/activityDigest.js');
-    await refreshDigestsAfterErase(days);
-  }
-  if (!disconnectSpotify && affectsTwinEvidence(filters)) {
-    const { aggregateTwinEvidence } = await import('../services/twinEnrichment.js');
-    await aggregateTwinEvidence({ erased: true });
+  // These two first, and the second also when the first fails: a retry of this delete matches no
+  // events, so it no longer knows the days or that there were any. The later steps can be repeated.
+  try {
+    if (days?.length) {
+      const { refreshDigestsAfterErase } = await import('../services/activityDigest.js');
+      await refreshDigestsAfterErase(days);
+    }
+  } finally {
+    if (!disconnectSpotify && affectsTwinEvidence(filters)) {
+      const { aggregateTwinEvidence } = await import('../services/twinEnrichment.js');
+      await aggregateTwinEvidence({ erased: true, deleted });
+    }
   }
   if (affectsTouchpoints(filters)) {
     const { deleteAutoTouchpoints } = await import('../services/tribe.js');
