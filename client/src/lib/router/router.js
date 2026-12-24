@@ -175,6 +175,11 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       return () => subscribers.delete(fn);
     },
     navigate,
+    /** Steps back to the nearest earlier entry on `pathname` (negative), or 0 when this page load has not seen one. */
+    stepsBackTo(pathname) {
+      const at = visited.findLastIndex((entry, i) => i < history.index && entry?.pathname === pathname);
+      return at < 0 ? 0 : at - history.index;
+    },
     createHref: history.createHref,
     createURL: history.createURL,
     encodeLocation: history.encodeLocation,

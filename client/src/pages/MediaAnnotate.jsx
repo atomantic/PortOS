@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams, Link, useNavigate, useLocation } from '../lib/router/index.js';
+import { useParams, useSearchParams, BackLink, Link, useNavigate, useLocation } from '../lib/router/index.js';
 import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, Maximize2, Minimize2, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import Modal from '../components/ui/Modal';
@@ -392,9 +392,9 @@ export default function MediaAnnotate() {
         onDiscard={discardAndLeave}
       />
       <div className="p-3 md:p-4 border-b border-port-border flex flex-wrap items-center gap-2 sticky top-0 bg-port-bg/95 backdrop-blur z-10">
-        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}>
+        <BackLink to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}>
           <ArrowLeft className="w-4 h-4" /> <span className="max-sm:sr-only">{backLabel}</span>
-        </Link>
+        </BackLink>
 
         {/* Draw / erase */}
         <div className="flex rounded-lg overflow-hidden border border-port-border">

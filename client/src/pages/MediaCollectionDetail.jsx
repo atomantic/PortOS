@@ -1,7 +1,7 @@
 import CollectionPrimaryControl from '../components/media/CollectionPrimaryControl';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, Link } from '../lib/router/index.js';
+import { useParams, BackLink, Link } from '../lib/router/index.js';
 import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDriveDownload, ImageUp, Inbox, LayoutGrid, Lock, Pencil, Search } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
@@ -321,7 +321,7 @@ function MediaCollectionDetailContent() {
       {loadError?.status === 404
         ? <LoadFailedState title="This collection no longer exists." />
         : <LoadFailedState title="Could not load the collection" hint={loadError?.message} onRetry={refresh} />}
-      <Link to="/media/collections" className="inline-flex items-center text-port-accent hover:underline pointer-coarse:min-h-11">← Back to collections</Link>
+      <BackLink to="/media/collections" className="inline-flex items-center text-port-accent hover:underline pointer-coarse:min-h-11">← Back to collections</BackLink>
     </div>
   );
 
@@ -375,9 +375,9 @@ function MediaCollectionDetailContent() {
     <div ref={pageFocusRef} tabIndex={-1} role="region" aria-label="Media collection" className="space-y-4">
       <PageHeader
         leading={
-          <Link to="/media/collections" className="text-gray-400 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
+          <BackLink to="/media/collections" className="text-gray-400 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
-          </Link>
+          </BackLink>
         }
         icon={isUnsorted ? Inbox : undefined}
         title={renderTitle()}
