@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { writeFileSync, readFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
+import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
@@ -171,6 +172,20 @@ describe('updateProject — lane writes', () => {
       expect(seen).toEqual([{ workId: 'work-1' }]);
     } finally {
       writersRoomEvents.off('film-cuts', listener);
+    }
+  });
+
+  it('announces each save with its new revision, and nothing for a refused one', async () => {
+    seed([{ id: 'p1', name: 'Cut', updatedAt: 'u1', schemaVersion: 2, segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] }, clips: [] }]);
+    const seen = [];
+    const listener = (event) => seen.push(event);
+    modelLifecycleEvents.on('video-timeline:changed', listener);
+    try {
+      const { updatedAt } = await updateProject('p1', { overlays: [] }, 'u1');
+      await expect(updateProject('p1', { overlays: [] }, 'u1')).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(seen).toEqual([{ id: 'p1', updatedAt }]);
+    } finally {
+      modelLifecycleEvents.off('video-timeline:changed', listener);
     }
   });
 

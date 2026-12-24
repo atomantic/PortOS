@@ -34,6 +34,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     payloadSchema: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['poster'] } }, required: ['id'], additionalProperties: false },
 
   },
+  'video-timeline:changed': {
+    direction: 'server-to-client',
+    summary: 'A Video Timeline project was saved by any client; updatedAt is its new revision. An open editor empties its undo list when the save was not its own.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' }, updatedAt: { type: 'string' } }, required: ['id', 'updatedAt'], additionalProperties: false },
+  },
   'world-project:changed': {
     direction: 'server-to-client',
     summary: 'A World Builder project was created, changed or deleted; refetch it.',

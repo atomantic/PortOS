@@ -1,22 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import useFilmBodyUndo, { FILM_UNDO_LIMIT } from './useFilmBodyUndo.js';
+import useUndoStack, { UNDO_LIMIT } from './useUndoStack.js';
 
 function setup(baseline = 'v1\nsaved') {
-  const bodyRef = { current: 'start' };
-  const restore = vi.fn((body) => { bodyRef.current = body; });
-  const hook = renderHook(({ baseline: key }) => useFilmBodyUndo({ bodyRef, baseline: key, restore }), { initialProps: { baseline } });
-  const edit = (label, body) => { let id; act(() => { id = hook.result.current.record(label); }); bodyRef.current = body; return id; };
-  return { bodyRef, restore, hook, edit };
+  let value = 'start';
+  const restore = vi.fn((before) => { value = before; });
+  const hook = renderHook(({ baseline: key }) => useUndoStack({ baseline: key, restore }), { initialProps: { baseline } });
+  const edit = (label, next) => { let id; act(() => { id = hook.result.current.record(label, value); }); value = next; return id; };
+  return { restore, hook, edit };
 }
 
-describe('useFilmBodyUndo', () => {
+describe('useUndoStack', () => {
   it('restores edits newest first', () => {
     const { hook, edit, restore } = setup();
     edit('Split shot', 'one');
     edit('Move cut', 'two');
-    expect(hook.result.current.count).toBe(2);
+    expect(hook.result.current).toMatchObject({ count: 2, label: 'Move cut' });
     act(() => { hook.result.current.undo(); });
+    expect(hook.result.current).toMatchObject({ count: 1, label: 'Split shot' });
     act(() => { hook.result.current.undo(); });
     expect(restore.mock.calls.map(([body]) => body)).toEqual(['one', 'start']);
     expect(hook.result.current.count).toBe(0);
@@ -25,10 +26,10 @@ describe('useFilmBodyUndo', () => {
 
   it('keeps only the newest 30 steps', () => {
     const { hook, edit, restore } = setup();
-    for (let i = 1; i <= FILM_UNDO_LIMIT + 5; i += 1) edit('Edit', `body-${i}`);
-    expect(hook.result.current.count).toBe(FILM_UNDO_LIMIT);
-    for (let i = 0; i < FILM_UNDO_LIMIT + 3; i += 1) act(() => { hook.result.current.undo(); });
-    expect(restore).toHaveBeenCalledTimes(FILM_UNDO_LIMIT);
+    for (let i = 1; i <= UNDO_LIMIT + 5; i += 1) edit(`Edit ${i}`, `body-${i}`);
+    expect(hook.result.current).toMatchObject({ count: UNDO_LIMIT, label: `Edit ${UNDO_LIMIT + 5}` });
+    for (let i = 0; i < UNDO_LIMIT + 3; i += 1) act(() => { hook.result.current.undo(); });
+    expect(restore).toHaveBeenCalledTimes(UNDO_LIMIT);
     expect(restore.mock.calls.at(-1)[0]).toBe('body-5');
   });
 

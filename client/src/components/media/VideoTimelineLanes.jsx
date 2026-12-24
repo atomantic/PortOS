@@ -15,7 +15,7 @@ import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { assetUrl, historySourceDuration, laneRows, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, historySourceDuration, laneRows, segmentDuration, segmentLabel } from '../../lib/videoTimelineModel';
 
 // Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
 const CONTROLS_MIN_PX = 56;
@@ -23,12 +23,6 @@ const LANE_ROW_PX = 32;
 // A finger needs 44px to select the block beside the 44px button.
 const TOUCH_CONTROLS_MIN_PX = 100;
 const touchControls = (width) => (width < TOUCH_CONTROLS_MIN_PX ? 'pointer-coarse:hidden' : '');
-
-const segmentLabel = (segment, meta) => {
-  if (!segment) return 'clip';
-  if (segment.type === 'still') return segment.assetFile || 'still';
-  return meta?.prompt?.trim().slice(0, 40) || meta?.title?.trim().slice(0, 40) || 'clip';
-};
 
 // Black wedge over the head or tail of a block, sized to the fade's share of
 // the segment — the cut reads at a glance without opening the inspector.

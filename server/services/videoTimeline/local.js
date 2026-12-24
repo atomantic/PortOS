@@ -56,6 +56,7 @@ import {
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { planTimelineFinish } from './finish.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
+import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
@@ -287,6 +288,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   project.updatedAt = new Date().toISOString();
   projects[idx] = project;
   await saveProjects(projects);
+  modelLifecycleEvents.emit('video-timeline:changed', { id, updatedAt: project.updatedAt });
   if (patch.name != null || patch.source !== undefined) announceFilmCuts(project);
   return project;
 }

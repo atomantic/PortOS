@@ -44,6 +44,13 @@ export const assetUrl = (assetKind, assetFile) => {
   return `${prefix}/${encodeURIComponent(assetFile)}`;
 };
 
+/** What a clip or a still is called: the start of its prompt or title, or its file. */
+export const segmentLabel = (segment, meta) => {
+  if (!segment) return 'clip';
+  if (segment.type === 'still') return segment.assetFile || 'still';
+  return meta?.prompt?.trim().slice(0, 40) || meta?.title?.trim().slice(0, 40) || 'clip';
+};
+
 /** Project-time length a clip's trim plays for at its speed, without any held tail. */
 export const playedDuration = (segment) => Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) / clipSpeedRate(segment);
 

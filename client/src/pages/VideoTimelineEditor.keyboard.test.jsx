@@ -94,6 +94,11 @@ describe('VideoTimelineEditor keyboard clip reordering (#7243)', () => {
     expect(first).toHaveFocus();
     await waitFor(() => expect(api.saved.length).toBeGreaterThan(0));
     expect(api.saved.at(-1).segments.map((s) => s.assetFile)).toEqual(['second.png', 'first.png']);
+
+    // The whole drag is one step.
+    await userEvent.setup().keyboard('{Meta>}z{/Meta}');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await waitFor(() => expect(api.saved.at(-1).segments.map((s) => s.assetFile)).toEqual(['first.png', 'second.png']));
   });
 
   it('cancels on Escape and leaves the order untouched', async () => {
