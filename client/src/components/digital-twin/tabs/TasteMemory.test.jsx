@@ -18,6 +18,7 @@ import { patchSettingsSlice } from '../../../services/apiSystem.js';
 import useDefaultModel from '../../../hooks/useDefaultModel';
 import toast from '../../ui/Toast';
 import TasteMemory from './TasteMemory';
+import { pressControl } from '../../../test/pressControl.js';
 
 const entry = (id, over) => ({
   id, kind: 'like', domain: 'image', text: `Entry ${id}`, evidence: [{ key: `e-${id}`, link: `/mood-boards/${id}`, at: '2026-01-02T00:00:00.000Z', label: `Choice ${id}` }],
@@ -140,5 +141,51 @@ describe('TasteMemory', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Learn on a schedule' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(patchSettingsSlice).toHaveBeenCalledWith('tasteMemory', { ...settings, enabled: true }, { silent: true });
+  });
+});
+
+describe('TasteMemory keyboard focus', () => {
+  const button = (name) => screen.getByRole('button', { name });
+
+  it('returns to Add after a cancel', async () => {
+    const user = userEvent.setup();
+    await show();
+    await pressControl(user, button('Add'));
+    await pressControl(user, button('Cancel'));
+    expect(button('Add')).toHaveFocus();
+  });
+
+  it('returns to the entry after a cancel and goes to the list after a delete or a move', async () => {
+    deleteTasteEntry.mockResolvedValue({});
+    updateTasteEntry.mockImplementation(async (id, patch) => entry(id, { ...patch, source: 'owner' }));
+    const user = userEvent.setup();
+    await show({ entries: [entry('a'), entry('b')] });
+    await pressControl(user, button(/Entry a/));
+    await pressControl(user, button('Cancel'));
+    expect(button(/Entry a/)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await pressControl(user, button('Delete'));
+    await pressControl(user, button('Delete'));
+    await waitFor(() => expect(screen.queryByText('Entry a')).toBeNull());
+    expect(screen.getByRole('group', { name: 'Likes and things to avoid' })).toHaveFocus();
+
+    await pressControl(user, button(/Entry b/));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Applies to' }), 'music');
+    await pressControl(user, button('Save'));
+    expect(await screen.findByRole('heading', { name: 'Music' })).toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('goes to the questions after an answer, and to the heading after the last one', async () => {
+    updateTasteEntry.mockImplementation(async (id, answer) => entry(id, { ...answer, source: 'owner' }));
+    const question = (id, text) => entry(id, { kind: 'question', text: `About ${text}?`, answers: [{ kind: 'like', text }] });
+    const user = userEvent.setup();
+    await show({ entries: [question('q1', 'Grain'), question('q2', 'Haze')] });
+    await pressControl(user, button(/Grain/));
+    await waitFor(() => expect(screen.queryByText('About Grain?')).toBeNull());
+    expect(screen.getByRole('group', { name: 'Open questions' })).toHaveFocus();
+    await pressControl(user, button(/Haze/));
+    await waitFor(() => expect(screen.queryByText('About Haze?')).toBeNull());
+    expect(screen.getByRole('heading', { name: 'What you like and avoid' })).toHaveFocus();
   });
 });

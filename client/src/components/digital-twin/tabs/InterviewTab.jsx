@@ -19,6 +19,7 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
@@ -96,6 +97,9 @@ export default function InterviewTab({ onRefresh }) {
     onRefresh?.();
   };
 
+  // The list of suggestions goes away with its last document.
+  const resultsRef = useSwapFocus(analysisResult?.suggestedDocuments?.length);
+
   // Sort gaps by lowest confidence first
   const sortedGaps = [...gaps].sort((a, b) => a.confidence - b.confidence);
 
@@ -159,7 +163,7 @@ export default function InterviewTab({ onRefresh }) {
 
       {/* Section 2: Analysis Results */}
       {analysisResult && (
-        <div className="bg-port-card rounded-lg border border-port-success/30 p-6">
+        <div ref={resultsRef} role="group" aria-label="Analysis results" className="bg-port-card rounded-lg border border-port-success/30 p-6">
           <div className="flex items-center gap-3 mb-4">
             <BarChart3 className="w-6 h-6 text-port-success" />
             <h2 className="text-lg font-semibold text-white">Analysis Results</h2>

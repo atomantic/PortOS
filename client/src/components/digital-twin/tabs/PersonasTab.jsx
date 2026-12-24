@@ -12,6 +12,7 @@ import {
   setActiveDigitalTwinPersona,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import {
@@ -104,6 +105,9 @@ export default function PersonasTab({ onRefresh }) {
   const [createForm, setCreateForm] = useState(makeEmptyForm());
 
   const [editingId, setEditingId] = useState(null);
+  const [lastEditedId, setLastEditedId] = useState(null);
+  const editRef = useSwapFocus(editingId);
+  const listRef = useSwapFocus(personas.length);
   const [editForm, setEditForm] = useState(makeEmptyForm());
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -132,6 +136,7 @@ export default function PersonasTab({ onRefresh }) {
 
   const startEdit = (persona) => {
     setEditingId(persona.id);
+    setLastEditedId(persona.id);
     setEditForm({
       name: persona.name,
       description: persona.description || '',
@@ -166,8 +171,8 @@ export default function PersonasTab({ onRefresh }) {
     setBusy(true);
     const ok = await deleteDigitalTwinPersona(id).then(() => true).catch(() => false);
     setBusy(false);
-    setConfirmDeleteId(null);
     if (!ok) return;
+    setConfirmDeleteId(null);
     setPersonas(prev => prev.filter(p => p.id !== id));
     if (activeId === id) setActiveId(null); // server clears the active pointer too
     toast.success('Persona deleted');
@@ -259,12 +264,12 @@ export default function PersonasTab({ onRefresh }) {
 
       {/* Persona list */}
       {personas.length === 0 && !showCreate ? (
-        <div className="flex flex-col items-center justify-center h-48 text-center text-gray-400">
+        <div ref={listRef} role="group" aria-label="Personas" className="flex flex-col items-center justify-center h-48 text-center text-gray-400">
           <Drama className="w-10 h-10 mb-3 text-gray-600" />
           <p className="max-w-md">No personas yet. Create one to give your twin a context — like a focused "Professional" voice or a relaxed "Family" tone — and activate it to shape how your agents speak and decide.</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div ref={listRef} role="group" aria-label="Personas" className="space-y-3">
           {personas.map(persona => {
             const isActive = activeId === persona.id;
             const isEditing = editingId === persona.id;
@@ -275,8 +280,9 @@ export default function PersonasTab({ onRefresh }) {
                 className={`bg-port-card rounded-lg border p-4 ${isActive ? 'border-port-accent' : 'border-port-border'}`}
               >
                 {isEditing ? (
-                  <div className="space-y-3">
-                    <PersonaForm form={editForm} setForm={setEditForm} idPrefix={`persona-edit-${persona.id}`} />
+                  // Keyed, or React turns the pressed Edit button into Cancel.
+                  <div key="edit" className="space-y-3">
+                    <PersonaForm ref={editRef} form={editForm} setForm={setEditForm} idPrefix={`persona-edit-${persona.id}`} />
                     <div className="flex gap-2">
                       <button
                         onClick={() => saveEdit(persona.id)}
@@ -322,6 +328,7 @@ export default function PersonasTab({ onRefresh }) {
                           {isActive ? 'Deactivate' : 'Set active'}
                         </button>
                         <button
+                          ref={persona.id === lastEditedId ? editRef : undefined}
                           onClick={() => startEdit(persona)}
                           aria-label="Edit persona"
                           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[36px] text-gray-400 hover:text-white rounded-lg"
@@ -351,24 +358,13 @@ export default function PersonasTab({ onRefresh }) {
                     )}
 
                     {confirmDeleteId === persona.id && (
-                      <div className="flex items-center justify-between gap-3 mt-3 p-3 rounded bg-port-error/10 border border-port-error/30">
-                        <span className="text-sm text-port-error">Delete "{persona.name}"?</span>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => removePersona(persona.id)}
-                            disabled={busy}
-                            className="px-3 py-1.5 min-h-[36px] text-xs bg-port-error/20 text-port-error rounded-lg hover:bg-port-error/30 disabled:opacity-50"
-                          >
-                            Delete
-                          </button>
-                          <button
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-3 py-1.5 min-h-[36px] text-xs border border-port-border text-gray-400 rounded-lg hover:text-white"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
+                      <InlineConfirmRow
+                        className="mt-3"
+                        question={`Delete "${persona.name}"?`}
+                        confirmDisabled={busy}
+                        onConfirm={() => removePersona(persona.id)}
+                        onCancel={() => setConfirmDeleteId(null)}
+                      />
                     )}
                   </>
                 )}

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Moon, Sun } from '../../icons';
 import toast from '../../ui/Toast';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { updateChronotypeSchedule } from '../../../services/apiGoals.js';
 
 // The usual wake and sleep times feed the chronotype alongside the genome markers,
@@ -8,6 +9,7 @@ import { updateChronotypeSchedule } from '../../../services/apiGoals.js';
 export default function ChronotypeScheduleEditor({ chronotype, onSaved }) {
   const behavior = chronotype?.behavioralData || {};
   const [editing, setEditing] = useState(false);
+  const swapRef = useSwapFocus(editing);
   const [wake, setWake] = useState('');
   const [sleep, setSleep] = useState('');
   const [saving, setSaving] = useState(false);
@@ -47,6 +49,7 @@ export default function ChronotypeScheduleEditor({ chronotype, onSaved }) {
             : 'No usual wake or sleep time set'}
         </span>
         <button
+          ref={swapRef}
           type="button"
           onClick={open}
           className="min-h-[44px] pointer-fine:sm:min-h-8 px-3 py-1.5 rounded border border-port-border text-gray-300 hover:text-white hover:border-port-accent"
@@ -65,6 +68,7 @@ export default function ChronotypeScheduleEditor({ chronotype, onSaved }) {
             <Sun className="w-3 h-3" /> Usual wake time
           </label>
           <input
+            ref={swapRef}
             id={`${id}-wake`}
             type="time"
             value={wake}

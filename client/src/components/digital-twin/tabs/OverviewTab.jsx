@@ -26,6 +26,7 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { FormField } from '../../ui/FormField';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { modelOrProviderDefault, startingSelection } from '../../../lib/providers/providerModels.js';
@@ -55,6 +56,7 @@ const CONTRADICTION_SEVERITY = {
 export default function OverviewTab({ status, settings, onRefresh, onSettingsChange }) {
   const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
+  const settingsButtonRef = useSwapFocus(showSettings);
   const [settingsForm, setSettingsForm] = useState(settings || {});
   const [saving, setSaving] = useState(false);
   const [completeness, setCompleteness] = useState(null);
@@ -258,6 +260,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-white">Soul Health</h2>
           <button
+            ref={settingsButtonRef}
             type="button"
             onClick={() => setShowSettings(!showSettings)}
             aria-expanded={showSettings}
