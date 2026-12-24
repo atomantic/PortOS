@@ -134,6 +134,7 @@ const fixtureModule = `
 
   function ScrollFixture() {
     const { pathname } = useLocation();
+    const navigate = useNavigate();
     return h('div', null,
       h('style', null, [
         'nav { position: sticky; top: 0; display: flex; gap: 12px; background: white; }',
@@ -149,6 +150,10 @@ const fixtureModule = `
         h(Link, { to: '/dashboard-growing' }, 'Growing Dashboard'),
         h(Link, { to: '/dashboard-document' }, 'Dashboard document'),
         h(Link, { to: '/scroll-document' }, 'Document'),
+        h('button', { onClick: () => navigate('?filter=1') }, 'Push a filter'),
+        h('button', { onClick: () => navigate('?preview=1', { preserveScroll: true }) }, 'Open an overlay'),
+        h('button', { onClick: () => navigate('?', { replace: true }) }, 'Close the overlay'),
+        h('button', { onClick: () => navigate('/scroll-detail', { preserveScroll: true }) }, 'Leave with the overlay option'),
         pathname === '/scroll-document' && h('a', { href: '#document-anchor' }, 'Anchor')),
       h(Outlet));
   }
@@ -576,6 +581,28 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await page.getByRole('heading', { name: 'Detail' }).waitFor();
       await expectScroll(page, paddedBody, 0);
       expect(await page.evaluate(() => window.storageWrites)).toBe(0);
+    }, { showScroll: true });
+  }, 30000);
+
+  it('starts a same-page push at the top, unless it asks to keep the scroll position', async () => {
+    await withPage(async page => {
+      const button = (name) => page.getByRole('button', { name, exact: true });
+      const list = page.locator(listBody);
+      await page.getByText('Ready', { exact: true }).waitFor();
+      await scrollToAndRecord(list, 600);
+      await button('Open an overlay').click();
+      await page.waitForURL(url => url.search === '?preview=1');
+      await expectScroll(page, listBody, 600);
+      await button('Close the overlay').click();
+      await page.waitForURL(url => url.search === '');
+      await expectScroll(page, listBody, 600);
+
+      await button('Push a filter').click();
+      await expectScroll(page, listBody, 0);
+      await scrollToAndRecord(list, 500);
+      await button('Leave with the overlay option').click();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await expectScroll(page, paddedBody, 0);
     }, { showScroll: true });
   }, 30000);
 

@@ -331,7 +331,7 @@ function ComicScriptStageContent({ issue, series, onStageUpdate, actionsGated = 
       const next = new URLSearchParams(prev);
       next.set('settings', 'comic-image');
       return next;
-    });
+    }, { preserveScroll: true });
   }, [setSearchParams]);
   const closeImageSettings = useCallback(() => {
     setSearchParams((prev) => {

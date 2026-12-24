@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
-import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { render, renderHook, act } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from '../lib/router/index.js';
 // The stale-route case exercises the empty lookup result, not HTTP transport.
 vi.mock('../services/apiImageVideo.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -96,5 +96,16 @@ describe('usePreviewRoute', () => {
     expect(result.current.location.search).toContain('preview=image%3Abar.png');
     expect(result.current.pair[0]).toBe(BAR);
     expect(result.current.pair[1]).toBe(setPreview);
+  });
+
+  it('opens over the page: Back closes it and the scroll position stays', () => {
+    let setPreview;
+    const Page = () => { [, setPreview] = usePreviewRoute([FOO, BAR]); return null; };
+    const router = createMemoryRouter([{ path: '/x', element: <Page /> }], { initialEntries: ['/x'] });
+    render(<RouterProvider router={router} />);
+    act(() => setPreview(BAR));
+    expect(router.state).toMatchObject({ historyAction: 'PUSH', preserveScroll: true });
+    act(() => { router.navigate(-1); });
+    expect(router.state.location.search).toBe('');
   });
 });

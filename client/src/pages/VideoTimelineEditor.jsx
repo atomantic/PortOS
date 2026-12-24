@@ -34,7 +34,7 @@ function TimelineProjectEditor({ projectId }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
-  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
+  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,

@@ -60,7 +60,11 @@ export function useResolvedPath(to) {
 
 const navigateDuringRenderWarning = 'You should call navigate() in a React.useEffect(), not when your component is first rendered.';
 
-/** `navigate(to, { replace, state })` for a path, or `navigate(delta)` to move through history. */
+/**
+ * `navigate(to, { replace, state, preserveScroll })` for a path, or `navigate(delta)` to move through
+ * history. `preserveScroll` keeps the scroll position on a push that stays on the same pathname, for an
+ * overlay that opens over the page; other pushes start at the top.
+ */
 export function useNavigate() {
   const { router } = useRouterContext('useNavigate()');
   const { matches } = useContext(RouteContext);
@@ -79,7 +83,7 @@ export function useNavigate() {
     }
     const path = resolveTo(to, JSON.parse(routePathnamesJson), locationPathname);
     rejectExternalNavigation(to, path, router);
-    router.navigate(path, { replace: options.replace, state: options.state });
+    router.navigate(path, { replace: options.replace, state: options.state, preserveScroll: options.preserveScroll });
   }, [router, routePathnamesJson, locationPathname]);
 }
 
@@ -94,7 +98,7 @@ function createSearchParams(init = '') {
 /**
  * `[searchParams, setSearchParams]` for the current location. The setter takes
  * a string, entry list, object (array values repeat a key), URLSearchParams or
- * a function of a copy of the rendered params, plus `{ replace, state }`. It
+ * a function of a copy of the rendered params, plus `{ replace, state, preserveScroll }`. It
  * keeps the pathname and drops the hash.
  */
 export function useSearchParams() {

@@ -39,7 +39,7 @@ const assertSupportedRoutes = (routes) => {
  */
 export function createRouter({ history, routes = null, scrollRestoration = false }) {
   if (routes) assertSupportedRoutes(routes);
-  let state = { historyAction: history.action, location: history.location, blockers: new Map() };
+  let state = { historyAction: history.action, location: history.location, preserveScroll: false, blockers: new Map() };
   const subscribers = new Set();
   const blockerFunctions = new Map();
   // Keep the initiating POP parked until the browser returns to this entry.
@@ -85,12 +85,12 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     updateState({ blockers });
   };
 
-  const commit = (historyAction, location) => {
+  const commit = (historyAction, location, preserveScroll = false) => {
     if (historyAction === NavigationType.Push) history.push(location);
     else if (historyAction === NavigationType.Replace) history.replace(location);
     pendingRedo = undefined;
     const blockers = state.blockers.size > 0 ? idleBlockers() : state.blockers;
-    updateState({ historyAction, location, blockers });
+    updateState({ historyAction, location, preserveScroll, blockers });
   };
 
   // `passed` is set only when `proceed()` re-runs a parked navigation.
@@ -114,7 +114,7 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       park(key, nextLocation, passed, (answered) => navigate(to, opts, answered));
       return Promise.resolve();
     }
-    commit(historyAction, nextLocation);
+    commit(historyAction, nextLocation, opts.preserveScroll === true);
     return Promise.resolve();
   }
 
