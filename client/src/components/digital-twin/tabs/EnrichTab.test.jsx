@@ -212,6 +212,45 @@ describe('EnrichTab answer submit', () => {
   });
 });
 
+describe('EnrichTab opened for a gap', () => {
+  const rating = { questionId: 'r1', question: 'I worry a lot.', questionType: 'scale', scaleQuestionId: 'n-1', scaleIndex: 8 };
+  const open = (query) => render(<MemoryRouter initialEntries={[`/digital-twin/enrich?${query}`]}><EnrichTab /></MemoryRouter>);
+  const askedFor = () => getDigitalTwinEnrichQuestion.mock.calls.map(([category, , , , { dimension }]) => [category, dimension]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+  });
+
+  it('asks about the trait of the gap for the whole session and credits its text answers to it', async () => {
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce(rating)
+      .mockResolvedValue({ questionId: 't1', question: 'What stresses you?', questionIndex: 0 });
+    open('category=personality_assessments&dimension=neuroticism');
+    await screen.findByText('I worry a lot.');
+    fireEvent.click(screen.getByRole('button', { name: /Skip/ }));
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'Noise.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Answer/ }));
+
+    await waitFor(() => expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(3));
+    expect(submitDigitalTwinEnrichAnswer).toHaveBeenCalledWith(expect.objectContaining({ dimension: 'neuroticism' }));
+    expect(askedFor()).toEqual(Array(3).fill(['personality_assessments', 'neuroticism']));
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to categories/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Personality Assessments' }));
+    await waitFor(() => expect(askedFor().at(-1)).toEqual(['personality_assessments', undefined]));
+  });
+
+  it('ignores a trait it does not know', async () => {
+    getDigitalTwinEnrichQuestion.mockResolvedValue(rating);
+    open('category=personality_assessments&dimension=constructor');
+    await screen.findByText('I worry a lot.');
+    expect(askedFor()).toEqual([['personality_assessments', undefined]]);
+  });
+});
+
 describe('EnrichTab writing style save', () => {
   beforeEach(() => {
     vi.clearAllMocks();

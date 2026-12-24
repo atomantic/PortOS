@@ -17,22 +17,9 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useCopied from '../../hooks/useCopied';
 import InlineStatus from '../ui/InlineStatus';
-import { ENRICHMENT_CATEGORIES } from './constants';
+import { DIMENSION_LABELS, ENRICHMENT_CATEGORIES, enrichGapPath } from './constants';
 import ScaleInput from './ScaleInput';
 import { modKey } from '../../lib/platform';
-
-const DIMENSION_LABELS = {
-  openness: 'Openness',
-  conscientiousness: 'Conscientiousness',
-  extraversion: 'Extraversion',
-  agreeableness: 'Agreeableness',
-  neuroticism: 'Neuroticism',
-  values: 'Values',
-  communication: 'Communication',
-  decision_making: 'Decision Making',
-  boundaries: 'Boundaries',
-  identity: 'Identity'
-};
 
 function getUrgencyBadge(confidence) {
   if (confidence < 0.3) return { text: 'Critical', cls: 'text-red-400 bg-red-500/20' };
@@ -325,7 +312,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               Add your {catConfig?.label?.toLowerCase() || 'items'} to strengthen this dimension.
             </p>
             <button
-              onClick={() => navigate(`/digital-twin/enrich?category=${activeCategory}`)}
+              onClick={() => navigate(enrichGapPath(activeGap))}
               className="px-4 py-2 bg-yellow-600 text-white rounded-lg text-sm hover:bg-yellow-500 flex items-center gap-2"
             >
               Add {catConfig?.label || 'Items'}
@@ -371,7 +358,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               </button>
               <button
                 type="button"
-                onClick={() => navigate(`/digital-twin/enrich?category=${activeCategory}`)}
+                onClick={() => navigate(enrichGapPath(activeGap))}
                 className="text-xs text-port-accent hover:text-white"
               >
                 Full enrichment →
@@ -420,7 +407,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   </button>
                 </div>
                 <button
-                  onClick={() => navigate(`/digital-twin/enrich?category=${activeCategory}`)}
+                  onClick={() => navigate(enrichGapPath(activeGap))}
                   className="text-xs text-port-accent hover:text-white"
                 >
                   Full enrichment →
