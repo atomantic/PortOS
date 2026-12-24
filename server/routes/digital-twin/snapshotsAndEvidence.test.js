@@ -17,6 +17,7 @@ vi.mock('../../services/timeCapsule.js', () => ({
   listSnapshots: vi.fn(),
   createSnapshot: vi.fn(),
   getSnapshot: vi.fn(),
+  updateSnapshot: vi.fn(),
   deleteSnapshot: vi.fn(),
   compareSnapshots: vi.fn(),
 }));
@@ -90,6 +91,17 @@ describe('Digital Twin snapshots', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual(body);
     expect(service).toHaveBeenCalledExactlyOnceWith(id1);
+  });
+
+  it('PUT /snapshots/:id changes the label and notes, and refuses an empty label or a missing snapshot', async () => {
+    const put = (body) => request(app).put(base + '/snapshots/' + id1).send(body);
+    timeCapsule.updateSnapshot.mockResolvedValueOnce({ ...snapshot, label: 'New' }).mockResolvedValueOnce(null);
+    const response = await put({ label: 'New', description: 'Notes' });
+    expect(response.status).toBe(200);
+    expect(response.body.label).toBe('New');
+    expect(timeCapsule.updateSnapshot).toHaveBeenCalledExactlyOnceWith(id1, { label: 'New', description: 'Notes' });
+    expect((await put({ label: 'New' })).status).toBe(404);
+    expect((await put({ label: '' })).status).toBe(400);
   });
 
   it('compares the requested snapshots in order', async () => {

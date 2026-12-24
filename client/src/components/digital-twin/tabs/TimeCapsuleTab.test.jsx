@@ -10,6 +10,7 @@ vi.mock('../../../services/apiDigitalTwin.js', async (importOriginal) => ({
   listTimeCapsuleSnapshots: vi.fn(),
   createTimeCapsuleSnapshot: vi.fn(),
   deleteTimeCapsuleSnapshot: vi.fn(),
+  updateTimeCapsuleSnapshot: vi.fn(),
   compareTimeCapsuleSnapshots: vi.fn(async (...args) => (await importOriginal()).compareTimeCapsuleSnapshots(...args)),
 }));
 
@@ -18,7 +19,7 @@ vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 
 import toast from '../../ui/Toast';
 import TimeCapsuleTab from './TimeCapsuleTab';
-import { listTimeCapsuleSnapshots, createTimeCapsuleSnapshot, deleteTimeCapsuleSnapshot, compareTimeCapsuleSnapshots } from '../../../services/apiDigitalTwin.js';
+import { listTimeCapsuleSnapshots, createTimeCapsuleSnapshot, deleteTimeCapsuleSnapshot, updateTimeCapsuleSnapshot, compareTimeCapsuleSnapshots } from '../../../services/apiDigitalTwin.js';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { pressControl } from '../../../test/pressControl.js';
 
@@ -281,4 +282,32 @@ it('shows the whole notes of an opened snapshot', async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('changes the label and notes of a snapshot, and gives the keyboard back', async () => {
+  const user = userEvent.setup();
+  const snapshot = { id: 's1', label: 'Sprng', description: 'Old notes', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} };
+  listTimeCapsuleSnapshots.mockResolvedValue([snapshot]);
+  updateTimeCapsuleSnapshot.mockImplementation(async (id, details) => ({ ...snapshot, ...details }));
+  renderView(
+    <MemoryRouter initialEntries={['/digital-twin/time-capsule']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/digital-twin/time-capsule" element={<TimeCapsuleTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await pressControl(user, await screen.findByRole('button', { name: 'Edit label and notes of Sprng' }));
+  const label = screen.getByLabelText('Snapshot label');
+  expect(label).toHaveFocus();
+  await user.clear(label);
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await user.type(label, 'Spring');
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  expect(updateTimeCapsuleSnapshot).toHaveBeenCalledExactlyOnceWith('s1', { label: 'Spring', description: 'Old notes' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit label and notes of Spring' })).toHaveFocus());
+  expect(screen.getByText('Spring')).toBeInTheDocument();
 });

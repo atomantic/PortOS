@@ -351,6 +351,10 @@ export const createTimeCapsuleSnapshot = (label, description = '') => request('/
   body: JSON.stringify({ label, description })
 });
 export const getTimeCapsuleSnapshot = (id, options) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, options);
+export const updateTimeCapsuleSnapshot = (id, details) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, {
+  method: 'PUT',
+  body: JSON.stringify(details)
+});
 export const deleteTimeCapsuleSnapshot = (id) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });

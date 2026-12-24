@@ -26,6 +26,7 @@ const {
   listSnapshots,
   createSnapshot,
   getSnapshot,
+  updateSnapshot,
   deleteSnapshot,
   compareSnapshots,
   stripGenomeFromSnapshots,
@@ -689,4 +690,17 @@ describe('getSnapshot / deleteSnapshot', () => {
     await expect(deleteSnapshot(snapshot.id)).resolves.toBe(true);
     await expect(listSnapshots()).resolves.toEqual([]);
   });
+});
+
+it('changes the label and notes of a snapshot in its file and in the list, and nothing else', async () => {
+  writeTwinJson('meta.json', { documents: [] });
+  const created = await createSnapshot('Sprng', 'Old notes');
+  await createSnapshot('Other');
+  const { data } = await getSnapshot(created.id);
+
+  const edited = { ...created, label: 'Spring', description: 'After the move' };
+  await expect(updateSnapshot(created.id, { label: 'Spring', description: 'After the move' })).resolves.toEqual(edited);
+  await expect(getSnapshot(created.id)).resolves.toEqual({ ...edited, data });
+  expect((await listSnapshots()).map(({ label }) => label)).toEqual(['Other', 'Spring']);
+  await expect(updateSnapshot('missing', { label: 'None', description: '' })).resolves.toBeNull();
 });

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {Archive,
+  Pencil,
   Plus,
   Trash2,
   GitCompare,
@@ -16,6 +17,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import {
   listTimeCapsuleSnapshots,
   createTimeCapsuleSnapshot,
+  updateTimeCapsuleSnapshot,
   deleteTimeCapsuleSnapshot,
   getTimeCapsuleSnapshot,
   compareTimeCapsuleSnapshots,
@@ -23,6 +25,7 @@ import {
 import toast from '../../ui/Toast';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FormField from '../../ui/FormField';
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useListResource from '../../../hooks/useListResource';
@@ -34,6 +37,40 @@ import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortrai
 
 // Silent: a failed read renders <ListLoadError>, so a toast would double up.
 const fetchSnapshots = () => listTimeCapsuleSnapshots({ silent: true });
+
+const FIELD = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text placeholder-port-text-muted focus:outline-none focus:border-port-accent';
+
+// The server's limit (`createSnapshotInputSchema`).
+const NOTES_MAX = 1000;
+
+function SnapshotEditor({ snapshot, labelRef, onSave, onCancel }) {
+  const [label, setLabel] = useState(snapshot.label);
+  const [description, setDescription] = useState(snapshot.description || '');
+  const [saving, setSaving] = useState(false);
+  const changed = label !== snapshot.label || description !== (snapshot.description || '');
+  const draft = useDraftExit(changed && !saving);
+  const submit = async (event) => {
+    event.preventDefault();
+    if (saving || !label.trim() || isTextOverLimit(description.trim(), NOTES_MAX)) return;
+    setSaving(true);
+    if (!await onSave({ label: label.trim(), description: description.trim() })) setSaving(false);
+  };
+  return (
+    <form onSubmit={submit} aria-label={`Edit snapshot ${snapshot.label}`} className="p-3 sm:p-4 space-y-3">
+      <FormField label="Snapshot label" labelClassName="block text-sm text-port-text-muted mb-1">
+        <input ref={labelRef} type="text" maxLength={200} value={label} onChange={e => setLabel(e.target.value)} className={`${FIELD} min-h-[40px]`} />
+      </FormField>
+      <FormField label="Notes" labelClassName="block text-sm text-port-text-muted mb-1">
+        <LimitedTextarea limit={NOTES_MAX} rows={3} value={description} onChange={e => setDescription(e.target.value)} className={`${FIELD} resize-y`} />
+      </FormField>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} disabled={saving} className="port-btn port-btn-secondary min-h-[40px]">Cancel</button>
+        <button type="submit" disabled={saving || !label.trim() || isTextOverLimit(description.trim(), NOTES_MAX)} className="port-btn port-btn-primary min-h-[40px]">{saving ? 'Saving...' : 'Save'}</button>
+      </div>
+      <UnsavedChangesConfirm guard={draft.exit} question="Discard the changes to this snapshot?" label="Discard the snapshot changes" onDiscard={draft.discard} variant="box" />
+    </form>
+  );
+}
 
 export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
   const { items: snapshots, state, error, retry, setItems: setSnapshots } = useListResource(fetchSnapshots);
@@ -57,6 +94,11 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
   const [compareResult, setCompareResult] = useState(null);
   const [comparing, setComparing] = useState(false);
 
+  // Label and notes
+  const [editingId, setEditingId] = useState(null);
+  const [lastEditedId, setLastEditedId] = useState(null);
+  const editRef = useSwapFocus(editingId);
+
   // Delete confirmation
   const [confirmDelete, setConfirmDelete] = useState(null);
 
@@ -77,6 +119,16 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
     setDescription('');
     setShowForm(false);
     toast.success(`Snapshot "${snapshot.label}" created`);
+  };
+
+  const handleUpdate = async (id, details) => {
+    const saved = await updateTimeCapsuleSnapshot(id, details).catch(() => null);
+    if (!saved) return false;
+    setSnapshots(prev => prev.map(s => (s.id === id ? { ...s, ...saved } : s)));
+    setViewingSnapshot(current => (current?.id === id ? { ...current, ...saved } : current));
+    setEditingId(null);
+    toast.success(`Snapshot "${saved.label}" saved`);
+    return true;
   };
 
   const handleDelete = async (id) => {
@@ -162,7 +214,8 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 setCompareResult(null);
               }}
               aria-pressed={compareMode}
-              className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg border text-sm transition-colors ${
+              disabled={editingId !== null}
+              className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg border text-sm transition-colors disabled:opacity-50 ${
                 compareMode
                   ? 'border-port-accent text-port-accent bg-port-accent/10'
                   : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
@@ -327,7 +380,16 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 <div className={`bg-port-card rounded-lg border transition-colors ${
                   isCompareSelected ? 'border-port-accent' : 'border-port-border'
                 }`}>
-                  <div className="flex items-center gap-3 p-3 sm:p-4">
+                  {editingId === snap.id ? (
+                    <SnapshotEditor
+                      key="edit"
+                      snapshot={snap}
+                      labelRef={editRef}
+                      onSave={(details) => handleUpdate(snap.id, details)}
+                      onCancel={() => setEditingId(null)}
+                    />
+                  ) : (
+                  <div key="row" className="flex items-center gap-3 p-3 sm:p-4">
                     {/* Compare checkbox */}
                     {compareMode && (
                       <input
@@ -396,6 +458,16 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                             <ChevronDown aria-hidden="true" size={16} />
                           )}
                         </button>
+                        <button
+                          ref={snap.id === lastEditedId ? editRef : undefined}
+                          type="button"
+                          disabled={editingId !== null}
+                          onClick={() => { setConfirmDelete(null); setEditingId(snap.id); setLastEditedId(snap.id); }}
+                          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-port-text-muted hover:text-port-text rounded-lg hover:bg-port-border transition-colors disabled:opacity-50"
+                          title="Edit label and notes" aria-label={`Edit label and notes of ${snap.label}`}
+                        >
+                          <Pencil size={16} />
+                        </button>
                         {confirmDelete === snap.id ? (
                           <ConfirmButtonPair
                             prompt="Delete snapshot?"
@@ -416,6 +488,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
 
                 {/* Expanded Detail View */}
