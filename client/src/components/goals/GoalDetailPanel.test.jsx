@@ -805,3 +805,23 @@ it('corrects a task of a milestone in place, with the keyboard going to the form
   expect(updateMilestoneTask).toHaveBeenCalledExactlyOnceWith('g-1', 'm1', 't1', { title: 'Measure', priority: 'high', estimateMinutes: null });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Edit task Measure' })).toHaveFocus());
 });
+
+describe('GoalDetailPanel Save with a missing field', () => {
+  it('names the preferred days or the title, goes to the field, and sends nothing', async () => {
+    await renderPanel({ ...baseGoal, timeBlockConfig: { preferredDays: ['mon'], timeSlot: 'morning', sessionDurationMinutes: 60 } });
+    await openEdit();
+    const save = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Monday' }));
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one preferred day, or clear the config.');
+    expect(screen.getByRole('button', { name: 'Monday' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Tuesday' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: ' ' } });
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('A goal needs a title.');
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    expect(updateGoal).not.toHaveBeenCalled();
+  });
+});
