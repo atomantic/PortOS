@@ -908,17 +908,38 @@ export async function completeMilestoneTask(goalId, milestoneId, taskId) {
 
 const MAX_SUGGESTED_PILLARS = 3;
 
-/** The suggested pillar goals as `createGoalInputSchema` accepts them, so that Apply cannot stop halfway. */
-function readSuggestedPillars(suggestions) {
-  return (Array.isArray(suggestions) ? suggestions : [])
-    .filter(item => typeof item?.title === 'string' && item.title.trim())
-    .slice(0, MAX_SUGGESTED_PILLARS)
-    .map(item => ({
-      ...item,
-      title: item.title.trim().slice(0, GOAL_TITLE_MAX_CHARS),
-      description: typeof item.description === 'string' ? item.description.slice(0, GOAL_DESCRIPTION_MAX_CHARS) : '',
-      category: goalCategoryEnum.options.includes(item.category) ? item.category : 'legacy'
-    }));
+/** One text field of a model reply. The page renders it as it is, so any other type is left out. */
+const replyText = (value, maxChars = Infinity) => (typeof value === 'string' ? value.trim().slice(0, maxChars) : '');
+
+/** The reply with only what the page can show and Apply can save, so that Apply cannot stop halfway. */
+function readOrganization({ apexGoal, organization, suggestedSubApex, analysis }, activeGoals) {
+  const goalsById = new Map(activeGoals.map(goal => [goal.id, goal]));
+  const existingId = goalsById.has(apexGoal.existingId) ? apexGoal.existingId : null;
+  const suggestedTitle = replyText(apexGoal.suggestedTitle, GOAL_TITLE_MAX_CHARS) || null;
+  if (!existingId && !suggestedTitle) {
+    throw new ServerError('AI returned no main goal', { status: 502, code: 'AI_PARSE_ERROR' });
+  }
+  const isParent = id => id === null || id === '__new_apex__' || goalsById.has(id);
+  return {
+    apexGoal: { existingId, suggestedTitle, suggestedDescription: replyText(apexGoal.suggestedDescription, GOAL_DESCRIPTION_MAX_CHARS) },
+    // A goal keeps the type or parent that the reply gives no usable value for.
+    organization: organization.filter(item => goalsById.has(item?.id)).map(({ id, goalType, suggestedParentId, reasoning }) => ({
+      id,
+      goalType: goalTypeEnum.options.includes(goalType) ? goalType : goalsById.get(id).goalType,
+      ...(isParent(suggestedParentId) && { suggestedParentId }),
+      reasoning: replyText(reasoning)
+    })),
+    suggestedSubApex: (Array.isArray(suggestedSubApex) ? suggestedSubApex : [])
+      .filter(item => replyText(item?.title))
+      .slice(0, MAX_SUGGESTED_PILLARS)
+      .map(item => ({
+        ...item,
+        title: replyText(item.title, GOAL_TITLE_MAX_CHARS),
+        description: replyText(item.description, GOAL_DESCRIPTION_MAX_CHARS),
+        category: goalCategoryEnum.options.includes(item.category) ? item.category : 'legacy'
+      })),
+    analysis: replyText(analysis)
+  };
 }
 
 export async function organizeGoals({ providerId, model, effort } = {}) {
@@ -986,13 +1007,9 @@ Respond with JSON only (no markdown fences). The response must be an object with
     throw new ServerError('AI returned unexpected shape: missing apexGoal', { status: 502, code: 'AI_PARSE_ERROR' });
   }
 
-  // Filter organization to only known goal IDs
-  const goalIds = new Set(activeGoals.map(g => g.id));
-  parsed.organization = parsed.organization.filter(item => item.id && goalIds.has(item.id));
-  parsed.suggestedSubApex = readSuggestedPillars(parsed.suggestedSubApex);
-
+  const suggestion = readOrganization(parsed, activeGoals);
   console.log(`🎯 Organized ${activeGoals.length} goals into hierarchy`);
-  return parsed;
+  return suggestion;
 }
 
 export async function applyGoalOrganization(organization) {
