@@ -1,10 +1,10 @@
 # Browser Management
 
-Manage the persistent CDP/Playwright browser instance used by PortOS for web automation, authenticated scraping, and CoS agent tasks.
+Manage the browser that PortOS uses for sites you sign in to, web automation and Chief of Staff tasks. The page is **Dev Tools → Browser**.
 
 ## Architecture
 
-The browser runs as a separate PM2 process (`portos-browser`) that launches a Chromium instance with Chrome DevTools Protocol (CDP) enabled. The PortOS server communicates with it via HTTP health checks and the CDP debug endpoint.
+The browser runs as a separate PM2 process (`portos-browser`) that launches Chrome, or another Chromium-based browser you choose, with the Chrome DevTools Protocol (CDP) enabled. PortOS talks to it through an HTTP health check and the CDP endpoint.
 
 ```
 PortOS Server (5555)
@@ -13,10 +13,10 @@ PortOS Server (5555)
   │     ├── CDP pages → CDP debug endpoint (5556)
   │     └── PM2 commands → pm2 start/stop/restart portos-browser
   └── Browser Page UI → /browser
-        └── Polls /api/browser for real-time status
+        └── Updates when the server reports a change
 
 portos-browser (PM2 process)
-  ├── Chromium with --remote-debugging-port=5556
+  ├── Chrome with --remote-debugging-port=5556
   └── Health server on port 5557
 ```
 
@@ -38,9 +38,12 @@ Defined in `ecosystem.config.cjs` (`PORTS`); see [ports](../PORTS.md).
 | PUT | `/api/browser/config` | Update browser configuration |
 | POST | `/api/browser/launch` | Start browser via PM2 |
 | POST | `/api/browser/stop` | Stop browser via PM2 |
+| GET | `/api/browser/update-preflight` | What a restart would interrupt |
 | POST | `/api/browser/restart` | Restart browser via PM2 |
+| POST | `/api/browser/navigate` | Open a URL in a new tab |
 | GET | `/api/browser/health` | Quick health check |
 | GET | `/api/browser/logs` | Recent PM2 logs |
+| GET, DELETE | `/api/browser/downloads/:name` | Save a downloaded file to your device, or delete it |
 
 ## Security
 
@@ -61,27 +64,13 @@ The identifier is typed with `Input.insertText`, which framework-controlled form
 
 A script attached directly to the CDP port can still read the DOM; that is host-level access outside PortOS. The fill is gated like every host-control write, and agents additionally need the default-off **website login fill** grant (see [Agent Tools](./agent-context.md#semantic-action-grants)).
 
-## Configuration
+## Use the page
 
-Stored in `data/browser-config.json`:
+1. Choose **Launch**. The page shows the connection, the open pages and the process.
+2. To sign in to a site, open it in the browser window. If **Headless mode** is on, turn it off in **Config** and restart first. Sign-ins stay in the browser profile across restarts.
+3. **Config** sets headless mode, the Chrome binary and, on macOS, the app bundle. Save, then restart the browser to apply a change.
 
-```json
-{
-  "cdpPort": 5556,
-  "cdpHost": "127.0.0.1",
-  "healthPort": 5557,
-  "headless": false,
-  "userDataDir": ""
-}
-```
-
-## Usage
-
-1. Navigate to `/browser` in the PortOS UI
-2. Click **Launch Browser** to start the CDP browser process
-3. The status dashboard shows real-time connection state, open pages, and process metrics
-4. Use the **Config** panel to adjust headless mode, the Chrome binary and the profile. The CDP port, CDP host and health port are read-only there on a normal install: the browser sidecar binds them from `PORTS` in `ecosystem.config.cjs`, and the server ignores any saved value. They are editable only on an isolated server (no shared sidecars), which reads the saved values for its own CDP listener.
-5. Connect external Playwright scripts to the CDP endpoint shown on the page
+The settings are stored in `data/browser-config.json`. The CDP port, CDP host and health port are read-only on a normal install, because the browser process takes them from `PORTS` in `ecosystem.config.cjs`. They can be edited only on an isolated server without shared sidecars, which uses the saved values for its own CDP listener.
 
 ## Connecting External Scripts
 
