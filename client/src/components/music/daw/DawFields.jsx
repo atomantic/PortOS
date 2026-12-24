@@ -1,14 +1,23 @@
 /** Small DAW form controls that commit once per edit, so each edit is one undo step. */
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { commitOnEnterToGroup } from '../../../lib/a11yKeyboard.js';
 
 const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white';
 
+/**
+ * A field draft that restarts from the saved value when that changes. It adjusts during render: an effect would
+ * run after the field is on the page, so the mount's own pending one could overwrite an edit already typed.
+ */
+function useSavedDraft(saved) {
+  const [state, setState] = useState({ saved, draft: saved });
+  if (state.saved !== saved) setState({ saved, draft: saved });
+  return [state.draft, (draft) => setState({ saved, draft })];
+}
+
 /** A number box that commits its clamped value on blur or Enter, not on every keystroke. */
 export function CommitNumber({ id, label, value, min, max, step = 'any', integer = false, onCommit, className = '' }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
+  const [draft, setDraft] = useSavedDraft(String(value));
   const commit = () => {
     const parsed = integer ? Math.trunc(Number(draft)) : Number(draft);
     if (draft.trim() === '' || !Number.isFinite(parsed)) {
@@ -34,8 +43,7 @@ export function CommitNumber({ id, label, value, min, max, step = 'any', integer
 
 /** A text box that commits its trimmed value on blur or Enter; blank restores the saved value unless `allowBlank`. */
 export function CommitText({ id, label, value, maxLength, allowBlank = false, onCommit, className = '' }) {
-  const [draft, setDraft] = useState(value ?? '');
-  useEffect(() => setDraft(value ?? ''), [value]);
+  const [draft, setDraft] = useSavedDraft(value ?? '');
   const commit = () => {
     const next = draft.trim();
     if (!next && !allowBlank) {
