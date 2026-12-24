@@ -51,52 +51,38 @@ html, body, #root {
   overflow-x: hidden;
 }
 
+/* Non-inheriting scroll-padding top offset tokens so a parent scroller's
+   sticky bar never leaks into unrelated nested or sibling scroll containers. */
+@property --port-sticky-top-offset {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --port-sticky-owner-top-offset {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* Scroll-padding binding (WCAG 2.2 SC 2.4.11, Technique C43): standard scroll
-   owners read the shared offset tokens so browser focus-scrolling keeps focused
+   owners read the local offset tokens so browser focus-scrolling keeps focused
    controls clear of sticky headers and fixed bottom docks. Kept in @layer base
-   so per-container Tailwind `scroll-pt-*` / `scroll-pb-*` utilities win cleanly. */
+   so per-container Tailwind `scroll-pt-*` / `scroll-pb-*` / `[--port-sticky-top-offset:...]`
+   utilities and inline styles win cleanly. */
 @layer base {
   html,
   [data-shell="padded"],
   [data-page-layout-body],
+  [data-sticky-scroll-owner],
   :where(.overflow-auto, .overflow-y-auto) {
-    scroll-padding-top: var(--port-sticky-top-offset);
-    scroll-padding-bottom: var(--port-sticky-bottom-offset);
-  }
-
-  /* Child sticky bars and fixed docks rendered inside an ancestor scroll
-     container declare their clearance via `data-sticky-top` or
-     `data-sticky-bottom` so the owning scroll container receives the matching
-     offset token without JS or prop-drilling. */
-  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="sm"]) {
-    --port-sticky-top-offset: 3rem;
-  }
-  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="md"]) {
-    --port-sticky-top-offset: 5rem;
-  }
-  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="lg"]) {
-    --port-sticky-top-offset: 7rem;
-  }
-  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="preview"]) {
-    --port-sticky-top-offset: calc(32dvh + 3rem);
-  }
-  @media (width < 40rem) {
-    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="md"]) {
-      --port-sticky-top-offset: 7.5rem;
-    }
-    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="lg"]) {
-      --port-sticky-top-offset: 9.5rem;
-    }
-  }
-  @media (width < 64rem) {
-    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="max-lg-md"]) {
-      --port-sticky-top-offset: 5.5rem;
-    }
-  }
-  @media (width < 40rem) {
-    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="max-lg-md"]) {
-      --port-sticky-top-offset: 7.5rem;
-    }
+    --port-sticky-top-offset: 0px;
+    --port-sticky-owner-top-offset: 0px;
+    scroll-padding-top: max(
+      var(--port-sticky-top-offset, 0px),
+      var(--port-sticky-owner-top-offset, 0px)
+    );
+    scroll-padding-bottom: var(--port-sticky-bottom-offset, 0px);
   }
 }
 

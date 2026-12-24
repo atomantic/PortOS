@@ -32,6 +32,7 @@ import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useSwapFocus from '../hooks/useSwapFocus.js';
+import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 
 // Cap for the card title AFTER the auto-creator prefix moves to its badge.
 // Middle-truncating at this length keeps the trailing date/qualifier — the only
@@ -80,6 +81,7 @@ function CardTarget({ collection, selecting, className, children, 'aria-label': 
 }
 
 export default function MediaCollections() {
+  const joinBarRef = useStickyTopOffset();
   // Focus target for the empty state's call to action — the create form sits
   // above the list, so the button has to point back up at it.
   const nameInputRef = useRef(null);
@@ -377,7 +379,7 @@ export default function MediaCollections() {
           aria-label="Join collections"
           aria-describedby="join-collections-help"
           onSubmit={handleJoin}
-          data-sticky-top="md"
+          ref={joinBarRef}
           className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-3"
         >
           <span role="status" className="text-sm text-port-text-muted">{formatCount(selected.length)} selected</span>

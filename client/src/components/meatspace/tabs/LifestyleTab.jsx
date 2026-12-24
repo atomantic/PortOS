@@ -4,6 +4,7 @@ import toast from '../../ui/Toast';
 import { getMeatspaceConfig, updateMeatspaceConfig } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
 const SMOKING_OPTIONS = [
   { value: 'never', label: 'Never' },
@@ -48,6 +49,8 @@ export default function LifestyleTab() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadSeq = useRef(0);
+  const isDirty = saved != null && (sex !== saved.sex || !sameAnswers(lifestyle, saved.lifestyle));
+  const stickyBarRef = useStickyTopOffset(isDirty);
 
   const fetchData = useCallback(async () => {
     const seq = ++loadSeq.current;
@@ -122,11 +125,9 @@ export default function LifestyleTab() {
     return <LoadFailureNotice message="Could not load your lifestyle profile." onRetry={fetchData} />;
   }
 
-  const isDirty = saved != null && (sex !== saved.sex || !sameAnswers(lifestyle, saved.lifestyle));
-
   return (
     <div className="space-y-6">
-      <div data-sticky-top={isDirty ? 'md' : undefined} className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
+      <div ref={stickyBarRef} className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
         <span role="status" className="text-sm text-port-warning">{isDirty ? 'Unsaved changes' : ''}</span>
         <button
           type="button"

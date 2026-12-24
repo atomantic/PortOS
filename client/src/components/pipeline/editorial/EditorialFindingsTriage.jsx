@@ -18,6 +18,7 @@ import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { ChevronDown, ChevronRight, ExternalLink, History, Check, X, Loader2, GitCompareArrows, Search, Ban, Undo2, Info, Play, ArrowRight, CheckCircle2, RefreshCw, Users, MapPin, Package } from '../../icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import CheckKindBadge from './CheckKindBadge';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 import {
   groupFindingsByCheck,
   checkFalsePositiveRate,
@@ -473,6 +474,7 @@ function CheckGroup({ seriesId, group, onCommentChange, selectedIds, onToggleSel
 function BulkActionBar({ seriesId, selected, onCommentChange, onClear }) {
   const [busy, setBusy] = useState(false);
   const acceptable = useMemo(() => selected.filter(isAcceptableFix), [selected]);
+  const stickyBarRef = useStickyTopOffset();
 
   const runBulk = async (mode) => {
     const targets = mode === 'accept' ? acceptable : selected;
@@ -502,7 +504,7 @@ function BulkActionBar({ seriesId, selected, onCommentChange, onClear }) {
   };
 
   return (
-    <div data-sticky-top="md" className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-port-accent/40 bg-port-card p-2 shadow-lg">
+    <div ref={stickyBarRef} className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-port-accent/40 bg-port-card p-2 shadow-lg">
       <span className="text-[11px] font-medium text-gray-200">{selected.length} selected</span>
       <div className="ml-auto flex items-center gap-1.5">
         <button

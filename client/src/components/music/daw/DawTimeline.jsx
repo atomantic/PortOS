@@ -218,7 +218,7 @@ export default function DawTimeline({
       style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem`, scrollPaddingTop: '3rem' }}
     >
       <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
-        <div className="sticky top-0 z-30 flex" data-sticky-top="sm">
+        <div className="sticky top-0 z-30 flex">
           <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
             style={{ width: `${HEADER_WIDTH_REM}rem` }}>
             <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>

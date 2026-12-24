@@ -1,6 +1,6 @@
 /**
- * Rule: Any component rendering a `sticky top-0` header/bar or `fixed bottom-0` dock must pair it with scroll padding (`--port-sticky-top-offset` / `--port-sticky-bottom-offset`, `scroll-pt-*` / `scroll-pb-*`, `scrollPaddingTop` / `scrollPaddingBottom`, or `data-sticky-top` / `data-sticky-bottom`) so browser focus-scrolling keeps focused controls clear of sticky/fixed chrome (WCAG 2.2 SC 2.4.11, Technique C43).
- * Fix: Set `[--port-sticky-top-offset:...]` or `scroll-pt-*` on the owning scroll container (or `data-sticky-top="..."` / `data-sticky-bottom="..."` on the bar/dock when an ancestor owns scrolling).
+ * Rule: Any component rendering a `sticky top-0` header/bar or `fixed bottom-0` dock must pair it with scroll padding (`--port-sticky-top-offset` / `--port-sticky-bottom-offset`, `scroll-pt-*` / `scroll-pb-*`, `scrollPaddingTop` / `scrollPaddingBottom`, `useStickyTopOffset`, or `data-sticky-bottom`) so browser focus-scrolling keeps focused controls clear of sticky/fixed chrome (WCAG 2.2 SC 2.4.11, Technique C43).
+ * Fix: Set `[--port-sticky-top-offset:...]` or `scroll-pt-*` on the owning scroll container, or attach `useStickyTopOffset()` on the sticky bar when an ancestor owns scrolling (and `data-sticky-bottom="..."` on a viewport-fixed bottom dock).
  * What this guard cannot see:
  *   - Scoped to git-tracked non-test client sources (comments masked); verifies declaration pairing, not rendered pixel heights at runtime.
  */
@@ -25,7 +25,7 @@ const TOP_ZERO_TOKEN = /(?:^|:)top-0$/;
 const FIXED_TOKEN = /(?:^|:)fixed$/;
 const BOTTOM_ZERO_TOKEN = /(?:^|:)bottom-0$/;
 
-const HAS_TOP_SCROLL_PADDING = /(?:^|[\s'"`{:])(?:(?:sm|md|lg|xl|2xl|max-(?:sm|md|lg|xl|2xl)):)*(?:scroll-pt-[\w[\]()+-]+|\[--port-sticky-top-offset:[^\]]+\])|\bscrollPaddingTop\b|\bdata-sticky-top\b/;
+const HAS_TOP_SCROLL_PADDING = /(?:^|[\s'"`{:])(?:(?:sm|md|lg|xl|2xl|max-(?:sm|md|lg|xl|2xl)):)*(?:scroll-pt-[\w[\]()+-]+|\[--port-sticky-top-offset:[^\]]+\])|\bscrollPaddingTop\b|\buseStickyTopOffset\b/;
 const HAS_BOTTOM_SCROLL_PADDING = /(?:^|[\s'"`{:])(?:(?:sm|md|lg|xl|2xl|max-(?:sm|md|lg|xl|2xl)):)*(?:scroll-pb-[\w[\]()+-]+|\[--port-sticky-bottom-offset:[^\]]+\])|\bscrollPaddingBottom\b|\bdata-sticky-bottom\b/;
 
 function violationsIn(rawSource, file) {
@@ -40,7 +40,7 @@ function violationsIn(rawSource, file) {
   });
   if (stickyTopMatch && !HAS_TOP_SCROLL_PADDING.test(source)) {
     violations.push(
-      `${file}:${lineOf(source, stickyTopMatch.index)} — sticky top-0 without paired top scroll-padding (--port-sticky-top-offset, scroll-pt-*, scrollPaddingTop, or data-sticky-top)`,
+      `${file}:${lineOf(source, stickyTopMatch.index)} — sticky top-0 without paired top scroll-padding (--port-sticky-top-offset, scroll-pt-*, scrollPaddingTop, or useStickyTopOffset)`,
     );
   }
 
@@ -63,17 +63,23 @@ const findViolations = (file) =>
 describe('sticky and fixed bar scroll-padding conventions (WCAG 2.2 SC 2.4.11)', () => {
   const files = trackedSourceFiles(CLIENT_ROOT);
 
-  it('defines scroll-padding offset tokens in tokens.css and binds them in index.css', () => {
+  it('defines scroll-padding offset tokens in tokens.css and binds owner-scoped resets in index.css', () => {
     const tokensCss = readText(join(CLIENT_ROOT, 'src/styles/tokens.css'));
     const indexCss = readText(join(CLIENT_ROOT, 'src/index.css'));
     const pageLayout = readText(join(CLIENT_ROOT, 'src/components/PageLayout.jsx'));
 
     expect(tokensCss).toContain('--port-sticky-top-offset: 0px;');
     expect(tokensCss).toContain('--port-sticky-bottom-offset: 0px;');
-    expect(indexCss).toContain('scroll-padding-top: var(--port-sticky-top-offset);');
-    expect(indexCss).toContain('scroll-padding-bottom: var(--port-sticky-bottom-offset);');
+    expect(indexCss).toContain('@property --port-sticky-top-offset');
+    expect(indexCss).toContain('@property --port-sticky-owner-top-offset');
+    expect(indexCss).toContain('inherits: false;');
+    expect(indexCss).toContain('var(--port-sticky-top-offset, 0px)');
+    expect(indexCss).toContain('var(--port-sticky-owner-top-offset, 0px)');
+    expect(indexCss).toContain('scroll-padding-bottom: var(--port-sticky-bottom-offset, 0px);');
     expect(indexCss).toContain('[data-shell="padded"]');
     expect(indexCss).toContain('[data-page-layout-body]');
+    expect(indexCss).toContain('[data-sticky-scroll-owner]');
+    expect(indexCss).not.toContain(':has([data-sticky-top');
     expect(pageLayout).toContain('data-page-layout-body');
   });
 
@@ -89,7 +95,7 @@ describe('sticky and fixed bar scroll-padding conventions (WCAG 2.2 SC 2.4.11)',
     expect(violationsIn('<div className="overflow-y-auto [--port-sticky-top-offset:4rem]"><div className="sticky top-0" /></div>', 'probe.jsx')).toEqual([]);
     expect(violationsIn('<div className="overflow-y-auto lg:[--port-sticky-top-offset:8rem]"><div className="lg:sticky lg:top-0" /></div>', 'probe.jsx')).toEqual([]);
     expect(violationsIn('<div style={{ scrollPaddingTop: "3rem" }}><div className="sticky top-0" /></div>', 'probe.jsx')).toEqual([]);
-    expect(violationsIn('<div data-sticky-top="md" className="sticky top-0" />', 'probe.jsx')).toEqual([]);
+    expect(violationsIn('const ref = useStickyTopOffset(); <div ref={ref} className="sticky top-0" />', 'probe.jsx')).toEqual([]);
 
     // Paired bottom scroll-padding -> cleared
     expect(violationsIn('<div className="max-md:scroll-pb-[calc(5rem+env(safe-area-inset-bottom))]"><nav className="max-md:fixed max-md:bottom-0" /></div>', 'probe.jsx')).toEqual([]);

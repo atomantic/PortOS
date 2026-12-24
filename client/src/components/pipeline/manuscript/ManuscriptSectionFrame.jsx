@@ -14,6 +14,7 @@ import { timeAgo } from '../../../lib/formatters';
 import { REFLOW_STAGES } from '../../../lib/manuscriptFormat';
 import { STAGE_LABEL } from './constants';
 import InlineStatus from '../../ui/InlineStatus';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
 function SaveBadge({ state }) {
   if (state === 'saving') return <InlineStatus iconSize={10} className="text-[10px] text-gray-500 inline-flex items-center gap-1">saving</InlineStatus>;
@@ -26,6 +27,7 @@ export default function ManuscriptSectionFrame({ section, saveState, onRevert, o
   const [revertingId, setRevertingId] = useState(null);
   const [formatting, setFormatting] = useState(false);
   const [reformatting, setReformatting] = useState(false);
+  const stickyHeaderRef = useStickyTopOffset();
   const versions = section.versions || [];
 
   const revert = async (runId) => {
@@ -59,7 +61,7 @@ export default function ManuscriptSectionFrame({ section, saveState, onRevert, o
 
   return (
     <article ref={registerRef} className="space-y-1.5">
-      <div data-sticky-top="sm" className="flex items-center justify-between gap-2 sticky top-0 bg-port-bg/95 backdrop-blur py-1 z-10">
+      <div ref={stickyHeaderRef} className="flex items-center justify-between gap-2 sticky top-0 bg-port-bg/95 backdrop-blur py-1 z-10">
         <h2 className="text-sm font-semibold text-gray-200">
           Issue {section.number}{section.title ? ` — ${section.title}` : ''}
           <span className="ml-2 text-[10px] uppercase tracking-wider text-gray-500">{STAGE_LABEL[section.stageId] || section.stageId}</span>

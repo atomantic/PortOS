@@ -587,7 +587,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       badge: session.lanes.length,
       padless: true,
       content: (
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="min-h-0 flex-1 overflow-auto [--port-sticky-top-offset:3rem]">
           <DawIntelTimeline
             flush
             session={session}
