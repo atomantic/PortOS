@@ -47,7 +47,7 @@ function OverlayPicture({ overlay, src, opacity, selected, onMove }) {
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
-  isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, renderOnly = [],
 }) {
   const { segments, overlays, audio } = lanes;
   const [laneRef, lanesWidth] = useContainerWidth();
@@ -206,6 +206,10 @@ export default function VideoTimelineWorkspace({
           </div>
         )}
       </div>
+
+      {renderOnly.length > 0 && (
+        <p className="text-xs text-port-text-muted">Only the render shows the {new Intl.ListFormat('en').format(renderOnly)}.</p>
+      )}
 
       {/* Bed playback elements. Hidden — the timeline lane is the UI. */}
       {audio.tracks.map((track) => (

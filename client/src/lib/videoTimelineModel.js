@@ -17,6 +17,7 @@
  */
 
 import { clamp, formatDateTime } from './formatters';
+import { isFilmLookNeutral } from './filmLook.js';
 import { fitFades } from '../../../server/lib/video/videoTimelineFades.js';
 
 import {
@@ -387,8 +388,7 @@ export function clampTrim(segment, patch, sourceDur, fps) {
  *
  * Capped at 1: the server allows a multiplier up to MAX_VOLUME, but
  * HTMLMediaElement.volume cannot exceed 1, so a boosted mix auditions quieter
- * than it renders. The browser has no way to match that — the cap is the
- * honest ceiling, not a rule the export shares.
+ * than it renders. The inspector says so beside the volume fields.
  */
 export const segmentVolumeAt = (segment, clipVolume, within) => {
   if (!segment || segment.type === 'still') return 0;
@@ -396,6 +396,17 @@ export const segmentVolumeAt = (segment, clipVolume, within) => {
   const base = (clipVolume == null ? 1 : clipVolume) * (segment.volume == null ? 1 : segment.volume);
   return clamp(base * fadeMultiplier(segment.fadeInSec || 0, segment.fadeOutSec || 0, duration, within), 0, 1);
 };
+
+/** What the render adds to the picture that the editor's preview does not show, in words for the line at the player. */
+export function renderOnlyEffects(segments, finishing) {
+  const looks = [finishing, ...(finishing?.scenes || []), ...segments].map((entry) => entry?.filmLook);
+  return [
+    // A beat toggle, and the effect of a last clip, plays as a cut in the render too.
+    segments.slice(0, -1).some(({ cutEffect }) => cutEffect && cutEffect.enabled !== false && cutEffect.style !== 'beat-toggle') && 'transitions',
+    segments.some(({ transitionIn, transitionOut, glitches }) => transitionIn || transitionOut || glitches?.length) && 'glitches',
+    looks.some((look) => !isFilmLookNeutral(look)) && 'film look',
+  ].filter(Boolean);
+}
 
 const projectSegments = (project) => Array.isArray(project?.segments) ? project.segments : (project?.clips || []);
 

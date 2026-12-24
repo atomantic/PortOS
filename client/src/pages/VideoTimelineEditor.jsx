@@ -13,7 +13,7 @@ import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
 import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
-import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
+import { canvasAspectRatio, bedAssetId, historySourceDuration, renderOnlyEffects, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import { useTimelineProjectData } from './useTimelineProjectData';
@@ -359,6 +359,7 @@ function TimelineProjectEditor({ projectId }) {
             isBedMissing={isBedMissing}
             bedName={bedName}
             imageFor={imageFor}
+            renderOnly={ready ? renderOnlyEffects(segments, project.finishing) : undefined}
           />
 
           {ready && (
