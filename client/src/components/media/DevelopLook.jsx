@@ -8,6 +8,7 @@ import { useId, useState } from 'react';
 import { previewLookDevelopment } from '../../services/apiFilmStyles.js';
 import { applyLookChanges, LOOK_AXES, LOOK_OBSERVED_AXES } from '../../../../server/lib/film/look/lookDevelopment.js';
 import VisionProviderPicker from '../universe/VisionProviderPicker.jsx';
+import DataTable, { DataTableHead, DataTableHeaderCell } from '../ui/DataTable.jsx';
 
 const field = 'min-h-[44px] min-w-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-fine:sm:min-h-0';
 const AXIS_LABEL = Object.fromEntries(LOOK_AXES.map((axis) => [axis.id, axis.label]));
@@ -207,8 +208,8 @@ export default function DevelopLook({
 
       {plan && (
         <section aria-label="Look plan" className="space-y-2 rounded border border-port-border bg-port-bg/40 p-2">
-          <table className="w-full table-fixed text-left">
-            <thead><tr className="text-port-text-muted"><th className="w-1/4">Axis</th><th>Reference</th>{plan.source && <th>Take</th>}<th className="w-20">Basis</th></tr></thead>
+          <DataTable caption="Look plan axis breakdown" className="w-full table-fixed text-left">
+            <DataTableHead><tr className="text-port-text-muted"><DataTableHeaderCell className="w-1/4">Axis</DataTableHeaderCell><DataTableHeaderCell>Reference</DataTableHeaderCell>{plan.source && <DataTableHeaderCell>Take</DataTableHeaderCell>}<DataTableHeaderCell className="w-20">Basis</DataTableHeaderCell></tr></DataTableHead>
             <tbody>
               {plan.breakdown.map((row) => (
                 <tr key={row.id} className="align-top">
@@ -219,7 +220,7 @@ export default function DevelopLook({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
           <List title="Open questions" items={plan.questions} />
           <List title="Anchored to the take" items={plan.suggestions.map((s) => `${s.element}: ${s.change}`)} />
           <List title="Limitations" items={plan.limitations} />

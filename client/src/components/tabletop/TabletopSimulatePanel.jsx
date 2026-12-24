@@ -175,13 +175,14 @@ function SimulationResult({ result, previous }) {
         </p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[28rem] text-left text-sm">
+            <caption className="sr-only">Simulation results by seat</caption>
             <thead className="text-xs text-gray-400">
               <tr>
-                <th className="py-1 pr-3 font-normal">Seat</th>
-                <th className="py-1 pr-3 font-normal">Bot</th>
-                <th className="py-1 pr-3 font-normal">Win rate</th>
-                {comparable ? <th className="py-1 pr-3 font-normal">Previous run</th> : null}
-                {result.scoreResource ? <th className="py-1 font-normal">Avg score</th> : null}
+                <th scope="col" className="py-1 pr-3 font-normal">Seat</th>
+                <th scope="col" className="py-1 pr-3 font-normal">Bot</th>
+                <th scope="col" className="py-1 pr-3 font-normal">Win rate</th>
+                {comparable ? <th scope="col" className="py-1 pr-3 font-normal">Previous run</th> : null}
+                {result.scoreResource ? <th scope="col" className="py-1 font-normal">Avg score</th> : null}
               </tr>
             </thead>
             <tbody>

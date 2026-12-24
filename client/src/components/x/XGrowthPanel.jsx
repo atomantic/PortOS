@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ExternalLink, Flame, TrendingUp } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatCount, formatDate } from '../../lib/formatters';
@@ -14,18 +14,19 @@ const formatSignedDelta = (value) => {
 };
 
 function TagBreakdownTable({ title, rows }) {
+  const headingId = useId();
   if (!rows?.length) return null;
   return (
     <div className="min-w-0 rounded border border-port-border p-3">
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-400">{title}</h4>
+      <h4 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-gray-400">{title}</h4>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full text-left text-xs">
+        <table aria-labelledby={headingId} className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-port-border text-gray-500">
-              <th className="py-1 pr-2 font-medium">Tag</th>
-              <th className="py-1 px-2 font-medium text-right">Posts</th>
-              <th className="py-1 px-2 font-medium text-right">Median</th>
-              <th className="py-1 pl-2 font-medium text-right">Best</th>
+              <th scope="col" className="py-1 pr-2 font-medium">Tag</th>
+              <th scope="col" className="py-1 px-2 font-medium text-right">Posts</th>
+              <th scope="col" className="py-1 px-2 font-medium text-right">Median</th>
+              <th scope="col" className="py-1 pl-2 font-medium text-right">Best</th>
             </tr>
           </thead>
           <tbody>
@@ -155,14 +156,14 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
         ) : (
           <div className="mt-3">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table aria-labelledby="x-followers-heading" className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-port-border text-gray-500">
-                    <th className="py-1.5 pr-3 font-medium">Date</th>
-                    <th className="py-1.5 px-3 font-medium text-right">Followers</th>
-                    <th className="py-1.5 px-3 font-medium text-right">Change</th>
-                    <th className="py-1.5 px-3 font-medium text-right">Following</th>
-                    <th className="py-1.5 pl-3 font-medium text-right">Posts</th>
+                    <th scope="col" className="py-1.5 pr-3 font-medium">Date</th>
+                    <th scope="col" className="py-1.5 px-3 font-medium text-right">Followers</th>
+                    <th scope="col" className="py-1.5 px-3 font-medium text-right">Change</th>
+                    <th scope="col" className="py-1.5 px-3 font-medium text-right">Following</th>
+                    <th scope="col" className="py-1.5 pl-3 font-medium text-right">Posts</th>
                   </tr>
                 </thead>
                 <tbody>

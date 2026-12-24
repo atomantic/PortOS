@@ -686,15 +686,16 @@ export default function AiAssignmentsTab() {
       {isLg ? (
       <div className="overflow-x-auto border border-port-border rounded-lg">
         <table className="min-w-full divide-y divide-port-border">
+          <caption className="sr-only">AI model assignments</caption>
           <thead className="bg-port-card">
             <tr className="text-left text-xs uppercase tracking-wide text-gray-500">
-              <th className="px-3 py-2 font-medium">Area</th>
-              <th className="px-3 py-2 font-medium min-w-[220px]">Assignment</th>
-              <th className="px-3 py-2 font-medium min-w-[210px]">Provider</th>
-              <th className="px-3 py-2 font-medium min-w-[220px]">Model</th>
-              <th className="px-3 py-2 font-medium min-w-[130px]">Effort</th>
-              <th className="px-3 py-2 font-medium min-w-[160px]">Source</th>
-              <th className="px-3 py-2 font-medium w-[90px]"></th>
+              <th scope="col" className="px-3 py-2 font-medium">Area</th>
+              <th scope="col" className="px-3 py-2 font-medium min-w-[220px]">Assignment</th>
+              <th scope="col" className="px-3 py-2 font-medium min-w-[210px]">Provider</th>
+              <th scope="col" className="px-3 py-2 font-medium min-w-[220px]">Model</th>
+              <th scope="col" className="px-3 py-2 font-medium min-w-[130px]">Effort</th>
+              <th scope="col" className="px-3 py-2 font-medium min-w-[160px]">Source</th>
+              <th scope="col" className="px-3 py-2 font-medium w-[90px]"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-port-border bg-port-bg">

@@ -127,10 +127,10 @@ function SideBySideTable({ models, report, runtimeLabelFor }) {
       <table className="w-full min-w-[640px] text-left text-xs" aria-label="Side-by-side benchmark results">
         <thead>
           <tr className="text-gray-500">
-            <th className="p-2 font-medium">Model</th>
-            {COLUMNS.map((col) => <th key={col.id} className="p-2 font-medium">{col.label} <span className="text-gray-600">({col.better} is better)</span></th>)}
-            <th className="p-2 font-medium">Resident</th>
-            <th className="p-2 font-medium">Evidence</th>
+            <th scope="col" className="p-2 font-medium">Model</th>
+            {COLUMNS.map((col) => <th key={col.id} scope="col" className="p-2 font-medium">{col.label} <span className="text-gray-600">({col.better} is better)</span></th>)}
+            <th scope="col" className="p-2 font-medium">Resident</th>
+            <th scope="col" className="p-2 font-medium">Evidence</th>
           </tr>
         </thead>
         <tbody>

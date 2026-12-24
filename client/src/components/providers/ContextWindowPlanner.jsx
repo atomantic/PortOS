@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getContextPlans } from '../../services/apiLocalLlm';
 import { formatBytes, formatContextTokens } from '../../lib/formatters';
 import { modelNumCtxToText, parseModelNumCtxText } from './providerFormData';
+import DataTable, { DataTableHead, DataTableHeaderCell } from '../ui/DataTable';
 
 // Columns shown for every model; a model's own maximum is listed separately.
 const COLUMNS = [32768, 131072, 262144, 1048576];
@@ -59,15 +60,15 @@ export default function ContextWindowPlanner({ modelNumCtxText, onChange }) {
         {' '}MLX builds reserve no cache up front, so they show “grows”.
       </p>
       <div className="overflow-x-auto">
-        <table className="text-xs w-full">
-          <thead>
+        <DataTable caption="Model context window memory estimates" className="text-xs w-full">
+          <DataTableHead>
             <tr className="text-gray-500 text-left">
-              <th className="px-2 py-1 font-normal">Model</th>
-              <th className="px-2 py-1 font-normal">Max</th>
-              {COLUMNS.map((tokens) => <th key={tokens} className="px-2 py-1 font-normal">{formatContextTokens(tokens)}</th>)}
-              <th className="px-2 py-1 font-normal">Best fit</th>
+              <DataTableHeaderCell className="px-2 py-1 font-normal">Model</DataTableHeaderCell>
+              <DataTableHeaderCell className="px-2 py-1 font-normal">Max</DataTableHeaderCell>
+              {COLUMNS.map((tokens) => <DataTableHeaderCell key={tokens} className="px-2 py-1 font-normal">{formatContextTokens(tokens)}</DataTableHeaderCell>)}
+              <DataTableHeaderCell className="px-2 py-1 font-normal">Best fit</DataTableHeaderCell>
             </tr>
-          </thead>
+          </DataTableHead>
           <tbody>
             {plans.map((plan) => (
               <tr key={plan.modelId} className="border-t border-port-border">
@@ -78,7 +79,7 @@ export default function ContextWindowPlanner({ modelNumCtxText, onChange }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </div>
       <button
         type="button"
