@@ -37,9 +37,19 @@ describe('RouteTabsHeader', () => {
 
     const bar = screen.getByRole('tablist', { name: 'Demo sections' });
     expect(within(bar).getAllByRole('tab')[0].querySelector('.max-sm\\:sr-only')).toBeNull();
+    expect(within(bar).getAllByRole('tab')[1].querySelector('.max-sm\\:sr-only')).toBeNull();
     expect(screen.getByRole('tab', { selected: true }).getAttribute('aria-current')).toBe('page');
     for (const tab of screen.getAllByRole('tab', { selected: false })) {
       expect(tab.hasAttribute('aria-current')).toBe(false);
     }
+  });
+
+  it('compacts at the shared 4-tab threshold via TabPills auto mode', () => {
+    renderAt(settingsTabs.slice(0, 4), settingsTabs[0].id);
+
+    const bar = screen.getByRole('tablist', { name: 'Demo sections' });
+    const tabs = within(bar).getAllByRole('tab');
+    expect(tabs[0].querySelector('.max-sm\\:sr-only')).toBeNull();
+    expect(tabs[1].querySelector('.max-sm\\:sr-only')).toBeTruthy();
   });
 });

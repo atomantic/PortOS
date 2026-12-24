@@ -9,8 +9,12 @@
 // chips are a `role="group"` of `aria-pressed` buttons — the same semantics the
 // app's other toggle filters use — while sharing this component's styling.
 //
-// `mobileCompact` is the phone treatment for a bar with more tabs than fit at
-// 375px. It collapses to an icon row below `sm`, showing the active label
+// `mobileCompact` defaults to `'auto'`: for `underline` and `pills` variants,
+// phone compaction activates below `sm` automatically when a bar has at least
+// `MOBILE_COMPACT_THRESHOLD` (4) tabs or overflows its container. `filter` and
+// `dock` variants are excluded from automatic compaction, and callers may still
+// pass explicit `mobileCompact={true}` or `mobileCompact={false}` overrides.
+// Compaction collapses the bar to an icon row below `sm`, showing the active label
 // unless the caller opts out to keep icons centered. The tablist and accessible
 // names are unchanged, with trailing chevrons for the
 // available scroll directions. The same controls show on a labelled underline or pills
@@ -51,6 +55,8 @@ const SIZE = {
 // available scroll directions change. 44px is the phone touch target.
 const ARROW_CLASS = 'shrink-0 flex min-w-[44px] min-h-[44px] items-center justify-center self-stretch px-1 text-gray-400 hover:text-white';
 
+export const MOBILE_COMPACT_THRESHOLD = 4;
+
 export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
 export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
 
@@ -76,7 +82,7 @@ export default function TabPills({
   size = 'md',
   stretch = false,
   runningKind = null,
-  mobileCompact = false,
+  mobileCompact = 'auto',
   showActiveMobileLabel = true,
   mobileSelectId,
   mobileSelectClassName = '',
@@ -111,12 +117,18 @@ export default function TabPills({
     ? activeIndex
     : (enabledTabIndexes[0] ?? -1);
 
-  // Icons ARE the row in compact mode, so one iconless tab disqualifies the
-  // whole bar rather than rendering a gap the user can't aim at.
-  const iconRow = mobileCompact && visibleTabs.every((t) => t.icon);
-  const selectFallback = mobileCompact && !iconRow;
   // Filter chips wrap; dock pane tabs sit inside a compact 34px header beside pane actions.
   const scrollCue = variant !== 'filter' && variant !== 'dock';
+  const isAutoCompact = mobileCompact === 'auto';
+  const effectiveMobileCompact = isAutoCompact
+    ? (scrollCue && (visibleTabs.length >= MOBILE_COMPACT_THRESHOLD || hasOverflow))
+    : Boolean(mobileCompact);
+
+  // Icons ARE the row in compact mode, so one iconless tab disqualifies the
+  // whole bar rather than rendering a gap the user can't aim at.
+  const iconRow = effectiveMobileCompact && visibleTabs.every((t) => t.icon);
+  const selectFallback = effectiveMobileCompact && !iconRow;
+  const resolvedMobileSelectId = mobileSelectId || (isAutoCompact && selectFallback ? `${instanceId}-select` : undefined);
 
   // Scroll path: position only, against the cached extent.
   const syncPosition = useCallback(() => {
@@ -132,6 +144,10 @@ export default function TabPills({
     const strip = stripRef.current;
     if (!strip) return;
     const { scrollWidth, clientWidth } = strip;
+    // When the strip is hidden (e.g. `hidden sm:flex` during selectFallback below `sm`),
+    // layout boxes report 0x0 — preserve the last measured overflow state rather than
+    // clearing it and oscillating between select fallback and hidden strip.
+    if (clientWidth === 0 && scrollWidth === 0) return;
     maxScrollRef.current = scrollWidth - clientWidth;
     // Measure against the whole bar so the chevron slots cannot cause overflow.
     setHasOverflow(scrollWidth > Math.max(clientWidth, strip.parentElement.clientWidth));
@@ -222,13 +238,13 @@ export default function TabPills({
   // by both variants so `mobileCompact` works regardless of `variant`.
   const mobileSelect = selectFallback ? (
     <div className={mobileSelectClassName || 'sm:hidden'}>
-      {mobileSelectId && <label htmlFor={mobileSelectId} className="sr-only">{ariaLabel || 'Section'}</label>}
+      {resolvedMobileSelectId && <label htmlFor={resolvedMobileSelectId} className="sr-only">{ariaLabel || 'Section'}</label>}
       <select
-        id={mobileSelectId}
+        id={resolvedMobileSelectId}
         value={activeTab}
         onChange={(e) => onChange(e.target.value)}
-        aria-label={mobileSelectId ? undefined : (ariaLabel || 'Section')}
-        className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent min-h-[44px]"
+        aria-label={resolvedMobileSelectId ? undefined : (ariaLabel || 'Section')}
+        className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-port-text text-sm focus:outline-none focus:border-port-accent min-h-[44px]"
       >
         {visibleTabs.map((t) => (
           <option key={t.id} value={t.id}>

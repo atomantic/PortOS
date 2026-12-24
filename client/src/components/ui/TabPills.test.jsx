@@ -522,3 +522,78 @@ describe('TabPills roving tabindex fallback', () => {
     expect(screen.getAllByRole('tab').map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
   });
 });
+
+describe('TabPills — automatic mobileCompact default', () => {
+  const fourIconTabs = [
+    ...sampleTabs,
+    { id: 'events', label: 'Events', icon: Users },
+  ];
+  const fourPlainTabs = [
+    { id: 'a', label: 'Alpha' },
+    { id: 'b', label: 'Beta' },
+    { id: 'c', label: 'Gamma' },
+    { id: 'd', label: 'Delta' },
+  ];
+
+  it.each(['underline', 'pills'])('auto-compacts %s bars with 4 or more icon tabs into an icon row', (variant) => {
+    render(<TabPills variant={variant} tabs={fourIconTabs} activeTab="cast" onChange={() => {}} />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    const castBtn = screen.getByRole('tab', { name: /Cast/ });
+    const placesBtn = screen.getByRole('tab', { name: /Places/ });
+    expect(within(castBtn).getByText('Cast')).not.toHaveClass('max-sm:sr-only');
+    expect(within(placesBtn).getByText('Places')).toHaveClass('max-sm:sr-only');
+    expect(placesBtn).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
+  });
+
+  it('auto-compacts 4+ iconless tabs into a labelled select with a deterministic useId fallback', () => {
+    render(<TabPills ariaLabel="Stages" tabs={fourPlainTabs} activeTab="a" onChange={() => {}} />);
+    const select = screen.getByRole('combobox', { name: 'Stages' });
+    expect(select.id).toBeTruthy();
+    expect(select.id).toMatch(/-select$/);
+    expect(select).not.toHaveAttribute('aria-label');
+    const label = document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
+    expect(label).toBeTruthy();
+    expect(label).toHaveTextContent('Stages');
+    expect(select).toHaveClass('min-h-[44px]');
+  });
+
+  it('leaves bars below 4 tabs uncompacted until they overflow', () => {
+    const resize = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) { resize.push(cb); }
+      observe() {}
+      disconnect() {}
+    });
+    const { container } = render(<TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
+    const placesBtn = screen.getByRole('tab', { name: /Places/ });
+    expect(within(placesBtn).getByText('Places')).not.toHaveClass('max-sm:sr-only');
+
+    const strip = container.querySelector('[role="tablist"]');
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 600 });
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
+    act(() => { for (const cb of resize) cb(); });
+
+    expect(within(placesBtn).getByText('Places')).toHaveClass('max-sm:sr-only');
+    expect(placesBtn).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
+    vi.unstubAllGlobals();
+  });
+
+  it('excludes filter and dock variants from automatic compaction even with 4+ tabs', () => {
+    const { rerender } = render(
+      <TabPills variant="filter" tabs={fourIconTabs} activeTab="cast" onChange={() => {}} ariaLabel="Filter" />,
+    );
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(within(screen.getByRole('button', { name: /Places/ })).getByText('Places')).not.toHaveClass('max-sm:sr-only');
+
+    rerender(<TabPills variant="dock" tabs={fourPlainTabs} activeTab="a" onChange={() => {}} ariaLabel="Dock" />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
+  });
+
+  it('honors explicit mobileCompact={false} override even with 4+ tabs', () => {
+    render(<TabPills mobileCompact={false} tabs={fourIconTabs} activeTab="cast" onChange={() => {}} />);
+    const placesBtn = screen.getByRole('tab', { name: /Places/ });
+    expect(within(placesBtn).getByText('Places')).not.toHaveClass('max-sm:sr-only');
+    expect(placesBtn).not.toHaveClass('max-sm:min-w-[44px]');
+  });
+});

@@ -196,6 +196,54 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     } finally { await page.close(); }
   });
 
+  it.each([
+    ['/cos/dashboard', 'Chief of Staff sections'],
+    ['/brain/inbox', 'Brain sections'],
+  ])('renders %s GroupedRouteTabsHeader in a single desktop row at 1280px with accessible sibling menus', async (routePath, navName) => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        return route.fulfill({ json: Object.hasOwn(responses, key) ? responses[key] : {} });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=${encodeURIComponent(routePath)}`, { waitUntil: 'domcontentloaded' });
+      const nav = page.getByRole('navigation', { name: navName, exact: true });
+      await nav.locator('a[aria-current="page"]').waitFor();
+      const rowMetrics = await nav.evaluate((navEl) => {
+        const items = [...navEl.querySelectorAll('a, button')].filter((el) => el.getBoundingClientRect().width > 0);
+        const tops = items.map((el) => Math.round(el.getBoundingClientRect().top));
+        return {
+          count: items.length,
+          maxTopSpread: Math.max(...tops) - Math.min(...tops),
+          navHeight: Math.round(navEl.getBoundingClientRect().height),
+        };
+      });
+      expect(rowMetrics.count).toBeGreaterThan(1);
+      expect(rowMetrics.maxTopSpread).toBeLessThanOrEqual(2);
+      expect(rowMetrics.navHeight).toBeLessThanOrEqual(56);
+
+      const trigger = nav.getByRole('button').first();
+      await trigger.click();
+      const menu = page.getByRole('menu');
+      await menu.waitFor();
+      expect(await menu.getByRole('menuitem').count()).toBeGreaterThan(0);
+      await page.keyboard.press('Escape');
+      expect(await page.getByRole('menu').count()).toBe(0);
+    } finally { await page.close(); }
+  });
+
+  it('auto-compacts multi-tab strips at 375px phone width without clipping', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: {} }));
+      await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=6`, { waitUntil: 'domcontentloaded' });
+      const select = page.getByRole('combobox');
+      await select.waitFor();
+      expect(await select.inputValue()).toBe('6');
+      expect(await select.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    } finally { await page.close(); }
+  });
+
   it('opens /models/llms-runtimes with the selected tab fully inside the strip at desktop width', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
