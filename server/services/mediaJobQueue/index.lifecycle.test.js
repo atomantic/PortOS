@@ -499,6 +499,17 @@ describe('mediaJobQueue', () => {
     expect(mediaJobQueue.listJobs()).toHaveLength(3);
   });
 
+  it('rerolls a render that named no seed with a seed every backend accepts', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    stubs.verifyImage.mockResolvedValueOnce({ verdict: 'fail', summary: 'Extra fingers' }).mockResolvedValue({ verdict: 'pass' });
+    const first = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'A hand', verifyImage: true, maxRerolls: 1 } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: first.jobId, filename: 'first.png' });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 2);
+    const { seed } = mediaJobQueue.listJobs().find(job => job.params.parentJobId === first.jobId).params;
+    expect(Number.isInteger(seed) && seed >= 0 && seed <= 2_147_483_647).toBe(true);
+  });
+
   it('keeps a published image completed while slow verification outlasts the idle watchdog', async () => {
     process.env.MEDIA_JOB_WATCHDOG_IMAGE_MS = '50';
     await importFresh();

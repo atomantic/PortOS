@@ -49,6 +49,11 @@ export function restoreCancellationIntent(job, previous) {
 // retain the lane until the owned browser and any publication work settle.
 export const VISUAL_PROFILE_FINISH_TIMEOUT_MS = 3 * 60 * 1000;
 
+// The highest seed every image backend accepts. A larger one is refused (Runway) or ignored (Google, Higgsfield).
+const MAX_REROLL_SEED = 2_147_483_647;
+const rerollSeed = (previous) => (Number.isInteger(previous) && previous >= 0 && previous < MAX_REROLL_SEED
+  ? previous + 1 : Math.floor(Math.random() * MAX_REROLL_SEED));
+
 async function verifyCompletedImage(job, result, enqueueJob, signal) {
   try {
     const { getVerifierSettings, verifyImage } = await loadMediaRuntimeModule('imageVerifier');
@@ -68,8 +73,7 @@ async function verifyCompletedImage(job, result, enqueueJob, signal) {
           console.log(`⚠️ media-job [${job.id.slice(0, 8)}] verification failed: ${verification.summary}. Auto-rerolling (attempt ${rerollsDone + 1} of ${maxRerolls})...`);
           const { visualProfileSource: _source, ...rerollParams } = job.params;
           const remoteMedia = rerollParams.remoteMedia;
-          const previousSeed = remoteMedia?.request?.seed ?? rerollParams.seed;
-          const seed = (Number.isFinite(previousSeed) ? previousSeed : Date.now()) + 1;
+          const seed = rerollSeed(remoteMedia?.request?.seed ?? rerollParams.seed);
           await enqueueJob({
             kind: 'image',
             owner: job.owner,
