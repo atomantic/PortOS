@@ -2,6 +2,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { uniteConversationCopies } from '../../lib/brain/conversationCopies.js';
 import migration from '../../../scripts/migrations/535-merge-chatgpt-conversation-copies.js';
 
 // Several PortOS installs in one process: each has its own module graph, its own
@@ -261,5 +262,29 @@ describe('pairs from earlier imports', () => {
     expect(expectBothTexts(await a.live()).content).toContain('Written late.');
     await exchange(a, b);
     expect(expectBothTexts(await b.live()).content).toContain('Written late.');
+  });
+});
+
+describe('a merged record that meets one of its copies again', () => {
+  const at = (minute) => `2026-01-01T00:0${minute}:00.000Z`;
+  const copy = (origin, { title, note, edited }) => ({
+    title, content: `What grows in shade?\n\n${note}`, source: 'chatgpt-import', sourceRef: 'm1.json', tags: [],
+    sourceUpdatedAt: at(0), originInstanceId: origin, createdAt: at(1), updatedAt: at(edited),
+  });
+  const renamed = copy('a', { title: 'My shade list', note: 'From the desk.', edited: 3 });
+  const plain = copy('b', { title: 'Garden plans', note: 'From the sofa.', edited: 2 });
+
+  it('keeps its title and gains no second note when the copy was edited later', () => {
+    const merged = uniteConversationCopies(renamed, plain);
+    expect(merged).toMatchObject({ title: 'My shade list', content: expect.stringContaining('Other title: Garden plans') });
+    const again = uniteConversationCopies(merged, { ...plain, updatedAt: at(5) });
+    expect(again).toMatchObject({ title: merged.title, content: merged.content });
+    expect(uniteConversationCopies({ ...plain, updatedAt: at(5) }, merged)).toEqual(again);
+  });
+
+  it('does not take back text that the user deleted since the merge', () => {
+    const merged = uniteConversationCopies(renamed, plain);
+    const trimmed = { ...merged, content: merged.content.replace('From the sofa.', ''), updatedAt: at(6) };
+    expect(uniteConversationCopies(plain, trimmed).content).toBe(trimmed.content);
   });
 });

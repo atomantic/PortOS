@@ -83,29 +83,41 @@ function mergeContent(newer, older) {
   return `${a.header || b.header}${uniteText(a.body, b.body)}${a.cut || b.cut ? `\n\n${CHATGPT_CUT_NOTE}` : ''}`;
 }
 
+const titleNote = ({ title }) => title && `Other title: ${title}`;
+const moodNote = ({ mood }) => mood && `Other mood: ${mood}`;
+const hasNote = (content, note) => String(content ?? '').split(/\r?\n/).includes(note);
+const hasReplaced = (record, other) => [titleNote(other), moodNote(other)].some((note) => note && hasNote(record.content, note));
+
 /** One record that holds both copies, whatever their ids. `updatedAt` is later than both. */
 export function uniteConversationCopies(x, y) {
   const order = (r) => `${r.createdAt} ${r.originInstanceId} ${r.updatedAt} ${r.title}\n${r.content}`;
   const [a, b] = byText(order(x), order(y)) <= 0 ? [x, y] : [y, x];
-  const [newer, older] = [a, b].sort((l, r) => importedRevision(r) - importedRevision(l)
-    || (parseTsMs(r.updatedAt) ?? 0) - (parseTsMs(l.updatedAt) ?? 0));
-  // A title or mood the user set is in the edited copy, so that copy names the record.
-  const [main, other] = !isPristine(older) && isPristine(newer) ? [older, newer] : [newer, older];
-  let content = mergeContent(newer, older);
-  if (!isPristine(other)) {
-    const notes = [
-      other.title && other.title !== main.title && `Other title: ${other.title}`,
-      other.mood && main.mood && other.mood !== main.mood && `Other mood: ${other.mood}`,
-    ].filter((note) => note && !content?.includes(note));
-    if (notes.length) content = [content, ...notes].join('\n\n');
-  }
-
   const seen = {};
   for (const [key, at] of [...Object.entries(seenBy(a)), ...Object.entries(seenBy(b))]) {
     if (!seen[key] || compareNewerWins(at, seen[key])) seen[key] = at;
   }
   const updatedAt = new Date(Math.max(parseTsMs(a.updatedAt) ?? 0, parseTsMs(b.updatedAt) ?? 0) + 1).toISOString();
   const ids = [...new Set([...(a.conversationMerge?.ids ?? []), ...(b.conversationMerge?.ids ?? [])])].sort();
+  const conversationMerge = { at: updatedAt, seen, ids };
+  // A merged record that already holds the other copy stays as it is, also where the user deleted text since.
+  const holder = [a, b].find((r) => r.conversationMerge && includes(seenBy(r), seen));
+  if (holder) return { ...holder, updatedAt, conversationMerge };
+
+  const [newer, older] = [a, b].sort((l, r) => importedRevision(r) - importedRevision(l)
+    || (parseTsMs(r.updatedAt) ?? 0) - (parseTsMs(l.updatedAt) ?? 0));
+  // A title or mood the user set is in the edited copy, so that copy names the record.
+  const picked = !isPristine(older) && isPristine(newer) ? [older, newer] : [newer, older];
+  // A record that notes the title or mood of the other copy has replaced it: a later edit of that copy does not undo it.
+  const [main, other] = !hasReplaced(...picked) && hasReplaced(picked[1], picked[0]) ? picked.reverse() : picked;
+  let content = mergeContent(newer, older);
+  if (!isPristine(other)) {
+    const notes = [
+      other.title !== main.title && titleNote(other),
+      main.mood && other.mood !== main.mood && moodNote(other),
+    ].filter((note) => note && !hasNote(content, note));
+    if (notes.length) content = [content, ...notes].join('\n\n');
+  }
+
   const revisions = [newer.sourceUpdatedAt, older.sourceUpdatedAt].filter(Boolean).sort();
   return {
     ...older,
@@ -119,7 +131,7 @@ export function uniteConversationCopies(x, y) {
     createdAt: a.createdAt,
     originInstanceId: a.originInstanceId,
     updatedAt,
-    conversationMerge: { at: updatedAt, seen, ids },
+    conversationMerge,
   };
 }
 
