@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getVideoHistoryItem } from '../services/apiImageVideo.js';
 import { finishTargetForRecord } from '../lib/videoFinish.js';
 import { withRecordFiling } from '../lib/filmFiling';
+import { parseRunwayCreativeRemix } from '../lib/runwayCreativeRemix.js';
 import useMediaPreviewActions from './useMediaPreviewActions';
 
 /**
@@ -57,7 +58,9 @@ export function useVideoGenRemixHandoff({
   // for the explicit Retry (which clears the ref) instead of riding in on the
   // next background refresh, since a render completing minutes later would
   // otherwise replay it over a form the user has been editing the whole time.
-  const remixHandoffId = searchParams.get('remix');
+  const rawRemixParam = searchParams.get('remix');
+  // Runway Creative owns prefixed `video:<id>` / `image:<filename>` remix handoffs.
+  const remixHandoffId = parseRunwayCreativeRemix(rawRemixParam) ? null : rawRemixParam;
   const settledRemixHandoffRef = useRef(null);
   // null while nothing is wrong; otherwise 'error' (the history fetch failed,
   // retryable) or 'missing' (history loaded and holds no such record).

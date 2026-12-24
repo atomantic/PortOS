@@ -34,6 +34,7 @@ import * as issuesSvc from '../pipeline/issues.js';
 import { createUniverse, deleteUniverse, getUniverse } from '../universeBuilder.js';
 
 export const ERR_NO_DRAFT_BODY = 'WR_PROMOTE_NO_DRAFT_BODY';
+export const ERR_ATTACHED_UNIVERSE_MISSING = 'WR_PROMOTE_UNIVERSE_MISSING';
 
 /**
  * Pull the latest script-analysis scenes for the work, if any.
@@ -100,15 +101,27 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
   ]);
 
   // Phase B.4: canon lives on the universe, never on the series. When the work
-  // is already attached to an existing universe (e.g. from Start a Story),
-  // reuse it instead of minting a duplicate. Otherwise mint a dedicated
-  // universe for this promoted work and seed it with the writers-room bibles.
+  // is explicitly attached to a universe (e.g. from Start a Story), that
+  // universe is the user's destination — never silently mint a different one on
+  // lookup failure or a stale/deleted id. Only create a new universe when no
+  // destination universe was attached.
   let universe = null;
   let createdUniverse = false;
   if (manifest.universeId) {
-    universe = await getUniverse(manifest.universeId).catch(() => null);
-  }
-  if (!universe) {
+    try {
+      universe = await getUniverse(manifest.universeId);
+    } catch (err) {
+      if (err?.code === 'NOT_FOUND' || err?.status === 404) {
+        const missing = new Error(
+          `Cannot promote — the attached universe (${manifest.universeId}) was not found. Clear or re-select a universe before promoting.`,
+        );
+        missing.code = ERR_ATTACHED_UNIVERSE_MISSING;
+        missing.status = 409;
+        throw missing;
+      }
+      throw err;
+    }
+  } else {
     universe = await createUniverse({
       name: manifest.title,
       characters,

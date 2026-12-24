@@ -33,7 +33,7 @@ vi.mock('../instances.js', () => mockNoPeers());
 vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 
 const wrLocal = await import('./local.js');
-const { promoteWorkToPipeline, ERR_NO_DRAFT_BODY } = await import('./promoteToPipeline.js');
+const { promoteWorkToPipeline, ERR_NO_DRAFT_BODY, ERR_ATTACHED_UNIVERSE_MISSING } = await import('./promoteToPipeline.js');
 const { buildWorkBibleManifest, applyWorkBibleBytes, workBiblePath } = await import('./bibleSync.js');
 const { createCharacter } = await import('./characters.js');
 const { createPlace } = await import('./places.js');
@@ -282,5 +282,64 @@ describe('promoteWorkToPipeline', () => {
     expect(series.universeId).toBe(existingUniverse.id);
     const allUniverses = await universeSvc.listUniverses();
     expect(allUniverses.map((u) => u.id)).toEqual([existingUniverse.id]);
+  });
+
+  promotionTest('rejects when an attached universeId is missing or deleted and creates zero universes, series, or issues', async () => {
+    const work = await wrLocal.createWork({
+      title: 'Orphaned Destination',
+      kind: 'short-story',
+      universeId: 'missing-universe-1234',
+    });
+    await wrLocal.saveDraftBody(work.id, 'The bridge vanished in the fog.');
+
+    let caught;
+    try {
+      await promoteWorkToPipeline(work.id);
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeDefined();
+    expect(caught.code).toBe(ERR_ATTACHED_UNIVERSE_MISSING);
+    expect(await universeSvc.listUniverses()).toEqual([]);
+    expect(await seriesSvc.listSeries()).toEqual([]);
+    expect(await issuesSvc.listIssues()).toEqual([]);
+    const reloaded = await wrLocal.getWork(work.id);
+    expect(reloaded.pipelineSeriesId ?? null).toBeNull();
+    expect(reloaded.pipelineIssueId ?? null).toBeNull();
+  });
+
+  promotionTest('propagates a transient store failure on attached universe lookup without creating any universes, series, or issues', async () => {
+    const existingUniverse = await universeSvc.createUniverse({ name: 'Existing Realm', description: 'Shared canon' });
+    const work = await wrLocal.createWork({ title: 'Transient Error Chapter', kind: 'short-story', universeId: existingUniverse.id });
+    await wrLocal.saveDraftBody(work.id, 'A sudden storm cut the relay.');
+
+    const storeSpy = vi.spyOn(universeSvc.store(), 'loadOne').mockRejectedValueOnce(new Error('EIO: transient store read failure'));
+    try {
+      await expect(promoteWorkToPipeline(work.id)).rejects.toThrow('EIO: transient store read failure');
+    } finally {
+      storeSpy.mockRestore();
+    }
+
+    expect((await universeSvc.listUniverses()).map((u) => u.id)).toEqual([existingUniverse.id]);
+    expect(await seriesSvc.listSeries()).toEqual([]);
+    expect(await issuesSvc.listIssues()).toEqual([]);
+  });
+
+  promotionTest('does not delete an existing attached universe if a downstream write fails and rolls back', async () => {
+    const existingUniverse = await universeSvc.createUniverse({ name: 'Existing Realm', description: 'Shared canon' });
+    const work = await wrLocal.createWork({ title: 'Rollback Chapter', kind: 'short-story', universeId: existingUniverse.id });
+    await wrLocal.saveDraftBody(work.id, 'The signal failed mid-transmission.');
+
+    const issueSpy = vi.spyOn(issuesSvc, 'createIssue').mockRejectedValueOnce(new Error('issue write failed'));
+    try {
+      await expect(promoteWorkToPipeline(work.id)).rejects.toThrow('issue write failed');
+    } finally {
+      issueSpy.mockRestore();
+    }
+
+    expect((await universeSvc.listUniverses()).map((u) => u.id)).toEqual([existingUniverse.id]);
+    expect(await seriesSvc.listSeries()).toEqual([]);
+    expect(await issuesSvc.listIssues()).toEqual([]);
   });
 });

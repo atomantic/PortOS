@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
+import { useInRouterContext, useSearchParams } from '../lib/router/index.js';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreativeTasks.js';
 import { parseRunwayCreativeRemix, runwayCreativeRemixForm } from '../lib/runwayCreativeRemix.js';
@@ -33,7 +34,7 @@ function FramePicker({ label, frame, disabled, onChoose, onClear }) {
   );
 }
 
-export default function RunwayCreative({ embedded = false } = {}) {
+function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRouterSearchParams = null } = {}) {
   const [connected, setConnected] = useState(null);
   const [models, setModels] = useState(null);
   const [catalogStatus, setCatalogStatus] = useState(null);
@@ -67,12 +68,15 @@ export default function RunwayCreative({ embedded = false } = {}) {
   const [error, setError] = useState(null);
   const pending = useRef(false);
   const initial = useRef(null);
+  const mountedRef = useRef(true);
   // A Remix hand-off: the stored record waits here until the catalog is loaded, then fills the form once.
   const [remixSource, setRemixSource] = useState(null);
   const [remixNote, setRemixNote] = useState(null);
   // True from reading a remix URL until its record fills the form, so the form never shows blank first.
   const [remixPending, setRemixPending] = useState(false);
-  const remixLoad = useRef(null);
+  const checkedWindowRemixRef = useRef(false);
+  const consumedRemixRef = useRef(null);
+  const remixRequestIdRef = useRef(0);
   const loadModelsForRemix = useRef(false);
 
   const tasksRef = useRef(tasks);
@@ -103,26 +107,42 @@ export default function RunwayCreative({ embedded = false } = {}) {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const routerRemixParam = routerSearchParams?.get('remix') ?? null;
+  const routerHasOAuth = Boolean(
+    routerSearchParams
+    && (routerSearchParams.has('code') || routerSearchParams.has('state') || routerSearchParams.has('error')),
+  );
+
+  useEffect(() => {
     let current = true;
     if (!initial.current) {
       const currentUrl = new URL(window.location.href);
-      const code = currentUrl.searchParams.get('code');
-      const state = currentUrl.searchParams.get('state');
-      const refused = currentUrl.searchParams.has('error');
-      const remixParam = currentUrl.searchParams.get('remix');
-      if (code || state || refused || remixParam !== null) {
-        currentUrl.searchParams.delete('code');
-        currentUrl.searchParams.delete('state');
-        currentUrl.searchParams.delete('error');
-        currentUrl.searchParams.delete('remix');
-        window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
-      }
-      // Read once; an OAuth return in progress owns the URL, so a remix beside it is ignored.
-      const remix = code || state || refused ? null : parseRunwayCreativeRemix(remixParam);
-      if (remix) {
-        setRemixPending(true);
-        loadModelsForRemix.current = true;
-        remixLoad.current = { kind: remix.kind, request: fetchMediaRecord(remix.kind, remix.ref) };
+      const params = routerHasOAuth ? routerSearchParams : currentUrl.searchParams;
+      const code = params.get('code');
+      const state = params.get('state');
+      const refused = params.has('error');
+      // An OAuth return in progress owns the URL, so any remix beside it is stripped and ignored.
+      if (code || state || refused) {
+        if (routerHasOAuth && setRouterSearchParams) {
+          setRouterSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('code');
+            next.delete('state');
+            next.delete('error');
+            next.delete('remix');
+            return next;
+          }, { replace: true });
+        } else {
+          currentUrl.searchParams.delete('code');
+          currentUrl.searchParams.delete('state');
+          currentUrl.searchParams.delete('error');
+          currentUrl.searchParams.delete('remix');
+          window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+        }
       }
       initial.current = Promise.resolve().then(() => {
         if (refused) throw new Error('Runway sign-in was not completed. Choose Connect to try again.');
@@ -133,19 +153,67 @@ export default function RunwayCreative({ embedded = false } = {}) {
       (status) => { if (current) { setConnected(status.connected); setUsage(status.credits ?? null); } },
       (err) => { if (current) { setConnected(false); setError(err.message); } },
     );
-    const load = remixLoad.current;
-    if (load) {
-      load.request.then(
-        (record) => {
-          if (!current) return;
-          if (record) setRemixSource({ kind: load.kind, record });
-          else { setRemixPending(false); setError(REMIX_MISSING); }
-        },
-        (err) => { if (current) { setRemixPending(false); setError(err.message || REMIX_MISSING); } },
-      );
-    }
     return () => { current = false; };
   }, []);
+
+  // Consume each Creative remix handoff from router state (with a one-time window.location fallback
+  // for standalone renders without router entries), stripping `remix` while preserving other params
+  // such as `backend=runway` so background refreshes never overwrite subsequent user edits.
+  useEffect(() => {
+    if (routerHasOAuth) return;
+    let remixParam = routerRemixParam;
+    const fromRouter = remixParam !== null;
+    if (!fromRouter && !checkedWindowRemixRef.current) {
+      checkedWindowRemixRef.current = true;
+      const currentUrl = new URL(window.location.href);
+      if (!currentUrl.searchParams.has('code') && !currentUrl.searchParams.has('state') && !currentUrl.searchParams.has('error')) {
+        remixParam = currentUrl.searchParams.get('remix');
+      }
+    } else {
+      checkedWindowRemixRef.current = true;
+    }
+    if (remixParam === null) {
+      consumedRemixRef.current = null;
+      return;
+    }
+    const remix = parseRunwayCreativeRemix(remixParam);
+    if (!remix) {
+      consumedRemixRef.current = null;
+      return;
+    }
+    if (consumedRemixRef.current === remixParam) return;
+    consumedRemixRef.current = remixParam;
+    if (fromRouter && setRouterSearchParams) {
+      setRouterSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('remix');
+        return next;
+      }, { replace: true });
+    } else {
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.has('remix')) {
+        currentUrl.searchParams.delete('remix');
+        window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+      }
+    }
+    const requestId = ++remixRequestIdRef.current;
+    setRemixPending(true);
+    setRemixSource(null);
+    setError(null);
+    loadModelsForRemix.current = true;
+    fetchMediaRecord(remix.kind, remix.ref).then(
+      (record) => {
+        if (!mountedRef.current || remixRequestIdRef.current !== requestId) return;
+        if (record) setRemixSource({ kind: remix.kind, record });
+        else { setRemixPending(false); setError(REMIX_MISSING); }
+      },
+      (err) => {
+        if (!mountedRef.current || remixRequestIdRef.current !== requestId) return;
+        setRemixPending(false);
+        setError(err.message || REMIX_MISSING);
+      },
+    );
+  }, [routerRemixParam, routerHasOAuth, setRouterSearchParams]);
 
   async function act(action) {
     if (pending.current) return;
@@ -238,11 +306,14 @@ export default function RunwayCreative({ embedded = false } = {}) {
   const refreshModels = () => act(loadModels);
   // Remix from one of this page's saved results: the same lookup the URL hand-off uses.
   const remixResult = (item) => act(async () => {
+    const requestId = ++remixRequestIdRef.current;
     const target = parseRunwayCreativeRemix(item.key);
     const record = target && await fetchMediaRecord(target.kind, target.ref);
     if (!record) throw new Error(REMIX_MISSING);
     if (!models) await loadModels();
-    setRemixSource({ kind: target.kind, record });
+    if (mountedRef.current && remixRequestIdRef.current === requestId) {
+      setRemixSource({ kind: target.kind, record });
+    }
   });
   // A remix arriving by URL loads the catalog itself, since the form (and the model check) needs it.
   useEffect(() => {
@@ -479,4 +550,14 @@ export default function RunwayCreative({ embedded = false } = {}) {
       <RunwayCreativeCreditUsage usage={usage} listedIds={tasks.map(({ id }) => id)} busy={busy} onRetrieve={connected ? retrieve : null} />
     </section>
   );
+}
+
+function RunwayCreativeWithRouter(props) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  return <RunwayCreativeView {...props} routerSearchParams={searchParams} setRouterSearchParams={setSearchParams} />;
+}
+
+export default function RunwayCreative(props = {}) {
+  const inRouter = useInRouterContext();
+  return inRouter ? <RunwayCreativeWithRouter {...props} /> : <RunwayCreativeView {...props} />;
 }
