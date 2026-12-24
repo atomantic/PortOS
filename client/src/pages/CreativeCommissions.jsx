@@ -33,6 +33,7 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
+import RunReason from '../components/creative-commission/RunReason.jsx';
 import {
   blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   commissionStopCopy,
@@ -75,14 +76,14 @@ const OUTCOME_STATE = {
 function LastOutcome({ commission }) {
   const latest = commission.runs?.at(-1);
   const outcome = commission.lastOutcome;
-  if (!outcome) return latest ? <span>Last run {timeAgo(latest.ranAt)}</span> : null;
+  if (!outcome) return latest ? `Last run ${timeAgo(latest.ranAt)}` : null;
   const [label, tone] = OUTCOME_STATE[outcome.state] || [outcome.state, ''];
   return (
-    <span className="min-w-0 break-words">
+    <>
       <span className={tone}>{label}</span>
-      {outcome.reason && ['skipped', 'failed', 'paused'].includes(outcome.state) ? `: ${outcome.reason}` : ''}
+      {outcome.reason && ['skipped', 'failed', 'paused'].includes(outcome.state) && <>: <RunReason reason={outcome.reason} /></>}
       {` · ${timeAgo(outcome.at)}`}
-    </span>
+    </>
   );
 }
 
@@ -265,9 +266,10 @@ export default function CreativeCommissions() {
             {sorted.map((c) => (
               <div
                 key={c.id}
-                className="flex items-center gap-3 bg-port-card border border-port-border rounded-lg p-3 hover:border-port-accent/50 transition-colors"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-port-card border border-port-border rounded-lg p-3 hover:border-port-accent/50 transition-colors"
               >
                 <button
+                  type="button"
                   className="flex-1 text-left min-w-0"
                   onClick={() => navigate(`/creative-commission/${encodeURIComponent(c.id)}`)}
                 >
@@ -283,7 +285,6 @@ export default function CreativeCommissions() {
                     <span className="flex items-center gap-1" title={describeWriter(c).title}>
                       <Cpu className="w-3 h-3" /> {describeWriter(c).label}
                     </span>
-                    <LastOutcome commission={c} />
                   </div>
                 </button>
                 <button
@@ -321,6 +322,8 @@ export default function CreativeCommissions() {
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}
+                {/* Its own row, outside the button: the reason is a sentence that can hold a link. */}
+                {c.runs?.length > 0 && <p className="basis-full break-words text-xs text-port-text-muted"><LastOutcome commission={c} /></p>}
               </div>
             ))}
           </div>

@@ -67,11 +67,12 @@ describe('CreativeCommissions run outcome', () => {
     listCommissions.mockResolvedValue([{
       id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
       runs: [{ ranAt: '2026-12-12T00:00:00.000Z', status: 'skipped' }],
-      lastOutcome: { state: 'skipped', reason: 'Add a listening note', at: '2026-12-12T00:00:00.000Z' },
+      lastOutcome: { state: 'skipped', reason: 'Set it to Execute in Chief of Staff → Config.', at: '2026-12-12T00:00:00.000Z' },
     }]);
     await renderPage();
     expect(await screen.findByText('Skipped')).toBeInTheDocument();
-    expect(screen.getByText(/Add a listening note/)).toBeInTheDocument();
+    expect(screen.getByText(/Set it to Execute in/)).toHaveTextContent('Set it to Execute in Chief of Staff → Config.');
+    expect(screen.getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
   });
 });
 
