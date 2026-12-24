@@ -1039,12 +1039,12 @@ describe('CmdKSearch multi-word page matching', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/brain/ideas'));
   });
 
-  it.each(['feature priorities', 'audit priority'])('opens Settings > Features for "%s"', async (query) => {
+  it.each(['feature priorities', 'audit priority'])('opens System Resources for "%s"', async (query) => {
     const input = await openAndSearch(query, NAV_COMMANDS_WITH_SEARCH);
-    const option = screen.getByRole('option', { name: /Features/ });
+    const option = screen.getByRole('option', { name: /System Resources/ });
     expect(option).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/settings/features'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/system-resources/overview'));
   });
 
   it('matches query words only at word starts, not inside another word', async () => {
