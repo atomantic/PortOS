@@ -20,8 +20,8 @@
  * config lacks is merged in (an existing entry is never touched). A missing
  * `data/prompts/` is a fresh install that `setup-data.js` populates.
  *
- * `prompts/skills/jobs/` is excluded: the autonomous-job store keeps its own
- * `.shipped` snapshot for those templates (`syncSkillTemplatesFromSample`).
+ * `prompts/skills/jobs/` is not seeded from anywhere: the markdown job-skill
+ * store is retired (#25790), and its prompts now live on the jobs themselves.
  */
 import { mkdir, readdir, readFile, stat } from 'fs/promises';
 import { dirname, join } from 'path';

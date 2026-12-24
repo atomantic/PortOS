@@ -29,8 +29,6 @@ describe('PromptManager page header', () => {
 describe('PromptManager tab routes', () => {
   beforeEach(() => {
     api.getPromptVariables.mockResolvedValue({ variables: { x: { name: 'Example', category: 'rules', content: 'body' } } });
-    api.getJobSkills.mockReset().mockResolvedValue({ skills: [{ name: 'code-fixer', jobId: 'job-code-fixer' }] });
-    api.getJobSkill.mockReset().mockResolvedValue({ content: '# t', jobName: 'Job code-fixer', jobId: 'job-code-fixer' });
   });
 
   it('lands a legacy ?tab= link on the tab route, keeping the open record', async () => {
@@ -42,11 +40,10 @@ describe('PromptManager tab routes', () => {
     expect(promptTab(/variables/i).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('lands a legacy job-skills link on its route', async () => {
+  it('sends a legacy job-skills link, which has no tab now, to Stages', async () => {
     await renderPage('/prompts?tab=job-skills&skill=code-fixer');
 
-    await screen.findByText('Job code-fixer', { selector: 'h2' });
-    expect(currentPathname()).toBe('/prompts/job-skills');
+    await waitFor(() => expect(currentPathname()).toBe('/prompts/stages'));
     expect(currentSearch()).toBe('?skill=code-fixer');
   });
 
@@ -88,7 +85,7 @@ describe('PromptManager tab routes', () => {
     expect(canonicalPromptsUrl(undefined, '?tab=variables&var=x')).toBe('/prompts/variables?var=x');
     expect(canonicalPromptsUrl(undefined, '?tab=bogus&stage=s')).toBe('/prompts/stages?stage=s');
     expect(canonicalPromptsUrl(undefined, '')).toBe('/prompts/stages');
-    expect(canonicalPromptsUrl('bogus', '?tab=job-skills', '#h')).toBe('/prompts/job-skills#h');
+    expect(canonicalPromptsUrl('bogus', '?tab=job-skills', '#h')).toBe('/prompts/stages#h');
     // A valid path tab wins over a stray query tab, which is then dropped.
     expect(canonicalPromptsUrl('stages', '?tab=variables&stage=s')).toBe('/prompts/stages?stage=s');
   });

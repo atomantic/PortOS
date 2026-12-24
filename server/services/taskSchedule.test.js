@@ -1,6 +1,6 @@
 import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, installScheduleHooks } from './taskSchedule.test.fixture.js';
 import { getDefaultTaskPrompt } from './taskPromptDefaults/prompts.js';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
   INTERVAL_TYPES,
   INSTALL_WIDE_TASK_TYPES,
@@ -119,10 +119,9 @@ describe('taskSchedule', () => {
 
   describe('INSTALL_WIDE_TASK_TYPES', () => {
     it('names only task types that really sweep the whole install', () => {
-      // repo-sync sweeps every managed checkout; user-action-review reads the
-      // install-wide operator-action ledger; error-log-triage reads PortOS's own
-      // PM2 logs — none is a per-app run.
-      expect([...INSTALL_WIDE_TASK_TYPES]).toEqual(['repo-sync', 'user-action-review', 'model-comparison-refresh', 'error-log-triage'])
+      // repo-sync sweeps every managed checkout; error-log-triage reads PortOS's
+      // own PM2 logs — neither is a per-app run.
+      expect([...INSTALL_WIDE_TASK_TYPES]).toEqual(['repo-sync', 'model-comparison-refresh', 'error-log-triage'])
     })
 
     it('every install-wide type is a registered task type', () => {
@@ -173,55 +172,6 @@ describe('taskSchedule', () => {
       }
     })
   })
-
-  describe('user-action-review (operator-ledger automation proposals)', () => {
-    it('is registered install-wide with an on-demand + enabled default and a v4 prompt', () => {
-      expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('user-action-review');
-      expect(INSTALL_WIDE_TASK_TYPES.has('user-action-review')).toBe(true);
-      expect(TASK_TYPE_DESCRIPTIONS['user-action-review']).toContain('propose automations');
-      expect(DEFAULT_TASK_INTERVALS['user-action-review']).toMatchObject({ type: INTERVAL_TYPES.ON_DEMAND, enabled: true });
-      expect(PROMPT_VERSIONS['user-action-review']).toBe(4);
-      expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('{userActionDelivery}');
-      expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('{userActionDetectors}');
-      // The prompt proposes; it must never instruct the agent to enact.
-      expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('NEVER change settings');
-    });
-
-    it('moves a stored v3 default to the current prompt and keeps a customized one', async () => {
-      // The schedule fixture mocks `fs`, so read the prompt fixture through the real module.
-      const { readFileSync } = await vi.importActual('fs');
-      const v3 = readFileSync(new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url), 'utf8');
-      const loadStored = async (stored) => {
-        mockSchedule({
-          tasks: { 'user-action-review': { type: 'on-demand', enabled: true, providerId: null, model: null, promptVersion: 3, ...stored } }
-        });
-        return (await loadSchedule()).tasks['user-action-review'];
-      };
-
-      expect(await loadStored({ prompt: v3 })).toMatchObject({
-        prompt: DEFAULT_TASK_PROMPTS['user-action-review'], promptVersion: 4
-      });
-
-      const custom = `${v3}\nAlso review the example queue.`;
-      expect(await loadStored({ prompt: custom, promptCustomized: true })).toMatchObject({
-        prompt: custom, promptCustomized: true
-      });
-    });
-
-    it('defaults to file-issues with the no-code posture', () => {
-      expect(DEFAULT_TASK_INTERVALS['user-action-review'].taskMetadata).toMatchObject({
-        fileIssues: true, useWorktree: false, openPR: false
-      });
-    });
-
-    it('surfaces the fileIssues toggle on schedule status without joining the audit catalog', async () => {
-      mockSchedule({ tasks: {}, executions: {} });
-      const status = await getScheduleStatus();
-      expect(status.tasks['user-action-review']).toMatchObject({
-        installWide: true, fileIssuesCapable: true, defaultFileIssues: true
-      });
-    });
-  });
 
   describe('programmatic scheduled handlers (universe bible)', () => {
     it('ships both as enabled ON_DEMAND tasks with no interval and no cron', () => {
@@ -288,12 +238,12 @@ describe('taskSchedule', () => {
       const { getAppTaskTypeInterval, getAppTaskTypeIntervalMs } = await import('./apps.js');
       cronDueNow();
       mockSchedule({
-        tasks: { 'media-render-research': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } },
-        executions: { 'task:media-render-research': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1, perApp: { 'app-1': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1 } } } }
+        tasks: { 'repo-maintenance': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } },
+        executions: { 'task:repo-maintenance': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1, perApp: { 'app-1': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1 } } } }
       });
       getAppTaskTypeInterval.mockResolvedValue('custom');
       getAppTaskTypeIntervalMs.mockResolvedValue(60 * 60 * 1000);
-      const res = await shouldRunTask('media-render-research', 'app-1');
+      const res = await shouldRunTask('repo-maintenance', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, reason: 'cron-due', cronExpression: '0 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
       getAppTaskTypeIntervalMs.mockResolvedValue(null);
@@ -303,10 +253,10 @@ describe('taskSchedule', () => {
       const { getAppTaskTypeInterval } = await import('./apps.js');
       cronDueNow();
       mockSchedule({
-        tasks: { 'media-render-research': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } }
+        tasks: { 'repo-maintenance': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } }
       });
       getAppTaskTypeInterval.mockResolvedValue('*/30 * * * *');
-      const res = await shouldRunTask('media-render-research', 'app-1');
+      const res = await shouldRunTask('repo-maintenance', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, cronExpression: '*/30 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
     });
@@ -888,21 +838,6 @@ describe('taskSchedule', () => {
       providerId: null, model: null,
     })
     expect(await shouldRunTask('repo-maintenance')).toMatchObject({ shouldRun: false, reason: 'on-demand-only' })
-  })
-
-  describe('media-render-research defaults', () => {
-    it('is an on-demand tracker-filing research task that files labelled media issues', async () => {
-      expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('media-render-research')
-      expect(DEFAULT_TASK_INTERVALS['media-render-research']).toMatchObject({
-        type: INTERVAL_TYPES.ON_DEMAND,
-        enabled: true,
-        taskMetadata: { useWorktree: false, openPR: false, readOnly: false },
-      })
-      const { resolveTrackerFilingBlock } = await import('../lib/workTracker.js')
-      const block = await resolveTrackerFilingBlock({ repoPath: '/tmp/example-repo', workTracker: 'github' }, 'media-render-research')
-      expect(block.trackerInstructions).toContain('--label media-research --label area:media --label model:')
-      expect(block.trackerInstructions).not.toMatch(/--label plan(?:\s|$)/)
-    })
   })
 
   describe('plan-feature defaults', () => {

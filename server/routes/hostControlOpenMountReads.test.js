@@ -50,11 +50,7 @@ vi.mock('../services/cos/cos.js', () => ({
 vi.mock('../services/domainUsage.js', () => ({ getAllDomainUsageToday: vi.fn(async () => ({})) }));
 vi.mock('../services/memory/memoryEmbeddings.js', () => ({ reinitialize: vi.fn() }));
 vi.mock('../services/autonomousJobs.js', () => ({
-  LEGACY_JOB_SKILL_OVERRIDES: { 'job-example': 'example-skill' },
-  listJobSkillTemplates: vi.fn(async () => [{ name: 'example-skill', content: 'EXAMPLE-JOB-PROMPT' }]),
-  loadJobSkillTemplate: vi.fn(async () => 'EXAMPLE-JOB-PROMPT'),
   getJob: vi.fn(async () => ({ id: 'job-example', name: 'Example job' })),
-  getJobEffectivePrompt: vi.fn(async () => 'EXAMPLE-JOB-PROMPT'),
 }));
 vi.mock('../services/taskSchedule.js', () => ({
   getTaskPromptDetail: vi.fn(async () => ({ prompt: 'EXAMPLE-TASK-PROMPT', hasCustomPrompt: true })),
@@ -88,7 +84,7 @@ const paths = [
   '/api/cos/mind/recipes', '/api/cos/mind/recipes/example', '/api/cos/tasks', '/api/cos/tasks/user',
   '/api/cos/tasks/internal', '/api/cos/tasks/example', '/api/cos/jobs/example/notepad', '/api/cos/jobs/example/notepad/key',
   '/api/cos/agents/completed', '/api/cos/agents/example/stats', '/api/cos/jobs',
-  '/api/cos/jobs/example', '/api/cos/actionable-insights', '/api/cos/recent-tasks', '/api/cos/activity/today',
+  '/api/cos/actionable-insights', '/api/cos/recent-tasks', '/api/cos/activity/today',
   '/api/cos/activity/while-away', '/api/cos/templates/popular',
   '/api/apps/example/agents', '/api/apps/example/task-types', '/api/conflict-journal', '/api/conflict-journal/example',
   '/api/agents/activity/run-events/stats', '/api/agents/activity/run-events/run/example',
@@ -121,9 +117,6 @@ describe('private text in character, CoS config and prompt reads (#26188)', () =
   ];
   const REFUSED = {
     '/api/character': ['EXAMPLE-TASK-TEXT', 'EXAMPLE-TICKET-SUMMARY', '40.123456'],
-    '/api/prompts/skills/jobs': ['EXAMPLE-JOB-PROMPT'],
-    '/api/prompts/skills/jobs/example-skill': ['EXAMPLE-JOB-PROMPT'],
-    '/api/prompts/skills/jobs/example-skill/preview': ['EXAMPLE-JOB-PROMPT'],
     '/api/cos/schedule/task/example/prompt': ['EXAMPLE-TASK-PROMPT'],
   };
   const TRIMMED = ['/api/cos', '/api/cos/config'];

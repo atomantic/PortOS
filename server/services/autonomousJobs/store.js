@@ -4,16 +4,14 @@
  * Owns the read/write of autonomous-jobs.json: `initJobs` runs the one-time
  * migration + default merge at startup (guarded by `initPromise`), `loadJobs`
  * is the read path used everywhere else, and `saveJobs` is the write path.
- * Also seeds/updates the job skill templates and migrates the legacy
- * scripts-state.json into jobs.
+ * Also migrates the legacy scripts-state.json into jobs.
  */
 
-import { rename, readdir } from 'fs/promises'
+import { rename } from 'fs/promises'
 import { join } from 'path'
-import { existsSync } from 'fs'
-import { ensureDir, PATHS, readJSONFile, atomicWrite, tryReadFile } from '../../lib/fileUtils.js'
+import { ensureDir, readJSONFile, atomicWrite, tryReadFile } from '../../lib/fileUtils.js'
 import { validateCommand } from '../../lib/commandSecurity.js'
-import { DATA_DIR, JOBS_FILE, JOBS_SKILLS_DIR, JOB_INTERVAL_VALUES, resolveIntervalMs } from './constants.js'
+import { DATA_DIR, JOBS_FILE, JOB_INTERVAL_VALUES, resolveIntervalMs } from './constants.js'
 import { getUserTimezone } from '../userTimezone.js'
 import { deriveScheduleAnchor, needsScheduleAnchor } from '../../lib/scheduleAnchor.js'
 import { createDefaultJobsData, mergeWithDefaults } from './defaults.js'
@@ -26,7 +24,6 @@ let initPromise = null
  */
 async function initJobs() {
   await ensureDir(DATA_DIR)
-  await syncSkillTemplatesFromSample()
 
   const loaded = await readJSONFile(JOBS_FILE, null, { strict: true })
   if (!loaded) {
@@ -56,53 +53,6 @@ async function anchorUnanchoredJobs(data) {
     job.scheduleAnchor = deriveScheduleAnchor(job, timezone)
   }
   return true
-}
-
-async function syncSkillTemplatesFromSample() {
-  if (!PATHS.root) return
-  const sampleDir = join(PATHS.root, 'data.reference', 'prompts', 'skills', 'jobs')
-  if (!existsSync(sampleDir)) return
-  await ensureDir(JOBS_SKILLS_DIR)
-  const shippedDir = join(JOBS_SKILLS_DIR, '.shipped')
-  await ensureDir(shippedDir)
-  const files = await readdir(sampleDir).catch(() => [])
-  for (const file of files) {
-    if (!file.endsWith('.md')) continue
-    const destPath = join(JOBS_SKILLS_DIR, file)
-    const shippedPath = join(shippedDir, file)
-    const sampleContent = await tryReadFile(join(sampleDir, file))
-    if (!sampleContent) continue
-    const existingContent = await tryReadFile(destPath)
-    if (!existingContent) {
-      // Case a: fresh install — seed file and record shipped snapshot
-      await atomicWrite(destPath, sampleContent)
-      await atomicWrite(shippedPath, sampleContent)
-      console.log(`📝 Seeded missing skill template: ${file}`)
-      continue
-    }
-    if (existingContent === sampleContent) {
-      // Case b: file already matches sample — ensure .shipped is current
-      const shippedContent = await tryReadFile(shippedPath)
-      if (shippedContent !== sampleContent) await atomicWrite(shippedPath, sampleContent)
-      continue
-    }
-    const shippedContent = await tryReadFile(shippedPath)
-    if (existingContent === shippedContent) {
-      // Case c: file matches last-shipped snapshot but sample has changed — safe to update
-      await atomicWrite(destPath, sampleContent)
-      await atomicWrite(shippedPath, sampleContent)
-      console.log(`🔄 Updated unmodified skill template: ${file}`)
-    } else {
-      // Case d: for installs upgrading from a pre-.shipped release, any existing
-      // skill file that doesn't match the current sample lands here. In reality
-      // the file might just be the previous shipped version — we can't tell without
-      // history. We choose preservation: the user's file (whether intentional
-      // customization or a stale shipped copy) stays in place. Users who want the
-      // new template can delete the file and restart so the seeder re-creates it
-      // from data.reference/.
-      console.log(`ℹ️ Preserving user-modified skill template: ${file}`)
-    }
-  }
 }
 
 /**
@@ -238,4 +188,4 @@ async function saveJobs(data) {
   await atomicWrite(JOBS_FILE, data)
 }
 
-export { initJobs, syncSkillTemplatesFromSample, loadJobs, migrateScriptsState, saveJobs }
+export { initJobs, loadJobs, migrateScriptsState, saveJobs }

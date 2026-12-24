@@ -108,6 +108,35 @@ describe('media GPU reservation', () => {
     expect(mediaJobQueue.getJob(first.jobId).status).toBe('queued');
   });
 
+  it('refuses a quiet-hours run-now bypass for a queued cloud job', async () => {
+    const { updateSettings } = await import('../settings.js');
+    await updateSettings({ gpuQuietHours: { reservedUntil: new Date(Date.now() + 60_000).toISOString() } }, { skipUserAction: true });
+    stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
+    await enqueue({ mode: 'codex', prompt: 'cloud running' });
+    const queued = await enqueue({ mode: 'codex', prompt: 'cloud queued' });
+    expect(mediaJobQueue.getJob(queued.jobId).status).toBe('queued');
+    await expect(mediaJobQueue.bypassGpuQuietHours(queued.jobId))
+      .rejects.toMatchObject({ code: 'GPU_RESERVATION_BYPASS_UNAVAILABLE', status: 409 });
+    expect(persistedJobs().find((job) => job.id === queued.jobId).params.bypassGpuQuietHours).toBeUndefined();
+  });
+
+  it('refuses a quiet-hours run-now bypass for an unknown job', async () => {
+    const { updateSettings } = await import('../settings.js');
+    await updateSettings({ gpuQuietHours: { reservedUntil: new Date(Date.now() + 60_000).toISOString() } }, { skipUserAction: true });
+    await expect(mediaJobQueue.bypassGpuQuietHours('11111111-1111-4111-8111-111111111111'))
+      .rejects.toMatchObject({ code: 'GPU_RESERVATION_BYPASS_UNAVAILABLE', status: 409 });
+  });
+
+  it('refuses a quiet-hours run-now bypass when no reservation is active', async () => {
+    stubs.generateImage.mockImplementation(() => new Promise(() => {}));
+    await enqueue({ prompt: 'gpu running' });
+    const queued = await enqueue({ prompt: 'gpu queued' });
+    expect(mediaJobQueue.getJob(queued.jobId).status).toBe('queued');
+    await expect(mediaJobQueue.bypassGpuQuietHours(queued.jobId))
+      .rejects.toMatchObject({ code: 'GPU_RESERVATION_BYPASS_UNAVAILABLE', status: 409 });
+    expect(stubs.generateImage).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses GPU reservation management from a remote caller on a password-free host', async () => {
     const remote = await systemApi(REMOTE_ADDRESS);
     expect((await remote.get(quietHoursPath)).body.code).toBe('HOST_CONTROL_FORBIDDEN');

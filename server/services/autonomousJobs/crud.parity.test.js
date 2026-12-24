@@ -127,14 +127,6 @@ describe('autonomous job schema and CRUD parity', () => {
       expect(data.jobs[0]).toMatchObject({ maintenance: shipped.maintenance, whenDisabled: shipped.whenDisabled })
     })
 
-    it('re-pins appId, taskMetadata and formFields on a portosOnly built-in', async () => {
-      const shipped = getBuiltInJob('job-portos-claim-workflow-audit')
-      data = { jobs: [{ ...shipped }] }
-      const saved = await updateJob(shipped.id, { appId: 'example-app', taskMetadata: { useWorktree: false }, formFields: [] })
-      expect(saved).toMatchObject({ appId: shipped.appId, type: 'agent', taskMetadata: shipped.taskMetadata, formFields: shipped.formFields })
-      await expect(updateJob(shipped.id, { type: 'shell' })).rejects.toMatchObject({ status: 400 })
-    })
-
     it('still lets a custom job change its type', async () => {
       const created = await createJob(createCosJobSchema.parse(sampleValues))
       const saved = await updateJob(created.id, { type: 'shell', command: 'pm2 jlist' })

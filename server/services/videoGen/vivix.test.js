@@ -184,6 +184,20 @@ describe('a W1.2 clip', () => {
     expect([framePath, audioPath].filter(existsSync)).toEqual([]);
   });
 
+  // Uniquely catches a reference picture that is never uploaded or never reaches the paid request.
+  it('uploads each reference picture and sends its URL with the paid request', async () => {
+    const job = await vivix.generateVideo(clip({ referenceImagePaths: [endPath] }));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect(requests.filter((request) => request === 'POST /v1/files/images')).toHaveLength(2);
+    expect(uploads[1]).toEqual(await readFile(endPath));
+    expect(submittedBody(w12.submit).jobs).toEqual([expect.objectContaining({
+      ref_images: [
+        expect.objectContaining({ url: 'https://files.example.com/image-1' }),
+        expect.objectContaining({ url: 'https://files.example.com/image-2' }),
+      ],
+    })]);
+  });
+
   it('crops both keyframes to the project aspect before uploading them', async () => {
     const job = await vivix.generateVideo(clip({ lastImagePath: endPath, frameAspect: '1:1' }));
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });

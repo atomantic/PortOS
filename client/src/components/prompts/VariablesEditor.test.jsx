@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import {
-  api, renderPage, currentSearch, promptTab, withNarrowLayout, chooser, toast, STAGES, SYSTEM_STAGES,
+  api, renderPage, currentSearch, withNarrowLayout, chooser, toast, STAGES, SYSTEM_STAGES,
 } from '../../test/promptManagerPageMocks.jsx';
 
 const { getPrompts, getPromptVariables, createPromptVariable, savePromptVariable, deletePromptVariable } = api;
@@ -228,14 +228,11 @@ describe('VariablesEditor variable editing', () => {
 });
 
 describe('VariablesEditor unavailable catalogue (#11143)', () => {
-  const SKILLS = [{ name: 'code-fixer', jobId: 'job-code-fixer', hasTemplate: true }];
   const VARS = { 'tone-guide': { name: 'Tone Guide', category: 'style', content: 'Be brief' } };
   const down = () => Promise.reject(new Error('503'));
 
   beforeEach(() => {
     getPromptVariables.mockReset().mockResolvedValue({ variables: VARS });
-    api.getJobSkills.mockReset().mockResolvedValue({ skills: SKILLS });
-    api.getJobSkill.mockReset().mockResolvedValue({ content: '# t', jobName: 'Job', jobId: 'job-code-fixer' });
   });
 
   it('keeps other catalogues usable when only the variables read fails', async () => {
@@ -244,10 +241,6 @@ describe('VariablesEditor unavailable catalogue (#11143)', () => {
     await screen.findByText(/Variables are unavailable/);
     expect(screen.queryByText(/could not be found/)).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Retry variables' }).length).toBe(2);
-    // Skills were never touched.
-    fireEvent.click(promptTab(/Job Skills/i));
-    await screen.findByText('code-fixer');
-    expect(screen.queryByText(/Job skills are unavailable/)).toBeNull();
   });
 
   it('keeps rows and the open variable when a refresh fails, flagging them stale', async () => {

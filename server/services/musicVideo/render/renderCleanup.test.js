@@ -337,6 +337,13 @@ describe('derived render retention', () => {
     expect(existsSync(join(PATHS.videos, 'unused.mp4'))).toBe(false);
   });
 
+  it('a render cleanup also clears the shot cache, passing its look choice on', async () => {
+    await seed([entry('current'), entry('old')]);
+    const { cleanupShotSegments } = await import('./shotSegmentCleanup.js');
+    await cleanupRenders('example-project', { unusedLooks: true });
+    expect(cleanupShotSegments).toHaveBeenCalledWith('example-project', { unusedLooks: true, reserved: true }, undefined);
+  });
+
   it('retains finals consumed by active publishing-kit builds and queued media jobs', async () => {
     await seed([entry('current'), entry('old')]);
     state.kitActive = true;

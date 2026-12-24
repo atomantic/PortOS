@@ -3,6 +3,7 @@ import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../../.
 import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from '../../../lib/video/vivixVideoModels.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isPerformanceScene } from '../../../lib/musicVideo/musicVideoShotTiming.js';
+import { jobLane } from '../../mediaJobQueue/jobLane.js';
 
 const refuse = (message, reasons = []) => {
   throw new ServerError(message, { status: 409, code: 'MUSIC_VIDEO_RENDER_POOL_UNAVAILABLE', context: { reasons } });
@@ -90,7 +91,7 @@ export async function applyProjectRenderPool(body) {
       if (capability?.ready !== true || capabilityProblem(capability, { requestedMode, suppliedAudio })) {
         reasons.push('This Mac: model, memory capacity or supplied-audio support is unavailable');
       } else {
-        candidates.push({ modelId, peerId: null, load: jobs.filter((job) => !job.params?.remoteMedia && !['grok', 'fal', 'reactor', 'runway', 'codex', 'agy'].includes(job.params?.mode)).length });
+        candidates.push({ modelId, peerId: null, load: jobs.filter((job) => jobLane(job) === 'gpu').length });
       }
     }
   }

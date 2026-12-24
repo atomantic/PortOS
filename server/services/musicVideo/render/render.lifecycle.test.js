@@ -101,6 +101,7 @@ import { prependColdOpen } from '../coldOpen.js';
 import { appendStatsOutro } from '../statsOutro.js';
 import { applyFrameHold } from '../frameHold.js';
 import { withRenderCleanupReservation } from './renderCleanupActivity.js';
+import { stitchSegments } from './shotSegmentRender.js';
 import { unlink } from 'fs/promises';
 import { join } from 'node:path';
 import { musicVideoEvents } from '../events.js';
@@ -328,6 +329,19 @@ const { planShotSegments } = await import('./shotSegmentPlan.js');
     expect(generateThumbnail).not.toHaveBeenCalled();
     expect(mutateVideoHistory).not.toHaveBeenCalled();
     expect(getRenderJobStatus(jobId)).toEqual({ status: 'canceled', error: 'Render cancelled' });
+  });
+
+  it.skipIf(pipeline.name !== 'composed')('a film edited while its shots render is not published', async () => {
+    const jobId = await start();
+    // The director rewords a shot while the shot work runs; the film the job reviewed is no longer the project's.
+    rows.set(pid, { ...rows.get(pid), scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1', prompt: 'Reworded mid-render' }] });
+    pipeline.succeed();
+    await ended(jobId);
+    expect(getRenderJobStatus(jobId)).toEqual({ status: 'error', error: 'The reviewed film changed during render preparation.' });
+    expect(stitchSegments).not.toHaveBeenCalled();
+    expect(only('published')).toEqual([]);
+    expect(mutateVideoHistory).not.toHaveBeenCalled();
+    expect(only('event')[0].event).toMatchObject({ status: 'failed' });
   });
 
   it('a cancel accepted as the encode finishes still wins: nothing is published', async () => {

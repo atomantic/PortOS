@@ -99,8 +99,8 @@ export default function JobsTab() {
   const renderJobCard = (job) => (
     <div key={job.id} data-job-id={job.id}>
       <JobCard
-        fixedAppId={job.portosOnly || job.lockedFields?.includes('appId') ? job.appId : undefined}
-        fixedType={job.portosOnly ? 'agent' : job.lockedFields?.includes('type') ? job.type : undefined}
+        fixedAppId={job.lockedFields?.includes('appId') ? job.appId : undefined}
+        fixedType={job.lockedFields?.includes('type') ? job.type : undefined}
         job={job}
         recordLabel={jobLabels.get(job.id)}
         apps={apps}
