@@ -17,6 +17,7 @@ import {
   sanitizeVisualConditioning,
   validateAudioOccupancy,
 } from './fableLoomPlayback.js';
+import { analyzeEpisodeContinuity } from './fableLoomContinuity.js';
 
 describe('FableLoom playback modes and vocabulary', () => {
   it('recognizes the persisted vocabulary and defaults old or invalid nodes to decisions', () => {
@@ -339,6 +340,15 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
       expect.objectContaining({ code: 'INTERACTION_ON_ENDING', severity: 'error' }),
       expect.objectContaining({ code: 'MISSING_PROTAGONIST_CHARACTER', severity: 'error' }),
     ]));
+  });
+
+  it('refuses live conversation in an automatic cut, as the continuity review does', () => {
+    const node = { id: 'cut', playbackMode: 'cut', interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' } };
+
+    expect(inspectNodeProductionReadiness(node).findings)
+      .toContainEqual(expect.objectContaining({ code: 'INTERACTION_ON_CUT', severity: 'error' }));
+    expect(analyzeEpisodeContinuity({ episode: { id: 'ep', startNodeId: 'cut', nodes: [node] } }).findings)
+      .toContainEqual(expect.objectContaining({ code: 'INTERACTION_ON_ENDING_OR_CUT', severity: 'error' }));
   });
 
   it('validates sound production scene with ready: true', () => {
