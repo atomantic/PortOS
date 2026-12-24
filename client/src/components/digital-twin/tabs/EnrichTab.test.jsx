@@ -530,3 +530,23 @@ it('says that a follow-up question was skipped, and asks the model for another o
   await user.click(screen.getByRole('button', { name: 'Ask another question' }));
   expect(await screen.findByText('Second follow-up?')).toBeInTheDocument();
 });
+
+it('asks before Back or Skip drops a typed answer', async () => {
+  vi.clearAllMocks();
+  getProviders.mockResolvedValue({ providers: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  getDigitalTwinEnrichQuestion.mockResolvedValue({ questionId: 'q1', question: 'What do you remember?', questionIndex: 0 });
+  const user = userEvent.setup();
+  render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: /Core Memories/ }));
+  await user.type(await screen.findByLabelText('Your answer'), 'A lake.');
+  for (const name of [/Back to categories/, /Skip/]) {
+    await user.click(screen.getByRole('button', { name }));
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Your answer')).toHaveValue('A lake.');
+  }
+  expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: /Back to categories/ }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByRole('button', { name: /Core Memories/ })).toBeInTheDocument();
+});
