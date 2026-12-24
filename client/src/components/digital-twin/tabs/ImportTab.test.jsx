@@ -22,7 +22,7 @@ import ImportTab from './ImportTab';
 import { getDigitalTwinImportSources } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 
-const SOURCE = { id: 'spotify', name: 'Spotify', format: 'zip', description: 'Listening history' };
+const SOURCE = { id: 'spotify', name: 'Spotify', format: 'zip', description: 'Listening history', sends: 'your most played artists' };
 const PROVIDER = { id: 'example-provider', enabled: true, defaultModel: 'example-model' };
 
 describe('ImportTab failed loads', () => {
@@ -59,5 +59,16 @@ describe('ImportTab failed loads', () => {
     expect(await screen.findByTestId('provider-picker')).toHaveTextContent('example-provider|example-provider');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: /Request and import history/ })).toBeEnabled();
+  });
+
+  it('says that the chosen provider receives a summary, and what it holds (#26134)', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ImportTab />);
+    await user.click(await screen.findByText('Spotify'));
+
+    expect(screen.getByText('The summary of your Spotify data holds your most played artists.')).toBeInTheDocument();
+    expect(screen.getAllByText(/sends\s+a summary of it to the AI provider you choose/)).toHaveLength(2);
+    expect(screen.getByText(/The archive is removed after\s+analysis/)).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/processed\s+locally/);
   });
 });

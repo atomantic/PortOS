@@ -4,7 +4,6 @@ const listUniverses = vi.fn();
 const getUniverse = vi.fn();
 const expandUniverseCharacter = vi.fn();
 const expandUniverseCanonEntry = vi.fn();
-const getAllProviders = vi.fn();
 const getUniverseEntriesInFlight = vi.fn(async () => new Set());
 const recordUniverseEntriesInFlight = vi.fn(async () => {});
 
@@ -18,21 +17,14 @@ vi.mock('../universeCharacterExpand.js', () => ({
 vi.mock('../universeCanonEntryExpand.js', () => ({
   expandUniverseCanonEntry: (...args) => expandUniverseCanonEntry(...args),
 }));
-vi.mock('../provider/providers.js', () => ({
-  getAllProviders: (...args) => getAllProviders(...args),
-  getProviderById: async (id) => (await getAllProviders()).providers.find((provider) => provider.id === id) || null,
-}));
 vi.mock('./universeInFlight.js', () => ({
   getUniverseEntriesInFlight: (...args) => getUniverseEntriesInFlight(...args),
   recordUniverseEntriesInFlight: (...args) => recordUniverseEntriesInFlight(...args),
 }));
 
 const {
-  countPending, describeInFlightKey, findUnderdescribedEntries, run, sortByEmptiest,
+  describeInFlightKey, findUnderdescribedEntries, run, sortByEmptiest,
 } = await import('./universeBibleDescribe.js');
-
-const CODEX_CLI = { id: 'codex', type: 'cli', enabled: true, command: '/usr/local/bin/codex' };
-const CODEX_TUI = { id: 'codex-tui', type: 'tui', enabled: true, command: '/usr/local/bin/codex' };
 
 const universe = () => ({
   id: 'u1',
@@ -57,7 +49,6 @@ const universe = () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   getUniverseEntriesInFlight.mockResolvedValue(new Set());
-  getAllProviders.mockResolvedValue({ providers: [CODEX_CLI, CODEX_TUI] });
   listUniverses.mockResolvedValue([universe()]);
   expandUniverseCharacter.mockResolvedValue({ updatedFields: ['personality', 'background'] });
   expandUniverseCanonEntry.mockResolvedValue({ updatedFields: ['description'] });
@@ -95,134 +86,59 @@ describe('findUnderdescribedEntries', () => {
   });
 });
 
-describe('countPending', () => {
-  it('refuses to fall through to another family\'s provider', async () => {
-    // `claude` has no registered provider here. Falling through to the install's
-    // active provider would spend a DIFFERENT subscription while claude's window
-    // expires unused — and charge claude's dispatch cap for it.
-    getAllProviders.mockResolvedValue({ providers: [CODEX_CLI] });
-    await expect(countPending({ params: {}, family: { id: 'claude' } }))
-      .resolves.toMatchObject({ count: 0, detail: expect.stringContaining('no enabled CLI/TUI provider') });
-  });
-
-  it('counts the backlog and names how many go next', async () => {
-    const result = await countPending({ params: { maxEntries: 2 }, family: { id: 'codex' } });
-    expect(result.count).toBe(4);
-    expect(result.detail).toContain('2 queued next');
-    expect(result.context.picked.rows).toHaveLength(2);
+describe('run', () => {
+  it('counts the whole backlog and describes only the capped batch', async () => {
+    const result = await run({ params: { maxEntries: 2 }, job: {} });
+    expect(result.detail).toMatchObject({ backlog: 4, cap: 2, described: 2, fields: 3 });
+    expect(expandUniverseCharacter).toHaveBeenCalledTimes(1);
+    expect(expandUniverseCanonEntry).toHaveBeenCalledTimes(1);
   });
 
   it('drops entries still inside the cooldown', async () => {
     getUniverseEntriesInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
-    const result = await countPending({ params: {}, family: { id: 'codex' } });
-    expect(result.count).toBe(3);
-    expect(result.context.picked.rows.some((row) => row.id === 'c1')).toBe(false);
-  });
-});
-
-describe('run', () => {
-  it('prefers the headless CLI provider over the TUI and pins every expand to it', async () => {
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' } });
-    expect(result.dispatched).toBe(true);
-    expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', { providerId: 'codex', model: undefined });
-    expect(expandUniverseCanonEntry).toHaveBeenCalledWith('u1', 'object', 'o1', { providerId: 'codex', model: undefined });
-    expect(result.detail).toMatchObject({ described: 2, fields: 3, providerId: 'codex' });
+    const result = await run({ params: {}, job: {} });
+    expect(result.detail.backlog).toBe(3);
+    expect(expandUniverseCharacter).not.toHaveBeenCalledWith('u1', 'c1', expect.anything());
   });
 
   it('stamps a cooldown on every attempted entry, including the ones nothing was filled on', async () => {
     // At `full` depth some fields are meant to stay blank (a bit-player has no
     // Ghost→Need chain), so an entry can be permanently incomplete. Without the
-    // stamp the plan re-picks the same handful every tick forever.
+    // stamp every run re-picks the same handful forever.
     expandUniverseCharacter.mockResolvedValue({ updatedFields: [] });
-    await run({ params: { maxEntries: 1 }, job: {}, family: { id: 'codex' } });
+    await run({ params: { maxEntries: 1 }, job: {} });
     expect(recordUniverseEntriesInFlight).toHaveBeenCalledWith([describeInFlightKey('u1', 'character', 'c1')]);
   });
 
   it('absorbs a single failed expand and still reports the batch\'s successes', async () => {
     expandUniverseCharacter.mockRejectedValueOnce(new Error('empty expansion'));
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' } });
+    const result = await run({ params: { maxEntries: 2 }, job: {} });
     expect(result.dispatched).toBe(true);
     expect(result.detail).toMatchObject({ described: 1, failed: 1 });
     expect(result.detail.failures[0]).toContain('empty expansion');
   });
 
-  it('declines (rather than charging the cap) when every expand failed', async () => {
+  it('declines without stamping a cooldown when every expand failed', async () => {
     expandUniverseCharacter.mockRejectedValue(new Error('provider refused'));
     expandUniverseCanonEntry.mockRejectedValue(new Error('provider refused'));
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' } });
+    const result = await run({ params: { maxEntries: 2 }, job: {} });
     expect(result.dispatched).toBe(false);
     expect(result.reason).toContain('provider refused');
-    // …and does NOT stamp the cooldown: a provider down for one tick must not
-    // park this batch for the ledger's whole six-hour TTL.
+    // A provider down for one run must not park this batch for the ledger's whole TTL.
     expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
   });
 
   it('declines when nothing is under-described', async () => {
     listUniverses.mockResolvedValue([{ id: 'u2', name: 'Done', characters: [], places: [], objects: [] }]);
-    await expect(run({ params: {}, job: {}, family: { id: 'codex' } }))
+    await expect(run({ params: {}, job: {} }))
       .resolves.toMatchObject({ dispatched: false, reason: expect.stringContaining('already described') });
   });
 
   it('ignores the cooldown on a forced run', async () => {
     getUniverseEntriesInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
-    const result = await run({ params: { maxEntries: 1 }, job: {}, family: { id: 'codex' }, force: true });
+    const result = await run({ params: { maxEntries: 1 }, job: {}, force: true });
     expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', expect.anything());
     expect(result.dispatched).toBe(true);
-  });
-
-  it('honors a job-level provider and model pin', async () => {
-    const job = { providerId: 'codex-tui', model: 'gpt-5' };
-    await run({ params: { maxEntries: 1 }, job, family: { id: 'codex' } });
-    expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', { providerId: 'codex-tui', model: 'gpt-5' });
-  });
-
-  it('refuses a job-level pin that spends another family, naming the pin', async () => {
-    const result = await run({ params: { maxEntries: 1 }, job: { providerId: 'codex' }, family: { id: 'claude' } });
-    expect(result).toMatchObject({ dispatched: false, reason: 'pinned provider "codex" does not belong to the claude family' });
-    expect(expandUniverseCharacter).not.toHaveBeenCalled();
-  });
-});
-
-describe('probe → run context handoff', () => {
-  it('reuses the probe\'s scan instead of walking every universe again', async () => {
-    // The contract in scheduledHandlers/index.js: an expensive probe hands its
-    // result to the run. Counting the universe walk is the only way to see it —
-    // a run that re-scanned would produce the same output and cost twice.
-    const probe = await countPending({ params: { maxEntries: 2 }, family: { id: 'codex' } });
-    listUniverses.mockClear();
-    getAllProviders.mockClear();
-
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' }, context: probe.context });
-
-    expect(result.dispatched).toBe(true);
-    expect(listUniverses).not.toHaveBeenCalled();
-    expect(getAllProviders).not.toHaveBeenCalled();
-  });
-
-  it('still runs when there is no probe context — the manual/force path', async () => {
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' }, context: undefined });
-    expect(result.dispatched).toBe(true);
-    expect(listUniverses).toHaveBeenCalled();
-  });
-
-  it('probes without writing, enqueueing, or calling a provider', async () => {
-    // Listing/probing must spend nothing: the Quota Burn page probes every
-    // configured job on every load (AGENTS.md — no cold-bootstrap LLM calls).
-    await countPending({ params: {}, family: { id: 'codex' } });
-    expect(expandUniverseCharacter).not.toHaveBeenCalled();
-    expect(expandUniverseCanonEntry).not.toHaveBeenCalled();
-    expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
-  });
-});
-
-describe('ordinary scheduled run (no burning family)', () => {
-  it('probes without refusing when nothing is pinned', async () => {
-    // There is no window to protect, so "no pin" is a valid configuration —
-    // reporting the family refusal here would make Run Now permanently dead.
-    getAllProviders.mockResolvedValue({ providers: [] });
-    const result = await countPending({ params: { maxEntries: 2 }, job: {} });
-    expect(result.count).toBe(4);
-    expect(result.detail).toContain('2 queued next');
   });
 
   it('leaves the provider unset so the stage runner resolves the active one', async () => {

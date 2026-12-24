@@ -71,8 +71,7 @@ vi.mock('./memoryConfig.js', () => ({
   generateSummary: vi.fn((content) => {
     if (content.length <= 150) return content;
     return content.substring(0, 147) + '...';
-  }),
-  decrementAgentPendingApproval: vi.fn().mockResolvedValue(undefined)
+  })
 }));
 
 // The ACTIVE embedding model (from settings.embeddings) differs from the
@@ -86,7 +85,7 @@ import { ensureDirs, readJSONFile, atomicWrite, rmGuarded } from '../../lib/file
 import * as memoryBM25 from './memoryBM25.js';
 import * as notifications from '../notifications.js';
 import { findTopK, findAboveThreshold } from '../../lib/vectorMath.js';
-import { generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
+import { generateSummary } from './memoryConfig.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import {
   createMemory,
@@ -753,11 +752,6 @@ describe('memory service', () => {
       expect(rmGuarded).toHaveBeenCalled();
       expect(memoryBM25.removeMemoryFromIndex).toHaveBeenCalledWith('mem-1');
       expect(notifications.removeByMetadata).toHaveBeenCalledWith('memoryId', 'mem-1');
-      if (status === 'pending_approval') {
-        expect(decrementAgentPendingApproval).toHaveBeenCalledExactlyOnceWith('agent-1');
-      } else {
-        expect(decrementAgentPendingApproval).not.toHaveBeenCalled();
-      }
     });
 
     it('should emit memory:deleted event', async () => {
@@ -796,23 +790,11 @@ describe('memory service', () => {
         return Promise.resolve(def);
       });
 
-      // Exercise the real approval-count side effect behind the public memory workflow.
-      const { registerLateBoundService } = await import('../../lib/lateBoundServices.js');
-      const lifecycle = await import('../cos/cosAgentLifecycle.js');
-      registerLateBoundService('cosAgentLifecycle', () => Promise.resolve(lifecycle));
-      lifecycle.getAgent.mockResolvedValue({ memoryExtraction: { pendingApproval: 2, created: 4 } });
-      lifecycle.updateAgent.mockResolvedValue(undefined);
-      const actualConfig = await vi.importActual('./memoryConfig.js');
-      decrementAgentPendingApproval.mockImplementationOnce(actualConfig.decrementAgentPendingApproval);
       const result = await approveMemory('mem-1');
 
-      expect(lifecycle.updateAgent).toHaveBeenCalledWith('agent-1', {
-        memoryExtraction: { pendingApproval: 1, created: 4 },
-      });
       expect(result.success).toBe(true);
       expect(result.memory.status).toBe('active');
       expect(notifications.removeByMetadata).toHaveBeenCalledWith('memoryId', 'mem-1');
-      expect(decrementAgentPendingApproval).toHaveBeenCalledWith('agent-1');
     });
 
     it('should return error for non-existent memory', async () => {
@@ -873,7 +855,6 @@ describe('memory service', () => {
       expect(result.success).toBe(true);
       expect(rmGuarded).toHaveBeenCalled();
       expect(notifications.removeByMetadata).toHaveBeenCalledWith('memoryId', 'mem-1');
-      expect(decrementAgentPendingApproval).toHaveBeenCalledWith('agent-1');
     });
 
     it('should return error for non-existent memory', async () => {

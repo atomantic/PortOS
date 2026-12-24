@@ -159,7 +159,8 @@
       "ef0d96f6ebde43af6c4579969d31cfb7",
       "8dac4102dbbaee05f2f23f37c7e80782",
       "03b7a1a207d2eda621a876bdeeb72038",
-      "1305bb07f4a8510ad67733420e42635c"
+      "1305bb07f4a8510ad67733420e42635c",
+      "bb66b7f8595960c45d7b14a68304de25"
     ]
   },
   "stages/cd-treatment.md": {
@@ -368,8 +369,9 @@
     ]
   },
   "stages/memory-evaluate.md": {
-    "current": "5db4f871339eef26f1a72c276254fa72",
-    "retired": []
+    "retired": [
+      "5db4f871339eef26f1a72c276254fa72"
+    ]
   },
   "stages/model-personality-alignment-scorer.md": {
     "current": "a5089a1000e26920d5da29f030ae029c",

@@ -13,6 +13,7 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict, tryReadFile, unreadableStoreError } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 import { chronotypeBehavioralInputSchema } from '../lib/identityValidation.js';
+import { traitRows } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 
@@ -210,8 +211,7 @@ function buildSummary(data) {
     genomeMarkers: countGenomeMarkers(genome),
     hasIdentity: !!identity,
     testHistoryCount: Array.isArray(meta.testHistory) ? meta.testHistory.length : 0,
-    traits: meta.traits || null,
-    confidenceScores: meta.confidenceScores || null
+    traits: meta.traits || null
   };
 }
 
@@ -527,9 +527,13 @@ export async function compareSnapshots(id1, id2) {
   if (removed.length > 0) diff.changes.push({ field: 'Documents removed', value: removed });
   if (modified.length > 0) diff.changes.push({ field: 'Documents modified', value: modified });
 
-  // Compare traits
-  if (JSON.stringify(s1.traits) !== JSON.stringify(s2.traits)) {
-    diff.changes.push({ field: 'Traits', before: s1.traits, after: s2.traits });
+  // One change per trait; null on the side that does not have it
+  const traits1 = new Map(traitRows(s1.traits));
+  const traits2 = new Map(traitRows(s2.traits));
+  for (const field of new Set([...traits1.keys(), ...traits2.keys()])) {
+    const before = traits1.get(field) ?? null;
+    const after = traits2.get(field) ?? null;
+    if (before !== after) diff.changes.push({ field, before, after });
   }
 
   return diff;

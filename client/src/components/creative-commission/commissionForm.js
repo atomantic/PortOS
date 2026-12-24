@@ -69,6 +69,8 @@ export const ABILITY_OPTIONS = [
 // can never disagree on the "no pin" protocol value.
 export { RENDER_BACKEND_AUTO };
 
+export const MEDIA_SETTINGS_PATH = '/media/image?settings=1';
+
 // Presentation-only metadata for each generation key: the server spec
 // (server/lib/creative/creativeCommissionSpec.js, GENERATION_KEY_DEFS) owns every
 // enumerable VALUE, bound, and default — this map adds only the display label

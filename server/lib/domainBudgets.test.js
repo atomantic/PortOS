@@ -43,14 +43,14 @@ describe('normalizeDomainBudgets', () => {
     });
     expect(out.brain).toEqual({ maxActionsPerDay: 20, maxMinutesPerDay: null });
     expect(out.cos).toEqual({ maxActionsPerDay: null, maxMinutesPerDay: 90 });
-    expect(out.memory).toEqual({ maxActionsPerDay: null, maxMinutesPerDay: null });
+    expect(out.messages).toEqual({ maxActionsPerDay: null, maxMinutesPerDay: null });
     expect(out.bogus).toBeUndefined();
   });
 
   it('tolerates a non-object per-domain value', () => {
-    const out = normalizeDomainBudgets({ brain: 'nope', memory: 7 });
+    const out = normalizeDomainBudgets({ brain: 'nope', messages: 7 });
     expect(out.brain).toEqual({ maxActionsPerDay: null, maxMinutesPerDay: null });
-    expect(out.memory).toEqual({ maxActionsPerDay: null, maxMinutesPerDay: null });
+    expect(out.messages).toEqual({ maxActionsPerDay: null, maxMinutesPerDay: null });
   });
 });
 

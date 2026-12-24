@@ -119,13 +119,6 @@
       "returnsJson": false,
       "variables": []
     },
-    "memory-evaluate": {
-      "name": "Memory Evaluation",
-      "description": "Evaluate agent output to extract useful memories",
-      "model": "light",
-      "returnsJson": true,
-      "variables": []
-    },
     "brain-classifier": {
       "name": "Brain Classifier",
       "description": "Classify captured thoughts into People/Projects/Ideas/Admin",

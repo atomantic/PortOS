@@ -1,15 +1,6 @@
 import { Cloud, Cpu, Layers } from '../icons';
-import useListResource from '../../hooks/useListResource';
-import { getVideoGenModelContext } from '../../services/apiImageVideo.js';
+import useVideoContext from '../../hooks/useVideoContext';
 import { GENERATION_MODE_LABELS, VIDEO_GEN_MODES } from '../../../../server/lib/generationModes.js';
-
-const readContext = () => getVideoGenModelContext({ silent: true }).then((context) => [context]);
-
-/** What this install renders video with: its local models, its usable providers and the one Auto stands for. */
-export function useVideoContext(enabled = true) {
-  const { items: [context = null], state, error, retry } = useListResource(readContext, { enabled });
-  return { context, error: state === 'error' ? error : null, retry };
-}
 
 /** Auto, Local, the usable modes, and `selected` so a saved choice is always shown. */
 export const loomBackendChoices = (modes, selected, isUsable) => [

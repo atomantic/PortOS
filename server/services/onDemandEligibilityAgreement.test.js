@@ -47,7 +47,6 @@ vi.mock('./cos/cosState.js', async () => {
   return { ...actual, loadState: vi.fn(async () => ({ config: { improvementEnabled: world.improvementEnabled } })) };
 });
 
-vi.mock('./autonomousJobs.js', () => ({ getAllJobs: vi.fn(async () => []) }));
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('./userActions.js', () => ({ recordUserAction: vi.fn() }));
 

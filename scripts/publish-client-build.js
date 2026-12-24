@@ -23,7 +23,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { instanceAppIconBootAssets } from '../server/lib/http/instanceAppIcons.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -258,8 +258,7 @@ export async function publishClientBuild({
   }
 }
 
-function runViteBuild(stageDir, clientDir) {
-  const args = process.argv.slice(2);
+function runViteBuild(stageDir, clientDir, args = process.argv.slice(2)) {
   const analyze = args[0] === '--analyze';
   const viteArgs = analyze ? args.slice(1) : args;
   if (viteArgs.some((arg) => arg === '--outDir' || arg.startsWith('--outDir='))) {
@@ -284,8 +283,32 @@ function runViteBuild(stageDir, clientDir) {
   });
 }
 
+// Both modes write or serve this directory, so accept only a stage inside the client workspace.
+function requireStage(path) {
+  const stageDir = resolve(path ?? '');
+  if (dirname(stageDir) !== DEFAULT_CLIENT_DIR || !basename(stageDir).startsWith(STAGE_PREFIX)) {
+    throw new Error(`The staged build must be a client/${STAGE_PREFIX}* directory`);
+  }
+  return stageDir;
+}
+
+/**
+ * `--build-only <stage>` and `--publish-only <stage>` split the two halves so that an update can build while
+ * PortOS runs and publish while it is stopped. The caller creates and removes the stage. A running
+ * update.mjs calls the copy of this script it has just pulled, so keep both flags working.
+ */
 async function runCli() {
-  await publishClientBuild();
+  const [mode, stage] = process.argv.slice(2);
+  if (mode === '--build-only') {
+    const stageDir = requireStage(stage);
+    cleanAbandonedStages(DEFAULT_CLIENT_DIR);
+    await runViteBuild(stageDir, DEFAULT_CLIENT_DIR, []);
+    validateStagedBuild(stageDir);
+    console.log('📦 Built client; not published yet');
+    return;
+  }
+  if (mode === '--publish-only') publishStagedBuild(requireStage(stage), join(DEFAULT_CLIENT_DIR, 'dist'));
+  else await publishClientBuild();
   console.log('📦 Published client build to client/dist');
 }
 

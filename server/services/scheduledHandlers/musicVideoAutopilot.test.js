@@ -15,7 +15,7 @@ vi.mock('../brain/ideaProjects.js', () => ({
   proposeIdeaMatches: async () => linked.lookMade,
 }));
 
-const { countPending, run } = await import('./musicVideoAutopilot.js');
+const { run } = await import('./musicVideoAutopilot.js');
 
 const idea = (id, createdAt, extra = {}) => ({ id, title: `Idea ${id}`, oneLiner: `about ${id}`, status: 'active', createdAt, tags: [], ...extra });
 const project = (name, status, ideaId, kind = 'schedule') => ({ name, autonomousRun: { status, brief: { origin: { kind, ideaId } } } });
@@ -108,7 +108,6 @@ describe('music-video-autopilot scheduled handler', () => {
     ideas.push(idea('a', '2026-01-01T00:00:00.000Z'));
     projects.push(project('In flight', 'needs-human', 'zzz'));
     expect(await run({ params: {} })).toMatchObject({ dispatched: false, reason: expect.stringContaining('In flight') });
-    expect(await countPending({ params: {} })).toMatchObject({ count: 0 });
     expect(startAutonomousVideo).not.toHaveBeenCalled();
   });
 
@@ -117,7 +116,6 @@ describe('music-video-autopilot scheduled handler', () => {
     projects.push({ ...project('Gone', 'needs-human', 'zzz'), deleted: true });
 
     expect(await run({ params: {} })).toMatchObject({ dispatched: true });
-    expect(await countPending({ params: {} })).toMatchObject({ count: 1 });
   });
 
   it('names the parked project, why it is waiting and where to clear it, so the Schedule card can show it', async () => {
@@ -126,13 +124,12 @@ describe('music-video-autopilot scheduled handler', () => {
     const out = await run({ params: {} });
     expect(out.reason).toContain('"Parked video" is waiting for your approval of lyrics');
     expect(out.blocking).toMatchObject({ projectId: 'mv-9', status: 'awaiting-approval', link: '/music-video/mv-9/setup#mv-auto-edit' });
-    expect((await countPending({ params: {} })).detail).toContain('Parked video');
   });
 
   it('declines with a reason when no idea is eligible, honoring the tag filter', async () => {
     ideas.push(idea('a', '2026-01-01T00:00:00.000Z', { tags: ['poem'] }));
     expect(await run({ params: { musicVideoAutopilot: { ideaTags: ['song'] } } })).toMatchObject({ dispatched: false });
-    expect(await countPending({ params: { musicVideoAutopilot: { ideaTags: ['poem'] } } })).toMatchObject({ count: 1 });
     expect(startAutonomousVideo).not.toHaveBeenCalled();
+    expect(await run({ params: { musicVideoAutopilot: { ideaTags: ['poem'] } } })).toMatchObject({ dispatched: true });
   });
 });

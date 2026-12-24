@@ -9,6 +9,7 @@
 import { join } from 'path';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
+import { selectWorkflowFiles } from './actionlint.js';
 import { selectShellFiles } from './shellcheck.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
@@ -16,11 +17,11 @@ import { BROWSER_SUITES } from './browserSuites.js';
 import { describeDependencyVerdict, escalated, windowsInstalls } from './ciPlanDependencies.js';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
 import {
-  FULL_TRIGGER_RULES, WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, IRREVERSIBLE_RULES, DOCUMENTATION_RULES, GENERATED_DATA_RULES, FIXTURE_OWNERS,
+  FULL_TRIGGER_RULES, WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DOCUMENTATION_RULES, GENERATED_DATA_RULES, FIXTURE_OWNERS,
 } from './ciPlanRiskRules.js';
 
 export {
-  WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DB_RISK_RULES, FIXTURE_OWNERS, SLASHDO_GITLINK_PATH,
+  WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DB_RISK_RULES, DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, SLASHDO_GITLINK_PATH,
   SLASHDO_CONTRACT_TEST_FILES, SLASHDO_CONTRACT_SOURCE_FILES, LINUX_CONTAINMENT_TESTS, LINUX_CONTAINMENT_ENTRIES,
   LINUX_CONTAINMENT_PATH_RE, SUPERCOLLIDER_LIVE_ENTRIES, SUPERCOLLIDER_LIVE_PATH_RE,
   DOCKER_CONTAINMENT_LIVE_ENTRIES, DOCKER_CONTAINMENT_LIVE_PATH_RE, MACOS_NATIVE_TESTS, MACOS_NATIVE_PATH_RE,
@@ -39,7 +40,8 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 // CLIENT_LINT_RE and SERVER_LINT_RE live in scripts/lib/serverLintSurface.js
 // so the planner and the runner cannot drift, and so a pregate fixture can stub
 // the lint runner without unloading the planner.
-export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path) || selectShellFiles([path]).length > 0;
+export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path)
+  || selectShellFiles([path]).length > 0 || selectWorkflowFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 100;
 
@@ -265,14 +267,6 @@ export const isExecutable = (path) => EXECUTABLE_RE.test(path) || isKnownByName(
 // A documentation directory can also contain runnable contracts and helpers.
 export const isDocumentationOnly = (path) => !isExecutable(path) && DOCUMENTATION_RULES.some((rule) => rule.test(path));
 export const isGeneratedData = (path) => GENERATED_DATA_RULES.some((rule) => rule.test(path));
-/**
- * The changed sources a plan traces to every test that reaches them. A pull request traces only those whose
- * damage a later fix cannot undo; `main` runs both full suites after the merge (docs/TESTING_STRATEGY.md).
- * `deletingSources` are the changed sources that match DELETION_RE.
- */
-export const tracedSources = (sources, ciTier, deletingSources = []) => (ciTier === 'pr'
-  ? sources.filter((path) => deletingSources.includes(path) || IRREVERSIBLE_RULES.some((rule) => rule.test(path)))
-  : sources);
 export const isServerRunnerFile = (path) => RUNNER_ROOTS.server.some((root) => path.startsWith(root));
 const isClientRunnerFile = (path) => RUNNER_ROOTS.client.some((root) => path.startsWith(root));
 
@@ -404,10 +398,6 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedFiles.includes('client/src/App.jsx')) {
     add('server/lib/navManifest.test.js');
   }
-  // The open-GET probe suite loads every mounted router from disk, so no import edge selects it (#25250).
-  if (changedFiles.some((path) => /^server\/.*\.js$/.test(path))) {
-    add('server/routes/openGetRouteProbes.test.js');
-  }
   // The socket inventory scans server and client source without importing it.
   if (changedFiles.some((path) => /^(?:server|client\/src)\/.*\.jsx?$/.test(path))) {
     add('server/lib/socketEventInventory.test.js');
@@ -479,11 +469,13 @@ export const hasWindowsRiskFile = (paths) => paths.some((path) => (
 /**
  * Every FULL_TRIGGER_RULES match in `changed`, each with its Windows relevance
  * resolved (a manifest through its dependency verdict), plus the verdict notes.
+ * A pull request leaves the `mainOnly` rules out.
  */
-export function fullTriggersFor(changed, dependencyChanges) {
+export function fullTriggersFor(changed, dependencyChanges, { ciTier = null } = {}) {
   const dependencyVerdicts = [];
+  const rules = FULL_TRIGGER_RULES.filter(({ mainOnly }) => !(mainOnly && ciTier === 'pr'));
   const fullTriggers = changed
-    .flatMap((path) => FULL_TRIGGER_RULES
+    .flatMap((path) => rules
       .filter(({ re }) => re.test(path))
       .map(({ reason, windowsRelevant }) => {
         const scopedToWindows = windowsRelevant === 'dependencies' || (windowsRelevant === true && /(?:^|\/)\.npmrc$/.test(path));

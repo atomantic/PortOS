@@ -2,7 +2,6 @@
  * Notifications Service
  *
  * Manages user task notifications for items requiring attention:
- * - Memory approvals
  * - CoS task approvals
  * - Code reviews
  * - Health issues

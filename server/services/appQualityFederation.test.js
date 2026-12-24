@@ -392,6 +392,19 @@ it('does not wait on a sleeping peer again until the backoff passes or the peer 
   expect(calls).toBe(8);
 });
 
+it('keeps the history read off a machine the scores read just found asleep', async () => {
+  let calls = 0;
+  const local = { ...deps([]), peerFetch: async () => { calls += 1; throw new Error('offline'); } };
+  const app = { id: 'portos-default' };
+  const scoresRead = () => enrichAppsWithQuality([app], { ...local, freshPeerPull: true });
+  await scoresRead();
+  const history = await getAppQualityHistory(app, 30, local);
+  expect(calls).toBe(1);
+  expect(history.federation.unavailablePeers).toEqual([{ id: 'peer-a', name: 'peer-a', reason: 'unreachable' }]);
+  await scoresRead();
+  expect(calls).toBe(2);
+});
+
 it('shares one in-flight batch across overlapping list reads', async () => {
   const getOriginInfo = async () => ({ host: 'github.com', fullName: 'owner/app' });
   let release;

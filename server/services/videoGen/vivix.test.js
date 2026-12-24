@@ -235,6 +235,17 @@ describe.each([
     expect(existsSync(framePath)).toBe(false);
   });
 
+  it('names the paid request when the finished video cannot be saved', async () => {
+    // The request ID is the last path segment of the poll URL: job-1 for W1.2, video-1 for A1.
+    const requestId = api.poll.split('/').at(-1);
+    replies[`GET ${outputUrl}`] = () => new Response('gone', { status: 404 });
+    const job = await vivix.generateVideo(params());
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).toMatchObject({ type: 'failed', remoteSubmittedAt: expect.any(String) });
+    expect(failed.error).toContain(requestId);
+    expect(failed.error).toContain('may be billed');
+  });
+
   it('records the paid submit when canceled while rendering, which Vivix cannot stop', async () => {
     replies[api.poll] = () => api.status({ status: 'processing' });
     const polling = once(seen, api.poll);

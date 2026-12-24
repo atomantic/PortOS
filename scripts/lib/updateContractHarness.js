@@ -32,10 +32,11 @@ export function installUpdateContract(root) {
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(join(sourceRoot, path), target);
   }
-  // This fixture stops before setup, network, or service work. No downloaded
+  // This fixture stops at the native rebuild. Its host setup steps do nothing, so no downloaded
   // dependencies or platform-specific tooling is required beyond Git + Node.
   writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', version: '0.0.0' }));
   writeFileSync(join(root, '.gitignore'), 'data/\nnode_modules/\n');
+  for (const script of ['setup-browser', 'setup-cert', 'ensure-ffmpeg']) writeFileSync(join(root, `scripts/${script}.js`), '');
   writeFileSync(join(root, 'scripts/trusted-rebuilds.js'), 'process.exit(19);\n');
   for (const dir of ['client', 'server']) {
     mkdirSync(join(root, dir), { recursive: true });

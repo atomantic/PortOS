@@ -127,6 +127,20 @@ export const EXCLUSIVE_TESTS = [
   'services/git.sharedRecovery.test.js',
 ];
 
+// These entries missed deadlines only on loaded developer machines (#10356,
+// #22730, #22825). A hosted Linux runner leaves three of its four cores idle
+// while they run alone, so there they join the parallel group (#26154). The
+// guard budget pass (`PORTOS_GUARD_LOAD_LOG`) times each guard, so it keeps the
+// full list. A suite that misses a hosted deadline goes back on the hosted list:
+// exempt it here; do not raise its deadline.
+const isLocalLoadTest = file => GUARD_AGGREGATE_RUNNERS.includes(file) || file.startsWith('../scripts/');
+
+/** The files that run one at a time on this host. */
+export function exclusiveTestsFor(env = process.env, platform = process.platform) {
+  const hosted = env.CI && platform === 'linux' && !env.PORTOS_GUARD_LOAD_LOG;
+  return hosted ? EXCLUSIVE_TESTS.filter(file => !isLocalLoadTest(file)) : EXCLUSIVE_TESTS;
+}
+
 /**
  * The runner's explicit file selection, when `scripts/run-ci-tests.js` wrote
  * one. `PORTOS_CI_TEST_SELECTION` names a JSON file
@@ -161,7 +175,7 @@ export function applyRunnerSelection(test, selection) {
   return applied;
 }
 
-export function vitestCaptureProjects(test, { cacheDir, selection = { include: null, exclude: [] }, exclusiveTests = EXCLUSIVE_TESTS } = {}) {
+export function vitestCaptureProjects(test, { cacheDir, selection = { include: null, exclude: [] }, exclusiveTests = exclusiveTestsFor() } = {}) {
   const { include, exclude, ...shared } = test;
   // An explicit selection narrows the capture group too; its fixed include
   // would otherwise run every exclusive suite on every scoped plan.

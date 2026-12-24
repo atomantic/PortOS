@@ -12,13 +12,13 @@ Open **Digital Twin** to capture identity and calibrate how a model represents d
 
 ## Bring in your data
 
-The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd exports and iCal files. Review the analysis before saving it. The Spotify browser workflow uses the managed browser's existing sign-in and opens Spotify's Account Privacy page. If the package is pending or needs confirmation, retry when available, or upload the Spotify JSON manually. Completed downloaded files are cleaned from the browser cache after processing.
+The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd exports and iCal files. PortOS reads the file itself and sends a summary of it to the provider you choose; the tab names what the summary holds for each source. Review the analysis before saving it. The Spotify browser workflow uses the managed browser's existing sign-in and opens Spotify's Account Privacy page. If the package is pending or needs confirmation, retry when available, or upload the Spotify JSON manually. Completed downloaded files are cleaned from the browser cache after processing.
 
 ## Use your voice and taste in prompts
 
 Ask Yourself uses your active persona and enabled Soul documents. Writers Room continuations, revisions and script work, Series Pipeline text stages, Creative Director treatments and plans, and Music Video briefs, treatments, cast direction and shot plans use a bounded briefing that prioritizes creative documents such as Aesthetic Preferences.
 
-Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded. A Chief of Staff task gets this context only when its form ticks **Include Digital Twin**.
+Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded. A Chief of Staff task gets this context only when its form ticks **Include Digital Twin**. With **Inject Privacy Vault identity facts** on, such a task also gets the vault records you share with the twin, and nothing else gets them.
 
 ## See what your choices say
 

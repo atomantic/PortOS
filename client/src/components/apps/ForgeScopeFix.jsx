@@ -2,6 +2,7 @@ import { ExternalLink, KeyRound, Copy } from '../icons';
 import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';
 import useForgeScopeRefresh from './useForgeScopeRefresh';
+import GitHubAccountSwitch from '../github/GitHubAccountSwitch';
 import { copyToClipboard } from '../../lib/clipboard';
 
 export const FORGE_SCOPE_MISSING_CODE = 'FORGE_TOKEN_SCOPE_MISSING';
@@ -21,7 +22,7 @@ const buttonClass = 'px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-por
  * retry whatever failed.
  */
 export default function ForgeScopeFix({ appId, failure, onRefreshed, onDismiss }) {
-  const { active, pending, device, start, cancel } = useForgeScopeRefresh({ appId, onRefreshed });
+  const { active, pending, device, refusal, clearRefusal, start, cancel } = useForgeScopeRefresh({ appId, onRefreshed });
   const scopeList = failure.scopes.join(', ');
 
   return (
@@ -63,6 +64,15 @@ export default function ForgeScopeFix({ appId, failure, onRefreshed, onDismiss }
           <button type="button" onClick={cancel} className={buttonClass}>Cancel</button>
         )}
       </div>
+
+      {refusal && (
+        <div className="mt-3 space-y-2">
+          <p role="alert" className="text-port-warning">{refusal.message}</p>
+          <div className="max-w-xs rounded border border-port-border bg-port-card">
+            <GitHubAccountSwitch host={refusal.host} onSwitched={clearRefusal} />
+          </div>
+        </div>
+      )}
 
       {failure.command ? (
         <div className="mt-3 text-xs text-gray-400">

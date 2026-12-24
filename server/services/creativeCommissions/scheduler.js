@@ -20,6 +20,7 @@ import { getUserTimezone } from '../userTimezone.js';
 import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
+import { commissionSkipReason } from '../../lib/creative/commissionSkipReasons.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
@@ -287,7 +288,7 @@ async function fireCommission(commission, trigger) {
     if (persisted.historyWarning) await surfaceCommissionHistoryLoss(commission, persisted.historyWarning).catch(() => {});
     return { ...base, ...persisted };
   };
-  const skip = async (reason) => {
+  const skipBecause = async (reason) => {
     const persisted = await persistRun(commissionId, { status: 'skipped', reason, trigger });
     // The store counts a repeat on the previous row, so a streak announces once.
     // A manual skip is already answered on screen.
@@ -296,6 +297,7 @@ async function fireCommission(commission, trigger) {
     }
     return outcome({ status: 'skipped', reason }, persisted);
   };
+  const skip = (code) => skipBecause(commissionSkipReason(code));
   // A run that failed before it made a project has nothing else to announce it, so the
   // first one of a streak does.
   const fail = async (error, entry = {}) => {
@@ -329,7 +331,7 @@ async function fireCommission(commission, trigger) {
       const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
       // The set being written answers this tick, so nothing is blocked.
       if (busy && trigger === 'schedule') return { status, reason, run: null };
-      if (status === 'skipped') return skip(reason);
+      if (status === 'skipped') return skipBecause(reason);
       if (status === 'failed') return fail(reason, { id: runId, sketchIds });
       return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
     }
@@ -343,7 +345,7 @@ async function fireCommission(commission, trigger) {
 
     const { stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
     const providerProblem = await stageProviderProblem('plan', { commissionId });
-    if (providerProblem) return skip(providerProblem);
+    if (providerProblem) return skipBecause(providerProblem);
 
     const tasteResult = await resolveMusicTasteRecipe(commission);
     if (tasteResult?.status === 'unavailable') return skip(tasteResult.reason);
@@ -450,7 +452,7 @@ async function fireCommission(commission, trigger) {
     // A taste-aware audio enqueue resolves its authoritative prompt/renderer
     // from this local run. If the write failed, advancing would make that lookup
     // look legitimately absent and silently release planner defaults instead.
-    if (startedTasteRecipe && !run) throw new Error('taste-run-persistence-unavailable');
+    if (startedTasteRecipe && !run) throw new Error('This run could not be saved, so its track was not made. Run the commission again.');
 
     // Kick the planner → plan → execute loop. Fire-and-forget within this
     // try/catch (already outside the request lifecycle).

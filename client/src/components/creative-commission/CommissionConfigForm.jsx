@@ -24,22 +24,22 @@ import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.j
 import { getSketchWriter } from '../../services/apiCreativeCommission.js';
 import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
-import { getSettings } from '../../services/apiSystem.js';
+import { Link } from '../../lib/router/index.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import { musicEngineReadinessReason, musicEngineReadinessMessage } from '../../../../server/lib/generationModes.js';
 import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
-import { deriveAvailableBackends } from '../../lib/imageGenBackends';
 import CronSchedulePicker from '../CronSchedulePicker';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility,
-  backendFieldsForAbility, longestClipSeconds, RENDER_BACKEND_AUTO,
+  backendFieldsForAbility, longestClipSeconds, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
 import SketchSetSection from './SketchSetSection.jsx';
+import useMissingBackend from './useMissingBackend.js';
 
 // Multi-line so the field reads as room for DIRECTION rather than a tagline.
 const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
@@ -570,25 +570,8 @@ function useBackendModels(fields) {
  */
 function RenderBackendSection({ ability, generation, models, patchForm }) {
   const fields = backendFieldsForAbility(ability);
-  const [settings, setSettings] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    // Silent: an unavailable list degrades to "Auto only + a Default model
-    // option", which is still a usable form — no toast for that.
-    getSettings({ silent: true })
-      .then((s) => { if (!cancelled) setSettings(s); })
-      .catch(() => { /* availability hints omitted */ });
-    return () => { cancelled = true; };
-  }, []);
-
-  // Which backends this install can actually render on. Used to warn (not to
-  // hide) — a pin for a currently-disabled backend must stay visible and editable,
-  // otherwise the user can't tell why their choice stopped applying.
-  const availableIds = useMemo(
-    () => new Set(deriveAvailableBackends(settings).map((b) => b.id)),
-    [settings],
-  );
+  const pins = (kind) => fields.some(({ modelKind }) => modelKind === kind);
+  const missingBackend = useMissingBackend({ image: pins('image'), video: pins('video') });
 
   if (fields.length === 0) return null;
 
@@ -608,10 +591,9 @@ function RenderBackendSection({ ability, generation, models, patchForm }) {
           const mode = generation?.[field.key] || RENDER_BACKEND_AUTO;
           const showModel = field.modelModes.includes(mode);
           const list = models[field.modelKind] || [];
-          // Only warn about a cloud CLI the settings say is off. `local` is
-          // reported unavailable purely for a missing pythonPath, which the
-          // local-model picker below already makes obvious.
-          const unavailable = mode !== RENDER_BACKEND_AUTO && mode !== 'local' && settings && !availableIds.has(mode);
+          // Warn, never hide: a pin that stopped applying must stay visible and editable. `local` counts as
+          // missing only without a pythonPath, which the local-model picker below already makes obvious.
+          const unavailable = ![RENDER_BACKEND_AUTO, 'local'].includes(mode) && missingBackend(field.modelKind, mode);
           return (
             <div key={field.key} className="space-y-2">
               <div>
@@ -632,7 +614,7 @@ function RenderBackendSection({ ability, generation, models, patchForm }) {
                 </select>
                 {unavailable && (
                   <p className="text-xs text-port-warning mt-1">
-                    This backend is disabled in Media Gen Settings — runs fall back to the default until you enable it.
+                    This backend is not set up. Runs use the default until you set it up in <Link to={MEDIA_SETTINGS_PATH} className="underline">Media Gen Settings</Link>.
                   </p>
                 )}
               </div>

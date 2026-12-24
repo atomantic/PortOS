@@ -26,10 +26,8 @@ import { checkGhHealth } from '../github/github.js';
  * type was disabled, or Improve is off), which must not fall through either.
  *
  * `force: true` — a manual Run is explicit consent for THIS work, so the run
- * ignores the shared in-flight cooldown that stops the burn rotation re-picking
- * rows whose render hasn't landed yet. `context` is deliberately omitted: with
- * no probe to reuse, `run` does its own scan, which is the contract's
- * `context: undefined` path.
+ * ignores the in-flight cooldown that otherwise skips rows whose render hasn't
+ * landed yet.
  *
  * Returns the ids of the requests it took responsibility for. Never throws —
  * `runScheduledHandler` converts a handler throw into a non-dispatch, and this

@@ -6,9 +6,11 @@ import { treeEntryPath, walkTreeSync } from '../../server/lib/walkTree.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { serverShardSlice } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
-import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
+import { exclusiveTestsFor } from '../vitestCiPool.js';
 
 export const DEFAULT_THRESHOLD_MS = 5000;
+// The shards run on hosted Linux, whichever machine rebalances them.
+const HOSTED_EXCLUSIVE_TESTS = exclusiveTestsFor({ CI: 'true' }, 'linux');
 const WORKER_COUNTS = Object.freeze({ server: 4, client: 3 });
 
 export const DEFAULT_CO_LOCATED_GROUPS = Object.freeze([
@@ -138,7 +140,7 @@ export function rebalanceServerShards({
   thresholdMs = DEFAULT_THRESHOLD_MS,
   coLocatedGroups = scope === 'server' ? DEFAULT_CO_LOCATED_GROUPS : [],
   fileExists = null,
-  exclusiveFiles = scope === 'server' ? EXCLUSIVE_TESTS.map(file => toRepoPath('server', file)) : [],
+  exclusiveFiles = scope === 'server' ? HOSTED_EXCLUSIVE_TESTS.map(file => toRepoPath('server', file)) : [],
   // Mirrors each workspace's Vitest `maxWorkers` (server 4, client/vitest.config.js 3).
   workerCount = WORKER_COUNTS[scope],
   // The committed manifest's owners; when given, its predicted loads are returned too.

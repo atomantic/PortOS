@@ -3,7 +3,7 @@
  * pagination, access recording, and missing-embedding lookups).
  */
 
-import { query, withTransaction } from '../../lib/db.js';
+import { query } from '../../lib/db.js';
 import { UUID_RE } from '../../lib/fileCore.js';
 import {
   MEMORY_META_COLUMNS,
@@ -22,19 +22,6 @@ export async function peekMemory(id) {
   const result = await query(`SELECT ${MEMORY_READ_COLUMNS} FROM memories WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
   return rowToMemory(result.rows[0]);
-}
-
-// DELETE and status updates must wait until the file-backed approval writes settle.
-export function withPendingMemories(ids, publish) {
-  return withTransaction(async client => {
-    const unique = memoryIdList(ids);
-    const { rows } = await client.query(
-      `SELECT ${MEMORY_READ_COLUMNS} FROM memories WHERE id = ANY($1::uuid[]) AND status = 'pending_approval' ORDER BY id FOR UPDATE`,
-      [unique]
-    );
-    const byId = new Map(rows.map(row => [row.id, rowToMemory(row)]));
-    return publish(unique.flatMap(id => byId.has(id) ? [byId.get(id)] : []));
-  });
 }
 
 /** One SELECT for many ids. Embedding stays out unless includeEmbedding is set. */

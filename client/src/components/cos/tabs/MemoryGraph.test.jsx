@@ -374,7 +374,7 @@ describe('live graph reconciliation', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     await dispatch('cos:memory:updated', { id: 'n3' });
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
-    await dispatch('cos:memory:extracted', { id: 'n4' });
+    await dispatch('cos:memory:created', { id: 'n4' });
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     await dispatch('cos:memory:deleted', { id: 'n1' });
 

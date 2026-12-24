@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { compareSide, draft, open } from '../test/filmPageMocks.jsx';
+import { compareSide, draft, open, projectSummary } from '../test/filmPageMocks.jsx';
 import { getFilmVersionChanges, getWritersRoomWork, listFilmVersions } from '../services/apiWritersRoom.js';
 
 const body = `INT. HALL - DAY
@@ -59,7 +59,7 @@ describe('Film version changes', () => {
     vi.unstubAllGlobals();
   });
 
-  const projectMenu = () => screen.getByText('Project', { selector: 'summary' }).parentElement;
+  const projectMenu = () => projectSummary().parentElement;
   // The list lives under Version in the Project menu.
   const openChanges = async () => {
     const button = await screen.findByRole('button', { name: '1 shot changed since Rough cut' });
@@ -107,7 +107,7 @@ describe('Film version changes', () => {
 
   it('shows name, length and change count in the version list, read only once it opens', async () => {
     open('/film/example/shot/a');
-    fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+    fireEvent.click(await waitFor(() => projectSummary()));
     expect(listFilmVersions).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Active version: Fixes' }));
     const list = screen.getByRole('list', { name: 'Versions' });

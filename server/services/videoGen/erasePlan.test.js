@@ -67,6 +67,24 @@ describe('erasePlan', () => {
     expect(voidFull.estimatedCostUsd).toBe(0.1);
   });
 
+  it('blocks a VOID erase longer than its frame limit and an unmeasured clip', () => {
+    const source = { width: 1264, height: 720, fps: 24, frameCount: 2400, durationSec: 100 };
+    const tooLong = buildFalErasePlan({ source, method: 'fal-void', hasMask: true, falReady: true });
+    expect(tooLong.ready).toBe(false);
+    expect(tooLong.blocker.code).toBe('ERASE_SEGMENT_TOO_LONG');
+
+    // No frame count and no fps: the segment cannot be sized, so the clip is unmeasured.
+    const noFrames = { width: 1264, height: 720, fps: null, frameCount: null, durationSec: null };
+    const unmeasured = buildFalErasePlan({ source: noFrames, method: 'fal-void', hasMask: true, falReady: true });
+    expect(unmeasured.ready).toBe(false);
+    expect(unmeasured.blocker.code).toBe('ERASE_SOURCE_UNMEASURED');
+
+    // Frames are known but the geometry is not.
+    const noSize = { ...source, width: 0 };
+    const noGeometry = buildFalErasePlan({ source: noSize, method: 'fal-void', hasMask: true, falReady: true });
+    expect(noGeometry.blocker.code).toBe('ERASE_SOURCE_UNMEASURED');
+  });
+
   it('plans with the text VOID gets for an empty description, which Bria does not get', () => {
     const source = { width: 1264, height: 720, fps: 24, frameCount: 96, durationSec: 4 };
     const { emptyPrompt } = buildFalErasePlan({ source, method: 'fal-void', falReady: true });

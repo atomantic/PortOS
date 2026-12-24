@@ -166,8 +166,9 @@ describe.skipIf(!runDb)('memorySync.applyRemoteChanges', () => {
     const review = await import('../review.js');
     const stale = remoteMemory(ID_A, '2026-01-01T00:00:00.000Z');
     await memorySync.applyRemoteChanges([stale]);
-    const notification = await notifications.addNotification({ type: 'memory_approval', title: 'Example', metadata: { memoryId: ID_A } });
-    const preview = await review.createMemoryApprovalItem(stale, 'example-agent', 'example-task');
+    const notification = await notifications.addNotification({ type: 'agent_warning', title: 'Example', metadata: { memoryId: ID_A } });
+    // Review items stored before the memory scan was removed (#25801) are still cleaned up.
+    const preview = await review.createItem({ type: 'alert', title: 'Memory approval', metadata: { referenceId: ID_A, category: 'memory-approval', sourceOwned: true } });
     const markers = [{ id: ID_A, deletedAt: stale.updatedAt }];
     const cleanupSpy = vi.spyOn(notifications, 'removeByMetadata').mockRejectedValueOnce(new Error('temporary write failure'));
     try {

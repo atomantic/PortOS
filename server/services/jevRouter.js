@@ -251,13 +251,12 @@ function readActivity(stored) {
       const count = row?.notAsked?.[reason];
       return Number.isSafeInteger(count) && count > 0 ? [[reason, count]] : [];
     }));
-    const detail = row?.lastChatSkip === 'classifier-unassigned' ? { lastChatSkip: row.lastChatSkip } : {};
-    return [id, { lastAskedAt, notAsked, ...detail }];
+    return [id, { lastAskedAt, notAsked }];
   }));
 }
 
 /** One write per batch, counting repeated decision ids once per skipped item. */
-export function recordJevSkip(decisionId, reason, detail) {
+export function recordJevSkip(decisionId, reason) {
   if (!SKIP_REASONS.includes(reason)) return null;
   const ids = [decisionId].flat().filter(id => typeof id === 'string' && countedDecision(id));
   if (!ids.length) return null;
@@ -265,10 +264,6 @@ export function recordJevSkip(decisionId, reason, detail) {
     for (const id of ids) {
       const { notAsked } = activity[id] ??= { lastAskedAt: null, notAsked: {} };
       notAsked[reason] = (notAsked[reason] ?? 0) + 1;
-      if (reason === 'no-chat-answer') {
-        if (detail === 'classifier-unassigned') activity[id].lastChatSkip = detail;
-        else delete activity[id].lastChatSkip;
-      }
     }
   });
 }

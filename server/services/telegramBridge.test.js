@@ -53,14 +53,6 @@ vi.mock('./cos/cosState.js', () => ({
   getDomainAutonomyMode: vi.fn(async () => mockMessagesMode)
 }));
 
-// The shared forward pipeline (services/telegramForward.js) resolves the pending
-// memory for a MEMORY_APPROVAL notification. Mocked so the bridge suite never
-// touches the real memory backend (Postgres) — `mockApprovalMemory` is what
-// peekMemory returns.
-let mockApprovalMemory = null;
-vi.mock('./memory/memoryBackend.js', () => ({
-  peekMemory: vi.fn(async () => mockApprovalMemory)
-}));
 
 // The bridge also reads the messages daily budget; keep it always-within-budget
 // here (the budget math itself is covered by domainBudgets/domainUsage tests) so
@@ -156,7 +148,6 @@ describe('telegramBridge service', () => {
     updateCachedForwardTypes(null);
     mockMessagesMode = 'execute';
     mockMessagesWithinBudget = true;
-    mockApprovalMemory = null;
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -417,40 +408,10 @@ describe('telegramBridge service', () => {
       }
     });
 
-    // #5688 — the bridge was a copy-paste of the direct bot and had silently
-    // dropped the approval keyboard and the length cap. Both now come from the
-    // one shared pipeline, so these pin the parity from the bridge side.
-    it('attaches the memory approve/reject keyboard to a MEMORY_APPROVAL forward (#5688)', async () => {
-      mockApprovalMemory = { summary: 'Remember the example project deadline' };
-      seedCredentials();
-      const fetchSpy = mockTelegramFetch();
-      vi.stubGlobal('fetch', fetchSpy);
-      await init();
-      fetchSpy.mockClear();
-
-      await forwardAdded({
-        type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
-        title: 'Approve memory?',
-        description: 'ignored once the memory resolves',
-        priority: PRIORITY_LEVELS.MEDIUM,
-        metadata: { memoryId: 'mem-1' }
-      });
-
-      const sendCall = fetchSpy.mock.calls.find(([url]) => url.endsWith('/sendMessage'));
-      expect(sendCall, 'a memory approval must still be forwarded').toBeDefined();
-      const body = JSON.parse(sendCall[1].body);
-      expect(body.text).toContain('Remember the example project deadline');
-      // A pre-serialized string would reach Telegram as a literal string, so the
-      // keyboard must survive as a real object through the HTTP body.
-      expect(body.reply_markup.inline_keyboard[0]).toEqual([
-        { text: '✅ Approve', callback_data: 'mem_approve:mem-1' },
-        { text: '❌ Reject', callback_data: 'mem_reject:mem-1' }
-      ]);
-    });
-
+    // #5688 — the bridge was a copy-paste of the direct bot and had silently dropped
+    // the length cap; this pins the parity from the bridge side.
     it('truncates a body past the raw cap before escaping it (#5688)', async () => {
       // '&' sits exactly on the cut: escaping first would leave a split '&am'.
-      mockApprovalMemory = { content: `${'a'.repeat(TELEGRAM_MAX_RAW_CHARS - 1)}&${'b'.repeat(200)}` };
       seedCredentials();
       const fetchSpy = mockTelegramFetch();
       vi.stubGlobal('fetch', fetchSpy);
@@ -458,10 +419,10 @@ describe('telegramBridge service', () => {
       fetchSpy.mockClear();
 
       await forwardAdded({
-        type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
+        type: NOTIFICATION_TYPES.HEALTH_ISSUE,
         title: 'Long one',
         priority: PRIORITY_LEVELS.LOW,
-        metadata: { memoryId: 'mem-2' }
+        description: `${'a'.repeat(TELEGRAM_MAX_RAW_CHARS - 1)}&${'b'.repeat(200)}`
       });
 
       const sendCall = fetchSpy.mock.calls.find(([url]) => url.endsWith('/sendMessage'));
