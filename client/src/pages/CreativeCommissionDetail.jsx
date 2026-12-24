@@ -206,7 +206,7 @@ function CommissionDetail({ id }) {
     try {
       const updated = await submitCommissionFeedback(id, { runId, rating, note: note || '', tags }, { silent: true });
       setCommission(updated);
-      toast.success('Feedback saved — it steers the next run');
+      toast.success(rating ? 'Feedback saved — it steers the next run' : 'Reaction taken back');
     } catch (e) {
       toast.error(e?.message || 'Failed to save feedback');
     }

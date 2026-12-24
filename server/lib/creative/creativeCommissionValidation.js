@@ -326,7 +326,7 @@ export const creativeCommissionBriefUpdateSchema = z.object({
 // A user reaction to a specific commission run (#2657, Phase 2 — the taste
 // feedback loop). `runId` is required: the UI always rates a specific run, and
 // the service verifies the run exists on the record. `rating` is 'up'/'down' or
-// a non-zero score (numeric ratings are preserved verbatim so the directive
+// a non-zero score, or null to take the reaction back (numeric ratings are preserved verbatim so the directive
 // digest's >0/<0 test still applies); a 0 score is rejected as meaningless. The
 // note is the steering signal ("less horror, more Magritte") folded into the
 // next run's prompt.
@@ -334,7 +334,7 @@ export const COMMISSION_FEEDBACK_NOTE_MAX = 1000;
 export const commissionFeedbackTagsSchema = z.array(z.string().trim().min(1).max(40)).max(20);
 export const commissionFeedbackSchema = z.object({
   runId: z.string().trim().min(1).max(120),
-  rating: z.union([z.enum(['up', 'down']), z.number().int().min(-5).max(5)]),
+  rating: z.union([z.enum(['up', 'down']), z.number().int().min(-5).max(5)]).nullable(),
   note: z.string().trim().max(COMMISSION_FEEDBACK_NOTE_MAX).default(''),
   tags: commissionFeedbackTagsSchema.default([]),
 }).superRefine((val, ctx) => {
