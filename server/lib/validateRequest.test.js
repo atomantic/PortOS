@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { failValidation, sendErrorResponse } from './errorHandler.js';
 import { z } from './schema/index.js';
 import { validateRequest } from './validateRequest.js';
+import { startWorldRunSchema } from './worldBuilder/worldBuilderValidation.js';
 
 describe('validateRequest', () => {
   it('preserves ordered messages for a few invalid fields', () => {
@@ -55,5 +56,73 @@ describe('validateRequest', () => {
       message: 'Validation failed',
       context: body.context,
     }));
+  });
+});
+
+describe('validateRequest on a union no form accepts', () => {
+  const detailsFor = (schema, data) => {
+    try {
+      validateRequest(schema, data);
+    } catch (error) {
+      return error.context.details;
+    }
+    throw new Error('expected a refusal');
+  };
+  const target = { type: 'concept', catalogId: 'example' };
+
+  it('names the missing field of the form the kind selects', () => {
+    expect(detailsFor(startWorldRunSchema, { kind: 'review' }))
+      .toEqual([{ path: 'target', message: 'Invalid input: expected object, received undefined' }]);
+  });
+
+  it.each([{ kind: 'bogus' }, {}])('lists the allowed kinds for %j', (data) => {
+    const [detail, ...rest] = detailsFor(startWorldRunSchema, data);
+    expect(rest).toEqual([]);
+    expect(detail.path).toBe('kind');
+    for (const kind of ['concept', 'assemble', 'animate', 'direct', 'review', 'improve']) {
+      expect(detail.message).toContain(`"${kind}"`);
+    }
+  });
+
+  it('names an extra key', () => {
+    expect(detailsFor(startWorldRunSchema, { kind: 'review', target, extra: 1 }))
+      .toEqual([{ path: '', message: 'Unrecognized key: "extra"' }]);
+  });
+
+  it('keeps the form its kind selects when another of its fixed values is wrong', () => {
+    expect(detailsFor(startWorldRunSchema, { kind: 'concept', brief: 'x', conceptType: 'bogus' }))
+      .toEqual([expect.objectContaining({ path: 'conceptType' })]);
+  });
+
+  it('handles a union inside a union, under the outer path', () => {
+    const inner = z.union([
+      z.object({ mode: z.literal('a'), size: z.number() }).strict(),
+      z.object({ mode: z.literal('b'), name: z.string() }).strict(),
+    ]);
+    const schema = z.object({ item: z.union([z.string(), z.object({ inner }).strict()]) });
+    expect(detailsFor(schema, { item: { inner: { mode: 'b' } } }))
+      .toEqual([{ path: 'item.inner.name', message: 'Invalid input: expected string, received undefined' }]);
+  });
+
+  it('names every accepted type when no form takes the value’s type', () => {
+    expect(detailsFor(z.union([z.string(), z.number()]), true))
+      .toEqual([{ path: '', message: 'Invalid input: expected string or number, received boolean' }]);
+  });
+
+  it('keeps a message the schema wrote for the union', () => {
+    expect(detailsFor(z.union([z.string(), z.number()], 'pick a name or an id'), true))
+      .toEqual([{ path: '', message: 'pick a name or an id' }]);
+  });
+
+  it('bounds the details a form contributes', () => {
+    const schema = z.union([z.array(z.string()), z.string()]);
+    expect(() => validateRequest(schema, Array(101).fill(null))).toThrow(expect.objectContaining({
+      context: expect.objectContaining({ issueCount: 101, truncated: true }),
+    }));
+  });
+
+  it('writes no leading ": " for a message about the whole body', () => {
+    const parsed = startWorldRunSchema.safeParse({ kind: 'assemble', extra: 1 });
+    expect(() => failValidation(parsed)).toThrow('Validation failed: Unrecognized key: "extra"');
   });
 });
