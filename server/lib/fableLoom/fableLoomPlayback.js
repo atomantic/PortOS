@@ -632,9 +632,9 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
     if (node.playbackMode === 'cut') {
       push(
         'INTERACTION_ON_CUT',
-        'warning',
-        'Scene is an automatic cut; live voice interaction will be bypassed.',
-        'Change playback behavior to decision point or disable interaction.',
+        'error',
+        'Live conversation is on in an automatic cut, where it never opens.',
+        'Turn live conversation off in this scene, or make it a decision.',
       );
     }
 
