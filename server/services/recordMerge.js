@@ -620,7 +620,7 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
     const canon = { characters, places, objects };
     const moved = replaceIds(canon, new Map([[loserId, survivorId]]));
     return moved === canon ? null : moved;
-  }).catch((err) => repointFailed.push({ id: survivorUniverseId, name: 'Canon of the universe', error: err?.message || String(err) }));
+  }).catch((err) => err?.code !== 'NOT_FOUND' && repointFailed.push({ id: survivorUniverseId, name: 'Canon of the universe', error: err?.message || String(err) }));
   if (repointFailed.length > 0) throw cascadeError('Series', survivorId, loserId, repointFailed);
 
   // 3. Fold the loser's series-collection into the survivor's, then tombstone it.

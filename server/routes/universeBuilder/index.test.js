@@ -14,7 +14,7 @@ const resolveGalleryImageMock = vi.fn((filename) => (
   typeof filename === 'string' && !filename.includes('missing') ? `/mock/data/images/${filename}` : null
 ));
 // The merge re-points the other records that name the universe; this suite has none.
-vi.mock('../../services/recordMergeLinks.js', () => ({ findLinks: async () => [], countLinks: () => [], moveLinks: async () => [] }));
+vi.mock('../../services/recordMergeLinks.js', async (importActual) => ({ ...await importActual(), findLinks: async () => [], countLinks: () => [], moveLinks: async () => [] }));
 vi.mock('../../lib/fileUtils.js', () => ({
 sleep: vi.fn().mockResolvedValue(undefined),
 tryReadFile: vi.fn().mockResolvedValue(null),
