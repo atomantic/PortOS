@@ -614,6 +614,31 @@ export async function reconcileCalendarProgress(sourceKey, { goalId, date, note,
   return entry;
 }
 
+/** Change a milestone's title, description or target date. Resolves the goal, or null when either is gone. */
+export async function updateMilestone(goalId, milestoneId, updates) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const milestone = goal?.milestones?.find(m => m.id === milestoneId);
+    if (!milestone) return null;
+    for (const key of ['title', 'description', 'targetDate']) {
+      if (updates[key] !== undefined) milestone[key] = updates[key];
+    }
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
+    return goal;
+  });
+}
+
+/** Remove a milestone with its tasks. Resolves the goal, or null when either is gone. */
+export async function deleteMilestone(goalId, milestoneId) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    if (!goal?.milestones?.some(m => m.id === milestoneId)) return null;
+    goal.milestones = goal.milestones.filter(m => m.id !== milestoneId);
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
+    return goal;
+  });
+}
+
 /** Switch a milestone between done and open. */
 export async function completeMilestone(goalId, milestoneId) {
   return editGoals(goals => {
