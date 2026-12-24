@@ -1788,21 +1788,37 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(result.missing.length).toBe(result.total);
     });
 
-    it('should detect found sections by keywords in content', async () => {
-      const meta = makeMeta({
-        documents: [
-          makeDocMeta({ filename: 'NOTES.md', title: 'Notes' })
-        ]
-      });
+    const SECTIONS = ['identity', 'values', 'communication', 'decision_making', 'non_negotiables', 'error_intolerance'];
+    // What the page lists as missing for these documents: `{ filename: content }`.
+    const missingFor = async (files, entry = {}) => {
+      const meta = makeMeta({ documents: Object.keys(files).map((filename) => makeDocMeta({ id: filename, filename, title: 'Notes', ...entry })) });
       await setupMetaFile(meta);
-      readFile.mockImplementation(async (filePath) => {
-        if (filePath.includes('meta.json')) return JSON.stringify(meta);
-        return '# Identity\n\nMy name is Test. My role is developer. I value honesty. Communication style is direct. Decision making is fast. Non-negotiable principles. Error intolerance for sloppy work.';
-      });
+      readFile.mockImplementation(async (filePath) => (filePath.includes('meta.json')
+        ? JSON.stringify(meta) : files[Object.keys(files).find((name) => filePath.endsWith(name))]));
+      return (await validateCompleteness()).missing.map(({ id }) => id);
+    };
 
-      const result = await validateCompleteness();
-      expect(result.found).toBeGreaterThan(0);
-      expect(result.score).toBeGreaterThan(0);
+    it('does not take common words in running text for a section', async () => {
+      expect(await missingFor({
+        'NOTES.md': 'I never skip coffee and my name is Ann. My style is calm. I hate noise. My values are simple. The risk is low.',
+      })).toEqual(SECTIONS);
+      expect(await missingFor({ 'NOTES.md': '## Career milestones\n\nWhatever.' })).toEqual(SECTIONS);
+    });
+
+    it('counts the own document of a section, unless it is empty or switched off', async () => {
+      const own = (content) => Object.fromEntries(['DECISION_HEURISTICS.md', 'NON_NEGOTIABLES.md', 'ERROR_INTOLERANCE.md'].map((name) => [name, content]));
+      expect(await missingFor(own('An answer.'))).toEqual(['identity', 'values', 'communication']);
+      expect(await missingFor(own('\n'))).toEqual(SECTIONS);
+      expect(await missingFor(own('An answer.'), { enabled: false })).toEqual(SECTIONS);
+      expect(await missingFor({ 'PREFERENCES.md': 'An answer.' })).not.toContain('decision_making');
+    });
+
+    it('counts the filled-in headings of a setup wizard document', async () => {
+      const soul = [
+        '# Soul Document', '## Identity', '**Name:** Ann', '## Core Values', '', '## Communication Style', '- **Preferred Tone**: Calm',
+        '## Decision Making', '### Speed', 'Quick.', '## Non-Negotiables', '', '---', '*Generated via Soul Creation Wizard*',
+      ].join('\n');
+      expect(await missingFor({ 'NOTES.md': soul })).toEqual(['values', 'non_negotiables', 'error_intolerance']);
     });
 
     it('should return suggestions for missing sections', async () => {
