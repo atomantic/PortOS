@@ -279,14 +279,13 @@ export default function AIProvidersPage() {
   // === Server index.js ===
   await writeFile(join(serverDir, 'index.js'), `import express from 'express';
 import { createServer } from 'http';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { Server } from 'socket.io';
 import { createAIToolkit } from 'portos-ai-toolkit/server';
 
 // Anchored to the repo root, not the cwd: PM2 starts this from the root while
 // \`npm run dev\` / \`npm start\` start it from server/.
-const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const DATA_DIR = join(import.meta.dirname, '..', 'data');
 
 const app = express();
 const httpServer = createServer(app);

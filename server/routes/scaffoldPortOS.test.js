@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { join } from 'path';
 import { scaffoldPortOS } from './scaffoldPortOS.js';
 
 // The route test mocks scaffoldPortOS, so this is the only coverage of what a new app actually receives.
@@ -26,10 +25,10 @@ describe('scaffoldPortOS generated app', () => {
 
     // Resolve the generated expression as if evaluated in <app>/server/index.js. A cwd-relative
     // path would resolve somewhere else for `npm run dev` (cwd server/) than for PM2 (cwd app root).
-    const moduleUrl = pathToFileURL(join(appDir, 'server', 'index.js')).href;
-    const resolveDataDir = new Function('join', 'dirname', 'fileURLToPath', 'moduleUrl',
-      `return ${declaration[1].replaceAll('import.meta.url', 'moduleUrl')};`);
-    const dataDir = resolveDataDir(join, dirname, fileURLToPath, moduleUrl);
+    const moduleDir = join(appDir, 'server');
+    const resolveDataDir = new Function('join', 'moduleDir',
+      `return ${declaration[1].replaceAll('import.meta.dirname', 'moduleDir')};`);
+    const dataDir = resolveDataDir(join, moduleDir);
     expect(dataDir).toBe(join(appDir, 'data'));
 
     const seeded = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));

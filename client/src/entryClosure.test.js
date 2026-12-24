@@ -13,10 +13,9 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { stripComments } from './test/stripComments.js';
 
-const SRC = dirname(fileURLToPath(import.meta.url));
+const SRC = import.meta.dirname;
 const ENTRY = resolve(SRC, 'main.jsx');
 const PAGE_ONLY_MODULES = ['services/apiMusicVideo.js', 'services/apiPipeline.js'];
 const VOICE_STACK_MODULES = [
