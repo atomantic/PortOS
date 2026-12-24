@@ -37,6 +37,9 @@ import { timeAgo } from '../../../lib/formatters';
 
 const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 
+// Older imports stored whatever category a model named; show those under Enrichment.
+const categoryOf = (doc) => (Object.hasOwn(DOCUMENT_CATEGORIES, doc.category) ? doc.category : 'enrichment');
+
 export default function DocumentsTab({ onRefresh }) {
   const { items: documents, state: documentsState, error: documentsError, retry: loadDocuments, setItems: setDocuments } = useListResource(fetchDocuments, { retainOnRetry: true });
   const [searchParams, setSearchParams] = useSearchParams();
@@ -266,7 +269,7 @@ export default function DocumentsTab({ onRefresh }) {
             </div>
           ) : (
             Object.entries(DOCUMENT_CATEGORIES).map(([category, config]) => {
-              const categoryDocs = documents.filter(d => d.category === category);
+              const categoryDocs = documents.filter(d => categoryOf(d) === category);
               if (categoryDocs.length === 0) return null;
 
               return (
@@ -334,8 +337,8 @@ export default function DocumentsTab({ onRefresh }) {
                     <ArrowLeft size={18} />
                   </button>
                   <h3 className="font-medium text-white truncate">{selectedDoc.title}</h3>
-                  <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[selectedDoc.category]?.color}`}>
-                    {DOCUMENT_CATEGORIES[selectedDoc.category]?.label}
+                  <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].color}`}>
+                    {DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].label}
                   </span>
                   {selectedDoc.version && (
                     <span className="hidden sm:inline text-xs text-gray-500 shrink-0">v{selectedDoc.version}</span>

@@ -6,7 +6,7 @@ import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument } from './digital-twin-documents.js';
 import { calculateConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
-import { analyzeAssessment, analyzeImportedData } from './digital-twin-import.js';
+import { analyzeAssessment, analyzeImportedData, saveImportAsDocument } from './digital-twin-import.js';
 
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../promptService.js', () => ({ buildPrompt: vi.fn() }));
@@ -155,6 +155,45 @@ describe('reading the import analysis reply', () => {
   it('never passes on a suggestion list that is not a list', async () => {
     callProviderAI.mockResolvedValue({ text: '{"suggestedDocuments":{"filename":"A.md"},"rawSummary":"Likes long books."}' });
     expect(await run()).toMatchObject({ insights: {}, suggestedDocuments: [], rawSummary: 'Likes long books.' });
+  });
+});
+
+describe('model-suggested document categories', () => {
+  beforeEach(() => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    createDocument.mockImplementation(async data => data);
+  });
+
+  it.each([
+    ['literature', 'enrichment'],
+    [undefined, 'enrichment'],
+    ['creative', 'creative'],
+  ])('saves an import document with category %s as %s', async (category, expected) => {
+    await saveImportAsDocument('goodreads', { filename: 'A.md', title: 'Example', category, content: '# A' });
+    expect(createDocument.mock.calls[0][0].category).toBe(expected);
+  });
+
+  it.each([
+    [undefined, 'A'],
+    ['x'.repeat(201), 'x'.repeat(200)],
+  ])('gives an import document a title the metadata accepts', async (title, expected) => {
+    await saveImportAsDocument('goodreads', { filename: 'A.md', title, content: '# A' });
+    expect(createDocument.mock.calls[0][0].title).toBe(expected);
+  });
+
+  it('saves assessment documents under a known category only', async () => {
+    getTwinContext.mockResolvedValue(twinCtx(''));
+    callProviderAI.mockResolvedValue({ text: JSON.stringify({ suggestedDocuments: [
+      { filename: 'unknown.md', category: 'literature', content: '# A' },
+      { filename: 'missing.md', content: '# B' },
+      { filename: 'known.md', category: 'social', content: '# C' },
+    ] }) });
+    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    getGapRecommendations.mockResolvedValue([]);
+
+    await analyzeAssessment('Synthetic assessment', { providerId, model });
+
+    expect(createDocument.mock.calls.map(([data]) => data.category)).toEqual(['enrichment', 'enrichment', 'social']);
   });
 });
 
