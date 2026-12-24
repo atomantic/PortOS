@@ -10,6 +10,7 @@ import { canonicalStringify, isPlainObject } from '../objects.js';
 import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, tombstonesEqual } from '../tombstones.js';
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
+import { answeredAfter, answerStamp } from './tasteSections.js';
 import { answeredQuestionIndexes } from './enrichmentQuestions.js';
 
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
@@ -207,11 +208,21 @@ function pickStatus(a, b) {
   return (TASTE_STATUS_RANK[b] ?? -1) > (TASTE_STATUS_RANK[a] ?? -1) ? b : a;
 }
 
+// What a side that had not seen the newest reset still counts: only the answers given after it.
+function sinceReset(section, resetAt) {
+  if (!compareNewerWins(resetAt, section.resetAt)) return section;
+  const responses = (Array.isArray(section.responses) ? section.responses : [])
+    .filter((response) => isPlainObject(response) && answeredAfter(response, resetAt));
+  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, skippedFollowUpIds: [] };
+}
+
 /**
  * Merge taste profiles. Within each section, responses union by questionId
  * (LWW on updatedAt||answeredAt) so answers given on either machine survive.
  * Skipped follow-up IDs also union. Section status takes the more-complete
- * value; a missing local summary is filled from remote. The aesthetic memory
+ * value; a missing local summary is filled from remote. A section's `resetAt`
+ * takes the newer of the two, and the side that had not seen it gives up its
+ * older answers, status, summary and skips (`sinceReset`). The aesthetic memory
  * joins entry by entry (`mergeTasteMemory`). Top-level
  * profileSummary/lastSessionAt are LWW on the file's updatedAt.
  */
@@ -222,10 +233,13 @@ export function mergeTaste(local, remote) {
   let changed = false;
   const sections = { ...(isPlainObject(local.sections) ? local.sections : {}) };
 
-  for (const [secId, remoteSec] of Object.entries(isPlainObject(remote.sections) ? remote.sections : {})) {
-    if (!isPlainObject(remoteSec)) continue;
-    const localSec = sections[secId];
-    if (!isPlainObject(localSec)) { sections[secId] = remoteSec; changed = true; continue; }
+  for (const [secId, theirs] of Object.entries(isPlainObject(remote.sections) ? remote.sections : {})) {
+    if (!isPlainObject(theirs)) continue;
+    const ours = sections[secId];
+    if (!isPlainObject(ours)) { sections[secId] = theirs; changed = true; continue; }
+    const resetAt = compareNewerWins(theirs.resetAt, ours.resetAt) ? theirs.resetAt : ours.resetAt;
+    const localSec = sinceReset(ours, resetAt);
+    const remoteSec = sinceReset(theirs, resetAt);
 
     // Responses union by questionId, LWW on updatedAt||answeredAt — so an answer
     // given on either machine survives (taste responses carry no single
@@ -237,7 +251,7 @@ export function mergeTaste(local, remote) {
       if (!isPlainObject(rr)) continue;
       const lr = byId.get(rr.questionId);
       if (!lr) { byId.set(rr.questionId, rr); secChanged = true; continue; }
-      if (compareNewerWins(rr.updatedAt || rr.answeredAt, lr.updatedAt || lr.answeredAt)) {
+      if (compareNewerWins(answerStamp(rr), answerStamp(lr))) {
         byId.set(rr.questionId, rr); secChanged = true;
       }
     }
@@ -250,17 +264,19 @@ export function mergeTaste(local, remote) {
     const status = pickStatus(localSec.status, remoteSec.status);
     const summary = localSec.summary ?? remoteSec.summary ?? null;
     const localSkips = Array.isArray(localSec.skippedFollowUpIds) ? localSec.skippedFollowUpIds : [];
+    const storedSkips = Array.isArray(ours.skippedFollowUpIds) ? ours.skippedFollowUpIds : [];
     const remoteSkips = Array.isArray(remoteSec.skippedFollowUpIds) ? remoteSec.skippedFollowUpIds : [];
     const skippedFollowUpIds = [...new Set([...localSkips, ...remoteSkips].filter(id => typeof id === 'string'))].sort();
-    const skipsChanged = skippedFollowUpIds.length !== localSkips.length ||
-      skippedFollowUpIds.some((id, index) => id !== localSkips[index]);
-    if (secChanged || skipsChanged || status !== localSec.status || summary !== localSec.summary) {
+    const skipsChanged = skippedFollowUpIds.length !== storedSkips.length ||
+      skippedFollowUpIds.some((id, index) => id !== storedSkips[index]);
+    // `localSec !== ours` when the peer's reset is news here.
+    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary) {
       sections[secId] = {
         ...localSec,
         responses: mergedResponses,
         status,
         summary,
-        ...(skipsChanged ? { skippedFollowUpIds } : {}),
+        ...(skippedFollowUpIds.length || storedSkips.length ? { skippedFollowUpIds } : {}),
       };
       changed = true;
     }

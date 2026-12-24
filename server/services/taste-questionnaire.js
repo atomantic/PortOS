@@ -15,6 +15,7 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { trimContextWithUsage } from '../lib/contextBudget.js';
 import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { isPlainObject } from '../lib/objects.js';
+import { parseTsMs } from '../lib/lwwTimestamp.js';
 // `resolveTextProvider`, not `resolveAPIProvider`: every provider resolved here
 // goes straight to `callProviderAISimple`, which is the one path that can run a
 // ChatGPT-subscription record as a bounded text call. Callers that hand their
@@ -22,10 +23,12 @@ import { isPlainObject } from '../lib/objects.js';
 import { resolveTextProvider, callProviderAISimple } from './aiProvider.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { TASTE_SECTIONS, findQuestionDef, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
+import {
+  TASTE_SECTIONS, findQuestionDef, resolveQuestionText, sectionQuestionTexts, answeredAfter, answerStamp,
+} from '../lib/digitalTwin/tasteSections.js';
 import { emptyTasteMemory, liveEntries } from '../lib/digitalTwin/tasteMemory.js';
 import { loadMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
-import { appendToAestheticsDoc, writeAestheticsMemory } from './tasteAestheticsDoc.js';
+import { appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory } from './tasteAestheticsDoc.js';
 
 // Existing importers read the section catalog from this module.
 export { TASTE_SECTIONS };
@@ -36,6 +39,12 @@ const NO_API_PROVIDER_HINT = 'No API-based AI provider is configured. Open AI Pr
 
 function now() {
   return new Date().toISOString();
+}
+
+/** Now, or just past the latest of `stamps` when one is ahead of this machine's clock. */
+function stampAfter(stamps) {
+  const floor = Math.max(0, ...stamps.map((stamp) => parseTsMs(stamp) ?? 0));
+  return new Date(Math.max(Date.now(), floor + 1)).toISOString();
 }
 
 // =============================================================================
@@ -146,13 +155,41 @@ export function changeTasteMemory(change) {
   }));
 }
 
+/** The questionnaire sections as they are now, to compare with after a sync. */
+export async function readTasteSections() {
+  return (await loadTasteProfile()).sections;
+}
+
 /**
- * Bring AESTHETICS.md in line after a sync: the document that won may be the peer's, written from the peer's memory.
- * `earlier` are this machine's memory before the sync and the peer's.
+ * What AESTHETICS.md must lose for a reset section. `sides` are copies of the section
+ * from before the reset reached them; `section` is the current one. `asked` names
+ * questions whose blocks go even when no side holds an answer to them.
  */
-export function publishMergedTasteMemory(earlier) {
-  return withBackupAssetPublication(() => mutateTasteProfile((profile) => (
-    profile.memory ? writeAestheticsMemory(profile.memory, { earlier }) : undefined)));
+function resetAnswerEntries(sectionId, section, sides, asked = []) {
+  const current = new Map((section.responses || []).map((r) => [resolveQuestionText(sectionId, r), r.answer]));
+  const stale = sides.flatMap((side) => side?.responses || []).filter((r) => !answeredAfter(r, section.resetAt));
+  const questions = new Set([...asked, ...stale.map((r) => resolveQuestionText(sectionId, r))]);
+  // Two sections can ask the same personalized question, so a block under another section's heading stays.
+  const otherSections = Object.entries(TASTE_SECTIONS).filter(([id]) => id !== sectionId).map(([, { label }]) => label);
+  return [...questions].map((question) => ({
+    question,
+    otherSections,
+    answers: stale.filter((r) => resolveQuestionText(sectionId, r) === question).map((r) => r.answer),
+    keep: current.get(question),
+  }));
+}
+
+/**
+ * Bring AESTHETICS.md in line after a sync: the document that won may be the peer's, written from the peer's memory,
+ * or one that never saw a section reset. `memories` and `sections` are this machine's before the sync and the peer's.
+ */
+export function publishMergedTasteDocument({ memories, sections }) {
+  return withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
+    const reset = Object.entries(profile.sections).filter(([, section]) => section?.resetAt);
+    await removeAestheticsAnswers(reset.flatMap(([id, section]) =>
+      resetAnswerEntries(id, section, sections.map((side) => side?.[id]))));
+    if (profile.memory) await writeAestheticsMemory(profile.memory, { earlier: memories });
+  }));
 }
 
 // Order-insensitive identity of a transcript's inputs: the federation merge
@@ -319,14 +356,14 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
     let stored = existing;
     if (existing) {
       existing.answer = answer;
-      existing.updatedAt = now();
+      existing.updatedAt = stampAfter([section.resetAt]);
       if (source) existing.source = source;
       if (generatedQuestion && !existing.generatedQuestion) existing.generatedQuestion = generatedQuestion;
     } else {
       const responseEntry = {
         questionId,
         answer,
-        answeredAt: now()
+        answeredAt: stampAfter([section.resetAt])
       };
       if (source) responseEntry.source = source;
       if (generatedQuestion) responseEntry.generatedQuestion = generatedQuestion;
@@ -495,15 +532,27 @@ export async function getSectionResponses(sectionId) {
 }
 
 /**
- * Reset a section (clear all responses)
+ * Reset a section: clear its answers here and in AESTHETICS.md. `resetAt` carries the reset to other machines.
  */
 export async function resetSection(sectionId) {
-  await mutateTasteProfile(async (profile) => {
-    if (!profile.sections[sectionId]) return;
-    profile.sections[sectionId] = { status: 'pending', responses: [], summary: null };
+  // Same lock order as `submitAnswer`.
+  await withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
+    const before = profile.sections[sectionId];
+    if (!before && !TASTE_SECTIONS[sectionId]) return;
+    // Past every answer it clears and the reset before it: a peer with a fast clock may have stamped either.
+    const resetAt = stampAfter([before?.resetAt, ...(before?.responses || []).map(answerStamp)]);
+    const section = { status: 'pending', responses: [], summary: null, resetAt };
+    profile.sections[sectionId] = section;
     await writeTasteProfile(profile);
+    // The answers name the personalized headings. Put them back when the document
+    // cannot be written, so another reset still finds them.
+    await removeAestheticsAnswers(resetAnswerEntries(sectionId, section, [before], sectionQuestionTexts(sectionId))).catch(async (err) => {
+      profile.sections[sectionId] = before;
+      await writeTasteProfile(profile);
+      throw err;
+    });
     console.log(`🎨 Taste section reset: ${sectionId}`);
-  });
+  }));
   return { section: sectionId, status: 'reset' };
 }
 

@@ -14,7 +14,7 @@
  *   - identity.json        — LWW on updatedAt
  *   - chronotype.json      — signal-aware LWW on derivedAt
  *   - longevity.json       — signal-aware LWW on derivedAt
- *   - taste-profile.json   — per-section union of responses (never lose answers)
+ *   - taste-profile.json   — per-section union of responses; a section reset drops older answers
  *   - meta.json            — union of documents/histories/personas, deep-union
  *                            enrichment, fill-missing settings, and analyzed
  *                            personality traits with max-per-dimension confidence
@@ -358,8 +358,9 @@ export async function applyDigitalTwinRemote(remoteData) {
       );
     }
   }
-  const { readTasteMemory, publishMergedTasteMemory } = await import('../taste-questionnaire.js');
+  const { readTasteMemory, readTasteSections, publishMergedTasteDocument } = await import('../taste-questionnaire.js');
   const tasteBefore = await readTasteMemory();
+  const sectionsBefore = await readTasteSections();
   const tasteChanged = await applyTaste(remoteData.taste);
   count += tasteChanged;
   // Observed evidence (Phase 7): regenerated derived records — body is LWW on
@@ -396,8 +397,13 @@ export async function applyDigitalTwinRemote(remoteData) {
   });
   count += await withBackupAssetPublication(async () => {
     const documentsChanged = await applyMetaAndDocuments();
-    // The newer AESTHETICS.md may be one that never saw this machine's likes and dislikes.
-    if (tasteChanged || documentsChanged) await publishMergedTasteMemory([tasteBefore, remoteData.taste?.memory]);
+    // The newer AESTHETICS.md may be one that never saw this machine's likes, dislikes or section resets.
+    if (tasteChanged || documentsChanged) {
+      await publishMergedTasteDocument({
+        memories: [tasteBefore, remoteData.taste?.memory],
+        sections: [sectionsBefore, remoteData.taste?.sections],
+      });
+    }
     return documentsChanged;
   });
 
