@@ -20,7 +20,7 @@ const store = createJsonRowStore({
   changedEvent: 'world-project:changed',
   deriveStatus: worldProjectStatus,
   orderBy: 'updated_at DESC, id ASC',
-  summary: { keys: ['description', 'createdAt', 'updatedAt'] },
+  summary: { keys: ['description', 'createdAt', 'updatedAt', 'concepts', 'schemaVersion'] },
 });
 
 export const { deleteModel: deleteWorldProject } = store;
@@ -29,7 +29,14 @@ export const { deleteModel: deleteWorldProject } = store;
 export const getWorldProject = async (id) => upgradeWorldProject(await store.getModel(id));
 
 /** Live projects as list rows, newest change first. */
-export const listWorldProjects = () => store.listModels({ summary: true });
+export async function listWorldProjects({ cards = false } = {}) {
+  const rows = await store.listModels({ summary: true });
+  const summaries = rows.map(({ concepts, schemaVersion, ...summary }) => cards
+    ? { ...summary, concepts: schemaVersion >= 2 ? concepts : [] } : summary);
+  if (!cards) return summaries;
+  const { worldCards } = await import('./worldCards.js');
+  return worldCards(summaries);
+}
 
 /** Every live project in full and in the current shape, for questions across worlds (which uses a model). */
 export const listWorldProjectRecords = async () => (await store.listModels()).map(upgradeWorldProject);
@@ -67,3 +74,7 @@ export async function insertWorldProject({ name, description = '', depthProvider
 
 /** Change a project under its row lock. A record that fails the schema is not written. */
 export const mutateWorldProject = (id, mutate) => store.mutateModel(id, (current) => checked(mutate(upgradeWorldProject(current))));
+
+// Item creation and linking share the project lock and commit, including the first picture's media row.
+export const mutateWorldWithCatalog = (id, mutate) => store.mutateModel(id, async (current, client) =>
+  checked(await mutate(upgradeWorldProject(current), client)));

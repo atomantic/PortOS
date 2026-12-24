@@ -7,8 +7,8 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import RoleProblem from './RoleProblem';
 import WorldAgentPicker from './WorldAgentPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
-import { agentBody, blankAgentLabel, runRoleProblem } from '../../lib/worldBuilder.js';
+import { libraryForType } from '../../lib/creativeLibraries';
+import { agentBody, blankAgentLabel, runRoleProblem, worldItemPath } from '../../lib/worldBuilder.js';
 import { cancelWorldRun, composeWorldRun, saveWorldProposal, startWorldRun } from '../../services/apiWorldBuilder.js';
 
 const BRIEF_LIMIT = 2000;
@@ -23,8 +23,8 @@ function Proposal({ project, run, proposal, index, busy, onSave }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-port-text">{proposal.name} <span className="text-xs text-port-text-muted">· {library?.singular || proposal.type}{size ? ` · ${size}` : ''}</span></p>
         {proposal.catalogId
-          ? <Link to={detailTabPath(library, proposal.catalogId, '3d')} className="text-xs text-port-accent hover:underline">Saved · open its 3D tab</Link>
-          : <button type="button" className="port-btn port-btn-primary text-xs" disabled={busy} onClick={() => onSave(run, index)}>Save to catalog</button>}
+          ? <Link to={worldItemPath(project.id, proposal.catalogId)} className="text-xs text-port-accent hover:underline">Open</Link>
+          : <button type="button" className="port-btn port-btn-primary text-xs" disabled={busy} onClick={() => onSave(run, index)}>Add to world</button>}
       </div>
       <p className="text-xs text-port-text-muted whitespace-pre-wrap break-words">{proposal.description}</p>
       {!proposal.catalogId && project.style?.universeId && <p className="text-[11px] text-port-text-muted">Saved into the world's universe.</p>}
@@ -52,7 +52,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const designing = conceptRuns.some((run) => run.status === 'running');
   const unsavedCount = conceptRuns.reduce((n, run) => n + (run.proposals?.filter((p) => !p.catalogId).length || 0), 0);
   // Folded on a world that already has concepts, so they are not a screen of form away; open when something here is unfinished.
-  const [open, setOpen] = useState(() => Boolean(!project.conceptItems?.length || brief.trim() || designing || unsavedCount));
+  const [open, setOpen] = useState(() => Boolean(brief.trim() || designing || unsavedCount));
 
   const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not complete that' });
   const [compose, composing] = useAsyncAction(async () => setPreview(await composeWorldRun(project.id, body(), { silent: true })),
@@ -61,13 +61,13 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const edit = (apply) => (value) => { apply(value); setPreview(null); };
 
   return (
-    <CollapsibleSection icon={Sparkles} label="Design new cast, objects and environments" size="lg" id="world-design" open={open} onOpenChange={setOpen}
+    <CollapsibleSection icon={Sparkles} label="Suggest cast, objects and places" size="lg" id="world-design" open={open} onOpenChange={setOpen}
       summary={designing ? 'Designing' : unsavedCount ? `${unsavedCount} to save` : ''}
       className="rounded border border-port-border" buttonClassName="min-h-11 px-3 font-semibold" bodyClassName="space-y-2 px-3 pb-3">
       <p className="text-xs text-port-text-muted">
-        {project.style?.styleSnapshot ? 'The AI follows the brief and the style saved on the Overview tab.' : 'No style saved yet; save one on the Overview tab to have the AI follow it.'}
+        {project.style?.styleSnapshot ? 'The AI follows your request and the style saved in Settings.' : 'You can choose a style in Settings.'}
       </p>
-      <FormField label="Brief" labelClassName="block text-xs text-port-text-muted mb-1">
+      <FormField label="What would you like to add?" labelClassName="block text-xs text-port-text-muted mb-1">
         <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => edit(setBrief)(event.target.value)}
           className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
       </FormField>
@@ -76,7 +76,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
           <select value={conceptType} onChange={(event) => edit(setConceptType)(event.target.value)}
             className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
             <option value="">Any kind</option>
-            {['character', 'object', 'place'].map((t) => <option key={t} value={t}>{libraryForType(t).label}</option>)}
+            {['character', 'object', 'place'].map((t) => <option key={t} value={t}>{t === 'character' ? 'Cast' : t === 'object' ? 'Objects' : 'Places'}</option>)}
           </select>
         </FormField>
         <div className="min-w-[min(100%,16rem)]">
@@ -94,7 +94,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
       {runs.map((run) => (
         <div key={run.id} className="space-y-1 border-t border-port-border pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>
+            <p className="text-xs text-port-text-muted">Request: {run.brief}</p>
             {run.status === 'running' && (
               <span className="inline-flex items-center gap-2 text-xs text-port-accent">
                 <span role="status" className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Designing</span>

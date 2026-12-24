@@ -27,7 +27,8 @@ vi.mock('../../services/modelStore.js', async () => {
         if (world.failMutate > 0) { world.failMutate -= 1; throw new Error('Database unavailable'); }
         const current = live(id);
         if (!current) throw new Refusal('World Project not found', { status: 404, code: 'NOT_FOUND' });
-        const next = mutate(current);
+        const pending = mutate(current);
+        const next = pending instanceof Promise ? await pending : pending;
         world.rows.set(id, { ...next, status: deriveStatus(next) });
         return structuredClone(world.rows.get(id));
       },
@@ -47,7 +48,7 @@ vi.mock('../../services/provider/providerStatus.js', async () => {
   const { EventEmitter } = await import('node:events');
   return { providerStatusEvents: new EventEmitter(), getProviderStatus: (id) => world.paused[id] ?? { available: true } };
 });
-vi.mock('../../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+vi.mock('../../services/settings.js', () => ({ getSettings: vi.fn(async () => ({ imageGen: { gemini: { enabled: true } } })) }));
 vi.mock('../../services/promptRunner.js', () => ({
   runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)), resolveEffectiveModel: (provider, model) => model || provider.defaultModel || null,
 }));
@@ -57,6 +58,11 @@ const makeRecord = async (input) => {
   return world.items[input.id];
 };
 vi.mock('../../services/catalogDB/ingredients.js', () => ({
+  updateIngredientPayloadKeys: async (id, update) => {
+    const ingredient = world.items[id];
+    Object.assign(ingredient.payload, update(ingredient.payload));
+    return { ingredient };
+  },
   getIngredient: vi.fn(async (id) => world.items[world.merged[id] ?? id] ?? null), createIngredient: vi.fn(async (input) => makeRecord(input)),
   getIngredientIdentityIds: vi.fn(async (id) => [id, ...Object.keys(world.merged).filter((from) => world.merged[from] === id)]),
 }));
@@ -66,6 +72,11 @@ vi.mock('../../services/catalog/catalogPrimitives.js', () => ({
 }));
 vi.mock('../../services/embeddings.js', () => ({ embedIngredient: vi.fn(async () => ({})) }));
 vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
+vi.mock('../../services/mediaJobQueue/index.js', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { mediaJobEvents: new EventEmitter(), getJob: vi.fn(), cancelJob: vi.fn(async () => true) };
+});
+vi.mock('../../services/catalog/catalogImageAttachHook.js', () => ({ catalogImagesSettled: vi.fn(async () => {}) }));
 vi.mock('../../services/catalog/catalogSurfaceMaps.js', () => ({
   generateCatalogSurfaceMap: vi.fn(async (id, body) => { world.queued.push({ id, ...body }); return { jobId: 'job' }; }),
   generateCatalogView: vi.fn(async (id, body) => { world.queued.push({ id, view: true, ...body }); return { jobId: 'job' }; }),
@@ -97,7 +108,7 @@ vi.mock('../../services/blenderModels/driver.js', async () => {
 });
 vi.mock('../../services/blenderModels/models.js', () => ({
   requireBlenderModel: vi.fn(async (id) => {
-    if (!blender.models.has(id)) throw new Error('not found');
+    if (!blender.models.has(id)) throw Object.assign(new Error('not found'), { status: 404 });
     return blender.models.get(id);
   }),
   createBlenderModel: vi.fn(async ({ name }) => {
@@ -145,6 +156,7 @@ vi.mock('../../services/blenderModels/build.js', async () => {
 vi.mock('../../services/blenderModels/review.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
   return {
+    presentBlenderModelReviews: async (model) => [{ buildId: model.publishedBuildId, renderedAt: 'today', views: ['front', 'three-quarter'] }],
     readBuildReport: vi.fn(async (id, buildId) => blender.models.get(id).builds.find((b) => b.id === buildId).report),
     resolveBlenderModelReviewFile: vi.fn(async (id, buildId, name) => {
       if (!blender.renders) throw new Refusal('That review file is not on this machine', { status: 404, code: 'NOT_FOUND' });
@@ -576,6 +588,66 @@ describe('World Builder asset build (#25620)', () => {
     const { rm } = await import('node:fs/promises');
     const { dirname } = await import('node:path');
     await rm(dirname(blender.asset.absolute), { recursive: true, force: true });
+  });
+
+  it('prepares from text, resumes after Stop, estimates size with the reviewer and reuses the published result', async () => {
+    const { getJob, mediaJobEvents, cancelJob } = await import('../../services/mediaJobQueue/index.js');
+    const { generateCatalogView, generateCatalogSurfaceMap } = await import('../../services/catalog/catalogSurfaceMaps.js');
+    const { catalogImagesSettled } = await import('../../services/catalog/catalogImageAttachHook.js');
+    const start = () => request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'prepare', target: lamp });
+    world.media.lamp = [];
+    world.items.lamp.payload = { description: 'A brass desk lamp.' };
+    getJob.mockReturnValue(null);
+    const first = await start();
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    await until(() => expect(mediaJobEvents.listenerCount('completed')).toBe(1));
+    expect(generateCatalogView).toHaveBeenCalledWith('lamp', { slot: 'front', mode: 'gemini' }, { description: 'A brass desk lamp.' });
+    expect((await start()).status).toBe(409);
+    const edit = (dimensions) => request(app).patch(`${BASE}/${ID}/concepts/lamp/details`).send({ dimensions });
+    expect((await edit({ heightM: 2 })).status).toBe(409);
+    await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
+    await settled();
+    expect(cancelJob).toHaveBeenCalledWith('job');
+    expect(lastRun().status).toBe('canceled');
+    expect(mediaJobEvents.listenerCount('completed')).toBe(0);
+    world.media.lamp.push({ mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } });
+    getJob.mockImplementation((id) => ({ id, status: 'completed', result: { filename: 'output.png' } }));
+    catalogImagesSettled.mockImplementation(async () => {
+      const { view, slot, type, mediaKey } = world.queued.at(-1);
+      world.media.lamp.push(view
+        ? { mediaKey: slot + '.png', kind: 'reference', library: { view: { slot } } }
+        : { mediaKey: type + mediaKey, kind: 'reference', role: 'map:' + type, library: { derivedFrom: { mediaKey }, map: { check: { ok: true } } } });
+    });
+    const size = { widthM: 0.2, depthM: 0.3, heightM: 0.4 };
+    say(({ source }) => source === 'world-builder-size' ? { text: JSON.stringify(size) } : answer(MODEL_PY, {}));
+    blender.reports = [{ publishable: true, findings: [] }];
+    const resumed = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({ kind: 'prepare' });
+    expect(resumed.body.buildAll).toEqual({ started: 1, skipped: [] });
+    await settled();
+    expect(lastRun()).toMatchObject({ kind: 'prepare', status: 'complete', publishedBuildId: expect.any(String) });
+    expect(lastRun().preparedSteps.map((step) => step.kind)).toEqual(['view', 'view', ...Array(6).fill('map'), 'size']);
+    expect(generateCatalogView.mock.calls.map(([, body]) => body.slot)).toEqual(['front', 'side', 'back']);
+    expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(6);
+    expect(runPromptThroughProvider.mock.calls[0][0]).toMatchObject({ source: 'world-builder-size', provider: { id: 'api' }, toolFree: true });
+    const again = await start();
+    expect(again.body.conceptItems[0].item).toMatchObject({ estimated: true, dimensions: size, path: { action: 'show' },
+      model: { renders: { 'three-quarter': expect.stringContaining(lastRun().publishedBuildId) } } });
+    expect(project().runs).toHaveLength(2);
+    expect(blender.uploads).toHaveLength(1);
+    const corrected = await edit({ heightM: 0.55 });
+    expect(corrected.body.conceptItems[0].item).toMatchObject({ estimated: false, dimensions: { heightM: 0.55 } });
+    expect(world.items.lamp.payload.description).toBe('A brass desk lamp.');
+  });
+
+  it('names the invalid field and never spends a call for missing input', async () => {
+    const bad = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'prepare', target: { type: 'concept' } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain('target.catalogId');
+    world.media.lamp = [];
+    const empty = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'prepare', target: lamp });
+    expect(empty.body.code).toBe('WORLD_CONCEPT_EMPTY');
+    expect(project().runs).toEqual([]);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   it('shows the modeler every view and passing map, fixes a build with errors, then publishes and saves the model on the item', async () => {
@@ -1121,9 +1193,14 @@ describe('World Builder asset build (#25620)', () => {
       await settled();
       const run = lastRun();
       expect(run).toMatchObject({ status: 'failed', modelMediaKey: null, publishedBuildId: blender.models.get(KIM_MODEL).publishedBuildId,
-        error: 'The model was built and published, but it could not be saved on the catalog item. Run it again to save it. Reason: No space left.' });
+        error: 'The model was built and published, but its file could not be saved on the item. Check the model page. No space left.' });
       expect(blender.models.get(KIM_MODEL).builds.at(-1).id).toBe(run.publishedBuildId);
       expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: KIM_MODEL, modelBuildId: run.id, rigRunId: null, rigActions: null });
+      const calls = runPromptThroughProvider.mock.calls.length;
+      expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'prepare', target: kim })).status).toBe(200);
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'complete', modelMediaKey: 'models/lamp.glb' });
+      expect(runPromptThroughProvider).toHaveBeenCalledTimes(calls);
     });
 
     it('never writes a model made elsewhere: a rig or build of a shared model works in the concept\'s own model', async () => {

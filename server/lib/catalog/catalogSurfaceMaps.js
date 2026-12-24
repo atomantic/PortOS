@@ -114,6 +114,12 @@ export function viewImages(media) {
   return out;
 }
 
+// Show the picture the catalog will use to draw the front view.
+export function frontViewSource(media, views = viewImages(media)) {
+  const images = live(media).filter(isViewImage);
+  return images.find((m) => m.kind === 'portrait') || views.sheet || views.front || images[0] || null;
+}
+
 /** Candidate maps of `type` made from the image `sourceKey`, passing ones first. */
 export function mapCandidates(media, sourceKey, type) {
   return live(media)
@@ -160,19 +166,20 @@ const PLACE_TURNS = Object.freeze({
   back: 'seen from the same spot after the camera turns 180 degrees, looking the opposite way',
 });
 const VIEW_SUBJECT = Object.freeze({
-  character: 'Show the same person, full body from head to feet, standing in a neutral pose with arms relaxed at the sides, with the same face, build, hair and clothing.',
-  object: 'Show the same object, whole and centered, at the same scale, with the same shape, materials and colours.',
+  character: 'Show the same character, whole and centered, standing naturally or in its natural resting pose. Preserve its anatomy, proportions, markings and any clothing.',
+  object: 'Show the same object, whole and centered, at the same scale, with the same shape, materials and colors.',
 });
 
 /**
  * The instruction for one view image, edited from the record's source image
  * (the front view for side and back, the cover image for the front view).
  */
-export function viewInstruction(recordType, slot) {
+export function viewInstruction(recordType, slot, fromText = false) {
   if (!VIEW_SLOTS.includes(slot)) return '';
   if (recordType === 'place') {
     return `Show the same place ${PLACE_TURNS[slot]}, at eye height, with the same architecture, materials, lighting and time of day. No people, text or watermarks.`;
   }
   const subject = VIEW_SUBJECT[recordType] || VIEW_SUBJECT.object;
-  return `Redraw the attached image as a reference view: ${subject} The subject is ${VIEW_TURNS[slot]}, camera at mid height with no perspective tilt, on a plain light grey background with soft even light. Nothing else in the frame, and no text or watermarks.`;
+  const instruction = fromText ? 'Draw a reference view from the description:' : 'Redraw the attached image as a reference view:';
+  return `${instruction} ${subject} The subject is ${VIEW_TURNS[slot]}, camera at mid height with no perspective tilt, on a plain light gray background with soft even light. Nothing else in the frame, and no text or watermarks.`;
 }

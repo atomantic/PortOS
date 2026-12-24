@@ -37,7 +37,7 @@ const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).
  */
 export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
-  const builtCount = (project.concepts || []).filter((c) => c.blenderModelId).length;
+  const builtCount = (project.conceptItems || []).filter((c) => c.item?.model).length;
 
   const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
@@ -62,12 +62,12 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       <div className="max-w-3xl space-y-3">
         {filmDeleted && <p role="status" className="text-sm text-port-warning">The scene film was deleted. Make the scene again to go on.</p>}
         <p className="text-sm text-port-text-muted">
-          The scene is a Blender film of the whole world: the room from the environment concept, every built model standing in it, and named anchors that later stages aim at. It starts with each model on the floor, and its layout lives in the film's world.json.
+          {builtCount ? 'Bring the models together in a scene. You can arrange them and decide what happens next.'
+            : 'A scene needs at least one finished model. Start with a cast member, object or place.'}
         </p>
-        <button type="button" className="port-btn port-btn-primary" disabled={making || builtCount === 0} onClick={() => make()}>
+        {builtCount ? <button type="button" className="port-btn port-btn-primary" disabled={making} onClick={() => make()}>
           <Mountain size={14} aria-hidden="true" /> Make scene
-        </button>
-        {builtCount === 0 && <p className="text-xs text-port-text-muted">Build a model for at least one concept on the <Link to={`/world-builder/${encodeURIComponent(project.id)}/concepts`} className="text-port-accent hover:underline">Concepts tab</Link> first.</p>}
+        </button> : <Link to={`/world-builder/${encodeURIComponent(project.id)}/assets`} className="port-btn port-btn-primary">Go to assets</Link>}
       </div>
     );
   }
@@ -83,15 +83,15 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
         </button>
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || sceneBusy || !sceneReady}
           onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
-          <Plus size={14} aria-hidden="true" /> Update from concepts
+          <Plus size={14} aria-hidden="true" /> Update from assets
         </button>
       </div>
       <RoleProblem projectId={project.id} reason={assembleRole} />
       <p className="text-xs text-port-text-muted">
-        Update from concepts adds newly built models and takes out assets whose concept left the world.
+        Update from assets adds newly built models and removes items that left the world.
       </p>
       <p className="text-xs text-port-text-muted">
-        Assemble has the assembler lay out the room and name its anchors from the environment's views, checks the layout, renders it, and has the reviewer compare the renders with the environment. It needs Blender in Trusted local mode.
+        Assemble arranges the room, names points of interest and checks the result against the pictures of the place. It needs Blender in Trusted local mode.
       </p>
       {scene?.starter?.edited?.length > 0 && (
         <div role="status" className="space-y-1 rounded border border-port-warning p-2 text-xs">
@@ -107,7 +107,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       {sceneBusy && !assembling && !animating && (
         <p role="status" className="text-xs text-port-text-muted">
           The director is working on the scene now.{' '}
-          <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+          <Link to={runsPath} className="text-port-accent hover:underline">See activity</Link>
         </p>
       )}
       {lastAssemble && (
@@ -116,7 +116,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
             : lastAssemble.status === 'failed' ? `The last assembly failed: ${lastAssemble.error}`
               : lastAssemble.status === 'canceled' ? 'The last assembly was stopped.'
                 : `Last assembled ${lastAssemble.verdict === 'pass' ? 'and passed review' : 'with review findings'}.`}{' '}
-          <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+          <Link to={runsPath} className="text-port-accent hover:underline">See activity</Link>
         </p>
       )}
       {(scene?.renders || []).length > 0 && (
@@ -138,7 +138,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       )}
       {scene?.room && (
         <p className="text-xs text-port-text-muted">
-          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the environment model' : `, plain walls${plainShell(scene.room)}`}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
+          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the place model' : `, plain walls${plainShell(scene.room)}`}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
         </p>
       )}
       {scene?.dataValid && (
@@ -155,7 +155,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       <section aria-labelledby="world-scene-assets" className="space-y-1">
         <h2 id="world-scene-assets" className="text-sm font-semibold text-port-text">Assets</h2>
         {assets.some((a) => a.inWorld === false) && (
-          <p role="status" className="text-xs text-port-warning">Update from concepts above takes assets that are no longer in this world out of the scene.</p>
+          <p role="status" className="text-xs text-port-warning">Update from assets above takes assets that are no longer in this world out of the scene.</p>
         )}
         {assets.length === 0 ? <p className="text-xs text-port-text-muted">No assets yet.</p> : (
           <ul className="space-y-1" aria-label="Scene assets">
@@ -187,7 +187,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       <section aria-labelledby="world-scene-beats" className="space-y-1">
         <h2 id="world-scene-beats" className="text-sm font-semibold text-port-text">Beats</h2>
         {(scene?.beats || []).length === 0
-          ? <p className="text-xs text-port-text-muted">Nothing happens yet. Beats say what the cast and props do over time (walk to an anchor, pick up, sit, read, put down); rig them on the Concepts tab first, then describe what happens below, or add beats to world.json.</p>
+          ? <p className="text-xs text-port-text-muted">Choose Make it move under More in Assets. Then describe what happens below, such as walking to a desk or opening a book.</p>
           : <ul className="space-y-0.5 text-xs" aria-label="Scene beats">{scene.beats.map((b) => (
               <li key={b.index}><span className="font-mono text-port-text-muted">{b.start.toFixed(1)}–{b.end.toFixed(1)} s</span> · {beatText(b, names)}</li>
             ))}</ul>}
@@ -210,7 +210,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
               : lastAnimate.status === 'failed' ? `The last animation failed: ${lastAnimate.error}`
                 : lastAnimate.status === 'canceled' ? 'The last animation was stopped.'
                   : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampleText(lastAnimate.coverage)}.`}{' '}
-            <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+            <Link to={runsPath} className="text-port-accent hover:underline">See activity</Link>
           </p>
         )}
       </section>

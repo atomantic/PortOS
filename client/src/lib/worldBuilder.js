@@ -8,11 +8,11 @@ export const WORLD_PROJECT_EVENTS = ['world-project:changed'];
 
 /** World Builder's workspace tabs. */
 export const WORLD_BUILDER_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'concepts', label: 'Concepts' },
+  { id: 'assets', label: 'Assets' },
   { id: 'scene', label: 'Scene' },
   { id: 'direct', label: 'Direct' },
-  { id: 'runs', label: 'Runs' },
+  { id: 'runs', label: 'Activity' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 // Runs that rewrite the scene's world.json and render its film: the server runs one at a time per world.
@@ -30,7 +30,7 @@ export const sceneRunBlocker = (project, scene) => {
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;
 
 /** The job a run did, such as "Modeling". */
-export const runJob = (run) => WORLD_ROLES[ROLE_FOR_RUN_KIND[run.kind]].label;
+export const runJob = (run) => run.redraw ? `Drawing the ${run.redraw} view` : WORLD_ROLES[ROLE_FOR_RUN_KIND[run.kind]].label;
 
 /** A picked AI as the server takes it, or null for none. A blank model or effort is the provider's default. */
 export const agentBody = (picked) => (picked?.providerId
@@ -48,7 +48,7 @@ export const blankAgentLabel = (agent) => (agent.source ? `${SOURCE_LABELS[agent
 export const blockedJobs = ({ agents }) => Object.keys(WORLD_ROLES).filter((role) => agents[role].error);
 
 // Runs whose result the "Checking" job looks at.
-const CHECKED_RUNS = new Set(['build', 'rig', 'assemble', 'animate', 'direct']);
+const CHECKED_RUNS = new Set(['prepare', 'build', 'rig', 'assemble', 'animate', 'direct']);
 /** Why nobody can do a run of `kind`, or null. `override` is the AI picked for this run alone, which does its main job. */
 export const runRoleProblem = ({ agents }, kind, override = null) =>
   (override ? null : agents[ROLE_FOR_RUN_KIND[kind]].error) || (CHECKED_RUNS.has(kind) && agents.reviewer.error) || null;
@@ -68,7 +68,7 @@ export function workSummary(agents) {
 export const hasUnsentBrief = (project, briefs) => Object.entries(briefs).some(([kind, text]) => text.trim()
   && !(project.runs || []).some((run) => run.kind === kind && run.brief === text.trim()));
 
-/** The Overview tab's fields as saved. */
+/** The Settings tab's fields as saved. */
 export const savedOverview = ({ name, description, style }) => ({
   name, description, universeId: style.universeId ?? '', moodBoardChoice: boardChoiceFromRecord(style.moodBoardId),
 });
@@ -78,3 +78,6 @@ export const overviewEdited = (project, draft, keys = Object.keys(draft)) => {
   const saved = savedOverview(project);
   return keys.some((key) => (draft[key] ?? saved[key]).trim() !== saved[key]);
 };
+
+export const worldItemPath = (id, catalogId) => `${worldProjectPath(id, 'assets')}/${encodeURIComponent(catalogId)}`;
+export const pictureUrl = (key) => key ? `/data/images/${encodeURIComponent(key)}` : null;

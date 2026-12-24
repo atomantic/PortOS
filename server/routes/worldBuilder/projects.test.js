@@ -23,7 +23,7 @@ vi.mock('../../services/modelStore.js', async () => {
       const mutateModel = async (id, mutate) => {
         const current = live(id);
         if (!current) throw new Refusal('World Project not found', { status: 404, code: 'NOT_FOUND' });
-        const next = mutate(current);
+        const next = await mutate(current, { query: vi.fn() });
         world.rows.set(id, { ...next, status: deriveStatus(next) });
         return structuredClone(world.rows.get(id));
       };
@@ -47,10 +47,24 @@ vi.mock('../../services/universeBuilder/crud.js', () => ({
 vi.mock('../../services/moodBoard/db.js', () => ({ getBoard: vi.fn(async (id) => world.boards[id] ?? null) }));
 // `world.merged` maps an item merged away to the one it was merged into.
 vi.mock('../../services/catalogDB/ingredients.js', () => ({
+  createIngredient: vi.fn(async (record) => {
+    const item = { ...record, id: 'fish' };
+    world.items.fish = item;
+    return item;
+  }),
+  getIngredientCards: async (ids) => ids.map((id) => ({ id, thumbnailKey: world.media[id]?.[0]?.mediaKey })),
   getIngredient: vi.fn(async (id) => world.items[world.merged[id] ?? id] ?? null),
   getIngredientIdentityIds: vi.fn(async (id) => [id, ...Object.keys(world.merged).filter((from) => world.merged[from] === id)]),
 }));
-vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
+vi.mock('../../services/imageGen/localGallery.js', () => ({
+  saveUploadedGalleryImage: vi.fn(async () => ({ filename: 'fish.png' })), deleteImage: vi.fn(),
+}));
+vi.mock('../../lib/backupSnapshotBoundary.js', async (original) => ({ ...await original(), withBackupAssetPublication: (fn) => fn() }));
+vi.mock('../../services/catalog/catalogPrimitives.js', () => ({ withUserCreatedLock: (input) => input }));
+vi.mock('../../services/catalogDB/media.js', () => ({
+  lockMediaTable: vi.fn(async () => {}),
+  attachMedia: vi.fn(async (id, mediaKey, kind) => { world.media[id] = [{ kind, mediaKey }]; }),
+  listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
 vi.mock('../../services/blenderModels/models.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
   return {
@@ -133,7 +147,7 @@ describe('World Projects', () => {
       name: 'Reading room', depthProvider: 'local-depth', agent: null, style: { universeId: null, moodBoardId: null, styleSnapshot: null }, concepts: [], roles: {},
     });
     expect((await request(app).get(BASE)).body).toEqual([
-      { id, name: 'Reading room', status: 'idle', description: 'A quiet room', createdAt: expect.any(String), updatedAt: expect.any(String) },
+      { id, name: 'Reading room', status: 'idle', description: 'A quiet room', counts: { character: 0, object: 0, place: 0, models: 0 }, pictures: [], createdAt: expect.any(String), updatedAt: expect.any(String) },
     ]);
 
     const renamed = await patch(id, { name: 'Library', depthProvider: 'local' });
@@ -300,13 +314,33 @@ describe('World Projects', () => {
       .toEqual([expect.objectContaining({ catalogId: 'brass-lamp', blenderModelId: 'bmodel-lamp', modelShared: true })]);
   });
 
+  it('adds the item, appearance, measurement and first picture together and includes the picture on the world list', async () => {
+    const { id } = await create();
+    const { createIngredient } = await import('../../services/catalogDB/ingredients.js');
+    const { attachMedia } = await import('../../services/catalogDB/media.js');
+    const body = { name: 'Sister', type: 'character', description: 'Yellow with white spots.', dimensions: { widthM: 0.2 }, dataBase64: 'YWJj' };
+    const result = await request(app).post(`${BASE}/${id}/concepts`).send(body);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(world.items.fish.payload).toEqual({ physicalDescription: body.description, dimensions: body.dimensions });
+    expect(createIngredient.mock.calls.at(-1)[1].client).toBe(attachMedia.mock.calls.at(-1)[3].client);
+    expect(result.body.conceptItems[0].item).toMatchObject({ imageKey: 'fish.png', path: { action: 'prepare', next: { view: 'front' } } });
+    expect((await request(app).get(BASE)).body[0]).toMatchObject({ counts: { character: 1, models: 0 }, pictures: ['fish.png'] });
+    const { deleteImage } = await import('../../services/imageGen/localGallery.js');
+    attachMedia.mockRejectedValueOnce(new ServerError('Could not save picture', { status: 409 }));
+    const other = await create({ name: 'Beach' });
+    expect((await request(app).post(`${BASE}/${other.id}/concepts`).send({ ...body, type: 'place' })).status).toBe(409);
+    expect(createIngredient.mock.calls.at(-1)[0].payload.description).toBe(body.description);
+    expect(world.rows.get(other.id).concepts).toEqual([]);
+    expect(deleteImage).toHaveBeenCalledWith('fish.png');
+  });
+
   it('links catalog items as concepts, reports what each holds, leaves one out of Build all and unlinks it', async () => {
     const { id } = await create();
     const concepts = `${BASE}/${id}/concepts`;
     const linked = await request(app).post(concepts).send({ catalogId: 'lamp' });
     expect(linked.status, JSON.stringify(linked.body)).toBe(200);
     expect(linked.body.concepts).toEqual([{ catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null }]);
-    expect(linked.body.conceptItems[0].item).toEqual({
+    expect(linked.body.conceptItems[0].item).toMatchObject({
       id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: 'front.png', views: ['front'],
       passingMaps: { depth: 1, normals: 0, mask: 0 }, models: 1, staleModels: 1, dimensions: { heightM: 0.5 },
     });

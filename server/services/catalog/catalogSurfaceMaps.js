@@ -15,7 +15,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, isMapRole, mapRole, mapTypeOfRole, viewImages, viewInstruction,
+  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, frontViewSource, isMapRole, mapRole, mapTypeOfRole, viewImages, viewInstruction,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { DEPTH_MAP_MODEL } from '../../lib/image/depthMap.js';
@@ -55,12 +55,22 @@ async function viewSource(id, { mediaKey, kind }) {
 }
 
 /** Queue (or, with `preview`, compose) one candidate surface map for a view image. */
-export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode }, { preview = false } = {}) {
+export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode }, { preview = false, waitLocal = false, signal } = {}) {
   const { item, source } = await viewSource(id, { mediaKey, kind });
   if (mode === LOCAL_SURFACE_MAP_MODE) {
     if (type !== 'depth') throw new ServerError('The local model makes depth maps only', { status: 400 });
     if (preview) return { local: true, model: DEPTH_MAP_MODEL.name, prompt: null, promptAdditions: [] };
-    startLocalDepth(item, source);
+    signal?.throwIfAborted();
+    const done = startLocalDepth(item, source);
+    // The catalog may be sharing this estimate with another caller. Only stop our wait.
+    if (waitLocal && signal) {
+      return new Promise((resolve, reject) => {
+        const stop = () => reject(signal.reason);
+        signal.addEventListener('abort', stop, { once: true });
+        void done.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+      });
+    }
+    if (waitLocal) return done;
     return { started: true, local: true };
   }
   const dimensions = await readEditSourceDimensions(source.mediaKey);
@@ -113,12 +123,11 @@ const isPlainImage = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === '
 
 /**
  * The image a view is edited from: the front view for side and back (they
- * must match it), and for the front view the cover image, else the first image.
+ * must match it), and for the front view the cover, sheet or existing picture.
  */
 function viewEditSource(media, slot) {
   if (slot !== 'front') return viewImages(media).front || null;
-  const images = media.filter(isPlainImage);
-  return images.find((m) => m.kind === 'portrait') || images[0] || null;
+  return frontViewSource(media);
 }
 
 /**
@@ -128,34 +137,35 @@ function viewEditSource(media, slot) {
  * default). The attach hook files it and gives it the slot when the slot is
  * empty; otherwise it waits as a candidate the person can choose.
  */
-export async function generateCatalogView(id, { slot, mode }, { preview = false } = {}) {
+export async function generateCatalogView(id, { slot, mode }, { preview = false, description = null } = {}) {
   await assertCatalogIdentityWritable(id);
   const item = await getIngredient(id);
   if (!item) throw new ServerError('Ingredient not found', { status: 404 });
   const source = viewEditSource(await listMediaForIngredient(id), slot);
-  if (!source) {
+  if (!source && !(slot === 'front' && description)) {
     throw slot === 'front'
       ? new ServerError('Add an image of this record first', { status: 400, code: 'VIEW_SOURCE_MISSING' })
       : new ServerError('Choose or make the front view first: the side and back views are made to match it', { status: 400, code: 'VIEW_FRONT_REQUIRED' });
   }
-  const dimensions = await readEditSourceDimensions(source.mediaKey);
+  const dimensions = source ? await readEditSourceDimensions(source.mediaKey) : null;
   const target = await resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode: mode || undefined },
     'Choose a queueable image backend that accepts an input image');
   const universe = await resolveCatalogUniverse(id);
   const additions = [
-    promptAddition(`catalog-view-${slot}`, VIEW_SLOT_LABELS[slot], viewInstruction(item.type, slot)),
+    slot === 'front' && description && promptAddition('catalog-appearance', 'What it looks like', description),
+    promptAddition(`catalog-view-${slot}`, VIEW_SLOT_LABELS[slot], viewInstruction(item.type, slot, !source)),
     promptAddition('catalog-view-style', 'Universe visual style', universe ? universeAestheticLine(universe) : ''),
   ].filter(Boolean);
   const body = {
     ...catalogImageBackend(target),
     prompt: additions.map((a) => a.text).join('\n\n'), promptAdditions: additions,
-    ...editSourceFields(target, source.mediaKey, dimensions),
+    ...(source ? editSourceFields(target, source.mediaKey, dimensions) : {}),
   };
   if (preview) return previewImagePrompt(body);
   return enqueueCatalogImage(body, {
     settings: target.settings, local: target.local, cloud: target.cloud,
     catalogAttach: { ingredientId: item.id, kind: 'reference', viewSlot: slot,
-      library: { derivedFrom: { mediaKey: source.mediaKey, kind: source.kind }, guide: false } },
+      library: { ...(source ? { derivedFrom: { mediaKey: source.mediaKey, kind: source.kind } } : {}), guide: false } },
   });
 }
 
@@ -200,16 +210,21 @@ const queueLocalDepth = createFileWriteQueue();
 
 function startLocalDepth(item, source) {
   const key = `${item.id}:${source.mediaKey}`;
-  if (localRuns.has(key)) return;
+  if (localRuns.has(key)) return localRuns.get(key);
   const run = queueLocalDepth(() => runLocalDepth(item, source))
-    .then(() => catalogEvents.emit('primitive-changed', { ingredientId: item.id }))
+    .then((filename) => {
+      catalogEvents.emit('primitive-changed', { ingredientId: item.id });
+      return { filename };
+    })
     .catch((error) => {
       // Outside the request: report the failure to the person instead of crashing or dropping it.
       console.log(`⚠️ local depth map for ${item.id.slice(0, 12)} failed: ${error.message}`);
       emitErrorEvent(null, new ServerError(`Local depth map for ${item.name} failed: ${error.message}`, { status: 500, code: 'DEPTH_MAP_FAILED' }));
+      return { error: error.message };
     })
     .finally(() => localRuns.delete(key));
   localRuns.set(key, run);
+  return run;
 }
 
 async function runLocalDepth(item, source) {
@@ -232,6 +247,7 @@ async function runLocalDepth(item, source) {
       kind: 'reference', role: mapRole('depth'), library: { ...mapLibrary(source, 'depth', sourceInfo, check),
         ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }) },
     });
+    return saved.filename;
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

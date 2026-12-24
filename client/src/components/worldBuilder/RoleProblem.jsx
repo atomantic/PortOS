@@ -7,7 +7,7 @@ export default function RoleProblem({ projectId, reason }) {
   return (
     <p role="status" className="text-xs text-port-warning">
       {reason}{' '}
-      <Link to={worldProjectPath(projectId, 'overview')} className="text-port-accent hover:underline">Choose an AI</Link>
+      <Link to={worldProjectPath(projectId, 'settings')} className="text-port-accent hover:underline">Choose an AI</Link>
     </p>
   );
 }

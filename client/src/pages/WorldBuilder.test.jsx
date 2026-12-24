@@ -1,9 +1,11 @@
 /** World Builder's list and workspace through their real routes; only the API modules and the socket are doubled. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
+import { itemPath } from '../../../server/lib/worldBuilder/itemPath.js';
+import { recordVisit } from '../lib/navWorkingSet.js';
 import { WORLD_BUILDER_TABS, WORLD_ROLES } from '../lib/worldBuilder.js';
 
 const socketHandlers = vi.hoisted(() => new Map());
@@ -13,7 +15,7 @@ vi.mock('../services/socket', () => ({ default: {
 } }));
 vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
-  addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
+  editWorldItem: vi.fn(), addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
   saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
@@ -27,7 +29,7 @@ vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ labe
     {label}: {value?.providerId || emptyLabel}
   </button>
 ) }));
-vi.mock('../services/apiCatalog', () => ({ createCatalogIngredient: vi.fn() }));
+vi.mock('../services/apiCatalog', () => ({ listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'lamp', name: 'Lamp' }] })) }));
 vi.mock('../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn(async () => [
   { id: 'track-1', title: 'Night drive', audioFilename: 'night.mp3' }, { id: 'track-2', title: 'No audio yet', audioFilename: null },
 ]) }));
@@ -37,14 +39,11 @@ vi.mock('../services/apiCodeAnimation.js', async (original) => ({ ...await origi
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({
   backends: [{ id: 'codex', label: 'Codex' }, { id: 'gemini', label: 'Gemini' }], imageCfg: { mode: 'codex' },
 }) }));
-vi.mock('../components/IngredientPicker', () => ({ default: ({ open, type, onSelect }) => (open
-  ? <button type="button" onClick={() => onSelect({ id: `picked-${type}` })}>pick {type}</button> : null) }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: vi.fn(async () => [{ id: 'u1', name: 'Paper City' }]), listUniverseStyles: vi.fn(async () => []),
 }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
 import * as api from '../services/apiWorldBuilder.js';
-import { createCatalogIngredient } from '../services/apiCatalog';
 import { promoteFilm } from '../services/apiCodeAnimation.js';
 import { getProviderCatalog } from '../services/apiProviders.js';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog';
@@ -59,6 +58,11 @@ const project = (extra = {}) => ({
   agent: null, roles: {}, agents: everyJob(codex), suggestedAgent: null, mapSource: { id: 'gemini', ready: true, reason: null },
   tool: { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' }, ...extra,
 });
+/** A linked item as the server describes it, with its five steps. */
+const worldItem = (item, runs = []) => {
+  const full = { imageKey: null, description: '', pictures: {}, maps: [], views: [], dimensions: null, ...item };
+  return { ...full, path: itemPath(full, runs) };
+};
 const changed = () => act(async () => { for (const fn of socketHandlers.get('world-project:changed') || []) fn({ id: ID }); });
 
 function Probe() {
@@ -89,20 +93,20 @@ describe('World Builder list', () => {
     api.listWorldProjects.mockResolvedValue([]);
     api.createWorldProject.mockResolvedValue(project());
     renderAt('/world-builder');
-    expect(await screen.findByText('No World Projects yet')).toBeInTheDocument();
+    expect(await screen.findByText('No worlds yet')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Name'), 'Reading room');
-    await userEvent.click(screen.getByRole('button', { name: 'Create project' }));
-    expect(api.createWorldProject).toHaveBeenCalledWith({ name: 'Reading room', description: '' }, { silent: true });
-    await waitFor(() => expect(location()).toBe(`/world-builder/${ID}`));
+    await userEvent.click(screen.getByRole('button', { name: 'New world' }));
+    expect(api.createWorldProject).toHaveBeenCalledWith({ name: 'Reading room' }, { silent: true });
+    await waitFor(() => expect(location()).toBe(`/world-builder/${ID}/assets`));
   });
 
   it('shows a project made elsewhere, and a failed read as an error instead of an empty list', async () => {
     api.listWorldProjects.mockRejectedValueOnce(new Error('offline'));
     renderAt('/world-builder');
     expect(await screen.findByText(/offline/)).toBeInTheDocument();
-    expect(screen.queryByText('No World Projects yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('No worlds yet')).not.toBeInTheDocument();
     await changed();
-    expect(await screen.findByRole('link', { name: /Reading room/ })).toHaveAttribute('href', `/world-builder/${ID}`);
+    expect(await screen.findByRole('link', { name: /Reading room/ })).toHaveAttribute('href', `/world-builder/${ID}/assets`);
   });
 
   it.each(WORLD_BUILDER_TABS.map((tab) => tab.id))('offers %s in navigation and opens it for the chosen project', async (tab) => {
@@ -114,13 +118,13 @@ describe('World Builder list', () => {
 
 describe('World Project workspace', () => {
   it('renames the project and keeps an unsaved edit across a tab switch', async () => {
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     const name = await screen.findByLabelText('Name');
     await userEvent.clear(name);
     await userEvent.type(name, 'Library');
-    await userEvent.click(screen.getByRole('tab', { name: 'Runs' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Activity' }));
     expect(location()).toBe(`/world-builder/${ID}/runs`);
-    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.getByLabelText('Name')).toHaveValue('Library');
     await userEvent.click(screen.getByRole('button', { name: 'Save details' }));
     expect(api.updateWorldProject).toHaveBeenCalledWith(ID, { name: 'Library', description: 'A quiet room' }, { silent: true });
@@ -128,16 +132,15 @@ describe('World Project workspace', () => {
     expect(screen.getByRole('button', { name: 'Save details' })).toBeDisabled();
   });
 
-  it('opens Concepts for a link to the old Assets tab', async () => {
-    renderAt(`/world-builder/${ID}/assets?from=bookmark`);
-    expect(await screen.findByRole('tab', { name: 'Concepts' })).toHaveAttribute('aria-selected', 'true');
-    expect(location()).toBe(`/world-builder/${ID}/concepts`);
-    expect(screen.queryByRole('tab', { name: 'Assets' })).toBeNull();
+  it.each([['concepts', 'assets'], ['overview', 'settings']])('keeps the old %s link working', async (old, current) => {
+    renderAt(`/world-builder/${ID}/${old}?from=bookmark`);
+    await screen.findByRole('heading', { name: 'Reading room' });
+    expect(location()).toBe(`/world-builder/${ID}/${current}`);
   });
 
   it('chooses where the world\'s views and maps come from, including depth on this machine', async () => {
     api.updateWorldProject.mockResolvedValue(project({ depthProvider: 'local-depth' }));
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     const source = await screen.findByLabelText('Make views and maps with');
     expect(source).toHaveValue('gemini');
     await userEvent.selectOptions(source, 'local-depth');
@@ -148,7 +151,7 @@ describe('World Project workspace', () => {
   it('says that the source of views and maps is switched off, and switches to one that is on', async () => {
     api.getWorldProject.mockResolvedValue(project({ depthProvider: 'grok', mapSource: { id: 'grok', ready: false, reason: 'Grok is switched off for making images.' } }));
     api.updateWorldProject.mockResolvedValue(project({ depthProvider: 'codex', mapSource: { id: 'codex', ready: true, reason: null } }));
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     expect(await screen.findByText(/Grok is switched off for making images/)).toBeInTheDocument();
     expect(screen.getByLabelText('Make views and maps with')).toHaveValue('grok');
     await userEvent.click(screen.getByRole('button', { name: 'Use Codex' }));
@@ -158,7 +161,7 @@ describe('World Project workspace', () => {
   });
 
   it('says who does each job, takes one AI for every job or another for a single job, and says why a job\'s own AI cannot do it', async () => {
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     expect(await screen.findByText('Every job: Codex CLI, gpt-x, high effort')).toBeInTheDocument();
 
     const picked = { providerId: 'example-cli', model: null, effort: 'high' };
@@ -187,7 +190,7 @@ describe('World Project workspace', () => {
     const style = { universeId: 'u1', moodBoardId: 'b1' };
     const styleSnapshot = { universe: { id: 'u1', name: 'Paper City', text: 'cut paper' }, moodBoard: { id: 'b1', name: 'Dusk', text: 'warm lamps' }, capturedAt: '2026-01-01T00:00:00.000Z' };
     api.updateWorldProject.mockResolvedValue(project({ style: { ...style, styleSnapshot } }));
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     await screen.findByRole('option', { name: 'Paper City' });
     expect(screen.getByRole('button', { name: 'Save style' })).toBeDisabled();
     await userEvent.selectOptions(screen.getByLabelText('Universe'), 'u1');
@@ -202,7 +205,7 @@ describe('World Project workspace', () => {
 
   it('keeps the edit when saving fails', async () => {
     api.updateWorldProject.mockRejectedValue(new Error('offline'));
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     await userEvent.type(await screen.findByLabelText('Name'), ' two');
     await userEvent.click(screen.getByRole('button', { name: 'Save details' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save details' })).toBeEnabled());
@@ -218,9 +221,9 @@ describe('World Project workspace', () => {
 
   it('deletes after a confirmation and returns to the list, with unsaved edits too', async () => {
     api.deleteWorldProject.mockResolvedValue({ ok: true });
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     await userEvent.type(await screen.findByLabelText('Name'), ' two');
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete world' }));
     expect(api.deleteWorldProject).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole('group', { name: /Confirm deleting/ })).getByRole('button', { name: 'Delete' }));
     expect(api.deleteWorldProject).toHaveBeenCalledWith(ID, { silent: true });
@@ -228,137 +231,21 @@ describe('World Project workspace', () => {
   });
 
   it('follows a change made elsewhere, including a deletion', async () => {
-    renderAt(`/world-builder/${ID}`);
+    renderAt(`/world-builder/${ID}/settings`);
     await screen.findByRole('heading', { level: 1, name: 'Reading room' });
     api.getWorldProject.mockResolvedValue(project({ name: 'Library' }));
     await changed();
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
     api.getWorldProject.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
     await changed();
-    expect(await screen.findByText('This project no longer exists.')).toBeInTheDocument();
-  });
-
-  it('links a catalog item, creates a new one, leaves one out of Build all and unlinks it', async () => {
-    const item = (id, name, extra = {}) => ({ id, name, type: 'object', imageKey: null, views: ['front'],
-      passingMaps: { depth: 1, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null, ...extra });
-    const lamp = { catalogId: 'picked-object', type: 'object', approved: true, modelBuildId: null };
-    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [] }));
-    api.addWorldConcept.mockResolvedValueOnce(project({ concepts: [lamp], conceptItems: [{ ...lamp, item: item('picked-object', 'Desk lamp') }] }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    await userEvent.click(await screen.findByRole('button', { name: 'Objects' }));
-    await userEvent.click(screen.getByRole('button', { name: /Add from Objects/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'pick object' }));
-    expect(api.addWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { silent: true });
-    const row = await screen.findByRole('link', { name: 'Desk lamp' });
-    expect(row).toHaveAttribute('href', '/objects/picked-object/3d');
-    expect(screen.getByText(/front view · maps: 1 depth · no measured size/)).toBeInTheDocument();
-
-    createCatalogIngredient.mockResolvedValue({ id: 'new-chair', name: 'Chair' });
-    const chair = { catalogId: 'new-chair', type: 'object', approved: true, modelBuildId: null };
-    api.addWorldConcept.mockResolvedValueOnce(project({ concepts: [lamp, chair], conceptItems: [
-      { ...lamp, item: item('picked-object', 'Desk lamp') }, { ...chair, item: item('new-chair', 'Chair', { views: [] }) }] }));
-    await userEvent.type(screen.getByLabelText('New object'), 'Chair');
-    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-    expect(createCatalogIngredient).toHaveBeenCalledWith({ type: 'object', name: 'Chair', tags: [], payload: {} }, { silent: true });
-    expect(api.addWorldConcept).toHaveBeenLastCalledWith(ID, 'new-chair', { silent: true });
-    expect(await screen.findByRole('link', { name: 'Chair' })).toBeInTheDocument();
-
-    const leftOut = { ...lamp, approved: false };
-    api.updateWorldConcept.mockResolvedValue(project({ concepts: [leftOut], conceptItems: [{ ...leftOut, item: item('picked-object', 'Desk lamp') }] }));
-    await userEvent.click(screen.getAllByRole('checkbox', { name: 'Leave out of Build all' })[0]);
-    expect(api.updateWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { approved: false }, { silent: true });
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Leave out of Build all' })).toBeChecked());
-
-    // A published Blender model made elsewhere can be the concept's model; a draft is not offered.
-    const picker = screen.getByRole('combobox', { name: 'Use an existing 3D model for Desk lamp' });
-    expect(within(picker).queryByRole('option', { name: 'Draft chair' })).toBeNull();
-    const used = { ...leftOut, blenderModelId: 'bmodel-lamp' };
-    api.setWorldConceptModel.mockResolvedValue(project({ concepts: [used], conceptItems: [{ ...used, item: item('picked-object', 'Desk lamp', { models: 1 }) }] }));
-    await userEvent.selectOptions(picker, 'Brass lamp');
-    expect(api.setWorldConceptModel).toHaveBeenCalledWith(ID, 'picked-object', 'bmodel-lamp', { silent: true });
-    expect(await screen.findByRole('link', { name: 'Open its Blender model' })).toHaveAttribute('href', '/3d/blender/bmodel-lamp');
-
-    api.removeWorldConcept.mockResolvedValue(project({ concepts: [], conceptItems: [] }));
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Desk lamp from this world' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(api.removeWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { silent: true });
-    expect(await screen.findByText(/Nothing here yet/)).toBeInTheDocument();
-  });
-
-  it('builds a concept, shows it building, and shows the build history with its Blender model', async () => {
-    const lamp = { catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null };
-    const item = { id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: null, views: ['front'], passingMaps: { depth: 1, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null };
-    api.getWorldProject.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], runs: [] }));
-    const building = { id: 'run-b', kind: 'build', status: 'running', target: { type: 'concept', catalogId: 'lamp' }, agent: null, startedAt: '2026-01-01T00:00:00.000Z' };
-    api.startWorldRun.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], runs: [building] }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    // Before the click, the page says what a build runs and where.
-    expect(await screen.findByText(/runs that script in Blender on this computer with your permissions/)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Build model' }));
-    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'build', target: { type: 'concept', catalogId: 'lamp' } }, { silent: true });
-    expect(await screen.findByRole('button', { name: 'Building' })).toBeDisabled();
-
-    const built = { ...lamp, modelBuildId: 'run-b', blenderModelId: 'bmodel-1' };
-    api.getWorldProject.mockResolvedValue(project({ concepts: [built], conceptItems: [{ ...built, item: { ...item, models: 1 } }], runs: [{
-      ...building, status: 'complete', blenderModelId: 'bmodel-1', modelMediaKey: 'models/lamp.glb', notes: 'Used the front depth map.',
-      attempts: [
-        { buildId: 'b1', status: 'complete', publishable: false, error: null, findings: [{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Too tall' }] },
-        { buildId: 'b2', status: 'complete', publishable: true, error: null, findings: [], review: { verdict: 'pass', findings: [] } },
-      ],
-    }] }));
-    await changed();
-    expect(await screen.findByRole('button', { name: 'Rebuild model' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: 'Open its Blender model' })).toHaveAttribute('href', '/3d/blender/bmodel-1');
-    await userEvent.click(screen.getByRole('tab', { name: /Runs/ }));
-    const builds = await screen.findByRole('list', { name: 'Builds' });
-    expect(within(builds).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Build 1: 1 error(s) (SIZE_MISMATCH)', 'Build 2: no errors. Review: passes']);
-    expect(screen.getByText('Notes: Used the front depth map.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Published and saved on the item/ })).toHaveAttribute('href', '/3d/blender/bmodel-1');
-
-    // A built object can be rigged; the rig run shows what the model can play once it is done.
-    const rigging = { id: 'run-r', kind: 'rig', status: 'running', target: { type: 'concept', catalogId: 'lamp' }, agent: null, startedAt: '2026-01-01T00:01:00.000Z' };
-    api.startWorldRun.mockResolvedValue(project({ concepts: [built], conceptItems: [{ ...built, item: { ...item, models: 1 } }], runs: [rigging] }));
-    await userEvent.click(screen.getByRole('tab', { name: /Concepts/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Rig' }));
-    expect(api.startWorldRun).toHaveBeenLastCalledWith(ID, { kind: 'rig', target: { type: 'concept', catalogId: 'lamp' } }, { silent: true });
-    expect(await screen.findByRole('button', { name: 'Rigging' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Rebuild model' })).toBeDisabled();
-
-    const rigged = { ...built, rigRunId: 'run-r', rigActions: ['open'] };
-    api.getWorldProject.mockResolvedValue(project({ concepts: [rigged], conceptItems: [{ ...rigged, item: { ...item, models: 2 } }], runs: [{
-      ...rigging, status: 'complete', blenderModelId: 'bmodel-1', notes: 'A hinge on the head.', rigActions: ['open'],
-      attempts: [{ buildId: 'b3', status: 'complete', publishable: true, error: null, findings: [] }],
-    }] }));
-    await changed();
-    expect(await screen.findByRole('button', { name: 'Rig again' })).toBeEnabled();
-    expect(screen.getByText(/rigged: open/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: /Runs/ }));
-    expect(await screen.findByText('Notes: A hinge on the head.')).toBeInTheDocument();
-    expect(screen.getByText('Actions it can play: open')).toBeInTheDocument();
-  });
-
-  it('builds all concepts and says what started, what waits queued and what was skipped', async () => {
-    const item = (id, name) => ({ id, name, type: 'object', imageKey: null, views: ['front'], passingMaps: { depth: 0, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null });
-    const lamp = { catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null };
-    const chair = { catalogId: 'chair', type: 'object', approved: true, modelBuildId: null };
-    const conceptItems = [{ ...lamp, item: item('lamp', 'Desk lamp') }, { ...chair, item: item('chair', 'Chair') }];
-    api.getWorldProject.mockResolvedValue(project({ concepts: [lamp, chair], conceptItems, runs: [] }));
-    const run = (catalogId, status) => ({ id: `run-${catalogId}`, kind: 'build', status, target: { type: 'concept', catalogId }, agent: null, startedAt: null });
-    api.buildAllWorldConcepts.mockResolvedValue({ ...project({ concepts: [lamp, chair], conceptItems, runs: [run('lamp', 'running'), run('chair', 'queued')] }),
-      buildAll: { started: 2, skipped: [{ catalogId: 'shelf', name: 'Shelf', reason: 'has an up-to-date model' }] } });
-    renderAt(`/world-builder/${ID}/concepts`);
-    await userEvent.click(await screen.findByRole('button', { name: 'Build all' }));
-    expect(api.buildAllWorldConcepts).toHaveBeenCalledWith(ID, {}, { silent: true });
-    expect(await screen.findByText('Started 2. Skipped: Shelf (has an up-to-date model).')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Building' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Queued' })).toBeDisabled();
+    expect(await screen.findByText('This world no longer exists.')).toBeInTheDocument();
   });
 
   it('makes the scene once a concept has a model, then lists its assets, checks and anchors and updates a republished model', async () => {
     const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
-    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [] }));
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [] }));
     api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
-    api.createWorldScene.mockResolvedValue(project({ concepts, conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    api.createWorldScene.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
     const room = { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null };
     const desk = { slug: 'writing-desk', catalogId: 'desk', name: 'Writing desk', type: 'object', sizeMeters: { x: 1.2, y: 0.6, z: 0.75 },
       placement: { slug: 'writing-desk', position: [0, 1, 0], rotationDeg: 0 }, copied: true, updateAvailable: true, sourceMissing: false };
@@ -384,10 +271,10 @@ describe('World Project workspace', () => {
     expect(screen.queryByRole('button', { name: 'Update model' })).toBeNull();
 
     api.addNewWorldSceneModels.mockResolvedValue({ ...scene, assets: [{ ...desk, inWorld: false }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Update from concepts' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Update from assets' }));
     expect(api.addNewWorldSceneModels).toHaveBeenCalledWith(ID, { silent: true });
     expect(await screen.findByText('· no longer in this world', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/Update from concepts above takes assets/)).toBeInTheDocument();
+    expect(screen.getByText(/Update from assets above takes assets/)).toBeInTheDocument();
 
     // Share and export: the asset pack and film bundle download, and a song sends the scene film to Music Video.
     expect(screen.getByRole('link', { name: 'Asset pack' })).toHaveAttribute('href', `/api/world-builder/projects/${ID}/scene/asset-pack`);
@@ -403,7 +290,7 @@ describe('World Project workspace', () => {
   it('assembles the scene, shows its renders and reports the run on the Runs tab', async () => {
     const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
-    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [], scene }));
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [], scene }));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null, ceiling: true,
       openings: [{ wall: 'left', kind: 'door', offsetM: 0, widthM: 0.9, heightM: 2.1, sillM: 0 }, { wall: 'back', kind: 'window', offsetM: 0, widthM: 1, heightM: 1, sillM: 1 }] },
       assets: [], anchors: [], findings: [], renders: [{ shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png' }] });
@@ -457,7 +344,7 @@ describe('World Project workspace', () => {
     expect(within(lists).getByText(/Beats 2: passed the checks and saved. Walks, then reads./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: needs work on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12/)).toBeInTheDocument();
-    expect(screen.getByText(`Brief: ${brief}`)).toBeInTheDocument();
+    expect(screen.getByText(`Request: ${brief}`)).toBeInTheDocument();
   });
 
   it('directs the scene: lighting by mood with a lamp, and shots framed around a subject, saved onto the revision read', async () => {
@@ -560,21 +447,23 @@ describe('World Project workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
       await userEvent.type(screen.getByRole('textbox', { name: 'Direction' }), 'Push in at dusk.');
       await typeBrief('Scene', 'What happens', 'She sits.');
-      await typeBrief('Concepts', 'Brief', 'A porter.');
+      await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Suggest cast, objects and places' }));
+      await userEvent.type(screen.getByLabelText('What would you like to add?'), 'A porter.');
       await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
       expect(await screen.findByRole('button', { name: 'Remove Shot 1' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Save direction' })).toBeEnabled();
       expect(screen.getByRole('textbox', { name: 'Direction' })).toHaveValue('Push in at dusk.');
       await userEvent.click(screen.getByRole('tab', { name: 'Scene' }));
       expect(await screen.findByRole('textbox', { name: 'What happens' })).toHaveValue('She sits.');
-      await userEvent.click(screen.getByRole('tab', { name: 'Concepts' }));
-      expect(await screen.findByRole('textbox', { name: 'Brief' })).toHaveValue('A porter.');
+      await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
+      expect(await screen.findByRole('textbox', { name: 'What would you like to add?' })).toHaveValue('A porter.');
 
       api.listWorldProjects.mockResolvedValue([project({ id: 'world-2', name: 'Workshop' })]);
-      await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+      await userEvent.click(screen.getByRole('link', { name: 'All worlds' }));
       const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
-      expect(within(leave).getByText(/unsaved shots and lights and agent briefs\?/)).toBeInTheDocument();
-      expect(location()).toBe(`/world-builder/${ID}/concepts`);
+      expect(within(leave).getByText(/unsaved shots and lights and instructions\?/)).toBeInTheDocument();
+      expect(location()).toBe(`/world-builder/${ID}/assets`);
       await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
       await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
       await userEvent.click(await screen.findByRole('tab', { name: 'Direct' }));
@@ -709,32 +598,31 @@ describe('World Project workspace', () => {
     expect(screen.getByRole('button', { name: 'Assemble' })).toBeEnabled();
   });
 
-  it('asks before leaving with a brief no run was started with, and not once it was sent', async () => {
+  it('asks before leaving with instructions nothing was started with, and not once they were sent', async () => {
     api.startWorldRun.mockResolvedValue(project({ runs: [{ id: 'run-c', kind: 'concept', status: 'running', brief: 'A porter.' }] }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Brief' }), 'A porter.');
-    await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+    renderAt(`/world-builder/${ID}/assets`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest cast, objects and places' }));
+    await userEvent.type(screen.getByLabelText('What would you like to add?'), 'A porter.');
+    await userEvent.click(screen.getByRole('link', { name: 'All worlds' }));
     const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
+    expect(within(leave).getByText(/unsaved instructions\?/)).toBeInTheDocument();
     await userEvent.click(within(leave).getByRole('button', { name: 'Keep editing' }));
-    expect(screen.getByRole('textbox', { name: 'Brief' })).toHaveValue('A porter.');
+    expect(screen.getByLabelText('What would you like to add?')).toHaveValue('A porter.');
     await userEvent.click(screen.getByRole('button', { name: 'Design' }));
-    await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+    await userEvent.click(screen.getByRole('link', { name: 'All worlds' }));
     await waitFor(() => expect(location()).toBe('/world-builder'));
   });
 
-  it('holds the build of an item without pictures and links to where to add one, but builds an item left out of Build all', async () => {
-    const item = (id, name, views) => ({ id, name, type: 'object', imageKey: null, views, passingMaps: {}, models: 0, staleModels: 0, dimensions: null });
-    const concept = (id, approved, views) => ({ catalogId: id, type: 'object', approved, modelBuildId: null, item: item(id, id, views) });
-    api.getWorldProject.mockResolvedValue(project({ conceptItems: [concept('stool', true, []), concept('lamp', false, ['front'])] }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    const row = async (name) => within((await screen.findByRole('link', { name })).closest('li'));
-    const stool = await row('stool');
-    expect(stool.getByRole('button', { name: 'Build model' })).toBeDisabled();
-    expect(stool.getByRole('link', { name: 'Add a picture on its 3D tab first' })).toHaveAttribute('href', '/objects/stool/3d');
-    const lamp = await row('lamp');
-    expect(lamp.getByRole('checkbox', { name: 'Leave out of Build all' })).toBeChecked();
-    expect(lamp.getByRole('button', { name: 'Build model' })).toBeEnabled();
-    expect(lamp.queryByText(/Add a picture/)).toBeNull();
+  it('asks before leaving with a half-typed new item', async () => {
+    renderAt(`/world-builder/${ID}/assets`);
+    const cast = within(await screen.findByRole('region', { name: 'Cast' }));
+    await userEvent.click(cast.getByRole('button', { name: /Add/ }));
+    await userEvent.type(cast.getByLabelText('Name'), 'Porter');
+    await userEvent.click(screen.getByRole('link', { name: 'All worlds' }));
+    const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
+    expect(within(leave).getByText(/unsaved new item\?/)).toBeInTheDocument();
+    await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(location()).toBe('/world-builder'));
   });
 
   it('holds Assemble, Animate and Direct while Blender is not ready, and says so', async () => {
@@ -742,7 +630,7 @@ describe('World Project workspace', () => {
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     renderAt(`/world-builder/${ID}/scene`);
     await userEvent.type(await screen.findByRole('textbox', { name: 'What happens' }), 'She sits.');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Update from concepts' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update from assets' })).toBeEnabled());
     for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
     await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Direction' }), 'Push in.');
@@ -752,19 +640,19 @@ describe('World Project workspace', () => {
 
   it('offers Make scene again once the scene film was deleted', async () => {
     const concepts = [{ catalogId: 'desk', blenderModelId: 'bmodel-1' }];
-    const world = (filmId) => project({ concepts, conceptItems: [], runs: [], scene: { filmId, createdAt: '2026-01-01T00:00:00.000Z' } });
+    const world = (filmId) => project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [], scene: { filmId, createdAt: '2026-01-01T00:00:00.000Z' } });
     api.getWorldProject.mockResolvedValue(world('film-gone'));
     api.getWorldScene.mockRejectedValue(Object.assign(new Error('The scene film was deleted. Make the scene again.'), { code: 'WORLD_SCENE_FILM_MISSING', status: 409 }));
     renderAt(`/world-builder/${ID}/direct`);
     expect(await screen.findByText(/The scene film was deleted/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Scene tab' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Go to scene' }));
     const make = await screen.findByRole('button', { name: 'Make scene' });
     api.createWorldScene.mockResolvedValue(world('film-new'));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-new', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     await userEvent.click(make);
     expect(await screen.findByRole('link', { name: 'Open the scene film' })).toHaveAttribute('href', '/code-animation/production/films/film-new');
-    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete world' }));
     expect(screen.getByText(/its scene film stays in Productions/)).toBeInTheDocument();
   });
 
@@ -772,18 +660,8 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [] }));
     api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
     renderAt(`/world-builder/${ID}/scene`);
-    expect(await screen.findByRole('button', { name: 'Make scene' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Concepts tab' })).toHaveAttribute('href', `/world-builder/${ID}/concepts`);
-  });
-
-  it('holds the build until Blender is ready, and says so', async () => {
-    const lamp = { catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null };
-    const item = { id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: null, views: ['front'], passingMaps: { depth: 0, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null };
-    api.getWorldProject.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], tool: { ready: false, reason: 'Not trusted' } }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    const button = await screen.findByRole('button', { name: 'Build model' });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', expect.stringContaining('Blender cannot build models on this computer yet'));
+    expect(await screen.findByRole('link', { name: 'Go to assets' })).toHaveAttribute('href', `/world-builder/${ID}/assets`);
+    expect(screen.queryByRole('button', { name: 'Make scene' })).toBeNull();
   });
 
   it('previews and starts a check, then improves, stops and checks again from the history', async () => {
@@ -796,7 +674,7 @@ describe('World Project workspace', () => {
     const base = { concepts: [lamp], conceptItems: [lampItem], runs: [] };
     api.getWorldProject.mockResolvedValue(project(base));
     renderAt(`/world-builder/${ID}/runs`);
-    expect(await screen.findByRole('link', { name: 'Who does the work' })).toHaveAttribute('href', `/world-builder/${ID}/overview`);
+    expect(await screen.findByRole('link', { name: 'Who does the work' })).toHaveAttribute('href', `/world-builder/${ID}/settings`);
 
     api.composeWorldRun.mockResolvedValue({ agent: { providerId: 'example-cli', model: null, effort: 'high' }, prompt: 'Review the lamp exactly', images: [{ label: 'front view', mediaKey: 'front.png' }] });
     await userEvent.click(screen.getByRole('button', { name: 'Preview prompt' }));
@@ -829,8 +707,9 @@ describe('World Project workspace', () => {
     const designRun = { id: 'run-c', kind: 'concept', status: 'complete', agent: null, startedAt: '2026-01-01T00:00:00.000Z', target: null, brief: 'Night desk staff', proposals: [proposal] };
     const base = { concepts: [], conceptItems: [], roles: {}, runs: [], style: { universeId: 'u1', moodBoardId: null, styleSnapshot: null } };
     api.getWorldProject.mockResolvedValue(project(base));
-    renderAt(`/world-builder/${ID}/concepts`);
-    await userEvent.type(await screen.findByLabelText('Brief'), 'Night desk staff');
+    renderAt(`/world-builder/${ID}/assets`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest cast, objects and places' }));
+    await userEvent.type(await screen.findByLabelText('What would you like to add?'), 'Night desk staff');
     await userEvent.selectOptions(screen.getByLabelText('Kind'), 'character');
     api.composeWorldRun.mockResolvedValue({ agent: null, prompt: 'Design for the night desk', images: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Preview prompt' }));
@@ -844,12 +723,11 @@ describe('World Project workspace', () => {
 
     const porter = { catalogId: 'porter', type: 'character', approved: true, modelBuildId: null };
     api.saveWorldProposal.mockResolvedValue(project({ ...base, concepts: [porter],
-      conceptItems: [{ ...porter, item: { id: 'porter', name: 'Night porter', type: 'character', imageKey: null, views: [], passingMaps: {}, models: 0, staleModels: 0, dimensions: { heightM: 1.85 } } }],
+      conceptItems: [{ ...porter, item: worldItem({ id: 'porter', name: 'Night porter', type: 'character', dimensions: { heightM: 1.85 } }) }],
       runs: [{ ...designRun, proposals: [{ ...proposal, catalogId: 'porter' }] }] }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save to catalog' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to world' }));
     expect(api.saveWorldProposal).toHaveBeenCalledWith(ID, 'run-c', 0, { silent: true });
-    expect(createCatalogIngredient).not.toHaveBeenCalled();
-    expect(await screen.findByText('Saved · open its 3D tab')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open' })).toBeInTheDocument();
   });
 
   it('keeps an older design run in view while it has a proposal left to save', async () => {
@@ -857,40 +735,40 @@ describe('World Project workspace', () => {
       proposals: [{ type: 'object', name: `Thing ${n}`, description: 'A thing.', record: {}, catalogId }] });
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], roles: {},
       runs: [run(1, null), run(2, 'saved-2'), run(3, 'saved-3'), run(4, 'saved-4'), run(5, 'saved-5')] }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    expect(await screen.findByText('Brief: Brief 1')).toBeInTheDocument();
-    expect(screen.queryByText('Brief: Brief 2')).not.toBeInTheDocument();
-    expect(screen.getByText('Brief: Brief 5')).toBeInTheDocument();
+    renderAt(`/world-builder/${ID}/assets`);
+    expect(await screen.findByText('Request: Brief 1')).toBeInTheDocument();
+    expect(screen.queryByText('Request: Brief 2')).not.toBeInTheDocument();
+    expect(screen.getByText('Request: Brief 5')).toBeInTheDocument();
   });
 
   it('folds the design form once the world has concepts, unless a proposal is left to save', async () => {
     const lamp = { catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null };
-    const item = { id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: null, views: [], passingMaps: {}, models: 0, staleModels: 0, dimensions: null };
-    const base = { concepts: [lamp], conceptItems: [{ ...lamp, item }], roles: {} };
+    const base = { concepts: [lamp], conceptItems: [{ ...lamp, item: worldItem({ id: 'lamp', name: 'Desk lamp', type: 'object' }) }], roles: {} };
     api.getWorldProject.mockResolvedValue(project({ ...base, runs: [] }));
-    const first = renderAt(`/world-builder/${ID}/concepts`);
-    const toggle = await screen.findByRole('button', { name: 'Design new cast, objects and environments' });
-    expect(screen.queryByLabelText('Brief')).not.toBeInTheDocument();
+    const first = renderAt(`/world-builder/${ID}/assets`);
+    const toggle = await screen.findByRole('button', { name: 'Suggest cast, objects and places' });
+    expect(screen.queryByLabelText('What would you like to add?')).not.toBeInTheDocument();
     await userEvent.click(toggle);
-    expect(screen.getByLabelText('Brief')).toBeInTheDocument();
+    expect(screen.getByLabelText('What would you like to add?')).toBeInTheDocument();
     first.unmount();
 
     api.getWorldProject.mockResolvedValue(project({ ...base, runs: [{ id: 'run-c', kind: 'concept', status: 'complete', agent: null, startedAt: null, target: null, brief: 'Seats',
       proposals: [{ type: 'object', name: 'Stool', description: 'A stool.', record: {}, catalogId: null }] }] }));
-    renderAt(`/world-builder/${ID}/concepts`);
-    expect(await screen.findByRole('button', { name: 'Save to catalog' })).toBeInTheDocument();
+    renderAt(`/world-builder/${ID}/assets`);
+    expect(await screen.findByRole('button', { name: 'Add to world' })).toBeInTheDocument();
   });
 
   it('asks once who does the work, holds the start buttons until then, and takes the suggestion for every job', async () => {
     const blocked = { error: 'Example TUI, the active provider, cannot do it.' };
     const suggestedAgent = { providerId: 'codex', model: 'gpt-x', effort: 'high' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], agents: everyJob(blocked), suggestedAgent }));
-    renderAt(`/world-builder/${ID}/concepts`);
+    renderAt(`/world-builder/${ID}/assets`);
     const notice = within(await screen.findByRole('region', { name: 'Who should do the work?' }));
     expect(notice.getByText(/No job has an AI yet\. Example TUI, the active provider, cannot do it\./)).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Brief' }), 'A porter.');
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest cast, objects and places' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'What would you like to add?' }), 'A porter.');
     expect(screen.getByRole('button', { name: 'Design' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Choose an AI' })).toHaveAttribute('href', `/world-builder/${ID}/overview`);
+    expect(screen.getByRole('link', { name: 'Choose an AI' })).toHaveAttribute('href', `/world-builder/${ID}/settings`);
     expect(api.updateWorldProject).not.toHaveBeenCalled();
 
     const world = { ...codex, source: 'world' };
@@ -908,5 +786,137 @@ describe('World Project workspace', () => {
     expect(screen.getByRole('button', { name: 'Design' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'AI to use: Nobody yet' }));
     expect(screen.getByRole('button', { name: 'Design' })).toBeEnabled();
+  });
+});
+
+describe('Assets', () => {
+  const fish = (extra = {}, runs = []) => {
+    const item = worldItem({ id: 'fish', name: 'Sister', type: 'character', description: 'A spotted fish.', ...extra }, runs);
+    const ref = { catalogId: 'fish', type: 'character', approved: true, blenderModelId: item.model?.id };
+    return project({ runs, concepts: [ref], conceptItems: [{ ...ref, item }] });
+  };
+
+  it('adds on Enter, keeps the next name ready and follows the server through preparation, Stop and completion', async () => {
+    renderAt(`/world-builder/${ID}`);
+    const cast = within(await screen.findByRole('region', { name: 'Cast' }));
+    expect(screen.getByRole('tab', { name: 'Assets' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(cast.getByRole('button', { name: /Add/ }));
+    api.addWorldConcept.mockResolvedValue(fish());
+    await userEvent.type(cast.getByLabelText('Name'), 'Sister');
+    await userEvent.type(cast.getByLabelText('What does it look like?'), 'A spotted fish.{Enter}');
+    const make = await cast.findByRole('button', { name: 'Make the model' });
+    expect(api.addWorldConcept).toHaveBeenCalledWith(ID, { type: 'character', name: 'Sister', description: 'A spotted fish.' }, { silent: true });
+    expect(cast.getByLabelText('Name')).toHaveFocus();
+    expect(api.startWorldRun).not.toHaveBeenCalled();
+    const job = { id: 'job', kind: 'prepare', status: 'running', stage: 'Drawing the side view, 2 of 3', target: { type: 'concept', catalogId: 'fish' } };
+    api.startWorldRun.mockResolvedValue(fish({}, [job]));
+    await userEvent.click(make);
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'prepare', target: job.target }, { silent: true });
+    expect(await cast.findByText(job.stage)).toBeInTheDocument();
+    api.cancelWorldRun.mockResolvedValue(fish({}, [{ ...job, status: 'canceled' }]));
+    await userEvent.click(cast.getByRole('button', { name: 'Stop' }));
+    expect(api.cancelWorldRun).toHaveBeenCalledWith(ID, 'job', { silent: true });
+    await userEvent.click(await cast.findByRole('button', { name: 'Make the model' }));
+    const model = { id: 'bmodel-1', buildId: 'one', renders: { 'three-quarter': '/data/sister-model.png', back: '/data/back.png' },
+      findings: [{ summary: 'The fins are short.', suggestedFix: 'Lengthen them.' }], earlier: [] };
+    api.getWorldProject.mockResolvedValue(fish({ model, imageKey: 'sister.png' }));
+    await changed();
+    expect(await cast.findByRole('img', { name: '3D model' })).toHaveAttribute('src', model.renders['three-quarter']);
+    await userEvent.click(cast.getByRole('link', { name: 'Sister' }));
+    expect(location()).toBe(`/world-builder/${ID}/assets/fish`);
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText(/You can use this model/)).toBeInTheDocument();
+    expect(drawer.getByText(/The fins are short/)).toBeInTheDocument();
+    await userEvent.click(drawer.getByRole('button', { name: 'Back' }));
+    expect(drawer.getByRole('img', { name: 'Model from the Back' })).toHaveAttribute('src', '/data/back.png');
+    await userEvent.click(drawer.getByRole('button', { name: 'Close item' }));
+    expect(location()).toBe(`/world-builder/${ID}/assets`);
+    expect(recordVisit(location(), [`/world-builder/${ID}/assets/fish`, `/world-builder/${ID}/runs`])).toEqual([location()]);
+  });
+
+  it('sends a pasted picture and optional size in the same request as the item', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:picture');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const saved = fish({ imageKey: 'sister.png', dimensions: { widthM: 0.2 } });
+    api.addWorldConcept.mockResolvedValue(saved);
+    renderAt(`/world-builder/${ID}/assets`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add cast member' }));
+    const input = screen.getByLabelText('Name');
+    await userEvent.type(input, 'Sister');
+    fireEvent.paste(input, { clipboardData: { files: [new File(['fish'], 'picture.png', { type: 'image/png' })] } });
+    expect(await screen.findByText('Change picture')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Real size in meters (optional)'));
+    await userEvent.type(screen.getByLabelText('Width (m)'), '0.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    await screen.findByRole('link', { name: 'Sister' });
+    expect(api.addWorldConcept).toHaveBeenCalledWith(ID, {
+      type: 'character', name: 'Sister', description: '', dataBase64: 'ZmlzaA==', dimensions: { widthM: 0.2 },
+    }, { silent: true });
+    expect(api.addWorldConcept).toHaveBeenCalledTimes(1);
+    expect(api.startWorldRun).not.toHaveBeenCalled();
+  });
+
+  it('corrects the estimated size inside a deep-linked item and waits for a click before redrawing', async () => {
+    api.getWorldProject.mockResolvedValue(fish({ estimated: true, dimensions: { widthM: 1 }, pictures: { front: 'sister.png' }, imageKey: 'sister.png' }));
+    renderAt(`/world-builder/${ID}/assets/fish`);
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText(/Real size in meters .*AI estimate/)).toBeInTheDocument();
+    await userEvent.clear(drawer.getByLabelText('Width (m)'));
+    await userEvent.type(drawer.getByLabelText('Width (m)'), '0.4');
+    expect(drawer.getByRole('button', { name: 'Redraw front view' })).toBeDisabled();
+    const corrected = fish({ dimensions: { widthM: 0.4 }, pictures: { front: 'sister.png' }, imageKey: 'sister.png' });
+    api.editWorldItem.mockResolvedValue(corrected);
+    await userEvent.click(drawer.getByRole('button', { name: 'Save changes' }));
+    expect(api.editWorldItem).toHaveBeenCalledWith(ID, 'fish', { dimensions: { widthM: 0.4 } }, { silent: true });
+    expect(drawer.queryByText(/AI estimate/)).toBeNull();
+    expect(api.startWorldRun).not.toHaveBeenCalled();
+    api.startWorldRun.mockResolvedValue(corrected);
+    await userEvent.click(drawer.getByRole('button', { name: 'Redraw front view' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'prepare', target: { type: 'concept', catalogId: 'fish' }, redraw: 'front' }, { silent: true });
+  });
+
+  it('searches existing objects within Add, links one without creating it and stays in the world', async () => {
+    api.addWorldConcept.mockResolvedValue(project({ conceptItems: [{ catalogId: 'lamp', type: 'object', approved: true,
+      item: worldItem({ id: 'lamp', name: 'Lamp', type: 'object' }) }] }));
+    renderAt(`/world-builder/${ID}/assets`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add object' }));
+    await userEvent.click(screen.getByText('Use something you already have'));
+    await userEvent.type(await screen.findByLabelText('Search the catalog'), 'Lamp');
+    await userEvent.click(await screen.findByRole('button', { name: 'Lamp' }));
+    expect(api.addWorldConcept).toHaveBeenCalledWith(ID, { catalogId: 'lamp' }, { silent: true });
+    expect(await screen.findByRole('article', { name: 'Lamp' })).toHaveTextContent('Needs a picture or a description');
+    expect(location()).toBe(`/world-builder/${ID}/assets`);
+  });
+
+  it('only includes eligible items and keeps reuse and removal under More', async () => {
+    const two = (change) => {
+      const world = fish();
+      const [sister] = world.conceptItems;
+      return { ...world, conceptItems: [{ ...sister, ...change }, { ...sister, catalogId: 'crab', item: { ...sister.item, id: 'crab', name: 'Crab' } }] };
+    };
+    api.getWorldProject.mockResolvedValue(two());
+    renderAt(`/world-builder/${ID}/assets`);
+    api.buildAllWorldConcepts.mockResolvedValue({ ...two(), buildAll: { started: 2, skipped: [] } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Make all models (2)' }));
+    expect(api.buildAllWorldConcepts).toHaveBeenCalledWith(ID, { kind: 'prepare' }, { silent: true });
+    const card = within(screen.getByRole('article', { name: 'Sister' }));
+    await userEvent.click(card.getByRole('button', { name: 'More' }));
+    const left = two({ approved: false });
+    api.updateWorldConcept.mockResolvedValue(left);
+    await userEvent.click(card.getByRole('checkbox', { name: 'Leave out of Make all models' }));
+    expect(api.updateWorldConcept).toHaveBeenCalledWith(ID, 'fish', { approved: false }, { silent: true });
+    // Only the crab is left to build, and its own button does that.
+    expect(screen.queryByRole('button', { name: /^Make all models/ })).toBeNull();
+    expect(card.getByRole('button', { name: 'Make the model' })).toBeEnabled();
+    const picker = card.getByLabelText('Choose an existing model');
+    expect(within(picker).queryByRole('option', { name: 'Draft chair' })).toBeNull();
+    api.setWorldConceptModel.mockResolvedValue(left);
+    await userEvent.selectOptions(picker, 'Brass lamp');
+    expect(api.setWorldConceptModel).toHaveBeenCalledWith(ID, 'fish', 'bmodel-lamp', { silent: true });
+    api.removeWorldConcept.mockResolvedValue({ ...left, conceptItems: left.conceptItems.slice(1) });
+    await userEvent.click(card.getByRole('button', { name: 'Remove from this world' }));
+    await userEvent.click(card.getByRole('button', { name: 'Remove' }));
+    expect(api.removeWorldConcept).toHaveBeenCalledWith(ID, 'fish', { silent: true });
+    expect(screen.queryByText('Sister')).toBeNull();
   });
 });

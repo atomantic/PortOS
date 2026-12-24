@@ -102,9 +102,10 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
 
   if (!filmId) {
     return (
-      <p className="max-w-3xl text-sm text-port-text-muted">
-        {filmDeleted ? 'The scene film was deleted. ' : ''}Direction shoots and lights the world's scene. Make the scene on the <Link to={`/world-builder/${encodeURIComponent(project.id)}/scene`} className="text-port-accent hover:underline">Scene tab</Link> first.
-      </p>
+      <div className="max-w-3xl space-y-3 text-sm text-port-text-muted">
+        <p>{filmDeleted ? 'The scene film was deleted. ' : ''}You need a scene before you can set up shots and lighting.</p>
+        <Link to={`/world-builder/${encodeURIComponent(project.id)}/scene`} className="port-btn port-btn-primary">Go to scene</Link>
+      </div>
     );
   }
   if (!scene) return error ? <ListLoadError what="the scene" error={error} onRetry={refetch} /> : <p className="text-sm text-port-text-muted">Reading the scene…</p>;
@@ -145,7 +146,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
         </button>
         <RoleProblem projectId={project.id} reason={roleBlocker} />
         <p className="text-xs text-port-text-muted">
-          {sceneBusy && !directing ? 'The scene is being assembled or animated now. The director can start when that run ends.'
+          {sceneBusy && !directing ? 'The scene is being assembled or animated now. The director can start when it finishes.'
             : runBlocker || (dirty ? 'Save or undo your edits below first: the director works from the saved direction.'
             : 'The director turns what you describe into the shots and lights below, checks them, renders a contact sheet of each shot and has the reviewer check them. It needs Blender in Trusted local mode.')}
         </p>
@@ -155,7 +156,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
               : lastDirect.status === 'failed' ? `The last direction failed: ${lastDirect.error}`
                 : lastDirect.status === 'canceled' ? 'The last direction was stopped.'
                   : `Last directed ${lastDirect.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampleText(lastDirect.coverage)}.`}{' '}
-            <Link to={`/world-builder/${encodeURIComponent(project.id)}/runs`} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+            <Link to={`/world-builder/${encodeURIComponent(project.id)}/runs`} className="text-port-accent hover:underline">See activity</Link>
           </p>
         )}
       </section>
@@ -214,7 +215,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
       <section aria-labelledby="world-direct-shots" className="space-y-2 rounded border border-port-border p-3">
         <h2 id="world-direct-shots" className="text-sm font-semibold text-port-text">Shots</h2>
         <p className="text-xs text-port-text-muted">
-          {shots.length ? 'Each shot runs from its start to the next one\'s; the last to the end of the scene. A framed subject is followed as the beats move it.'
+          {shots.length ? 'Each shot lasts until the next one begins or the scene ends. A framed subject is followed as the beats move it.'
             : 'No directed shots: the scene is shot Wide, Plan and Hero. Add shots to cut it your way.'}
         </p>
         <ol className="space-y-2" aria-label="Directed shots">

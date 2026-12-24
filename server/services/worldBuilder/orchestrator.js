@@ -23,18 +23,19 @@ import { admittedRenderMap } from '../renderActivity.js';
 import {
   applyConceptActions, buildConceptImprovePrompt, buildConceptReviewPrompt, conceptContext,
 } from './reviewLoop.js';
-import { buildModelerPrompt, modelerContext, runAssetBuild } from './assetBuilder.js';
+import { buildModelerPrompt, modelerContext, runAssetBuild, saveModelToCatalog } from './assetBuilder.js';
 import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
 import { buildRiggerPrompt, rigBuildFindings, rigContext, rigMotion } from './rigging.js';
 import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
 import { animatorContext, buildAnimatorPrompt, runSceneAnimation } from './sceneAnimator.js';
 import { buildDirectorPrompt, directorContext, runSceneDirection } from './sceneDirector.js';
+import { preparationItem, prepareItem } from './prepare.js';
 import { waitForProvider } from './providerPause.js';
 import { resolveRoleAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const active = admittedRenderMap('world-builder', {
-  noun: 'World Builder run',
+  noun: 'World Builder',
   link: (_runId, projectId) => `/world-builder/${encodeURIComponent(projectId)}/runs`,
 });
 // runId → AbortController of a run in flight.
@@ -55,7 +56,7 @@ let pendingQueued = 0;
 // `${projectId}:${catalogId}` of every build admitted and not finished, and runId → that key.
 const buildingConcepts = new Set();
 // Runs that build the concept's Blender model (a rig rebuilds it), sharing the queue and one run per concept.
-const BLENDER_RUN_KINDS = new Set(['build', 'rig']);
+const BLENDER_RUN_KINDS = new Set(['prepare', 'build', 'rig']);
 const conceptOfRun = new Map();
 
 /** Free a build's concept and slot; true when it held a slot. */
@@ -64,8 +65,8 @@ function releaseBuild(runId) {
   conceptOfRun.delete(runId);
   return runningBuilds.delete(runId);
 }
-const cleanError = (error) => String(error?.message || error || 'The run failed').slice(0, 2000);
-const INTERRUPTED = 'Stopped when PortOS restarted.';
+const cleanError = (error) => String(error?.message || error || 'The work stopped').slice(0, 2000);
+const INTERRUPTED = 'PortOS restarted. Try again to continue.';
 
 async function requireProject(id) {
   const project = await getWorldProject(id);
@@ -79,14 +80,14 @@ export const settleOrphanedRuns = (runs) => runs.map((run) => ((run.status === '
 
 function requireLinkedConcept(project, target) {
   if (!project.concepts.some((c) => c.catalogId === target.catalogId)) {
-    throw new ServerError('That item is not in this world. Add it on the Concepts tab first.', { status: 400, code: 'WORLD_CONCEPT_NOT_LINKED' });
+    throw new ServerError('That item is not in this world. Add it in Assets first.', { status: 400, code: 'WORLD_CONCEPT_NOT_LINKED' });
   }
 }
 
 function requireReview(project, parentRunId) {
   const parent = project.runs.find((run) => run.id === parentRunId);
   if (!parent || parent.kind !== 'review' || parent.status !== 'complete') {
-    throw new ServerError('An improve run acts on a finished review. Run a review first.', { status: 400, code: 'WORLD_REVIEW_REQUIRED' });
+    throw new ServerError('Check the pictures before asking for fixes.', { status: 400, code: 'WORLD_REVIEW_REQUIRED' });
   }
   return parent;
 }
@@ -123,11 +124,18 @@ async function prepareRun(project, input) {
   const { kind, target, agent: override, parentRunId } = input;
   if (SCENE_RUN_KINDS.has(kind)) requireSceneForAssembly(project);
   else if (kind !== 'concept') requireLinkedConcept(project, target);
+  if (kind === 'prepare') {
+    const item = await preparationItem(project, input);
+    if (input.redraw) return { agent: null, screenshots: [], source: project.depthProvider };
+    if (item.path.next.kind === 'save') return { copy: true, agent: null, screenshots: [] };
+    if (item.path.next.kind === 'done') return { done: true, agent: null, screenshots: [] };
+  }
   const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
   const role = ROLE_FOR_RUN_KIND[kind];
   const { provider, agent } = await resolveRoleAgent(project, role, override);
   // Runs that make a model or change the scene have renders of it checked by the reviewer.
   const reviewer = BLENDER_RUN_KINDS.has(kind) || SCENE_RUN_KINDS.has(kind) ? await resolveRoleAgent(project, 'reviewer') : null;
+  if (kind === 'prepare') return { provider, agent, reviewer, screenshots: [], source: project.depthProvider };
   const { context, prompt } = await prepareWork(project, input, parent);
   // A role that must be able to look at images is shown them.
   const screenshots = WORLD_ROLES[role].capability === 'imageReview' ? context.images.map((image) => image.path) : [];
@@ -144,7 +152,8 @@ export async function composeWorldRun(projectId, input) {
 export async function startWorldRun(projectId, input) {
   const project = await requireProject(projectId);
   const prepared = await prepareRun(project, input);
-  if (BLENDER_RUN_KINDS.has(input.kind)) await refuseBuild(project, input.target);
+  if (prepared.done) return project;
+  if (BLENDER_RUN_KINDS.has(input.kind) && !input.redraw && !prepared.copy) await refuseBuild(project, input.target);
   if (SCENE_RUN_KINDS.has(input.kind)) await refuseSceneRun(project);
   const runId = `run-${randomUUID()}`;
   // From here to the reservation nothing awaits: the checks and the reservation see the same state.
@@ -152,7 +161,7 @@ export async function startWorldRun(projectId, input) {
   if (BLENDER_RUN_KINDS.has(input.kind)) {
     const key = `${projectId}:${input.target.catalogId}`;
     if (buildingConcepts.has(key)) {
-      throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+      throw new ServerError('This model is already being made. Stop it or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
     }
     buildingConcepts.add(key);
     conceptOfRun.set(runId, key);
@@ -166,16 +175,18 @@ export async function startWorldRun(projectId, input) {
   let next;
   try {
     next = await mutateWorldProject(projectId, (current) => {
+      if (BLENDER_RUN_KINDS.has(input.kind)) requireLinkedConcept(current, input.target);
       // A build or rig was prepared from the concept's model as it was read; a model chosen meanwhile
       // (Use an existing 3D model) would be overwritten by this run, so the start is refused instead.
       if (BLENDER_RUN_KINDS.has(input.kind) && !sameModel(project, current, input.target.catalogId)) {
-        throw new ServerError('This concept\'s model changed while the run was being prepared. Start it again.', { status: 409, code: 'WORLD_CONCEPT_CHANGED' });
+        throw new ServerError('The model changed before work could start. Try again.', { status: 409, code: 'WORLD_CONCEPT_CHANGED' });
       }
       return {
         ...current,
         runs: trimWorldRuns([...settleOrphanedRuns(current.runs), {
           id: runId,
           kind: input.kind,
+          ...(input.redraw ? { redraw: input.redraw } : {}),
           status: queued ? 'queued' : 'running',
           agent: prepared.agent,
           ...(prepared.reviewer ? { reviewer: prepared.reviewer.agent } : {}),
@@ -257,7 +268,7 @@ const GLOBAL_BUILD_REFUSALS = new Set(['PROVIDER_ROLE_UNSUPPORTED', 'PROVIDER_UN
  * started on its own; those over the concurrency cap wait queued. Returns the
  * project and what was skipped, each with its reason.
  */
-export async function buildAllWorldConcepts(projectId, { agent } = {}) {
+export async function buildAllWorldConcepts(projectId, { agent, kind = 'build' } = {}) {
   const project = await requireProject(projectId);
   // Blender's readiness is the same for every concept: refuse once, before anything starts.
   const [{ describeConcepts }, { requireBlenderModelTool }] = await Promise.all([import('./concepts.js'), import('../blenderModels/driver.js')]);
@@ -270,10 +281,10 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
     if (!item) continue;
     const skip = (reason) => skipped.push({ catalogId, name: item.name, reason });
     if (busy.has(catalogId)) { skip('already building'); continue; }
-    if (item.models > item.staleModels) { skip('has an up-to-date model'); continue; }
-    if (!approved) { skip('left out of Build all'); continue; }
+    if (kind === 'prepare' ? item.path.next.kind === 'done' : item.models > item.staleModels) { skip('has an up-to-date model'); continue; }
+    if (!approved) { skip(kind === 'prepare' ? 'left out of Make all models' : 'left out of Build all'); continue; }
     try {
-      await startWorldRun(projectId, { kind: 'build', target: { type: 'concept', catalogId }, ...(agent ? { agent } : {}) });
+      await startWorldRun(projectId, { kind, target: { type: 'concept', catalogId }, ...(agent ? { agent } : {}) });
       started += 1;
     } catch (error) {
       // A refusal that holds for every concept (its agents) is the answer itself.
@@ -296,7 +307,7 @@ export const conceptBuilding = (project, catalogId) => buildingConcepts.has(`${p
 
 /** A build or rig needs Trusted local Blender and no other build or rig of the same concept running or queued. */
 async function refuseBuild(project, target) {
-  if (conceptBuilding(project, target?.catalogId)) throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+  if (conceptBuilding(project, target?.catalogId)) throw new ServerError('This model is already being made. Stop it or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
   const { requireBlenderModelTool } = await import('../blenderModels/driver.js');
   await requireBlenderModelTool();
 }
@@ -305,7 +316,7 @@ async function refuseBuild(project, target) {
 const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
 // projectId of every scene run admitted and not finished.
 const sceneRuns = new Set();
-const sceneBusy = () => new ServerError('This scene is already being assembled, animated or directed. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
+const sceneBusy = () => new ServerError('This scene is already being assembled, animated or directed. Stop it or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
 
 /** A scene run renders the scene film, so it needs Trusted local Blender, and one runs per world at a time. */
 async function refuseSceneRun(project) {
@@ -389,7 +400,14 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
     onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, withConcept(catalogId, concept.modelShared ? { ownModelId: blenderModelId } : { blenderModelId })),
     signal,
   });
-  await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: null, rigActions: null }));
+  const pendingCopy = result.error ? {
+    buildId: result.publishedBuildId,
+    builtFrom: Object.fromEntries(Object.entries(prepared.context.views).filter(([, view]) => view).map(([slot, view]) => [slot, view.mediaKey])),
+  } : null;
+  await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...result }, withConcept(catalogId, {
+    blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, publishedBuildId: result.publishedBuildId,
+    modelMediaKey: result.modelMediaKey, pendingCopy, rigRunId: null, rigActions: null,
+  }));
 }
 
 async function executeRig(projectId, runId, input, prepared, signal) {
@@ -419,7 +437,7 @@ async function executeRig(projectId, runId, input, prepared, signal) {
   });
   const { mapsUsed: _maps, ...fields } = result;
   await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...fields, rigActions: motion.actions },
-    withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: runId, rigActions: motion.actions }));
+    withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, modelMediaKey: result.modelMediaKey, publishedBuildId: result.publishedBuildId, pendingCopy: null, rigRunId: runId, rigActions: motion.actions }));
 }
 
 async function executeAssemble(projectId, runId, prepared, signal) {
@@ -471,6 +489,27 @@ async function executeRun(projectId, runId, input, prepared, signal) {
       await executeAnimate(projectId, runId, prepared, signal);
     } else if (input.kind === 'direct') {
       await executeDirect(projectId, runId, prepared, signal);
+    } else if (prepared.copy) {
+      // Publication succeeded before the catalog copy failed. Retain the original views and never pay for another model.
+      const project = await requireProject(projectId);
+      const item = await preparationItem(project, input);
+      const { catalogId } = input.target;
+      const { pendingCopy } = project.concepts.find((c) => c.catalogId === catalogId);
+      if (!item.model?.needsCopy) throw new Error('The model changed. Open the item to check it.');
+      signal.throwIfAborted();
+      const modelMediaKey = await saveModelToCatalog(item, {}, item.model.id, pendingCopy.buildId, { builtFrom: pendingCopy.builtFrom });
+      await finishRun(projectId, runId, { status: 'complete', blenderModelId: item.model.id, modelMediaKey },
+        withConcept(catalogId, { modelMediaKey, pendingCopy: null }));
+    } else if (input.kind === 'prepare') {
+      const build = await prepareItem({
+        projectId, input, signal, source: prepared.source,
+        record: (patch) => patchRun(projectId, runId, patch),
+        ask: (prompt, screenshots, schema) => askAgent({ ...prepared.reviewer, screenshots },
+          { source: 'world-builder-size', schema, predicate: (answer) => schema.safeParse(answer).success }, signal, prompt),
+      });
+      signal.throwIfAborted();
+      if (build) await executeBuild(projectId, runId, input, { ...prepared, ...build }, signal);
+      else await finishRun(projectId, runId, { status: 'complete' });
     } else if (input.kind === 'build') {
       await executeBuild(projectId, runId, input, prepared, signal);
     } else if (input.kind === 'rig') {
@@ -529,7 +568,7 @@ export function stopWorldRuns(projectId) {
 export async function cancelWorldRun(projectId, runId) {
   const project = await requireProject(projectId);
   const run = project.runs.find((r) => r.id === runId);
-  if (!run) throw new ServerError('Run not found', { status: 404, code: 'NOT_FOUND' });
+  if (!run) throw new ServerError('This activity is no longer available.', { status: 404, code: 'NOT_FOUND' });
   if (dequeueBuild(runId)) {
     await finishRun(projectId, runId, { status: 'canceled', error: null });
     return requireProject(projectId);
@@ -550,8 +589,8 @@ export async function cancelWorldRun(projectId, runId) {
 export async function followUpWorldRun(projectId, runId, { agent } = {}) {
   const project = await requireProject(projectId);
   const run = project.runs.find((r) => r.id === runId);
-  if (!run) throw new ServerError('Run not found', { status: 404, code: 'NOT_FOUND' });
-  if (!run.target) throw new ServerError('Only a run on a concept can be reviewed again.', { status: 400, code: 'WORLD_RUN_NO_TARGET' });
+  if (!run) throw new ServerError('This activity is no longer available.', { status: 404, code: 'NOT_FOUND' });
+  if (!run.target) throw new ServerError('Choose an item to check again.', { status: 400, code: 'WORLD_RUN_NO_TARGET' });
   return startWorldRun(projectId, { kind: 'review', target: run.target, agent, parentRunId: run.id });
 }
 

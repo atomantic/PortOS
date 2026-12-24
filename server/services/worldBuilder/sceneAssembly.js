@@ -203,10 +203,10 @@ async function writeWorldData(owner, data) {
 /** Make the world's scene film. A world that still has one, or has no built model yet, is refused. */
 export async function createWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Use Update from concepts on its Scene tab instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Use Update from assets on its Scene tab instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
   const built = await builtConcepts(project);
   if (!built.length) {
-    throw new ServerError('No concept has a published model yet. Build models on the Concepts tab first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
+    throw new ServerError('Make at least one model in Assets first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
   }
   const { createFilmProject, codeAnimationFilmOwner } = await film();
   const record = await createFilmProject({ title: `${project.name} scene`.slice(0, 200), timeline: { durationSec: WORLD_SCENE_SECONDS, fps: WORLD_SCENE_FPS } });
