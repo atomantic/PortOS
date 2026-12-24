@@ -1,6 +1,6 @@
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useCallback, useState } from 'react';
-import { useNavigate } from '../../lib/router/index.js';
+import { useLocation, useNavigate } from '../../lib/router/index.js';
 import useListResource from '../../hooks/useListResource.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import { annotateContinuityFrame, getContinuityReport } from '../../services/apiContinuity.js';
@@ -41,9 +41,10 @@ function ReportForAsset({ assetId }) {
 
 function ReportDetails({ report, factsChanged, ref }) {
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const [annotate, annotating] = useAsyncAction(async (filename) => {
     const result = await annotateContinuityFrame(report.jobId, filename, silent);
-    navigate(`/media/annotate/${encodeURIComponent(`image:${result.filename}`)}`, { state: { continuityNote: result.note } });
+    navigate(`/media/annotate/${encodeURIComponent(`image:${result.filename}`)}?returnTo=${encodeURIComponent(`${pathname}${search}`)}`, { state: { continuityNote: result.note } });
   });
   return <details className="space-y-2 text-sm">
     <summary ref={ref} className={`inline-block cursor-pointer rounded border px-2 py-1 ${colors[report.status]}`}>Continuity {report.status}</summary>
