@@ -51,6 +51,9 @@ const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
 const SKETCH_EVENTS = ['creative-sketch:changed'];
 
+// These updates change a part of the record. A read under way can hold another change, such as a used note, so read again.
+const REREAD = { reconcilePending: true };
+
 // What Save sends. Pause and Resume own `enabled`, so a save never carries it.
 const editedFields = (form) => {
   const { enabled: _enabled, ...fields } = toPayload(form);
@@ -128,12 +131,12 @@ function CommissionDetail({ id }) {
     try {
       const { rating: saved, note: savedNote, rated_at, run_id: runId } = await rateSketch(sketchId, { rating: rating && (rating === 'up' ? 'good' : 'bad'), note, tags }, { silent: true });
       const apply = (rows) => (rows || []).map((row) => (row.id === sketchId ? { ...row, rating: saved, note: savedNote, rated_at } : row));
-      setSketches(apply);
+      setSketches(apply, REREAD);
       setOlderSketches(apply);
       // The steering choices are kept with the run's feedback. Taking the rating back takes them back too.
       if (tags) {
         const own = saved ? [{ runId, rating, note, tags }] : [];
-        setCommission((prev) => prev && { ...prev, feedback: [...prev.feedback.filter((entry) => entry.runId !== runId), ...own] });
+        setCommission((prev) => prev && { ...prev, feedback: [...prev.feedback.filter((entry) => entry.runId !== runId), ...own] }, REREAD);
       }
       toast.success(saved ? 'Feedback saved. It steers the next run' : 'Saved');
     } catch (e) {
@@ -212,7 +215,7 @@ function CommissionDetail({ id }) {
   const handleRemoveRun = useCallback(async (runId) => {
     try {
       await removeCommissionRun(id, runId, { silent: true });
-      setCommission(prev => prev ? { ...prev, runs: prev.runs.filter(run => run.id !== runId) } : prev);
+      setCommission(prev => prev ? { ...prev, runs: prev.runs.filter(run => run.id !== runId) } : prev, REREAD);
     } catch (error) {
       toast.error(error?.message || 'Could not remove run');
     }
@@ -230,7 +233,7 @@ function CommissionDetail({ id }) {
       // concurrent optimistic local change (e.g. a Pause toggle) isn't clobbered.
       if (result?.commission?.id) {
         const fresh = result.commission;
-        setCommission((prev) => (prev ? { ...prev, runs: fresh.runs, feedback: fresh.feedback } : fresh));
+        setCommission((prev) => (prev ? { ...prev, runs: fresh.runs, feedback: fresh.feedback } : fresh), REREAD);
       }
       toastRunOutcome(result, 'Run started — its render appears below once generation finishes');
     } catch (e) {
