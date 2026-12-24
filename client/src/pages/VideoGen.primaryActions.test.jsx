@@ -21,6 +21,7 @@ await loadVideoGenPage();
 
 describe('VideoGen primary actions', () => {
   beforeEach(() => {
+    localStorage.clear();
     resetVideoGenMockState();
     state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL]));
     state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext([MODEL]));
@@ -95,23 +96,37 @@ describe('VideoGen primary actions', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Open Options');
   });
 
-  it('opens Options by default at desktop width', async () => {
+  it('collapses Options by default at desktop width and persists manual toggles', async () => {
     window.matchMedia = vi.fn(() => ({
       matches: true,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
 
-    await renderVideoGenPage();
+    const first = await renderVideoGenPage();
 
+    const summary = (await screen.findByText('Options')).closest('summary');
+    const details = summary.closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(summary.className).not.toContain('lg:hidden');
+    expect(screen.getByTestId('media-options-summary')).toHaveTextContent('768×512 · Default style · Local');
+
+    fireEvent.click(summary);
+    await waitFor(() => expect(details).toHaveAttribute('open'));
+    expect(localStorage.getItem('portos.mediaOptionsOpen.videoGen')).toBe('true');
+
+    first.unmount();
+    await renderVideoGenPage();
     expect((await screen.findByText('Options')).closest('details')).toHaveAttribute('open');
   });
 
-  it('keeps Options reachable when matchMedia is unavailable', async () => {
+  it('keeps Options collapsed and reachable when matchMedia is unavailable', async () => {
     window.matchMedia = undefined;
 
     await renderVideoGenPage();
 
-    expect((await screen.findByText('Options')).closest('details')).toHaveAttribute('open');
+    const summary = (await screen.findByText('Options')).closest('summary');
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    expect(summary.className).not.toContain('lg:hidden');
   });
 });

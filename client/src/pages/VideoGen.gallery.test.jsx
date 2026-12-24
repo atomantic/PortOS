@@ -47,11 +47,10 @@ describe('VideoGen gallery', () => {
     expect(screen.queryByText('No favorited videos yet.')).not.toBeInTheDocument();
   });
 
-  it('renders the gallery after the primary queue when the auxiliary queues are empty', async () => {
+  it('hides empty video queues so the gallery sits directly below the form', async () => {
     await renderVideoGenPage();
-    await screen.findByText('No video renders queued.');
-    expect(screen.getByRole('button', { name: new RegExp(record.prompt) })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Video Render Queues' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: new RegExp(record.prompt) })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Video Render Queues' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Upscale Render Queue' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Object Erase Render Queue' })).not.toBeInTheDocument();
   });
