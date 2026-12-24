@@ -10,6 +10,7 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
+import { isCompositeActionFile } from './compositeActions.js';
 
 export const SHELL_FILE_RE = /\.sh$/;
 
@@ -46,14 +47,16 @@ function readFirstLine(filePath) {
 }
 
 /**
- * Repo-relative POSIX sh / bash files eligible for shellcheck.
+ * Repo-relative POSIX sh / bash scripts and composite actions eligible for shellcheck.
  *
  * Pure over path strings when `repoRoot` is omitted. When `repoRoot` is given,
- * existing files whose shebang targets `zsh` are also excluded.
+ * existing `.sh` files whose shebang targets `zsh` are also excluded.
  */
 export function selectShellFiles(repoFiles, { repoRoot } = {}) {
   return repoFiles.filter((path) => {
-    if (!SHELL_FILE_RE.test(path) || EXCLUDED_SHELL_FILE_RE.test(path)) return false;
+    if (EXCLUDED_SHELL_FILE_RE.test(path)) return false;
+    if (isCompositeActionFile(path)) return true;
+    if (!SHELL_FILE_RE.test(path)) return false;
     if (repoRoot) {
       const head = readFirstLine(join(repoRoot, path));
       if (head !== null && isZshShebang(head)) return false;

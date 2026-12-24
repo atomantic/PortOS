@@ -642,6 +642,15 @@ jobs:
           echo "$out"
           grep -F 'SC2086' <<< "$out" || { echo "::error::expected SC2086 diagnostic missing"; exit 1; }
 
+      - name: Prove shellcheck rejects the known-bad composite action fixture
+        if: fromJSON(needs.impact.outputs.plan).shell_lint
+        run: |
+          fixture=scripts/fixtures/shellcheck/unquoted-composite-action.yml
+          out=$(node scripts/run-shellcheck.js "$fixture" 2>&1) && { echo "$out"; echo "::error::shellcheck accepted the known-bad composite action fixture"; exit 1; }
+          echo "$out"
+          grep -F 'SC2086' <<< "$out" || { echo "::error::expected SC2086 diagnostic missing"; exit 1; }
+          grep -F "$fixture line 17:" <<< "$out" || { echo "::error::expected mapped source line missing"; exit 1; }
+
   database:
     # The serial Postgres suite. The browser suites used to run after it on
     # this job; they are now the `browser` job beside it, because together they

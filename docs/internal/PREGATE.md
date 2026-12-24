@@ -41,7 +41,7 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 | `node scripts/pregate.js --guards-only` | Early structural checks |
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |
 | `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
-| `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts |
+| `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts and composite action `run:` blocks (`.github/actions/*/action.yml`) |
 
 The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
 

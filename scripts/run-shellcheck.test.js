@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -58,16 +58,24 @@ describe('shell file selection', () => {
     expect(isZshShebang('#!/bin/sh\necho hi\n')).toBe(false);
   });
 
-  it('filters to eligible .sh files while excluding zsh scripts and known-bad fixtures', () => {
+  it('filters to eligible .sh files and composite actions while excluding zsh scripts and known-bad fixtures', () => {
     expect(selectShellFiles([
       'setup.sh',
       'scripts/db.sh',
       'scripts/lib/dbPgvector.sh',
+      '.github/actions/db-tools/action.yml',
+      '.github/workflows/ci.yml',
       'shell/ghostty.sh',
       'scripts/fixtures/shellcheck/unquoted-expansion.sh',
+      'scripts/fixtures/shellcheck/unquoted-composite-action.yml',
       'scripts/run-shellcheck.js',
       'docs/README.md',
-    ])).toEqual(['setup.sh', 'scripts/db.sh', 'scripts/lib/dbPgvector.sh']);
+    ])).toEqual([
+      'setup.sh',
+      'scripts/db.sh',
+      'scripts/lib/dbPgvector.sh',
+      '.github/actions/db-tools/action.yml',
+    ]);
   });
 
   it('excludes any script whose shebang declares zsh when repoRoot is provided', () => {
@@ -80,19 +88,30 @@ describe('shell file selection', () => {
       .toEqual(['scripts/ok.sh']);
   });
 
-  it('lints every tracked eligible shell script in full mode and only changed ones in files mode', () => {
+  it('lints every tracked eligible shell script and composite action in full mode and only changed ones in files mode', () => {
     const full = resolveTargets({ env: { CI_LINT_MODE: 'full' } });
     expect(full).toEqual(allShellFiles());
-    expect(full).toEqual(expect.arrayContaining(['setup.sh', 'scripts/db.sh', 'scripts/lib/dbPgvector.sh']));
+    expect(full).toEqual(expect.arrayContaining([
+      'setup.sh',
+      'scripts/db.sh',
+      'scripts/lib/dbPgvector.sh',
+      '.github/actions/db-tools/action.yml',
+      '.github/actions/restore-memo-shard/action.yml',
+    ]));
     expect(full).not.toContain('shell/ghostty.sh');
     expect(full.some((path) => path.startsWith('scripts/fixtures/shellcheck/'))).toBe(false);
 
     expect(resolveTargets({
       env: {
         CI_LINT_MODE: 'files',
-        CI_LINT_FILES: JSON.stringify(['client/src/App.jsx', 'scripts/db.sh', 'shell/ghostty.sh']),
+        CI_LINT_FILES: JSON.stringify([
+          'client/src/App.jsx',
+          'scripts/db.sh',
+          '.github/actions/restore-memo-shard/action.yml',
+          'shell/ghostty.sh',
+        ]),
       },
-    })).toEqual(['scripts/db.sh']);
+    })).toEqual(['scripts/db.sh', '.github/actions/restore-memo-shard/action.yml']);
   });
 
   it('takes explicit positional paths relative to cwd for the known-bad fixture proof', () => {
@@ -101,6 +120,11 @@ describe('shell file selection', () => {
       cwd: REPO_ROOT,
       env: { CI_LINT_MODE: 'full' },
     })).toEqual(['scripts/fixtures/shellcheck/unquoted-expansion.sh']);
+    expect(resolveTargets({
+      argv: ['scripts/fixtures/shellcheck/unquoted-composite-action.yml'],
+      cwd: REPO_ROOT,
+      env: { CI_LINT_MODE: 'full' },
+    })).toEqual(['scripts/fixtures/shellcheck/unquoted-composite-action.yml']);
   });
 });
 
@@ -185,5 +209,37 @@ describe.skipIf(process.platform === 'win32')('shellcheck launcher version note'
     expect(notes(unknown.stdout)[0]).toContain('unknown');
     const matched = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: SHELLCHECK_HOSTED_VERSION });
     expect(notes(matched.stdout)).toEqual([]);
+  });
+
+  it('remaps composite action diagnostics to the source YAML path/line and cleans up temp files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shellcheck-composite-'));
+    roots.push(dir);
+    const isolatedTmp = join(dir, 'tmp');
+    mkdirSync(isolatedTmp, { recursive: true });
+    const bin = join(dir, 'shellcheck');
+    writeFileSync(bin, [
+      '#!/bin/sh',
+      'if [ "$1" = "--version" ]; then',
+      `  printf 'version: %s\\n' '${SHELLCHECK_HOSTED_VERSION}'`,
+      '  exit 0',
+      'fi',
+      'printf "In %s line 2:\\necho \\$TARGET\\n     ^-----^ SC2086 (info): Double quote.\\n" "$1"',
+      'exit 1',
+      '',
+    ].join('\n'));
+    chmodSync(bin, 0o755);
+
+    const base = { ...process.env, CI_LINT_MODE: 'files', TMPDIR: isolatedTmp, TMP: isolatedTmp, TEMP: isolatedTmp };
+    delete base.PORTOS_PREGATE_SHELLCHECK_BIN;
+    delete base.PORTOS_PREGATE_SHELLCHECK_VERSION;
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/run-shellcheck.js'), 'scripts/fixtures/shellcheck/unquoted-composite-action.yml'],
+      { cwd: REPO_ROOT, encoding: 'utf8', env: { ...base, SHELLCHECK_BIN: bin } },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('In scripts/fixtures/shellcheck/unquoted-composite-action.yml line 17:');
+    expect(result.stdout).toContain('SC2086');
+    expect(readdirSync(isolatedTmp)).toEqual([]);
   });
 });

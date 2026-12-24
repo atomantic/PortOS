@@ -49,7 +49,7 @@ export const FULL_TRIGGER_RULES = [
   // The planner, the modules it is split into and the module graph it walks (#16998).
   { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
   { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
-  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck)|fixtures\/(?:actionlint|shellcheck)\/.+)(?:\.test)?\.(?:js|sh|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
+  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck|compositeActions)|fixtures\/(?:actionlint|shellcheck)\/.+)(?:\.test)?\.(?:js|sh|ya?ml)$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
 ];
 
 // Native Windows coverage is intentionally limited to CLI/TUI execution,

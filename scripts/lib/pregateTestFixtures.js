@@ -27,7 +27,7 @@ export const PREGATE_CLI_FILES = [
   'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateTestSlot.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
   'scripts/lib/nearestTests.js', 'scripts/lib/testMemoSharding.js',
   'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js',
-  'scripts/lib/shellcheck.js', 'scripts/run-shellcheck.js', 'scripts/lib/testChrome.js',
+  'scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js', 'scripts/lib/testChrome.js',
   'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js', 'scripts/migrations/shippedPromptHistory.js',
   'server/lib/aiToolkit/internal/windowsSafeSpawn.js', 'server/lib/diffHiddenContentScan.js',
   'server/lib/modelAbuseGuard.js', 'server/lib/textUtils.js', 'server/lib/workspaceTestCacheRoots.js',
