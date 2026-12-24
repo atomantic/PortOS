@@ -101,8 +101,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // re-runs the broker scan + opt-out pass when the user opts in via
   // Settings → Privacy (sanctioned scheduled-automation exception) (#2145).
   startPrivacyRecheckScheduler({ catchUpMissedSlot: true }).catch(err => logBootstrapFailure('❌ Privacy recheck scheduler init failed', err));
-  // Manual maintenance runs (Schedule tab → "Run maintenance now"): arms a
-  // listener and a slow sweep; dispatches only for a run the user started.
+  // Maintenance runs (app Quality tab, Quality audit batch): arms a listener and
+  // a slow sweep; dispatches only for a run the user started or scheduled.
   startMaintenanceRunScheduler();
   // GitHub inbox Resolve with agent (#13191): marks a thread done when the
   // agent run the operator started on it succeeds. Starts no agent itself.

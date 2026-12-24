@@ -82,13 +82,13 @@ Claim selection checks current need, security-model compatibility, active owners
 
 ## Configuration and operation
 
-`server/services/cos/` owns task evaluation, ownership, completion and persistence. `server/routes/cos.js` exposes the operator surface. Current operation and incident endpoints are searchable in the [API Explorer](../API.md) under `/api/cos`. See [autonomous job reliability](autonomous-job-reliability.md) for incident handling and [maintenance runs](#maintenance-runs) for a sequence of audits, fixes and issue work.
+`server/services/cos/` owns task evaluation, ownership, completion and persistence. `server/routes/cos.js` exposes the operator surface. Current operation and incident endpoints are searchable in the [API Explorer](../API.md) under `/api/cos`. See [autonomous job reliability](autonomous-job-reliability.md) for incident handling and [maintenance runs](#maintenance-runs) for a sequence of audits and fixes.
 
 The Persistent Mind is separately opt-in. Its decision journal stores typed, source-grounded decisions, commitments, questions, risks, goals and preferences. Superseding or resolving an entry keeps the historical record while excluding outdated statements from active context. Extraction shares the rollup's configured provider boundary, answers in the closed operations schema, and does not block the rollup on failure; the journal keeps its own extraction watermark, so a failed range is retried on a later wake. On a bounded local window, extraction is chunked to fit the prompt budget and counts any event too large to fit instead of truncating it. History cleanup includes cited journal state. See [continuous play](persistent-mind-continuous-play.md).
 
 ### Maintenance runs
 
-**Chief of Staff → Schedule → Run maintenance now** walks a sequence of audits against one app, with the provider, model and effort you pick. Each step starts when the one before it finishes. A run can file issues or fix what it finds, and its `claim-issue` steps repeat until the app has no claimable issue left. A run starts only when you start it. It skips the schedule's own on/off switches, but the master Improve switch still applies.
+A maintenance run walks a sequence of audits against one app, with the provider, model and effort you pick. Start one from the app's **Quality** tab (**Run now** or **Run N checks now**) or from **Chief of Staff → Schedule → Quality audit batch**, which can also run on a schedule. Each step starts when the one before it finishes. A run can file issues or fix what it finds. Neither place works on your issues: that is the separate **`claim-issue`** task on the Schedule page. A run skips the schedule's own on/off switches, but the master Improve switch still applies.
 
 ### Disk space and performance
 

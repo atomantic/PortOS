@@ -1,14 +1,12 @@
 # PortOS — Operational Goals
 
-Runtime guidance for the Chief of Staff (CoS) autonomous agent system. CoS reads this file to decide what work to generate when idle, how to prioritize incoming tasks, and which operating principles to apply.
+This file supplies the goals that the **Goals** panel on the Ambient page shows progress for. It does not decide what Chief of Staff runs: the **Chief of Staff → Schedule** page does that.
 
 This file holds **operational config**. For the project's mission and strategic goals, see [../GOALS.md](../GOALS.md). The [active development backlog](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+-label%3Afuture) lives in the GitHub issue tracker.
 
-The `server/services/goalProgress.js` parser walks the `## Operational Goals` section below and maps each `### Goal N: <name>` heading to a category in `GOAL_MAPPINGS` for the Goal Progress dashboard.
+The `server/services/goalProgress.js` parser walks the `## Operational Goals` section below and maps each `### Goal N: <name>` heading to a category in `GOAL_MAPPINGS` for that panel.
 
 ## Operational Goals
-
-The CoS autonomous agent system reads these goals to guide its behavior and task generation.
 
 ### Goal 1: Codebase Quality
 - Run security audits weekly
@@ -34,7 +32,6 @@ The CoS autonomous agent system reads these goals to guide its behavior and task
 - Maintain clear task descriptions
 
 ### Goal 4: User Engagement
-- Prompt user for feedback on completed tasks
 - Suggest new features based on usage patterns
 - Help user define and track their goals
 - Provide status updates and progress reports
@@ -47,9 +44,9 @@ The CoS autonomous agent system reads these goals to guide its behavior and task
 - Alert on critical errors immediately
 - Auto-fix common issues when safe
 
-### Task Generation Priorities
+### Work Priorities
 
-When idle, generate tasks in this priority order:
+Work priorities, highest first:
 
 1. **Critical Fixes**: Security vulnerabilities, crashes, data loss risks
 2. **User Tasks**: Any pending user-submitted CoS tasks

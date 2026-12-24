@@ -1,5 +1,5 @@
 /**
- * Manual maintenance runs — the Schedule tab's "Run maintenance now".
+ * Maintenance runs — started from an app's Quality tab or the Quality audit batch task.
  *
  * A run walks the maintenance ladder (`lib/maintenanceSequence.js`) against ONE
  * managed app, pinned to the provider/model/effort the user chose, and it walks
@@ -25,7 +25,8 @@
  * run rather than re-dispatching the step (`dismissedStepReason`).
  *
  * AI-policy posture (AGENTS.md): every dispatch traces to the user's click on
- * "Run now", which names the app, provider and model. Boot arms the listener
+ * "Run now" or to a Quality audit batch schedule they set, each of which names
+ * the app, provider and model. Boot arms the listener
  * and the interval; neither dispatches anything on an install with no running
  * run, and a fresh install has none.
  *

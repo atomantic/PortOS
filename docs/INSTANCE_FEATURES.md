@@ -16,9 +16,10 @@ fronts → `defaultEnabled`**.
 
 ## Audit priority
 
-**Settings → Features → Audit priority** shows each PortOS area's effective
-tier, source, and recent activity. Find the page in ⌘K with **audit priority**
-or **feature priorities**. Search by area name or ID and filter by effective
+**Dev Tools → System Resources → Overview** has an **Audit priority** section at
+the bottom, closed by default. It shows each PortOS area's effective tier,
+source, and recent activity. Find the page in ⌘K with **audit priority** or
+**feature priorities**. Search by area name or ID and filter by effective
 tier. Areas are ordered from P0 to P3, then by pinned status and days active in
 the last 30 days within each tier.
 
