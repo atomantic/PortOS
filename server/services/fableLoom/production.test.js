@@ -919,6 +919,59 @@ describe('fableLoom production service', () => {
     expect(queueMocks.enqueueJob).toHaveBeenCalled();
   });
 
+  it('resumes a refused image with the prompt the author wrote since, on the recorded backend', async () => {
+    const loom = structuredClone(sampleLoom);
+    records.getLoom.mockResolvedValue(loom);
+    settingsMocks.getSettings.mockResolvedValue({ imageGen: { local: {}, grok: { enabled: true } }, videoGen: {} });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { imageMode: 'local', assetTypes: ['image'] });
+    await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+    queueMocks.mediaJobEvents.emit('failed', { id: 'job-1', error: 'The provider refused the prompt.' });
+    await vi.waitFor(() => expect(run.status).toBe('failed'));
+
+    loom.episodes[0].nodes[0].imagePrompt = 'A calmer view';
+    loom.renderSettings = { formatId: 'square-1-1', imageMode: 'grok' };
+    resumeEpisodeProductionBatch(run.id);
+    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(2));
+    const [[refused], [resumed]] = queueMocks.enqueueJob.mock.calls;
+    expect(refused.params.prompt).toBe('Visual prompt 1');
+    expect(resumed.params).toMatchObject({ prompt: 'A calmer view', modelId: 'image-model', width: 1024, height: 576 });
+    expect(visualConditioningMocks.compileFableLoomVisualRequest).toHaveBeenLastCalledWith(expect.objectContaining({ authoredPrompt: 'A calmer view' }));
+    expect(run.assets.find(({ jobId }) => jobId === 'job-2')).toMatchObject({ prompt: 'A calmer view', provider: 'local' });
+  });
+
+  it('renders later stages from the text the scene has when they start', async () => {
+    const loom = { ...decisionLoom(), styleNotes: 'Old style.' };
+    const [node] = loom.episodes[0].nodes;
+    node.cameraMovement = 'old drift';
+    records.getLoom.mockResolvedValue(loom);
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { nodeIds: ['node-1'] });
+    await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+
+    Object.assign(node, { videoPrompt: 'The gate opens', cameraMovement: '' });
+    node.transitions[0].description = 'She walks on';
+    loom.styleNotes = '';
+    await finishBatch(run);
+    const clips = queueMocks.enqueueJob.mock.calls.map(([job]) => job).filter(({ kind }) => kind === 'video');
+    expect(Object.fromEntries(clips.map(({ params }) => [params.fableLoom.transitionId || params.fableLoom.role, params.prompt])))
+      .toEqual({ entry: 'The gate opens', hold: 'The gate opens', 'tr-1': 'She walks on', 'tr-2': 'The gate opens' });
+    expect(clips.some(({ params }) => 'promptAdditions' in params)).toBe(false);
+  });
+
+  it('fails a scene whose text was removed and queues nothing for it', async () => {
+    const loom = structuredClone(sampleLoom);
+    records.getLoom.mockResolvedValue(loom);
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['image'] });
+    await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+    Object.assign(loom.episodes[0].nodes[1], { imagePrompt: '', prose: '' });
+    queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', result: { filename: 'node-1.png' } });
+    await vi.waitFor(() => expect(run.status).toBe('failed'));
+
+    const message = 'Scene has neither imagePrompt nor prose.';
+    expect(run.error).toBe(message);
+    expect(run.assets.find(({ nodeId }) => nodeId === 'node-2')).toMatchObject({ status: 'failed', error: message });
+    expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1);
+  });
+
   it('advances to the next dependency stage only after queue jobs complete', async () => {
     const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await new Promise((resolve) => setTimeout(resolve, 0));

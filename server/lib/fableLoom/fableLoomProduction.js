@@ -386,6 +386,26 @@ function collectLiveInteractionBlockers({
   return blockers;
 }
 
+/**
+ * The text of one image or clip, from the scene as it is given. The plan shows it, and a batch asks again
+ * just before each job, so an edit in between is rendered. `missing` says why there is nothing to render.
+ */
+export function plannedAssetPrompt(loom, node, { role, transition = null }) {
+  // Readiness reads the authored text: style notes alone never make an empty scene ready.
+  const authored = role === 'image'
+    ? node.imagePrompt || node.prose || ''
+    : transition?.description || node.videoPrompt || node.prose || '';
+  const missing = role === 'image'
+    ? 'Scene has neither imagePrompt nor prose.'
+    : transition
+      ? 'Transition has no description or scene video prompt.'
+      : 'Scene has neither videoPrompt nor prose for video.';
+  const { prompt, promptAdditions = [] } = composeFableLoomPrompt(authored, {
+    loom, cameraMovement: role === 'image' || transition ? null : node.cameraMovement,
+  });
+  return { prompt, promptAdditions, missing: authored ? null : missing };
+}
+
 function buildNodePlannedAssets({
   loom, node, depth, temporalSourceNodeId, nodeBlockers,
 }) {
@@ -396,12 +416,9 @@ function buildNodePlannedAssets({
   // 1. Image still asset
   const imageAssetId = productionAssetId({ nodeId: node.id, role: 'image' });
   const imageDependencies = temporalSourceNodeId ? [productionAssetId({ nodeId: temporalSourceNodeId, role: 'image' })] : [];
-  // Readiness reads the authored text: style notes alone never make an empty scene ready.
-  const imagePrompt = node.imagePrompt || node.prose || '';
-  const imageHasPrompt = Boolean(imagePrompt);
-  const imageReady = imageHasPrompt && nodeBlockers.length === 0;
-  const imageBlockers = [...nodeBlockers];
-  if (!imageHasPrompt) imageBlockers.push('Scene has neither imagePrompt nor prose.');
+  const { missing: imageMissing, ...imageText } = plannedAssetPrompt(loom, node, { role: 'image' });
+  const imageBlockers = [...nodeBlockers, ...(imageMissing ? [imageMissing] : [])];
+  const imageReady = imageBlockers.length === 0;
 
   planned.push({
     id: imageAssetId,
@@ -409,7 +426,7 @@ function buildNodePlannedAssets({
     depth,
     type: 'image',
     role: 'image',
-    ...composeFableLoomPrompt(imagePrompt, { loom }),
+    ...imageText,
     temporalSourceNodeId,
     dependencies: imageDependencies,
     existingAssetId: existingStill,
@@ -425,15 +442,9 @@ function buildNodePlannedAssets({
   });
 
   // 2. The clips this scene plays: an entry clip, and for a decision scene a hold loop and one exit per choice
-  const scenePrompt = node.videoPrompt || node.prose || '';
   for (const { role, transition, videoHistoryId } of sceneClipSlots(node)) {
-    const prompt = transition?.description || scenePrompt;
-    const clipBlockers = [...nodeBlockers];
-    if (!prompt) {
-      clipBlockers.push(transition
-        ? 'Transition has no description or scene video prompt.'
-        : 'Scene has neither videoPrompt nor prose for video.');
-    }
+    const { missing, ...clipText } = plannedAssetPrompt(loom, node, { role, transition });
+    const clipBlockers = [...nodeBlockers, ...(missing ? [missing] : [])];
     const clipReady = clipBlockers.length === 0;
     planned.push({
       id: productionAssetId({ nodeId: node.id, role, transitionId: transition?.id }),
@@ -442,7 +453,7 @@ function buildNodePlannedAssets({
       depth,
       type: `video_${role}`,
       role,
-      ...composeFableLoomPrompt(prompt, { loom, cameraMovement: transition ? null : node.cameraMovement }),
+      ...clipText,
       dependencies: [imageAssetId],
       existingAssetId: videoHistoryId,
       status: plannedMediaAssetStatus({
