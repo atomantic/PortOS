@@ -447,6 +447,29 @@ it('drops repeated provider toggles and deletes and releases the lock after reje
   expect(screen.queryByRole('heading', { name: 'Example' })).not.toBeInTheDocument();
 });
 
+it.each([
+  ['the default', 'First', true],
+  ['another provider', 'Second', false],
+])('after deleting %s the banner shows whether a default remains', async (_label, name, clearsDefault) => {
+  vi.clearAllMocks();
+  api.getProviderStatuses.mockResolvedValue({ providers: {} });
+  api.getProviderRuntimes.mockResolvedValue({ runtimes: {} });
+  api.getProviderReadiness.mockResolvedValue({ readiness: {} });
+  api.getProviders.mockResolvedValue({
+    providers: ['First', 'Second'].map(label => ({ id: label.toLowerCase(), name: label, type: 'api', enabled: true, endpoint: 'https://example.invalid', models: ['example-model'] })),
+    activeProvider: 'first',
+  });
+  api.deleteProvider.mockResolvedValue({});
+  await renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: `More actions for ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete provider' })));
+
+  expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+  expect(Boolean(within(screen.getByTestId('default-provider-helper')).queryByText('No default provider configured'))).toBe(clearsDefault);
+});
+
 describe('handleAddSample error handling', () => {
   beforeEach(() => {
     vi.clearAllMocks();

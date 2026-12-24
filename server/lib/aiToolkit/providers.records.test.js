@@ -183,7 +183,7 @@ it('shares provider settings across modes while preserving mode-specific launch 
     expect((await providerService.getActiveProvider()).type).toBe('cli');
     await providerService.deleteProvider('example-tui');
     expect(await providerService.getProviderById('example')).toBeNull();
-    expect((await providerService.getActiveProvider()).id).toBe('remote');
+    expect(await providerService.getActiveProvider()).toBeNull();
   });
 
 it('creates both execution modes of one harness as a pair the toolkit already groups', async () => {
@@ -526,6 +526,26 @@ it('should delete a provider', async () => {
 
     const retrieved = await providerService.getProviderById(newProvider.id);
     expect(retrieved).toBeNull();
+  });
+
+it.each([
+    ['solo', 'solo', null],
+    ['example', 'example-tui', null],
+    ['example-tui', 'example', null],
+    ['solo', 'example', 'solo'],
+  ])('with default %s, deleting %s leaves default %s after a reload', async (activeProvider, deleted, expected) => {
+    const mode = { command: 'example', enabled: true };
+    await writeFile(join(TEST_DATA_DIR, 'providers.json'), JSON.stringify({ activeProvider, providers: {
+      other: { id: 'other', name: 'Other', type: 'api', enabled: true },
+      solo: { id: 'solo', name: 'Solo', type: 'api', enabled: true },
+      example: { ...mode, id: 'example', name: 'Example CLI', type: 'cli' },
+      'example-tui': { ...mode, id: 'example-tui', name: 'Example TUI', type: 'tui' },
+    } }));
+
+    await providerService.deleteProvider(deleted);
+
+    const reload = createProviderService({ dataDir: TEST_DATA_DIR, providersFile: 'providers.json' });
+    expect((await reload.getAllProviders()).activeProvider).toBe(expected);
   });
 
 it('should throw error for duplicate provider', async () => {
