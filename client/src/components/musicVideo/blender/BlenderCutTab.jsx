@@ -13,7 +13,7 @@ const QUALITY_LABELS = { preview: 'Preview', final: 'Final' };
 const shotList = (ids) => (ids.length > 6 ? `${ids.slice(0, 6).join(', ')} and ${formatCount(ids.length - 6)} more` : ids.join(', '));
 
 // What one cut is missing: shots that had no render (black frames), shots whose render was out
-// of date when it was cut, and shots rendered again since (the cut still shows their old picture).
+// of date when it was cut, and shots rendered since it was started (the cut still shows their old picture, or black).
 function CutWarnings({ cut }) {
   const missing = cut.missing || [];
   const stale = cut.stale || [];
@@ -25,7 +25,7 @@ function CutWarnings({ cut }) {
       {stale.length > 0 && <p className="break-words">{formatCount(stale.length)} {stale.length === 1 ? 'shot was' : 'shots were'} out of date when this was cut: {shotList(stale)}.</p>}
       {rerendered.length > 0 && (
         <p className="break-words">
-          {formatCount(rerendered.length)} {rerendered.length === 1 ? 'shot was' : 'shots were'} rendered again after this cut: {shotList(rerendered)}. Assemble a new cut to see {rerendered.length === 1 ? 'it' : 'them'}.
+          {formatCount(rerendered.length)} {rerendered.length === 1 ? 'shot' : 'shots'} finished rendering after this cut was started: {shotList(rerendered)}. Assemble a new cut to see {rerendered.length === 1 ? 'it' : 'them'}.
         </p>
       )}
     </div>
