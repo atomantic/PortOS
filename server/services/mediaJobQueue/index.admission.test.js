@@ -229,7 +229,7 @@ describe('mediaJobQueue', () => {
   });
 
   it.each([
-    ['the peer input list has a different length', (source) => ({ inputAssets: [] })],
+    ['the peer input list has a different length', () => ({ inputAssets: [] })],
     ['the peer input has the wrong role', (source) => ({ inputAssets: [{ role: 'sourceImage', path: source }] })],
     ['the peer input is a different file', (source) => ({ inputAssets: [{ role: 'referenceImages', path: join(tempDataDir, 'images', 'other.png') }] })],
   ])('refuses a reviewed edit to a peer when %s', async (_label, inputs) => {
@@ -244,7 +244,10 @@ describe('mediaJobQueue', () => {
     expect(stubs.generateImageRemote).not.toHaveBeenCalled();
   });
 
-  it('settles a reviewed snapshot once its provider finishes with its input settled so cleanup can remove it', async () => {
+  it.each([
+    ['completed', { filename: 'edited.png' }],
+    ['failed', { error: 'synthetic failure' }],
+  ])('releases a reviewed snapshot for cleanup once its provider has %s', async (outcome, payload) => {
     const source = join(tempDataDir, 'images', 'reviewed.png');
     mkdirSync(join(tempDataDir, 'images'), { recursive: true });
     writeFileSync(source, 'reviewed bytes');
@@ -252,11 +255,11 @@ describe('mediaJobQueue', () => {
     stubs.generateImage.mockResolvedValue({});
     const job = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'edit', referenceImagePaths: [source], reviewedReferenceDigest: digest } });
     await waitFor(() => stubs.generateImage.mock.calls.length === 1);
-    const id = mediaJobQueue.getJob(job.jobId).params.reviewedReferenceSnapshot;
-    imageGenEvents.emit('failed', { generationId: job.jobId, error: 'synthetic failure', inputProcessSettled: true });
-    await waitFor(() => mediaJobQueue.getJob(job.jobId).status === 'failed');
-    await flush();
-    expect(JSON.parse(readFileSync(join(tempDataDir, 'imageRefs', `snapshot-${id.snapshotId}.json`), 'utf8')).state).toBe('settled');
+    const { snapshotId } = mediaJobQueue.getJob(job.jobId).params.reviewedReferenceSnapshot;
+    const snapshotState = () => JSON.parse(readFileSync(join(tempDataDir, 'imageRefs', `snapshot-${snapshotId}.json`), 'utf8')).state;
+    expect(snapshotState()).toBe('invoked');
+    imageGenEvents.emit(outcome, { generationId: job.jobId, inputProcessSettled: true, ...payload });
+    await waitFor(() => snapshotState() === 'settled');
   });
 
   it('refuses a replaced snapshot before invoking the provider', async () => {

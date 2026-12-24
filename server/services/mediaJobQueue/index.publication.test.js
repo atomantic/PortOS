@@ -869,20 +869,21 @@ describe('provider quota cooldowns', () => {
   });
 
   it.each([
-    ['an entry with an extra field', ['local', Date.now() + 60 * 60_000, 'extra']],
-    ['an entry with a non-numeric reset', ['local', 'soon']],
-  ])('latches persistence and keeps the snapshot when %s', async (_label, damaged) => {
+    ['is not a list', null],
+    ['has an extra field', ['local', Date.now() + 60 * 60_000, 'extra']],
+    ['has a non-numeric reset', ['local', 'soon']],
+  ])('boots and preserves the snapshot when a saved cooldown %s', async (_label, damaged) => {
     mediaJobQueue.quiesceMediaJobQueue();
     await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'seed' } });
     const path = join(tempDataDir, 'media-jobs.json');
     const store = JSON.parse(readFileSync(path, 'utf8'));
-    store.quotaCooldowns = [['codex', Date.now() + 60 * 60_000], damaged];
+    store.quotaCooldowns = [damaged, ['codex', Date.now() + 60 * 60_000]];
     writeFileSync(path, JSON.stringify(store));
     const damagedSnapshot = readFileSync(path, 'utf8');
 
     await importFresh();
-    await mediaJobQueue.initMediaJobQueue();
     stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
+    await mediaJobQueue.initMediaJobQueue();
     // The latch refuses admission instead of overwriting the damaged file.
     await expect(mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'after restart' } }))
       .rejects.toMatchObject({ code: mediaJobQueue.MEDIA_QUEUE_PERSIST_FAILED });
