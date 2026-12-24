@@ -15,7 +15,7 @@ vi.mock('../aiStatusEvents.js', () => ({ startAIOp }));
 vi.mock('../stageRunner.js', () => ({ runStagedLLM, resolveStageRoute }));
 vi.mock('../universeBuilder.js', () => ({ getUniverse: async () => ({ id: 'example-universe' }) }));
 vi.mock('../pipeline/series.js', () => ({ getSeries: async () => null }));
-const { createLoom, addEpisode, addNode, updateNode, getLoom } = await import('./records.js');
+const { createLoom, addEpisode, addNode, attachNodeImage, mutateLoom, updateLoom, updateNode, getLoom } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const { runEpisodeShotAutopilot, applyEpisodeShots } = await import('./shots.js');
 const { CONTINUITY_CODES, analyzeEpisodeContinuity } = await import('../../lib/fableLoom/fableLoomContinuity.js');
@@ -299,4 +299,54 @@ it('records invalid-plan errors in the run journal', async () => {
   mockPlan(groups);
   expect(await runToTerminal(loom.id, ep, { maxRounds: 1 })).toMatchObject({ status: 'failed', errorStatus: 422, errorCode: 'SHOT_PLAN_INVALID' });
   expect(await getEpisodeShotRun(loom.id, ep)).toMatchObject({ status: 'failed', errorStatus: 422, errorCode: 'SHOT_PLAN_INVALID' });
+});
+
+describe('a save made while shots are planned', () => {
+  // Saves once, during the first provider call of the run.
+  function mockPlanWithSave(groups, save) {
+    mockPlan(groups);
+    const answer = runStagedLLM.getMockImplementation();
+    let saved = false;
+    runStagedLLM.mockImplementation(async (stage, variables) => {
+      if (!saved) {
+        saved = true;
+        await save();
+      }
+      return answer(stage, variables);
+    });
+  }
+
+  it('applies the plan of a story whose main-clip fields disagree', async () => {
+    const { loom, ep, groups } = await setup();
+    await mutateLoom(loom.id, (current) => {
+      Object.assign(current.episodes[0].nodes[0], { videoHistoryId: 'newer', playbackAssets: { entryVideoHistoryId: 'batch' } });
+      return current;
+    });
+    mockPlan(groups);
+    await runEpisodeShotAutopilot(loom.id, ep, { apply: true });
+    expect((await getLoom(loom.id)).episodes[0].nodes).toHaveLength(4);
+  });
+
+  it('applies the plan when an image lands and a scene moves', async () => {
+    const { loom, ep, groups } = await setup();
+    mockPlanWithSave(groups, async () => {
+      await attachNodeImage(loom.id, ep, groups[0].sceneId, { filename: 'gate.png', jobId: 'job-example' });
+      await updateNode(loom.id, ep, groups[1].sceneId, { pos: { x: 40, y: 80 } });
+    });
+    await runEpisodeShotAutopilot(loom.id, ep, { apply: true });
+    expect((await getLoom(loom.id)).episodes[0].nodes).toHaveLength(4);
+  });
+
+  it.each([
+    ['scene text', (loom, ep, sceneId) => updateNode(loom.id, ep, sceneId, { prose: 'The courier leaves.' })],
+    ['a path', (loom, ep, sceneId) => updateNode(loom.id, ep, sceneId, {
+      transitions: loom.episodes[0].nodes[0].transitions.map((t) => ({ ...t, intent: `${t.intent} gate` })),
+    })],
+    ['the series plan', (loom) => updateLoom(loom.id, { seriesPlan: { storyArc: 'A new arc.' } })],
+  ])('refuses the plan after an edit to %s', async (_label, save) => {
+    const { loom, ep, groups } = await setup();
+    mockPlanWithSave(groups, () => save(loom, ep, groups[0].sceneId));
+    await expect(runEpisodeShotAutopilot(loom.id, ep, { apply: true })).rejects.toMatchObject({ status: 409, code: 'SHOT_PLAN_STALE' });
+    expect((await getLoom(loom.id)).episodes[0].nodes).toHaveLength(3);
+  });
 });

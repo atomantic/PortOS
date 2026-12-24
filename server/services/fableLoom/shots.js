@@ -9,9 +9,11 @@ import { analyzeEpisodeOutline, outlineFromScenes } from '../../lib/fableLoom/fa
 import { findLoomUniverse } from './linkedRecords.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
 import { getLoom, findEpisode, mutateLoom } from './records.js';
+import { editorialEpisodeContent } from './sanitize.js';
 import { createLoomAiStatus } from './weaveShared.js';
 
-const fingerprint = (loom, episode) => createHash('sha256').update(JSON.stringify({ episode, seriesPlan: loom.seriesPlan, protagonist: loom.protagonistCharacterId })).digest('hex');
+// Authored content only: a render that lands or a scene moved on the canvas does not make a plan stale.
+const fingerprint = (loom, episode) => createHash('sha256').update(JSON.stringify({ episode: editorialEpisodeContent(episode), seriesPlan: loom.seriesPlan, protagonist: loom.protagonistCharacterId })).digest('hex');
 const requireSource = async (id, episodeId) => {
   const loom = await getLoom(id);
   if (!loom) throw new ServerError('Story not found', { status: 404 });

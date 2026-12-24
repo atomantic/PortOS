@@ -49,6 +49,13 @@ async function assertRefsExist({ universeId, seriesId } = {}) {
   }
 }
 
+// An old record can name two main clips for one scene. Reads and writes both settle it, so a fingerprint
+// taken before an AI call matches the one taken at save.
+const withSettledClips = (loom) => ({
+  ...loom,
+  episodes: loom.episodes.map((episode) => ({ ...episode, nodes: episode.nodes.map(withSettledMainClip) })),
+});
+
 const requireLoomRaw = async (id) => {
   if (!isValidLoomId(id)) throw notFound();
   const loom = sanitizeLoom(await readRaw(id));
@@ -94,7 +101,7 @@ export async function listLoomSummaries({ seriesId } = {}) {
 export async function getLoom(id, { includeDeleted = false } = {}) {
   if (!isValidLoomId(id)) return null;
   const loom = sanitizeLoom(await readRaw(id));
-  return loom && (includeDeleted || !loom.deleted) ? loom : null;
+  return loom && (includeDeleted || !loom.deleted) ? withSettledClips(loom) : null;
 }
 
 const assertParticipationConfigured = ({ participationMode, audienceCommunicationMedium }) => {
@@ -153,11 +160,7 @@ export async function createLoom({
 export async function mutateLoom(id, mutator) {
   if (!isValidLoomId(id)) throw notFound();
   const result = await queueLoomWrite(id, async () => {
-    const stored = await requireLoomRaw(id);
-    const current = {
-      ...stored,
-      episodes: stored.episodes.map((episode) => ({ ...episode, nodes: episode.nodes.map(withSettledMainClip) })),
-    };
+    const current = withSettledClips(await requireLoomRaw(id));
     const currentEditorialSignature = editorialContentSignature(current);
     const currentDeliverySignature = deliveryContentSignature(current);
     const outlinesBefore = matchingOutlines(current);

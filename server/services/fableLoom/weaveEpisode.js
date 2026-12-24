@@ -16,6 +16,7 @@ import {
 } from '../../lib/fableLoom/fableLoomOutline.js';
 import { audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { LOOM_LIMITS, findEpisode, findNode, mutateLoom } from './records.js';
+import { editorialContentSignature } from './sanitize.js';
 import { asLoomFormat, sceneFormatContract } from '../../lib/fableLoom/fableLoomFormats.js';
 import { isStr } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, runLoomAi } from './weaveShared.js';
@@ -113,25 +114,6 @@ const remapEvolutionEvidence = (loom, episodeId, idByKey) => {
   }
 };
 
-const episodeOutlineFingerprint = (loom, episode) => JSON.stringify({
-  loom: {
-    name: loom.name,
-    logline: loom.logline,
-    premise: loom.premise,
-    format: loom.format,
-    universeId: loom.universeId,
-    seriesId: loom.seriesId,
-    protagonistCharacterId: loom.protagonistCharacterId,
-    protagonistWardrobeId: loom.protagonistWardrobeId,
-    protagonistWardrobeLocked: loom.protagonistWardrobeLocked,
-    seriesPlan: loom.seriesPlan,
-  },
-  episodes: loom.episodes.map(({ id, number, title, synopsis, startNodeId, nodes, storyOutline }) => ({
-    id, number, title, synopsis, startNodeId, nodes, storyOutline,
-  })),
-  episodeId: episode.id,
-});
-
 const outlineInvalidError = (analysis, message = 'The episode outline must be valid before teleplay expansion') => {
   const firstIssue = analysis?.issues?.find((issue) => issue.severity === 'error');
   return new ServerError(firstIssue ? `${message}: ${firstIssue.message}` : message, {
@@ -146,7 +128,7 @@ export async function generateEpisodeOutline(loomId, episodeId, {
 } = {}) {
   const loom = await requireLoom(loomId);
   const episode = findEpisode(loom, episodeId);
-  const sourceFingerprint = episodeOutlineFingerprint(loom, episode);
+  const sourceFingerprint = editorialContentSignature(loom);
   const canonDigest = await buildCanonDigest(loom);
   const { content, runId } = await runLoomAi('fableloom-outline-episode', {
     storyContext: storyContext(loom, episode),
@@ -180,7 +162,7 @@ export async function generateEpisodeOutline(loomId, episodeId, {
     },
   };
   const updated = await mutateLoom(loomId, (current) => {
-    if (episodeOutlineFingerprint(current, findEpisode(current, episodeId)) !== sourceFingerprint) {
+    if (editorialContentSignature(current) !== sourceFingerprint) {
       throw new ServerError('The episode changed while its outline was being drafted', {
         status: 409,
         code: 'LOOM_CHANGED_DURING_GENERATION',
@@ -268,7 +250,7 @@ export async function weaveEpisode(loomId, episodeId, {
   if (episode.nodes.length && !replace) {
     throw new ServerError('Episode already has scenes — pass replace to regenerate', { status: 409, code: 'EPISODE_NOT_EMPTY' });
   }
-  const sourceFingerprint = episodeOutlineFingerprint(loom, episode);
+  const sourceFingerprint = editorialContentSignature(loom);
   const canonDigest = await buildCanonDigest(loom);
   const { content, runId } = await runLoomAi('fableloom-weave-episode', {
     storyContext: storyContext(loom, episode),
@@ -364,7 +346,7 @@ export async function weaveEpisode(loomId, episodeId, {
   }
   const updated = await mutateLoom(loomId, (current) => {
     const ep = findEpisode(current, episodeId);
-    if (episodeOutlineFingerprint(current, ep) !== sourceFingerprint) {
+    if (editorialContentSignature(current) !== sourceFingerprint) {
       throw new ServerError('The episode changed while its teleplay was being woven', {
         status: 409,
         code: 'LOOM_CHANGED_DURING_GENERATION',
