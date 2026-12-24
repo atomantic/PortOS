@@ -47,7 +47,7 @@ import * as api from '../services/apiWorldBuilder.js';
 import { createCatalogIngredient } from '../services/apiCatalog';
 import { promoteFilm } from '../services/apiCodeAnimation.js';
 import { getProviderCatalog } from '../services/apiProviders.js';
-import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog';
+import { __resetProviderCatalogCache, invalidateProviderCatalog } from '../hooks/useProviderCatalog';
 import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
 
 const ID = 'world-1';
@@ -834,6 +834,11 @@ describe('World Project workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Use one agent for all roles' }));
       const agent = { providerId: 'example-cli', model: null, effort: 'high' };
       expect(api.setWorldRoles).toHaveBeenCalledWith(ID, { concept: agent, animator: agent, director: agent, editor: agent }, { silent: true });
+
+      // Turned off since it was picked: it fills nothing.
+      getProviderCatalog.mockResolvedValue({ activeProvider: 'terminal', presets: [{ ...preset('example-cli', 'Example CLI', false, true), enabled: false }] });
+      await act(async () => invalidateProviderCatalog());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Use one agent for all roles' })).toBeDisabled());
     });
 
     it('changes nothing when the active provider can do every job', async () => {
