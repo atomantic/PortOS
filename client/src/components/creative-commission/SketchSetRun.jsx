@@ -10,7 +10,7 @@ import MediaPreview from '../media/MediaPreview';
 import { normalizeImage } from '../media/normalize';
 import SentPromptPanel from '../media/SentPromptPanel';
 import CollapsibleText from '../ui/CollapsibleText';
-import { mediaRef, sketchReaction } from '../ideas/ideaRows';
+import { canTryAgain, mediaRef, sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import SketchSeed from './SketchSeed.jsx';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
@@ -66,6 +66,10 @@ function SketchTile({ sketch, onOpen, onRate }) {
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
         <SketchSeed sketch={sketch} />
         <SentPrompt id={sketch.id} />
+        {canTryAgain(sketch) && (
+          <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} aria-label={`Open to try again: ${sketch.title}`}
+            className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open to try again</Link>
+        )}
         {sketch.status !== 'failed' && !WAITING[sketch.status] && (
           <div className="mt-auto pt-1">
             <RunFeedback sketch runId={sketch.id} name={sketch.title} onRate={onRate} current={sketchReaction(sketch)} />

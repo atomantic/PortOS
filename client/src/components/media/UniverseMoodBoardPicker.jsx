@@ -74,7 +74,7 @@ export default function UniverseMoodBoardPicker({
           <label htmlFor={`${idPrefix}-universe`} className={labelClass}>{universeLabel}</label>
           <select id={`${idPrefix}-universe`} value={universeId} onChange={(e) => onUniverseChange(e.target.value)} className={inputClass}>
             <option value="">No universe</option>
-            {!universeKnown && <option value={universeId}>{universeId}</option>}
+            {!universeKnown && <option value={universeId}>{loaded ? 'Universe not found' : universeId}</option>}
             {sortByLabel(universes).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </div>
@@ -83,7 +83,7 @@ export default function UniverseMoodBoardPicker({
           <select id={`${idPrefix}-board`} value={moodBoardChoice} onChange={(e) => onBoardChoiceChange(e.target.value)} className={inputClass}>
             <option value={BOARD_FOLLOW_UNIVERSE}>Universe&apos;s linked board</option>
             <option value={BOARD_NONE}>No mood board</option>
-            {!boardKnown && <option value={moodBoardChoice}>{moodBoardChoice}</option>}
+            {!boardKnown && <option value={moodBoardChoice}>{loaded ? 'Mood board not found' : moodBoardChoice}</option>}
             {sortByLabel(boards).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>

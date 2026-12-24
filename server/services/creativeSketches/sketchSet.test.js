@@ -388,8 +388,21 @@ describe('pausing or deleting a commission with a sketch set', () => {
     await updateCommission(id, { enabled: false });
     await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
     answer();
-    expect(await run).toMatchObject({ status: 'completed', run: { status: 'completed', reason: expect.stringMatching(/paused/) } });
+    expect(await run).toMatchObject({ status: 'completed', rendering: false, reason: expect.stringMatching(/paused before/), run: { status: 'completed', reason: expect.stringMatching(/paused before/) } });
     expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual([canceled]);
+  });
+
+  it('says so when the pause came between two renders, beside a text that was written', async () => {
+    f.reply = items('image', 'image', 'text');
+    const { id } = await createCommission({ ...input({ image: 2, text: 1 }), enabled: true });
+    const queue = f.enqueue.getMockImplementation();
+    f.enqueue.mockImplementationOnce(async (job) => {
+      await updateCommission(id, { enabled: false });
+      await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+      return queue(job);
+    });
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'completed', rendering: false, reason: expect.stringMatching(/paused while/) });
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['failed', 'failed', 'ready']));
   });
 
   it('finishes the tune it is making and starts no other', async () => {

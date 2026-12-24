@@ -15,14 +15,14 @@ vi.mock('../../services/apiMoodBoard.js', () => ({
 
 import UniverseMoodBoardPicker, { useStyleSourceLists, BOARD_FOLLOW_UNIVERSE } from './UniverseMoodBoardPicker';
 
-function Harness() {
+function Harness({ universeId = '', moodBoardChoice = BOARD_FOLLOW_UNIVERSE }) {
   const lists = useStyleSourceLists();
   return (
     <MemoryRouter>
       <UniverseMoodBoardPicker
         lists={lists}
-        universeId=""
-        moodBoardChoice={BOARD_FOLLOW_UNIVERSE}
+        universeId={universeId}
+        moodBoardChoice={moodBoardChoice}
         onUniverseChange={() => {}}
         onBoardChoiceChange={() => {}}
         idPrefix="t"
@@ -46,6 +46,14 @@ describe('UniverseMoodBoardPicker', () => {
     await act(async () => {});
     expect(screen.getByText(/No mood boards yet/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('names a stored universe or board that no longer exists instead of showing its id', async () => {
+    render(<Harness universeId="u-gone" moodBoardChoice="b-gone" />);
+    expect(screen.getByRole('option', { name: 'u-gone' })).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByRole('option', { name: 'Universe not found' }).selected).toBe(true);
+    expect(screen.getByRole('option', { name: 'Mood board not found' }).selected).toBe(true);
   });
 
   it('shows a load error with Retry — not "No mood boards yet" — when any list read fails', async () => {

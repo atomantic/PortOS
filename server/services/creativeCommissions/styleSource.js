@@ -44,6 +44,11 @@ async function orSkipMissing(label, promise, fallback) {
   });
 }
 
+/** What the run history says when the look of a commission was gone, or null. */
+export const missingLookNote = (styleSource) => (styleSource?.missing.length
+  ? `The ${styleSource.missing.join(' and ')} of this commission no longer exist${styleSource.missing.length > 1 ? '' : 's'}, so this run did not get that look. Choose another one in the configuration.`
+  : null);
+
 /**
  * Render resolved style inputs into the bounded art-direction base. Pure.
  * Returns '' when there is nothing to say.
@@ -93,12 +98,12 @@ function renderStyleMood({ universe, board }) {
 /**
  * Resolve a commission's configured universe / mood board. Returns null when
  * neither is configured, else
- * `{ universeId, universeName, moodBoardId, moodBoardName, universeMissing, text, mood, images }`.
+ * `{ universeId, universeName, moodBoardId, moodBoardName, universeMissing, missing, text, mood, images }`.
  * `images` is `[{ kind: 'image' | 'image-ref', filename, label, origin }]` —
  * filenames only, never absolute paths, since it is persisted on the project.
  * `universeMissing` is true when the configured universe no longer exists, so
  * the directive drops it from the planner's scope instead of pointing a series
- * at a deleted universe.
+ * at a deleted universe. `missing` names each source that no longer exists.
  *
  * `lookOnly` is for a writer that gets text alone and must find its own subjects: no
  * image list, and a board with a composed style sends that instead of its item notes,
@@ -124,7 +129,8 @@ export async function resolveCommissionStyleSource(commission, { lookOnly = fals
     )
     : noBoard;
   const universeMissing = !!universeId && !universe;
-  if (!universe && !board && !universeMissing) return null;
+  const missing = [...(universeMissing ? ['universe'] : []), ...(moodBoardId && !board ? ['mood board'] : [])];
+  if (!universe && !board && !missing.length) return null;
   const images = [...universeImages, ...boardImages];
   const look = lookOnly && isNonBlankStr(board?.stylePrompt)
     ? { name: board.name, stylePrompt: board.stylePrompt, styleNegative: board.styleNegative } : board;
@@ -135,6 +141,7 @@ export async function resolveCommissionStyleSource(commission, { lookOnly = fals
     moodBoardId: board ? moodBoardId : null,
     moodBoardName: board?.name || null,
     universeMissing,
+    missing,
     text,
     mood: renderStyleMood({ universe, board }),
     images: images.map(({ kind, filename, label, origin }) => ({ kind, filename, label, origin })),

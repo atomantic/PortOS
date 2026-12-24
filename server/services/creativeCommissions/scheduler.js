@@ -304,6 +304,7 @@ async function resolveMusicTasteRecipe(commission) {
  * tick whose sketch set is still being written records a run (tagged with its
  * trigger). Every path returns an outcome:
  *   { status: 'started', projectId, run }
+ *   { status: 'completed', reason, rendering, sketchIds, run } for a sketch set, `rendering` while something is still being made
  *   { status: 'skipped', reason, run }
  *   { status: 'failed',  error, run }
  */
@@ -367,12 +368,12 @@ async function fireCommission(commission, trigger) {
 
     if (commission.sketchSet) {
       const { runSketchSet } = await import('../creativeSketches/sketchSet.js');
-      const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
+      const { runId, sketchIds, status, reason, rendering, note, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
       // The set being written answers this tick, so nothing is blocked.
       if (busy && trigger === 'schedule') return { status, reason, run: null };
       if (status === 'skipped') return skipBecause(reason);
       if (status === 'failed') return fail(reason, { id: runId, sketchIds });
-      return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
+      return outcome({ status, reason, rendering, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, note, trigger, sketchIds }));
     }
 
     // Resolve the output-type adapter (#2769). Every supported type (video,
@@ -410,7 +411,7 @@ async function fireCommission(commission, trigger) {
     // gap tracked on #2657.
     const [
       { createProject }, { advanceAfterPlanStepSettled }, { defaultVideoModelId },
-      { composeCommissionStyleSpec, resolveCommissionStyleSource },
+      { composeCommissionStyleSpec, missingLookNote, resolveCommissionStyleSource },
     ] = await Promise.all([
       import('../creativeDirector/local.js'),
       import('../creativeDirector/planAdvance.js'),
@@ -489,6 +490,7 @@ async function fireCommission(commission, trigger) {
       trigger,
       projectId: project.id,
       promptUsed: directive.goal,
+      note: missingLookNote(styleSource),
       ...(renderPrompt ? { renderPrompt } : {}),
       ...(startedTasteRecipe ? { tasteRecipe: startedTasteRecipe } : {}),
       ...(startedMusicGeneration ? { musicGeneration: startedMusicGeneration } : {}),

@@ -488,6 +488,14 @@ describe('recordCommissionRun', () => {
     expect(next.skippedCount).toBe(1);
   });
 
+  it('keeps what a finished run went without, and its reason in the list', async () => {
+    const created = await createCommission(validInput());
+    await recordCommissionRun(created.id, { status: 'completed', sketchIds: ['s-1'], reason: 'The model wrote 1 of 2 sketches.', note: 'No look.' });
+    const [listed] = await listCommissions();
+    expect(listed.runs[0]).toMatchObject({ reason: 'The model wrote 1 of 2 sketches.', note: 'No look.' });
+    expect(listed.lastOutcome).toMatchObject({ state: 'completed', reason: 'The model wrote 1 of 2 sketches.' });
+  });
+
   it('announces a streak that began before skips were counted', async () => {
     const created = await createCommission(validInput());
     const legacy = { id: 'run-old', status: 'skipped', reason: 'budget', trigger: 'schedule', ranAt: '2026-01-01T00:00:00.000Z' };

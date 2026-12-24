@@ -22,6 +22,7 @@ import { ExternalLink, Film, Trash2 } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
 import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
+import { stepResultLink } from '../../lib/creativeDirectorPlan.js';
 import { timeAgo } from '../../lib/formatters';
 
 import { canRemoveCommissionRun } from '../../../../server/lib/creative/creativeCommissionSpec.js';
@@ -63,6 +64,12 @@ function lengthNote(project) {
   const set = project.targetDurationSeconds;
   if (played >= set - 1) return `${played} seconds`;
   return `${played} seconds. You set ${set}, but the ${isTrack ? 'music engine made a shorter track' : 'renderer made a shorter clip'}.`;
+}
+
+// The series a finished series run made. Its project has no picture or video of its own to show.
+function seriesLink(project) {
+  if (project?.status !== 'complete' || project.directive?.constraints?.targetAbility !== 'series') return null;
+  return (project.plan?.steps || []).map(stepResultLink).find((link) => link?.label === 'Open series') || null;
 }
 
 // A reaction from while the run was made still steers the next one, so it stays on the card until the finished work has its own.
@@ -191,6 +198,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   const length = lengthNote(project);
+  const series = preview.kind === 'none' ? seriesLink(project) : null;
   const reason = (launchProblem && (r.reason || r.error)) || (SAYS_WHY.includes(project?.status) && project.failureReason);
   return (
     <div
@@ -213,6 +221,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
           >
             Open Synth draft
           </Link>
+        ) : series ? (
+          <Link to={series.to} className="port-btn port-btn-secondary my-4 inline-flex min-h-11">{series.label}</Link>
         ) : project ? (
           <ProjectPreview project={project} to={`/creative-director/${encodeURIComponent(r.projectId)}`} />
         ) : (
@@ -248,6 +258,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
         </div>
 
         {reason && <p className="text-xs text-port-text break-words"><RunReason reason={reason} /></p>}
+        {r.note && <p className="text-xs text-port-warning break-words">{r.note}</p>}
 
         {sketches}
 

@@ -164,11 +164,39 @@ describe('RenderHistory render state', () => {
   });
 });
 
+describe('RenderHistory series run', () => {
+  const mount = (status) => render(
+    <MemoryRouter>
+      <RenderHistory
+        runs={[{ id: 'run-series', ranAt: new Date().toISOString(), status: 'started', projectId: 'cd-series', note: 'The universe no longer exists.' }]}
+        feedback={[]} projectsLoading={false}
+        projectsById={new Map([['cd-series', {
+          id: 'cd-series', status, directive: { constraints: { targetAbility: 'series' } },
+          plan: { steps: [{ stepId: 'a', toolName: 'pipeline_createSeries', status: 'done', result: { id: 'ser-1' } }] },
+        }]])}
+      />
+    </MemoryRouter>,
+  );
+
+  it('opens the series of a finished run, and says what the run went without', () => {
+    mount('complete');
+    expect(screen.getByRole('link', { name: 'Open series' })).toHaveAttribute('href', '/pipeline/series/ser-1');
+    expect(screen.queryByText('project preview')).not.toBeInTheDocument();
+    expect(screen.getByText('The universe no longer exists.')).toBeInTheDocument();
+  });
+
+  it('keeps the project preview while the series is being made', () => {
+    mount('rendering');
+    expect(screen.queryByRole('link', { name: 'Open series' })).not.toBeInTheDocument();
+    expect(screen.getByText('project preview')).toBeInTheDocument();
+  });
+});
+
 describe('RenderHistory sketch sets', () => {
   const run = { id: 'run-set', ranAt: new Date().toISOString(), status: 'completed', projectId: null, sketchIds: ['s-image', 's-text', 's-late', 's-bad'] };
   const sketch = (id, kind, status, patch) => ({ id, run_id: run.id, kind, status, title: `Title ${id}`, premise: `Premise ${id}`, ...patch });
   const sketches = [
-    sketch('s-bad', 'image', 'failed', { failure_reason: 'The queue refused it' }),
+    sketch('s-bad', 'image', 'failed', { failure_reason: 'The queue refused it', source: 'commission', source_name: 'Daily sketches' }),
     sketch('s-late', 'clip', 'queued'),
     sketch('s-text', 'text', 'ready', { excerpt: 'The dog came back wearing it.' }),
     sketch('s-image', 'image', 'ready', { media_key: 'image:pier.png', rating: 'good', note: 'The rust.', rated_at: 'now' }),
@@ -187,6 +215,7 @@ describe('RenderHistory sketch sets', () => {
     expect(screen.getByText('The dog came back wearing it.')).toBeInTheDocument();
     expect(screen.getByText('Waiting to render…')).toBeInTheDocument();
     expect(screen.getByText('The queue refused it')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Open to try again/ }).map((el) => el.getAttribute('href'))).toEqual(['/creative-commission?sketch=s-bad']);
     expect(screen.getByRole('button', { name: 'Like Title s-image' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
