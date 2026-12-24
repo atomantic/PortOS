@@ -48,15 +48,17 @@ function WorldProjectPage({ id }) {
   const saved = (next) => updateData((current) => current?.updatedAt > next.updatedAt ? current : next, { reconcilePending: true });
   // Unsaved edits live here so they survive a tab switch: settings, shots, lights, items and instructions.
   const [draft, setDraft] = useState({});
+  const [itemDrafts, setItemDrafts] = useState({});
   const [direction, setDirection] = useState(null);
   const [briefs, setBriefs] = useState(NO_BRIEFS);
   const briefProps = (kind) => ({ brief: briefs[kind], setBrief: (text) => setBriefs((current) => ({ ...current, [kind]: text })) });
   useRecordTitle(project?.name);
   // Leaving the world would drop these edits, so it asks first; a tab of the same world keeps them.
   const unsaved = project ? [overviewEdited(project, draft) && 'settings', direction && 'shots and lights',
-    hasUnsentBrief(project, briefs) && 'instructions', Object.values(adding).some((item) => Object.values(item || {}).some(Boolean)) && 'new item'].filter(Boolean) : [];
+    hasUnsentBrief(project, briefs) && 'instructions', Object.values(adding).some((item) => Object.values(item || {}).some(Boolean)) && 'new item',
+    Object.keys(itemDrafts).length > 0 && 'item details'].filter(Boolean) : [];
   const leaveGuard = useUnsavedChangesGuard(unsaved.length > 0, { scopePath: worldProjectPath(id) });
-  const discardEdits = () => { setDraft({}); setDirection(null); setBriefs(NO_BRIEFS); setAdding({}); };
+  const discardEdits = () => { setDraft({}); setDirection(null); setBriefs(NO_BRIEFS); setAdding({}); setItemDrafts({}); };
   const back = <Link to="/world-builder" className="port-btn port-btn-secondary"><ArrowLeft size={14} aria-hidden="true" /> All worlds</Link>;
 
   if (!project) {
@@ -86,7 +88,7 @@ function WorldProjectPage({ id }) {
       <WorldAgentNotice project={project} onSaved={saved} />
       <TabPanel prefix="world-project-panel" tabId={tab} className="min-w-0">
         {tab === 'assets'
-          ? <WorldAssetsTab refresh={refetch} project={project} adding={adding} setAdding={setAdding} {...briefProps('concept')} onSaved={saved} />
+          ? <WorldAssetsTab refresh={refetch} project={project} adding={adding} setAdding={setAdding} itemDrafts={itemDrafts} setItemDrafts={setItemDrafts} {...briefProps('concept')} onSaved={saved} />
           : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={saved} />
             : tab === 'scene'

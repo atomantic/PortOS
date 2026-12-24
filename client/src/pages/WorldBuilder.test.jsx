@@ -876,6 +876,24 @@ describe('Assets', () => {
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'prepare', target: { type: 'concept', catalogId: 'fish' }, redraw: 'front' }, { silent: true });
   });
 
+  it('keeps typed item details when the drawer closes, says so on the card and asks before leaving the world', async () => {
+    api.getWorldProject.mockResolvedValue(fish());
+    renderAt(`/world-builder/${ID}/assets/fish`);
+    const text = async () => within(await screen.findByRole('dialog')).getByLabelText('What does it look like?');
+    await userEvent.type(await text(), ' With glasses.');
+    await userEvent.click(screen.getByRole('button', { name: 'Close item' }));
+    const card = within(screen.getByRole('article', { name: 'Sister' }));
+    expect(card.getByText(/Not saved: your changes/)).toBeInTheDocument();
+    // The model would be made from the old text.
+    expect(card.getByRole('button', { name: 'Make the model' })).toBeDisabled();
+    await userEvent.click(card.getByRole('link', { name: 'Sister' }));
+    expect(await text()).toHaveValue('A spotted fish. With glasses.');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close item' }));
+    expect(card.queryByText(/Not saved/)).toBeNull();
+    expect(card.getByRole('button', { name: 'Make the model' })).toBeEnabled();
+  });
+
   it('searches existing objects within Add, links one without creating it and stays in the world', async () => {
     api.addWorldConcept.mockResolvedValue(project({ conceptItems: [{ catalogId: 'lamp', type: 'object', approved: true,
       item: worldItem({ id: 'lamp', name: 'Lamp', type: 'object' }) }] }));

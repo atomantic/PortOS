@@ -95,14 +95,14 @@ export function ItemStatus({ item, inDrawer }) {
   );
 }
 
-export function NextStep({ project, subject, act, busy, blocked, tone }) {
+export function NextStep({ project, subject, act, busy, blocked, edited, tone }) {
   const { catalogId, item: { path } } = subject;
   const ref = useSwapFocus(path.action);
   const stop = path.action === 'stop';
   const cls = `port-btn port-btn-${stop ? 'secondary' : tone} grow`;
   if (path.action === 'edit' || path.action === 'show') return <Link ref={ref} to={worldItemPath(project.id, catalogId)} className={cls}>{path.label}</Link>;
   return (
-    <button ref={ref} type="button" className={cls} disabled={busy || (!stop && path.action !== 'save' && blocked)}
+    <button ref={ref} type="button" className={cls} disabled={busy || (!stop && (edited || (path.action !== 'save' && blocked)))}
       onClick={() => act(() => stop ? cancelWorldRun(project.id, path.activeId, { silent: true })
         : startWorldRun(project.id, { kind: 'prepare', target: { type: 'concept', catalogId } }, { silent: true }))}>
       {path.label}
@@ -142,6 +142,7 @@ export default function WorldItemCard(props) {
           <Link to={worldItemPath(project.id, catalogId)} className="after:absolute after:inset-0 after:rounded-xl hover:text-port-accent">{item.name}</Link>
         </h3>
         {!subject.approved && <p className="text-xs text-port-text-muted">Left out of Make all models</p>}
+        {props.edited && <p className="text-xs text-port-warning">Not saved: your changes to this item. Open it to save or undo them.</p>}
         <ItemStatus item={item} />
         <div className="relative flex flex-wrap gap-2">
           <NextStep {...props} />

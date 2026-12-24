@@ -65,9 +65,8 @@ function ModelPictures({ model, locked, refresh }) {
 }
 
 function ItemDetails(props) {
-  const { project, subject, busy, act, refresh } = props;
+  const { project, subject, busy, act, refresh, draft, setDraft } = props;
   const { catalogId, item } = subject;
-  const [draft, setDraft] = useState({});
   const dirty = Object.keys(draft).length > 0;
   const tooLong = isTextOverLimit(draft.description || '', 2000);
   const locked = busy || Boolean(item.path.activeId);
@@ -86,7 +85,7 @@ function ItemDetails(props) {
       {item.model && <ModelPictures key={item.model.buildId} model={item.model} locked={locked} refresh={refresh} />}
       {showButton && <div className="space-y-2">
         {item.path.action === 'prepare' && <p className="text-xs text-port-text-muted">Blender uses AI-written code with your permissions. Only build items you trust.</p>}
-        <NextStep {...props} tone="primary" busy={busy || dirty} />
+        <NextStep {...props} tone="primary" edited={dirty} />
         {props.blocked && !locked && item.path.action === 'prepare' && <Link className="block text-port-accent" to={worldProjectPath(project.id, 'settings')}>Check the AI and Blender settings</Link>}
       </div>}
       <form onSubmit={(event) => {
