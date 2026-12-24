@@ -95,7 +95,7 @@ vi.mock('../services/apiFilmDevelopment.js', (importOriginal) => mockApi(importO
 
 vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   ...await importOriginal(),
-  uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
+  uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(), renderTimelineProject: vi.fn(),
   // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
   getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
   // The picture-style editor lists the curated presets; none is needed for these fixtures.

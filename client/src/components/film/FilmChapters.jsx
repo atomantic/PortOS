@@ -1,9 +1,10 @@
 // Add named screenplay chapters and prepare or export chapter or full-film timeline cuts.
 import { useEffect, useId, useState } from 'react';
-import { Link } from '../../lib/router/index.js';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut } from '../../services/apiFilm.js';
+import { renderTimelineProject } from '../../services/apiImageVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
@@ -33,6 +34,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
   const [cut, setCut] = useState({ pending: false });
   const [retry, setRetry] = useState(null);
+  const [startingRender, setStartingRender] = useState(false);
+  const navigate = useNavigate();
   const [showAllCuts, setShowAllCuts] = useState(false);
   const { data: cuts, updateData: updateCuts } = useSocketResource(
     ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
@@ -71,12 +74,26 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       }, { silent: true });
       if (!mounted.current) return;
       setCut({ pending: false });
-      updateCuts(previous => (previous ?? []).map(row => (row.projectId === project.id ? { ...cutRow(project), ...(row.lastRender ? { lastRender: row.lastRender } : {}) } : row)));
+      updateCuts(previous => (previous ?? []).map(row => (row.projectId === project.id ? { ...cutRow(project), ...(row.lastRender ? { lastRender: { ...row.lastRender, olderCut: true } } : {}) } : row)));
       const past = overlaysPastEnd.length;
       if (past) toast.info(`${past} overlay${past === 1 ? '' : 's'} now run${past === 1 ? 's' : ''} past the end`);
       else toast.success('Cut updated');
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });
+    }
+  }
+  // The Video Timeline shows the render's progress and its Cancel.
+  async function renderCut(item) {
+    if (startingRender) return;
+    setStartingRender(true);
+    setCut({});
+    try {
+      await renderTimelineProject(item.projectId, {}, { silent: true }).catch(error => { if (error.code !== 'RENDER_IN_PROGRESS') throw error; });
+      if (mounted.current) navigate(`/media/timeline/${encodeURIComponent(item.projectId)}`);
+    } catch (error) {
+      if (mounted.current) setCut({ error: error.message || 'Could not render this cut.' });
+    } finally {
+      if (mounted.current) setStartingRender(false);
     }
   }
   async function exportTimeline(chapter, retrying = false) {
@@ -188,7 +205,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                       <span className="flex flex-wrap gap-1">
                         {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
-                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
+                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${item.lastRender.olderCut ? 'older render' : 'render'} of ${item.name}`} title={item.lastRender.olderCut ? 'The cut changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{item.lastRender.olderCut ? 'Open older render' : 'Open render'}</Link>}
+                        {item.lastRender?.olderCut && <button type="button" className="port-studio-btn" disabled={startingRender} aria-label={`Render ${item.name}`} onClick={() => renderCut(item)}>Render</button>}
                         {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
                       </span>
                     </li>

@@ -6,18 +6,20 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
+const h = vi.hoisted(() => ({ history: [] }));
 const ROOT = () => lazyTempDataRoot('portos-film-chapter-cut-');
 const isolated = { dataRoot: ROOT };
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
-vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...await importOriginal(), loadHistory: async () => [] }));
+vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...await importOriginal(), loadHistory: async () => h.history }));
 
 const { default: router } = await import('../writersRoom.js');
 const { default: timelineRouter } = await import('../videoTimeline.js');
 const { filmLookPreset } = await import('../../lib/film/filmLook.js');
 const { selectTrackTake } = await import('../../lib/film/soundtrack/takes.js');
 const { getProject, loadProjects } = await import('../../services/videoTimeline/local.js');
+const { timelineCutHash } = await import('../../lib/video/timelineRenders.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', router);
@@ -256,9 +258,18 @@ it('updates a stale cut in place: Film lanes and soundtrack are replaced, overla
   expect(behind.body.error).toMatch(/Reload the cuts/);
   expect((await getProject(cut.body.id)).segments).toHaveLength(2);
 
+  const rendered = async (id, at) => ({ id, createdAt: at, filename: `${id}.mp4`, timelineProjectId: cut.body.id, timelineCutHash: timelineCutHash(await getProject(cut.body.id)) });
+  const lastRender = async () => (await request(app).get(`${base}/film-cuts`)).body[0].lastRender;
+  h.history = [await rendered('before', '2026-01-01T00:00:00.000Z')];
+  expect(await lastRender()).toEqual({ historyId: 'before', at: '2026-01-01T00:00:00.000Z' });
   const done = await request(app).post(url).send({ ...update, expectedUpdatedAt: edited.body.updatedAt });
   expect(done.status).toBe(200);
   expect(done.body.overlaysPastEnd).toEqual([overlay]);
+  // The render still shows the cut from before the update, until the updated cut is rendered.
+  expect(await lastRender()).toEqual({ historyId: 'before', at: '2026-01-01T00:00:00.000Z', olderCut: true });
+  h.history = [await rendered('after', '2026-01-02T00:00:00.000Z'), ...h.history];
+  expect(await lastRender()).toEqual({ historyId: 'after', at: '2026-01-02T00:00:00.000Z' });
+  h.history = [];
   const project = await getProject(cut.body.id);
   expect(project).toMatchObject({
     name: 'Updated Film · Draft 1', segments: [{ assetFile: 'a.png', durationSec: 2 }],
