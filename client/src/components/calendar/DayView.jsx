@@ -9,6 +9,7 @@ import { buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay, calendarDat
 import { HOURS, PX_PER_HOUR, PX_PER_15MIN, START_HOUR, eventKey, getEventPosition, layoutEvents } from './calendarTimeGrid';
 import { formatDateFull, formatHourOfDay, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
+import { useOpeningHour } from './useOpeningHour';
 import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
 import useUrlParams from '../../hooks/useUrlParams';
@@ -26,7 +27,7 @@ export default function DayView({ accounts }) {
   const nextDay = new Date(date);
   nextDay.setDate(nextDay.getDate() + 1);
   const windowEvents = useCalendarWindowEvents(date.toISOString(), nextDay.toISOString());
-  const { events, loading } = windowEvents;
+  const { events, loading, complete, error } = windowEvents;
 
   const navigate = (days) => {
     const d = new Date(date);
@@ -41,6 +42,8 @@ export default function DayView({ accounts }) {
   const timedEvents = useMemo(() => events.filter(e => !e.isAllDay && eventOccursOnDay(e, date)), [events, date]);
   const layout = useMemo(() => layoutEvents(timedEvents, date), [timedEvents, date]);
   const colorMap = useMemo(() => buildSubcalendarColorMap(accounts), [accounts]);
+  const days = useMemo(() => [date], [date]);
+  const gridRef = useOpeningHour({ rangeKey: dateKey, days, events, ready: complete || Boolean(error) });
   const selectedEventKey = searchParams.get('event');
   const selectedEvent = events.find((event) => `${event.accountId}:${event.id}` === selectedEventKey) || null;
 
@@ -115,7 +118,7 @@ export default function DayView({ accounts }) {
           )}
 
           {/* Time grid */}
-          <div className="relative border border-port-border rounded-lg overflow-hidden bg-port-card">
+          <div ref={gridRef} className="relative border border-port-border rounded-lg overflow-hidden bg-port-card">
             {HOURS.map(hour => (
               <div key={hour} className="border-b border-port-border last:border-b-0" style={{ height: PX_PER_HOUR }}>
                 <div className="flex h-full">
