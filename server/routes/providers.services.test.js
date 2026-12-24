@@ -360,6 +360,14 @@ describe('PATCH /api/providers/services/:slug key changes', () => {
     }
   });
 
+  it('leaves a key that a provider holds for itself when the service key changes or is cleared', async () => {
+    const record = { ...claude, envVars: { ANTHROPIC_AUTH_TOKEN: 'example-own-key' } };
+    for (const next of [NEW, null]) {
+      const { provider } = await patchKey(record, { apiKey: OLD }, next);
+      expect(provider.envVars.ANTHROPIC_AUTH_TOKEN).toBe('example-own-key');
+    }
+  });
+
   it('sends a new address to ordinary providers, each by its own protocol', async () => {
     const transports = { anthropic: { baseUrl: 'https://new-anthropic.example.com' }, openai: { baseUrl: 'https://new-openai.example.com/v1' } };
     const api = await patchKey(ordinary, { apiKey: OLD }, undefined, { transports });
