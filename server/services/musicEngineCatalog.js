@@ -1,17 +1,10 @@
-/** Resolve the configured commission selection against live capabilities before creating a project. */
-import { listMusicEngineCapabilities, musicEngineReadinessReason } from './musicEngineCapabilities.js';
+/** Resolve which music engine and model make a track on this install, before any work starts. */
+import { chooseMusicEngine } from '../lib/music/musicEngineChoice.js';
+import { listMusicEngineCapabilities } from './musicEngineCapabilities.js';
 
-export async function resolveMusicEngineSelection({ engineId, modelId } = {}) {
-  const catalog = await listMusicEngineCapabilities();
-  const selectedEngineId = engineId || catalog.defaultEngine;
-  const engine = catalog.engines.find((entry) => entry.id === selectedEngineId);
-  if (!engine) {
-    return { status: 'unavailable', reason: 'music-engine-unavailable' };
-  }
-  const selectedModelId = modelId || engine.defaultModelId;
-  const model = engine.models.find((entry) => entry.id === selectedModelId);
-  const modelReady = !!model && (!engine.fixedModelInstall || engine.modelReadyById?.[model.id] === true);
-  const reason = musicEngineReadinessReason(engine, modelReady);
+/** Without `engineId` and `modelId`, an installed local engine that can make `seconds` is chosen. */
+export async function resolveMusicEngineSelection({ engineId, modelId, seconds } = {}) {
+  const { engine, model, reason } = chooseMusicEngine(await listMusicEngineCapabilities(), { engineId, modelId, seconds });
   if (reason) {
     return {
       status: 'unavailable',
@@ -23,7 +16,9 @@ export async function resolveMusicEngineSelection({ engineId, modelId } = {}) {
     selection: {
       engine: engine.id,
       modelId: model.id,
-      repo: model.repo,
+      // Only a model the user added is named by its repository: an engine refuses a shipped one without its pinned revision.
+      ...(model.userAdded ? { repo: model.repo } : {}),
+      ...(seconds === undefined ? {} : { durationSec: Math.min(seconds, engine.maxDurationSec) }),
     },
   };
 }

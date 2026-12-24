@@ -18,6 +18,7 @@ import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
 import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
+import { commissionSkipReason } from '../../../lib/creative/commissionSkipReasons.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
 
 // No renderer takes a longer single clip: local models end here, and a peer refuses more than 1024 frames.
@@ -181,11 +182,12 @@ async function configureMusicJob(params, ctx, project) {
       provenance: _plannerProvenance,
       ...rest
     } = params || {};
-    return {
-      ...rest,
-      durationSec: directorChoosesLength(project) ? chosenLengthSeconds(project, durationSec) : project.targetDurationSeconds,
-      creativeDirectorMusicBed: { projectId: ctx.projectId },
-    };
+    const { resolveMusicEngineSelection } = await import('../../musicEngineCatalog.js');
+    const { selection, reason } = await resolveMusicEngineSelection({
+      seconds: directorChoosesLength(project) ? chosenLengthSeconds(project, durationSec) : project.targetDurationSeconds,
+    });
+    if (!selection) throw new Error(commissionSkipReason(reason));
+    return { ...rest, ...selection, creativeDirectorMusicBed: { projectId: ctx.projectId } };
   }
   if (typeof context.prompt !== 'string' || !context.prompt.trim()) {
     throw new Error('taste-commission-prompt-unavailable');

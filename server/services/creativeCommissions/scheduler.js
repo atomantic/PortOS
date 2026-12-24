@@ -350,17 +350,16 @@ async function fireCommission(commission, trigger) {
     const tasteResult = await resolveMusicTasteRecipe(commission);
     if (tasteResult?.status === 'unavailable') return skip(tasteResult.reason);
     startedTasteRecipe = tasteResult?.recipe || null;
-    if (startedTasteRecipe) {
+    if (commission.targetAbility === 'music' || commission.targetAbility === 'music-video') {
       const { resolveMusicEngineSelection } = await import('../musicEngineCatalog.js');
       const engineResult = await resolveMusicEngineSelection({
-        engineId: commission.brief.musicTaste.musicEngineId,
-        modelId: commission.brief.musicTaste.musicModelId,
+        engineId: startedTasteRecipe && commission.brief.musicTaste.musicEngineId,
+        modelId: startedTasteRecipe && commission.brief.musicTaste.musicModelId,
+        seconds: commission.generation.lengthSeconds,
       }).catch(() => ({ status: 'unavailable', reason: 'music-engine-unavailable' }));
       if (engineResult.status !== 'ready') return skip(engineResult.reason);
-      startedMusicGeneration = {
-        ...engineResult.selection,
-        durationSec: commission.generation.lengthSeconds,
-      };
+      // Without a taste recipe the length can still be the planner's, so the audio step chooses the engine (creative/tools/media.js).
+      if (startedTasteRecipe) startedMusicGeneration = engineResult.selection;
     }
 
     // NOTE: we deliberately do NOT pre-charge the cos budget here. The planner

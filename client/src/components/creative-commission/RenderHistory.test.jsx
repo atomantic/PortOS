@@ -119,6 +119,15 @@ describe('RenderHistory render state', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('names the engine of a finished track and says when it is shorter than the length that was set', () => {
+    mount({ projectsById: new Map([['cd-done', {
+      id: 'cd-done', status: 'complete', targetDurationSeconds: 180, directive: { constraints: { targetAbility: 'music', generation: {} } },
+      musicBed: { filename: 'example.wav', engine: 'musicgen', modelId: 'example-model', durationSec: 30 },
+    }]]) });
+    expect(screen.getByText('Length: 30 seconds. You set 180, but the music engine made a shorter track.')).toBeInTheDocument();
+    expect(screen.getByText('Music rendered with musicgen · example-model')).toBeInTheDocument();
+  });
+
   it('shows Loading… and no removed grouping while projects load', () => {
     mount({ projectsLoading: true, projectsById: new Map() });
     expect(screen.getAllByText('Loading…').length).toBeGreaterThan(0);

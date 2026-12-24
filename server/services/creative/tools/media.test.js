@@ -27,6 +27,13 @@ const getCommissionMusicContextForProject = vi.fn(async () => null);
 vi.mock('../../creativeCommissions/store.js', () => ({
   getCommissionMusicContextForProject: (...args) => getCommissionMusicContextForProject(...args),
 }));
+const musicEngine = (id, maxDurationSec, more) => ({
+  id, maxDurationSec, platformSupported: true, runtimeReady: true, defaultModelId: `${id}-model`, models: [{ id: `${id}-model`, repo: `example/${id}` }], ...more,
+});
+const musicgen = musicEngine('musicgen', 30);
+const acestep = musicEngine('acestep', 240);
+let musicEngines = [musicgen, acestep];
+vi.mock('../../musicEngineCapabilities.js', () => ({ listMusicEngineCapabilities: async () => ({ defaultEngine: 'musicgen', engines: musicEngines }) }));
 // The real catalog differs per platform. One model lists its frame counts, one has a frame grid, one takes any length.
 vi.mock('../../../lib/mediaModels.js', () => ({
   getDefaultVideoModelId: () => 'example-open',
@@ -684,17 +691,35 @@ describe('audio enqueues', () => {
     expect(getSettings).not.toHaveBeenCalled();
   });
 
-  it('locks a non-taste music commission to its form duration and install renderer', async () => {
-    getProject.mockResolvedValue({
-      id: 'cd-1', targetDurationSeconds: 75,
-      directive: { constraints: { targetAbility: 'music', generation: { lengthSeconds: 75 } } },
+  describe('of a commission without taste', () => {
+    const hosted = musicEngine('gemini-web', 300, { hosted: true });
+    const commission = (targetAbility, targetDurationSeconds, durationMode) => getProject.mockResolvedValue({
+      id: 'cd-1', targetDurationSeconds, directive: { constraints: { targetAbility, generation: { durationMode } } },
     });
-    await run('media_enqueueAudioJob', {
-      prompt: 'a mournful synth score', engine: 'planner-engine', modelId: 'planner-model', durationSec: 5,
-    }, { projectId: 'cd-1' });
-    expect(enqueued().params).toEqual({
-      prompt: 'a mournful synth score', durationSec: 75,
-      creativeDirectorMusicBed: { projectId: 'cd-1' },
+    afterEach(() => { musicEngines = [musicgen, acestep]; });
+    const planned = { prompt: 'a mournful synth score', engine: 'gemini-web', modelId: 'planner-model', repo: 'planner/repo', durationSec: 40 };
+
+    it.each([
+      ['a long track goes to the engine that can make it', 'music', 180, undefined, [musicgen, hosted, acestep], 'acestep', 180],
+      ['a short track stays on the first engine', 'music', 20, undefined, [musicgen, acestep], 'musicgen', 20],
+      ['the only installed engine makes its longest track', 'music', 180, undefined, [musicgen, hosted], 'musicgen', 30],
+      ['an engine that is not installed is passed over', 'music', 20, undefined, [musicEngine('musicgen', 30, { runtimeReady: false }), acestep], 'acestep', 20],
+      ['the bed of a music video', 'music-video', 60, 'manual', [musicgen, acestep], 'acestep', 60],
+      ['the bed of a music video whose length the planner chose', 'music-video', 10, 'auto', [musicgen, acestep], 'acestep', 40],
+    ])('%s', async (_what, ability, seconds, durationMode, engines, id, durationSec) => {
+      musicEngines = engines;
+      commission(ability, seconds, durationMode);
+      await run('media_enqueueAudioJob', planned, { projectId: 'cd-1', targetAbility: ability });
+      expect(enqueued().params).toEqual({
+        prompt: 'a mournful synth score', engine: id, modelId: `${id}-model`, durationSec, creativeDirectorMusicBed: { projectId: 'cd-1' },
+      });
+    });
+
+    it('queues nothing on a hosted engine nobody picked', async () => {
+      musicEngines = [hosted];
+      commission('music', 20);
+      await expect(run('media_enqueueAudioJob', planned, { projectId: 'cd-1' })).rejects.toThrow('not ready on this machine');
+      expect(enqueueJob).not.toHaveBeenCalled();
     });
   });
 

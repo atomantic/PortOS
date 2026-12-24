@@ -3,15 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: vi.fn(),
 }));
-vi.mock('../pipeline/musicGen.js', () => ({
-  ENGINES: { musicgen: {}, audioldm2: {}, acestep: {}, 'gemini-web': { hosted: true } },
-  DEFAULT_ENGINE_ID: 'musicgen',
-  isEngineHealthy: vi.fn(),
-}));
+vi.mock('../pipeline/musicGen.js', () => ({ DEFAULT_ENGINE_ID: 'musicgen' }));
+vi.mock('../musicEngineCatalog.js', () => ({ resolveMusicEngineSelection: vi.fn() }));
 
 import { buildMusicBedPrompt, enqueueFirstPassMusicBed } from './firstPassMusicGen.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
-import { isEngineHealthy } from '../pipeline/musicGen.js';
+import { resolveMusicEngineSelection } from '../musicEngineCatalog.js';
 
 let jobSeq = 0;
 
@@ -19,7 +16,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   jobSeq = 0;
   enqueueJob.mockImplementation(() => ({ jobId: `job-${++jobSeq}`, position: 1, status: 'queued' }));
-  isEngineHealthy.mockResolvedValue(true);
+  resolveMusicEngineSelection.mockImplementation(async ({ engineId = 'audioldm2' }) => ({ status: 'ready', selection: { engine: engineId, modelId: 'example-model' } }));
 });
 
 describe('buildMusicBedPrompt', () => {
@@ -51,11 +48,11 @@ describe('enqueueFirstPassMusicBed', () => {
   it('enqueues an audio job tagged with the project id', async () => {
     const project = { id: 'proj-1', name: 'Neon Drift', styleSpec: 'synthwave' };
     const out = await enqueueFirstPassMusicBed(project);
-    expect(out).toEqual({ mode: 'musicgen', enqueued: true, jobId: 'job-1' });
+    expect(out).toEqual({ mode: 'audioldm2', enqueued: true, jobId: 'job-1' });
     const call = enqueueJob.mock.calls[0][0];
     expect(call.kind).toBe('audio');
     expect(call.params.prompt).toBe('Neon Drift — synthwave');
-    expect(call.params.engine).toBe('musicgen');
+    expect(call.params).toMatchObject({ engine: 'audioldm2', modelId: 'example-model' });
     expect(call.params.creativeDirectorMusicBed).toEqual({ projectId: 'proj-1' });
   });
 
@@ -77,15 +74,8 @@ describe('enqueueFirstPassMusicBed', () => {
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
-  it('never picks the hosted Gemini engine on its own, since it spends the Google plan', async () => {
-    isEngineHealthy.mockImplementation(async (id) => id === 'gemini-web');
-    const out = await enqueueFirstPassMusicBed({ id: 'proj-1', name: 'Neon Drift' });
-    expect(out).toEqual({ mode: 'musicgen', enqueued: false, reason: 'engine-not-ready' });
-    expect(enqueueJob).not.toHaveBeenCalled();
-  });
-
   it('skips gracefully when no engine is ready', async () => {
-    isEngineHealthy.mockResolvedValue(false);
+    resolveMusicEngineSelection.mockResolvedValue({ status: 'unavailable', reason: 'music-engine-unavailable' });
     const project = { id: 'proj-1', name: 'Neon Drift' };
     const out = await enqueueFirstPassMusicBed(project);
     expect(out).toEqual({ mode: 'musicgen', enqueued: false, reason: 'engine-not-ready' });
@@ -95,22 +85,14 @@ describe('enqueueFirstPassMusicBed', () => {
   it('skips a project with no usable prompt', async () => {
     const project = { id: 'proj-1', name: '   ', styleSpec: '' };
     const out = await enqueueFirstPassMusicBed(project);
-    expect(out).toEqual({ mode: 'musicgen', enqueued: false, reason: 'no-prompt' });
+    expect(out).toEqual({ mode: 'audioldm2', enqueued: false, reason: 'no-prompt' });
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   it('reports no-project for a missing / id-less project (never reads engine readiness)', async () => {
     expect(await enqueueFirstPassMusicBed(null)).toEqual({ mode: 'musicgen', enqueued: false, reason: 'no-project' });
     expect(await enqueueFirstPassMusicBed({ name: 'no id' })).toEqual({ mode: 'musicgen', enqueued: false, reason: 'no-project' });
-    expect(isEngineHealthy).not.toHaveBeenCalled();
-  });
-
-  it('prefers a ready non-default engine over the default when the default is not provisioned', async () => {
-    isEngineHealthy.mockImplementation(async (id) => id === 'audioldm2');
-    const project = { id: 'proj-1', name: 'Neon Drift', styleSpec: 'synthwave' };
-    const out = await enqueueFirstPassMusicBed(project);
-    expect(out).toEqual({ mode: 'audioldm2', enqueued: true, jobId: 'job-1' });
-    expect(enqueueJob.mock.calls[0][0].params.engine).toBe('audioldm2');
+    expect(resolveMusicEngineSelection).not.toHaveBeenCalled();
   });
 
   it('honors an explicit engine override', async () => {
@@ -118,6 +100,5 @@ describe('enqueueFirstPassMusicBed', () => {
     const out = await enqueueFirstPassMusicBed(project, { engine: 'acestep' });
     expect(out.mode).toBe('acestep');
     expect(enqueueJob.mock.calls[0][0].params.engine).toBe('acestep');
-    expect(isEngineHealthy).toHaveBeenCalledWith('acestep');
   });
 });

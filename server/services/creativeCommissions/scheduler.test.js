@@ -77,7 +77,7 @@ const tasteEvidenceMock = vi.fn(async () => ({
 vi.mock('../taste-questionnaire.js', () => ({ getTasteProfile: (...a) => tasteProfileMock(...a) }));
 vi.mock('../twinEnrichment.js', () => ({ getTasteEvidence: (...a) => tasteEvidenceMock(...a) }));
 const resolveMusicEngineSelectionMock = vi.fn(async () => ({
-  status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', repo: 'example/musicgen-medium' },
+  status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
 }));
 vi.mock('../musicEngineCatalog.js', () => ({
   resolveMusicEngineSelection: (...a) => resolveMusicEngineSelectionMock(...a),
@@ -139,7 +139,7 @@ beforeEach(() => {
     } } },
   });
   resolveMusicEngineSelectionMock.mockResolvedValue({
-    status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', repo: 'example/musicgen-medium' },
+    status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
   });
 });
 
@@ -479,10 +479,20 @@ describe('runScheduledCommission gates', () => {
     expect(createProjectMock.mock.calls[0][0].directive.goal).toContain('Create an original work');
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({
       status: 'started', tasteRecipe: expect.objectContaining({ source: 'digital-twin', anchors: expect.any(Array) }),
-      musicGeneration: {
-        engine: 'musicgen', modelId: 'musicgen-medium', repo: 'example/musicgen-medium', durationSec: 45,
-      },
+      musicGeneration: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
     }));
+  });
+
+  it.each([
+    ['music', { lengthSeconds: 180 }, 180],
+    ['music-video', { durationMode: 'auto' }, undefined],
+  ])('skips a %s commission without its own engine when none is ready, before a planner starts', async (targetAbility, generation, seconds) => {
+    resolveMusicEngineSelectionMock.mockResolvedValueOnce({ status: 'unavailable', reason: 'music-engine-unavailable' });
+    getCommissionMock.mockResolvedValue(videoCommission({ targetAbility, generation }));
+    expect(await runCommissionNow('commission-1')).toMatchObject({ status: 'skipped', reason: commissionSkipReason('music-engine-unavailable') });
+    expect(resolveMusicEngineSelectionMock).toHaveBeenCalledWith({ engineId: null, modelId: null, seconds });
+    expect(createProjectMock).not.toHaveBeenCalled();
+    expect(advanceMock).not.toHaveBeenCalled();
   });
 
   it.each(['music-engine-unavailable', 'music-model-unavailable'])('records a %s skip before project creation', async (reason) => {
