@@ -60,6 +60,16 @@ describe('analyzeImportedData', () => {
     expect(dataDescription).not.toContain('to-read');
   });
 
+  it('counts a book on the Goodreads read shelf that has no rating and no date', async () => {
+    const csv = [
+      'Title,Author,My Rating,Date Read,Bookshelves,Exclusive Shelf',
+      'Finished Book,Example Author,0,,,read',
+      'Unread Book,Example Writer,0,,to-read,to-read',
+    ].join('\n');
+    expect(await analyzeImportedData('goodreads', csv, providerId, model)).toMatchObject({ itemCount: 1 });
+    expect(buildPrompt.mock.calls[0][1].dataDescription).toContain('Favorite authors: Example Author\n');
+  });
+
   it.each(['Title,My Rating\nSynthetic Book,5', 'Author,My Rating\nExample Author,5'])(
     'rejects a Goodreads header missing title or author',
     async csv => {
