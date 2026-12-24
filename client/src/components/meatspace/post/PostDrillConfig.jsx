@@ -931,7 +931,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             key={preset.id}
             type="button"
             onClick={() => applyPreset(preset.id)}
-            className="px-3 py-1.5 text-xs font-medium text-white bg-port-bg border border-port-border rounded-full hover:border-port-accent transition-colors"
+            className="px-3 py-1.5 pointer-coarse:min-h-11 text-xs font-medium text-white bg-port-bg border border-port-border rounded-full hover:border-port-accent transition-colors"
           >
             {preset.label}
           </button>
