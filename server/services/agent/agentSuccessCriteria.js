@@ -314,7 +314,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   } = forgeOutcome;
   const branchProvenEmpty = prEvidence.branchProvenEmpty;
 
-  // Programmatic-I/O task types (e.g. issue-watcher) run a deterministic
+  // Programmatic-I/O task types (e.g. pr-reviewer) run a deterministic
   // post-agent step on the agent's STRUCTURED output — the parsed `.agent-done`
   // payload — rather than only handling the completion sentinel. Read + dispatch
   // it mode-agnostically here (the single finalize chokepoint for TUI/CLI/runner
