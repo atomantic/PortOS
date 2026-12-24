@@ -46,7 +46,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
   if (!open) {
     const provider = (providers || []).find((p) => p.id === pins.effectiveProviderId);
     const providerLabel = pins.providerId ? (provider?.name || pins.providerId) : pins.defaultProviderLabel;
-    const summary = [providerLabel, pins.model || 'Default model', pins.effort].filter(Boolean).join(' · ');
+    const summary = [providerLabel, pins.model || pins.defaultModelLabel, pins.effort].filter(Boolean).join(' · ');
     const toolWarn = loaded
       && localToolUseHint(effectiveModelFor(provider, pins.model), provider, idsByProvider)?.toolCapable === false;
     return (
@@ -71,7 +71,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
   }
 
   const {
-    providerId, model, effort, executionOptions, changeExecutionOptions, effectiveProviderId, defaultProviderLabel,
+    providerId, model, effort, executionOptions, changeExecutionOptions, effectiveProviderId, defaultProviderLabel, defaultModelLabel,
     availableModels, saving, changeProvider, changeModel, changeEffort,
   } = pins;
 
@@ -89,7 +89,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
         effort={effort}
         onEffortChange={changeEffort}
         emptyProviderOption={defaultProviderLabel}
-        emptyModelOption="Default model"
+        emptyModelOption={defaultModelLabel}
         alwaysShowModel
         compact
         highlightToolUse

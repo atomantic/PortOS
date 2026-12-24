@@ -78,6 +78,12 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   const planInputKey = JSON.stringify({
     loomId: loom.id,
     episodeId: episode.id,
+    // The plan reads the protagonist, their outfit and the linked Universe/Series from the loom.
+    protagonistCharacterId: loom.protagonistCharacterId,
+    protagonistWardrobeId: loom.protagonistWardrobeId,
+    protagonistWardrobeLocked: loom.protagonistWardrobeLocked,
+    universeId: loom.universeId,
+    seriesId: loom.seriesId,
     formatId: renderFormat.formatId,
     imageMode,
     imageModel,

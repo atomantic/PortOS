@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // The card's pins render a `highlightToolUse` ProviderModelSelector, which
@@ -55,6 +56,38 @@ function renderCardWithPins(overrides = {}, props = {}) {
 }
 
 describe('AppTaskCard', () => {
+  it('asks for both quality batch choices beside a set schedule until they are made', async () => {
+    const hint = 'Scheduled runs do not start until you choose a provider and a model.';
+    // Applies each saved patch to `config`, as the schedule page does.
+    function Scheduled() {
+      const [config, setConfig] = useState({ ...baseConfig, type: 'cron', cronExpression: '0 7 * * *', programmatic: true });
+      return (
+        <AppTaskCard
+          taskType="quality-audit-batch"
+          config={config}
+          providers={providers}
+          activeProviderId="claude-code"
+          onUpdate={async (_type, patch) => { setConfig((current) => ({ ...current, ...patch })); return true; }}
+          onTrigger={() => {}}
+          onConfigure={() => {}}
+        />
+      );
+    }
+    render(<Scheduled />);
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /run/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Change model: Choose a provider · Choose a model' }));
+    expect(screen.queryByText(/Default/)).not.toBeInTheDocument();
+
+    const [providerSelect] = screen.getAllByRole('combobox');
+    await act(async () => fireEvent.change(providerSelect, { target: { value: 'gemini' } }));
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await act(async () => fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'gemini-3-pro' } }));
+
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /run/i })).toBeEnabled();
+  });
+
   it('counts down to the next cron run without a new schedule response', () => {
     vi.useFakeTimers();
     try {

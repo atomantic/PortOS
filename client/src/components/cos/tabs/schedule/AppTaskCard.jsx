@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle, PlayCircle } from '../../../icons';
 import { timeAgo } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
-import { coverageTone, describeNextRun, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
+import { coverageTone, describeNextRun, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT } from './scheduleConstants';
 import TaskHeader from './TaskHeader';
 import RunTaskButton from './RunTaskButton';
 import TaskModelQuickControls from './TaskModelQuickControls';
@@ -42,7 +42,8 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
   } : config;
   const retryParks = appContext ? [] : config.failureParks || [];
   const runDisabledReason = appContext?.saving ? SAVING_TITLE
-    : improvementDisabled ? IMPROVEMENT_DISABLED_TITLE : pins.saving ? SAVING_TITLE : '';
+    : improvementDisabled ? IMPROVEMENT_DISABLED_TITLE : pins.saving ? SAVING_TITLE
+      : pins.choiceMissing ? MODEL_CHOICE_TITLE : '';
   const userInvokable = config.invocation?.userInvokable !== false;
   const invocationDescription = config.invocation?.description || 'Runs as part of another automation and is not directly invokable.';
   // A pipeline task resolves provider/model per stage — a single card-level pin
@@ -69,6 +70,9 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
         <TaskHeader taskType={taskType} config={displayConfig} orderStep={orderStep} onTitleClick={() => onConfigure(taskType)} titleExpanded={appContext ? appContext.expanded : undefined} />
 
         <TaskNextRun config={config} appCadence={appContext?.cadence} appScoped={!!appContext} />
+        {!appContext && pins.choiceMissing && config.type === 'cron' && (
+          <p className="text-xs text-port-warning">{MODEL_CHOICE_SCHEDULE_HINT}</p>
+        )}
 
         {/* App coverage — kept prominent with a mini bar */}
         {!appContext && hasApps && (

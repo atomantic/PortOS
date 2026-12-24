@@ -14,7 +14,8 @@ import { RENDER_TARGET } from '../../../lib/renderTargets.js';
 import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
-import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
+import { getDefaultVideoModelId, getImageModels, getVideoModels, isEditOnly } from '../../../lib/mediaModels.js';
+import { localImageInputLimits } from '../../../lib/localImageInputRules.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
 import { fitVideoParamsToModel } from '../../../lib/video/fitVideoParams.js';
@@ -198,19 +199,38 @@ async function configureMusicJob(params, ctx, project) {
 }
 
 /**
- * The pinned image backend for one commission render, or null when nothing pins it (params then
- * pass through untouched). Project pin (explicit, per-record) → creative-agent renderDefaults
- * pin, both usability-laddered so a disabled backend degrades instead of failing a nightly
- * commission; External remains exact and accepts text only. The request's own input images and
- * the project's style references (attached to a local render below) are its input images (#23018).
+ * The image backend for one commission render, or null when nothing names one (the job then keeps
+ * its `mode`, or none, which the queue renders locally). Project pin → creative-agent
+ * renderDefaults pin → for a plan step that names no backend, the saved `imageGen.mode`. Each is
+ * usability-laddered so a disabled backend degrades instead of failing a nightly commission;
+ * External remains exact when pinned and accepts text only. Only a SAVED mode counts, never a
+ * derived default, so an install that saved none gets no hosted backend nobody picked. The
+ * request's own input images and the project's style references (attached to a local render below)
+ * are its input images (#23018).
  */
 function resolveCommissionImageRoute(settings, params, project) {
-  const pin = project?.renderBackend?.image;
-  const targetDefaults = renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT);
-  if (!pin?.mode && !targetDefaults.imageMode && params.mode !== IMAGE_GEN_MODE.EXTERNAL) return null;
+  const pinned = project?.renderBackend?.image?.mode
+    || renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT).imageMode
+    || (params.mode === IMAGE_GEN_MODE.EXTERNAL ? params.mode : null);
+  if (!pinned && (params.mode || !settings.imageGen?.mode)) return null;
   const needsInputImages = requestTakesInputImages(params) || Boolean(project?.styleReferenceImages?.length);
-  const mode = resolveQueueImageMode(pin?.mode || targetDefaults.imageMode || params.mode, settings, { needsInputImages });
-  return { mode, needsInputImages };
+  return { mode: resolveQueueImageMode(pinned, settings, { needsInputImages }), needsInputImages };
+}
+
+/**
+ * Picks the model one local commission render names, or null to leave the plan step's params as they
+ * are. Project pin → creative-agent render default → the plan step's own → the install's saved local
+ * model. Only the project pin is taken on trust: the rest are passed over when this machine's
+ * catalog cannot run them on this request.
+ */
+async function commissionLocalModelPicker(settings, params, project) {
+  const pinned = project?.renderBackend?.image?.modelId;
+  if (pinned) return () => ({ id: pinned });
+  const { preferredLocalImageModel } = await import('../../imageGen/prepareParams.js');
+  const hasSource = Boolean(params.initImagePath || params.initImageFile);
+  return (targetModelIds = []) => preferredLocalImageModel(
+    settings, [...targetModelIds, params.modelId], (model) => hasSource || !isEditOnly(model),
+  );
 }
 
 // A length the planner chose buys one clip: the shortest choice that covers it, or the longest there is.
@@ -222,7 +242,8 @@ function oneClipSeconds(videoPin, params, project) {
 
 /**
  * Force an image/video render onto the project's PINNED render backend (#3135),
- * overriding whatever `mode` the planner LLM authored.
+ * overriding whatever `mode` the planner LLM authored, and give an unpinned image
+ * render the saved Media Gen defaults (#26735).
  *
  * Backend dispatch in the media job queue is purely `job.params.mode`-driven
  * (`mediaJobQueue/execution.js#getGenModuleForJob`). The planner writes these params
@@ -232,10 +253,12 @@ function oneClipSeconds(videoPin, params, project) {
  * (`generation.imageMode` / `.videoMode`); `buildRenderBackendPin` carries it onto
  * the project as `renderBackend`, and this is where it beats the LLM.
  *
- * No pin (the default, and every pre-#3135 project) ⇒ returns `params`
- * UNTOUCHED — not "auto-resolved to something", untouched — so the enqueued job
- * is byte-identical to today and dispatch falls through to the install-wide
- * default the same way it always has.
+ * The queue does NOT apply the install default: a job without a `mode` renders on
+ * the local runtime with its built-in model. So an unpinned image step that names
+ * no backend takes the saved `imageGen.mode` here, and a local one takes the saved
+ * local model. With neither a pin nor a saved default, `params` come back
+ * UNTOUCHED. (The video ladder reads its own saved default in
+ * `resolveVideoBackendPin`.)
  *
  * A pin is re-resolved against LIVE settings rather than trusted verbatim: the
  * cloud backends are gated on their `imageGen.<mode>.enabled` toggle, which the
@@ -252,18 +275,16 @@ function oneClipSeconds(videoPin, params, project) {
  * for the same skips-the-dispatcher reason). No planner-enqueued render has ever
  * carried them — pinned or not — so resolving them only on the pinned path would
  * make the same commission post-process differently depending on whether a
- * backend happens to be pinned. Fixing it for BOTH paths would break the "auto is
- * byte-identical" contract this change rests on, so it's a separate concern.
+ * backend happens to be pinned. Fixing it for BOTH paths would change the job of
+ * an install that saved no default, so it's a separate concern.
  */
 async function enforceRenderBackendPin(kind, params, project) {
   const settings = await getSettings().catch(() => null);
   if (!settings) return params;
 
-  // Each lane has a pin ladder (#3231): the project's own renderBackend pin
+  // Each lane has a ladder (#3231): the project's own renderBackend pin
   // (per-record, wins) → the install-wide creative-agent renderDefaults pin
-  // → (video only, Phase 4) the install-wide `settings.videoGen.mode` pin.
-  // When NO source pins the lane, params pass through untouched — the "auto
-  // is byte-identical" contract above.
+  // → the install-wide saved default (`videoGen.mode` / `imageGen.mode`).
   if (kind === 'video') {
     // The video ladder is shared verbatim with the scene-render path via
     // videoGen/backendPin.js, so the two enqueue surfaces resolve identically.
@@ -278,21 +299,23 @@ async function enforceRenderBackendPin(kind, params, project) {
   }
 
   const route = resolveCommissionImageRoute(settings, params, project);
-  if (!route) return params;
+  if (!route) {
+    if (params.mode && params.mode !== IMAGE_GEN_MODE.LOCAL) return params;
+    const model = (await commissionLocalModelPicker(settings, params, project))();
+    return model ? { ...params, modelId: model.id } : params;
+  }
   const { imageJob, resolveQueueableImage } = await import('../../imageGen/queueableParams.js');
-  const pinnedModelId = project?.renderBackend?.image?.modelId;
   const target = await resolveQueueableImage(settings, {
     ...route,
     target: RENDER_TARGET.CREATIVE_AGENT,
-    // Commissions pick the project's model from the LOCAL catalog, so it never reaches a cloud
-    // backend. It wins over the planner's freehand guess.
-    pickLocalModel: () => (pinnedModelId ? { id: pinnedModelId } : null),
+    // Only a local render asks, so a local model never reaches a cloud backend.
+    pickLocalModel: await commissionLocalModelPicker(settings, params, project),
     // A configured peer may render this job, so this machine's runtime cannot refuse it.
     checkLocalRuntime: false,
     savedCleaners: false,
   }, null);
   const job = await imageJob(target, params);
-  // The pinned backend and its settings win over anything the planner wrote.
+  // The resolved backend and its settings win over anything the planner wrote.
   return { ...job.params, ...target.cloud?.jobParams, mode: job.mode };
 }
 
@@ -301,8 +324,9 @@ async function enforceRenderBackendPin(kind, params, project) {
  * images (#8724) — the universe / mood-board images a Creative Commission's
  * style source resolved at fire time.
  *
- * Runs after the backend pin, so `params.mode` is final: absent means the
- * queue's local default, which is also what an unpinned project renders on.
+ * Runs after the backend ladder, so `params.mode` and `params.modelId` are final:
+ * an absent mode means the queue's local default. A model the catalog knows gets
+ * only as many references as it takes.
  * Cloud modes are left alone — their "input image" wiring edits that image
  * rather than borrowing its style. A planner that already chose its own
  * `referenceImagePaths` wins. A project without style references (every bare
@@ -313,7 +337,9 @@ async function applyStyleReferenceImages(params, project) {
   if (params?.mode && params.mode !== IMAGE_GEN_MODE.LOCAL) return params;
   if (Array.isArray(params?.referenceImagePaths) && params.referenceImagePaths.length) return params;
   const { styleReferenceImagePaths } = await import('../../creativeStyleSources.js');
-  const referenceImagePaths = styleReferenceImagePaths(project.styleReferenceImages);
+  const model = getImageModels().find((entry) => entry.id === params.modelId);
+  const referenceImagePaths = styleReferenceImagePaths(project.styleReferenceImages)
+    .slice(0, model ? localImageInputLimits(model).maxReferences : undefined);
   return referenceImagePaths.length ? { ...params, referenceImagePaths } : params;
 }
 
