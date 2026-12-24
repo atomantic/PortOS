@@ -169,6 +169,17 @@ describe('useCollectionBulkActions — O(1) bulk requests and chunking', () => {
     expect(toast.success).toHaveBeenCalledWith('Moved 50 to "Target"');
   });
 
+  it.each([['bulkRemove', null], ['bulkMoveOrCopy', 'copy']])('%s keeps the selection when the request fails', async (action, pickerMode) => {
+    const items = makeItems(3);
+    mockBulkUpdateMediaCollectionItems.mockRejectedValueOnce(new Error('disk full'));
+    const { result, setSelected, exitSelectMode } = setupHook({ selectedItems: items, pickerMode });
+
+    await act(async () => { await result.current[action]('col-target', 'Target'); });
+
+    expect(exitSelectMode).not.toHaveBeenCalled();
+    expect([...setSelected.mock.calls[0][0].keys()]).toEqual(items.map((it) => it.key));
+  });
+
   it('chunks >1000 items into batches of 1000 and aggregates counts and partial failures', async () => {
     const items = makeItems(1050);
     mockBulkUpdateMediaCollectionItems
@@ -176,7 +187,7 @@ describe('useCollectionBulkActions — O(1) bulk requests and chunking', () => {
       .mockResolvedValueOnce({ collection: { id: 'col-target', name: 'Target', items: [] }, added: 980, removed: 0 })
       // Add chunk 2 (50): fails
       .mockRejectedValueOnce(new Error('target full'))
-      // Remove chunk 1 (1000): fails so the 1000 placed items stay selected for retry
+      // Remove chunk 1 (1000): fails
       .mockRejectedValueOnce(new Error('source locked'));
 
     const { result, setSelected, exitSelectMode } = setupHook({ selectedItems: items, pickerMode: 'move' });
@@ -192,7 +203,8 @@ describe('useCollectionBulkActions — O(1) bulk requests and chunking', () => {
     expect(mockBulkUpdateMediaCollectionItems.mock.calls[2][1].remove).toHaveLength(1000);
     expect(exitSelectMode).not.toHaveBeenCalled();
     expect(setSelected).toHaveBeenCalledTimes(1);
-    expect(setSelected.mock.calls[0][0].size).toBe(1000);
+    // Everything that failed, in either half, stays selected for a retry.
+    expect(setSelected.mock.calls[0][0].size).toBe(1050);
     expect(toast.error).toHaveBeenCalledWith(
       'Copied 980 to "Target" (20 already there), but 1000 could not be removed from "Source"; 50 failed to add: target full; source locked',
     );
