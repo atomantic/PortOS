@@ -221,11 +221,12 @@
     ]
   },
   "stages/fableloom-editorial-remediate.md": {
-    "current": "ceb098e99c4201771404853c3483a0b1",
+    "current": "538c30e577d7e1ec15b9f206f2046ca3",
     "retired": [
       "c0cce5cfe63ec4e94047415bbe83881b",
       "d73329e2341e7bea9935a96043ed045f",
-      "75f23d18fdf3b4ca3f329db8c61aec9d"
+      "75f23d18fdf3b4ca3f329db8c61aec9d",
+      "ceb098e99c4201771404853c3483a0b1"
     ]
   },
   "stages/fableloom-editorial-self-improve.md": {
@@ -242,11 +243,12 @@
     ]
   },
   "stages/fableloom-feedback-series-plan.md": {
-    "current": "ece17ecf3ee0d6018f3ca350794d8d52",
+    "current": "7ac3abd637ce80bc7aee51500b7d9c9c",
     "retired": [
       "2d1b40041223baa02a1517a102f103c2",
       "6c4f6c846acc6186eaa8da297080b9d9",
-      "c56a3de3776cf7ef8ba16782f0691144"
+      "c56a3de3776cf7ef8ba16782f0691144",
+      "ece17ecf3ee0d6018f3ca350794d8d52"
     ]
   },
   "stages/fableloom-generate-series-plan.md": {

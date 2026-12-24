@@ -1098,3 +1098,27 @@ describe('character evolution branch coverage in the editorial diagnostics (#644
     expect(__testing.diagnosticLines(diagnostics)).toContain('Character evolution coverage: unreviewed');
   });
 });
+
+describe('plot points in a whole-series patch', () => {
+  const planned = () => {
+    const loom = makeLoom();
+    loom.seriesPlan.plotPoints = [
+      { id: 'plot-gate', kind: 'challenge', title: 'The gate', description: 'Open it.', episodeId: 'episode-example' },
+      { id: 'plot-end', kind: 'beat', title: 'The end', description: 'It closes.', episodeId: null },
+    ];
+    return loom;
+  };
+  const patched = (plotPoints) => applyFableLoomEditorialPatch(planned(), {
+    seriesPlan: { plotPoints },
+  }).loom.seriesPlan.plotPoints;
+
+  it('keeps the fields a returned item omits and drops an item that is not returned', () => {
+    expect(patched([{ id: 'plot-gate', title: 'The sealed gate' }])).toEqual([
+      { id: 'plot-gate', kind: 'challenge', title: 'The sealed gate', description: 'Open it.', episodeId: 'episode-example' },
+    ]);
+  });
+
+  it('changes a kind the response states', () => {
+    expect(patched([{ id: 'plot-gate', kind: 'beat' }])[0].kind).toBe('beat');
+  });
+});

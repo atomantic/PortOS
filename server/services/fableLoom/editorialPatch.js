@@ -175,18 +175,24 @@ const applySeriesPlanPatch = (currentPlan, raw, explicitClears, episodeIds) => {
     'interEpisodeVoicemails', 'nextSeasonTeaser',
   ]) {
     if (!hasOwn(raw, key)) continue;
-    if (!seriesPlanFieldValueIsValid(key, raw[key], episodeIds)) {
+    let value = raw[key];
+    if ((key === 'plotPoints' || key === 'sideQuests') && Array.isArray(value)) {
+      // The list sets membership and order; a known item keeps the fields it omits.
+      const stored = new Map(asArray(currentPlan?.[key]).map((item) => [item.id, item]));
+      value = value.map((item) => (isPlainObject(item) ? { ...stored.get(item.id), ...item } : item));
+    }
+    if (!seriesPlanFieldValueIsValid(key, value, episodeIds)) {
       throw aiShapeError(`The model returned an invalid value for seriesPlan.${key}`);
     }
     if (clearableSeriesPlanFields.has(key)
-      && seriesPlanFieldValueIsClear(key, raw[key])
+      && seriesPlanFieldValueIsClear(key, value)
       && collectionHasContent(currentPlan?.[key])
       && !explicitClears.has(`seriesPlan.${key}`)) {
       throw aiShapeError(`The model tried to clear seriesPlan.${key} without listing it in clears`);
     }
-    next[key] = key === 'deliveryOptions' && !seriesPlanFieldValueIsClear(key, raw[key])
-      ? { ...(currentPlan?.deliveryOptions || {}), ...raw[key] }
-      : raw[key];
+    next[key] = key === 'deliveryOptions' && !seriesPlanFieldValueIsClear(key, value)
+      ? { ...(currentPlan?.deliveryOptions || {}), ...value }
+      : value;
   }
   return next;
 };

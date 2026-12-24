@@ -99,3 +99,7 @@ Optional patch keys are:
 - episode: `id`, `title`, `synopsis`, `startNodeId`, `storyOutline`, `scenes`
 - scene: `id`, `title`, `prose`, `imagePrompt`, `videoPrompt`, `cameraMovement`, `playbackMode`, `audienceConnection`, `protagonistPresence`, `isEnding`, `endingLabel`, `visualCanon`, `transitions`
 - transition: `id`, `targetNodeId`, `intent`, `triggers`, `description`
+- plot point: `id`, `kind` (`"beat"` for a fixed tentpole or `"challenge"` for a blockade the viewer helps solve), `title`, `description`, `episodeId`
+- side quest: `id`, `title`, `description`, `status`, `startEpisodeId`, `endEpisodeId`
+
+A returned `plotPoints` or `sideQuests` list replaces the stored list, so include every item that stays. An item with an existing `id` keeps the fields you omit.
