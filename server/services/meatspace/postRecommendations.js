@@ -348,6 +348,7 @@ export function composePostRecommendations({
   // a test literal) works the same as the live Set-bearing one.
   const doneTypes = new Set(practicedToday?.drillTypes || []);
   const doneItems = new Set(practicedToday?.memoryItemIds || []);
+  const reviewedSkills = new Set(practicedToday?.reviewedSkillIds || []);
   const recs = [];
 
   for (const item of dueMemoryItems) {
@@ -436,10 +437,12 @@ export function composePostRecommendations({
   // One rule, applied after the list is built, so a rec kind added later inherits
   // it instead of shipping an undefined flag. A rec's identity is whatever it
   // actually sends the user to practice: a memory ITEM for the two memory-shaped
-  // recs, a drill TYPE for the ladder/weak-skill ones, and — for the "run a full
+  // recs, an exact scheduled SKILL for a review, a drill TYPE for ladder/weak-skill
+  // nudges, and — for the "run a full
   // self-test" fallback, which names neither — any scored session at all.
   const isPracticedToday = (rec) => {
     if (rec.memoryItemId) return doneItems.has(rec.memoryItemId);
+    if (rec.kind === 'skill-review') return reviewedSkills.has(rec.id.slice('skill-review:'.length));
     if (rec.drillType) return doneTypes.has(rec.drillType);
     return Boolean(practicedToday?.completedSession);
   };

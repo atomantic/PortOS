@@ -528,7 +528,7 @@ describe('composePostRecommendations already-practiced demotion (issue #3563)', 
     expect(recs.map(r => r.practicedToday)).toEqual([false, true]);
   });
 
-  it('marks a memory-chunk re-verification by its item id and a ladder one by its drill', () => {
+  it('marks memory-chunk re-verification by item id', () => {
     const recs = composePostRecommendations({
       dueReviews: [
         { skillId: 'memory:song:c1', label: 'Elements — Chorus', kind: 'memory', status: 'due' },
@@ -538,6 +538,20 @@ describe('composePostRecommendations already-practiced demotion (issue #3563)', 
     });
     expect(recs.map(r => r.practicedToday)).toEqual([false, true]);
     expect(recs[0].drillType).toBe('multiplication');
+  });
+
+  it('demotes only the exact reviewed skill in primary recommendations', () => {
+    const recs = composePostRecommendations({
+      dueReviews: [1, 2].map(level => ({
+        skillId: `multiplication:L${level}`, label: `Multiplication L${level}`,
+        drillType: 'multiplication', kind: 'multiplication', status: 'due',
+      })),
+      practicedToday: { drillTypes: ['multiplication'], reviewedSkillIds: ['multiplication:L1'] },
+    });
+    expect(recs.map(r => [r.id, r.practicedToday])).toEqual([
+      ['skill-review:multiplication:L2', false],
+      ['skill-review:multiplication:L1', true],
+    ]);
   });
 
   it('treats the fallback "run a full POST" as done once a scored session lands today', () => {
@@ -1220,7 +1234,12 @@ describe('daily challenge mix', () => {
       date: '2026-03-11',
       tasks: [{ module: 'mental-math', type: 'multiplication', config: { level: 3 } }],
     });
-    const afterNormalPractice = (await getPostRecommendations()).dailyRecommendations;
+    const afterNormal = await getPostRecommendations();
+    const afterNormalPractice = afterNormal.dailyRecommendations;
+    expect(afterNormal.recommendations.filter(r => r.kind === 'skill-review').map(r => [r.id, r.practicedToday])).toEqual([
+      ['skill-review:multiplication:L1', false],
+      ['skill-review:multiplication:L2', false],
+    ]);
     expect(afterNormalPractice.slice(0, 2).map(r => r.id)).toEqual([
       'skill-review:multiplication:L1',
       'skill-review:multiplication:L2',
@@ -1239,7 +1258,9 @@ describe('daily challenge mix', () => {
       tasks: [{ module: 'mental-math', type: 'multiplication', config: { level: 1, review: true, reviewSkillId: 'multiplication:L1' } }],
     });
 
-    const afterL1Review = (await getPostRecommendations()).dailyRecommendations;
+    const afterReview = await getPostRecommendations();
+    expect(afterReview.recommendations[0]).toMatchObject({ id: 'skill-review:multiplication:L2', practicedToday: false });
+    const afterL1Review = afterReview.dailyRecommendations;
     expect(afterL1Review[0]).toMatchObject({
       id: 'skill-review:multiplication:L2',
       practicedToday: false,
