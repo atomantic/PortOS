@@ -58,7 +58,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
       <div className="border border-port-border rounded-lg divide-y divide-port-border/50">
         {activeApps.map(app => (
           <AppOverrideRow
-            key={app.id}
+            key={`${taskType}:${app.id}`}
             app={app}
             taskType={taskType}
             config={config}

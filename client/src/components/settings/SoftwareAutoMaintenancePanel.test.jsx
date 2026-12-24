@@ -126,9 +126,8 @@ describe('SoftwareAutoMaintenancePanel', () => {
 
     const control = screen.getByRole('switch', { name: 'Automatic maintenance' });
     fireEvent.click(control);
-    expect(control).toBeDisabled();
-    await waitFor(() => expect(control).toBeEnabled());
-    expect(control).not.toBeChecked();
+    expect(control).toBeChecked();
+    await waitFor(() => expect(control).not.toBeChecked());
     expect(toast.error).toHaveBeenCalledWith('Could not save automatic maintenance: save failed');
   });
 
@@ -161,5 +160,26 @@ describe('SoftwareAutoMaintenancePanel', () => {
     }));
     await act(async () => fire('software:auto-maintenance:changed', {}));
     expect(await screen.findByText('System is idle.')).toBeInTheDocument();
+  });
+
+  it('saves the interval and then the category pressed while that save runs', async () => {
+    getSoftwareAutoMaintenanceStatus.mockResolvedValue(baseStatus({ config: { enabled: true } }));
+    let finishFirst;
+    patchSettingsSlice.mockImplementation(async (_slice, sent) => ({ softwareAutoMaintenance: sent }));
+    patchSettingsSlice.mockImplementationOnce((_slice, sent) => new Promise((resolve) => { finishFirst = () => resolve({ softwareAutoMaintenance: sent }); }));
+    render(<SoftwareAutoMaintenancePanel />);
+    fireEvent.click(await screen.findByRole('button', { name: /Automatic maintenance/i }));
+    const interval = screen.getByLabelText(/Minimum interval/i);
+    fireEvent.change(interval, { target: { value: '48' } });
+    fireEvent.blur(interval);
+    const category = screen.getByLabelText(/Update yt-dlp/i);
+    expect(category).toBeEnabled();
+    fireEvent.click(category);
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(1));
+    expect(interval).toHaveValue(48);
+    expect(category).toBeChecked();
+    await act(async () => { finishFirst(); });
+    expect(patchSettingsSlice.mock.calls.map(([, { minIntervalHours, updateYtDlp }]) => [minIntervalHours, updateYtDlp]))
+      .toEqual([[48, false], [48, true]]);
   });
 });

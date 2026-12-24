@@ -19,6 +19,7 @@ import { updateAppTaskTypeOverride, bulkUpdateAppTaskTypeOverride } from '../ser
  *
  * Returns `{ handleUpdateOverride, handleBulkToggleOverride }`, wired directly
  * to `PerAppOverrideList`'s `onUpdateOverride` / `onBulkToggleOverride` props.
+ * `handleUpdateOverride` resolves whether the patch was saved.
  */
 export function useAppOverrideActions(apps, refetch) {
   // The patch is forwarded whole rather than re-listed field by field: the hook
@@ -30,11 +31,11 @@ export function useAppOverrideActions(apps, refetch) {
       toast.error(err.message);
       return null;
     });
-    if (result?.success) {
-      const appName = apps?.find(a => a.id === appId)?.name || appId;
-      toast.success(`Updated ${taskType} override for ${appName}`);
-      refetch();
-    }
+    if (!result?.success) return false;
+    const appName = apps?.find(a => a.id === appId)?.name || appId;
+    toast.success(`Updated ${taskType} override for ${appName}`);
+    refetch();
+    return true;
   }, [apps, refetch]);
 
   const handleBulkToggleOverride = useCallback(async (taskType, enabled) => {
