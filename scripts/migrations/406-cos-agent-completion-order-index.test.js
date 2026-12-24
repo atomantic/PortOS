@@ -42,26 +42,15 @@ afterEach(async () => {
 });
 
 describe('migration 406 — CoS archive completion-order projection', () => {
-  it('projects every indexed archive, recording completion order and feedback eligibility', async () => {
+  it('projects every indexed archive, recording completion order', async () => {
     rootDir = await mkdtemp(join(tmpdir(), 'portos-migration-406-'));
-    await seed([
-      archived('agent-open', '2026-04-01'),
-      archived('agent-rated', '2026-04-01', { feedback: { rating: 'positive', comment: null, submittedAt: '2026-04-02T00:00:00.000Z' } }),
-      archived('agent-scheduled', '2026-04-02', { metadata: { taskType: 'internal' } }),
-    ]);
+    await seed([archived('agent-open', '2026-04-01'), archived('agent-later', '2026-04-02')]);
 
-    await expect(migration.up({ rootDir })).resolves.toMatchObject({ projected: 3, pruned: 0, unreadable: 0 });
+    await expect(migration.up({ rootDir })).resolves.toMatchObject({ projected: 2, pruned: 0, unreadable: 0 });
 
     const projections = await readProjections();
-    expect(projections.get('agent-open')).toMatchObject({
-      completedAt: '2026-04-01T09:30:00.000Z', completed: true, feedbackEligible: true,
-    });
-    // A rated run and a scheduled (non-user) run both order a page, but neither
-    // is still an answerable feedback ask.
-    expect(projections.get('agent-rated').feedbackEligible).toBe(false);
-    expect(projections.get('agent-scheduled')).toMatchObject({
-      completedAt: '2026-04-02T09:30:00.000Z', completed: true, feedbackEligible: false,
-    });
+    expect(projections.get('agent-open')).toMatchObject({ completedAt: '2026-04-01T09:30:00.000Z', completed: true });
+    expect(projections.get('agent-later')).toMatchObject({ completedAt: '2026-04-02T09:30:00.000Z', completed: true });
   });
 
   it('gates on the presence of its INPUT, never the absence of its output', async () => {

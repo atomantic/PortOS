@@ -26,7 +26,6 @@ import {
 import { prepareJob } from './productionJobBuilders.js';
 import { planEpisodeProduction } from './productionPreflight.js';
 
-export { resolveImageBackend } from './productionConditioning.js';
 export { planEpisodeProduction, reviewEpisodeContinuity } from './productionPreflight.js';
 
 const BATCH_RUN_MAX_AGE_MS = 2 * 60 * 60 * 1000;

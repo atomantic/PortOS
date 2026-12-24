@@ -35,7 +35,7 @@ const stub = (...paths) => {
 const mounts = [
   ['/api/cos', stub('/mind/recipes', '/mind/recipes/:recipeId', '/tasks', '/tasks/user', '/tasks/internal', '/tasks/:id',
     '/briefings', '/briefings/latest', '/briefings/:date', '/jobs/:id/notepad', '/jobs/:id/notepad/:key',
-    '/agents/completed', '/agents/feedback/pending', '/agents/:id/stats', '/jobs', '/jobs/:id', '/actionable-insights',
+    '/agents/completed', '/agents/:id/stats', '/jobs', '/jobs/:id', '/actionable-insights',
     '/recent-tasks', '/activity/today', '/activity/while-away', '/claude-changelog')],
   ['/api/apps', stub('/:id/agents')],
   ['/api/agents/activity', stub('/run-events/stats', '/run-events/run/:id')],
@@ -47,7 +47,7 @@ const paths = [
   '/api/cos/mind/recipes', '/api/cos/mind/recipes/example', '/api/cos/tasks', '/api/cos/tasks/user',
   '/api/cos/tasks/internal', '/api/cos/tasks/example', '/api/cos/briefings', '/api/cos/briefings/latest',
   '/api/cos/briefings/2026-01-01', '/api/cos/jobs/example/notepad', '/api/cos/jobs/example/notepad/key',
-  '/api/cos/agents/completed', '/api/cos/agents/feedback/pending', '/api/cos/agents/example/stats', '/api/cos/jobs',
+  '/api/cos/agents/completed', '/api/cos/agents/example/stats', '/api/cos/jobs',
   '/api/cos/jobs/example', '/api/cos/actionable-insights', '/api/cos/recent-tasks', '/api/cos/activity/today',
   '/api/cos/activity/while-away', '/api/cos/claude-changelog', '/api/apps/example/agents',
   '/api/agents/activity/run-events/stats', '/api/agents/activity/run-events/run/example',

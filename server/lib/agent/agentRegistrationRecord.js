@@ -9,7 +9,7 @@ import { processAuditRecoveryOriginSchema } from '../persistent/persistentMindPr
  * The agent record a spawn registers, projected from the task it is running.
  *
  * `agent.metadata` is a HAND-PICKED projection of `task.metadata`, never a spread: every downstream consumer (run cards,
- * `perpetualRefillPlan`, `declaresNoCommitCriterion`, quota-burn continuation, `featureAgents`) reads the agent record
+ * `perpetualRefillPlan`, `declaresNoCommitCriterion`, maintenance-run continuation, `featureAgents`) reads the agent record
  * alone, so adding a task field is a deliberate decision about whether the agent needs it. Pure and synchronous;
  * `primaryCheckoutBaseline` and `providerEndpoint` arrive as VALUES to keep this leaf out of the agent-state and
  * local-endpoint graphs.
@@ -117,15 +117,15 @@ function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName })
     // MANUAL drain in the on-demand lane. `isTruthyMeta` accepts the boolean and the string `"true"` that
     // rows stored before #16407 and peers on older versions hold.
     taskOnDemand: isTruthyMeta(metadata.onDemand),
-    // WHO asked: a human Run keeps draining, an automated origin such as a quota burn is one unit and stops.
+    // WHO asked: a human Run keeps draining, an automated origin such as a scheduled step is one unit and stops.
     taskOnDemandOrigin: metadata.onDemandOrigin || null,
     // The single PR a pr-reviewer run was narrowed to; without it `perpetualRefillPlan`'s untargeted re-issue would widen a
     // per-row click into a sweep of every open PR.
     taskTargetPullRequest: metadata.targetPullRequest || null,
     // LI hand-off provenance: lets `recordTaskCompletion` attribute the run's outcome back to the proposal's domain.
     taskLiProposal: metadata.liProposal || null,
-    // Quota-burn provenance: the runner dispatches the NEXT job in the burn plan on `agent:completed` and must tell a burn
-    // run from the agent record alone. Spread from the ONE block definition (`lib/scheduledStepOrigin.js`) so no field is
+    // Step provenance: `maintenanceRun.js` dispatches the NEXT step on `agent:completed` and must tell its own
+    // agents from the agent record alone. Spread from the ONE block definition (`lib/scheduledStepOrigin.js`) so no field is
     // persisted but unprojected. Values are coerced: rows stored before #16407 and peers on older versions hold every scalar as a string.
     ...stepAgentMetadata(task.metadata),
     ...(metadata.auditDepth === 'deep' ? { taskAuditDepth: 'deep', ...(metadata.auditWorkflow ? { auditWorkflow: metadata.auditWorkflow } : {}) } : {}),

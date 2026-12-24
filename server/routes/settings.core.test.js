@@ -392,8 +392,6 @@ describe('Settings routes — instance feature participation', () => {
       enabled: false,
       setup: expect.objectContaining({ installed: false }),
     }));
-    // GSD ships disabled by default; the install opts in.
-    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'gsd', enabled: false }));
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'cos-task-templates', enabled: false, source: 'default' }));
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'health', enabled: true }));
     // #40 — iMessage and Signal join the comms group, defaulting to enabled

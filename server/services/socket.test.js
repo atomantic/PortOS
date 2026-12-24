@@ -195,13 +195,6 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted).toEqual([['usage-backfill:updated', {}]]);
   });
 
-  it('forwards quota burn changes without run data', async () => {
-    const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');
-    io.emitted.length = 0;
-    quotaBurnEvents.emit('changed', { runs: ['example'] });
-    expect(io.emitted).toEqual([['quota-burn:changed', {}]]);
-  });
-
   it('invalidates Jev policy and memory status after an unreadable settings restore without forwarding content', () => {
     io.emitted.length = 0;
     settingsEvents.emit('settings:invalidated', { privateContent: 'Example settings' });

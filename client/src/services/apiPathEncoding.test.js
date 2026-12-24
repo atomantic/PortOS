@@ -2,7 +2,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('../components/ui/Toast');
 import { getApp, updateAppTaskTypeOverride, bulkUpdateAppTaskTypeOverride } from './apiApps';
-import { getGsdDocument, triggerGsdPhaseAction } from './apiGSD';
 import { updateCosTaskInterval, unparkCosScheduledTask, deleteCosTask } from './apiAgents';
 import { deleteVideoHostedCopy, deleteImageHostedCopy } from './apiImageVideo';
 import { getRuns, getRunOutput, getRunPrompt, stopRun, deleteRun } from './apiRuns';
@@ -30,17 +29,6 @@ it('encodes data category keys and backup filenames as one path segment', async 
 
   expect(fetchMock.mock.calls[0][0]).toContain(`/data/${encoded}`);
   expect(fetchMock.mock.calls[1][0]).toContain(`/data/backups/${encoded}`);
-});
-
-it('encodes GSD project, phase, and document path segments', async () => {
-  const fetchMock = vi.fn().mockResolvedValue(okJson());
-  vi.stubGlobal('fetch', fetchMock);
-
-  await getGsdDocument(reserved, reserved);
-  await triggerGsdPhaseAction(reserved, reserved, 'start');
-
-  expect(fetchMock.mock.calls[0][0]).toContain(`/cos/gsd/projects/${encoded}/documents/${encoded}`);
-  expect(fetchMock.mock.calls[1][0]).toContain(`/cos/gsd/projects/${encoded}/phases/${encoded}/action`);
 });
 
 it('encodes app IDs and task type path segments', async () => {
