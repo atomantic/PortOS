@@ -101,9 +101,9 @@ describe.skipIf(!runDb)('mergeUniverses catalog links', () => {
   it('moves the decks, worlds and continuity entries of the folded universe, and their shot bindings survive', async () => {
     const { survivorId, loserId } = await twins();
     const { createDeck, getDeck } = await import('./decks.js');
-    const { createWorldProject, getWorldProject, mutateWorldProject } = await import('./worldBuilder/store.js');
+    const { getWorldProject, insertWorldProject, mutateWorldProject } = await import('./worldBuilder/store.js');
     const deck = await createDeck({ name: 'Example deck', kind: 'playing', universeId: loserId });
-    const world = await createWorldProject({ name: 'Example world' });
+    const world = await insertWorldProject({ name: 'Example world', depthProvider: 'gemini' });
     const entryId = randomUUID();
     const projectId = `example-${randomUUID()}`;
     try {
