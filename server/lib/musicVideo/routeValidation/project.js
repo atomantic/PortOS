@@ -127,7 +127,7 @@ export const musicVideoSongActionSchema = z.object({ revisionId: z.string().min(
 
 export const musicVideoSongSelectSchema = z.object({ revisionId: z.string().min(1), songId: z.string().min(1) }).strict();
 
-// Revise the song from a library track (an imported Suno link): forks a new version on it.
+// Revise the song from a library track (an imported Suno link), keeping the previous edit as a cut.
 export const musicVideoSongFromTrackSchema = z.object({ trackId: z.string().min(1).max(128) }).strict();
 
 // A project is authored hands-on (director) or seeded by the AI planner

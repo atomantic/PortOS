@@ -51,6 +51,7 @@ const {
   importDocumentTemplate,
   stageGeneratedDocument,
 } = await import('./compositionDocument.js');
+const { saveCut, deleteCut } = await import('../cuts/cuts.js');
 const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../../lib/backupSnapshotBoundary.js');
 
 afterAll(() => cleanupTempDataRoots());
@@ -109,6 +110,19 @@ describe('compositionDocument post-commit preservation', () => {
     })).rejects.toThrow('simulated pre-commit guard failure');
     expect(await versionDirs(created.id)).toHaveLength(1);
     expect(existsSync(join(PATHS.data, committedDir, 'index.html'))).toBe(true);
+  });
+});
+
+describe('compositionDocument saved cuts', () => {
+  it('keeps a replaced version while a saved cut uses it, and prunes it once the cut is gone', async () => {
+    const created = await projects.createProject({ name: 'Example Cut Song' });
+    const first = (await importDocumentTemplate(created.id)).document;
+    const cut = await saveCut(created.id, { label: 'First composition' });
+    await importDocumentTemplate(created.id);
+    expect(existsSync(join(PATHS.data, first.directory, 'index.html'))).toBe(true);
+    await deleteCut(created.id, cut.id);
+    await importDocumentTemplate(created.id);
+    expect(existsSync(join(PATHS.data, first.directory))).toBe(false);
   });
 });
 

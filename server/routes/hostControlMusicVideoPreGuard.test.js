@@ -45,6 +45,9 @@ const effects = vi.hoisted(() => {
     selectSongRevision: resolves({ project }),
     reviseSongFromTrack: resolves({ project }),
     refreshSongStyleFromSuno: resolves({ project }),
+    saveCut: resolves({ id: 'example-cut' }),
+    restoreCut: resolves({}),
+    deleteCut: resolves(),
     autoPrepareSong: resolves({ project }),
     // The real parser streams the stem to a temp file the service would adopt.
     attachVocalStem: vi.fn(async (_id, { tempPath }) => {
@@ -152,6 +155,12 @@ vi.mock('../services/musicVideo/songRevision.js', async (importOriginal) => ({
   selectSongRevision: effects.selectSongRevision,
   reviseSongFromTrack: effects.reviseSongFromTrack,
 }));
+vi.mock('../services/musicVideo/cuts/cuts.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  saveCut: effects.saveCut,
+  restoreCut: effects.restoreCut,
+  deleteCut: effects.deleteCut,
+}));
 vi.mock('../services/musicVideo/songAutoPrepare.js', async (importOriginal) => ({
   ...await importOriginal(),
   autoPrepareSong: effects.autoPrepareSong,
@@ -193,6 +202,8 @@ const operations = [
   }, effects.previewAudioTiming, 200],
   ['post', `${PROJECT}/cast-and-sets/approve`, {}, effects.approveCastAndSets, 200],
   ['post', `${PROJECT}/cast-and-sets/skip`, {}, effects.skipCastAndSets, 200],
+  ['post', `${PROJECT}/cuts`, { label: 'Example cut' }, effects.saveCut, 201],
+  ['delete', `${PROJECT}/cuts/example-cut`, undefined, effects.deleteCut, 200],
   ['post', `${PROJECT}/dependency-repairs`, { basis: 'example-basis' }, effects.startDependencyRepair, 201],
   // The preview decodes the song master with ffmpeg (#13097).
   ['get', `${PROJECT}/dependency-impact`, undefined, effects.getDependencyImpact, 200],
@@ -228,6 +239,14 @@ describe('Music Video pre-guard writes behind the default-deny gate (#13055, #16
     const plain = operations.filter(([, , body]) => !body?.raw);
     await expectAuthorizedWorkflows({ auth, mounts, workflows: plain.map(([method, path, body, effect, status]) => [method, path, body, effect, status]) });
     expect(effects.createProject).toHaveBeenLastCalledWith(expect.objectContaining({ automation: operations[0][2].automation }));
+  });
+
+  it('refuses every cut write from a remote caller', async () => {
+    for (const [method, path, body, effect] of [
+      ['post', `${PROJECT}/cuts`, { label: 'Example cut' }, effects.saveCut],
+      ['post', `${PROJECT}/cuts/example-cut/restore`, {}, effects.restoreCut],
+      ['delete', `${PROJECT}/cuts/example-cut`, undefined, effects.deleteCut],
+    ]) await expectRemoteRefusal(mounts, [method, path, body, effect]);
   });
 
   it('refuses the dependency-impact read, which decodes the song master with ffmpeg (#13097), from a remote caller', async () => {
