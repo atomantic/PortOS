@@ -20,7 +20,7 @@ import { healthPointOrigin } from '../lib/appleHealthPoints.js';
 const XML_TO_METRIC_NAME = {
   // Core vitals
   'hkquantitytypeidentifierheartrate': 'heart_rate',
-  'hkquantitytypeidentifierheartratevariancessdnn': 'heart_rate_variability_sdnn',
+  'hkquantitytypeidentifierheartratevariabilitysdnn': 'heart_rate_variability_sdnn',
   'hkquantitytypeidentifierrestingheartrate': 'resting_heart_rate',
   'hkquantitytypeidentifierwalkingheartrateaverage': 'walking_heart_rate_average',
   'hkquantitytypeidentifierheartraterecoveryoneminute': 'heart_rate_recovery',
@@ -89,9 +89,6 @@ const XML_TO_METRIC_NAME = {
   'hkcategorytypeidentifierhandwashingevent': 'handwashing',
   'hkcategorytypeidentifiermindfulsession': 'mindful_session',
 };
-
-// HKQuantityTypeIdentifierHeartRateVariabilitySDNN mapped by direct lowercase below
-// Using the exact HK identifier (already lowercase) as fallback for unknowns
 
 const SLEEP_STAGE_MAP = {
   'hkcategoryvaluesleepanalysisasleepdeep': 'deep',

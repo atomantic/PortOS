@@ -15,10 +15,14 @@ import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { ymdShift } from '../lib/post/postStreak.js';
 import { userLocalToday } from './userTimezone.js';
 
-// Fallback aliases for metrics stored under old names (e.g. JSON ingest before normalization)
+// Old names a metric can be stored under: JSON ingest before normalization, and XML imports that did not map HRV.
 const METRIC_ALIASES = {
-  'heart_rate_variability_sdnn': 'heart_rate_variability',
+  'heart_rate_variability_sdnn': ['heart_rate_variability', 'hkquantitytypeidentifierheartratevariabilitysdnn'],
 };
+
+const storedPoints = (metrics, name) => [name, ...(METRIC_ALIASES[name] ?? [])]
+  .map(key => metrics?.[key])
+  .find(points => points?.length > 0) ?? [];
 
 // Metrics that should be summed per day rather than averaged
 const SUM_METRICS = new Set([
@@ -128,7 +132,7 @@ export async function getMetrics(metricName, from, to) {
 
   for (const dateStr of filtered) {
     const dayData = await readDayFile(dateStr);
-    const points = dayData.metrics?.[metricName] || dayData.metrics?.[METRIC_ALIASES[metricName]] || [];
+    const points = storedPoints(dayData.metrics, metricName);
     allPoints.push(...points);
   }
 
@@ -185,7 +189,7 @@ export async function getDailyAggregates(metricName, from, to) {
 
   for (const dateStr of filtered) {
     const dayData = await readDayFile(dateStr);
-    const points = dayData.metrics?.[metricName] || dayData.metrics?.[METRIC_ALIASES[metricName]] || [];
+    const points = storedPoints(dayData.metrics, metricName);
     if (points.length === 0) continue;
 
     let value;
@@ -267,13 +271,9 @@ export async function getAvailableMetrics() {
   }
 
   // Also check aliases (e.g. heart_rate_variability → heart_rate_variability_sdnn)
-  const reverseAliases = Object.fromEntries(
-    Object.entries(METRIC_ALIASES).map(([alias, original]) => [original, alias])
-  );
-  for (const [original, alias] of Object.entries(reverseAliases)) {
-    if (metricCounts.has(original) && !metricCounts.has(alias)) {
-      metricCounts.set(alias, metricCounts.get(original));
-    }
+  for (const [name, aliases] of Object.entries(METRIC_ALIASES)) {
+    const alias = aliases.find(key => metricCounts.has(key));
+    if (alias && !metricCounts.has(name)) metricCounts.set(name, metricCounts.get(alias));
   }
 
   return Array.from(metricCounts.entries())
@@ -301,7 +301,7 @@ export async function getLatestMetricValues(metricNames) {
     const metrics = dayData.metrics ?? {};
 
     for (const name of [...remaining]) {
-      const points = metrics[name] || metrics[METRIC_ALIASES[name]] || [];
+      const points = storedPoints(metrics, name);
       if (points.length === 0) continue;
 
       // Use the last point's qty as the value
