@@ -12,6 +12,7 @@
  */
 
 import { asArray } from '../arrayUtils.js';
+import { isSinglePathCut } from './fableLoomGraph.js';
 import { LOOM_LIMITS } from './fableLoomLimits.js';
 import { FABLELOOM_PROTAGONIST_PRESENCE } from './fableLoomPlayback.js';
 import { trimTo, isNonBlankStr } from '../textUtils.js';
@@ -402,12 +403,14 @@ export function analyzeStoryOutline(outline, {
     transitions.forEach((transition, transitionIndex) => {
       const intent = isNonBlankStr(transition.intent) ? transition.intent.trim().toLowerCase() : '';
       if (!intent) {
-        push(
-          OUTLINE_ISSUE_CODES.EMPTY_INTENT,
-          'error',
-          `A path out of "${label}" has no choice label.`,
-          { sceneKey: scene.key, transitionIndex },
-        );
+        if (!isSinglePathCut(scene)) {
+          push(
+            OUTLINE_ISSUE_CODES.EMPTY_INTENT,
+            'error',
+            `A path out of "${label}" has no choice label.`,
+            { sceneKey: scene.key, transitionIndex },
+          );
+        }
       } else if (seenIntents.has(intent)) {
         push(
           OUTLINE_ISSUE_CODES.DUPLICATE_INTENT,

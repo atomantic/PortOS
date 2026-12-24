@@ -167,6 +167,10 @@ function computeDramaticDepths(episode, depthById) {
   return dramatic;
 }
 
+/** An automatic cut with its one path: the player takes it by itself, so no viewer reads its label. */
+export const isSinglePathCut = (scene) => !scene?.isEnding && scene?.playbackMode === 'cut'
+  && asArray(scene.transitions).length === 1;
+
 /**
  * Deterministic structural validation of one episode graph. Returns
  * `{ issues, stats }`; `issues` entries are
@@ -257,7 +261,7 @@ export function analyzeEpisodeGraph(episode, {
     for (const tr of transitions) {
       const intent = typeof tr?.intent === 'string' ? tr.intent.trim().toLowerCase() : '';
       if (!intent) {
-        push(GRAPH_ISSUE_CODES.EMPTY_INTENT, 'error', `A path out of "${label}" has no intent label.`, { nodeId: node.id, transitionId: tr?.id });
+        if (!isSinglePathCut(node)) push(GRAPH_ISSUE_CODES.EMPTY_INTENT, 'error', `A path out of "${label}" has no intent label.`, { nodeId: node.id, transitionId: tr?.id });
       } else if (seenIntents.has(intent)) {
         push(GRAPH_ISSUE_CODES.DUPLICATE_INTENT, 'warning', `"${label}" has two paths with the intent "${tr.intent}".`, { nodeId: node.id, transitionId: tr?.id });
       } else {

@@ -217,6 +217,20 @@ describe('analyzeEpisodeGraph', () => {
     expect(codes).toContain(GRAPH_ISSUE_CODES.EMPTY_INTENT);
   });
 
+  it('needs no label on the one path of an automatic cut', () => {
+    const cutWith = (...transitions) => {
+      const ep = soundEpisode();
+      Object.assign(ep.nodes[0], { playbackMode: 'cut', transitions });
+      return issueCodes(ep);
+    };
+    const { EMPTY_INTENT, CUT_TRANSITION_COUNT } = GRAPH_ISSUE_CODES;
+    const single = cutWith(tr('t1', 'n2', ''));
+    expect(single).not.toContain(EMPTY_INTENT);
+    expect(single).not.toContain(CUT_TRANSITION_COUNT);
+    expect(cutWith()).toContain(CUT_TRANSITION_COUNT);
+    expect(cutWith(tr('t1', 'n2', ''), tr('t2', 'n3', ''))).toContain(CUT_TRANSITION_COUNT);
+  });
+
   it('warns on duplicate intents, self-loops, and endings with outgoing paths', () => {
     const ep = soundEpisode();
     ep.nodes[0].transitions.push(tr('t9', 'n2', 'Enter The Gate')); // dup of t1, case-insensitive

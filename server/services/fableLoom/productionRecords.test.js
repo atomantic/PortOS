@@ -134,6 +134,11 @@ describe('fableLoom production batches on real stories', () => {
     expect(await sceneOf(loomId, 'road')).toMatchObject({ image: 'job-3.png', videoHistoryId: 'clip-job-4' });
   });
 
+  it('starts with an automatic cut whose path has no label', async () => {
+    const loomId = await twoScenes({ transitions: [{ id: 'on', targetNodeId: 'road', intent: '' }] });
+    expect((await start(loomId)).status).toBe('in_progress');
+  });
+
   it('renders the rest when a locked scene gets a new image that its author has not approved yet', async () => {
     const approved = {
       mode: 'locked', characterAppearances: [], placeId: null, objectIds: [], storyboardImageApproved: true,
