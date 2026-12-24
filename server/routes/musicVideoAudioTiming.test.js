@@ -63,7 +63,7 @@ describe('audio timing preview and Apply', () => {
     const [applied, concurrent] = await Promise.all([post(before.id, 'apply', body), post(before.id, 'apply', body)]);
     expect(applied.status).toBe(200);
     expect(concurrent.status).toBe(200);
-    expect(applied.body.project.scenes[1]).toMatchObject({ startSec: 10, endSec: 12, takes: before.scenes[1].takes });
+    expect(applied.body.project.scenes[1]).toMatchObject({ startSec: 10, endSec: 12, pacingCut: true, takes: before.scenes[1].takes });
     expect(applied.body.project.lyricCues[0]).toMatchObject({ startSec: 10, endSec: 12, words: [{ startSec: 10, endSec: 11 }, { startSec: 11, endSec: 12 }] });
     expect(applied.body.project.composition.textCues[0]).toMatchObject({ startSec: 10, endSec: 12 });
     expect(applied.body.project.composition.posterSec).toBeNull();

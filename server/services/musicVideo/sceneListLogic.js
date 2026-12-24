@@ -9,6 +9,7 @@ import { absorbSceneTakes, adoptReturnedClip, ensureSceneTakes, keepCodeClipWith
 import { normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
+import { withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
 import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVideo/musicVideoWipes.js';
 import { anchorShotsToSungLyrics, carryShotLocks, carryStoryboardApproval, dropStaleStoryboardRows, shotLocks } from './productionReview.js';
 import { cuesSungWithin, lyricAnchorOnset, lyricWordCuts, sungLyricTextWithin } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
@@ -424,7 +425,9 @@ export function applySceneUpdate(project, sceneId, patch) {
   if (retimed && !('lyricText' in data)) {
     updated.lyricText = sungLyricTextWithin(project.lyricCues, updated.startSec, updated.endSec);
   }
-  const recorded = markDirectionStale(scenes[idx], updated);
+  // A cut set by hand is the shot's own length, unless the edit says how it was placed (a timeline drag does).
+  const cutByHand = (('startSec' in data && data.startSec !== scenes[idx].startSec) || ('endSec' in data && data.endSec !== scenes[idx].endSec)) && !('beatAligned' in data);
+  const recorded = markDirectionStale(scenes[idx], cutByHand ? withOwnSpan(updated) : updated);
   assertMusicVideoMediaSelections({ ...project, scenes: [recorded], visualSpec: null });
   const patchedScenes = scenes.slice();
   patchedScenes[idx] = recorded;
@@ -595,7 +598,7 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
   const grid = [...(project.audioAnalysis?.beats || []), ...(project.audioAnalysis?.downbeats || [])];
   const onGrid = (t) => t === 0 || t === project.audioAnalysis?.durationSec
     || grid.some((beat) => Math.abs(beat - t) <= 0.005);
-  const pieces = plannedPieces.map((piece, i) => {
+  const buildPiece = (piece, i) => {
     const timing = { label: pieceLabel(i), startSec: piece.startSec, endSec: piece.endSec, lyricText: pieceLyrics(piece),
       ...(needsBeat ? { pacingCut: true, beatAligned: onGrid(piece.startSec) && onGrid(piece.endSec) } : {}) };
     if (i === 0) {
@@ -616,7 +619,8 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
     }, { order: 0 });
     const seeded = { ...fresh, ...splitSeedPatch(scene, { needsBeat }) };
     return { ...seeded, takes: ensureSceneTakes(seeded, now, 'manual') };
-  });
+  };
+  const pieces = plannedPieces.map((piece, i) => withOwnSpan(buildPiece(piece, i)));
 
   const nextScenes = [...scenes.slice(0, idx), ...pieces, ...scenes.slice(idx + 1)]
     .map((s, i) => ({ ...s, order: i }));

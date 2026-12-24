@@ -12,6 +12,7 @@ import { formatTimecode } from '../../lib/primitives/timecode.js';
 import { assertSongAudioCurrent } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { MIN_REMOVED_SEC, songRangeCut } from '../../lib/musicVideo/musicVideoSongRange.js';
 import { presentMusicVideoDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
+import { withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
@@ -158,7 +159,7 @@ export async function applyAudioTiming(id, { basis, ...input }) {
     const next = applyProjectPatch(current, { trackId: input.targetTrackId, uploadedAudioFilename: null,
       ...(current.trackRenderId ? { trackRenderId: null } : {}) });
     const cut = await saveCutOf(storedProject, { label: 'Before the edited song' }, { client });
-    return { cut, project: { ...next, scenes: preview.scenes.map((scene) => ({ ...scene, beatAligned: false, sectionIndex: null })),
+    return { cut, project: { ...next, scenes: preview.scenes.map((scene) => withOwnSpan({ ...scene, beatAligned: false, sectionIndex: null })),
       audioAnalysis: preview.analysis, status: 'analyzed', renderHistoryId: null,
       midiTranscription: null, ...CLEARED_VOCAL_STEM, performanceConditioningSource: 'master',
       lyricTimingMasterFilename: preview.analysis.masterFilename || null,
