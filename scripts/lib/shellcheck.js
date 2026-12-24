@@ -23,12 +23,28 @@ export const SHELLCHECK_HOSTED_VERSION = '0.11.0';
 // Known-bad fixtures are only linted when passed explicitly as positional paths.
 // shell/ghostty.sh uses #!/bin/zsh, which shellcheck does not support (SC1071).
 const EXCLUDED_SHELL_FILE_RE = /^(?:scripts\/fixtures\/shellcheck\/|shell\/ghostty\.sh$)/;
+const KNOWN_EXTENSIONLESS_SHELL_FILES = new Set([
+  '.githooks/pre-push',
+  'server/lib/agentGuard/bin/pm2',
+]);
 const ZSH_SHEBANG_RE = /^#!.*\bzsh\b/;
+const POSIX_SHELL_SHEBANG_RE = /^#!\s*(?:\/\S*\/env(?:\s+-\S+)*\s+|\/\S*\/)(?:ba)?sh(?:\s|$)/;
 
 /** True when a script's leading line declares a zsh interpreter. */
 export function isZshShebang(content) {
   const firstLine = String(content ?? '').split(/\r?\n/, 1)[0] ?? '';
   return ZSH_SHEBANG_RE.test(firstLine);
+}
+
+/** True when a script's leading line declares a POSIX sh or bash interpreter. */
+export function isPosixShellShebang(content) {
+  const firstLine = String(content ?? '').split(/\r?\n/, 1)[0] ?? '';
+  return POSIX_SHELL_SHEBANG_RE.test(firstLine);
+}
+
+function isExtensionlessPath(path) {
+  const basename = path.slice(path.lastIndexOf('/') + 1);
+  return basename.length > 0 && !basename.includes('.');
 }
 
 function readFirstLine(filePath) {
@@ -48,17 +64,25 @@ function readFirstLine(filePath) {
 /**
  * Repo-relative POSIX sh / bash files eligible for shellcheck.
  *
- * Pure over path strings when `repoRoot` is omitted. When `repoRoot` is given,
- * existing files whose shebang targets `zsh` are also excluded.
+ * Pure over path strings when `repoRoot` is omitted (matching `.sh` files and
+ * known extensionless scripts). When `repoRoot` is given, existing `.sh` files
+ * whose shebang targets `zsh` are excluded, and extensionless files whose
+ * shebang declares POSIX `sh` or `bash` are included.
  */
 export function selectShellFiles(repoFiles, { repoRoot } = {}) {
   return repoFiles.filter((path) => {
-    if (!SHELL_FILE_RE.test(path) || EXCLUDED_SHELL_FILE_RE.test(path)) return false;
-    if (repoRoot) {
-      const head = readFirstLine(join(repoRoot, path));
-      if (head !== null && isZshShebang(head)) return false;
+    if (EXCLUDED_SHELL_FILE_RE.test(path)) return false;
+    if (SHELL_FILE_RE.test(path)) {
+      if (repoRoot) {
+        const head = readFirstLine(join(repoRoot, path));
+        if (head !== null && isZshShebang(head)) return false;
+      }
+      return true;
     }
-    return true;
+    if (!repoRoot) return KNOWN_EXTENSIONLESS_SHELL_FILES.has(path);
+    if (!isExtensionlessPath(path)) return false;
+    const head = readFirstLine(join(repoRoot, path));
+    return head !== null && !isZshShebang(head) && isPosixShellShebang(head);
   });
 }
 

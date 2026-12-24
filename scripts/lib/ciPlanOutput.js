@@ -168,7 +168,8 @@ export function githubPlanOutput(plan) {
     lint_mode: plan.lint.mode,
     lint_files: plan.lint.files,
     workflow_lint: plan.lint.mode === 'full' || selectWorkflowFiles(plan.lint.files).length > 0,
-    shell_lint: plan.lint.mode === 'full' || selectShellFiles(plan.lint.files).length > 0,
+    shell_lint: plan.lint.mode === 'full'
+      || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0)),
     python_lint: plan.lint.mode === 'full' || selectPythonFiles(plan.lint.files).length > 0,
     build: plan.build,
     smoke: plan.smoke,
