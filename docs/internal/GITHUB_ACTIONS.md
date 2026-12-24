@@ -248,7 +248,8 @@ range since the nearest recorded green run. The test jobs have already run their
 failed tests twice, so the report does not wait for a rerun. It used to, and a newer
 push cancelled the rerun: 33 of the 73 red runs from December 19 to 24, 2026 had no
 issue for that reason. Agents claim this issue before all others, whatever its age
-(`isMainRedIssue` in `server/lib/cos/githubActionsIssueAuthor.js`).
+(`isMainRedIssue` in `server/lib/cos/githubActionsIssueAuthor.js`). It asks for the
+smallest change that turns `main` green, and for other faults in a second pull request.
 
 - A run that fails outside the tests, like an install, gets one failed-job rerun
   first, unless the run before it was red too. A green rerun with no open alert names
