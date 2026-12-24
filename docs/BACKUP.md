@@ -40,6 +40,13 @@ both the files and the SQL dump. Older snapshots may sit directly under
 `snapshots/`. On a shared destination, use the source shown in history to
 distinguish snapshots taken at the same time on different machines.
 
+A snapshot does **not** include the Privacy Vault key. PortOS writes
+`PRIVACY_VAULT_KEY` to `.env` in the install folder, outside `data/`. It encrypts
+Vault values, saved website logins, the Stacker News API key and the sign-ins of
+connected services, and a snapshot holds those only in encrypted form. Without
+the key they cannot be read after a restore. Save the `PRIVACY_VAULT_KEY` line
+from `.env` somewhere safe, apart from the backups.
+
 New manifests record the source path style. On POSIX, restore preserves
 literal backslashes in filenames, while Windows manifests use them as
 separators. For older manifests, POSIX restore tries the literal name first.
@@ -218,6 +225,10 @@ keeps the current `data/instances.json`, including its pair credentials.
 Use **Adopt the snapshot's identity** only when replacing a retired machine.
 Preview again after changing that option. A restore that installs peer
 settings can change which peers this machine connects to.
+
+Also put your saved `PRIVACY_VAULT_KEY` line in the new install's `.env`, in
+place of any such line already there, and restart PortOS before saving any Vault
+record. See [What a snapshot contains](#what-a-snapshot-contains).
 
 ### Database authority is not restored
 
