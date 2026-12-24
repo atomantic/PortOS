@@ -448,6 +448,23 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     expect(col.updated_at).toBeInstanceOf(Date);
   });
 
+  it('listSoundtrackAudioNames reads only files and labels, oldest draft first, with file-backend parity', async () => {
+    const soundtrack = { revision: 'r1', tracks: [
+      { role: 'effects', filename: 'hit.wav', label: 'Hit', durationSec: 2, lines: ['x'], takes: [{ filename: 'hit-2.wav', label: 'Hit 2' }] },
+      { role: 'score', filename: 'score.wav' },
+    ] };
+    await db.writeWork(manifest('wr-work-1', { drafts: [
+      draft('wr-draft-b', { createdAt: '2026-01-02T00:00:00.000Z', soundtrack: { revision: 'r2', tracks: [{ filename: 'late.wav', label: 'Late' }] } }),
+      draft('wr-draft-a', { soundtrack }),
+    ] }));
+    await db.writeWork(manifest('wr-work-2', { deleted: true, drafts: [draft('wr-draft-c', { soundtrack })] }));
+    expect(await db.listSoundtrackAudioNames()).toStrictEqual([
+      { filename: 'hit.wav', label: 'Hit', durationSec: 2, takes: [{ filename: 'hit-2.wav', label: 'Hit 2', durationSec: null }] },
+      { filename: 'score.wav', label: null, durationSec: null, takes: [] },
+      { filename: 'late.wav', label: 'Late', durationSec: null, takes: [] },
+    ]);
+  });
+
   it('listDraftVersionsForCoherence returns one entry per live draft row', async () => {
     await db.writeWork(manifest('wr-work-1', { drafts: [draft('wr-draft-a'), draft('wr-draft-b')] }));
     const coh = await db.listDraftVersionsForCoherence();
