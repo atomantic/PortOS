@@ -24,6 +24,7 @@ import { createMtplxCheckpointRunner } from './mtplxCheckpoints.js';
 import { isAppleSilicon, isPortInUse } from '../lib/platform.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
+import { RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import * as pm2 from './pm2.js';
 
@@ -456,14 +457,14 @@ async function relaunchWithTuning(normalized, knobs) {
   if (!status.managed) {
     return {
       applied: false,
-      reason: 'MTPLX was started outside PortOS — start it from the LLMs page to let PortOS apply tuning',
+      reason: `MTPLX was started outside PortOS — start it from ${RUNTIMES_PAGE_BREADCRUMB} to let PortOS apply tuning`,
       config: status.config || null,
     };
   }
   if (!status.config?.model) {
     return {
       applied: false,
-      reason: 'MTPLX is serving its own default checkpoint, which PortOS cannot name — restart it on a chosen checkpoint from the LLMs page to let PortOS apply tuning',
+      reason: `MTPLX is serving its own default checkpoint, which PortOS cannot name — restart it on a chosen checkpoint from ${RUNTIMES_PAGE_BREADCRUMB} to let PortOS apply tuning`,
       config: status.config || null,
     };
   }

@@ -549,6 +549,7 @@ export const PROVIDERS_PAGE_BREADCRUMB = getNavPageForPath(PROVIDERS_PAGE_PATH)?
 export const ABUSE_GUARD_PAGE_BREADCRUMB = getNavPageForPath(ABUSE_GUARD_PAGE_PATH)?.breadcrumb ?? 'the Abuse Guard page';
 export const CODE_REVIEWERS_PAGE_BREADCRUMB = getNavPageForPath(CODE_REVIEWERS_PAGE_PATH)?.breadcrumb ?? 'the Code Reviewers page';
 export const EMBEDDINGS_PAGE_BREADCRUMB = getNavPageForPath(EMBEDDINGS_PAGE_PATH)?.breadcrumb ?? 'the Embeddings page';
+export const RUNTIMES_PAGE_BREADCRUMB = getNavPageForPath('/models/llms-runtimes')?.breadcrumb ?? 'the Runtimes page';
 export const DECISION_CLASSIFIERS_PAGE_BREADCRUMB = getNavPageForPath(DECISION_CLASSIFIERS_PATH)?.breadcrumb ?? 'the Decision Classifiers page';
 
 // Expand the `{page}` token user-facing copy writes instead of a breadcrumb,

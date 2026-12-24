@@ -8,6 +8,7 @@ import { scrubSecretTokens } from '../secretText.js';
 import { redactPii } from '../piiRedactionPatterns.js';
 import { describeOllamaContextOverflow, parseOllamaContextOverflow } from '../ollamaContext.js';
 import { isPortosSuppliedConfigKey } from '../provider/providerModels.js';
+import { getNavPageForPath } from '../navManifest.js';
 
 // Longest redacted failure snippet folded into a human-facing investigation body.
 const SNIPPET_MAX_CHARS = 240;
@@ -16,6 +17,9 @@ const SNIPPET_MAX_CHARS = 240;
 // enumerates every variant it accepts ("expected one of `minimal`, `low`, …"),
 // which is useful at a glance and unreadable at full length.
 const CONFIG_EXPECTED_MAX_CHARS = 120;
+
+// Named from the route, so the suggested fix points at the page that shows the badge.
+const MODEL_LIBRARY_PAGE = getNavPageForPath('/models/llms')?.breadcrumb ?? 'the Model Library page';
 
 /**
  * Redact machine identity, network info, PII, and secrets from free text before
@@ -392,7 +396,7 @@ export const ERROR_PATTERNS = [
       return {
         message: `Model "${affected}" does not support ${capability}`,
         suggestedFix: forTools
-          ? `"${affected}" cannot emit native tool calls, and an agent run is nothing but tool calls — every retry dies identically no matter how the prompt is written. Point this task's provider at a tool-capable model (AI Providers → the provider → Model; the Local LLMs tab marks these "🔧 tool use") and retry.`
+          ? `"${affected}" cannot emit native tool calls, and an agent run is nothing but tool calls — every retry dies identically no matter how the prompt is written. Point this task's provider at a tool-capable model (AI Providers → the provider → Model; ${MODEL_LIBRARY_PAGE} marks these "Tool use") and retry.`
           : `The backend serving "${affected}" reports no "${capability}" capability, so this request can never succeed against it. Pick a model that declares it, or route this task to a provider that does.`,
         affectedModel: affected,
         affectedCapability: capability,

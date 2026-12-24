@@ -11,6 +11,7 @@
  */
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
+import { RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 
 const loadSettings = () => import('./settings.js');
 const loadManager = () => import('./llamaServerManager.js');
@@ -30,7 +31,7 @@ async function planAutoStart(deps) {
 }
 
 const SKIP_LOG = {
-  'no-launch': 'no saved launch line yet; start it once from the LLMs page or Voice',
+  'no-launch': `no saved launch line yet; start it once from ${RUNTIMES_PAGE_BREADCRUMB} or Voice`,
   'not-installed': 'llama.cpp is not installed',
 };
 
