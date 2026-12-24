@@ -12,6 +12,7 @@
  * that passed the checks are what stay. Prompts are built here and nowhere
  * else, so the compose preview and the run send the same text.
  */
+import { ServerError } from '../../lib/errorHandler.js';
 import {
   BEAT_DEFAULT_SECONDS, MIN_WALK_SECONDS, WALK_SPEED_MPS, planBeats,
 } from '../../lib/worldBuilder/sceneBeats.js';
@@ -25,6 +26,9 @@ const fixed = (n) => Number(n.toFixed(2));
 /** What the animator works from: the scene as world.json has it, each asset's catalog item, and the brief. */
 export async function animatorContext(projectId, brief) {
   const { project, owner, data, revision } = await readWorldScene(projectId);
+  if (!data.assets.some((a) => a.actions?.length)) {
+    throw new ServerError('Nothing in the scene can move yet. Make one of its cast move first.', { status: 409, code: 'WORLD_SCENE_NOTHING_MOVES' });
+  }
   return { project, owner, data, revision, items: await sceneItems(data), brief, images: [] };
 }
 

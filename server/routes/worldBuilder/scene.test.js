@@ -898,6 +898,18 @@ describe('World Builder scene', () => {
       expect(await actionsOf('reader')).toEqual(['walk']);
     });
 
+    it('asks no AI to animate a scene where nothing can move', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const data = await worldJson();
+      await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify({ ...data, assets: data.assets.map(({ actions: _actions, ...asset }) => asset) }));
+      for (const path of ['runs/compose', 'runs']) {
+        const res = await request(app).post(`${BASE}/${path}`).send({ kind: 'animate', brief: 'She walks to the desk.' });
+        expect([res.status, res.body.code], path).toEqual([409, 'WORLD_SCENE_NOTHING_MOVES']);
+      }
+      expect(world.rows.get('world-1').runs).toEqual([]);
+    });
+
     it('animates from a brief: retries beats that fail the checks, reviews contact sheets of the saved ones and redoes them on major findings', async () => {
       const api = { providerId: 'api', model: null, effort: null };
       world.rows.get('world-1').roles = { animator: api, reviewer: api };
