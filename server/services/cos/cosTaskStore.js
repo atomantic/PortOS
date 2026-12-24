@@ -836,7 +836,6 @@ export async function reconcileLegacyForgeMaintenanceTasks({ instanceId, now = D
     const tasks = await readTaskFile('internal');
     let recovered = 0;
     let retired = 0;
-    const resetApps = new Set();
     for (const task of tasks) {
       if (!isForgeMaintenanceTask(task) || getSkipReason(task.metadata, instanceId, now)
         || hasActiveTaskOwner(task.id, state.agents)) continue;
@@ -848,14 +847,6 @@ export async function reconcileLegacyForgeMaintenanceTasks({ instanceId, now = D
       if (screened && !erroneousBlock) continue;
       // Unknown future versions belong to their own compatibility contract.
       if (!screened && task.metadata?.forgeMaintenanceVersion != null) continue;
-      if (!screened && task.metadata.analysisType === 'pr-watcher' && task.metadata.app
-        && !resetApps.has(task.metadata.app)) {
-        const { persistPrWatcherState } = await import('../prWatcher.js');
-        // Old discovery may have acknowledged the PRs before screening existed.
-        // Keep the baseline; empty activity makes current open PRs retryable.
-        await persistPrWatcherState(task.metadata.app, { activityByPr: {} });
-        resetApps.add(task.metadata.app);
-      }
       await writeTaskUpdateLocked(task.id, {
         status: screened ? 'pending' : 'completed',
         metadata: screened

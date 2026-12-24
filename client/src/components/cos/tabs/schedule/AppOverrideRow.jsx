@@ -9,7 +9,6 @@ import ToggleSwitch from '../../../ToggleSwitch';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
 import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { INTERVAL_LABELS, setMetadataOverride } from './scheduleConstants';
-import { providerModeSelectionPolicy } from '../../../../lib/providers/providerSelection.js';
 
 const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inheritedProviderText, providers, providersLoaded = true, override: savedOverride, onUpdate }) {
   const { type: globalIntervalType, taskMetadata: globalTaskMetadata } = config;
@@ -185,7 +184,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
         <div className="w-full sm:w-auto sm:min-w-[240px] sm:max-w-[360px] sm:flex-1">
           <AppProviderPin
             providers={providers}
-            selectionPolicy={taskType === 'issue-watcher' ? providerModeSelectionPolicy('direct-api') : undefined}
             loading={!providersLoaded}
             providerId={override?.providerId}
             model={override?.model}

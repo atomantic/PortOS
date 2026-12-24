@@ -238,10 +238,10 @@ describe('ensureForgeReachable (#3358)', () => {
   it('logs exactly one line naming the job and the probe status when it is not', async () => {
     spawnMock.mockImplementation(() => fakeChild({ code: 1, stderr: 'dial tcp: lookup api.github.com' }));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const health = await ensureForgeReachable('pr-watcher');
+    const health = await ensureForgeReachable('merge-queue');
     expect(health.ok).toBe(false);
     expect(err).toHaveBeenCalledTimes(1);
-    expect(err.mock.calls[0][0]).toContain('pr-watcher');
+    expect(err.mock.calls[0][0]).toContain('merge-queue');
     expect(err.mock.calls[0][0]).toContain('unreachable');
     err.mockRestore();
   });

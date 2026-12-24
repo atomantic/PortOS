@@ -237,8 +237,8 @@ async function rescueTranscriptPayload({ agentId, taskType }) {
 /**
  * Accept a legacy hook payload written directly to the sentinel. The generic
  * sentinel parser intentionally treats an object without `payload` as a plain
- * summary, but older programmatic-I/O prompts (including issue-watcher's first
- * version) told agents to write the hook payload at the top level. Only accept
+ * summary, but older programmatic-I/O prompts (including the retired
+ * issue watcher's first version) told agents to write the hook payload at the top level. Only accept
  * that shape when the task's own predicate confirms it, and never reinterpret a
  * structured envelope or a plain-text summary as a bare payload.
  */

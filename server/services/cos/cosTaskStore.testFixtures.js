@@ -7,9 +7,6 @@ import { planListSave } from '../../lib/cos/cosTaskRows.js';
 import { normalizeCodeReviewVerdict } from '../../lib/codeReviewVerdict.js';
 import { classifyRecheckOutcome } from './cosChallenge.js';
 
-vi.mock('../prWatcher.js', () => ({ persistPrWatcherState: vi.fn(async () => ({})) }));
-import { persistPrWatcherState } from '../prWatcher.js';
-
 vi.mock('../notifications.js', () => ({ removeByMetadata: vi.fn().mockResolvedValue(1) }));
 
 const mock = vi.hoisted(() => ({
@@ -176,7 +173,6 @@ export {
   findTaskWithSource,
   aggregateAutoFixDiagnostics,
   getAutoFixMetrics,
-  persistPrWatcherState,
   blockedFailureAgeMs,
   isReapableInvestigation,
   sweepResolvedFailureTasks,

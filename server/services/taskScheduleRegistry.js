@@ -13,7 +13,6 @@ import { CONSOLIDATED_AUDIT_DOMAINS } from '../lib/auditDomains.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
 import { DEFAULT_ISSUE_MIN_AGE_MINUTES } from '../lib/issueClaimEvidence.js';
 import { MODEL_ABUSE_GUARD_ID } from '../lib/modelAbuseGuard.js';
-import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import {
   PUBLIC_REVIEW_GATE_EXECUTION_PROFILE,
 } from '../lib/agent/agentExecutionProfiles.js';
@@ -259,12 +258,6 @@ const TASK_INTERVAL_DEFAULTS = {
   'better-dependency-freedom':  fileIssuesAuditInterval(),
   'privacy':                    fileIssuesAuditInterval(),
   'feature-completeness':       fileIssuesAuditInterval(),
-  // Trusted remediation is separate from external intake. Legacy author
-  // filter settings cannot widen this lane into untrusted contributor PRs.
-  'pr-watcher':          { type: INTERVAL_TYPES.ON_DEMAND, intervalMs: 1800000, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { prAuthorFilter: 'trusted', readOnly: false } },
-  // External issue intake uses screening, a direct tool-free text API, and
-  // validated actions. No general CoS agent or checkout is provisioned.
-  'issue-watcher':       { type: INTERVAL_TYPES.ON_DEMAND, intervalMs: 1800000, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, readOnly: true, worktreeChangesExpected: false } },
   // plan-feature files a plan, not code — tracker-filing posture mirrors
   // reference-watch: writable (a file-based tracker commits checklist items), no
   // managed worktree, no PR. On-demand by default; when scheduled, weekly (not
@@ -356,11 +349,6 @@ export const MANAGED_AGENT_OPTIONS = {
   // parent-level false prevents the generic task defaults from treating the
   // coordinator itself as code-producing work.
   'pr-reviewer': ['useWorktree', 'openPR', 'worktreeChangesExpected'],
-  // Programmatic-I/O review task: the model only returns structured judgment;
-  // deterministic hooks own every GitHub mutation. Keep its worktree throwaway
-  // even when a global/per-app metadata override tries to make it writable.
-  'issue-watcher': ['useWorktree', 'openPR', 'readOnly', 'worktreeChangesExpected'],
-  'pr-watcher': ['prAuthorFilter'],
   // Package-manager installs are never safe in the live checkout (see the task's
   // entry above), so isolation is not an operator choice; `openPR` stays free.
   'dependency-updates': ['useWorktree'],
@@ -468,8 +456,6 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'dependency-updates': 'Land or resolve open Dependabot/Renovate PRs, then update the dependencies they missed',
   'do-release': 'Ship a release: finish in-flight work, merge dependency updates, fix blockers, then run the release workflow',
   'pr-reviewer': 'Watch external contributor PRs: screen content, gate eligibility, and validate review actions',
-  'pr-watcher': 'Remediate operator and collaborator PRs using screened activity; verify tests and reviews before merging',
-  'issue-watcher': 'Triage external issues and comments through screening, tool-free analysis, and deterministic replies or volunteer assignment',
   'code-reviewer-a': 'Review the codebase and triage/implement findings (independent provider/model instance A)',
   'code-reviewer-b': 'Review the codebase and triage/implement findings (independent provider/model instance B)',
   'do-replan': 'Audit and prune PLAN.md after merges and branch cleanup so it reflects what actually shipped',
@@ -514,10 +500,6 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   'pr-reviewer': Object.freeze({
     mode: 'runtime-generated',
     description: 'Runs a model-abuse screen, a tool-free eligibility gate, and an optional tool-free code review; the server validates every requested GitHub action.'
-  }),
-  'issue-watcher': Object.freeze({
-    mode: 'runtime-generated',
-    description: `Three enforced server phases: screen external issue activity, analyze it through a text-only API with no tools or private context, then validate current content before replies or assignments. Configure the source policy in ${ABUSE_GUARD_PAGE_BREADCRUMB}.`
   }),
   'error-log-triage': Object.freeze({
     mode: 'runtime-generated',

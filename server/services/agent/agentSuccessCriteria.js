@@ -74,7 +74,7 @@ export async function evaluateSuccessCriteria(input) {
  *
  * @returns {Promise<boolean|null|'skip-learning'|symbol>}
  */
-async function evaluateCriterion({ agentId = null, task, terminatedByUser, workspacePath, startedAt = null, success = false, hookResult = null, branchProvenEmpty = false, emptyBranchInconclusiveEvidence = null, claimDisposition = null, mergedReviewFollowUp = null, retirementCompletion = null, runtimeContinuation = null, prWatcherTargetsSettled = null }) {
+async function evaluateCriterion({ agentId = null, task, terminatedByUser, workspacePath, startedAt = null, success = false, hookResult = null, branchProvenEmpty = false, emptyBranchInconclusiveEvidence = null, claimDisposition = null, mergedReviewFollowUp = null, retirementCompletion = null, runtimeContinuation = null }) {
   if (terminatedByUser) return null;
   if (isGitConflictResolutionTask(task)) return success
     && await verifyGitConflictCompletion(task, agentId).catch(() => false);
@@ -104,7 +104,6 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   // claim shipping keeps its existing PR gate and undeclared criterion.
   if (success && hasClaimFlowContract(task) && claimDisposition?.status === 'verified') return true;
   if (success && runtimeContinuation?.status === 'verified') return true;
-  if (success && prWatcherTargetsSettled?.status === 'verified') return true;
   // Interactive/user tasks declare no machine-checkable criterion; neither does
   // a run missing the task id or workspace needed to validate.
   if (taskType === 'user' || !task?.id || !workspacePath) return null;
@@ -370,15 +369,6 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     ? await import('../runtimeVerification.js')
       .then(({ verifyRuntimeVerificationContinuation }) => verifyRuntimeVerificationContinuation(task, agentId))
       .catch(() => null) : null;
-  // A watcher can deliver entirely on the forge. Its report selects the check
-  // for a merge or a stale selection, and dispatch metadata binds the targets.
-  const outcomeStatus = reportedTaskOutcome?.status;
-  const prWatcherTargetsSettled = forgeVerifiable && verdict.success && resolveTaskHookType(preHookTask) === 'pr-watcher'
-    && (outcomeStatus === 'completed' || outcomeStatus === 'no-action-needed')
-    ? await import('../prWatcherCompletion.js')
-      .then(({ verifyPrWatcherTargetsSettled }) => verifyPrWatcherTargetsSettled(preHookTask, workspacePath, outcomeStatus))
-      .catch(() => null) : null;
-
   // Success-criteria validation (issue #2344): stamp an explicit pass/fail (or
   // null-when-undeclared) verdict onto the completion result, distinct from the
   // exit-code `success`, so task-learning telemetry can distinguish "ran clean
@@ -401,7 +391,6 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     mergedReviewFollowUp,
     retirementCompletion,
     runtimeContinuation,
-    prWatcherTargetsSettled,
   })
     .catch(err => {
       emitLog('warn', `⚠️ Success-criteria validation failed for ${agentId}: ${err.message}`, { agentId });
@@ -415,12 +404,11 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     : null;
   // A reported no-change result is accepted when the commit probe's "none" (or an undeclared criterion) is the only thing
   // against it and the server holds no evidence of a change. The learning record then carries the agent's report, not a
-  // failed probe verdict. Contrary evidence still fails it: a branch with commits or a PR (`changeEvidenced`), an
-  // unverifiable claim disposition, and a PR watcher's stamped targets (its forge check is its delivery gate). An
-  // interactive task declares no criterion at all, so its null is not an observation.
+  // failed probe verdict. Contrary evidence still fails it: a branch with commits or a PR (`changeEvidenced`) and an
+  // unverifiable claim disposition. An interactive task declares no criterion at all, so its null is not an
+  // observation.
   const acceptNoChangeReport = verdict.success && reportedTaskOutcome?.status === 'no-action-needed'
     && prEvidence.changeEvidenced !== true && claimDisposition?.status !== 'unverified'
-    && !(resolveTaskHookType(preHookTask) === 'pr-watcher' && preHookTask.metadata?.prWatcherTargets)
     && (criterion === NO_COMMIT_IN_RUN || (criterion === null && (task.taskType || 'user') !== 'user'));
   if (criterion === NO_COMMIT_IN_RUN) validationPassed = acceptNoChangeReport ? null : false;
   if (criterion === COMMIT_PROBE_UNAVAILABLE) {

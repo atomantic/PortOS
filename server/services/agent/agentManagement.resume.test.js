@@ -259,7 +259,7 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
       status: 'completed',
       metadata: {
         ...PAUSED_TASK.metadata,
-        analysisType: 'issue-watcher',
+        analysisType: 'pr-reviewer',
         issueWatcher,
         outputHookDispatchedAt: '2026-08-30T00:00:00.000Z',
         totalSpawnCount: 3,
@@ -273,10 +273,10 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
       },
     });
 
-    await resumeAgent('agent-paused-1', { description: '[Resume] Issue watcher' });
+    await resumeAgent('agent-paused-1', { description: '[Resume] PR review' });
 
     const [replacement] = addTask.mock.calls[0];
-    expect(replacement.metadata).toMatchObject({ analysisType: 'issue-watcher', issueWatcher });
+    expect(replacement.metadata).toMatchObject({ analysisType: 'pr-reviewer', issueWatcher });
     expect(replacement.metadata).not.toHaveProperty('outputHookDispatchedAt');
     expect(replacement.metadata).not.toHaveProperty('totalSpawnCount');
     for (const key of [
@@ -550,7 +550,7 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
       ...PAUSED_TASK,
       status: 'completed',
       taskType: 'internal',
-      metadata: { ...PAUSED_TASK.metadata, analysisType: 'issue-watcher', app: 'app-example' },
+      metadata: { ...PAUSED_TASK.metadata, analysisType: 'pr-reviewer', app: 'app-example' },
     });
     getAgentRecord.mockResolvedValue({
       ...PAUSED_AGENT,
@@ -572,7 +572,7 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
 
     const [replacement, taskType] = addTask.mock.calls[0];
     expect(taskType).toBe('internal');
-    expect(replacement.metadata.analysisType).toBe('issue-watcher');
+    expect(replacement.metadata.analysisType).toBe('pr-reviewer');
     expect(replacement.metadata).not.toHaveProperty('reconcileAssignment');
   });
 

@@ -1,13 +1,5 @@
-/** Stable public entry points for PR discovery, pending merges, and handoff follow-ups. */
+/** Stable public entry points for the merge-on-green queue and its handoff follow-ups. */
 
-export {
-  getSelfLogin,
-  __resetSelfLoginCache,
-  readPrWatcherState,
-  persistPrWatcherState,
-  checkPullRequests,
-  formatPullRequestsForPrompt,
-} from './prWatcher/discovery.js';
 export {
   PENDING_MERGE_SWEEP_INTERVAL_MS,
   MAX_PENDING_MERGE_TICKS,
@@ -18,7 +10,7 @@ export {
   processPendingMergePrs,
   sweepPendingMergePrs,
   _sweepPendingMergeApp,
-} from './prWatcher/pendingMerge.js';
+} from './mergeQueue/pendingMerge.js';
 export {
   HANDOFF_FOLLOW_UP_INTERVAL_MS,
   HANDOFF_FOLLOW_UP_FAST_POLLS,
@@ -29,4 +21,4 @@ export {
   setHandoffFollowUpGate,
   cancelHandoffFollowUps,
   nudgeLocalPendingMergePrs,
-} from './prWatcher/handoffFollowUp.js';
+} from './mergeQueue/handoffFollowUp.js';

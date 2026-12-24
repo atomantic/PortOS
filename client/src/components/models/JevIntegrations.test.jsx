@@ -69,7 +69,7 @@ describe('Jev integration management', () => {
       label: 'Example question', minMargin: 0.2, profile: 'accurate', question: 'Is this an example?',
       options: [{ value: 'yes', hypothesis: 'Example hypothesis.', choice: 'yes: it is an example' }, { value: 'no', hypothesis: 'Counter hypothesis.' }],
     } }} />);
-    const control = await screen.findByLabelText('Issue replies and forge maintenance');
+    const control = await screen.findByLabelText('Issue text and forge maintenance');
     await waitFor(() => expect(control).toBeEnabled());
     expect(screen.getByRole('status')).toHaveTextContent('Integrations: disabled. Runtime: installed, idle.');
     expect(control).toHaveValue('off');
@@ -99,7 +99,7 @@ describe('Jev integration management', () => {
     fireEvent.change(control, { target: { value: 'prefer' } });
     expect(updateJevPolicy).toHaveBeenCalledWith({ sources: { 'github-notification': { jevMode: 'prefer' } } }, { silent: true });
     await waitFor(() => expect(control).toHaveValue('prefer'));
-    expect(screen.getByLabelText('Issue replies and forge maintenance')).toHaveValue('off');
+    expect(screen.getByLabelText('Issue text and forge maintenance')).toHaveValue('off');
   });
 
   it('shows the importer auto-detect in shadow until the operator chooses, and saves only that mode', async () => {

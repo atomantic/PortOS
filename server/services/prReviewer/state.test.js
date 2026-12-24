@@ -4,7 +4,7 @@ import { persistState } from './state.js';
 
 vi.mock('../apps.js', () => ({ getAppById: vi.fn(), updateApp: vi.fn() }));
 
-it('merges overlapping patches onto the latest persisted watcher state', async () => {
+it('merges overlapping patches onto the latest persisted reviewer state', async () => {
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
   let app = { issueWatcherState: {} };

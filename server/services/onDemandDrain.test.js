@@ -865,8 +865,8 @@ describe.each(ENGINES)('%s — historical queued Deep compatibility', (_name, ma
 
 
 describe.each(ENGINES)('%s — preparation owns skipped execution cadence (#12570)', (_name, makeAdapter) => {
-  it.each(['input-hook', 'pr-watcher'])('does not charge %s twice', async (gate) => {
-    const taskType = gate === 'pr-watcher' ? 'pr-watcher' : 'code-quality';
+  it.each(['input-hook', 'reference-watch'])('does not charge %s twice', async (gate) => {
+    const taskType = gate === 'reference-watch' ? 'reference-watch' : 'code-quality';
     mocks.loadSchedule.mockResolvedValue({ tasks: { [taskType]: { enabled: true } } });
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ taskType })]);
     mocks.prepareManagedAppImprovementTask.mockImplementation(async (_type, app) => {

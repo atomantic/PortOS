@@ -10,7 +10,7 @@ it('removes unowned global and app parks and alerts while preserving owned and u
     const schedulePath = join(rootDir, 'data/cos/task-schedule.json');
     const notificationsPath = join(rootDir, 'data/notifications.json');
     const unowned = 'app-checkout-recovery';
-    const owned = 'pr-watcher';
+    const owned = 'claim-issue';
     const custom = 'example-custom-task';
     const history = { lastRun: '2026-01-01T00:00:00Z', count: 2 };
     const park = {

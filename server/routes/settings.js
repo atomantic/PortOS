@@ -537,7 +537,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
       .catch((err) => console.error(`❌ Software auto-maintenance schedule reconcile failed: ${err.message}`));
   }
   if (settingsPatch.untrustedContent !== undefined) {
-    const { clearPendingMergeAssessmentHolds } = await import('../services/prWatcher.js');
+    const { clearPendingMergeAssessmentHolds } = await import('../services/mergeQueue.js');
     await clearPendingMergeAssessmentHolds()
       .catch((err) => console.error(`❌ Could not re-arm pending-merge assessments after a policy save: ${err.message}`));
   }

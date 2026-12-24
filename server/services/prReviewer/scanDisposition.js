@@ -3,7 +3,7 @@
 import { MODEL_ABUSE_GUARD_ID } from '../../lib/modelAbuseGuard.js';
 import { applyStageExecution } from '../../lib/pipeline/pipelineStageExecution.js';
 import { emitLog } from '../cos/cosEvents.js';
-import { persistState } from '../issueWatcher/state.js';
+import { persistState } from './state.js';
 import { writePublicReviewInputSnapshot } from '../modelAbuseGuard.js';
 import { ON_DEMAND_ORIGINS } from '../taskScheduleConstants.js';
 
@@ -33,7 +33,7 @@ const scanGuardFacts = (scan) => ({
   code: scan.code || null,
 });
 
-// The strict coverage list the issue-watcher stage must answer for: only safe PRs.
+// The strict coverage list the actions stage must answer for: only safe PRs.
 function issueWatcherPullRequests(safeReports, reviewInputs) {
   const inputByNumber = new Map(reviewInputs.map((input) => [input.number, input]));
   return safeReports.map((report) => {

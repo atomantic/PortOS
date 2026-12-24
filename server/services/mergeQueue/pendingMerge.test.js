@@ -1,14 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { registerLateBoundService } from '../lib/lateBoundServices.js';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import watcherRetirement from '../../../scripts/migrations/523-retire-pr-and-issue-watchers.js';
+import { registerLateBoundService } from '../../lib/lateBoundServices.js';
 
-registerLateBoundService('agentWorktreeCleanup', () => import('./agent/agentWorktreeCleanup.js'));
-registerLateBoundService('agentReleasedCompletion', () => import('./agent/agentReleasedCompletion.js'));
+registerLateBoundService('agentWorktreeCleanup', () => import('../agent/agentWorktreeCleanup.js'));
+registerLateBoundService('agentReleasedCompletion', () => import('../agent/agentReleasedCompletion.js'));
 
 // ─── mocks (must precede the import under test) ──────────────────────────────
 
 const execGhMock = vi.fn();
 const ensureForgeReachableMock = vi.fn(async () => ({ ok: true, status: 'ok', detail: null, remedy: null }));
-vi.mock('./github/github.js', () => ({
+vi.mock('../github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }));
@@ -21,20 +25,20 @@ const resolveForgeExecOptionsMock = vi.fn(async (repoPath) => ({
   env: PINNED_ENV,
   customEnv: PINNED_ENV,
 }));
-vi.mock('./forgeExecOptions.js', () => ({
+vi.mock('../forgeExecOptions.js', () => ({
   resolveForgeExecOptions: (...args) => resolveForgeExecOptionsMock(...args),
 }));
 
 const screenMock = vi.fn();
 const fingerprintMock = vi.fn();
-vi.mock('./untrustedContent.js', () => ({
+vi.mock('../untrustedContent.js', () => ({
   screenUntrustedContent: (...args) => screenMock(...args),
   getContributionAssessmentFingerprint: (...args) => fingerprintMock(...args),
 }));
 // Records any spawn of the merged-tree guard so the merge path can prove it
 // never runs `pregate.js --guards-only --merged-with` (#14184).
 const pregateSpawns = vi.hoisted(() => []);
-vi.mock('../lib/childProcess.js', async importOriginal => {
+vi.mock('../../lib/childProcess.js', async importOriginal => {
   const real = await importOriginal();
   const { promisify } = await import('node:util');
   const record = (file, args) => {
@@ -47,13 +51,13 @@ vi.mock('../lib/childProcess.js', async importOriginal => {
   };
 });
 const mergePrMock = vi.fn();
-vi.mock('./git/prs.js', () => ({
+vi.mock('../git/prs.js', () => ({
   mergePR: (...args) => mergePrMock(...args),
 }));
 
 const addNotificationMock = vi.fn();
 let warnings;
-vi.mock('./notifications.js', () => ({
+vi.mock('../notifications.js', () => ({
   replaceByMetadata: async (field, value, note, matchesLegacy) => {
     warnings = warnings.filter(n => n.type !== note.type || (n.metadata?.[field] !== value && !matchesLegacy(n)));
     warnings.push(note);
@@ -67,22 +71,22 @@ vi.mock('./notifications.js', () => ({
 }));
 
 const retireCheckoutMock = vi.fn();
-vi.mock('./heldCheckoutRecovery.js', () => ({
+vi.mock('../heldCheckoutRecovery.js', () => ({
   retirePendingMergeCheckout: (...args) => retireCheckoutMock(...args),
 }));
 
 const finishReleasedCompletionMock = vi.fn();
-vi.mock('./agent/agentReleasedCompletion.js', () => ({
+vi.mock('../agent/agentReleasedCompletion.js', () => ({
   finishReleasedCompletion: async agentId => finishReleasedCompletionMock(agentId),
 }));
 
 const spawnReviewLoopFollowUpMock = vi.fn();
-vi.mock('./agent/agentWorktreeCleanup.js', () => ({
+vi.mock('../agent/agentWorktreeCleanup.js', () => ({
   spawnReviewLoopFollowUp: (...args) => spawnReviewLoopFollowUpMock(...args),
 }));
 
 const mockApps = new Map();
-vi.mock('./apps.js', () => ({
+vi.mock('../apps.js', () => ({
   getActiveApps: vi.fn(async () => [...mockApps.values()]),
   getAppById: vi.fn(async (id) => mockApps.get(id) || null),
   updateApp: vi.fn(async (id, patch) => {
@@ -95,23 +99,20 @@ vi.mock('./apps.js', () => ({
 
 const tasksById = vi.hoisted(() => new Map());
 const recoveryAgents = vi.hoisted(() => ({ value: [] }));
-vi.mock('./cos/cosClaimOwnershipState.js', () => ({ readClaimOwnershipAgents: async () => recoveryAgents.value }));
-vi.mock('./codeReview.js', () => ({ resolveReviewLoopOptions: async metadata => ({
+vi.mock('../cos/cosClaimOwnershipState.js', () => ({ readClaimOwnershipAgents: async () => recoveryAgents.value }));
+vi.mock('../codeReview.js', () => ({ resolveReviewLoopOptions: async metadata => ({
   reviewers: metadata.reviewers || [], usernames: metadata.usernames || [], optionalReviewers: [], reviewerMaxRounds: {},
 }) }));
-vi.mock('./cos/cosTaskStore.js', () => ({
+vi.mock('../cos/cosTaskStore.js', () => ({
   getTaskById: async (id) => tasksById.get(id) ?? null,
 }));
 
 const getOriginInfoMock = vi.fn();
-vi.mock('../lib/gitRemote.js', () => ({
+vi.mock('../../lib/gitRemote.js', () => ({
   getOriginInfo: (...args) => getOriginInfoMock(...args),
 }));
 
-import { __resetForgeNoAccessLog } from '../lib/forgeAccessErrors.js';
 import {
-  formatPullRequestsForPrompt,
-  readPrWatcherState,
   readPendingMergePrs,
   queuePendingMerge,
   isPendingMergeReady,
@@ -121,21 +122,7 @@ import {
   clearPendingMergeAssessmentHolds,
   sweepPendingMergePrs,
   MAX_PENDING_MERGE_TICKS,
-  checkPullRequests,
-  getSelfLogin,
-  __resetSelfLoginCache,
-} from './prWatcher.js';
-
-const pr = (number, login, extra = {}) => ({
-  number,
-  title: `PR ${number}`,
-  authorLogin: login,
-  url: `https://github.com/o/r/pull/${number}`,
-  createdAt: '2026-06-05T00:00:00Z',
-  isDraft: false,
-  headRefName: `feat/${number}`,
-  ...extra,
-});
+} from '../mergeQueue.js';
 
 beforeEach(() => {
   warnings = [];
@@ -156,17 +143,6 @@ beforeEach(() => {
   mockApps.clear();
   tasksById.clear();
   recoveryAgents.value = [];
-  __resetSelfLoginCache();
-});
-
-describe('readPrWatcherState', () => {
-  it('tolerates missing / malformed state', () => {
-    expect(readPrWatcherState(undefined)).toEqual({});
-    expect(readPrWatcherState({})).toEqual({});
-    expect(readPrWatcherState({ prWatcherState: null })).toEqual({});
-    expect(readPrWatcherState({ prWatcherState: [1, 2] })).toEqual({});
-    expect(readPrWatcherState({ prWatcherState: { lastSeenPrNumber: 7 } })).toEqual({ lastSeenPrNumber: 7 });
-  });
 });
 
 const pendingMerge = (overrides = {}) => ({
@@ -213,7 +189,7 @@ function installPendingEvidence() {
   return evidence;
 }
 
-describe('merge-only PR watcher', () => {
+describe('merge-only PR queue', () => {
   beforeEach(() => {
     getOriginInfoMock.mockResolvedValue({ hasOrigin: true, isGithub: true, host: 'github.com', fullName: 'o/r' });
   });
@@ -873,12 +849,11 @@ describe('sweepPendingMergePrs', () => {
     getOriginInfoMock.mockResolvedValue({ hasOrigin: true, isGithub: true, host: 'github.com', fullName: 'o/r' });
   });
 
-  // The regression this whole sweep exists for: pending merges used to drain
-  // only when the app's `pr-watcher` scheduled task fired, so an install that
-  // left that task disabled queued green PRs into a list nothing ever read.
-  // The sweep must not consult the task schedule at all.
-  it('drains a pending merge for an app with no pr-watcher config', async () => {
-    mockApps.set('app1', { ...pendingApp(), name: 'App One', prWatcherState: undefined });
+  // Pending merges used to drain only when a scheduled task fired, so an install
+  // that left it disabled queued green PRs into a list nothing ever read. The
+  // sweep must not consult the task schedule at all.
+  it('drains a pending merge for an app with no task overrides', async () => {
+    mockApps.set('app1', { ...pendingApp(), name: 'App One' });
     installPendingEvidence();
     mergePrMock.mockResolvedValue({ success: true });
 
@@ -902,6 +877,36 @@ describe('sweepPendingMergePrs', () => {
     expect(warnings).toEqual([otherApp]);
   });
 
+  // An update retires the PR watcher while merges are still waiting.
+  it('keeps a queued merge and its waiting count through the retirement migration, then merges it', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'merge-queue-update-'));
+    const appsPath = join(rootDir, 'data', 'apps.json');
+    mkdirSync(join(rootDir, 'data'), { recursive: true });
+    writeFileSync(appsPath, JSON.stringify({ apps: { app1: {
+      ...pendingApp([pendingMerge({ ticks: 4 })]),
+      name: 'App One',
+      prWatcherState: { lastSeenNumber: 80 },
+      taskTypeOverrides: { 'pr-watcher': { enabled: true } },
+    } } }));
+
+    await watcherRetirement.up({ rootDir });
+    mockApps.set('app1', JSON.parse(readFileSync(appsPath, 'utf8')).apps.app1);
+    rmSync(rootDir, { recursive: true, force: true });
+    const evidence = installPendingEvidence();
+    evidence.pr.statusCheckRollup = [{ status: 'IN_PROGRESS' }];
+
+    await sweepPendingMergePrs();
+
+    expect(readPendingMergePrs(mockApps.get('app1'))).toEqual([expect.objectContaining({ prNumber: 88, ticks: 5 })]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+
+    evidence.pr.statusCheckRollup = [{ conclusion: 'SUCCESS' }];
+    mergePrMock.mockResolvedValue({ success: true });
+
+    expect(await sweepPendingMergePrs()).toMatchObject({ merged: 1 });
+    expect(readPendingMergePrs(mockApps.get('app1'))).toEqual([]);
+  });
+
   it('counts a failing app and still sweeps the rest', async () => {
     mockApps.set('app1', { ...pendingApp(), name: 'App One' });
     mockApps.set('app2', {
@@ -919,338 +924,5 @@ describe('sweepPendingMergePrs', () => {
     // The unreachable app keeps its entry for the next tick.
     expect(readPendingMergePrs(mockApps.get('app1'))).toHaveLength(1);
     expect(readPendingMergePrs(mockApps.get('app2'))).toEqual([]);
-  });
-});
-
-describe('formatPullRequestsForPrompt', () => {
-  it('renders a markdown block with numbers, authors and urls', () => {
-    const out = formatPullRequestsForPrompt(
-      [pr(12, 'alice', { isDraft: true })],
-      { repoFullName: 'o/r', defaultBranch: 'main' }
-    );
-    expect(out).toContain('o/r');
-    expect(out).toContain('`main`');
-    expect(out).toContain('#12');
-    expect(out).toContain('by alice');
-    expect(out).toContain('_(draft)_');
-    expect(out).toContain('https://github.com/o/r/pull/12');
-  });
-});
-
-describe('getSelfLogin', () => {
-  it('resolves against the given host (via --hostname) and caches per host', async () => {
-    execGhMock.mockResolvedValueOnce('bob\n');
-    expect(await getSelfLogin('github.com')).toBe('bob');
-    expect(await getSelfLogin('github.com')).toBe('bob');
-    expect(execGhMock).toHaveBeenCalledTimes(1);
-    // --hostname is required: without it `gh api` hits github.com regardless of
-    // cwd and would resolve the wrong identity on an enterprise repo.
-    expect(execGhMock).toHaveBeenCalledWith(
-      ['api', 'user', '--hostname', 'github.com', '--jq', '.login'],
-      undefined,
-      { backoffKey: 'github.com' }
-    );
-  });
-
-  it('caches each host independently — a different login per host', async () => {
-    execGhMock
-      .mockResolvedValueOnce('alice\n')        // github.com
-      .mockResolvedValueOnce('alice_corp\n');  // enterprise
-    expect(await getSelfLogin('github.com')).toBe('alice');
-    expect(await getSelfLogin('github.enterprise.test')).toBe('alice_corp');
-    // Both cached — no re-resolve for either host.
-    expect(await getSelfLogin('github.com')).toBe('alice');
-    expect(await getSelfLogin('github.enterprise.test')).toBe('alice_corp');
-    expect(execGhMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('isolates scoped viewers on one host from each other and the ambient cache', async () => {
-    const first = { cwd: '/example/repo', env: { GH_TOKEN: 'synthetic-token-a' } };
-    const second = { cwd: '/example/repo', env: { GH_TOKEN: 'synthetic-token-b' } };
-    execGhMock.mockImplementation(async (args, timeout, options) => {
-      if (options.env === first.env) return 'example-reviewer-a';
-      if (options.env === second.env) return 'example-reviewer-b';
-      return 'ambient-viewer';
-    });
-    expect(await getSelfLogin('github.com')).toBe('ambient-viewer');
-    expect(await getSelfLogin('github.com', first)).toBe('example-reviewer-a');
-    expect(await getSelfLogin('github.com', second)).toBe('example-reviewer-b');
-    execGhMock.mockRejectedValueOnce(new Error('Synthetic scoped account unavailable'));
-    expect(await getSelfLogin('github.com', second)).toBeNull();
-    expect(await getSelfLogin('github.com', second)).toBe('example-reviewer-b');
-    expect(await getSelfLogin('github.com')).toBe('ambient-viewer');
-    expect(execGhMock).toHaveBeenCalledTimes(5);
-    expect(execGhMock).toHaveBeenCalledWith(
-      ['api', 'user', '--hostname', 'github.com', '--jq', '.login'],
-      undefined, { ...second, backoffKey: 'github.com' },
-    );
-  });
-
-  it('returns null with no host and never shells out', async () => {
-    expect(await getSelfLogin()).toBe(null);
-    expect(await getSelfLogin('')).toBe(null);
-    expect(execGhMock).not.toHaveBeenCalled();
-  });
-
-  it('returns null when gh fails', async () => {
-    execGhMock.mockRejectedValueOnce(new Error('not authed'));
-    expect(await getSelfLogin('github.com')).toBe(null);
-  });
-
-  it.each([
-    Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT' }),
-    Object.assign(new Error('gh backing off'), { code: 'GH_BACKOFF_ACTIVE' }),
-    new DOMException('gh command cancelled', 'AbortError'),
-  ])('logs a handled wait (%s) on stdout, never stderr (#24301)', async (waitError) => {
-    execGhMock.mockRejectedValueOnce(waitError);
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
-    expect(await getSelfLogin('github.com')).toBe(null);
-    expect(err).not.toHaveBeenCalled();
-    expect(out).toHaveBeenCalledWith(expect.stringContaining('pr-watcher'));
-    err.mockRestore();
-    out.mockRestore();
-  });
-
-  it('does not cache a failed lookup — retries on the next call', async () => {
-    execGhMock.mockRejectedValueOnce(new Error('keychain locked'));
-    expect(await getSelfLogin('github.com')).toBe(null);
-    // A transient failure must not wedge the cache: the next call retries.
-    execGhMock.mockResolvedValueOnce('bob');
-    expect(await getSelfLogin('github.com')).toBe('bob');
-    expect(execGhMock).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('checkPullRequests trusted maintenance boundary', () => {
-  const app = { id: 'app1', repoPath: '/repos/example', prWatcherState: { lastSeenPrNumber: 9 } };
-  const rawPr = (number, login, extra = {}) => ({
-    number, author: { login }, headRefOid: 'a'.repeat(40), updatedAt: '2026-08-01T00:00:00Z',
-    mergeStateStatus: 'CLEAN', reviewDecision: '', reviewRequests: [],
-    statusCheckRollup: [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'SUCCESS' }],
-    ...extra,
-  });
-  const afterPoll = ({ newLastSeen, activityByPr }) => ({
-    ...app, prWatcherState: { lastSeenPrNumber: newLastSeen, activityByPr },
-  });
-  function forge(prs, { permission = 'write', host = 'github.com', required = ['CI Gate'], requiredHead } = {}) {
-    getOriginInfoMock.mockResolvedValue({ host, fullName: 'example/project', hasOrigin: true });
-    execGhMock.mockImplementation(async args => {
-      if (args[0] === 'repo') return 'main';
-      if (args[0] === 'pr') return JSON.stringify(prs);
-      if (args[1] === 'graphql') {
-        const pr = prs.find(pr => args.includes(`number=${pr.number}`));
-        const commit = { oid: requiredHead ?? pr.headRefOid, statusCheckRollup: { contexts: {
-          pageInfo: { hasNextPage: false },
-          nodes: pr.statusCheckRollup.map(({ name, context }) => ({ name, context, isRequired: required.includes(name || context) })),
-        } } };
-        return JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit }] } } } } });
-      }
-      if (args.at(-1) === 'user') return JSON.stringify({ login: 'operator' });
-      const login = args.at(-1).split('/').at(-2);
-      return JSON.stringify({ user: { login }, permission: login === 'operator' ? 'write' : login === 'collaborator' ? permission : 'read' });
-    });
-  }
-
-  it('routes self and live write collaborators, and legacy any/others never widen maintenance', async () => {
-    forge([rawPr(10, 'operator'), rawPr(11, 'collaborator'), rawPr(12, 'external'), rawPr(13, null)]);
-    for (const authorFilter of ['any', 'others', 'trusted']) {
-      const result = await checkPullRequests(app, { authorFilter });
-      expect(result.newPrs.map(pr => pr.number)).toEqual([10, 11]);
-      expect(Object.keys(result.activityByPr)).toEqual(['10', '11']);
-      expect(result.externalPrs).toEqual([12, 13]);
-    }
-    expect((await checkPullRequests(app, { authorFilter: 'self' })).newPrs.map(pr => pr.number)).toEqual([10]);
-  });
-
-  it('baselines once, converges, and re-dispatches an existing trusted PR after head or CI changes', async () => {
-    const prs = [rawPr(3, 'collaborator')];
-    forge(prs);
-    const baseline = await checkPullRequests({ ...app, prWatcherState: {} });
-    expect(baseline).toMatchObject({ firstRun: true, newPrs: [], newLastSeen: 3 });
-    const tracked = { ...app, prWatcherState: { lastSeenPrNumber: 3, activityByPr: baseline.activityByPr } };
-    expect((await checkPullRequests(tracked)).newPrs).toEqual([]);
-    prs[0].headRefOid = 'b'.repeat(40);
-    expect((await checkPullRequests(tracked)).newPrs.map(pr => pr.number)).toEqual([3]);
-    prs[0].headRefOid = 'a'.repeat(40);
-    prs[0].statusCheckRollup = [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'FAILURE' }];
-    expect((await checkPullRequests(tracked)).newPrs.map(pr => pr.number)).toEqual([3]);
-    const failureSeen = await checkPullRequests(tracked);
-    prs[0].statusCheckRollup[0].completedAt = '2026-08-02T00:00:00Z';
-    expect((await checkPullRequests({ ...tracked, prWatcherState: { lastSeenPrNumber: 3, activityByPr: failureSeen.activityByPr } })).newPrs.map(pr => pr.number)).toEqual([3]);
-  });
-
-  it.each([
-    ['ready', { isDraft: true }, { isDraft: false }, 'draft'],
-    ['required check failure', { statusCheckRollup: [{ name: 'CI Gate', status: 'IN_PROGRESS' }] },
-      { statusCheckRollup: [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'FAILURE' }] }, 'checks-running'],
-    ['required status error', { statusCheckRollup: [{ context: 'CI Gate', state: 'PENDING' }] },
-      { statusCheckRollup: [{ context: 'CI Gate', state: 'ERROR' }] }, 'checks-running'],
-    ['conflict', { mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'DIRTY' }, 'checks-running'],
-    ['behind the base', { mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'BEHIND' }, 'checks-running'],
-    ['changes requested', { reviewDecision: 'REVIEW_REQUIRED' }, { reviewDecision: 'CHANGES_REQUESTED' }, 'awaiting-review'],
-    ['approval', { reviewDecision: 'REVIEW_REQUIRED', reviewRequests: [{ login: 'reviewer' }] },
-      { reviewDecision: 'APPROVED', reviewRequests: [] }, 'awaiting-review'],
-  ])('dispatches once when a waiting PR becomes actionable through %s', async (_transition, before, after, reason) => {
-    const record = rawPr(10, 'collaborator', before);
-    forge([record]);
-    const waiting = await checkPullRequests(app);
-    expect(waiting).toMatchObject({ newPrs: [], waitingPrs: [{ number: 10, reason }] });
-    expect(waiting.activityByPr).toHaveProperty('10');
-
-    Object.assign(record, after);
-    const actionable = await checkPullRequests(afterPoll(waiting));
-    expect(actionable.newPrs.map(pr => pr.number)).toEqual([10]);
-    expect(actionable.waitingPrs).toEqual([]);
-    expect((await checkPullRequests(afterPoll(actionable))).newPrs).toEqual([]);
-  });
-
-  it('ignores comment activity and request ordering on both waiting and ready PRs', async () => {
-    const reviewRequests = [{ __typename: 'User', login: 'reviewer' }, { __typename: 'Team', slug: 'maintainers' }];
-    const waitingPr = rawPr(10, 'operator', { reviewRequests });
-    const readyPr = rawPr(11, 'operator', {
-      comments: [{ body: 'untrusted issue comment' }],
-      reviews: [{ state: 'COMMENTED', body: 'untrusted review comment' }],
-    });
-    forge([waitingPr, readyPr]);
-    const initial = await checkPullRequests(app);
-    expect(initial.newPrs.map(pr => pr.number)).toEqual([11]);
-    expect(initial.waitingPrs).toEqual([{ number: 10, reason: 'awaiting-review' }]);
-    reviewRequests.reverse();
-    for (const activity of ['issue comment', 'COMMENTED review']) {
-      for (const record of [waitingPr, readyPr]) {
-        record.updatedAt = activity === 'issue comment' ? '2026-08-01T00:01:00Z' : '2026-08-01T00:02:00Z';
-      }
-      const next = await checkPullRequests(afterPoll(initial));
-      expect(next).toMatchObject({ activityByPr: initial.activityByPr, newPrs: [], waitingPrs: initial.waitingPrs });
-    }
-
-    const [args] = execGhMock.mock.calls.find(([args]) => args[0] === 'pr');
-    expect(args.slice(0, 2)).toEqual(['pr', 'list']);
-    const fields = args.at(-1).split(',');
-    expect(fields).toEqual(expect.arrayContaining(['reviewDecision', 'reviewRequests']));
-    expect(fields.filter(field => /^(body|comments|reviews|latestReviews)$/.test(field))).toEqual([]);
-    const prompt = formatPullRequestsForPrompt(initial.newPrs, initial);
-    expect(prompt).toContain('**#11**');
-    expect(prompt).not.toContain('**#10**');
-    expect(prompt).not.toContain('untrusted issue comment');
-    expect(prompt).not.toContain('untrusted review comment');
-  });
-
-  it('ignores advisory failures and refuses requiredness read for a different head', async () => {
-    const record = rawPr(10, 'collaborator', { mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' });
-    record.statusCheckRollup.push({ name: 'Advisory', conclusion: 'FAILURE' });
-    forge([record]);
-    const advisory = await checkPullRequests(app);
-    expect(advisory).toMatchObject({ newPrs: [], waitingPrs: [{ number: 10, reason: 'awaiting-review' }] });
-    record.statusCheckRollup[0].conclusion = 'FAILURE';
-    forge([record], { requiredHead: 'b'.repeat(40) });
-    const stale = await checkPullRequests(afterPoll(advisory));
-    expect(stale.newPrs).toEqual([]);
-    forge([record]);
-    const current = await checkPullRequests(afterPoll(stale));
-    expect(current.newPrs.map(pr => pr.number)).toEqual([10]);
-    expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'graphql')
-      .every(([, , options]) => options.cwd === app.repoPath && options.env === PINNED_ENV)).toBe(true);
-  });
-
-  it('leaves a self-managed author\'s active PR alone and dispatches it once it goes stale', async () => {
-    const nowMs = Date.parse('2026-08-01T12:00:00Z');
-    const prs = [
-      rawPr(3, 'collaborator', { updatedAt: '2026-08-01T11:30:00Z' }),
-      rawPr(4, 'operator', { updatedAt: '2026-08-01T11:30:00Z' }),
-    ];
-    forge(prs);
-    const options = { selfManagedPrAuthors: ['collaborator'], nowMs };
-    const tracked = { ...app, prWatcherState: { lastSeenPrNumber: 4, activityByPr: {} } };
-
-    const active = await checkPullRequests(tracked, options);
-    expect(active.newPrs.map(pr => pr.number)).toEqual([4]);
-    expect(active.selfManagedHeld).toEqual([3]);
-    // The held PR's activity is not recorded, so it still reads as new when stale.
-    expect(active.activityByPr).not.toHaveProperty('3');
-
-    const later = { ...tracked, prWatcherState: { lastSeenPrNumber: 4, activityByPr: active.activityByPr } };
-    const stale = await checkPullRequests(later, { ...options, nowMs: nowMs + 31 * 60_000 });
-    expect(stale.newPrs.map(pr => pr.number)).toEqual([3]);
-    expect(stale.selfManagedHeld).toEqual([]);
-
-    // A configured window replaces the one-hour default.
-    expect((await checkPullRequests(later, { ...options, selfManagedPrStaleMinutes: 15 })).newPrs.map(pr => pr.number)).toEqual([3]);
-  });
-
-  it('runs every gh read with the per-repo credential, honouring the app\'s forgeAccount pin', async () => {
-    // #7540: `gh repo view`, `gh pr list` and the collaborator `gh api` probes all
-    // used gh's ambient active login, so an app whose repo belongs to another
-    // GitHub account 404'd on every tick forever.
-    forge([rawPr(10, 'collaborator')]);
-    const pinned = { ...app, forgeAccount: 'other-account' };
-
-    expect((await checkPullRequests(pinned)).newPrs).toHaveLength(1);
-
-    expect(resolveForgeExecOptionsMock).toHaveBeenCalledWith('/repos/example', { forgeAccount: 'other-account' });
-    // Not just the PR list — the default-branch read and the actor-trust probes
-    // are against the same private repo and need the same credential.
-    const kinds = new Set(execGhMock.mock.calls.map(([args]) => args[0]));
-    expect(kinds).toEqual(new Set(['repo', 'pr', 'api']));
-    for (const [, , options] of execGhMock.mock.calls) {
-      expect(options).toMatchObject({ cwd: '/repos/example', env: PINNED_ENV });
-    }
-    expect(ensureForgeReachableMock).toHaveBeenCalledWith('pr-watcher', {
-      hostname: 'github.com',
-      env: PINNED_ENV,
-    });
-  });
-
-  it('logs a no-access 404 ONCE per repo instead of once per poll', async () => {
-    // #7540: permanent until credentials change, so the watcher must not narrate
-    // it every scheduler tick — and must still report the poll as failed.
-    __resetForgeNoAccessLog();
-    getOriginInfoMock.mockResolvedValue({ host: 'github.com', fullName: 'example/project', hasOrigin: true });
-    execGhMock.mockRejectedValue(Object.assign(
-      new Error("GraphQL: Could not resolve to a Repository with the name 'example/project'. (repository)"),
-      { ghExitCode: 1, ghNoAccess: true }
-    ));
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const first = await checkPullRequests(app);
-    const second = await checkPullRequests(app);
-
-    expect(first).toMatchObject({ ok: false, reason: 'default-branch-unresolved' });
-    expect(second).toMatchObject({ ok: false, reason: 'default-branch-unresolved' });
-    const noAccessLines = errors.mock.calls
-      .map(([line]) => String(line))
-      .filter((line) => line.includes('not visible to the gh account'));
-    expect(noAccessLines).toHaveLength(1);
-    expect(noAccessLines[0]).toContain('Forge account');
-    errors.mockRestore();
-  });
-
-  it('refreshes authority every poll and pins repository and permission queries to the enterprise host', async () => {
-    forge([rawPr(10, 'collaborator')], { host: 'github.enterprise.example' });
-    const result = await checkPullRequests(app);
-    expect(result.newPrs).toHaveLength(1);
-    expect(result.repoHost).toBe('github.enterprise.example');
-    expect(execGhMock.mock.calls.filter(([a]) => a[0] === 'api').every(([a]) => a.includes('github.enterprise.example'))).toBe(true);
-    expect(execGhMock.mock.calls.filter(([a]) => a.includes('--repo')).every(([a]) => a.includes('github.enterprise.example/example/project'))).toBe(true);
-    expect(execGhMock.mock.calls
-      .filter(([a]) => a[0] === 'repo' || (a[0] === 'pr' && a[1] === 'list'))
-      .every(([, , options]) => options?.backoffKey === 'github.enterprise.example/example/project')).toBe(true);
-    forge([rawPr(10, 'collaborator')], { permission: 'read' });
-    expect((await checkPullRequests(app)).newPrs).toEqual([]);
-    execGhMock.mockImplementation(async args => args[0] === 'repo' ? 'main' : args[0] === 'pr' ? JSON.stringify([rawPr(10, 'collaborator')]) : Promise.reject(new Error('unavailable')));
-    expect((await checkPullRequests(app)).newPrs).toEqual([]);
-  });
-
-  it('does not advance state after unsupported forge, unreachable, malformed or truncated input', async () => {
-    getOriginInfoMock.mockResolvedValue({ host: 'gitlab.example.com', fullName: 'example/project' });
-    expect(await checkPullRequests(app)).toMatchObject({ ok: false, reason: 'not-a-github-repo' });
-    forge([]);
-    ensureForgeReachableMock.mockResolvedValueOnce({ ok: false, status: 'unreachable' });
-    expect(await checkPullRequests(app)).toMatchObject({ ok: false, reason: 'forge-unreachable' });
-    execGhMock.mockImplementation(async args => args[0] === 'repo' ? 'main' : '{}');
-    expect(await checkPullRequests(app)).toMatchObject({ ok: false, reason: 'pr-list-failed' });
-    forge(Array.from({ length: 200 }, (_, i) => rawPr(i + 1, 'operator')));
-    expect(await checkPullRequests(app)).toMatchObject({ ok: false, reason: 'too-many-open-prs' });
   });
 });

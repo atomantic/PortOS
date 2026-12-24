@@ -135,7 +135,7 @@ vi.mock('../perpetualWork.js', () => ({
   detectActionableWork: async () => ({ actionable: true, signature: ['example-work'], count: 1 }),
 }));
 vi.mock('../taskDataInputs.js', () => ({ resolveTaskDataInputs: async () => [], appendTaskDataInputs: (description) => description }));
-vi.mock('../prWatcher.js', async (importActual) => ({
+vi.mock('../mergeQueue.js', async (importActual) => ({
   ...(await importActual()),
   sweepPendingMergePrs: async () => ({ merged: 0, escalated: 0, timedOut: 0 }),
 }));

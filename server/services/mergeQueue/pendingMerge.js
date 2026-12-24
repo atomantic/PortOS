@@ -46,10 +46,9 @@ const pendingMergeSweeps = new Map();
 const pendingMergeResweeps = new Map();
 
 /**
- * Read the merge-only PRs that a completed PortOS agent handed to this
- * watcher's deterministic CI gate. This lives beside, rather than inside,
- * `prWatcherState`: disabling the watcher clears its discovery high-water mark
- * so the next enable baselines cleanly, but it must never forget a PR it owns.
+ * Read the merge-only PRs that a completed PortOS agent handed to the queue's
+ * deterministic CI gate. No scheduled task owns this list, so turning one off
+ * must never clear it.
  */
 export function readPendingMergePrs(app) {
   return Array.isArray(app?.pendingMergePrs) ? app.pendingMergePrs : [];
@@ -101,7 +100,7 @@ export async function clearPendingMergeAssessmentHolds() {
 }
 
 /**
- * Persist a merge-only PR for the next existing pr-watcher tick. The source
+ * Persist a merge-only PR for the next pending-merge sweep. The source
  * task carries only the fields the escalation path needs to recreate today's
  * merge follow-up, rather than retaining the whole completed task payload.
  */
@@ -131,7 +130,7 @@ export async function queuePendingMerge(appId, pending) {
  * True only when an OPEN PR is cleanly mergeable and every reported check has
  * reached a non-blocking green verdict. An empty rollup remains pending: a
  * just-opened PR often reports no checks before CI attaches, and merging then
- * would race the gate this watcher is meant to enforce.
+ * would race the gate this queue is meant to enforce.
  */
 export function isPendingMergeReady(prView) {
   if (String(prView?.state || '').toUpperCase() !== 'OPEN') return false;
@@ -303,7 +302,7 @@ async function retireMergedReceipt(app, entry, binding) {
 }
 
 /**
- * Drive merge-only PortOS PRs on the normal pr-watcher cadence. Green PRs are
+ * Drive merge-only PortOS PRs on the sweep cadence. Green PRs are
  * merged without consuming an agent lane; only a classified CI failure or
  * merge conflict recreates the pre-existing merge-only follow-up agent. An
  * agent handoff (cosMergeHandoff.js) merges only its recorded head; a moved
@@ -588,7 +587,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   const forgeExec = await resolveForgeExecOptions(freshApp?.repoPath, { forgeAccount: freshApp?.forgeAccount });
 
   // Skip rather than poll every pending PR into an `errors` count we can't act on.
-  const forge = await ensureForgeReachable('pr-watcher pending-merge', {
+  const forge = await ensureForgeReachable('merge-queue', {
     hostname: githubApiHost(origin.host),
     ...(forgeExec.customEnv ? { env: forgeExec.customEnv } : {}),
   });
@@ -629,22 +628,17 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
 }
 
 /**
- * Drain every app's pending merge-only PRs, independent of whether that app has
- * the `pr-watcher` scheduled task enabled.
+ * Drain every app's pending merge-only PRs.
  *
  * `queuePendingMerge` is written from the agent-completion path whenever a
- * merge-on-green PR is opened — a path with no relationship to the watcher's
- * task-type config. Draining it only from `resolvePrWatcherBlock` (which runs
- * exclusively when a `pr-watcher` task fires) meant that on the common setup —
- * `pr-watcher` left disabled, since its default prompt is a review-and-comment
- * agent most operators don't want — PortOS queued PRs into a list nothing ever
- * read. Green PRs then sat open forever at `ticks: 0`, and even the bounded
- * `MAX_PENDING_MERGE_TICKS` escape hatch never fired.
+ * merge-on-green PR is opened, so the drain runs on its own timer and never
+ * depends on a scheduled task being enabled: an unread list would leave green
+ * PRs open forever at `ticks: 0`, and the `MAX_PENDING_MERGE_TICKS` escape
+ * hatch would never fire.
  *
- * Called from the CoS evaluation tick, which is the same cadence-bearing loop
- * that spawned the agent that opened the PR. Never throws: each app is swept
- * independently and a failure is returned in `failures`, so one unreachable
- * forge can't stall the tick.
+ * Called from the CoS evaluation tick and the `cos-pending-merge-sweep` timer.
+ * Never throws: each app is swept independently and a failure is returned in
+ * `failures`, so one unreachable forge can't stall the caller.
  *
  * @returns {Promise<{checked: number, merged: number, escalated: number,
  *   timedOut: number, failures: number}>}

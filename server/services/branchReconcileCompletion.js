@@ -25,7 +25,7 @@ export async function settleBranchReconcileRun(agent) {
     emitLog('warn', 'Branch reconciliation skipped: no managed app target', { taskId: agent.taskId });
     return null;
   }
-  // Branches queued for the pr-watcher merge coordinator count as owned (#12258).
+  // Branches in the merge queue count as owned (#12258).
   const { pendingMergeBranches, activeAgentIds, claimOwners, ownersError } = await readReconcileOwnership(app);
   if (!claimOwners) throw ownersError ?? new Error('Branch reconciliation ownership state unavailable');
   const result = await reconcile(app.repoPath, {

@@ -31,7 +31,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../lib/errorHandler.js';
 import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js';
-import { getActiveApps, clearAllPrWatcherState, clearAllIssueWatcherState } from './apps.js';
+import { getActiveApps } from './apps.js';
 import { loadState, isImprovementEnabled } from './cos/cosState.js';
 import { stampPromptWrite } from './taskPromptDefaults.js';
 import { INTERVAL_TYPES, ON_DEMAND_ORIGINS, isUserOriginRequest } from './taskScheduleConstants.js';
@@ -46,7 +46,6 @@ import { dropHeldSlots, ensureExecutionRecord, loadSchedule, resolveExecutionRec
 
 // Declared in the store so apps.js resets a cooldown without importing this
 // module, which imports apps.js (#17499).
-export { resetExecutionHistory } from './taskScheduleStore.js';
 import { recordUserAction } from './userActions.js';
 import { isManualOnDemandRequest, normalizeStepProvenance } from '../lib/scheduledStepOrigin.js';
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/onDemandEligibility.js';
@@ -165,15 +164,6 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       }
     }
 
-    // Globally disabling pr-watcher also drops its execution cooldown so a later
-    // re-enable baselines on the very next tick rather than waiting out the prior
-    // 30-min interval — otherwise PRs opened in that delayed window slip past the
-    // firstRun baseline and are never dispatched. Paired with clearAllPrWatcherState
-    // below (the per-app disable paths in apps.js do the same via resetExecutionHistory).
-    if (['pr-watcher', 'issue-watcher'].includes(taskType) && settings.enabled === false) {
-      delete schedule.executions[`task:${taskType}`];
-    }
-
     // When the recheck cadence of a perpetual task changes, re-derive the
     // `parkedUntil` of any CURRENTLY-parked execution records (global + per-app)
     // from the new cadence — otherwise an already-parked task keeps waiting out
@@ -206,21 +196,6 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       changed: true
     };
   });
-
-  // Globally disabling pr-watcher clears every app's high-water mark, mirroring
-  // the per-app disable clears in apps.js — so a later global re-enable
-  // baselines silently instead of dispatching the backlog of PRs opened while
-  // it was paused. (`enabled` arrives as a real boolean from the schedule route.)
-  if (taskType === 'pr-watcher' && settings.enabled === false) {
-    await clearAllPrWatcherState().catch((err) => {
-      emitLog('warn', `pr-watcher global-disable state clear failed: ${err.message}`, {}, '📅 TaskSchedule');
-    });
-  }
-  if (taskType === 'issue-watcher' && settings.enabled === false) {
-    await clearAllIssueWatcherState().catch((err) => {
-      emitLog('warn', `issue-watcher global-disable state clear failed: ${err.message}`, {}, '📅 TaskSchedule');
-    });
-  }
 
   for (const scope of unparkedScopes) {
     await publishTaskTypeFailureUnpark(taskType, scope);

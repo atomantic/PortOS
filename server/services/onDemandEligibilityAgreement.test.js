@@ -36,8 +36,6 @@ vi.mock('./apps.js', () => ({
   isTaskTypeEnabledForApp: vi.fn(async () => true),
   getAppTaskTypeInterval: vi.fn(async () => null),
   getAppTaskTypeIntervalMs: vi.fn(async () => null),
-  clearAllPrWatcherState: vi.fn(async () => ({ changed: false })),
-  clearAllIssueWatcherState: vi.fn(async () => ({ changed: false })),
 }));
 
 vi.mock('./instanceFeatures.js', () => ({

@@ -156,13 +156,13 @@ describe('emitOnDemandEmpty', () => {
   it('reports an ordinary run with no work as idle', async () => {
     await emitOnDemandEmpty({
       taskScheduleMod: stubMod,
-      request: { id: 'req-1', taskType: 'pr-watcher' },
+      request: { id: 'req-1', taskType: 'reference-watch' },
       targetApp: { id: 'app-1', name: 'App One' },
       taskConfig: { type: 'cron', cronExpression: '0 7 * * *' },
     });
 
     expect(eventsFor('schedule:on-demand-empty')).toEqual([
-      expect.objectContaining({ taskType: 'pr-watcher', outcome: 'idle', reason: null }),
+      expect.objectContaining({ taskType: 'reference-watch', outcome: 'idle', reason: null }),
     ]);
   });
 

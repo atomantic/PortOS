@@ -38,7 +38,7 @@ const agentEntry = { providerTypes: cliProviderTypes, needsTools: true };
 
 // These never fall back to the system default for a missing provider pin: they
 // resolve through public-review or private-assessment rules instead.
-const RESTRICTED_PROVIDER_TASK_TYPES = new Set(['pr-reviewer', 'issue-watcher', PRIVATE_SECURITY_TASK_TYPE]);
+const RESTRICTED_PROVIDER_TASK_TYPES = new Set(['pr-reviewer', PRIVATE_SECURITY_TASK_TYPE]);
 
 const asNullable = (value) => {
   if (value == null) return null;
