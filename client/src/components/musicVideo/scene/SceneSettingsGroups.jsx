@@ -84,7 +84,7 @@ export function SceneTimelineActions({
     preMusic ? `before the song · ${normalizePreMusic(scene.preMusic).durationSec.toFixed(2)}s` : null,
     !preMusic && typeof scene.startSec === 'number' && typeof scene.endSec === 'number' ? `${scene.startSec.toFixed(2)}–${scene.endSec.toFixed(2)}s (${frameSpan(scene)})` : null,
     scene.beatAligned ? 'beat-aligned' : null,
-    scene.pacingCut ? 'pacing cut' : null,
+    scene.pacingCut ? 'set length' : null,
     layer === 'footage' && loops && !performance ? 'loops' : null,
   ].filter(Boolean).join(' · ');
 

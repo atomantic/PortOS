@@ -404,7 +404,7 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
 // returned unchanged.
 //
 // `scenes` (optional) is the project's scene list — when a clip's matching
-// scene has a pacing cut, planner section provenance or `beatAligned: true` and valid
+// scene has a hand-set or pacing cut, planner section provenance or `beatAligned: true` and valid
 // `startSec`/`endSec` (persisted by
 // the BeatTimeline drag-snap arranger, #1854), that scene's saved duration is
 // honored EXACTLY instead of being re-derived from the live beat grid: the
