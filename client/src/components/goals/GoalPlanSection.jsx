@@ -47,13 +47,24 @@ export default function GoalPlanSection({
         <div className="mt-2 space-y-2">
           <button
             ref={planRef}
-            onClick={handleGeneratePhases}
+            onClick={proposedPhases?.length ? () => requestDelete('phases') : handleGeneratePhases}
             disabled={!goal.targetDate || generatingPhases}
             className="port-btn port-btn-tint w-full px-3 py-1.5 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
           >
             <Wand2 className="w-3 h-3" />
             {generatingPhases ? 'Generating...' : 'Generate Plan'}
           </button>
+          {proposedPhases?.length > 0 && isConfirming('phases') && (
+            <InlineConfirmRow
+              stacked
+              tone="warning"
+              question="Replace the proposal below? It is not accepted yet, and your changes to it are lost."
+              confirmText="Replace it"
+              cancelText="Keep it"
+              onConfirm={() => confirmDelete(() => handleGeneratePhases())}
+              onCancel={cancelDelete}
+            />
+          )}
           <DefaultModelRunsOn />
           {!goal.targetDate && (
             <p className="text-[10px] text-gray-600">Set a target date first to generate phases</p>
@@ -166,13 +177,24 @@ export default function GoalPlanSection({
           {/* Decompose — milestones pre-populated with tasks */}
           <button
             ref={tasksRef}
-            onClick={handleDecompose}
+            onClick={proposedDecomposition?.length ? () => requestDelete('decomposition') : handleDecompose}
             disabled={decomposing}
             className="w-full px-3 py-1.5 text-xs rounded bg-port-accent-2/20 text-port-accent-2 disabled:opacity-50 flex items-center justify-center gap-1"
           >
             <ListChecks className="w-3 h-3" />
             {decomposing ? 'Decomposing...' : 'Decompose into Tasks'}
           </button>
+          {proposedDecomposition?.length > 0 && isConfirming('decomposition') && (
+            <InlineConfirmRow
+              stacked
+              tone="warning"
+              question="Replace the proposal below? It is not accepted yet, and your changes to it are lost."
+              confirmText="Replace it"
+              cancelText="Keep it"
+              onConfirm={() => confirmDelete(() => handleDecompose())}
+              onCancel={cancelDelete}
+            />
+          )}
           <DefaultModelRunsOn />
           {proposedDecomposition && (
             <div className="space-y-1.5">
