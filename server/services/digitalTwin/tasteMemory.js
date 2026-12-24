@@ -149,7 +149,7 @@ async function learn(choose, record) {
   const since = evidenceThrough && new Date(Date.parse(evidenceThrough) - LOOK_BACK_MS).toISOString();
   const { reactions, sources } = await readTasteReactions({ since, limit: Infinity });
   // A run moves on in time, so what it could not read now would never be learned from.
-  if (sources.some(({ state }) => state === 'unavailable')) {
+  if (sources.some(({ state, incomplete }) => state === 'unavailable' || incomplete)) {
     throw new ServerError('PortOS could not read all your choices. Try again later.', { status: 503, code: 'TASTE_EVIDENCE_UNAVAILABLE' });
   }
   record.newReactions = reactions.filter(({ at }) => !evidenceThrough || at > evidenceThrough).length;

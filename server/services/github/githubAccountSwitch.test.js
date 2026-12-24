@@ -3,12 +3,16 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ bufferedSpawn: vi.fn(), flowRunning: vi.fn(), forget: vi.fn() }));
+const mocks = vi.hoisted(() => ({ bufferedSpawn: vi.fn(), forget: vi.fn() }));
 vi.mock('../../lib/bufferedSpawn.js', () => ({ bufferedSpawn: mocks.bufferedSpawn }));
-vi.mock('../../lib/ghDeviceFlow.js', () => ({ ghAuthFlowRunning: mocks.flowRunning, ghDeviceFlowEnv: () => ({ PATH: '/example/bin' }) }));
+vi.mock('../../lib/ghDeviceFlow.js', async (importOriginal) => ({ ...await importOriginal(), ghDeviceFlowEnv: () => ({ PATH: '/example/bin' }) }));
 vi.mock('./ghHealth.js', () => ({ forgetGitHubAuthStatus: mocks.forget }));
 
 const { listGitHubLogins, parseGhAuthLogins, switchGitHubAccount } = await import('./githubAccountSwitch.js');
+const { createGhDeviceFlowJobs } = await import('../../lib/ghDeviceFlow.js');
+const signIns = createGhDeviceFlowJobs({ label: 'Test sign-in', ghArgs: () => [], completeFrame: () => ({}), expiredMessage: 'expired' });
+
+const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 
 const STATUS = `github.com
   ✓ Logged in to github.com account octo-one (keyring)
@@ -27,7 +31,6 @@ const STATUS = `github.com
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.flowRunning.mockReturnValue(false);
   mocks.bufferedSpawn.mockImplementation(async (_cmd, args) => (args[1] === 'status'
     ? { success: false, code: 1, stdout: STATUS, stderr: '' }
     : { success: true, code: 0, stdout: '', stderr: '' }));
@@ -58,7 +61,7 @@ describe('listGitHubLogins', () => {
 describe('switchGitHubAccount', () => {
   it('switches to a signed-in login and drops the cached auth verdict', async () => {
     const result = await switchGitHubAccount('github.com', 'OCTO-TWO');
-    expect(mocks.bufferedSpawn).toHaveBeenCalledWith('gh', ['auth', 'switch', '--hostname', 'github.com', '--user', 'octo-two'], expect.any(Object));
+    expect(mocks.bufferedSpawn).toHaveBeenCalledWith('gh', ['auth', 'switch', '--hostname', 'github.com', '--user', 'octo-two'], expect.objectContaining({ processGroup: true }));
     expect(mocks.forget).toHaveBeenCalled();
     expect(result).toEqual({ host: 'github.com', login: 'octo-two', logins: [{ login: 'octo-one', active: false }, { login: 'octo-two', active: true }] });
   });
@@ -74,9 +77,33 @@ describe('switchGitHubAccount', () => {
   });
 
   it('refuses while a sign-in holds the host', async () => {
-    mocks.flowRunning.mockReturnValue(true);
+    const job = signIns.reserve('github.com', {});
     await expect(switchGitHubAccount('github.com', 'octo-two')).rejects.toMatchObject({ status: 409, code: 'GH_AUTH_FLOW_IN_PROGRESS' });
     expect(mocks.bufferedSpawn).not.toHaveBeenCalled();
+    signIns.finish(job, { type: 'canceled' });
+  });
+
+  it('holds the host from before the status probe until the switch settles', async () => {
+    const status = deferred();
+    const command = deferred();
+    mocks.bufferedSpawn.mockImplementation((_cmd, args) => (args[1] === 'status' ? status.promise : command.promise));
+    const first = switchGitHubAccount('github.com', 'octo-two');
+    // During the status probe: a sign-in and a second switch are refused; another host is not.
+    expect(() => signIns.reserve('github.com', {})).toThrow(expect.objectContaining({ code: 'GH_AUTH_FLOW_IN_PROGRESS' }));
+    await expect(switchGitHubAccount('github.com', 'octo-one')).rejects.toMatchObject({ status: 409 });
+    signIns.finish(signIns.reserve('ghe.example.com', {}), { type: 'canceled' });
+    status.resolve({ success: true, stdout: STATUS });
+    await vi.waitFor(() => expect(mocks.bufferedSpawn).toHaveBeenCalledTimes(2));
+    // While gh auth switch runs, still held.
+    expect(() => signIns.reserve('github.com', {})).toThrow(expect.objectContaining({ code: 'GH_AUTH_FLOW_IN_PROGRESS' }));
+    command.resolve({ success: true, stdout: '', stderr: '' });
+    await first;
+    signIns.finish(signIns.reserve('github.com', {}), { type: 'canceled' });
+  });
+
+  it('releases the host after a failed switch', async () => {
+    await expect(switchGitHubAccount('github.com', 'nobody')).rejects.toMatchObject({ status: 404 });
+    await expect(switchGitHubAccount('github.com', 'octo-two')).resolves.toMatchObject({ login: 'octo-two' });
   });
 
   it('reports a failed switch', async () => {
