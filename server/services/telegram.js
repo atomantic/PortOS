@@ -10,7 +10,7 @@ import { noteReadinessChanged } from './readinessSignal.js';
 import { createTelegramBot } from '../lib/telegramClient.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { getSettings } from './settings.js';
-import { notificationEvents, getNotifications } from './notifications.js';
+import { notificationEvents, getUnreadCount } from './notifications.js';
 import { forwardNotification as forwardToTelegram } from './telegramForward.js';
 import { ensureDir, formatDuration } from '../lib/fileUtils.js';
 import { CHECKINS_DIR, loadCheckins, queueCheckinsWrite, saveCheckins } from './telegramCheckins.js';
@@ -374,8 +374,7 @@ async function handleStatusCommand(msg) {
   const agents = getActiveAgents();
   lines.push(`<b>Agents:</b> ${agents.length} running`);
 
-  const notifications = await getNotifications({ limit: 5, unreadOnly: true });
-  lines.push(`<b>Unread notifications:</b> ${notifications.length}`);
+  lines.push(`<b>Unread notifications:</b> ${await getUnreadCount()}`);
 
   const settings = await getSettings();
   lines.push(`<b>Backup:</b> ${settings.backup?.enabled ? 'enabled' : 'disabled'}`);
