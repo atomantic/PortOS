@@ -133,12 +133,7 @@ export const EXCLUSIVE_TESTS = [
 // guard budget pass (`PORTOS_GUARD_LOAD_LOG`) times each guard, so it keeps the
 // full list. A suite that misses a hosted deadline goes back on the hosted list:
 // exempt it here; do not raise its deadline.
-// Exempt on hosted Linux: in CI run 51496182956 this suite's run temp root
-// disappeared while a child process of the suite used it. The cause is not
-// proven (#26269).
-const HOSTED_EXCLUSIVE_SCRIPTS = ['../scripts/run-ci-tests.ctcAndTimings.test.js'];
-const isLocalLoadTest = file => GUARD_AGGREGATE_RUNNERS.includes(file)
-  || (file.startsWith('../scripts/') && !HOSTED_EXCLUSIVE_SCRIPTS.includes(file));
+const isLocalLoadTest = file => GUARD_AGGREGATE_RUNNERS.includes(file) || file.startsWith('../scripts/');
 
 /** The files that run one at a time on this host. */
 export function exclusiveTestsFor(env = process.env, platform = process.platform) {
