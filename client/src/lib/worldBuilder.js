@@ -30,8 +30,8 @@ export const WORLD_ROLES = [
   { id: 'editor', label: 'Editor', job: 'act on reviews', capability: 'authoringOneShot', help: `Acts on a review now. ${WRITES}` },
 ];
 
-/** Whether the provider record can take this role's job. */
-export const canDoRole = (provider, role) => ['api', 'cli', 'tui'].includes(provider.type) && provider[role.capability] === true;
+/** Whether the provider record can run agents here and has the `capability` flag, when one is named. */
+export const canRunAgent = (provider, capability = null) => ['api', 'cli', 'tui'].includes(provider.type) && (!capability || provider[capability] === true);
 
 /**
  * Why the provider a role would run on cannot do its job, or null. `providerId`
@@ -49,7 +49,7 @@ export const roleProblem = (roleId, providerId, { presets, activeProvider }) => 
   if (!provider && isCompositeProviderId(id)) return null;
   const name = `${provider?.name || id}${providerId ? '' : ', the active provider,'}`;
   if (!provider || provider.enabled === false) return `${name} is not enabled. Pick another one.`;
-  return canDoRole(provider, role) ? null : `${name} cannot ${role.job}. Pick another one.`;
+  return canRunAgent(provider, role.capability) ? null : `${name} cannot ${role.job}. Pick another one.`;
 };
 
 // The role each run kind's agent comes from, and the kinds the reviewer role also checks.

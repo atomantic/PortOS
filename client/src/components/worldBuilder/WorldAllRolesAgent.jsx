@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import useProviderCatalog from '../../hooks/useProviderCatalog';
-import { WORLD_ROLES, canDoRole } from '../../lib/worldBuilder.js';
+import { WORLD_ROLES, canRunAgent } from '../../lib/worldBuilder.js';
 import WorldAgentPicker from './WorldAgentPicker';
 
 const names = (roles) => roles.map((role) => role.label).join(', ');
@@ -10,8 +10,8 @@ export default function WorldAllRolesAgent({ busy, onApply }) {
   const { presets } = useProviderCatalog(true);
   const [agent, setAgent] = useState(null);
   const provider = presets.find((p) => p.id === agent?.providerId);
-  const can = provider ? WORLD_ROLES.filter((role) => canDoRole(provider, role)) : [];
-  const cannot = provider ? WORLD_ROLES.filter((role) => !canDoRole(provider, role)) : [];
+  const can = provider ? WORLD_ROLES.filter((role) => canRunAgent(provider, role.capability)) : [];
+  const cannot = provider ? WORLD_ROLES.filter((role) => !canRunAgent(provider, role.capability)) : [];
   const apply = () => {
     const chosen = { providerId: agent.providerId, model: agent.model || null, effort: agent.effort || null };
     onApply(Object.fromEntries(can.map((role) => [role.id, chosen])));
