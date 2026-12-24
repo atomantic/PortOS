@@ -189,6 +189,10 @@ export const swapMusicVideoSceneFrames = (id, sceneId, options = {}) =>
 // Move one of the shot's unused takes to another shot → { scene, target, take, edit }.
 export const moveMusicVideoSceneTake = (id, sceneId, takeId, toSceneId, options = {}) =>
   request(`${takesPath(id, sceneId)}/${encodeURIComponent(takeId)}/move`, { method: 'POST', body: JSON.stringify({ toSceneId }), ...options });
+// Delete a take's file from the media library → the delete status, with { scene, edit } once the take is off the shot.
+// A file in use (this shot included) is refused with 409 MEDIA_IN_USE unless `force`.
+export const deleteMusicVideoSceneTake = (id, sceneId, takeId, { force = false, ...options } = {}) =>
+  request(`${takesPath(id, sceneId)}/${encodeURIComponent(takeId)}${force ? '?force=1' : ''}`, { method: 'DELETE', ...options });
 export const rejectUnusedMusicVideoSceneTakes = (id, sceneId, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/takes/reject-unused`, { method: 'POST', ...options });
 export const reviewMusicVideoSceneTake = (id, sceneId, takeId, review, options = {}) =>

@@ -377,7 +377,7 @@ export default function SceneCard({
                           previousHasClip={position.previousHasClip}
                           onEndFromNext={actions.onEndFromNext}
                           nextHasFrame={position.nextHasFrame}
-                          assetMarks={project?.assetMarks} onMarkTake={actions.onMarkTake} onMoveTake={actions.onMoveTake}
+                          assetMarks={project?.assetMarks} onMarkTake={actions.onMarkTake} onMoveTake={actions.onMoveTake} onDeleteTake={actions.onDeleteTake}
                           onCheckTake={actions.onCheckTake} checkingTakes={takes.checking} onApplyCameos={actions.onApplyCameos}
                         />
                       </div>

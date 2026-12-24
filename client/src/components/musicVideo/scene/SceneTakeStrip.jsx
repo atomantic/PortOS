@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { sceneTakeList, takePreviewKey, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
+import { sceneTakeList, sceneUsesTake, takePreviewKey, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
 import SceneTakeCard from './SceneTakeCard.jsx';
 import SceneTakeNote from './SceneTakeNote.jsx';
+import TakeDeleteConfirm from '../../media/TakeDeleteConfirm.jsx';
 import useClipTravelAdvice from '../../../hooks/useClipTravelAdvice.js';
 import InlineStatus from '../../ui/InlineStatus.jsx';
 
@@ -30,14 +31,16 @@ const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End f
  * each shows it is saving and stays disabled until the reply, so a slow reply is not pressed twice.
  * `onMove(take, toSceneId)` moves a take the shot is not using to another shot of `project`, to organize takes
  * (a rejected or bad one included); it keeps its status and note there.
+ * `onDelete(take, options)` (a promise for `{ force }`) deletes a take's file from the media library, after a question under the takes.
  * `travel` (`{ onMirror, onTrim(take, range) }`, clip takes only) turns on the #25030 screen-travel badges for a
  * shot with a Screen travel setting: a take filed before the measure existed is measured when the shot opens.
  */
 export default function SceneTakeStrip({
   scene, project = null, greyboxPlaces, kind, busy = false, saving = null, large = false, grid = false, onSelect, onReview, onOpenPreview, marks = null, onMark = null, pending = [],
-  onCheck = null, checking = null, onRefine = null, refineDisabled = false, onMove = null, travel = null,
+  onCheck = null, checking = null, onRefine = null, refineDisabled = false, onMove = null, onDelete = null, travel = null,
 }) {
   const [noteFor, setNoteFor] = useState(null);
+  const [deleteFor, setDeleteFor] = useState(null);
   const [moveFor, setMoveFor] = useState(null);
   const [playingId, setPlayingId] = useState(null);
   const [openVerdict, setOpenVerdict] = useState(null);
@@ -52,6 +55,7 @@ export default function SceneTakeStrip({
   if (takes.length === 0 && rendering.length === 0) return null;
 
   const noted = noteFor ? takes.find((take) => take.takeId === noteFor) : null;
+  const doomed = deleteFor ? takes.find((take) => take.takeId === deleteFor) : null;
   const judged = noted?.status === 'rejected' || (noted && marks?.[takePreviewKey(noted)] === 'bad');
   const thumbClass = grid ? 'min-w-0' : `${large ? 'w-40' : 'w-24'} shrink-0`;
   const moveTargets = onMove ? (project?.scenes || []).filter((entry) => entry.sceneId !== scene.sceneId)
@@ -69,7 +73,8 @@ export default function SceneTakeStrip({
             playback={{ playingId, setPlayingId, copyPointer }} verdict={{ openVerdict, setOpenVerdict }}
             notes={{ noteFor, openNote: (opened) => setNoteFor(opened.takeId) }}
             move={{ moveFor, setMoveFor, moveTargets, onMove }}
-            actions={{ onSelect, onReview, onOpenPreview, marks, onMark, onCheck, checking, onRefine, refineDisabled }}
+            actions={{ onSelect, onReview, onOpenPreview, marks, onMark, onCheck, checking, onRefine, refineDisabled,
+              deleteFor, onAskDelete: onDelete ? (asked) => setDeleteFor(asked.takeId === deleteFor ? null : asked.takeId) : null }}
             travel={travelFor(take)} />
         ))}
         {rendering.map((job) => {
@@ -87,6 +92,10 @@ export default function SceneTakeStrip({
       {noted && <SceneTakeNote key={noted.takeId} take={noted} name={`Take ${takes.indexOf(noted) + 1}`} onClose={() => setNoteFor(null)}
         onEnter={() => listRef.current.children[takes.indexOf(noted)].querySelector('button').focus()}
         onSave={(patch) => onReview?.(noted, patch)} onReasons={judged && onReview ? (reasons) => onReview(noted, { reasons }) : null} />}
+      {doomed && <TakeDeleteConfirm key={doomed.takeId} kind={kind === 'video' ? 'video' : 'image'} assetId={doomed.assetId} name={`Take ${takes.indexOf(doomed) + 1}`}
+        inUse={sceneUsesTake(scene, doomed)}
+        isOwnUse={(usage) => usage.source === 'music-video' && usage.id === project?.id && usage.href?.endsWith(`/scene/${encodeURIComponent(scene.sceneId)}`)}
+        onDelete={(options) => onDelete(doomed, options)} onCancel={() => setDeleteFor(null)} />}
     </div>
   );
 }

@@ -319,6 +319,9 @@ export function removeFilmTake(body, saved) {
   return body.slice(0, start) + (end === -1 ? '' : body.slice(end + 1));
 }
 
+/** Remove several parsed TAKE lines, from the end so the notes before each keep their place. */
+export const removeFilmTakes = (body, saved) => [...saved].sort((a, b) => b.start - a.start).reduce((next, item) => removeFilmTake(next, item) ?? next, body);
+
 // Locate the one `[[CHAPTER id | title]]` line for a named chapter. Null when the chapter is missing, duplicated or the script has issues.
 function chapterMarkerLine(body, chapterId) {
   const plan = filmScript(body);

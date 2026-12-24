@@ -436,6 +436,20 @@ export function moveSceneTake(project, sceneId, takeId, { toSceneId }) {
 }
 
 /**
+ * Take a deleted file off one shot: every take holding it goes, and a slot that used it is left empty for the
+ * next render. `kind` is the file's media kind (`image` covers start and end frames). Returns `{ project, scene }`.
+ */
+export function dropDeletedMedia(project, sceneId, { kind, assetId }) {
+  const idx = findSceneIndex(project, sceneId);
+  const scene = project.scenes[idx];
+  const holds = (slot) => (slot === 'video') === (kind === 'video');
+  const next = { ...scene, takes: (scene.takes || []).filter((take) => !(holds(take.kind) && take.assetId === assetId)) };
+  for (const [slot, field] of Object.entries(TAKE_SLOT)) if (holds(slot) && next[field] === assetId) next[field] = null;
+  const saved = replaceScene(project, idx, next);
+  return { project: saved, scene: saved.scenes[idx] };
+}
+
+/**
  * The takes a shot keeps when it absorbs another in a merge: its own, then every
  * frame and clip take of the absorbed shot, so the merged shot holds both
  * histories. Only the slot fields select, so the kept shot's selection is

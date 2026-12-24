@@ -44,6 +44,7 @@ import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import useFilmTakeDelete from './useFilmTakeDelete.js';
 import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
@@ -474,6 +475,7 @@ export default function FilmWorkspace({
       ...prev, [shot.sceneId]: (prev[shot.sceneId] ?? []).filter(item => item.src !== saved.src),
     }));
   };
+  const deleteTake = useFilmTakeDelete({ body, dirty, onChange, onSave, setTakes, posterFile, onSetPoster });
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   // Takes Plan coverage can sample or transcribe on request: each shot's clip takes, with where their source 0 sits on the timeline.
   const coverageMedia = useMemo(() => (ready ? plan.scenes.filter((shot) => !filmShotRetimed(finishing.shots?.[shot.sceneId])).flatMap((shot) => shot.takes.filter((t) => t.video && t.review !== 'rejected').map((t) => ({
@@ -924,6 +926,7 @@ export default function FilmWorkspace({
           }}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
+          onDelete={disabled || saving ? null : deleteTake}
         />
       ) : (
         <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>
@@ -1071,6 +1074,7 @@ export default function FilmWorkspace({
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
+          onDelete={disabled || saving ? null : deleteTake}
           onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled}
