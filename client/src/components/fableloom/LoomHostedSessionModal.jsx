@@ -142,6 +142,8 @@ export default function LoomHostedSessionModal({
       open={isOpen}
       onClose={onClose}
       usePortal
+      // The player that opens this dialog fills the screen at z-[100].
+      zIndexClassName="z-[110]"
       backdropClassName="bg-black/60 backdrop-blur-sm"
       panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl overflow-hidden flex flex-col"
       ariaLabelledBy="hosted-two-device-play-title"
