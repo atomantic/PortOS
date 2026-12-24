@@ -153,10 +153,11 @@ describe.skipIf(!ready)('Production persisted public boundary', () => {
 
   it('lists only the productions rated good or bad, in both orders, with their own total', async () => {
     const [liked, disliked, unrated] = [randomUUID(), randomUUID(), randomUUID()];
+    // Dated far in the past so these rows never sort ahead of a later test's newest-first pages.
     await query(`INSERT INTO code_animation_projects (id, title, data, created_at, updated_at) VALUES
-      ($1, 'rated-good', '{"kind":"film"}', '9200-01-01T00:00:00Z', '9200-01-01T00:00:00Z'),
-      ($2, 'rated-bad', '{}', '9200-01-02T00:00:00Z', '9200-01-02T00:00:00Z'),
-      ($3, 'unrated', '{"kind":"film"}', '9200-01-03T00:00:00Z', '9200-01-03T00:00:00Z')`, [liked, disliked, unrated]);
+      ($1, 'rated-good', '{"kind":"film"}', '1990-01-01T00:00:00Z', '1990-01-01T00:00:00Z'),
+      ($2, 'rated-bad', '{}', '1990-01-02T00:00:00Z', '1990-01-02T00:00:00Z'),
+      ($3, 'unrated', '{"kind":"film"}', '1990-01-03T00:00:00Z', '1990-01-03T00:00:00Z')`, [liked, disliked, unrated]);
     ids.push(liked, disliked, unrated);
     ratedProductions.good = [liked];
     ratedProductions.bad = [disliked];
