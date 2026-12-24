@@ -32,6 +32,7 @@ import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useSwapFocus from '../hooks/useSwapFocus.js';
+import useKeepFocusPlace from '../hooks/useKeepFocusPlace.js';
 import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 
 // Cap for the card title AFTER the auto-creator prefix moves to its badge.
@@ -78,6 +79,18 @@ function CardTarget({ collection, selecting, className, children, 'aria-label': 
   if (!selecting) return <Link to={`/media/collections/${encodeURIComponent(collection.id)}`} aria-label={ariaLabel} title={title} className={className}>{children}</Link>;
   if (collection.synthetic) return <div className={`${className} opacity-40`}>{children}</div>;
   return <label htmlFor={selectId(collection.id)} className={`${className} cursor-pointer`} title={title}>{children}</label>;
+}
+
+// Show takes the whole line away with it.
+function HiddenEmptyLine({ count, onShow }) {
+  return (
+    <div ref={useKeepFocusPlace()} className="text-xs text-port-text-muted">
+      {count} empty {count === 1 ? 'collection' : 'collections'} hidden.{' '}
+      <button type="button" onClick={onShow} className="text-port-accent hover:underline">
+        Show
+      </button>
+    </div>
+  );
 }
 
 export default function MediaCollections() {
@@ -436,13 +449,13 @@ export default function MediaCollections() {
           id="collection-sort"
           value={sort}
           onChange={(e) => updateParams({ sort: e.target.value === DEFAULT_COLLECTION_SORT ? '' : e.target.value })}
-          className="bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+          className="bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent"
         >
           {COLLECTION_SORTS.map((s) => (
             <option key={s.id} value={s.id}>{s.label}</option>
           ))}
         </select>
-        <label htmlFor="collection-hide-empty" className="flex items-center gap-2 text-sm text-gray-400 px-1 py-2 cursor-pointer whitespace-nowrap">
+        <label htmlFor="collection-hide-empty" className="flex items-center gap-2 text-sm text-port-text-muted px-1 py-2 cursor-pointer whitespace-nowrap">
           <input
             id="collection-hide-empty"
             type="checkbox"
@@ -500,12 +513,7 @@ export default function MediaCollections() {
           ) : (
             <>
               {hiddenEmptyCount > 0 && (
-                <div className="text-xs text-gray-500">
-                  {hiddenEmptyCount} empty {hiddenEmptyCount === 1 ? 'collection' : 'collections'} hidden.{' '}
-                  <button type="button" onClick={() => updateParams({ empty: '1' })} className="text-port-accent hover:underline">
-                    Show
-                  </button>
-                </div>
+                <HiddenEmptyLine count={hiddenEmptyCount} onShow={() => updateParams({ empty: '1' })} />
               )}
               {visible.length === 0 && (
                 <div className="text-gray-500 text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">

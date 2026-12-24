@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
 import socket from '../services/socket';
 import { typeSettled } from '../test/settledInput';
+import useBusyControlFocus from '../hooks/useBusyControlFocus.js';
 
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -253,6 +254,18 @@ describe('MediaCollections', () => {
     await waitFor(() => screen.getByText('Alpha'));
     await user.click(screen.getByRole('button', { name: 'Show' }));
     expect(await screen.findByText('Beta')).toBeInTheDocument();
+  });
+
+  it('keeps the keyboard on the page when Show goes away with its line', async () => {
+    // `App` mounts `useBusyControlFocus` for every page.
+    const Page = () => { useBusyControlFocus(); return <main><MediaCollections /></main>; };
+    render(<MemoryRouter initialEntries={['/media/collections']}><Page /></MemoryRouter>);
+    const show = await screen.findByRole('button', { name: 'Show' });
+    show.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(show).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole('main')).toContainElement(document.activeElement);
   });
 
   it('toggles empty collections back in from the Hide empty checkbox', async () => {

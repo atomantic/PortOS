@@ -126,6 +126,11 @@ function HiddenFilterChip({ active, total, onToggle }) {
   );
 }
 
+// Clear filters and Show hidden take the empty list away with them.
+function EmptyList({ children }) {
+  return <div ref={useKeepFocusPlace()} className="bg-port-card border border-port-border rounded-xl p-8 text-center text-port-text-muted text-sm">{children}</div>;
+}
+
 export default function MediaHistory() {
   const stitchBarRef = useStickyTopOffset();
   const compareBarRef = useStickyTopOffset();
@@ -774,7 +779,7 @@ export default function MediaHistory() {
       ) : items.length === 0 && page.error ? (
         <ListLoadError what={pageLabel} error={{ message: page.error }} onRetry={page.retry} />
       ) : items.length === 0 ? (
-        <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
+        <EmptyList>
           {onlyHiddenMatch
             ? 'Everything that matches is hidden.'
             : before
@@ -814,7 +819,7 @@ export default function MediaHistory() {
               Clear filters
             </button>
           )}
-        </div>
+        </EmptyList>
       ) : (
         <>
           <MediaLibraryGrid
