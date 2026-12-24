@@ -23,6 +23,7 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
 import useStickToBottom from '../hooks/useStickToBottom';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import { pickedSelection } from '../lib/providers/providerModels';
 import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
@@ -465,7 +466,7 @@ export default function Ask() {
   const streaming = streamingTurn !== null;
   const scopeValid = validAskScope(scope);
   const defaultModel = useDefaultModel();
-  const { providerId, model } = defaultModelSelection(defaultModel);
+  const { providerId, model, effort } = defaultModelSelection(defaultModel);
   const showProviderRefusal = unavailableSelection?.providerId === providerId && unavailableSelection.model === model;
 
   // Fired by PromoteBar after a successful promotion: the server already pins
@@ -677,8 +678,7 @@ export default function Ask() {
         question: trimmed,
         mode,
         ...askScopePayload(scope),
-        ...(providerId ? { providerId } : {}),
-        ...(model ? { model } : {}),
+        ...pickedSelection({ providerId, model, effort }),
       },
       {
         signal: controller.signal,
@@ -831,7 +831,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, convLoadError, conversationId, followTranscript, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, effort, followTranscript, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.

@@ -91,7 +91,7 @@ describe('Digital Twin analysis and enrichment routes', () => {
     },
     {
       method: 'post', path: '/style/spoken-written', service: twin.compareSpokenWrittenStyle,
-      input: spokenStyle, invalid: { ...spokenStyle, spokenTranscript: 'Too short' }, args: [spokenStyle],
+      input: { ...spokenStyle, effort: 'high' }, invalid: { ...spokenStyle, spokenTranscript: 'Too short' }, args: [{ ...spokenStyle, effort: 'high' }],
     },
     {
       method: 'post', path: '/identity/image', service: twin.analyzeIdentityImage,
@@ -116,7 +116,7 @@ describe('Digital Twin analysis and enrichment routes', () => {
     },
     {
       method: 'post', path: '/interview/analyze', service: twin.analyzeAssessment,
-      input: { content: assessment, ...picker }, invalid: { content: 'Too short', ...picker }, args: [assessment, ...pickerArgs],
+      input: { content: assessment, ...picker, effort: 'high' }, invalid: { content: 'Too short', ...picker }, args: [assessment, { ...picker, effort: 'high' }],
     },
     {
       method: 'post', path: '/enrich/question', service: twin.generateEnrichmentQuestion,

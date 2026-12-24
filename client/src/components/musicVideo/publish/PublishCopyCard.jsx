@@ -3,6 +3,7 @@ import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
 import { Copy, Sparkles } from '../../icons';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
@@ -181,8 +182,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     length,
   };
   const draft = (replaceEdited = false) => publishKit.draftCopy({
-    ...(selection.providerId ? { providerId: selection.providerId } : {}),
-    ...(selection.model ? { model: selection.model } : {}),
+    ...pickedSelection(selection),
     ...draftInput,
     ...(replaceEdited ? { replaceEdited: true } : {}),
   }, showReplaceConfirmation);

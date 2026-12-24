@@ -53,6 +53,8 @@ export const PROMPT_SUGGESTION_COUNT = 3;
 // A prompt among the last RECENT_PROMPT_WINDOW distinct ones shown ranks behind
 // every other unused prompt, so theme balance can't bounce skip between two.
 const RECENT_PROMPT_WINDOW = 20;
+// Upper bound on one API answer. The model's thinking counts against it; the answers are far shorter.
+const STORY_ANSWER_MAX_TOKENS = 4_000;
 // Cap on the stored show events (machine-local, in config.json).
 const SHOWN_HISTORY_LIMIT = 120;
 
@@ -641,24 +643,25 @@ export function depthGuidanceForChain(depth) {
 /**
  * Send one story prompt to the chosen provider, of any type, and to no other. The prompt holds the
  * user's own stories, so the run record keeps neither it nor the answer. An API provider takes the
- * bounded request, the only one that accepts `temperature` and `maxTokens`.
+ * bounded request, the only one that accepts `temperature`. Without an `effort` the provider's saved
+ * one applies.
  *
  * @returns {Promise<{ text: string } | { error: string }>} an error names the provider that failed
  */
-async function runStoryPrompt({ provider, model, prompt, source, temperature, maxTokens, op, opLabel }) {
+async function runStoryPrompt({ provider, model, effort, prompt, source, temperature, op, opLabel }) {
   const providerName = provider.name || provider.id;
   const failed = (message) => ({ error: `${providerName} failed: ${message}` });
 
   if (isApiProvider(provider)) {
     const { text, error } = await callProviderAISimple(provider, model, prompt, {
-      source, persistContent: false, temperature, max_tokens: maxTokens, op, opLabel,
+      source, persistContent: false, temperature, max_tokens: STORY_ANSWER_MAX_TOKENS, effort, op, opLabel,
     });
     return error ? failed(error) : { text };
   }
 
   const status = startAIOp({ op, label: opLabel, providerId: provider.id, providerName, model });
   return runPromptThroughProvider({
-    provider, model, prompt, source, persistContent: false, allowFallback: false, allowModelCorrection: true,
+    provider, model, effort, prompt, source, persistContent: false, allowFallback: false, allowModelCorrection: true,
   }).then(({ text }) => {
     status.complete(`${opLabel.replace(/…$/, '')} done`);
     return { text };
@@ -673,7 +676,7 @@ async function runStoryPrompt({ provider, model, prompt, source, temperature, ma
  * Returns 2-3 deeper questions based on the story content. Questions become
  * progressively more reflective as the chain deepens (see depthGuidanceForChain).
  */
-export async function generateFollowUps(storyId, providerId, modelId) {
+export async function generateFollowUps(storyId, { providerId, model: modelId, effort } = {}) {
   // Stamped from before the read, so an edit made mid-run still marks them stale.
   const generatedAt = new Date().toISOString();
   const data = await loadStories();
@@ -722,10 +725,9 @@ Return a JSON array of exactly 3 strings, nothing else. Example:
 ["Question 1?", "Question 2?", "Question 3?"]`;
 
   const result = await runStoryPrompt({
-    provider, model, prompt,
+    provider, model, effort, prompt,
     source: 'autobiography-follow-ups',
     temperature: 0.7,
-    maxTokens: 500,
     op: 'autobiography-follow-ups',
     opLabel: 'Writing follow-up questions…'
   });
@@ -802,7 +804,7 @@ export async function getStoryChain(storyId) {
  * the chained follow-ups were building toward. The result is returned to the
  * caller (not persisted as a story) so the user can review or copy it.
  */
-export async function weaveChainNarrative(storyId, providerId, modelId) {
+export async function weaveChainNarrative(storyId, { providerId, model: modelId, effort } = {}) {
   const chain = await getStoryChain(storyId);
   if (chain.length === 0) return { error: 'Story not found' };
 
@@ -827,13 +829,12 @@ Rules:
 - Return only the narrative prose, no preamble, headings, or commentary`;
 
   const result = await runStoryPrompt({
-    provider, model, prompt,
+    provider, model, effort, prompt,
     // A creative source (lib/creativeLatitude.js): first-person memoir prose
     // that can name real works, people, and places — exactly what a model
     // hedges around without the IP-latitude clause.
     source: 'autobiography-weave',
     temperature: 0.6,
-    maxTokens: 2000,
     op: 'autobiography-weave',
     opLabel: 'Weaving your story…'
   });
@@ -955,7 +956,7 @@ export async function checkAndPrompt() {
  * provider call the autobiography feature makes outside follow-ups and weaving,
  * and nothing schedules it.
  */
-export async function evaluateStory(storyId, providerId, modelId) {
+export async function evaluateStory(storyId, { providerId, model: modelId, effort } = {}) {
   const evaluatedAt = new Date().toISOString();
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
@@ -969,12 +970,11 @@ export async function evaluateStory(storyId, providerId, modelId) {
   );
 
   const result = await runStoryPrompt({
-    provider, model, prompt,
+    provider, model, effort, prompt,
     source: 'autobiography-evaluate',
     // Low temperature: a rubric score the user will act on should be the same
     // answer twice, not a different reading each time they press the button.
     temperature: 0.2,
-    maxTokens: 2000,
     op: 'autobiography-evaluate',
     opLabel: 'Scoring your story…'
   });

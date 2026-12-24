@@ -16,6 +16,7 @@ import { Loader2, Sparkles, Wand2, X } from '../icons';
 import { synthesizeMoodBoardStyle } from '../../services/apiMoodBoard.js';
 import useMounted from '../../hooks/useMounted';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
@@ -48,8 +49,7 @@ function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, o
       styleNotes: styleNotes || '',
       influences: influences || {},
       locked: locked || {},
-      ...(selection.providerId ? { providerId: selection.providerId } : {}),
-      ...(selection.model ? { model: selection.model } : {}),
+      ...pickedSelection(selection),
     }, { silent: true }).catch((error) => {
       if (mountedRef.current) toast.error(`Style synthesis failed: ${error.message}`);
       return null;

@@ -93,12 +93,12 @@ describe('InterviewTab default model routing', () => {
   });
 
   it('shows the chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const { unmount } = renderTab();
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
-    await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, 'llm', 'model-a', { silent: true }));
+    await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith({ content: ASSESSMENT, providerId: 'llm', model: 'model-a', effort: 'high' }, { silent: true }));
     unmount();
 
     analyzeAssessment.mockClear();
@@ -107,7 +107,7 @@ describe('InterviewTab default model routing', () => {
     expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
-    await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, undefined, undefined, { silent: true }));
+    await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith({ content: ASSESSMENT }, { silent: true }));
   });
 
   it('shows the shortened-context chip only when the server reports truncation', async () => {

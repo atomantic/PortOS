@@ -8,10 +8,10 @@ import { request } from './apiCore.js';
 // `mode`: 'merge' (default) leaves prior comments as-is and appends new
 // findings; 'fresh' also auto-dismisses open comments this pass no longer finds
 // (accepted/dismissed untouched, dismissed still suppress resurfacing).
-export const analyzePipelineManuscriptCompleteness = (seriesId, { providerOverride, modelOverride, mode } = {}, options = {}) =>
+export const analyzePipelineManuscriptCompleteness = (seriesId, { providerOverride, modelOverride, effortOverride, mode } = {}, options = {}) =>
   request(`/pipeline/series/${encodeURIComponent(seriesId)}/manuscript/completeness`, {
     method: 'POST',
-    body: JSON.stringify({ providerOverride, modelOverride, mode }),
+    body: JSON.stringify({ providerOverride, modelOverride, effortOverride, mode }),
     ...options,
   });
 
@@ -20,10 +20,10 @@ export const analyzePipelineManuscriptCompleteness = (seriesId, { providerOverri
 // seeded comment lands with its `fix` pre-attached. Returns { runId,
 // alreadyRunning, sseUrl } — subscribe via pipelineManuscriptCompletenessSseUrl
 // to stream per-chunk progress, then re-fetch the review on `complete`.
-export const startPipelineManuscriptCompleteness = (seriesId, { providerOverride, modelOverride, mode } = {}, options = {}) =>
+export const startPipelineManuscriptCompleteness = (seriesId, { providerOverride, modelOverride, effortOverride, mode } = {}, options = {}) =>
   request(`/pipeline/series/${encodeURIComponent(seriesId)}/manuscript/completeness/stream`, {
     method: 'POST',
-    body: JSON.stringify({ providerOverride, modelOverride, mode }),
+    body: JSON.stringify({ providerOverride, modelOverride, effortOverride, mode }),
     ...options,
   });
 
@@ -69,10 +69,10 @@ export const patchPipelineManuscriptComment = (seriesId, commentId, patch, optio
   });
 
 // Generate one or more anchored fix edits for a comment (does not apply them).
-export const generatePipelineManuscriptFix = (seriesId, commentId, { providerOverride, modelOverride } = {}, options = {}) =>
+export const generatePipelineManuscriptFix = (seriesId, commentId, { providerOverride, modelOverride, effortOverride } = {}, options = {}) =>
   request(`/pipeline/series/${encodeURIComponent(seriesId)}/manuscript/review/comments/${encodeURIComponent(commentId)}/fix`, {
     method: 'POST',
-    body: JSON.stringify({ providerOverride, modelOverride }),
+    body: JSON.stringify({ providerOverride, modelOverride, effortOverride }),
     ...options,
   });
 
@@ -110,10 +110,10 @@ export const savePipelineManuscriptSection = (seriesId, issueId, { stageId, outp
 // `{ text, changed, runId }` and does NOT persist — the caller sends its live
 // content and owns the save (so unsaved edits aren't clobbered). A 400 means the
 // model altered the wording (integrity guard) and the text is unchanged.
-export const reformatPipelineManuscriptText = (seriesId, { stageId, content, providerOverride, modelOverride } = {}, options = {}) =>
+export const reformatPipelineManuscriptText = (seriesId, { stageId, content, providerOverride, modelOverride, effortOverride } = {}, options = {}) =>
   request(`/pipeline/series/${encodeURIComponent(seriesId)}/manuscript/reformat`, {
     method: 'POST',
-    body: JSON.stringify({ stageId, content, providerOverride, modelOverride }),
+    body: JSON.stringify({ stageId, content, providerOverride, modelOverride, effortOverride }),
     ...options,
   });
 

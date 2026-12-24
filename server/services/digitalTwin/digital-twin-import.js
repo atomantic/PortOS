@@ -501,7 +501,7 @@ export function getImportSources() {
  * Analyze a pasted personality assessment without session management.
  * Extracts traits, creates/updates documents, and returns gap recommendations.
  */
-export async function analyzeAssessment(content, providerId, model) {
+export async function analyzeAssessment(content, { providerId, model, effort } = {}) {
   console.log(`🧪 [${now()}] Assessment analysis: provider=${providerId}, model=${model}, content=${content.length} chars`);
 
   // 1. Load bounded twin context and cap pasted assessment before LLM call
@@ -530,7 +530,7 @@ export async function analyzeAssessment(content, providerId, model) {
 
   // 3. Call AI for analysis
   console.log(`🧪 [${now()}] Calling ${provider.id} (${resolvedModel}), prompt=${analysisPrompt.length} chars`);
-  const aiResponse = await callProviderAI(provider, resolvedModel, analysisPrompt);
+  const aiResponse = await callProviderAI(provider, resolvedModel, analysisPrompt, { effort });
 
   if (aiResponse.error) {
     return { error: aiResponse.error };

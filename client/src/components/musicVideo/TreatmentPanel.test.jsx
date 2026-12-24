@@ -167,7 +167,7 @@ describe('TreatmentPanel edits and compile', () => {
     fireEvent.click(screen.getByRole('button', { name: /Recompile with AI/i }));
     await waitFor(() => expect(api.compileMusicVideoTreatment).toHaveBeenCalledWith(
       'mv-1',
-      { baseRevision: 3, useAi: true, providerId: 'llm', model: 'model-a' },
+      { baseRevision: 3, useAi: true, providerId: 'llm', model: 'model-a', effort: 'high' },
       { silent: true },
     ));
     unmount();

@@ -11,6 +11,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import useAsyncAction from '../../../hooks/useAsyncAction';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { addTasteEntry, deleteTasteEntry, getTasteMemory, learnTasteMemory, updateTasteEntry } from '../../../services/apiDigitalTwin.js';
 import { formatDateShort, plural } from '../../../lib/formatters';
 import { MEMORY_DOMAINS, TasteEntryEditor, TasteEntryRow } from './TasteMemoryEntry';
@@ -40,7 +41,7 @@ export default function TasteMemory({ onChanged }) {
   const [openId, setOpenId] = useState(null);
   const selection = defaultModelSelection(useDefaultModel());
   const [learn, starting] = useAsyncAction(async () => {
-    await learnTasteMemory(selection.providerId ? Object.fromEntries(Object.entries(selection).filter(([, value]) => value)) : {}, silent);
+    await learnTasteMemory(pickedSelection(selection), silent);
     updateData((current) => ({ ...current, learning: true }));
   });
 

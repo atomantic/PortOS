@@ -33,14 +33,14 @@ export async function previewMusicVideoPromotion(projectId, { goal = '', audienc
   return { prompt, promptAdditions };
 }
 
-export async function planMusicVideoPromotion(projectId, { providerId = null, model = null, goal = '', audience = '', days = 7 } = {}, deps = {}) {
+export async function planMusicVideoPromotion(projectId, { providerId = null, model = null, effort, goal = '', audience = '', days = 7 } = {}, deps = {}) {
   const project = await (deps.getProject || getProject)(projectId);
   if (!project) throw planError(404, 'NOT_FOUND', 'Project not found');
   const { timezone, prompt } = await composePlanRequest(project, { goal, audience, days }, deps);
   const { resolveProviderAndModel, runPromptThroughProvider } = deps.runner || await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   if (!provider) throw planError(503, 'NO_PROVIDER', 'No AI provider is available to plan the promotion');
-  const { text } = await runPromptThroughProvider({ provider, model: selectedModel, prompt, source: 'music-video-promotion-plan' });
+  const { text } = await runPromptThroughProvider({ provider, model: selectedModel, effort, prompt, source: 'music-video-promotion-plan' });
   const steps = parsePromotionPlan(text, { days, timezone, now: deps.now ? deps.now() : Date.now(), allowedLinks: Object.values(postedLinks(project)) });
   if (!steps) throw planError(502, 'PROMOTION_PLAN_UNPARSEABLE', 'The plan came back without usable steps — try again or another model');
   const plan = humanActionPlanSchema.parse({

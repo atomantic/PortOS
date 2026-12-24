@@ -48,16 +48,16 @@ describe('PublishCopyCard', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };
     const { unmount } = render(
       <PublishCopyCard project={PROJECT} publishKit={publishKit} enabledTargets={['youtube']} />,
     );
 
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Draft copy/i }));
     await waitFor(() => expect(publishKit.draftCopy).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'llm', model: 'model-a' }),
+      expect.objectContaining({ providerId: 'llm', model: 'model-a', effort: 'high' }),
       expect.any(Function),
     ));
     unmount();

@@ -121,11 +121,11 @@ export const composeMoodBoardPrompt = (id, { providerId, model, effort } = {}, o
 // plus the chosen LLM; resolves to `{ proposed, diff, rationale, llm }`.
 // Adoption goes through adoptUniverseStyleGuide (apiUniverseBuilder.js).
 export const synthesizeMoodBoardStyle = (id, {
-  styleNotes, influences, locked, providerId, model,
+  styleNotes, influences, locked, providerId, model, effort,
 } = {}, options = {}) =>
   request(`/mood-boards/${encodeURIComponent(id)}/synthesize-style`, {
     method: 'POST',
-    body: JSON.stringify({ styleNotes, influences, locked, providerId, model }),
+    body: JSON.stringify({ styleNotes, influences, locked, providerId, model, effort }),
     ...options,
   });
 

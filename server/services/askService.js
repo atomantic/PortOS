@@ -56,7 +56,8 @@ import { applyCredentialBootstrap, needsProcessGroup, trackDetachedGroup } from 
 import { buildCliChildEnv } from '../lib/cliChildEnv.js';
 import { ensureManagedRuntimeReady } from './provider/providerExecutionReadiness.js';
 import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
-import { openRouterBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
+import { openRouterBodyFragment, thinkLevelBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
+import { requestThinkLevel } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { iterateOpenAiChat } from '../lib/openAiChatStream.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { recordSession, recordRunUsage } from './usage/usage.js';
@@ -539,7 +540,7 @@ function recordAskUsage(provider, model, { prompt, output, reported = null }) {
  * (e.g. SSE client disconnects), the provider fetch / child process is
  * cancelled so we stop wasting tokens/CPU on a stream nobody's reading.
  */
-async function* streamCompletion(provider, model, { persona, request }, signal) {
+async function* streamCompletion(provider, model, effort, { persona, request }, signal) {
   const prompt = `${persona}\n\n${request}`;
   if (isMoaProvider(provider)) {
     // Advisors then aggregator, each a tracked bounded completion sharing
@@ -585,7 +586,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
       model,
       messages: [{ role: 'system', content: persona }, { role: 'user', content: request }],
       temperature: 0.4,
-      extraBody: openRouterBodyFragment(provider, model),
+      extraBody: { ...openRouterBodyFragment(provider, model), ...thinkLevelBodyFragment(provider, requestThinkLevel(provider, model, effort || provider.effort)) },
       signal,
       timeoutMs: provider.timeout || 300000,
       onStats: (stats) => { reported = stats; },
@@ -612,7 +613,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
   const cliModel = resolveCliModel(model);
   const builtArgs = buildVendorCliArgs(provider, baseArgs, {
     model: cliModel,
-    effort: provider.effort,
+    effort: effort || provider.effort,
     customArgs(args) {
       if (provider.type === 'tui') {
         throw new Error(`Provider "${provider.id}" has no headless invocation for Ask. Choose a CLI or API provider.`);
@@ -740,6 +741,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
  * @param {number} [opts.maxSources]
  * @param {string} [opts.providerId]
  * @param {string} [opts.model]
+ * @param {string} [opts.effort] - absent means the provider's saved effort.
  * @param {object} [opts.provider] - already resolved and gated by
  *   `resolveAskProvider`; skips resolution here.
  * @param {() => (boolean|Promise<boolean>)} [opts.hasHostControl] - the
@@ -760,6 +762,7 @@ export async function* runAsk({
   maxSources = 12,
   providerId,
   model,
+  effort,
   provider: resolvedProvider = null,
   hasHostControl,
   requireHostControl = false,
@@ -851,7 +854,7 @@ export async function* runAsk({
   // O(n²) on long responses where each delta re-allocates the running string.
   const chunks = [];
   try {
-    for await (const chunk of streamCompletion(provider, effectiveModel, prompt, signal)) {
+    for await (const chunk of streamCompletion(provider, effectiveModel, effort, prompt, signal)) {
       if (signal?.aborted) return;
       if (!chunk) continue;
       chunks.push(chunk);

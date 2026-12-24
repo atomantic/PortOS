@@ -122,3 +122,8 @@ export function ollamaThinkLevel(model, effort) {
   const levels = ollamaThinkingLevelsForModel(model);
   return levels && typeof effort === 'string' && levels.includes(effort) ? effort : null;
 }
+
+/** The thinking level a request to an API `provider` sends for `effort`, or null when it takes none. */
+export const requestThinkLevel = (provider, model, effort) => (
+  isOllamaBackedProvider(provider) || provider?.mtplxBacked === true ? ollamaThinkLevel(model, effort) : null
+);

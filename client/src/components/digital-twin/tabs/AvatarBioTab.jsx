@@ -18,6 +18,7 @@ import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import BrailleSpinner from '../../BrailleSpinner';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import useCopied from '../../../hooks/useCopied';
 
@@ -101,12 +102,8 @@ export default function AvatarBioTab() {
     const gen = genRef.current;
     setPolishing(true);
     setPolished(null);
-    const res = await polishAvatarBio(
-      selection.providerId || undefined,
-      selection.model || undefined,
-      length,
-      { silent: true },
-    ).catch((err) => ({ error: err.message }));
+    const res = await polishAvatarBio({ length, ...pickedSelection(selection) }, { silent: true })
+      .catch((err) => ({ error: err.message }));
 
     if (!mountedRef.current || gen !== genRef.current) return; // length changed mid-refine — drop stale result
     if (res?.error && res.rawResponse) {

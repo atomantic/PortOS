@@ -55,13 +55,13 @@ describe('pipeline manuscript routes', () => {
     startCompletenessReviewMock.mockClear();
     const r = await request(app)
       .post(`/api/pipeline/series/${ser.body.id}/manuscript/completeness/stream`)
-      .send({ mode: 'fresh' });
+      .send({ mode: 'fresh', effortOverride: 'high' });
     expect(r.status).toBe(200);
     expect(r.body.runId).toBe('cr-run-1');
     expect(r.body.sseUrl).toContain(`/manuscript/completeness/progress`);
     expect(startCompletenessReviewMock).toHaveBeenCalledWith(
       ser.body.id,
-      expect.objectContaining({ mode: 'fresh' }),
+      expect.objectContaining({ mode: 'fresh', effortOverride: 'high' }),
     );
   });
 

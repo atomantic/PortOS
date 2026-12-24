@@ -492,15 +492,15 @@ it('organizes with the global default model only after submission, and omits pro
   let finish;
   organizeGoals.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   const { unmount } = await renderList(vi.fn(), {
-    browserPick: { providerId: 'provider-2', providerName: 'Other Provider', model: 'other-alternate', effort: '' },
+    browserPick: { providerId: 'provider-2', providerName: 'Other Provider', model: 'other-alternate', effort: 'high' },
     activeProvider: { id: 'provider-2', name: 'Other Provider' },
   });
-  expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate · high/ })).toBeInTheDocument();
   expect(organizeGoals).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith(
-    { providerId: 'provider-2', model: 'other-alternate' }, { silent: true },
+    { providerId: 'provider-2', model: 'other-alternate', effort: 'high' }, { silent: true },
   );
   expect(screen.getByRole('button', { name: 'Analyzing...' })).toBeDisabled();
   expect(screen.queryByRole('dialog', { name: 'Goal Organization' })).not.toBeInTheDocument();

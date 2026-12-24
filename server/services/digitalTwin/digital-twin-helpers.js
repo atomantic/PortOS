@@ -135,13 +135,15 @@ export async function ensureSoulDir() {
  * The prompt holds the user's own documents, so it goes to the provider they chose
  * and to no other: a failure is that provider's error. A model it no longer lists is
  * replaced by one it does; a call that measures the model passes
- * `allowModelCorrection: false`, or the answer is credited to the wrong one.
+ * `allowModelCorrection: false`, or the answer is credited to the wrong one. Without an
+ * `effort` the provider's saved one applies.
  */
-export async function callProviderAI(provider, model, prompt, { allowModelCorrection = true } = {}) {
+export async function callProviderAI(provider, model, prompt, { effort, allowModelCorrection = true } = {}) {
   return runPromptThroughProvider({
     provider,
     prompt,
     model,
+    effort,
     source: 'digital-twin',
     allowFallback: false,
     allowModelCorrection,

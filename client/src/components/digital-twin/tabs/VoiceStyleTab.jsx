@@ -9,6 +9,7 @@ import {
 import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import TwinContextChip from '../TwinContextChip';
 import { formatCount } from '../../../lib/formatters';
@@ -91,8 +92,7 @@ export default function VoiceStyleTab({ onRefresh }) {
 
     const payload = {
       spokenTranscript: transcript.trim(),
-      ...(selection.providerId ? { providerId: selection.providerId } : {}),
-      ...(selection.model ? { model: selection.model } : {}),
+      ...pickedSelection(selection),
     };
     // Only send written samples when the user pasted some; otherwise the
     // server falls back to the twin's documents.

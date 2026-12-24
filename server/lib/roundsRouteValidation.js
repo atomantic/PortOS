@@ -183,6 +183,7 @@ export const derivePartsSchema = z.object({
   partIds: z.array(str(limits.ID_MAX_LENGTH)).max(limits.SCORE_PARTS_MAX).optional(),
   providerId: optProvider,
   model: optProvider,
+  effort: optProvider,
 });
 
 // --- Reference-audio import (#2120) -----------------------------------------

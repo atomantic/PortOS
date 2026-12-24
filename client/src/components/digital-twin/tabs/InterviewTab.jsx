@@ -20,6 +20,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import { ENRICHMENT_CATEGORIES } from '../constants';
@@ -72,9 +73,7 @@ export default function InterviewTab({ onRefresh }) {
     setAnalysisResult(null);
 
     const result = await analyzeAssessment(
-      content.trim(),
-      selection.providerId || undefined,
-      selection.model || undefined,
+      { content: content.trim(), ...pickedSelection(selection) },
       { silent: true },
     ).catch((err) => ({ error: err.message }));
 

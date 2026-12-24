@@ -4,10 +4,11 @@ import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 
 // Validation schemas
-// Optional provider/model pick for the actions that call a model; both fall back to the active provider.
+// Optional provider, model and effort pick for the actions that call a model; each falls back to the active provider's own.
 const providerModelSchema = z.object({
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional()
+  model: z.string().min(1).optional(),
+  effort: z.string().min(1).max(40).optional()
 });
 
 export const CUSTOM_PROMPT_ID = 'custom';

@@ -475,6 +475,17 @@ describe('runAsk', () => {
     }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   }
 
+  it('sends the picked effort, else the one saved on the provider', async () => {
+    providers.getActiveProvider.mockResolvedValue({ ...fakeStreamProvider(), endpoint: 'http://127.0.0.1:11434/v1', apiKey: '', defaultModel: 'gpt-oss:20b', effort: 'low' });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => buildSSEResponse(['Hello.']));
+    for (const effort of ['high', undefined]) {
+      for await (const evt of askService.runAsk({ question: 'hi', effort })) expect(evt.type).not.toBe('error');
+    }
+    const sent = fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/chat/completions')).map(([, { body }]) => JSON.parse(body).reasoning_effort);
+    fetchSpy.mockRestore();
+    expect(sent).toEqual(['high', 'low']);
+  });
+
   it('sends the active persona in the system message and emits sources, deltas, then done', async () => {
     providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
     twinMeta.loadMeta.mockResolvedValueOnce({
@@ -488,9 +499,10 @@ describe('runAsk', () => {
     for await (const evt of askService.runAsk({ question: 'hi' })) {
       events.push(evt);
     }
-    const { messages } = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    const { messages, reasoning_effort } = JSON.parse(fetchSpy.mock.calls[0][1].body);
     fetchSpy.mockRestore();
 
+    expect(reasoning_effort).toBeUndefined();
     expect(messages).toEqual([
       { role: 'system', content: expect.stringContaining('Favor concrete imagery.') },
       { role: 'user', content: expect.stringContaining('## Question\nhi') },
@@ -652,14 +664,14 @@ describe('runAsk', () => {
     });
 
     const events = [];
-    for await (const evt of askService.runAsk({ question: 'hi' })) events.push(evt);
+    for await (const evt of askService.runAsk({ question: 'hi', effort: 'high' })) events.push(evt);
 
     expect(events.at(-1).type).toBe('done');
     const [command, args] = spawn.mock.calls[0];
     expect(command).toBe('token-cli');
     expect(args.slice(0, 3)).toEqual(['run', 'claude-code', '--']);
-    // The harness's own argv (Ask's model pin) follows the separator.
-    expect(args.slice(3)).toEqual(expect.arrayContaining(['--model', 'sonnet']));
+    // The harness's own argv (Ask's model and effort pins) follows the separator.
+    expect(args.slice(3)).toEqual(expect.arrayContaining(['--model', 'sonnet', '--effort', 'high']));
     // #7496: the direct child is now the WRAPPER, so both stop paths below (the
     // timeout and the user's abort) have to reach the harness behind it.
     expect(spawn.mock.calls[0][2].detached).toBe(EXPECT_GROUP);

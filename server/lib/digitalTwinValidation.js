@@ -33,6 +33,9 @@ const blankAsAbsent = (schema) => z.preprocess(v => (v == null || v === '') ? un
 // Absent means the provider's own default. Many providers list no model and have no default to name.
 export const optionalModelSchema = blankAsAbsent(z.string().min(1));
 
+// Absent means the provider's saved effort.
+export const optionalEffortSchema = blankAsAbsent(z.string().max(40));
+
 // --- Input schemas for API endpoints ---
 
 // Create document input
@@ -141,6 +144,7 @@ export const avatarBioQuerySchema = z.object({
 export const avatarBioPolishInputSchema = z.object({
   providerId: z.string().min(1).optional(),
   model: optionalModelSchema,
+  effort: optionalEffortSchema,
   length: avatarBioLengthEnum.optional().default('persona')
 });
 
@@ -210,7 +214,8 @@ export const spokenWrittenStyleInputSchema = z.object({
     ))
     .optional(),
   providerId: z.string().min(1).optional(),
-  model: optionalModelSchema
+  model: optionalModelSchema,
+  effort: optionalEffortSchema
 });
 
 // Image identity-source input (M34 P5 — multi-modal capture). A base64 image
@@ -301,7 +306,8 @@ export const analyzeAssessmentInputSchema = z.object({
     }
   }),
   providerId: z.string().min(1).optional(),
-  model: optionalModelSchema
+  model: optionalModelSchema,
+  effort: optionalEffortSchema
 });
 
 // --- Taste Questionnaire Schemas ---
@@ -350,7 +356,7 @@ export const tasteReactionsQuerySchema = z.object({
 export const tasteLearnInputSchema = z.object({
   providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(300).optional(),
-  effort: z.string().min(1).max(40).optional()
+  effort: optionalEffortSchema
 }).strict();
 
 // =============================================================================

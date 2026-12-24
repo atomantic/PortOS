@@ -275,10 +275,11 @@ function SeriesManuscriptEditor() {
   const selection = defaultModelSelection(defaultModel);
   const providerOverride = selection.providerId || undefined;
   const modelOverride = selection.model || undefined;
+  const effortOverride = selection.effort || undefined;
 
   const [runEditorialReview, reviewing] = useAsyncAction(
     async (mode = 'merge') => {
-      const result = await analyzePipelineManuscriptCompleteness(seriesId, { providerOverride, modelOverride, mode }, { silent: true });
+      const result = await analyzePipelineManuscriptCompleteness(seriesId, { providerOverride, modelOverride, effortOverride, mode }, { silent: true });
       if (!ownsView()) return;
       const next = Array.isArray(result?.review?.comments) ? result.review.comments : [];
       setComments(next);
@@ -375,7 +376,7 @@ function SeriesManuscriptEditor() {
   const startGenerateEditsReview = async (mode) => {
     setReviewStarting(true);
     const result = await startPipelineManuscriptCompleteness(seriesId, {
-      providerOverride, modelOverride, mode,
+      providerOverride, modelOverride, effortOverride, mode,
     }, { silent: true }).catch((err) => {
       toast.error(err.message || 'Failed to start editorial review');
       return null;
@@ -575,7 +576,7 @@ function SeriesManuscriptEditor() {
     }
     const result = await reformatPipelineManuscriptText(
       seriesId,
-      { stageId: section.stageId, content: sent, providerOverride, modelOverride },
+      { stageId: section.stageId, content: sent, providerOverride, modelOverride, effortOverride },
       { silent: true },
     ).catch((err) => {
       toast.error(err.message || 'AI reformat failed');
@@ -797,6 +798,7 @@ function SeriesManuscriptEditor() {
     seriesId,
     providerOverride,
     modelOverride,
+    effortOverride,
     onCommentChange: updateCommentLocal,
     onAccepted: applyAccepted,
     onBeginMutation: beginSectionMutation,
