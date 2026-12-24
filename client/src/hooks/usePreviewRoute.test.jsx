@@ -122,4 +122,15 @@ describe('usePreviewRoute', () => {
     act(() => { router.navigate(-1); });
     expect(router.state.location.pathname).toBe('/before');
   });
+
+  it('keeps the history state of the page while an item is open', () => {
+    let setPreview;
+    const Page = () => { [, setPreview] = usePreviewRoute([FOO, BAR]); return null; };
+    const router = createMemoryRouter([{ path: '/x', element: <Page /> }], { initialEntries: [{ pathname: '/x', state: { mediaPrompt: 'draft' } }] });
+    render(<RouterProvider router={router} />);
+    for (const item of [FOO, BAR, null]) {
+      act(() => setPreview(item));
+      expect(router.state.location.state).toEqual({ mediaPrompt: 'draft' });
+    }
+  });
 });

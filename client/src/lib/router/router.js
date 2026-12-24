@@ -115,6 +115,10 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     const path = resolveTo(to, getResolveToMatches(matches ?? []), state.location.pathname);
     const currentLocation = state.location;
     let nextLocation = createLocation(currentLocation, path, opts.state);
+    // An overlay is still the same page: without its history state a page would see it vanish, and come back on closing.
+    if (opts.preserveScroll && opts.state === undefined && nextLocation.pathname === currentLocation.pathname) {
+      nextLocation.state = currentLocation.state;
+    }
     nextLocation = { ...nextLocation, ...history.encodeLocation(nextLocation) };
     rejectExternalNavigation(to, nextLocation, history);
     const previous = visited[history.index - 1];
