@@ -153,6 +153,8 @@ describe('dequeueNextTask Priority-2 public boundary', () => {
     await run();
 
     expect(readyIds()).toEqual(['investigation']);
+    // The listener refuses a task that still asks for approval.
+    expect(mocks.emit.mock.calls.find(([event]) => event === 'task:ready')[1].approvalRequired).toBe(false);
   });
 
   it('dry-run logs the same ids execute mode would emit', async () => {

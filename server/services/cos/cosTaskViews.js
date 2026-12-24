@@ -160,14 +160,13 @@ export async function getTaskView({ kind, ...options }) {
 /**
  * Lightweight live-activity input. Derive once per queue version, so a
  * three-second poll never clones prompts or groups completed history.
- * Keep duplicates and source order, matching getAllTasks() counting semantics.
- * `awaitingApproval: false` leaves out the tasks the user has not approved yet.
+ * Keep duplicates and source order.
+ * A task that waits for the user's approval is not pending work: nothing starts it.
  */
-export async function getPendingTaskIds({ awaitingApproval = true } = {}) {
+export async function getPendingTaskIds() {
   const sources = await Promise.all(TASK_SOURCES.map(async (source) => {
     const snapshot = await readTaskSnapshot(source);
-    if (!awaitingApproval) return snapshot.tasks.filter(task => task.status === 'pending' && task.approvalRequired !== true).map(task => task.id);
-    snapshot.pendingIds ??= snapshot.tasks.filter(task => task.status === 'pending').map(task => task.id);
+    snapshot.pendingIds ??= snapshot.tasks.filter(task => task.status === 'pending' && task.approvalRequired !== true).map(task => task.id);
     return snapshot.pendingIds;
   }));
   // Never expose the cached arrays to callers.
