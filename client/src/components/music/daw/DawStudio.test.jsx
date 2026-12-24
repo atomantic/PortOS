@@ -421,7 +421,7 @@ describe('<DawStudio>', () => {
   it('asks before leaving a session whose save failed, and leaving sends the edit again', async () => {
     getDawSession.mockResolvedValue(session());
     listDawSessions.mockResolvedValue([]);
-    patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
+    patchDawSession.mockRejectedValue(new Error('Server unavailable'));
     await act(async () => { renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
@@ -435,6 +435,13 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
 
+    // "Retry save" goes away when it is pressed: its place keeps the keyboard.
+    act(() => screen.getByRole('button', { name: 'Retry save' }).focus());
+    fireEvent.click(document.activeElement);
+    expect(screen.getByRole('group', { name: 'Save' })).toHaveFocus();
+    expect(await screen.findByText('Save failed')).toBeInTheDocument();
+    expect(patchDawSession).toHaveBeenCalledTimes(2);
+
     fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
@@ -442,7 +449,7 @@ describe('<DawStudio>', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
-    expect(patchDawSession).toHaveBeenCalledTimes(2);
+    expect(patchDawSession).toHaveBeenCalledTimes(3);
     expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
   });
 
