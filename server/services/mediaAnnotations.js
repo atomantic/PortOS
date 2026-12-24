@@ -147,6 +147,17 @@ export async function listAnnotations(filters) {
   return out;
 }
 
+/**
+ * Refs of one kind that this machine's user rated `rating`, for a list that filters by rating
+ * on the server. Another machine's rating stays its own, as in the gallery filters.
+ */
+export async function listRatedRefs(kind, rating) {
+  const prefix = `${kind}:`;
+  return Object.entries(await listAnnotations({ kind }))
+    .filter(([, entry]) => entry.own?.rating === rating)
+    .map(([key]) => key.slice(prefix.length));
+}
+
 /** Used by sharing/annotationsSync.js to project just the local-author entries for export. */
 export async function listLocalAuthorAnnotations() {
   const [all, localInstanceId] = await Promise.all([
