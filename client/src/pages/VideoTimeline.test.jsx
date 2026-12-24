@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 vi.mock('../services/apiImageVideo.js', () => ({
   listTimelineProjects: vi.fn(),
@@ -48,6 +48,34 @@ describe('VideoTimeline page', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText(/No timeline projects yet/)).toBeInTheDocument();
+  });
+
+  it('leaves the page on Back after the settings drawer was opened and closed', async () => {
+    const router = createMemoryRouter([
+      { path: '/before', element: null },
+      { path: '/media/timeline', element: <VideoTimeline /> },
+    ], { initialEntries: ['/before', '/media/timeline'] });
+    render(<RouterProvider router={router} />);
+    await act(async () => {});
+    const at = () => `${router.state.location.pathname}${router.state.location.search}`;
+
+    fireEvent.click(screen.getByRole('button', { name: /settings/i }));
+    expect(at()).toBe('/media/timeline?settings=1');
+    fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
+    expect(at()).toBe('/media/timeline');
+    act(() => { router.navigate(-1); });
+    expect(at()).toBe('/before');
+  });
+
+  it('closes a settings drawer that was opened from a link without leaving the page', async () => {
+    const router = createMemoryRouter([
+      { path: '/before', element: null },
+      { path: '/media/timeline', element: <VideoTimeline /> },
+    ], { initialEntries: ['/before', '/media/timeline?settings=1'] });
+    render(<RouterProvider router={router} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
+    expect(router.state.location).toMatchObject({ pathname: '/media/timeline', search: '' });
   });
 
   it('looks up only each project’s first clip and renders its card image', async () => {

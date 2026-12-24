@@ -35,7 +35,7 @@ function TimelineProjectEditor({ projectId }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
   const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
-  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
+  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; }, { replace: true, stepBack: true });
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
     setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,

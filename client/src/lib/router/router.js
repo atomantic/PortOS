@@ -40,6 +40,9 @@ const assertSupportedRoutes = (routes) => {
 export function createRouter({ history, routes = null, scrollRestoration = false }) {
   if (routes) assertSupportedRoutes(routes);
   let state = { historyAction: history.action, location: history.location, preserveScroll: false, blockers: new Map() };
+  // The locations this page load has seen, by history index. A reload starts it empty.
+  const visited = [];
+  visited[history.index] = history.location;
   const subscribers = new Set();
   const blockerFunctions = new Map();
   // Keep the initiating POP parked until the browser returns to this entry.
@@ -89,6 +92,8 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     if (historyAction === NavigationType.Push) history.push(location);
     else if (historyAction === NavigationType.Replace) history.replace(location);
     pendingRedo = undefined;
+    if (historyAction === NavigationType.Push) visited.length = history.index;
+    visited[history.index] = location;
     const blockers = state.blockers.size > 0 ? idleBlockers() : state.blockers;
     updateState({ historyAction, location, preserveScroll, blockers });
   };
@@ -105,6 +110,11 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     let nextLocation = createLocation(currentLocation, path, opts.state);
     nextLocation = { ...nextLocation, ...history.encodeLocation(nextLocation) };
     rejectExternalNavigation(to, nextLocation, history);
+    const previous = visited[history.index - 1];
+    if (opts.stepBack && previous && createPath(previous) === createPath(nextLocation)) {
+      history.go(-1);
+      return Promise.resolve();
+    }
     const replace = opts.replace === undefined
       ? createPath(currentLocation) === createPath(nextLocation)
       : opts.replace === true;
