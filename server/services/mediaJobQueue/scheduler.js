@@ -6,7 +6,7 @@ import { broadcastSse } from '../../lib/sseUtils.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { jobScheduleState, jobStopBy, scheduledWaitMessage, SCHEDULED_WAIT_PATTERN, SCHEDULE_EXPIRED_ERROR } from './jobSchedule.js';
 import {
-  isCloudImageJob, jobLane, jobSwimlane, laneTotalLimits, getEffectiveParallelLimit, getRateLimitCooldown,
+  isCloudImageJob, jobLane, jobSwimlane, laneTotalLimits, getParallelLimit, getEffectiveParallelLimit, getRateLimitCooldown,
   rateLimitWaitMessage, quotaCooldownResumeAt, QUOTA_WAIT_PATTERN, quotaWaitMessage,
 } from './limits.js';
 import {
@@ -542,14 +542,16 @@ async function drainLoop(enqueueJob) {
       cloud: totals.cloud - cloudRunning.length,
       remote: totals.remote - remoteRunning.length,
     };
-    const swimSlots = new Map();
+    const swimUsed = new Map();
+    // A cooldown takes slots from new submits only; an accepted render needs just a configured slot.
     const freeSwimSlots = (job) => {
-      const key = jobSwimlane(job);
       const lane = jobLane(job);
-      const limit = (lane === 'gpu' || lane === 'remote') ? 1 : getEffectiveParallelLimit(job);
-      return swimSlots.get(key) ?? limit;
+      const limit = (lane === 'gpu' || lane === 'remote') ? 1
+        : continuesRemoteRequest(job) ? getParallelLimit(job) : getEffectiveParallelLimit(job);
+      return limit - (swimUsed.get(jobSwimlane(job)) ?? 0);
     };
-    for (const active of runningJobs()) swimSlots.set(jobSwimlane(active), freeSwimSlots(active) - 1);
+    const takeSwimSlot = (job) => swimUsed.set(jobSwimlane(job), (swimUsed.get(jobSwimlane(job)) ?? 0) + 1);
+    runningJobs().forEach(takeSwimSlot);
     // Read the accelerator claim once per pass, and only when GPU work could start.
     const heavyClaimHold = laneSlots.gpu > 0 && candidates.some((job) => job.status === 'queued' && jobLane(job) === 'gpu')
       ? readHeavyClaimHold() : null;
@@ -603,7 +605,7 @@ async function drainLoop(enqueueJob) {
         waits.push({ job, compose: (timeZone) => quotaWaitMessage(job.params.mode, resumeAt, timeZone) });
         continue;
       }
-      const rlCooldown = getRateLimitCooldown(job);
+      const rlCooldown = continuing ? null : getRateLimitCooldown(job);
       if (rlCooldown) {
         const free = freeSwimSlots(job);
         if (free <= 0) {
@@ -619,7 +621,7 @@ async function drainLoop(enqueueJob) {
         continue;
       }
       laneSlots[lane] -= 1;
-      swimSlots.set(jobSwimlane(job), free - 1);
+      takeSwimSlot(job);
     }
     const waitChanged = await applyWaitMessages(waits);
     for (const job of expired) {

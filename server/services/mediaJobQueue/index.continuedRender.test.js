@@ -321,6 +321,17 @@ describe('a hosted video render accepted before a restart', () => {
     expect(api).toMatchObject({ submits: 2, cancels: 1 });
   });
 
+  it('does not wait for the pause after a 429, which only delays new submits', async () => {
+    const id = await failedButAccepted();
+    mediaJobQueue.recordRateLimitCooldown({ kind: 'video', params }, 'HTTP 429 Too Many Requests');
+    const { jobId: waiting } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    api.status = done;
+    await mediaJobQueue.checkRemoteRequestAgain(id);
+    await settles(id, 'completed');
+    expect(mediaJobQueue.getJob(waiting)).toMatchObject({ status: 'queued', statusMsg: expect.stringMatching(/^Rate-limited \(429\)/) });
+    expect(api.submits).toBe(1);
+  });
+
   it('leaves none of its uploaded pictures behind', async () => {
     mkdirSync(join(tempDataDir, 'uploads'), { recursive: true });
     const uploads = ['start.png', 'end.png'].map((name) => join(tempDataDir, 'uploads', name));
