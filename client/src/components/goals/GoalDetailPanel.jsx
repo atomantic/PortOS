@@ -146,6 +146,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
         question="Discard the proposed plan or progress note that you did not save?"
         cancelText="Keep it"
         label="Discard unsaved goal work"
+        stacked
         onDiscard={workDraft.discard}
       />
 
