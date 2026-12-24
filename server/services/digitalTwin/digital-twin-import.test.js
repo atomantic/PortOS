@@ -107,11 +107,25 @@ describe('analyzeImportedData', () => {
 
     const result = await analyzeImportedData('spotify', JSON.stringify({ streams }), providerId, model);
 
-    expect(result).toMatchObject({ source: 'spotify', itemCount: 2 });
+    expect(result).toMatchObject({ source: 'spotify', itemCount: 3 });
     const { dataDescription } = buildPrompt.mock.calls[0][1];
-    expect(dataDescription).toContain('Listening History (1 hours tracked)');
+    expect(dataDescription).toContain('Listening History (3 plays, 1 hours tracked)');
     expect(dataDescription).toContain('Top artists: First Artist (60 min), Second Artist (3 min)');
     expect(dataDescription).toContain('Top tracks: "First Track" by First Artist, "Second Track" by Second Artist');
+  });
+
+  it('counts every Spotify play and hour, also past the top 50 artists (#26669)', async () => {
+    const streams = Array.from({ length: 120 }, (_, i) => (
+      { artistName: `Artist ${i % 60}`, trackName: `Track ${i % 60}`, msPlayed: 1800000 }
+    ));
+
+    const result = await analyzeImportedData('spotify', JSON.stringify(streams), providerId, model);
+
+    expect(result.itemCount).toBe(120);
+    const { dataDescription, itemCount } = buildPrompt.mock.calls[0][1];
+    expect(itemCount).toBe(120);
+    expect(dataDescription).toContain('Listening History (120 plays, 60 hours tracked)');
+    expect(dataDescription.match(/\(60 min\)/g)).toHaveLength(15);
   });
 
   it('summarizes recurring iCal events, including folded summaries and categories', async () => {
