@@ -339,6 +339,47 @@ describe('genome capture', () => {
     ]);
   });
 
+  it('lists the older capsule as "before" whichever id is passed first (#26660)', async () => {
+    const save = (goals) => writeTwinJson('goals.json', { goals, updatedAt: '2026-01-01' });
+    const goal = { id: 'g1', title: 'Learn the cello', status: 'active' };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      save([goal]);
+      const older = await createSnapshot('older');
+      vi.setSystemTime(new Date('2026-02-01T00:00:00.000Z'));
+      save([goal, { id: 'g2', title: 'Plant a tree', status: 'active' }]);
+      const newer = await createSnapshot('newer');
+
+      const forward = await compareSnapshots(older.id, newer.id);
+      const backward = await compareSnapshots(newer.id, older.id);
+
+      expect(backward).toEqual(forward);
+      expect(backward.snapshot1.id).toBe(older.id);
+      expect(backward.snapshot2.id).toBe(newer.id);
+      expect(backward.changes).toContainEqual({ field: 'Goals added', value: ['Plant a tree'] });
+      expect(backward.changes).not.toContainEqual(expect.objectContaining({ field: 'Goals removed' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives the same comparison in either order when both capsules share a creation time (#26660)', async () => {
+    const goal = { id: 'g1', title: 'Learn the cello', status: 'active' };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      writeTwinJson('goals.json', { goals: [goal], updatedAt: '2026-01-01' });
+      const a = await createSnapshot('first');
+      writeTwinJson('goals.json', { goals: [], updatedAt: '2026-01-01' });
+      const b = await createSnapshot('second');
+
+      expect(await compareSnapshots(a.id, b.id)).toEqual(await compareSnapshots(b.id, a.id));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports a genome marker change between snapshots taken before and after upload', async () => {
     const before = await createSnapshot('before upload');
     writeMeatspaceGenome({ savedMarkers: { rs1: { id: 'rs1' } } });

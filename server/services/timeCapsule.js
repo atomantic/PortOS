@@ -513,8 +513,11 @@ function compareRecords(label, before, after, { fields, name }) {
  * Compare two snapshots and return differences
  */
 export async function compareSnapshots(id1, id2) {
-  const [snap1, snap2] = await Promise.all([getSnapshot(id1), getSnapshot(id2)]);
-  if (!snap1 || !snap2) return null;
+  const loaded = await Promise.all([getSnapshot(id1), getSnapshot(id2)]);
+  if (!loaded[0] || !loaded[1]) return null;
+  // Oldest first, so "before" is the earlier capsule whatever order the caller ticked them in
+  const [snap1, snap2] = loaded.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+    || String(a.id).localeCompare(String(b.id)));
 
   const diff = {
     snapshot1: { id: snap1.id, label: snap1.label, createdAt: snap1.createdAt },
