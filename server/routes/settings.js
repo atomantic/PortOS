@@ -8,6 +8,7 @@ import {
 } from '../lib/settingsValidation.js';
 import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot, withoutRetiredSliceKeys } from '../lib/settingsSlices.js';
 import { getSettings, updateSettingsWith } from '../services/settings.js';
+import { PRIVATE_CREDENTIALS } from '../services/privateKeyStore.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -102,44 +103,19 @@ const decorateBounds = (settings) => ({
   ...(settings.videoGen ? { videoGen: withParallelBounds(settings.videoGen, CLOUD_VIDEO_GEN_MODES) } : {}),
 });
 
-// Third-party API tokens that live OUTSIDE the `secrets.*` hierarchy but must
-// never be echoed to the client (#1821). The Settings UI reads only their
-// *presence* from dedicated status routes (`GET /api/image-gen/setup/hf-token-
-// status`, `GET /api/loras/auth/civitai` → `hasKey`), never the raw value here,
-// so stripping them is non-breaking. Sibling fields under each parent are
-// preserved; arrays are left untouched (a legacy/malformed `civitai: ['x']`
-// must not be spread into `{ '0': 'x' }`).
-const redactExternalTokens = (settings) => {
-  const next = { ...settings };
-  if (isPlainObject(next.imageGen)) {
-    const { hfToken, ...rest } = next.imageGen;
-    next.imageGen = rest;
-  }
-  if (isPlainObject(next.civitai)) {
-    const { apiKey, ...rest } = next.civitai;
-    next.civitai = rest;
-  }
-  if (isPlainObject(next.elevenlabs)) {
-    const { apiKey, ...rest } = next.elevenlabs;
-    next.elevenlabs = rest;
-  }
-  // fal.ai / reactor.inc video keys (#8997) — same write-only posture, but
-  // nested one level deeper (`videoGen.fal.apiKey` / `videoGen.reactor.apiKey`),
-  // since `hydratePrivateKeys` re-injects them into `settings.videoGen` on
-  // every read (privateKeyStore.js). The Settings UI reads only presence, via
-  // GET /api/settings/credentials.
-  if (isPlainObject(next.videoGen)) {
-    const videoGen = { ...next.videoGen };
-    for (const backend of VIDEO_GEN_API_KEY_BACKENDS) {
-      if (isPlainObject(videoGen[backend])) {
-        const { apiKey, ...rest } = videoGen[backend];
-        videoGen[backend] = rest;
-      }
-    }
-    next.videoGen = videoGen;
-  }
-  return next;
+// `object` without the value at a key path. A parent that is not a plain object (a malformed legacy value) is returned as is.
+const withoutPath = (object, [key, ...rest]) => {
+  if (!isPlainObject(object) || !Object.hasOwn(object, key)) return object;
+  if (rest.length) return { ...object, [key]: withoutPath(object[key], rest) };
+  const { [key]: _removed, ...kept } = object;
+  return kept;
 };
+
+// Every read of the settings fills in the saved private keys (`hydratePrivateKeys`), so every response takes them out
+// again by the same registry (#1821, #8997). The client learns only whether a key is saved, from
+// GET /api/settings/credentials.
+const withoutPrivateKeys = (settings) => PRIVATE_CREDENTIALS
+  .reduce((next, { settingsPath }) => withoutPath(next, settingsPath.split('.')), settings);
 
 // Write-only tokens two levels down (`videoGen.<backend>.apiKey`, #8997) that
 // the one-level slice merge cannot keep: an incoming `videoGen.fal` object
@@ -198,12 +174,12 @@ const projectEffectiveSoftwareAutoMaintenance = (safe) => ({
 
 // Single sanitizer every settings response (GET load + PUT save) runs through,
 // so a leak can't reappear on one path after being closed on the other: strip
-// the top-level `secrets` hierarchy, redact external tokens (#1821), decorate
+// the top-level `secrets` hierarchy, remove the saved private keys, decorate
 // server-authoritative bounds, then resolve the sparse backup schedule.
 const sanitizeSettingsForResponse = (settings) => {
   // The reservation settings are read through the operator-only system route.
   const { secrets, gpuQuietHours: _ignoredGpuQuietHours, ...safe } = settings;
-  return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe)))));
+  return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(withoutPrivateKeys(safe)))));
 };
 
 // Fields a password-free remote caller must not read (#23950): the home location,
