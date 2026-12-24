@@ -16,8 +16,6 @@ import { render, screen, waitFor, fireEvent, act, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
 
-import { publishInstanceFeatures } from '../hooks/useInstanceFeatures.js';
-
 installChiefOfStaffHooks();
 
 const { LAZY_AVATARS, INLINE_RENDERED_AVATAR_STYLES } = await import('../components/cos/CosAgentPanel');
@@ -32,7 +30,7 @@ const renderSettledEmptyAgentsTab = async () => {
   let result;
   await act(async () => { result = renderPageAt('agents'); });
   await waitForPageShell();
-  const mountReads = [api.getCosLearningDurations, api.getCosCompletedAgents, api.getCosPendingAgentFeedback];
+  const mountReads = [api.getCosLearningDurations, api.getCosCompletedAgents];
   await waitFor(() => {
     for (const read of mountReads) expect(read).toHaveBeenCalled();
   });
@@ -186,15 +184,15 @@ describe('ChiefOfStaff grouped tab navigation', () => {
   });
 
   it.each(['tasks', 'config'])('shows every available section while visiting %s', async (page) => {
-    api.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'gsd', enabled: true }] });
+    api.getInstanceFeatures.mockResolvedValue({ features: [] });
     await renderSettledAt(page);
 
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    expect(await within(nav).findByRole('link', { name: 'Projects' })).toBeInTheDocument();
+    expect(await within(nav).findByRole('link', { name: 'Config' })).toBeInTheDocument();
     expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual([
       'Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks',
       'Runs', 'Run Events', 'Config',
-      'Schedule', 'Timeline', 'Digest', 'Projects',
+      'Schedule', 'Timeline', 'Digest',
       'Learning', 'Memory', 'Mind',
     ]);
   });
@@ -276,16 +274,6 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     expect(api.getCosWeeklyDigest).toHaveBeenCalled();
     expect(api.getCosWeekProgress).toHaveBeenCalled();
     expect(api.listCosWeeklyDigests).toHaveBeenCalled();
-  });
-
-  it('keeps GSD out of navigation when its feature is disabled', async () => {
-    await renderSettledAt('tasks');
-    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    expect(await within(nav).findByRole('link', { name: 'Projects' })).toBeInTheDocument();
-    act(() => publishInstanceFeatures([{ id: 'gsd', enabled: false }]));
-    expect(within(nav).queryByRole('link', { name: 'Projects' })).toBeNull();
-    expect(within(nav).getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
-    act(() => publishInstanceFeatures([]));
   });
 
   it('navigates to the tab route when a section link or mobile select is used', async () => {

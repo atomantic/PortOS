@@ -25,7 +25,6 @@ vi.mock('../services/apiCatalogTypes.js', pendingModule('../services/apiCatalogT
 vi.mock('../services/apiCreativeDirector.js', pendingModule('../services/apiCreativeDirector.js'));
 vi.mock('../services/apiDigitalTwin.js', pendingModule('../services/apiDigitalTwin.js'));
 vi.mock('../services/apiGoals.js', pendingModule('../services/apiGoals.js'));
-vi.mock('../services/apiGSD.js', pendingModule('../services/apiGSD.js'));
 vi.mock('../services/apiHealth.js', pendingModule('../services/apiHealth.js'));
 vi.mock('../services/apiImageVideo.js', pendingModule('../services/apiImageVideo.js'));
 vi.mock('../services/apiLocalLlm.js', pendingModule('../services/apiLocalLlm.js'));
@@ -57,7 +56,6 @@ const RENDERED = [
   ['DigitalTwin (DocumentsTab)', () => import('../components/digital-twin/tabs/DocumentsTab'), '/digital-twin/:tab', '/digital-twin/documents', 'Loading documents'],
   ['DigitalTwin (GoalsTab)', () => import('../components/digital-twin/tabs/GoalsTab'), '/digital-twin/:tab', '/digital-twin/goals', 'Loading goals'],
   ['Game', () => import('./Game'), '/game', '/game', 'Loading Game studio'],
-  ['GsdTab', () => import('../components/cos/tabs/GsdTab'), '/cos/gsd', '/cos/gsd', 'Loading Get Stuff Done projects'],
   ['Insights (OverviewTab)', () => import('./Insights').then((m) => m.OverviewTab), '/insights/overview', '/insights/overview', 'Loading insights overview'],
   ['Instances', () => import('./Instances'), '/instances', '/instances', 'Loading instances'],
   ['JobsTab', () => import('../components/cos/tabs/JobsTab'), '/cos/jobs', '/cos/jobs', 'Loading system tasks'],
@@ -73,7 +71,6 @@ const RENDERED = [
   ['PipelineSeriesRoadmap', () => import('./PipelineSeriesRoadmap'), '/pipeline/series/:seriesId/roadmap', '/pipeline/series/s1/roadmap', 'Loading reader map'],
   ['PipelineVoiceFingerprint', () => import('./PipelineVoiceFingerprint'), '/pipeline/series/:seriesId/voice', '/pipeline/series/s1/voice', 'Loading voice fingerprint'],
   ['PromptManager', () => import('./PromptManager'), '/prompts/:tab', '/prompts/stages', 'Loading prompts'],
-  ['QuotaBurn', () => import('./QuotaBurn'), '/devtools/quota-burn', '/devtools/quota-burn', 'Loading burn plan'],
   ['RoundEditor', () => import('./RoundEditor'), '/rounds/:id', '/rounds/r1', 'Loading round'],
   ['ScheduleTab', () => import('../components/cos/tabs/ScheduleTab'), '/cos/schedule', '/cos/schedule', 'Loading task schedule'],
   ['Settings (GeneralTab)', () => import('./Settings'), '/settings/:tab?', '/settings/general', 'Loading general settings'],

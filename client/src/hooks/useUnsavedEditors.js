@@ -5,7 +5,7 @@
 import { useCallback, useState } from 'react';
 import useUnsavedChangesGuard from './useUnsavedChangesGuard';
 
-// The router consults only one blocker per screen, so each editor reports `report(id, dirty)`
+// A guard per editor would ask once per dirty editor, so each reports `report(id, dirty)`
 // (and `false` when it unmounts) and the screen renders the one confirm from `guard`.
 export default function useUnsavedEditors() {
   const [dirtyIds, setDirtyIds] = useState(() => new Set());

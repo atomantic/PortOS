@@ -2,7 +2,7 @@
  * App document endpoints — browse/read/write the markdown a managed app keeps
  * in its repo, and commit edits back through git.
  *
- *   GET /:id/documents             → { documents, docs, hasPlanning, gsd }
+ *   GET /:id/documents             → { documents, docs }
  *   GET /:id/documents/*docPath    → { filename, content, revision }
  *   PUT /:id/documents/*docPath    → { success, hash?, created }  (git commit; 409 when `baseRevision` is stale)
  *
@@ -132,7 +132,7 @@ router.get('/:id/documents', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
   if (!app.repoPath || !await pathExists(app.repoPath)) {
-    return res.json({ documents: [], docs: [], hasPlanning: false });
+    return res.json({ documents: [], docs: [] });
   }
 
   const [rootNames, docs] = await Promise.all([
@@ -146,19 +146,7 @@ router.get('/:id/documents', loadApp, asyncHandler(async (req, res) => {
     ...SUGGESTED_DOCUMENTS.filter(f => !rootDocs.includes(f)).map(filename => ({ filename, exists: false })),
   ];
 
-  const planningDir = join(app.repoPath, '.planning');
-  const hasPlanning = await pathExists(planningDir);
-
-  // GSD status: detect which GSD artifacts exist
-  const gsd = {
-    hasCodebaseMap: await pathExists(join(planningDir, 'codebase')),
-    hasProject: await pathExists(join(planningDir, 'PROJECT.md')),
-    hasRoadmap: await pathExists(join(planningDir, 'ROADMAP.md')),
-    hasState: await pathExists(join(planningDir, 'STATE.md')),
-    hasConcerns: await pathExists(join(planningDir, 'CONCERNS.md')),
-  };
-
-  res.json({ documents, docs, hasPlanning, gsd });
+  res.json({ documents, docs });
 }));
 
 // GET /api/apps/:id/documents/*docPath - Read a single document

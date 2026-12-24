@@ -102,7 +102,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `greybox/` | Greybox scene, capture, layout revision, Blender script, prompt, sequence sampling, starter, and vocabulary helpers. |
 | `peer/` | Federation peer URL, pairing, self-host, HTTP client, probe diagnostics, execution authority, sync event schema, and admin/sync validation helpers. Orchestration lives in `server/services/sharing/` and `server/services/instances*`. |
 | `post/` | POST cognitive training config, drill types, adaptive scoring, progression, rotation, rhetoric, numeracy/powers/multiplication ladders, streaks, topics, LLM contracts, and request schemas. Orchestration lives in `server/services/meatspace/`. |
-| `quota/` | Quota burn configuration, presets, dispatch caps, task references, legacy conversion, validation schemas, quota reset, and rolling window helpers. Orchestration lives in `server/services/quotaBurn*`. |
+| `quota/` | Quota reset parsing and rolling window helpers. The provider quota adapters and the usage page read them. |
 | `x/` | Pure X growth feedback-loop helpers (draft-to-post matching, breakout detection, follower deltas, and 30-post batch reviews). Orchestration lives in `server/services/x.js` and `server/services/x/`. |
 
 ## Notes

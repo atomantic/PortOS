@@ -22,7 +22,6 @@ vi.mock('../../../services/socket', () => ({ default: socket }));
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosAgent: vi.fn(),
   getCosCompletedAgents: vi.fn(),
-  getCosPendingAgentFeedback: vi.fn(),
   hydrateCosAgentDescription: vi.fn(async (agent) => agent),
   clearCompletedCosAgents: vi.fn(),
   deleteCosAgent: vi.fn(),
@@ -109,7 +108,6 @@ vi.mock('../../ui/InlineConfirmRow', () => ({
 
 import {
   getCosCompletedAgents,
-  getCosPendingAgentFeedback,
   hydrateCosAgentDescription,
   addCosTask,
   resumeCosAgent,
@@ -152,11 +150,10 @@ const deferred = () => {
 beforeEach(() => {
   vi.clearAllMocks();
   getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
-  getCosPendingAgentFeedback.mockResolvedValue({ agents: [], count: null });
   hydrateCosAgentDescription.mockImplementation(async (agent) => agent);
 });
 
-it('reuses completed history sorting and feedback counts on live output updates', async () => {
+it('reuses completed history sorting on live output updates', async () => {
   const { CosLiveStoreProvider, createCosLiveStore } = await import('../cosLiveStore');
   const recent = completedAgent('recent', 'Recent completed job');
   const archived = completedAgent('archived', 'Earlier completed job', { completedAt: '2026-07-12T10:00:00.000Z' });
@@ -165,12 +162,8 @@ it('reuses completed history sorting and feedback counts on live output updates'
   });
   Object.defineProperties(recent.metadata, {
     model: { configurable: true, get: () => 'example-model' },
-    taskType: { configurable: true, get: () => 'user' },
   });
-  const reads = [
-    vi.spyOn(recent, 'completedAt', 'get'),
-    vi.spyOn(recent.metadata, 'taskType', 'get'),
-  ];
+  const reads = [vi.spyOn(recent, 'completedAt', 'get')];
   const running = { id: 'running', status: 'running' };
   const agents = [recent, archived, running];
   const onRefresh = vi.fn();
@@ -414,13 +407,12 @@ describe('AgentsTab resume routing', () => {
   });
 });
 
-describe('AgentsTab feedback review queue', () => {
-  it('applies notification feedback to live, archived and selected cards without reloading history', async () => {
+describe('AgentsTab run ratings', () => {
+  it('applies a rating to live, archived and selected cards without reloading history', async () => {
     const live = completedAgent('live', 'Recent task');
     const archived = completedAgent('archived', 'Archived task');
     getCosCompletedAgents.mockResolvedValue({ items: [archived], total: 1, nextCursor: null });
     getCosAgent.mockResolvedValue(archived);
-    getCosPendingAgentFeedback.mockResolvedValue({ count: 2 });
     const onRefresh = vi.fn();
     const view = render(
       <MemoryRouter initialEntries={['/cos/agents/archived']}>
@@ -431,115 +423,28 @@ describe('AgentsTab feedback review queue', () => {
     );
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Rate Archived task' })).toHaveLength(2));
     const pageReads = getCosCompletedAgents.mock.calls.length;
-    getCosPendingAgentFeedback.mockResolvedValue({ count: 1 });
     await act(async () => socket.receive('cos:agent:feedback', {
       agentId: 'archived', feedback: { rating: 'positive', comment: null, submittedAt: '2026-07-13T12:00:00.000Z' },
     }));
     expect(screen.getAllByText('Feedback: positive')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Rate Archived task' })).not.toBeInTheDocument();
-    await screen.findByRole('button', { name: 'Needs feedback: 1' });
-
-    getCosPendingAgentFeedback.mockResolvedValue({ count: 0 });
     await act(async () => socket.receive('cos:agent:feedback', {
       agentId: 'live', feedback: { rating: 'negative', comment: null, submittedAt: '2026-07-13T12:01:00.000Z' },
     }));
     expect(screen.getByText('Feedback: negative')).toBeInTheDocument();
-    await screen.findByRole('button', { name: 'Needs feedback: 0' });
     expect(getCosCompletedAgents).toHaveBeenCalledTimes(pageReads);
     expect(onRefresh).not.toHaveBeenCalled();
     view.unmount();
     expect(socket.listenerCount('cos:agent:feedback')).toBe(0);
   });
 
-  it('removes externally rated runs from the feedback filter and reconciles repeated ratings without double-counting', async () => {
-    const archived = completedAgent('archived', 'Archived task');
-    getCosCompletedAgents.mockResolvedValue({ items: [archived], total: 1, nextCursor: null });
-    getCosPendingAgentFeedback.mockResolvedValue({ count: 2 });
-    renderTab([], vi.fn(), '/cos/agents?feedback=needs-feedback');
-    await screen.findByText('Archived task');
-    await screen.findByRole('button', { name: 'Needs feedback: 2' });
-    getCosPendingAgentFeedback.mockResolvedValue({ count: 1 });
-    const event = { agentId: 'archived', feedback: { rating: 'positive' } };
-    await act(async () => socket.receive('cos:agent:feedback', event));
-    expect(screen.queryByText('Archived task')).not.toBeInTheDocument();
-    await screen.findByRole('button', { name: 'Needs feedback: 1' });
-    await act(async () => socket.receive('cos:agent:feedback', event));
-    await screen.findByRole('button', { name: 'Needs feedback: 1' });
-  });
+  it('opens an old needs-feedback link as the full, unfiltered list', async () => {
+    getCosCompletedAgents.mockResolvedValue({ items: [completedAgent('rated', 'Rated task', { feedback: { rating: 'positive' } })], total: 1, nextCursor: null });
+    renderTab([completedAgent('unrated', 'Unrated task')], vi.fn(), '/cos/agents?feedback=needs-feedback');
 
-  it('renders an older durable pending run and uses its server count', async () => {
-    const archived = completedAgent('agent-archived', 'An older pending run');
-    getCosPendingAgentFeedback.mockResolvedValue({ agents: [archived], count: 1 });
-
-    getCosCompletedAgents.mockResolvedValue({ items: [archived], total: 1, nextCursor: null });
-    renderTab([], vi.fn(), '/cos/agents?feedback=needs-feedback');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Needs feedback: 1' })).toBeInTheDocument());
-    expect(screen.getByText('An older pending run')).toBeInTheDocument();
-  });
-
-  it('does not hide a live completion that arrives after the index snapshot', async () => {
-    getCosPendingAgentFeedback.mockResolvedValue({ agents: [], count: 0 });
-    renderTab([completedAgent('just-finished', 'A just-finished run')]);
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Needs feedback: 1' })).toBeInTheDocument());
-  });
-
-  it('filters loaded completed agents to unrated non-system runs', async () => {
-    const user = userEvent.setup();
-    renderTab([
-      completedAgent('unrated', 'Unrated task'),
-      completedAgent('rated', 'Rated task', { feedback: { rating: 'positive' } }),
-      completedAgent('system', 'System task', { taskId: 'sys-health-check' }),
-    ]);
-    await act(async () => {});
-
-    const needsFeedback = screen.getByRole('button', { name: 'Needs feedback: 1' });
-    await user.click(needsFeedback);
-
+    expect(await screen.findByText('Rated task')).toBeInTheDocument();
     expect(screen.getByText('Unrated task')).toBeInTheDocument();
-    expect(screen.queryByText('Rated task')).not.toBeInTheDocument();
-    expect(screen.queryByText('System task')).not.toBeInTheDocument();
-    expect(needsFeedback).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('excludes scheduled/autopilot runs (taskType internal) from the feedback queue', async () => {
-    renderTab([
-      completedAgent('unrated', 'Unrated task'),
-      completedAgent('scheduled', 'Scheduled task', { metadata: { taskDescription: 'Scheduled task', taskType: 'internal' } }),
-    ]);
-    await act(async () => {});
-
-    expect(screen.getByRole('button', { name: 'Needs feedback: 1' })).toBeInTheDocument();
-  });
-
-  it('opens the feedback queue directly from the URL', async () => {
-    renderTab([
-      completedAgent('unrated', 'Unrated task'),
-      completedAgent('rated', 'Rated task', { feedback: { rating: 'positive' } }),
-    ], vi.fn(), '/cos/agents?feedback=needs-feedback');
-    await act(async () => {});
-
-    expect(screen.getByText('Unrated task')).toBeInTheDocument();
-    expect(screen.queryByText('Rated task')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Needs feedback: 1' })).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('removes an archived run from the queue immediately after feedback', async () => {
-    const user = userEvent.setup();
-    const onRefresh = vi.fn();
-    getCosCompletedAgents.mockResolvedValue({ items: [completedAgent('archived', 'Archived task')], total: 1, nextCursor: null });
-
-    renderTab([], onRefresh);
-    await act(async () => {});
-    await screen.findByText('Archived task');
-    await user.click(screen.getByRole('button', { name: 'Needs feedback: 1' }));
-    await user.click(screen.getByRole('button', { name: 'Rate Archived task' }));
-
-    await waitFor(() => {
-      expect(screen.queryByText('Archived task')).not.toBeInTheDocument();
-      expect(screen.getByText('No agents need feedback.')).toBeInTheDocument();
-    });
-    expect(onRefresh).not.toHaveBeenCalled();
+    expect(screen.queryByText('Needs feedback')).not.toBeInTheDocument();
   });
 });
 
@@ -644,10 +549,10 @@ describe('AgentsTab hydrates a clipped description before reusing it', () => {
 });
 
 
-it('makes the clear scope explicit when the feedback filter hides completed records', async () => {
-  getCosCompletedAgents.mockResolvedValue({ items: [completedAgent('filtered', 'Pending feedback')], total: 1, nextCursor: null });
-  renderTab([], vi.fn(), '/cos/agents?feedback=needs-feedback');
-  await screen.findByText('Pending feedback');
+it('makes the clear scope explicit beyond the loaded records', async () => {
+  getCosCompletedAgents.mockResolvedValue({ items: [completedAgent('loaded', 'Loaded work')], total: 1, nextCursor: null });
+  renderTab([]);
+  await screen.findByText('Loaded work');
   await userEvent.click(screen.getByRole('button', { name: 'Clear all completed agents' }));
   expect(screen.getByText(/including records outside the current filter and unloaded pages/)).toBeInTheDocument();
   expect(screen.queryByText(/removes 1 agent record/)).not.toBeInTheDocument();
@@ -692,7 +597,7 @@ it('explains retained active cleanup owners when clearing completed agents', asy
 
 
 describe('AgentsTab confirmed deletion', () => {
-  it('retains other card instances, filter and loaded pages without a list reload', async () => {
+  it('retains other card instances and loaded pages without a list reload', async () => {
     const user = userEvent.setup();
     const first = completedAgent('first', 'Shared first');
     const second = completedAgent('second', 'Shared second');
@@ -705,7 +610,7 @@ describe('AgentsTab confirmed deletion', () => {
     const deletion = deferred();
     deleteCosAgent.mockReturnValue(deletion.promise);
     const onRefresh = vi.fn();
-    renderTab([], onRefresh, '/cos/agents?feedback=needs-feedback');
+    renderTab([], onRefresh);
     await screen.findByTestId('agent-second');
     await user.click(screen.getByRole('button', { name: 'Load older agents' }));
     const olderCard = await screen.findByTestId('agent-older');
@@ -720,13 +625,12 @@ describe('AgentsTab confirmed deletion', () => {
     expect(screen.getByTestId('agent-second')).toBe(secondCard);
     expect(screen.getByTestId('agent-older')).toBe(olderCard);
     expect(screen.getByRole('textbox', { name: 'Card draft second' })).toHaveValue('Keep local state');
-    expect(screen.getByRole('button', { name: /Needs feedback:/ })).toHaveAttribute('aria-pressed', 'true');
     expect(grid.scrollTop).toBe(240);
     expect(screen.getByText('(3 total)')).toBeInTheDocument();
     expect(getCosCompletedAgents).toHaveBeenCalledTimes(3);
     expect(onRefresh).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Load older agents' }));
-    expect(getCosCompletedAgents).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'older-cursor', feedback: true }));
+    expect(getCosCompletedAgents).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'older-cursor' }));
   });
 
   it('removes only each confirmed ID when deletes settle out of order and parent props stay stale', async () => {

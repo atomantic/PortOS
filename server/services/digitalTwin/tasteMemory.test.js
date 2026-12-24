@@ -14,6 +14,7 @@ vi.mock('../creativeSketches/store.js', () => ({ listSketches: async () => [] })
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return fake.annotations; } }));
 vi.mock('../tracks/index.js', () => ({
   getTrack: async (id) => { if (fake.trackError) throw fake.trackError; return { id, title: 'Night drive', prompt: 'slow synth song' }; },
+  listTracks: async () => [],
 }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: async () => [] }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: async () => [] }));

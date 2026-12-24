@@ -1,7 +1,7 @@
 /**
- * Normalize the reset times emitted by the provider quota adapters. A missing or ambiguous reset is deliberately null: a scheduled quota burn must park rather than guess a provider is about to reset.
+ * Normalize the reset times emitted by the provider quota adapters. A missing or ambiguous reset is deliberately null: a reader must hold rather than guess a provider is about to reset.
  *
- * `parseHumanReset` is the adapter-facing half (each adapter calls it so `resetsAt` is ISO 8601 on the wire); `normalizeResetAt`/`hoursUntilReset` do arithmetic on that instant without treating
+ * `parseHumanReset` is the adapter-facing half (each adapter calls it so `resetsAt` is ISO 8601 on the wire); `normalizeResetAt` does arithmetic on that instant without treating
  * unknown values as imminent resets; `parseObservedReset` pulls the reset a provider stated in its own refusal text, and `isObservedBlockActive` is the shared "is that refusal still holding?" predicate.
  */
 
@@ -122,18 +122,6 @@ export function limitWindowExpired(limit, opts = {}) {
   return epochMs !== null && epochMs <= now;
 }
 
-/**
- * Compute fractional hours remaining until quota window reset.
- *
- * @param {{ resetsAt?: string, timezone?: string }} limit - Limit object containing resetsAt string
- * @param {{ now?: number, timeZone?: string }} [opts] - Reference timestamp and optional fallback timeZone
- * @returns {number|null} Fractional hours until reset (negative if already in the past), or null if indeterminate
- */
-export function hoursUntilReset(limit, opts = {}) {
-  const { epochMs } = normalizeResetAt(limit, opts);
-  return epochMs === null ? null : (epochMs - (opts.now ?? Date.now())) / HOUR_MS;
-}
-
 /** Parse an absolute ISO instant out of free-form provider text (Antigravity: `(around 2026-07-31T21:38:09Z)`). Pure. */
 const parseAbsoluteObservedReset = (text, now) => {
   const match = text.match(/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)/);
@@ -156,7 +144,7 @@ const parseRelativeObservedReset = (text, now) => {
 
 /**
  * The reset instant a provider stated in its own refusal text, as epoch ms, or null. The OBSERVED half of quota state: a refusal is the only quota signal some backends emit (`imageGenQuota.js`)
- * and tells a burn how long to back off (`quotaBurnDenials.js`). Absolute wins over relative ("in ~5 hours (around <ISO>)": the parenthetical is more precise and survives a slow error path);
+ * and says how long to back off. Absolute wins over relative ("in ~5 hours (around <ISO>)": the parenthetical is more precise and survives a slow error path);
  * both reject an instant not in the future. Pure given `now`.
  */
 export function parseObservedReset(text, { now = Date.now() } = {}) {
@@ -168,7 +156,7 @@ export function parseObservedReset(text, { now = Date.now() } = {}) {
 /**
  * Is a block recorded from an observed refusal still holding? `at` marks it blocked; `until` only says WHEN it lifts and may legitimately be unknown. Keying off `until` alone would collapse
  * "blocked, reset unknown" into "not blocked", so an unknown reset holds for a bounded `ttlMs` (nothing forces a later attempt to prove the provider serves again).
- * Shared by `imageGenQuota.js` and `quotaBurnDenials.js`, each with its own TTL. Pure.
+ * `imageGenQuota.js` passes its own TTL. Pure.
  */
 export function isObservedBlockActive(block, { now = Date.now(), ttlMs } = {}) {
   // `?.` rather than a default: a default only covers `undefined`, and a ledger lookup may hand `null`.

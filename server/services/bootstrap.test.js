@@ -201,7 +201,6 @@ vi.mock('./backupScheduler.js', () => ({ startBackupScheduler: asyncNoop }));
 vi.mock('./autoUpdateScheduler.js', () => ({ startAutoUpdateScheduler: asyncNoop }));
 vi.mock('./software/softwareAutoMaintenance.js', () => ({ startSoftwareAutoMaintenanceScheduler: asyncNoop }));
 vi.mock('./privacy/privacyRecheckScheduler.js', () => ({ startPrivacyRecheckScheduler: asyncNoop }));
-vi.mock('./quotaBurnRunner.js', () => ({ startQuotaBurnScheduler: noop }));
 vi.mock('./maintenanceRun.js', () => ({ startMaintenanceRunScheduler: noop }));
 vi.mock('./github/githubNotificationResolveTask.js', () => ({ startNotificationResolveListener: noop }));
 vi.mock('./cos/referenceWatchCompletion.js', () => ({ startReferenceWatchCompletionListener: noop }));

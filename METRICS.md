@@ -44,15 +44,21 @@ derived from the source stores on every read.
 ### Outputs
 
 `outputs` (`server/services/portosMetrics/outputs.js`) says whether
-self-improving output is getting better by the user's own judgment. Each source
-carries `last7` and `last30`, each with `produced`, `rated`, `approvalRatePct`
-and `medianFeedbackHours`. A window counts the items **produced** in the last 7 or
-30 days; the other figures describe those same items. An approval rate or median
-with nothing to measure is `null`, never 0. Each source fails on its own.
+self-improving output is getting better. Each source carries `last7` and
+`last30`, and each fails on its own. A window counts the items **produced** in the
+last 7 or 30 days; the other figures describe those same items.
+
+`cosAgentRuns` carries `produced` (completed user-task agent runs) and
+`succeeded` (those whose run outcome was success). A run handed to a resume or
+relaunch has no outcome, so only its continuation counts. PortOS does not ask you
+to rate runs.
+
+The other sources measure the user's own judgment with `produced`, `rated`,
+`approvalRatePct` and `medianFeedbackHours`. An approval rate or median with
+nothing to measure is `null`, never 0.
 
 | Source | Produced | Rated | Approved | Feedback time |
 | --- | --- | --- | --- | --- |
-| `cosAgentRuns` | Completed user-task agent runs (the runs PortOS lets you rate) | Has a thumbs up, down or neutral | Thumbs up | Rating time after completion (a re-rating moves it) |
 | `cosProposals` | Layered Intelligence proposals filed (this install) | Resolved in the tracker | Merged; rejected and abandoned are not | Tracker close time after filing; trackers that report none are left out of the median |
 | `persistentMind` | Completed wakes and the Mind's drafts in the Ideas feed | Has an owner thumbs up or down | Thumbs up | First rating after the wake; latest rating after the draft |
 | `creativeDirector` | Video cuts from productions no commission started | A rough/final-cut review verdict, or a good/bad rating on the video | Latest verdict is approve or thumbs up (else a good rating) | First review verdict after the cut; a media rating alone has no time |

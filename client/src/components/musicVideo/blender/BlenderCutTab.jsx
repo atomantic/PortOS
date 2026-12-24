@@ -3,7 +3,7 @@ import { useSearchParams } from '../../../lib/router/index.js';
 import { ArrowRight, Scissors, Square } from '../../icons';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';
-import { blenderFilmSummary, blenderJobPercent, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
+import { blenderFilmSummary, blenderJobPercent, blenderPlayableRender, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { formatCount, formatDateTime, formatDurationSec, timeAgo } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls, primaryCls } from './blenderStyles.js';
@@ -62,7 +62,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
   const cut = cuts.find((entry) => entry.id === requested) || cuts[0] || null;
   const cutJobs = (state.jobs || []).filter((job) => job.kind === 'cut' && isBlenderJobActive(job));
   const progress = blenderFilmSummary(state);
-  const rendered = (quality) => shots.filter((shot) => state.renders?.[shot.id]?.[quality]?.complete).length;
+  const rendered = (quality) => shots.filter((shot) => blenderPlayableRender(state.renders?.[shot.id]?.[quality])).length;
   const select = (id) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.set(BLENDER_CUT_PARAM, id);

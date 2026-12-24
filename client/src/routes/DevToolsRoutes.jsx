@@ -8,7 +8,6 @@ const DataDog = lazyWithReload(() => import('../pages/DataDog'));
 const GitHub = lazyWithReload(() => import('../pages/GitHub'));
 const HistoryPage = lazyWithReload(() => import('../pages/HistoryPage'));
 const ImageClean = lazyWithReload(() => import('../pages/ImageClean'));
-const QuotaBurn = lazyWithReload(() => import('../pages/QuotaBurn'));
 const RunnerPage = lazyWithReload(() => import('../pages/RunnerPage'));
 const UsagePage = lazyWithReload(() => import('../pages/UsagePage'));
 const VideoDownloaderPage = lazyWithReload(() => import('../pages/VideoDownloaderPage'));
@@ -31,8 +30,6 @@ export default function DevToolsRoutes() {
         <Route path="history" element={<HistoryPage />} />
         <Route path="history/:tab" element={<HistoryPage />} />
         <Route path="image-clean" element={<ImageClean />} />
-        <Route path="quota-burn" element={<QuotaBurn />} />
-        <Route path="quota-burn/:familyId" element={<QuotaBurn />} />
         <Route path="runner" element={<RunnerPage />} />
         <Route path="usage" element={<UsagePage />} />
         <Route path="video-download" element={<VideoDownloaderPage />} />

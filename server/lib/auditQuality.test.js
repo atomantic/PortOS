@@ -106,23 +106,23 @@ describe('feature priority scope in audit instructions', () => {
     expect(auditQualityInstructions('better-complexity', APP, { priorityScope: { p2: [lowUse] } })).not.toContain('--exclude');
   });
 
-  const CATALOG = { exempt: false, catalog: true, p0: ['brain'], p2: ['jira'], p3: ['gsd', 'x'] };
+  const CATALOG = { exempt: false, catalog: true, p0: ['brain'], p2: ['jira'], p3: ['docker-containment', 'x'] };
 
   it('names PortOS areas by id and hands over one inventory command, with no patterns', () => {
     const text = section(auditQualityInstructions('performance-efficiency', APP, { priorityScope: CATALOG }));
-    expect(text).toContain('`npm run -s audit:areas -- --inventory --p0=brain --p2=jira --p3=gsd,x`');
+    expect(text).toContain('`npm run -s audit:areas -- --inventory --p0=brain --p2=jira --p3=docker-containment,x`');
     expect(text).toContain('totalFiles and scannedFiles count only the inventory that remains');
     expect(text).toContain('A verified defect in P3 code met while tracing something else is still filed.');
     expect(text).toContain('- P2: file or fix verified');
     expect(text).toContain('- P0: the first tie-break');
     expect(text).not.toMatch(/matchesGlob|\*|--exclude/);
     expect(section(auditQualityInstructions('better-complexity', APP, { priorityScope: CATALOG })))
-      .toContain('npm run quality:complexity -- --exclude-area=gsd,x\n');
+      .toContain('npm run quality:complexity -- --exclude-area=docker-containment,x\n');
   });
 
   it.each(EXEMPT_TYPES)('%s: the PortOS command keeps P3 files and removes nothing', (id) => {
     const text = section(auditQualityInstructions(id, APP, { priorityScope: CATALOG }));
-    expect(text).toContain('`npm run -s audit:areas -- --inventory --keep-p3 --p3=gsd,x`');
+    expect(text).toContain('`npm run -s audit:areas -- --inventory --keep-p3 --p3=docker-containment,x`');
     expect(text).toContain('nothing is removed from the inventory');
     expect(text).not.toMatch(/--p0|--p2|out of scope|--exclude|totalFiles/);
   });

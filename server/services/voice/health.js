@@ -6,6 +6,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { getVoiceConfig, expandPath, voiceHome, PIPER_BIN_NAME, DEFAULT_VOICE_BACKEND } from './config.js';
 import { which } from './bootstrap.js';
+import { whisperBaseUrl } from './whisperEndpoint.js';
 import { resolveLlmEndpoint, authHeaders } from './llm.js';
 import { PORTS } from '../../lib/ports.js';
 import { localEndpointPort } from '../../lib/localEndpoint.js';
@@ -55,7 +56,8 @@ export const checkAll = async (cfg) => {
   const probes = [isolated && usesManagedModelPort ? unavailable : probe(`${apiBase}/models`, authHeaders(apiKey))];
   const labels = ['llm'];
   if (sttEngine === 'whisper' && !isolated) {
-    probes.unshift(probe(voice.stt.endpoint));
+    // The trailing slash matters: a keyed server answers `/<key>/`, not `/<key>`.
+    probes.unshift(whisperBaseUrl(voice.stt.endpoint).then((base) => probe(`${base}/`)));
     labels.unshift('whisper');
   }
 

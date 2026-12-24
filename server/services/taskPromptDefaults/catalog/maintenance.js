@@ -155,9 +155,8 @@ Look specifically for, in priority order:
 
 1. **Repeated manual schedule triggers** — multiple \`cos.schedule.trigger\` events with \`actor=user\` for the same task type (especially \`branch-reconcile\` / \`issue-reconcile\`) while that schedule presumably remains on-demand. The proposal is to enable a cadence (say which) or queue a reconcile run — proposed, never enacted.
 2. **Repeated similar CoS tasks** — several \`cos.task.create\` events whose prompts/settings look alike. Propose a scheduled task, a saved automation, or one recurring CoS task that replaces the hand-queued ones.
-3. **Negative feedback clusters** — \`cos.agent.feedback\` events with low ratings concentrated on one task type, provider, or model. Propose the configuration change worth trying (different model/effort, a prompt fix), as a proposal the operator applies.
-4. **Settings churn** — repeated \`settings.update\` events touching the same key paths. Propose whatever would remove the need to keep flipping them.
-5. **Leftover idle branches** — the leftover-branch detector reports local branches with no live owner while agents are idle. Propose a \`branch-reconcile\` run or enabling its cadence. Do not run it yourself.
+3. **Settings churn** — repeated \`settings.update\` events touching the same key paths. Propose whatever would remove the need to keep flipping them.
+4. **Leftover idle branches** — the leftover-branch detector reports local branches with no live owner while agents are idle. Propose a \`branch-reconcile\` run or enabling its cadence. Do not run it yourself.
 
 ## Propose (1–5 proposals, evidence-grounded)
 
