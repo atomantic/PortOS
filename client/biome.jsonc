@@ -164,6 +164,10 @@
         "!src/**/*.test.js",
         "!src/**/*.test.jsx"
       ]
+    },
+    {
+      "path": "../lint-no-file-url-to-path-import-meta.grit",
+      "includes": ["**/*.{js,jsx,mjs,cjs}"]
     }
   ]
 }

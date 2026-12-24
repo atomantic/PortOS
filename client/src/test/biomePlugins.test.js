@@ -25,6 +25,10 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
   try {
     mkdirSync(root);
     copyFileSync(resolve(CLIENT_ROOT, '../biome.rules.jsonc'), join(fixture, 'biome.rules.jsonc'));
+    copyFileSync(
+      resolve(CLIENT_ROOT, '../lint-no-file-url-to-path-import-meta.grit'),
+      join(fixture, 'lint-no-file-url-to-path-import-meta.grit'),
+    );
     for (const name of BIOME_CONFIG_FILES) {
       copyFileSync(join(CLIENT_ROOT, name), join(root, name));
     }
@@ -67,6 +71,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className="rounded overflow-hidden">{ready && <span style={{ width: `${percent}%` }} />}</div>;',
       '<div className="h-2 rounded-full overflow-hidden"><span style={{ width: `${percent}%` }} /></div>;',
       '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
+      'fileURLToPath(import.meta.url);',
     ];
 
     const source = [
@@ -106,6 +111,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '"<MyContext.Provider value={value}>{children}</MyContext.Provider>";',
       '`createElement(MyContext.Provider, { value }, children)`;',
       '// <MyContext.Provider value={value} /> createElement(MyContext.Provider, { value })',
+      'fileURLToPath(new URL("./fixture.js", import.meta.url));',
     ];
 
     const fixtureDir = join(root, 'src', 'components');
@@ -130,6 +136,23 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       ...violations.map((_, index) => ['plugin', 'error', index + 1]),
       ['lint/a11y/useKeyWithClickEvents', 'error', violations.length + 1],
     ]);
+
+    writeFileSync(
+      join(fixtureDir, 'importMeta.test.js'),
+      [
+        'fileURLToPath(import.meta.url);',
+        'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+      ].join('\n'),
+    );
+    const testFileResult = spawnSync(process.execPath, [
+      biome, 'lint', '--only=plugin', '--reporter=json', 'src/components/importMeta.test.js',
+    ], { cwd: root, encoding: 'utf8' });
+    expect(testFileResult.error).toBeUndefined();
+    expect(testFileResult.status, testFileResult.stderr).toBe(1);
+    const { diagnostics: testFileDiagnostics } = JSON.parse(testFileResult.stdout);
+    expect(testFileDiagnostics.map(({ category, severity, location }) => [
+      category, severity, location?.start?.line,
+    ])).toEqual([['plugin', 'error', 1]]);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

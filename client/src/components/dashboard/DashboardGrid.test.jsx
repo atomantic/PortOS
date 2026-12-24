@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 // Capture completed drops while preserving the real arrayMove implementation.
@@ -766,7 +765,7 @@ describe('DashboardGrid keyboard arrange', () => {
   // a third pointer-driven handle added later would pass it by simply not
   // being there, which is exactly how the first two got shipped inert.
   it('gives every pointer-driven DragHandle in the source a keyboard path', () => {
-    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'DashboardGrid.jsx'), 'utf8');
+    const source = readFileSync(join(import.meta.dirname, 'DashboardGrid.jsx'), 'utf8');
     // Slice each element at its own closing bracket so a neighbour's props
     // can never satisfy this on its behalf.
     const offenders = source.split('<DragHandle').slice(1)
