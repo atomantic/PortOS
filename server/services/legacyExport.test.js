@@ -326,6 +326,12 @@ describe('identity.json genome minimization', () => {
   });
 });
 
+it('leaves the markers that the genome file does not hold out of the count (#26794)', () => {
+  const data = sampleData();
+  data.genome = { uploaded: true, snpCount: 5, markerCount: 10, statusCounts: { typical: 7, not_found: 3 } };
+  expect(buildBundleFiles(data).files.map(({ data: text }) => String(text)).join('\n')).toContain('**Markers tracked**: 7');
+});
+
 describe('buildManifest', () => {
   it('hashes every file with a SHA-256 and stamps kind/schemaVersion', () => {
     const { files, sections } = buildBundleFiles(sampleData());

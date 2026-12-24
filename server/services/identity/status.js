@@ -1,6 +1,7 @@
 import { getGenomeSummary } from '../genome.js';
 import { isStatedChronotype, readChronotype } from './chronotype.js';
 import { isStatedLongevity, readLongevity } from './longevity.js';
+import { foundMarkerCount } from './markers.js';
 import { getTasteProfile } from '../taste-questionnaire.js';
 import {
   IDENTITY_FILE,
@@ -19,8 +20,7 @@ export async function getIdentityStatus() {
   // Check genome status
   const genomeSummary = await getGenomeSummary();
   if (genomeSummary?.uploaded) {
-    // A scan also saves the curated markers that the file does not contain.
-    const markerCount = (genomeSummary.markerCount ?? 0) - (genomeSummary.statusCounts?.not_found ?? 0);
+    const markerCount = foundMarkerCount(genomeSummary);
     identity.sections.genome = {
       status: markerCount > 0 ? 'active' : 'pending',
       label: 'Genome',

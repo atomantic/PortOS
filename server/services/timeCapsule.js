@@ -80,20 +80,6 @@ async function saveIndex(index) {
 }
 
 /**
- * Count saved markers across both legacy snapshot shapes (`savedMarkers` map,
- * `markers` array) and the aggregate snapshot summary (`markerCount`).
- */
-function countGenomeMarkers(genome) {
-  if (!isPlainObject(genome)) return 0;
-  if (isPlainObject(genome.savedMarkers)) return Object.keys(genome.savedMarkers).length;
-  if (Array.isArray(genome.markers)) return genome.markers.length;
-  if (typeof genome.markerCount === 'number' && Number.isFinite(genome.markerCount)) {
-    return genome.markerCount;
-  }
-  return 0;
-}
-
-/**
  * Project live genome metadata into aggregate summary counts only so newly
  * created snapshots never retain raw `savedMarkers`, genotypes, notes, or upload `filename`.
  */
@@ -113,7 +99,8 @@ function summarizeGenomeForSnapshot(genome) {
     uploadedAt: genome.uploadedAt ?? null,
     snpCount: typeof genome.snpCount === 'number' ? genome.snpCount : 0,
     build: genome.build ?? null,
-    markerCount: countGenomeMarkers(genome),
+    // Without the curated markers that the genome file does not contain.
+    markerCount: markerList.filter(marker => marker?.status !== 'not_found').length,
     statusCounts,
     lastScanAt: genome.lastScanAt ?? null
   };
@@ -231,7 +218,7 @@ function buildSummary(data) {
     markdownFiles: Object.keys(mdDocs).length,
     goalsCount: goalList(goals)?.length ?? 0,
     storiesCount: storyList(stories)?.length ?? 0,
-    genomeMarkers: countGenomeMarkers(genome),
+    genomeMarkers: genome?.markerCount ?? 0,
     hasIdentity: !!identity,
     testHistoryCount: Array.isArray(meta.testHistory) ? meta.testHistory.length : 0,
     traits: meta.traits || null
