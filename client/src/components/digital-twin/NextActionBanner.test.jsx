@@ -133,6 +133,42 @@ describe('NextActionBanner question load', () => {
   });
 });
 
+describe('NextActionBanner when the gap list changes (#26706)', () => {
+  const card = (gaps) => <MemoryRouter><NextActionBanner gaps={gaps} status={{}} traits={{ openness: 0.5 }} /></MemoryRouter>;
+  const ask = (category) => ({ questionId: category, question: `${category} question`, questionIndex: 0 });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinEnrichQuestion.mockImplementation(async (category) => ask(category));
+  });
+
+  it('keeps the question and the typed answer when another gap closes, and loads one for a new first gap', async () => {
+    const { rerender } = renderBanner();
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'Half an ans' } });
+
+    rerender(card([GAPS[0]]));
+    expect(screen.getByText('core_memories question')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your answer')).toHaveValue('Half an ans');
+    expect(screen.queryByText(/All enrichment questions answered/)).toBeNull();
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
+
+    rerender(card([GAPS[1]]));
+    expect(await screen.findByText('values question')).toBeInTheDocument();
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the question of a later gap when one before it closes', async () => {
+    getDigitalTwinEnrichQuestion.mockImplementation(async (category) => (category === 'core_memories' ? null : ask(category)));
+    const { rerender } = renderBanner();
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'Half an ans' } });
+
+    rerender(card([GAPS[1]]));
+    expect(screen.getByText('values question')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your answer')).toHaveValue('Half an ans');
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('NextActionBanner without analyzed traits', () => {
   beforeEach(() => {
     vi.clearAllMocks();
