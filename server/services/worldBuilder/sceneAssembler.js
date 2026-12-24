@@ -46,6 +46,18 @@ async function ofModel(project, asset, read) {
   return buildId ? read(id, buildId) : null;
 }
 
+/** The map of the scene's place from above, for a prompt, or null: a room from above is its ceiling. */
+export async function scenePlaceMap(project, { assets, room }) {
+  const shell = room.outdoors === false ? null : assets.find((a) => a.slug === room.shell);
+  return shell ? ofModel(project, shell, (id, buildId) => placeMap(id, buildId, shell.sizeMeters)) : null;
+}
+
+/** What a prompt says about reading that map. */
+export const READ_THE_MAP = 'Read where the place\'s water, open ground, rocks and plants are off the map, and take every position from it.';
+
+/** What an anchor is made of, for the agents that write one. */
+export const ANCHOR_FIELDS = 'an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = 0 for a standing spot, below 0 for one in the water, as deep as whoever goes there stands or swims, the surface height for an item spot or a bed), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null';
+
 /**
  * What the assembler works from: the world, the scene's data, each asset's
  * description, and the images in order: the environment's views and depth
@@ -65,11 +77,9 @@ export async function assemblerContext(projectId, brief) {
       images.push({ label: `environment ${image.label}`, mediaKey: image.mediaKey, path: image.path });
     }
   }
-  const shell = data.assets.find((a) => a.slug === data.room.shell);
-  // From above, a room is its ceiling.
-  const map = shell && data.room.outdoors !== false ? await ofModel(project, shell, (id, buildId) => placeMap(id, buildId, shell.sizeMeters)) : null;
+  const map = await scenePlaceMap(project, data);
   if (map) images.push(map);
-  for (const asset of data.assets.filter((a) => a !== shell).slice(0, MAX_ASSET_IMAGES)) {
+  for (const asset of data.assets.filter((a) => a.slug !== data.room.shell).slice(0, MAX_ASSET_IMAGES)) {
     const front = viewImages(await listMediaForIngredient(asset.catalogId).catch(() => [])).front;
     const path = front ? resolveImageInputPath(front.mediaKey) : null;
     if (path) images.push({ label: `${asset.slug} front view`, mediaKey: front.mediaKey, path });
@@ -78,7 +88,7 @@ export async function assemblerContext(projectId, brief) {
   return { project, owner, data, revision, items, images, map: Boolean(map), brief };
 }
 
-const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
+export const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
 
 const openingText = (o) => `a ${o.kind} in the ${o.wall} wall, ${fixed(o.widthM)} m wide and ${fixed(o.heightM)} m high, centered ${fixed(o.offsetM)} m along it${o.sillM ? `, ${fixed(o.sillM)} m above the floor` : ''}`;
 const plainRoom = (room) => `Plain floor and back, left and right walls; the front (-Y) is open for the camera. ${
@@ -149,8 +159,8 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
       'First decide whether the scene is outdoors, and answer "outdoors". true: it is in the open air, such as a beach, a street or a forest. The walls and ceiling then give way to sky and land out to the horizon, Z = 0 is the ground right there, a Z below 0 puts something partly into the ground or water, and nothing has to stay inside the room. false: it is a room.',
     ] : []),
     ...(room.outdoors ? ARRANGE_OUTDOORS : ARRANGE_ROOM),
-    ...(context.map ? ['Read where its water, open ground, rocks and plants are off the map, and take every position from it.'] : []),
-    'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = 0 for a standing spot, below 0 for one in the water, as deep as whoever goes there stands or swims, the surface height for an item spot or a bed), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
+    ...(context.map ? [READ_THE_MAP] : []),
+    `Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each ${ANCHOR_FIELDS}. Keep anchors that still fit and add the ones the scene needs.`,
     `You may also set the wide camera's height and field of view so the shot shows the ${room.outdoors ? 'place' : 'room'} as the environment's front view does.`,
     ...(plainWalls ? [
       'The room is plain, so you also build its shell as the environment images show: give "openings" for every door and window in the back, left and right walls (wall, kind, offsetM = its center along the wall from the wall\'s center, toward +X on the back wall and toward the back on the side walls, widthM, heightM, sillM = its bottom edge above the floor, 0 for a door), and "ceiling": true when the room has one. Keep the floor in front of each door clear.',
@@ -188,7 +198,7 @@ export function buildSceneReviewPrompt(context, references, stills) {
 const TERMINAL = new Set(['done', 'error', 'canceled']);
 
 /** Wait for one of the scene film's Blender jobs to finish; Stop cancels it. Throws unless it ends done. */
-async function waitForFilmJob(filmId, owner, jobId, signal) {
+export async function waitForFilmJob(filmId, owner, jobId, signal) {
   const [{ codeAnimationEvents }, { blenderJobEntry }, { cancelBlenderJob }] = await Promise.all([
     import('../codeAnimation/events.js'), import('../film/jobs.js'), import('../film/queue.js'),
   ]);

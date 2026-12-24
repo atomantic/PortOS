@@ -68,6 +68,7 @@ export const MAX_ROOM_OPENINGS = 24;
 const DOOR_CLEARANCE_M = 0.8;
 export const MAX_SCENE_PLACEMENTS = 200;
 export const MAX_SCENE_ANCHORS = 400;
+export const anchorsSchema = z.array(anchorSchema).max(MAX_SCENE_ANCHORS);
 
 export const worldSceneSchema = z.object({
   schema: z.literal(WORLD_SCENE_SCHEMA),
@@ -91,7 +92,7 @@ export const worldSceneSchema = z.object({
     actions: z.array(z.string().max(48)).max(32).optional(),
   })).max(200),
   placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
-  anchors: z.array(anchorSchema).max(MAX_SCENE_ANCHORS),
+  anchors: anchorsSchema,
   // What the cast and props do over the timeline (#25622).
   beats: beatsSchema.optional(),
   // How the scene is shot and lit (#25623).
@@ -156,6 +157,22 @@ export function autoPlace(room, assets, placements = []) {
   });
 }
 
+/** What is wrong with a scene's anchors, as findings: two of one name, one outside the room or of an asset that is not placed. */
+export function checkAnchors({ room, placements, anchors }) {
+  const findings = [];
+  const add = (severity, code, id, message) => findings.push({ severity, code, target: id, message });
+  const ids = new Set();
+  for (const { id, position: [x, y, up], slug: owner } of anchors) {
+    if (ids.has(id)) add('error', 'ANCHOR_TWICE', id, `There are two anchors named ${id}. Give one of them another id.`);
+    ids.add(id);
+    if (!room.outdoors && (Math.abs(x) > room.widthM / 2 || Math.abs(y) > room.depthM / 2 || up < -GROUND_TOLERANCE_M || up > room.heightM)) {
+      add('error', 'ANCHOR_OUT_OF_ROOM', id, `The anchor ${id} is outside the room.`);
+    }
+    if (owner && !placements.some((p) => p.slug === owner)) add('warning', 'ANCHOR_ASSET_MISSING', id, `The anchor ${id} belongs to ${owner}, which is not placed.`);
+  }
+  return findings;
+}
+
 /**
  * What is wrong with a layout, as findings `{ severity, code, target, message }`
  * (error or warning). Checks every asset is placed once, stands on the floor or
@@ -216,16 +233,7 @@ export function checkSceneLayout(data) {
       }
     }
   }
-  const anchorIds = new Set();
-  for (const anchor of data.anchors) {
-    if (anchorIds.has(anchor.id)) add('error', 'ANCHOR_TWICE', anchor.id, `The anchor ${anchor.id} is declared twice.`);
-    anchorIds.add(anchor.id);
-    const [x, y, zz] = anchor.position;
-    if (!room.outdoors && (Math.abs(x) > halfW || Math.abs(y) > halfD || zz < -GROUND_TOLERANCE_M || zz > room.heightM)) {
-      add('error', 'ANCHOR_OUT_OF_ROOM', anchor.id, `The anchor ${anchor.id} is outside the room.`);
-    }
-    if (anchor.slug && !seen.has(anchor.slug)) add('warning', 'ANCHOR_ASSET_MISSING', anchor.id, `The anchor ${anchor.id} belongs to ${anchor.slug}, which is not placed.`);
-  }
+  findings.push(...checkAnchors(data));
   // Doors and windows shape the plain walls only; an environment model brings its own.
   if (!room.shell && !room.outdoors) checkOpenings(room, boxes, add);
   // The beats name assets and anchors, so a layout that moves them away is caught too.

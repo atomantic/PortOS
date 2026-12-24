@@ -15,10 +15,10 @@ import { useWorldScene } from './useWorldScene.js';
 
 // The shot framings the scene kit knows (server/lib/worldBuilder/sceneDirection.js).
 const FRAMINGS = [
-  ['wide', 'Wide'], ['plan', 'From above'], ['hero', 'Closer, at an angle'], ['medium', 'Medium'],
+  ['wide', 'Wide'], ['plan', 'From above'], ['hero', 'Closer, at an angle'], ['full', 'All of it'], ['medium', 'Medium'],
   ['close_up', 'Close-up'], ['over_shoulder', 'Over the shoulder'], ['dolly', 'Moving alongside'],
 ];
-const SUBJECT_FRAMINGS = new Set(['medium', 'close_up', 'over_shoulder', 'dolly']);
+const SUBJECT_FRAMINGS = new Set(['full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
 const MOVES = [['static', 'Stays still'], ['push_in', 'Moves in'], ['pull_out', 'Moves out']];
 const LEVELS = [['key', 'Main light (×)'], ['fill', 'Soft light (×)'], ['rim', 'Edge light (×)']];
 // A shot looks at an item, or else at a named spot. No item's slug holds a space.

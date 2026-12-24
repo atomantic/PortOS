@@ -3,10 +3,11 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
+import { runBlenderDriver } from './driver.js';
 import { __resetBlenderJobsForTests, activeBlenderJobs, listBlenderJobs, reserveBlenderSync, updateBlenderJob } from './jobs.js';
 import { writeBlenderManifest } from './manifest.js';
 import * as pending from './pending.js';
-import { cancelBlenderJob, cancelBlenderProjectJobs, enqueueBlenderRenders, resumePendingBlenderRenders } from './queue.js';
+import { cancelBlenderJob, cancelBlenderProjectJobs, enqueueBlenderLooks, enqueueBlenderRenders, resumePendingBlenderRenders } from './queue.js';
 import { runBlenderShotRender } from './renderJob.js';
 
 // The real journal, in a temporary folder.
@@ -23,6 +24,7 @@ vi.mock('../../lib/maintenanceAdmission.js', async (load) => {
 vi.mock('./renderIndex.js', async (load) => ({ ...await load(), readBlenderRenders: vi.fn(async () => gate.renders) }));
 vi.mock('./encode.js', async (load) => ({ ...await load(), requireFfmpeg: vi.fn(async () => {}) }));
 vi.mock('./renderJob.js', async (load) => ({ ...await load(), runBlenderShotRender: vi.fn(async () => {}) }));
+vi.mock('./driver.js', async (load) => ({ ...await load(), requireBlenderFilmTool: vi.fn(async () => ({ version: '5.0-fixture' })), runBlenderDriver: vi.fn() }));
 
 const fps = 24;
 let owner;
@@ -116,6 +118,42 @@ it('prioritizes waiting stills and sheets over previews and finals, with FIFO wi
   expect(dispatchOrder()).toEqual([
     ['a', 'final'], ['a', 'sheet'], ['b', 'still'], ['b', 'preview'], ['a', 'preview'], ['b', 'final'],
   ]);
+  expect(await pending.readPendingBlenderRenders(owner)).toEqual([]);
+});
+
+it('takes pictures of the action in one job, ahead of the renders that wait, and says where each will be', async () => {
+  const release = holdFirstRender();
+  await enqueue('final', 'a', 'b');
+  const dir = join(owner.workspaceDir, 'looks');
+  const looks = [
+    { id: 'look-1', watch: { framing: 'wide' }, start: 0, end: 2, times: [0, 1, 1.95] },
+    { id: 'look-2', watch: { framing: 'close_up', subject: 'reader' }, start: 1, end: 1.5, times: [1, 1.25] },
+  ];
+  runBlenderDriver.mockImplementationOnce(async () => ({ ok: true, events: {} }))
+    .mockImplementationOnce(async () => ({ ok: false, error: 'The film script failed: no such asset', traceback: 'Traceback', events: {} }));
+  const { files } = await enqueueBlenderLooks(owner, { looks, dir });
+  expect(files).toEqual([
+    ['t000000000.png', 't000001000.png', 't000001958.png'].map((name) => join(dir, 'look-1', 'stills', name)),
+    ['t000001000.png', 't000001250.png'].map((name) => join(dir, 'look-2', 'stills', name)),
+  ]);
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { job: failing } = await enqueueBlenderLooks(owner, { looks: looks.slice(1), dir });
+  const { job: canceled } = await enqueueBlenderLooks(owner, { looks, dir });
+  await cancelBlenderJob(owner, canceled.id);
+
+  release();
+  await vi.waitFor(() => expect(listBlenderJobs(owner).map(({ status }) => status)).toEqual(['done', 'done', 'done', 'error', 'canceled']));
+  const [{ job: sent }] = runBlenderDriver.mock.calls[0];
+  expect(sent).toMatchObject({ mode: 'render', quality: 'still', out: dir, fps });
+  expect(sent.shots).toEqual([
+    { id: 'look-1', watch: { framing: 'wide' }, start: 0, end: 2, frames: [0, 24, 47] },
+    { id: 'look-2', watch: { framing: 'close_up', subject: 'reader' }, start: 1, end: 1.5, frames: [24, 30] },
+  ]);
+  // Its own failure is what the job says, and the two that ran came before the shot that waited.
+  expect(listBlenderJobs(owner).find(({ id }) => id === failing.id).error).toBe('The film script failed: no such asset');
+  expect(errors).toHaveBeenCalledWith('❌ Blender film looks failed: The film script failed: no such asset');
+  expect(runBlenderDriver).toHaveBeenCalledTimes(2);
+  expect(runBlenderDriver.mock.invocationCallOrder[1]).toBeLessThan(runBlenderShotRender.mock.invocationCallOrder[1]);
   expect(await pending.readPendingBlenderRenders(owner)).toEqual([]);
 });
 

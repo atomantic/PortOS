@@ -141,10 +141,11 @@ export const assemblerResponseSchema = z.object({
 });
 export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;
 
-// The animator's beats (#25622) for world.json. Each beat is checked when it is saved
+// The animator's beats (#25622) for world.json, and the anchors it adds for them. Each is checked when it is saved
 // (`saveWorldBeats`), so a malformed one goes back to the agent as a finding to fix.
 export const animatorResponseSchema = z.object({
   beats: z.array(z.record(z.string(), z.unknown())).max(MAX_SCENE_BEATS),
+  anchors: z.array(z.record(z.string(), z.unknown())).max(MAX_SCENE_ANCHORS).optional(),
   notes: z.string().trim().max(2000).optional(),
 });
 export const isAnimatorResponse = (value) => animatorResponseSchema.safeParse(value).success;

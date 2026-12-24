@@ -338,7 +338,8 @@ def render_shot(job, film, song, shot):
     scene.frame_start = first - in_frames
     scene.frame_end = max(scene.frame_start, last + out_frames)
     if quality in ("still", "sheet"):
-        targets = [(frame, frame_file(job, shot, frame, quality)) for frame in (job.get("frames") or [])]
+        # A look brings the frames of its own moments; a film's shots share the job's.
+        targets = [(frame, frame_file(job, shot, frame, quality)) for frame in (shot.get("frames") or job.get("frames") or [])]
     else:
         targets = (
             [(frame, handle_frame_file(job, shot, "in", frame, quality)) for frame in range(first - in_frames, first)]

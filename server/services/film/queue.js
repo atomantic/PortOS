@@ -5,8 +5,8 @@
  * this install. A maintenance hold lets running shots finish and keeps the rest
  * queued; its end starts them again. Preview/final batch intent stays on this
  * machine and resumes after restart, given up after two restarts that rendered
- * nothing; completed frames are reused. Stills remain memory-only. Cancellation
- * removes intent and kills the process group.
+ * nothing; completed frames are reused. Stills and looks (looks.js) remain memory-only.
+ * Cancellation removes intent and kills the process group.
  */
 import { filmOwnerKey, requireExecutableFilmSource } from './owner.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
@@ -22,6 +22,7 @@ import { describeNeedsBlender } from './describeRun.js';
 import { requireFfmpeg } from './encode.js';
 import { activeBlenderJobs, blenderJobEntry, createBlenderJob, hasBlenderSync, isBlenderJobActive, updateBlenderJob } from './jobs.js';
 import { announceBlenderState } from './record.js';
+import { blenderLookFiles, runBlenderLooks } from './looks.js';
 import { blenderSheetFrames, blenderStillFrames, runBlenderShotRender } from './renderJob.js';
 
 const queueByOwner = createKeyCachedQueue();
@@ -56,7 +57,7 @@ async function settle(task, error) {
   if (!error) updateBlenderJob(entry, { status: 'done' });
   else if (canceled) updateBlenderJob(entry, { status: 'canceled' });
   else {
-    console.error(`❌ Blender film ${request.quality} render of shot ${request.shotId} failed: ${error.message}`);
+    console.error(`❌ Blender film ${request.looks ? 'looks' : `${request.quality} render of shot ${request.shotId}`} failed: ${error.message}`);
     updateBlenderJob(entry, { status: 'error', error: String(error.message || 'Render failed').slice(0, 2000) });
   }
   announceBlenderState(request.owner);
@@ -64,10 +65,11 @@ async function settle(task, error) {
 
 function start(task, parentId) {
   running.add(task);
+  const render = task.request.looks ? runBlenderLooks : runBlenderShotRender;
   let admitted = false;
   maintenance.run('composition', 'Blender film shot render', () => {
     admitted = true;
-    return runBlenderShotRender(task.entry, task.request);
+    return render(task.entry, task.request);
   }, { parentId })
     .then(() => null, (error) => error)
     .then((error) => queueProject(task.request.owner, async () => {
@@ -120,6 +122,22 @@ const unknownShots = (ids) => blenderRefusal(`Not in the synced film: ${ids.join
  */
 export function enqueueBlenderRenders(owner, options) {
   return queueProject(owner, () => enqueue(owner, options));
+}
+
+/**
+ * Queue one job for pictures of the film from cameras of their own (looks.js), rendered into `dir` with the priority
+ * of stills. They need no synced shot list. Resolves with `{ job, files }`: the job and, for each look, its pictures to be.
+ */
+export function enqueueBlenderLooks(owner, { looks, dir }) {
+  return queueProject(owner, async () => {
+    const { settings } = normalizeBlenderRecord(await requireExecutableFilmSource(owner));
+    await requireBlenderFilmTool();
+    assertNotSyncing(owner);
+    const entry = createBlenderJob(owner, { kind: 'render', quality: 'still' });
+    addWaiting({ entry, concurrency: settings.concurrency, order: lastOrder += 1, parentId: maintenance.currentId(), request: { owner, quality: 'still', looks, dir } });
+    pump();
+    return { job: { ...entry.job }, files: blenderLookFiles(looks, dir, settings.fps) };
+  });
 }
 
 /**

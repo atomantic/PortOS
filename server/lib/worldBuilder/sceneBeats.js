@@ -28,6 +28,8 @@ export const WALK_SPEED_MPS = 1.2;
 // The shortest walk, so a turn on the spot still takes a moment.
 export const MIN_WALK_SECONDS = 0.25;
 export const BEAT_DEFAULT_SECONDS = Object.freeze({ sit: 1.5, lie: 2, stand: 1.5, pick_up: 1.2, place_on: 1.2, use: 1.0, act: 1.0, read: 4.0 });
+// One repeat of an action shorter than this is a flicker, not a movement.
+const MIN_REPEAT_SECONDS = 0.15;
 // The rig actions each kind plays (cast actions from the rig run's contract).
 export const BEAT_ACTOR_ACTIONS = Object.freeze({
   walk_to: ['walk'], sit: ['sit'], stand: ['sit'], pick_up: ['reach', 'carry'], place_on: ['reach'], read: ['carry'],
@@ -54,6 +56,13 @@ export const beatSchema = z.discriminatedUnion('kind', [
 export const beatsSchema = z.array(beatSchema).max(MAX_SCENE_BEATS);
 
 const round = (n) => Math.round(n * 1e6) / 1e6;
+
+/** Repeated actions too fast to see, as findings. They play, so only beats being written are held to it. */
+export const hurriedBeats = (beats) => beats.flatMap(({ action, repeat: times, seconds: length }, index) => (
+  times > 1 && length / times < MIN_REPEAT_SECONDS ? [{
+    severity: 'error', code: 'BEAT_TOO_FAST', target: `beat ${index + 1}`,
+    message: `Beat ${index + 1} plays ${action} ${times} times in ${length} s, too fast to see. "seconds" is all the repeats together: give it at least ${round(times * MIN_REPEAT_SECONDS)}, or fewer repeats.`,
+  }] : []));
 
 /**
  * Every beat with its `end`, in play order (by start, then list order), and

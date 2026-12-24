@@ -62,7 +62,7 @@ def _marks(data, entry, state, subject, cam, place):
     """What the camera should see, as `[(point, the assets it may be seen through)]`: points on the subject, or every asset for the whole scene."""
     if entry["kind"] in ("hero", "wide"):
         placed = [p["slug"] for p in data.get("placements") or [] if p["slug"] != data["room"].get("shell")]
-        return [(spot["point"], (slug,)) for slug, spot in ((slug, layout.focus(data, state, slug, False, place)) for slug in placed) if spot]
+        return [(spot["point"], (slug,)) for slug, spot in ((slug, layout.focus(data, state, slug, "chest", place)) for slug in placed) if spot]
     point, asset = subject["point"], subject["asset"]
     if asset is None:
         return [(point, ())]
@@ -90,7 +90,7 @@ def _in_the_way(marks, cam, place):
 
 def _off(data, slug, state, place):
     """How far the subject is, posed as it is, from where `layout.focus` reckons it."""
-    real, reckoned = place.seen(slug), layout.focus(data, state, slug, True, place)
+    real, reckoned = place.seen(slug), layout.focus(data, state, slug, "face", place)
     return tuple(a - b for a, b in zip(real, reckoned["point"])) if real and reckoned else (0.0, 0.0, 0.0)
 
 

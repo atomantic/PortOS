@@ -3,7 +3,8 @@
  * an agent answers data for world.json, which is saved only when it passes
  * its checks and only onto the revision it was made from; the saved result is
  * rendered as contact sheets (each item's start, middle and end stills, side by
- * side) and a reviewer looks at them; blocker or major findings send it back.
+ * side) and a reviewer looks at them; blocker or major findings send it back,
+ * with the sheets when the agent can see pictures.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,11 +21,11 @@ const MOMENT_NAMES = ['start', 'middle', 'end'];
 const SHEET_TILE_HEIGHT = 360;
 const SHEET_GAP = 8;
 
+/** A moment as it is asked for, to the millisecond. */
+export const momentTime = (seconds) => Math.round(seconds * 1000) / 1000;
+
 /** The start, middle and end moments of a span, in song seconds. */
-export function spanMoments(start, end) {
-  const last = Math.max(start, end - END_LEAD_SECONDS);
-  return [start, (start + end) / 2, last].map((t) => Math.round(t * 1000) / 1000);
-}
+export const spanMoments = (start, end) => [start, (start + end) / 2, Math.max(start, end - END_LEAD_SECONDS)].map(momentTime);
 
 /** All of `list`, or `max` of it spread evenly from the first to the last. */
 export function spreadSample(list, max = MAX_REVIEW_SHEETS) {
@@ -32,27 +33,27 @@ export function spreadSample(list, max = MAX_REVIEW_SHEETS) {
   return Array.from({ length: max }, (_, i) => list[Math.round((i * (list.length - 1)) / (max - 1))]);
 }
 
-/** Tile stills side by side into `file`. */
-async function writeSheet(paths, file) {
+/** Tile stills into `file`, those of each of `rows` side by side. */
+export async function writeSheet(rows, file) {
   const { default: sharp } = await import('sharp');
   const tiles = [];
-  for (const path of paths) {
-    const { data, info } = await sharp(path).resize({ height: SHEET_TILE_HEIGHT }).png().toBuffer({ resolveWithObject: true });
-    tiles.push({ data, width: info.width });
+  let width = 0;
+  for (const [row, paths] of rows.entries()) {
+    let left = 0;
+    for (const path of paths) {
+      const { data, info } = await sharp(path).resize({ height: SHEET_TILE_HEIGHT }).png().toBuffer({ resolveWithObject: true });
+      tiles.push({ input: data, left, top: row * (SHEET_TILE_HEIGHT + SHEET_GAP) });
+      left += info.width + SHEET_GAP;
+    }
+    width = Math.max(width, left - SHEET_GAP);
   }
-  const width = tiles.reduce((sum, tile) => sum + tile.width, 0) + SHEET_GAP * (tiles.length - 1);
-  let left = 0;
-  const composite = tiles.map((tile) => {
-    const placed = { input: tile.data, left, top: 0 };
-    left += tile.width + SHEET_GAP;
-    return placed;
-  });
-  await sharp({ create: { width, height: SHEET_TILE_HEIGHT, channels: 3, background: '#000000' } }).composite(composite).png().toFile(file);
+  const height = rows.length * (SHEET_TILE_HEIGHT + SHEET_GAP) - SHEET_GAP;
+  await sharp({ create: { width, height, channels: 3, background: '#000000' } }).composite(tiles).png().toFile(file);
 }
 
 /**
- * Render the start, middle and end of each item `{ name, file, start, end, label(cameras) }` and tile them
- * into one contact sheet per item in `dir`: `[{ item, label, path }]`. A moment that did not render fails
+ * Render the start, middle and end of each item `{ name, file, start, end, label }` and tile them
+ * into one contact sheet per item in `dir`: `[{ label, path }]`. A moment that did not render fails
  * the run, so no sheet is ever short of one.
  */
 export async function renderMomentSheets(filmId, owner, signal, items, dir) {
@@ -65,8 +66,8 @@ export async function renderMomentSheets(filmId, owner, signal, items, dir) {
     if (missing.length) throw new Error(`${item.name}'s contact sheet is missing its ${missing.join(' and ')}: no still rendered there.`);
     const shown = moments.map((t) => stills.get(t));
     const path = join(dir, item.file);
-    await writeSheet(shown.map((still) => still.absolute), path);
-    sheets.push({ item, label: item.label([...new Set(shown.map((still) => still.label))].join(' and ')), path });
+    await writeSheet([shown.map((still) => still.absolute)], path);
+    sheets.push({ label: item.label, path });
   }
   return sheets;
 }
@@ -74,10 +75,11 @@ export async function renderMomentSheets(filmId, owner, signal, items, dir) {
 const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' || f.severity === 'major');
 
 /**
- * Run the loop. `prompt(current, { findings, reviewFindings })` is the agent's prompt; `ask(prompt)` its
- * parsed answer; `save(answer, { signal, expectedRevision })` returns `{ saved, changed, findings, revision }`;
- * `reviewItems(current)` the items to sheet `{ items, total }`; `reviewPrompt(current, sheets)` the
- * reviewer's prompt and `review(prompt, screenshots)` its verdict; `coverage(sheets, total)` what a review
+ * Run the loop. `prompt(current, { findings, reviewFindings, sheets })` is the agent's prompt and `ask(prompt, screenshots)`
+ * its parsed answer: an agent that can see (`context.sees`) is shown the context's images and then `sheets`, the last
+ * round's. `save(answer, { signal, expectedRevision })` returns `{ saved, changed, findings, revision }`;
+ * `reviewItems(current)` the items to sheet `{ items, total }`; `reviewPrompt(current, items, sheets)` the
+ * reviewer's prompt and `review(prompt, screenshots)` its verdict; `coverage(items, total)` what a review
  * records of what it saw.
  *
  * A review counts only for what its sheets show: when world.json changes while they render or are
@@ -89,6 +91,7 @@ export async function runSceneReviewLoop({
   const attempts = [];
   const reviews = [];
   let reviewFindings = [];
+  let shown = [];
   let saved = false;
   let seen = null;
   let current = context;
@@ -99,7 +102,7 @@ export async function runSceneReviewLoop({
       let savedRevision = null;
       for (let attempt = 1; attempt <= MAX_ASSEMBLE_ATTEMPTS && !savedRevision; attempt += 1) {
         signal.throwIfAborted();
-        const answer = await ask(prompt(current, { findings, reviewFindings }));
+        const answer = await ask(prompt(current, { findings, reviewFindings, sheets: shown }), [...context.images, ...shown].map((image) => image.path));
         signal.throwIfAborted();
         // Saved only onto the world.json the answer was made from: an edit made meanwhile is never replaced.
         const result = await save(answer, { signal, expectedRevision: current.revision });
@@ -124,21 +127,24 @@ export async function runSceneReviewLoop({
       };
       unchanged();
       const { items, total } = reviewItems(current);
+      // Such as when the brief was to take all the action out.
+      if (!items.length) break;
       signal.throwIfAborted();
       const sheets = await render(context.project.scene.filmId, context.owner, signal, items, dir);
       if (!sheets.length) throw new Error('The scene rendered no pictures to check.');
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
-      const verdict = await review(reviewPrompt(current, sheets), sheets.map((sheet) => sheet.path));
+      const verdict = await review(reviewPrompt(current, items, sheets), sheets.map((sheet) => sheet.path));
       signal.throwIfAborted();
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
       // What the verdict saw: a pass on a sample is a pass on those items, not the whole list.
-      seen = coverage(sheets, total);
+      seen = coverage(items, total);
       reviews.push({ round, verdict: verdict.verdict, findings: verdict.findings, ...seen });
       await record({ reviews });
       reviewFindings = blocking(verdict.findings);
       if (!reviewFindings.length) break;
+      if (context.sees) shown = sheets;
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

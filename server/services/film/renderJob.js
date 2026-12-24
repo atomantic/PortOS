@@ -219,7 +219,7 @@ async function renderCodeFramesOrFail(options) {
 const drawSheetCode = ({ codeEntry, ...options }) => renderCodeFramesOrFail({ ...options, entry: codeEntry, reuseExisting: false });
 
 /** A frame-event handler that publishes progress and the average seconds per rendered (not skipped) frame. */
-function createFrameProgressTracker(entry) {
+export function createFrameProgressTracker(entry) {
   let rendered = 0;
   let renderedSec = 0;
   return (event) => {
@@ -229,6 +229,14 @@ function createFrameProgressTracker(entry) {
       ...(rendered ? { secPerFrame: Number((renderedSec / rendered).toFixed(3)) } : {}),
     });
   };
+}
+
+/** Throw why a Blender run did not finish: canceled, or its error with the traceback in the job's log. */
+export function requireRendered(result, { signal, log }) {
+  if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
+  if (result.ok) return;
+  if (result.traceback) log.write(result.traceback);
+  throw jobFailure(result.error);
 }
 
 async function runContactSheet({
@@ -290,11 +298,7 @@ async function runContactSheet({
         onEvent: (event) => { if (event.event === 'frame') noteSheetFrame(event); },
       });
       imports = Array.isArray(result.events.done?.imports) ? blenderImportHashes(result.events.done.imports, files) : null;
-      if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
-      if (!result.ok) {
-        if (result.traceback) log.write(result.traceback);
-        throw jobFailure(result.error);
-      }
+      requireRendered(result, { signal, log });
       framePaths = sheetFrames.map((frameNumber) => join(scratchDir, blenderFrameName(frameNumber, 'sheet')));
     }
     // A contact sheet is the picture the shot shows, so a code layer is painted on before the tile.
@@ -490,11 +494,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
       if (imports) meta.imports = imports;
       await writeBlenderRender(owner, shotId, quality, meta);
     }
-    if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
-    if (!result.ok) {
-      if (result.traceback) log.write(result.traceback);
-      throw jobFailure(result.error);
-    }
+    requireRendered(result, { signal, log });
     // A still's layer frames are one-off scratch: remove the whole job directory, also when drawing or compositing fails or is canceled.
     const stillLayerScratch = blenderScratchDir(owner, `${entry.job.id}-layers`);
     const stillLayerRoot = join(stillLayerScratch, 'stills');

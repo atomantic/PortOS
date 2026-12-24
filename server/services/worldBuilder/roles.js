@@ -90,6 +90,13 @@ export async function resolveRoleAgent(project, role, override = null) {
   return { ...picked, provider: await getProviderById(picked.provider.id) };
 }
 
+/** Whether this agent can look at pictures without host tools, as far as PortOS knows: its provider can be shown them, and its model is known to see. */
+export async function seesPictures({ provider, agent }) {
+  if (!canReviewImages(provider)) return false;
+  const { PERSISTENT_MIND_IMAGE_CAPABILITY: { SUPPORTED }, resolvePersistentMindImageCapability } = await import('../persistent/persistentMindImageCapability.js');
+  return (await resolvePersistentMindImageCapability({ provider, model: agent.model })).status === SUPPORTED;
+}
+
 function describeAgent({ provider, agent, source }) {
   const model = resolveCliModel(resolveEffectiveModel(provider, agent.model));
   return {
