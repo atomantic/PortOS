@@ -20,7 +20,6 @@ import {
   episodeCreateSchema,
   episodePatchSchema,
   feedbackSchema,
-  falVideoAutomationSchema,
   loomCreateSchema,
   loomListQuerySchema,
   loomPatchSchema,
@@ -300,12 +299,11 @@ router.delete('/:id/episodes/:episodeId/nodes/:nodeId', asyncHandler(async (req,
 // serialized Playwright job against PortOS's persistent CDP browser; the job
 // owns the eventual gallery write + scene attachment even if the page closes.
 router.post('/:id/episodes/:episodeId/nodes/:nodeId/fal-video', asyncHandler(async (req, res) => {
-  const input = validateRequest(falVideoAutomationSchema, req.body);
   res.status(202).json(await startFalVideoAutomation(
     req.params.id,
     req.params.episodeId,
     req.params.nodeId,
-    { ...input, io: req.app.get('io') },
+    { io: req.app.get('io') },
   ));
 }));
 

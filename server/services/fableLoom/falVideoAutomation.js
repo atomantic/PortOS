@@ -3,7 +3,7 @@
  *
  * Jobs run serially against PortOS's persistent CDP browser so two scene
  * requests cannot overwrite the same free-tool form. The browser keeps the
- * user's fal.ai session; Playwright only fills the authored prompt, uploads
+ * user's fal.ai session; Playwright only fills the compiled scene prompt, uploads
  * the scene's current storyboard still, starts the render, and downloads the
  * finished clip. The durable gallery write + scene attachment happen here,
  * independent of whether the initiating client stays mounted.
@@ -14,7 +14,10 @@ import { emitToOperatorsOn } from '../socketIo.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { sleep } from '../../lib/fileUtils.js';
-import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval } from '../../lib/fableLoom/fableLoomProduction.js';
+import {
+  LOCKED_STORYBOARD_APPROVAL_BLOCKER, asFableLoomRenderSettings, needsStoryboardApproval, plannedAssetPrompt,
+} from '../../lib/fableLoom/fableLoomProduction.js';
+import { VIDEO_GEN_MODE, hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { getHealthStatus, launchBrowser } from '../browserService.js';
 import {
@@ -23,6 +26,7 @@ import {
 } from '../videoUpload.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { attachNodeVideo, getLoom } from './records.js';
+import { compileFableLoomVisualRequest, fableLoomVideoCapabilities } from './visualConditioning.js';
 
 import { FAL_H3_MAX_FREE_URL } from '../../lib/falVideoConstants.js';
 
@@ -35,6 +39,9 @@ const FAL_PRIVACY_SETTLE_MS = 1500;
 const FAL_PRIVACY_LATE_CHECK_MS = 250;
 const FAL_JOB_TTL_MS = 24 * 60 * 60 * 1000;
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
+// The free tool's one clip length that PortOS picks, and the longest prompt it is given.
+const FAL_CLIP_SECONDS = 5;
+const FAL_PROMPT_MAX = 12_000;
 const FAL_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
 
 const jobs = new Map();
@@ -113,6 +120,32 @@ const falAspectRatio = (requested) => {
   // fal's free tool has no 4:3 option. Preserve landscape orientation rather
   // than silently rotating or square-cropping a classic FableLoom frame.
   return '16:9';
+};
+
+/** The scene's main-clip prompt, from the same text and compiler as a paid render, or a refusal for the same reasons. */
+const scenePrompt = async (loom, { episodeId, nodeId, node, sourceImagePath }) => {
+  const authored = plannedAssetPrompt(loom, node, { role: 'entry' });
+  if (authored.missing) throw new ServerError(authored.missing, { status: 409, code: 'FAL_SCENE_PROMPT_MISSING' });
+  const compiled = await compileFableLoomVisualRequest({
+    tag: { loomId: loom.id, episodeId, nodeId },
+    kind: 'video',
+    capability: {
+      ...fableLoomVideoCapabilities({ backend: VIDEO_GEN_MODE.FAL, model: hostedVideoConditioningModel(VIDEO_GEN_MODE.FAL) }),
+      // The free form has one text field, so what to avoid goes into the prompt.
+      supportsNegativePrompt: false,
+    },
+    authoredPrompt: authored.prompt,
+    sourceImagePath,
+    clipSeconds: FAL_CLIP_SECONDS,
+    loadLoom: () => loom,
+  });
+  const prompt = compiled?.prompt || authored.prompt;
+  if (prompt.length > FAL_PROMPT_MAX) {
+    throw new ServerError(`The free fal.ai tool gets at most ${FAL_PROMPT_MAX} characters, and this scene's prompt is ${prompt.length}. Shorten the scene.`, {
+      status: 422, code: 'FAL_SCENE_PROMPT_TOO_LONG',
+    });
+  }
+  return prompt;
 };
 
 /**
@@ -379,7 +412,7 @@ const executeJob = async (job) => {
     await imageInput.setInputFiles(imagePath, { timeout: FAL_CONTROL_TIMEOUT_MS });
     await promptInput.fill(job.prompt);
     await page.getByRole('button', { name: falAspectRatio(job.aspectRatio), exact: true }).click();
-    await page.getByRole('button', { name: '5s', exact: true }).click();
+    await page.getByRole('button', { name: `${FAL_CLIP_SECONDS}s`, exact: true }).click();
 
     const generate = page.getByRole('button', { name: 'Generate', exact: true });
     await generate.waitFor({ state: 'visible', timeout: FAL_CONTROL_TIMEOUT_MS });
@@ -405,6 +438,7 @@ const executeJob = async (job) => {
     const galleryVideo = await saveUploadedGalleryVideoBuffer(
       videoBuffer,
       'fal.ai H3 Max scene video.mp4',
+      job.prompt,
     );
     job.videoHistoryId = galleryVideo.id;
     job.filename = galleryVideo.filename;
@@ -477,18 +511,12 @@ const executeJob = async (job) => {
  * @param {string} loomId - The ID of the parent loom story.
  * @param {string} episodeId - The ID of the episode containing the scene.
  * @param {string} nodeId - The ID of the scene node to render video for.
- * @param {object} options - Generation options.
- * @param {string} options.prompt - Authored video generation prompt and camera direction.
- * @param {'16:9'|'9:16'|'1:1'} [options.aspectRatio='16:9'] - Target video aspect ratio.
+ * @param {object} [options] - Generation options.
  * @param {object} [options.io] - Private application Socket.IO emitter.
  * @returns {Promise<object>} Public job status descriptor.
- * @throws {ServerError} When scene/image is missing or browser is unavailable.
+ * @throws {ServerError} When the scene, its image or its canon is missing or the browser is unavailable.
  */
-export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
-  prompt,
-  aspectRatio = '16:9',
-  io = null,
-}) {
+export async function startFalVideoAutomation(loomId, episodeId, nodeId, { io = null } = {}) {
   pruneJobs();
   const key = sceneKey(loomId, episodeId, nodeId);
   const prior = jobs.get(latestJobByScene.get(key));
@@ -506,7 +534,8 @@ export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
     if (!node) {
       throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
     }
-    if (!node.image || !resolveGalleryImage(node.image)) {
+    const sourceImagePath = node.image && resolveGalleryImage(node.image);
+    if (!sourceImagePath) {
       throw new ServerError('Generate a scene image before starting fal.ai video automation.', {
         status: 409,
         code: 'FAL_SCENE_IMAGE_REQUIRED',
@@ -515,6 +544,7 @@ export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
     if (needsStoryboardApproval(node)) {
       throw new ServerError(LOCKED_STORYBOARD_APPROVAL_BLOCKER, { status: 409, code: 'FAL_SCENE_IMAGE_UNAPPROVED' });
     }
+    const prompt = await scenePrompt(loom, { episodeId, nodeId, node, sourceImagePath });
 
     const job = {
       id: `fal-${randomUUID()}`,
@@ -525,7 +555,7 @@ export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
       episodeId,
       nodeId,
       prompt,
-      aspectRatio,
+      aspectRatio: asFableLoomRenderSettings(loom.renderSettings).aspectRatio,
       imageFilename: node.image,
       status: 'queued',
       statusMsg: 'Waiting for the fal.ai browser…',

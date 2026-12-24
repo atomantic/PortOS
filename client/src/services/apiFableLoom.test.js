@@ -37,10 +37,9 @@ describe('apiFableLoom', () => {
   });
 
   it('starts and polls one encoded fal.ai browser job path', async () => {
-    const body = { prompt: 'One continuous example shot.', aspectRatio: '9:16' };
-    await api.startLoomFalVideo('loom/1', 'ep/1', 'node/1', body, { silent: true });
+    await api.startLoomFalVideo('loom/1', 'ep/1', 'node/1', { silent: true });
     expect(request).toHaveBeenCalledWith('/fableloom/loom%2F1/episodes/ep%2F1/nodes/node%2F1/fal-video', {
-      method: 'POST', body: JSON.stringify(body), silent: true,
+      method: 'POST', silent: true,
     });
 
     await api.getLoomFalVideo('loom/1', 'ep/1', 'node/1', 'fal/1', { silent: true });

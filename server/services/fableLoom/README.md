@@ -21,7 +21,7 @@ intent to a transition and moves them through the graph until an ending.
 | `productionConditioning.js` | Backend selection and visual conditioning. |
 | `productionJobBuilders.js` | Image and video jobs for the shared media queue. |
 | `productionPreflight.js` | Episode plans, format and environment diagnostics, and continuity review. |
-| `falVideoAutomation.js` | User-triggered, serialized Playwright automation over the persistent PortOS CDP browser: uploads a scene still + full shot prompt to fal.ai H3 Max, downloads the finished MP4 into shared video history, and attaches it to the originating scene. |
+| `falVideoAutomation.js` | User-triggered, serialized Playwright automation over the persistent PortOS CDP browser: uploads a scene still + the prompt a paid render of the scene gets to fal.ai H3 Max, downloads the finished MP4 into shared video history, and attaches it to the originating scene. |
 | `store.js` | PostgreSQL/file backend facade (`fableloom_stories`; collectionStore escape hatch for tests). |
 | `exports.js` | Immutable authored snapshots, readiness/approval gates, deterministic portable ZIP packages, an optional static reference player, and bounded persistent export jobs. |
 | `staticPlayerFiles.js` | Stable filenames copied into an export's `player/` directory when `includePlayer` is set. |
