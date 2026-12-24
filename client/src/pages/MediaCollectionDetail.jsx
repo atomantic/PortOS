@@ -35,6 +35,7 @@ import { galleryRowKey, useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';
+import useRangePick from '../hooks/useRangePick';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import useSwapFocus from '../hooks/useSwapFocus.js';
@@ -277,11 +278,7 @@ function MediaCollectionDetailContent() {
   });
 
   // Keep selected records across page resets so partial moves remain retryable.
-  const toggleSelect = useCallback((item) => setSelected((prev) => {
-    const next = new Map(prev);
-    if (next.has(item.key)) next.delete(item.key); else next.set(item.key, item);
-    return next;
-  }), []);
+  const toggleSelect = useRangePick(items, setSelected, selectMode);
   const exitSelectMode = () => { setSelectMode(false); setSelected(new Map()); setPickerMode(null); };
   const selectedItems = useMemo(
     () => [...selected.values()].map(item => items.find(current => current.key === item.key) || item),
@@ -438,7 +435,7 @@ function MediaCollectionDetailContent() {
                   type="button"
                   onClick={() => setSelectMode(true)}
                   className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
-                  title="Select multiple to move, copy, star, or remove"
+                  title="Select multiple to move, copy, star, or remove. Shift-click selects a range"
                 >
                   <CheckSquare className="w-3.5 h-3.5" /> Select
                 </button>

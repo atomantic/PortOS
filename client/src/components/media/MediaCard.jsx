@@ -167,7 +167,9 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
   return (
     <button
       type="button"
-      onClick={() => handleTileClick(item)}
+      // Shift extends a selection; without this the browser also marks the text in between.
+      onMouseDown={(event) => { if (onClick && event.shiftKey) event.preventDefault(); }}
+      onClick={(event) => handleTileClick(item, event)}
       aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', prompt)}
       aria-pressed={pressed}
       aria-describedby={selectionOrderId}
