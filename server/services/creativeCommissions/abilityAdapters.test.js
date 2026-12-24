@@ -7,6 +7,7 @@ import {
   COMMISSION_INTENT_MAX, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from '../../lib/creative/creativeBriefLimits.js';
 import { MAX_DIRECTIVE_GOAL_LEN, MAX_STYLE_SOURCE_LEN } from './directive.js';
+import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { buildVideoPromptGuidance } from './videoPromptGuidance.js';
 
 const MAXED_INTENT = 'x'.repeat(COMMISSION_INTENT_MAX);
@@ -149,21 +150,18 @@ describe('buildCommissionDirective — video (unchanged brief/feedback fold)', (
     expect(directive.goal).toContain('MiniMax H3 prompt template');
   });
 
-  it('does not apply local-model guidance to a Grok-pinned commission', () => {
-    const directive = buildCommissionDirective(
-      { targetAbility: 'video', brief: { intent: 'a quiet harbor' }, generation: { videoMode: 'grok' } },
-      { defaultVideoModelId: () => 'minimax_h3_8bit' },
-    );
-    expect(directive.goal).not.toContain('MiniMax H3 prompt template');
-    expect(directive.goal).toContain('production-ready prompt');
-  });
-
-  it('honors the resolved settings-level cloud backend for auto mode', () => {
-    const directive = buildCommissionDirective(
-      { targetAbility: 'video', brief: { intent: 'a quiet harbor' } },
-      { defaultVideoModelId: () => 'minimax_h3_8bit', effectiveVideoMode: 'grok' },
-    );
-    expect(directive.goal).not.toContain('MiniMax H3 prompt template');
+  describe.each(CLOUD_VIDEO_GEN_MODES)('on %s, with a MiniMax model as this machine\'s default', (mode) => {
+    it.each([
+      ['pinned by the commission', { targetAbility: 'video', generation: { videoMode: mode } }, {}],
+      ['pinned by a music video', { targetAbility: 'music-video', generation: { videoMode: mode } }, {}],
+      ['chosen by Auto', { targetAbility: 'video' }, { effectiveVideoMode: mode }],
+    ])('gives the general guidance only when it is %s', (_how, commission, options) => {
+      for (const localDefault of ['minimax_h3_8bit', 'hailuo-example']) {
+        const { goal } = buildCommissionDirective({ brief: { intent: 'a quiet harbor' }, ...commission }, { defaultVideoModelId: () => localDefault, ...options });
+        expect(goal).toContain('production-ready prompt');
+        expect(goal).not.toMatch(/MiniMax|Hailuo/);
+      }
+    });
   });
 
   it('uses the resolved creative-agent target model before the install default', () => {
