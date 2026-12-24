@@ -85,6 +85,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const activitiesList = useListResource(fetchActivities);
   const activities = activitiesList.items;
   const [selectedActivity, setSelectedActivity] = useState('');
+  const [activityFrequency, setActivityFrequency] = useState('');
+  const [activityNote, setActivityNote] = useState('');
   const [showProgressForm, setShowProgressForm] = useState(false);
   const userTimezone = useUserTimezone();
   const freshProgressForm = () => ({ date: todayKeyInTimezone(userTimezone), note: '', durationMinutes: '' });
@@ -335,9 +337,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     onRefresh();
   };
 
-  const handleToggleComplete = async () => {
-    await runGoalUpdate('goal-status', () => updateGoal(goal.id, { status: goal.status === 'active' ? 'completed' : 'active' }));
-  };
+  const handleSetStatus = (status) => runGoalUpdate('goal-status', () => updateGoal(goal.id, { status }));
 
   const handleAddMilestone = async () => {
     if (milestoneSubmittingRef.current || !newMilestone.title.trim()) return;
@@ -399,9 +399,15 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
 
   const handleLinkActivity = async () => {
     if (!selectedActivity) return;
-    const ok = await runGoalUpdate('link-activity', () => linkGoalActivity(goal.id, { activityName: selectedActivity }));
+    const ok = await runGoalUpdate('link-activity', () => linkGoalActivity(goal.id, {
+      activityName: selectedActivity,
+      ...(activityFrequency && { requiredFrequency: Number(activityFrequency) }),
+      ...(activityNote.trim() && { note: activityNote.trim() }),
+    }));
     if (!ok) return;
     setSelectedActivity('');
+    setActivityFrequency('');
+    setActivityNote('');
   };
 
   const handleAddProgress = async () => {
@@ -501,6 +507,12 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     if (ok) onRefresh();
   };
 
+  const handleUpdateTodo = async (todoId, data) => {
+    const ok = await runGuarded(`todo:${todoId}`, () => updateGoalTodo(goal.id, todoId, data));
+    if (ok) onRefresh();
+    return ok;
+  };
+
   const handleDeleteTodo = async (todoId) => {
     const ok = await runGuarded(`todo:${todoId}`, () => deleteGoalTodo(goal.id, todoId));
     if (ok) onRefresh();
@@ -556,7 +568,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     newMilestone, setNewMilestone,
     milestoneSubmitting, milestoneActions, pendingActions,
     activities, activitiesState: activitiesList.state, activitiesError: activitiesList.error, retryActivities: activitiesList.retry,
-    selectedActivity, setSelectedActivity,
+    selectedActivity, setSelectedActivity, activityFrequency, setActivityFrequency, activityNote, setActivityNote,
     showProgressForm, setShowProgressForm,
     progressForm, setProgressForm,
     progressSubmitting,
@@ -579,11 +591,11 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     handleGeneratePhases, handleAcceptPhases,
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,
     handleCheckIn, handleSchedule, handleRemoveSchedule, handleReschedule,
-    handleDelete, handleToggleComplete,
+    handleDelete, handleSetStatus,
     handleAddMilestone, handleUpdateMilestone, handleDeleteMilestone, handleCompleteMilestone,
     handleLinkActivity, handleAddProgress, resetProgressForm, handleDeleteProgress,
     handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
-    handleProgressChange, handleAddTodo, handleToggleTodo, handleDeleteTodo,
+    handleProgressChange, handleAddTodo, handleToggleTodo, handleUpdateTodo, handleDeleteTodo,
     addTag, removeTag, toggleFeatureArea, getDescendantIds
   };
 }

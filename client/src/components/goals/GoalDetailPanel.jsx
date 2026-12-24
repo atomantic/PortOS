@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { X, AlertTriangle, Calendar, Activity, Tag, Check, RotateCcw, Trash2 } from '../icons';
+import { X, AlertTriangle, Calendar, Activity, Tag, Ban, Check, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
@@ -56,6 +56,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const editRef = useSwapFocus(s.editing);
+  const statusRef = useSwapFocus(goal?.status);
   const panelRef = useRef(null);
   const headingRef = useRef(null);
   const goalId = goal?.id;
@@ -153,6 +154,10 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           saving={s.saving}
           isDirty={s.isEditDirty}
           onCancel={() => s.setEditing(false)}
+          subcalendars={s.subcalendars}
+          subcalendarsState={s.subcalendarsState}
+          subcalendarsError={s.subcalendarsError}
+          retrySubcalendars={s.retrySubcalendars}
         />
       ) : (
         <>
@@ -194,6 +199,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             todoSubmitting={s.todoSubmitting}
             handleAddTodo={s.handleAddTodo}
             handleToggleTodo={s.handleToggleTodo}
+            handleUpdateTodo={s.handleUpdateTodo}
             handleDeleteTodo={s.handleDeleteTodo}
           />
 
@@ -322,6 +328,10 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             retryActivities={s.retryActivities}
             selectedActivity={s.selectedActivity}
             setSelectedActivity={s.setSelectedActivity}
+            activityFrequency={s.activityFrequency}
+            setActivityFrequency={s.setActivityFrequency}
+            activityNote={s.activityNote}
+            setActivityNote={s.setActivityNote}
             handleLinkActivity={s.handleLinkActivity}
             handleUnlinkActivity={s.handleUnlinkActivity}
           />
@@ -343,7 +353,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           />
 
           {/* Actions */}
-          <div className="flex gap-2 pt-2 border-t border-port-border">
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-port-border">
             <button
               ref={editRef}
               onClick={s.startEdit}
@@ -353,7 +363,8 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             </button>
             {/* One button for both, so it keeps the keyboard's place when a press changes it. */}
             <button
-              onClick={s.handleToggleComplete}
+              ref={statusRef}
+              onClick={() => s.handleSetStatus(goal.status === 'active' ? 'completed' : 'active')}
               disabled={s.pendingActions.has('goal-status')}
               className={`flex items-center gap-1 px-3 py-1.5 text-xs rounded disabled:opacity-50 ${goal.status === 'active'
                 ? 'bg-port-success/20 text-port-success hover:bg-port-success/30'
@@ -361,6 +372,16 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             >
               {goal.status === 'active' ? <><Check className="w-3 h-3" /> Complete</> : <><RotateCcw className="w-3 h-3" /> Reopen</>}
             </button>
+            {goal.status === 'active' && (
+              <button
+                onClick={() => s.handleSetStatus('abandoned')}
+                disabled={s.pendingActions.has('goal-status')}
+                title="Give this goal up and keep its history"
+                className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-port-border text-port-text hover:bg-port-border/70 disabled:opacity-50"
+              >
+                <Ban className="w-3 h-3" /> Abandon
+              </button>
+            )}
             <button
               onClick={() => requestDelete(goal.id)}
               disabled={s.pendingActions.has('delete-goal')}

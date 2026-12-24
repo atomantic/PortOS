@@ -10,8 +10,7 @@
  * practiced 4 days running".
  *
  * **A tile must be able to MOVE, and must claim only what its signal carries.**
- *   - A ratio whose denominator no UI can populate is a decorative constant; see
- *     `goalCompletionRate`, where an `abandoned` status exists in the enum but nothing writes it.
+ *   - A ratio whose denominator the UI hardly fills is a decorative constant; see `goalCompletionRate`.
  *   - A tally is only as specific as its rows; see `mediaAssets`, an unfiltered count over an
  *     index that holds downloads and uploads, so it cannot be called "rendered".
  * When picking a new signal, check what the UI actually records before naming the tile.
@@ -180,17 +179,9 @@ export const METRICS = [
     unit: 'percent',
     hint: 'Share of your goals that are done',
     emptyLabel: 'No goals filed yet',
-    // Denominator is ALL goals, not just "resolved" (completed + abandoned) ones. The
-    // resolved-only denominator reads as follow-through but CANNOT MOVE here: the Goals UI
-    // (`client/src/components/digital-twin/tabs/GoalsTab.jsx`) offers only Complete
-    // (`status: 'completed'`) and Delete (drops the record). Nothing writes
-    // `status: 'abandoned'` (it exists in `goalStatusEnum` and the API/monuments honor it),
-    // so `resolved === completed` and the tile would read a constant 100% after the first
-    // completion.
-    //
-    // A metric that cannot vary is worse than one with a debatable denominator, so this
-    // measures what the UI records: of the goals filed, how many are done. If an "abandon"
-    // outcome ships, abandoned goals land in the denominator without a change here.
+    // Denominator is ALL goals, not just the resolved ones (completed and abandoned): it would
+    // read 100% for everyone who never gives a goal up, whatever is still open. An abandoned
+    // goal counts as one that is not done.
     compute: async (read) => {
       const { goals } = await read('goals');
       const all = goals || [];
