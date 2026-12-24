@@ -1,4 +1,4 @@
-import { DOMAINS, DRILL_TO_DOMAIN, isMemoryItemDue, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
+import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES, isMemoryItemDue, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
 import { QUICK_DURATION_TOLERANCE_SEC, buildCognitiveDrillConfig, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
 import { orderByRecencyRotation } from '../../../lib/postRotation.js';
 
@@ -164,6 +164,14 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
     && learnState.status === 'ready'
     && learnState.deckCount === 0;
 
+  // Optional executive-control pack opt-in prompt: shown only when Cognitive is
+  // enabled in session composition, the topic is enabled, and all three pack
+  // drills are explicitly disabled.
+  const showExecutiveControlOptIn = config.cognitive?.enabled !== false
+    && moduleAllowed('cognitive')
+    && topicAllowed('task-switching')
+    && EXECUTIVE_CONTROL_TYPES.every(type => config.cognitive?.drillTypes?.[type]?.enabled === false);
+
   // Build domain → enabled drills map for quick session
   const allEnabledDrills = [
     ...enabledMathDrills.map(([type, cfg]) => ({ type, cfg, source: 'math' })),
@@ -213,7 +221,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
     enabledMemoryItems, enabledMemoryDrills, dueMemoryItems, dueMemoryDrills, enabledLearnDrills,
     llmProviderId, llmModel, moduleAllowed,
     allEnabledDrills, enabledDomains, sessionEnabledDomains, hasAnyDrills, domainCount,
-    hasSessionDrills, compositionExcludesAll, showLearnSetup,
+    hasSessionDrills, compositionExcludesAll, showLearnSetup, showExecutiveControlOptIn,
   };
 }
 

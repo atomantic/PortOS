@@ -2,7 +2,7 @@
 
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { memo, useMemo } from 'react';
-import { Link } from '../../../lib/router/index.js';
+import { Link, useLocation } from '../../../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from '../../icons';
 import { getGoals } from '../../../services/apiGoals.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
@@ -12,6 +12,7 @@ import { goalStall, STALL_DAYS } from '../../../../../server/lib/goalTimeline.js
 import { CATEGORY_CONFIG, GOAL_TYPE_CONFIG } from '../../goals/GoalDetailPanel';
 import { GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/goalConstants';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
+import { buildPostLauncherLink } from '../../../lib/returnPath.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 
 const RESOURCE_EVENTS = ['goals:changed'];
@@ -22,6 +23,8 @@ const HORIZON_LABELS = {
 };
 
 const GoalProgressWidget = memo(function GoalProgressWidget() {
+  const { pathname, search } = useLocation();
+  const returnTo = `${pathname}${search}`;
   // Let errors throw — `useSocketResource` preserves the last-good goal set on
   // transient failures rather than wiping the widget.
   const { data: goalsData, loading } = useSocketResource(
@@ -147,10 +150,13 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                 <div className="flex flex-wrap gap-1.5">
                   {areas.map((area) => {
                     const Icon = GOAL_AREA_ICONS[area.icon] || Target;
+                    const to = area.area === 'post'
+                      ? buildPostLauncherLink({ from: 'dashboard', returnTo })
+                      : area.to;
                     return (
                       <Link
                         key={area.area}
-                        to={area.to}
+                        to={to}
                         className="inline-flex items-center gap-1 px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded-full bg-port-accent/15 text-port-accent text-xs hover:bg-port-accent/25 transition-colors"
                       >
                         <Icon size={11} aria-hidden="true" />

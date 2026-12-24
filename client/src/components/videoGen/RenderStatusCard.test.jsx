@@ -1,6 +1,37 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { MemoryRouter } from '../../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...a) => postMock.getInstanceFeatures(...a),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...a) => postMock.getPostStats(...a),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...a) => postMock.reportPostFunnelStep(...a),
+}));
+
 import RenderStatusCard from './RenderStatusCard';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  postMock.getInstanceFeatures.mockImplementation(() => new Promise(() => {}));
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('RenderStatusCard', () => {
   it('names the step a silent render is on instead of showing a bare percentage', () => {
@@ -61,5 +92,54 @@ describe('RenderStatusCard', () => {
   it('rests quietly when nothing is rendering', () => {
     render(<RenderStatusCard />);
     expect(screen.getByText('No render in progress.')).toBeInTheDocument();
+  });
+});
+
+describe('RenderStatusCard — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  it('shows RenderPracticeOffer while generating and hides it when idle', async () => {
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/media/video']}>
+        <RenderStatusCard generating phase="sampling" progressPct={30} />
+      </MemoryRouter>,
+    );
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    const url = new URL(link.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/video' });
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    rerender(
+      <MemoryRouter initialEntries={['/media/video']}>
+        <RenderStatusCard generating={false} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
+
+  it('hides RenderPracticeOffer for the day when dismissed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 10) });
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/media/video']}>
+        <RenderStatusCard generating phase="sampling" />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 23, 10).toDateString());
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/media/video']}>
+        <RenderStatusCard generating phase="sampling" />
+      </MemoryRouter>,
+    );
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

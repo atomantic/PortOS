@@ -860,7 +860,10 @@ describe('daily challenge mix', () => {
   it('keeps a fixed five-challenge set through completion, varies by local day, and needs no mastery history', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
-    state.config = { topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } } };
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
     const first = (await getPostRecommendations()).dailyRecommendations;
     expect(first).toHaveLength(5);
     expect(new Set(first.map(r => r.id)).size).toBe(5);
@@ -896,6 +899,7 @@ describe('daily challenge mix', () => {
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
     state.config = {
       sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { memory: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
     state.learnDecks = [];
@@ -973,6 +977,7 @@ describe('daily challenge mix', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
     state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
     state.memoryItems = [{
@@ -1030,6 +1035,7 @@ describe('daily challenge mix', () => {
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
     state.config = {
       sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       memory: { items: { 'elements-song': { enabled: false } } },
       topics: { morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
@@ -1098,6 +1104,7 @@ describe('daily challenge mix', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
     state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
     state.memoryItems = [{
@@ -1142,6 +1149,7 @@ describe('daily challenge mix', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
     state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
     state.reviewSchedule = {
@@ -1178,6 +1186,7 @@ describe('daily challenge mix', () => {
     const now = new Date('2026-03-11T12:00:00Z');
     vi.setSystemTime(now);
     state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
     state.reviewSchedule = {
@@ -1248,6 +1257,7 @@ describe('daily challenge mix', () => {
     const now = new Date('2026-03-11T12:00:00Z');
     vi.setSystemTime(now);
     state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
     // 5 due needs-refresh reviews (exact full pool) + runnable variety drills available.
@@ -1329,5 +1339,70 @@ describe('daily challenge mix', () => {
     ]);
     expect(afterOverfull.slice(0, 4).every(r => r.practicedToday === false)).toBe(true);
     expect(afterOverfull[4].practicedToday).toBe(true);
+  });
+
+  it('appends a low-priority executive-control setup item when Cognitive is enabled and all three pack drills are disabled', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive'],
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+
+    const { dailyRecommendations } = await getPostRecommendations();
+    expect(dailyRecommendations).toHaveLength(5);
+    const last = dailyRecommendations[dailyRecommendations.length - 1];
+    expect(last).toMatchObject({
+      id: 'daily:executive-control-setup',
+      kind: 'executive-control-setup',
+      deepLink: '/post/config',
+      drillType: null,
+      practicedToday: false,
+      priority: 4,
+    });
+    // Low-priority setup does not displace the top runnable drill when limit is 1.
+    const topOnly = (await getPostRecommendations({ limit: 1 })).dailyRecommendations;
+    expect(topOnly).toHaveLength(1);
+    expect(topOnly[0].id).not.toBe('daily:executive-control-setup');
+  });
+
+  it('places executive-control setup behind Learn setup when both apply and respects limit=2', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      topics: { memory: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.learnDecks = [];
+
+    const { dailyRecommendations } = await getPostRecommendations();
+    expect(dailyRecommendations).toHaveLength(5);
+    expect(dailyRecommendations[3]).toMatchObject({ id: 'daily:learn-setup', kind: 'learn-setup', priority: 3 });
+    expect(dailyRecommendations[4]).toMatchObject({ id: 'daily:executive-control-setup', kind: 'executive-control-setup', priority: 4 });
+    expect(dailyRecommendations.slice(0, 3).every(r => r.kind === 'daily-mix')).toBe(true);
+
+    // At limit 2, keep one runnable challenge and Learn setup rather than two setup items.
+    const topTwo = (await getPostRecommendations({ limit: 2 })).dailyRecommendations;
+    expect(topTwo).toHaveLength(2);
+    expect(topTwo[0].kind).toBe('daily-mix');
+    expect(topTwo[1].id).toBe('daily:learn-setup');
+  });
+
+  it('omits the executive-control setup item when Cognitive is disabled, excluded, or any pack drill is enabled', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+
+    for (const config of [
+      { cognitive: { enabled: false } },
+      { sessionModules: ['mental-math'] },
+      { topics: { cognitive: { enabled: false } } },
+      { cognitive: { drillTypes: { 'task-switching': { enabled: true } } } },
+      { cognitive: { drillTypes: { 'go-no-go': { enabled: true } } } },
+      { cognitive: { drillTypes: { flanker: { enabled: true } } } },
+    ]) {
+      state.config = config;
+      const { dailyRecommendations } = await getPostRecommendations();
+      expect(dailyRecommendations.some(r => r.id === 'daily:executive-control-setup')).toBe(false);
+    }
   });
 });

@@ -41,6 +41,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 }));
 
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
+import toast from '../../ui/Toast';
 import { buildOneDrill, buildFullSessionDrills, collectLauncherDrills } from './postLauncherBuilders';
 import {
   getPostRecommendations,
@@ -1242,6 +1243,13 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
 });
 
 describe('PostSessionLauncher — POST section discoverability', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getLearnDecks.mockResolvedValue([]);
+    getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    updatePostConfig.mockResolvedValue({});
+  });
+
   const config = {
     mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true } } },
     llmDrills: { enabled: false, drillTypes: {} },
@@ -1345,5 +1353,112 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     await act(async () => {});
     expect(screen.queryByRole('link', { name: /Set up Learn Cards/ })).toBeNull();
     warn.mockRestore();
+  });
+
+  const executiveControlDisabledConfig = {
+    ...config,
+    sessionModules: ['mental-math', 'cognitive'],
+    cognitive: {
+      enabled: true,
+      drillTypes: {
+        'n-back': { enabled: true, n: 2 },
+        'task-switching': { enabled: false },
+        'go-no-go': { enabled: false },
+        flanker: { enabled: false },
+      },
+    },
+  };
+
+  it('shows the executive-control opt-in card with a /post/config link when all three pack drills are disabled', async () => {
+    const { container } = renderIt({ config: executiveControlDisabledConfig });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Enable executive-control drills/ })).toBeInTheDocument());
+    expect(container.querySelector('a[href="/post/config"]')).toBeTruthy();
+  });
+
+  it('hides the executive-control opt-in card when Cognitive is disabled, excluded, or any pack drill is enabled', async () => {
+    for (const override of [
+      { cognitive: { ...executiveControlDisabledConfig.cognitive, enabled: false } },
+      { sessionModules: ['mental-math'] },
+      { topics: { cognitive: { enabled: false } } },
+      {
+        cognitive: {
+          ...executiveControlDisabledConfig.cognitive,
+          drillTypes: {
+            ...executiveControlDisabledConfig.cognitive.drillTypes,
+            'task-switching': { enabled: true },
+          },
+        },
+      },
+    ]) {
+      const { unmount } = renderIt({
+        config: { ...executiveControlDisabledConfig, ...override },
+      });
+      await waitFor(() => expect(getPostRecommendations).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('button', { name: /Enable executive-control drills/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('enables all three executive-control drills in one click, disables while saving, updates config, and reloads recommendations', async () => {
+    const onConfigChange = vi.fn();
+    let resolveUpdate;
+    updatePostConfig.mockImplementation(() => new Promise((resolve) => { resolveUpdate = resolve; }));
+    const mergedConfig = {
+      ...executiveControlDisabledConfig,
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true, n: 2 },
+          'task-switching': { enabled: true },
+          'go-no-go': { enabled: true },
+          flanker: { enabled: true },
+        },
+      },
+    };
+
+    renderIt({ config: executiveControlDisabledConfig, onConfigChange });
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(1));
+
+    const button = screen.getByRole('button', { name: /Enable executive-control drills/ });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(updatePostConfig).toHaveBeenCalledTimes(1);
+    expect(updatePostConfig).toHaveBeenCalledWith(
+      {
+        cognitive: {
+          drillTypes: {
+            'task-switching': { enabled: true },
+            'go-no-go': { enabled: true },
+            flanker: { enabled: true },
+          },
+        },
+      },
+      { silent: true },
+    );
+
+    await act(async () => { resolveUpdate(mergedConfig); });
+    expect(onConfigChange).toHaveBeenCalledWith(mergedConfig);
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(button).not.toBeDisabled();
+  });
+
+  it('shows a toast error and re-enables the opt-in button when updatePostConfig fails', async () => {
+    const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => {});
+    const onConfigChange = vi.fn();
+    updatePostConfig.mockRejectedValue(new Error('disk full'));
+
+    renderIt({ config: executiveControlDisabledConfig, onConfigChange });
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(1));
+
+    const button = screen.getByRole('button', { name: /Enable executive-control drills/ });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Could not enable executive-control drills: disk full'));
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(getPostRecommendations).toHaveBeenCalledTimes(1);
+    expect(button).not.toBeDisabled();
+    errorSpy.mockRestore();
   });
 });

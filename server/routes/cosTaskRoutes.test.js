@@ -53,6 +53,7 @@ vi.mock('../services/cos/cosTaskStore.js', () => ({
   challengeTask: vi.fn(),
   resolveTaskChallenge: vi.fn(),
   resolveTaskChallengeWithRecheck: vi.fn(),
+  queueChallengeInvestigation: vi.fn(),
   reviveBlockedTask: vi.fn(),
 }));
 vi.mock('../services/cos/cosAgentLifecycle.js', () => ({
@@ -74,7 +75,7 @@ vi.mock('../services/appProcessTypes.js', () => ({ NON_PM2_TYPES: new Set() }));
 vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }));
 vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn() }));
 
-import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, updateTask } from '../services/cos/cosTaskStore.js';
+import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, queueChallengeInvestigation, updateTask } from '../services/cos/cosTaskStore.js';
 import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
 import { getTaskView as readTaskView } from '../services/cos/cosTaskViews.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
@@ -1015,6 +1016,22 @@ describe('CoS task challenge routes', () => {
   const dispute = { reason: 'The test covers the reported behavior', evidence: 'See the regression case', reviewer: 'codex' };
   const verdict = { outcome: 'upheld', note: 'Confirmed by inspection', resolvedBy: 'operator' };
   const recheck = { backend: 'ollama', diff: '+ test case' };
+
+  it('starts the existing arbitration agent with the exact dispute and feedback', async () => {
+    const result = { taskId: 'sys-arbitrator', status: 'pending', alreadyQueued: false };
+    const input = { challengedAt: '2026-01-01T00:00:00Z', feedback: 'Check current PR before editing' };
+    queueChallengeInvestigation.mockResolvedValueOnce(result);
+    const res = await request(buildApp()).post(`${challengePath}/investigate`).send(input);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(result);
+    expect(queueChallengeInvestigation).toHaveBeenCalledExactlyOnceWith('task-1', input);
+  });
+
+  it('rejects investigation of a stale challenge', async () => {
+    queueChallengeInvestigation.mockResolvedValueOnce({ error: 'Dispute changed', code: 'NOT_CHALLENGED' });
+    const res = await request(buildApp()).post(`${challengePath}/investigate`).send({ challengedAt: '2026-01-01T00:00:00Z' });
+    expect(res.status).toBe(409);
+  });
 
   it('parks a task challenge with its evidence and reviewer', async () => {
     const task = { id: 'task-1', status: 'challenged' };

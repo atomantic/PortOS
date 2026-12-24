@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   forceSpawnTask: vi.fn(),
   resetSpawnBudgetAndRun: vi.fn(),
   resolveCosTaskChallenge: vi.fn(),
+  investigateCosTaskChallenge: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
@@ -22,6 +23,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   forceSpawnTask: api.forceSpawnTask,
   resetSpawnBudgetAndRun: api.resetSpawnBudgetAndRun,
   resolveCosTaskChallenge: api.resolveCosTaskChallenge,
+  investigateCosTaskChallenge: api.investigateCosTaskChallenge,
 }));
 vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -967,6 +969,29 @@ describe('TaskItem challenge resolve controls (#2471)', () => {
       { outcome: 'escalated', resolvedBy: 'user' },
       { silent: true },
     ));
+  });
+
+  it('shows both sides and lets the operator request an agent with optional guidance', async () => {
+    const escalated = {
+      ...challenged, status: 'blocked',
+      metadata: {
+        ...challenged.metadata, blockedCategory: 'challenge-escalation',
+        challenge: { ...challenged.metadata.challenge, evidence: 'The original behavior is unchanged.', challengedAt: '2026-01-01T00:00:00Z' },
+        challengeResolution: { outcome: 'escalated', note: 'A finding remains', findings: 'The new path must validate the header.' },
+      },
+    };
+    api.investigateCosTaskChallenge.mockResolvedValueOnce({ taskId: 'sys-arbitration', status: 'pending', alreadyQueued: false });
+    render(<MemoryRouter><TaskItem task={escalated} isSystem onRefresh={vi.fn()} providers={providers} /></MemoryRouter>);
+    expect(screen.getByText('The original behavior is unchanged.')).toBeInTheDocument();
+    expect(screen.getByText('The new path must validate the header.')).toBeInTheDocument();
+    expect(screen.getByText('Arbitration requested')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Guidance for the agent (optional)'), { target: { value: 'Check the latest PR first' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve with agent' }));
+    await waitFor(() => expect(api.investigateCosTaskChallenge).toHaveBeenCalledExactlyOnceWith(
+      escalated.id, { challengedAt: '2026-01-01T00:00:00Z', feedback: 'Check the latest PR first' }, { silent: true },
+    ));
+    expect(await screen.findByRole('link', { name: 'View arbitration task' })).toHaveAttribute('href', '/cos/tasks?task=sys-arbitration');
+    expect(api.updateCosTask).not.toHaveBeenCalled();
   });
 
   it('hides the resolve controls once the challenge is already settled', () => {

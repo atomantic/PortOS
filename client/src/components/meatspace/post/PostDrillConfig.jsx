@@ -18,7 +18,7 @@ import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import { filterSelectableModels } from '../../../lib/providers/providerModels';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
-import { GOAL_DEFS, POST_TOPICS, MODULE_LABELS, DRILL_LABELS, DRILL_DESCRIPTIONS, composedSessionDrillTypes } from './constants';
+import { GOAL_DEFS, POST_TOPICS, MODULE_LABELS, DRILL_LABELS, DRILL_DESCRIPTIONS, EXECUTIVE_CONTROL_TYPES, composedSessionDrillTypes } from './constants';
 import { COGNITIVE_PAIR_CONSTRAINTS, validateCognitivePair, dependentMin } from '../../../../../server/lib/post/postCognitiveConfig.js';
 import { CognitiveDrillTutorialPreview, CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 
@@ -313,7 +313,6 @@ const COGNITIVE_DRILL_META = {
 };
 
 const COGNITIVE_TYPES = Object.keys(COGNITIVE_DRILL_META);
-const EXECUTIVE_CONTROL_TYPES = ['task-switching', 'go-no-go', 'flanker'];
 
 // String-valued cognitive config keys must NOT be coerced to Number on edit.
 const COGNITIVE_STRING_FIELDS = new Set(['direction', 'mode', 'lureSimilarity']);

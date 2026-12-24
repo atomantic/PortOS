@@ -23,10 +23,10 @@ const makeNotifications = (count) =>
 
 function LocationProbe() {
   const location = useLocation();
-  return <span data-testid="location-probe">{location.pathname}</span>;
+  return <span data-testid="location-probe">{location.pathname}{location.search}</span>;
 }
 
-const renderDropdown = ({ notifications = makeNotifications(3), observeLocation = false, ...overrides } = {}) => {
+const renderDropdown = ({ notifications = makeNotifications(3), observeLocation = false, initialEntries = ['/'], ...overrides } = {}) => {
   const handlers = {
     onMarkAsRead: vi.fn(),
     onMarkAllAsRead: vi.fn(),
@@ -34,7 +34,7 @@ const renderDropdown = ({ notifications = makeNotifications(3), observeLocation 
     ...overrides
   };
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       <NotificationDropdown
         notifications={notifications}
         {...handlers}
@@ -76,6 +76,23 @@ describe('NotificationDropdown', () => {
       fireEvent.click(screen.getByText('Notification 0'));
 
       expect(screen.getByTestId('location-probe')).toHaveTextContent('/cos/tasks');
+      expect(queryPanel()).toBeNull();
+    });
+
+    it('appends the current route as returnTo when clicking a POST reminder notification', () => {
+      const notifications = [{
+        ...makeNotifications(1)[0],
+        type: 'daily_post_reminder',
+        title: "Today's POST is still open",
+        link: '/post/launcher?start=one&from=reminder',
+      }];
+
+      renderDropdown({ notifications, observeLocation: true, initialEntries: ['/cos/tasks?tab=active'] });
+      openPanel();
+      fireEvent.click(screen.getByText("Today's POST is still open"));
+
+      expect(screen.getByTestId('location-probe'))
+        .toHaveTextContent('/post/launcher?start=one&from=reminder&returnTo=%2Fcos%2Ftasks%3Ftab%3Dactive');
       expect(queryPanel()).toBeNull();
     });
   });

@@ -7,9 +7,11 @@ import { cognitiveSummary } from './postLauncherScores';
 
 export default function PostDrillsSidebar({
   drillCatalog, providers, recentSessions, setHowItWorksType,
+  onEnableExecutiveControlPack, enablingExecutiveControl = false,
 }) {
   const {
-    enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills, llmProviderId, moduleAllowed, hasAnyDrills, showLearnSetup,
+    enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills, llmProviderId, moduleAllowed,
+    hasAnyDrills, showLearnSetup, showExecutiveControlOptIn,
   } = drillCatalog;
   const lastThree = (recentSessions || []).slice(-3).reverse();
   return (
@@ -87,6 +89,37 @@ export default function PostDrillsSidebar({
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Executive-control opt-in prompt — shown only when Cognitive is enabled
+          in session composition and all three pack drills are still disabled. */}
+      {showExecutiveControlOptIn && (
+        <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-2">
+          <div className="flex items-center gap-2">
+            <Brain size={14} className="text-rose-400 shrink-0" />
+            <h3 className="text-sm font-medium text-port-text-muted">Executive-control pack</h3>
+          </div>
+          <p className="text-xs text-port-text-muted">
+            Add Task Switching, Go / No-Go, and Flanker Control to your cognitive drills.
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={onEnableExecutiveControlPack}
+              disabled={enablingExecutiveControl}
+              className="port-btn port-btn-tint text-xs px-3 py-1.5"
+            >
+              {enablingExecutiveControl ? 'Enabling…' : 'Enable executive-control drills'}
+            </button>
+            <Link
+              to="/post/config"
+              className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline"
+            >
+              Configure
+              <ArrowRight size={12} />
+            </Link>
           </div>
         </div>
       )}

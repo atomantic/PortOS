@@ -369,6 +369,11 @@ export const resolveChallengeSchema = z.object({
   { message: 'Provide exactly one of `outcome` or `recheck`.', path: ['outcome'] },
 );
 
+export const challengeInvestigationSchema = z.object({
+  challengedAt: z.string().min(1),
+  feedback: z.string().trim().max(5000).optional(),
+}).strict();
+
 // =============================================================================
 // LOOP SCHEMAS
 // =============================================================================
