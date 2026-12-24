@@ -266,6 +266,24 @@ describe('MediaLightbox video element (mobile playback)', () => {
     expect(playMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('keeps a video muted by the user muted on the next ones, but not one the autoplay rule muted', async () => {
+    const show = (key) => <MediaLightbox item={key && { ...videoItem, key, downloadUrl: `/data/videos/${key}.mp4` }} onClose={() => {}} />;
+    playMock.mockRejectedValueOnce(new Error('NotAllowedError'));
+    const { rerender } = render(show('a'));
+    await waitFor(() => expect(videoEl().muted).toBe(true));
+    fireEvent.volumeChange(videoEl());
+    rerender(show('b'));
+    expect(videoEl().muted).toBe(false);
+    fireEvent.volumeChange(videoEl());
+    videoEl().muted = true;
+    videoEl().volume = 0.4;
+    fireEvent.volumeChange(videoEl());
+    rerender(show(null));
+    rerender(show('c'));
+    expect(videoEl().muted).toBe(true);
+    expect(videoEl().volume).toBe(0.4);
+  });
+
   it('omits poster when the video has no thumbnail rather than rendering an empty poster', () => {
     render(
       <MediaLightbox item={{ ...videoItem, previewUrl: null }} onClose={() => {}} />

@@ -157,17 +157,30 @@ export default function MediaLightbox({
   // If the browser rejects the unmuted play (activation expired / low
   // media-engagement index), we fall back to muted playback so the clip still
   // runs and the on-screen controls can unmute it manually.
+  // Sound that the user turned off or down stays so for the next videos.
+  const soundRef = useRef({ muted: false, volume: 1, autoplayBlocked: false });
   useEffect(() => {
     const v = videoRef.current;
+    const sound = soundRef.current;
     if (!v || item?.kind !== 'video') return;
     // Promise.resolve() normalizes both a real play() promise and the
     // undefined some environments return, so the .catch chain is uniform.
-    v.muted = false;
+    v.muted = sound.muted;
+    v.volume = sound.volume;
     Promise.resolve(v.play()).catch(() => {
+      sound.autoplayBlocked = true;
       v.muted = true;
       Promise.resolve(v.play()).catch(() => {});
     });
   }, [item?.key, item?.kind]);
+  const keepSound = ({ currentTarget: { muted, volume } }) => {
+    const sound = soundRef.current;
+    sound.volume = volume;
+    // The browser's autoplay rule muted this one, not the user.
+    if (sound.autoplayBlocked && muted) return;
+    sound.autoplayBlocked = false;
+    sound.muted = muted;
+  };
   useEffect(() => {
     if (!item) return;
     const onKey = (e) => {
@@ -338,6 +351,7 @@ export default function MediaLightbox({
                  deferred). previewUrl is the video's thumbnail; omit when absent. */
             <video aria-label="Media preview video"
               ref={videoRef}
+              onVolumeChange={keepSound}
               src={item.downloadUrl}
               poster={item.previewUrl || undefined}
               controls
