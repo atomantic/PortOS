@@ -91,7 +91,11 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
       react: (sketch, reaction) => change(sketch, { ...reaction, rated_at: reaction.rating ? new Date().toISOString() : sketch.rated_at },
         () => rateSketch(sketch.id, reaction, { silent: true })),
       toggleKeep: (sketch) => (sketch.status === 'kept' ? decide(sketch, 'restore', 'ready') : sketch.status === 'ready' ? decide(sketch, 'keep', 'kept') : null),
-      restore: (sketch) => decide(sketch, 'restore', statusBeforePark(sketch)),
+      restore: async (sketch) => {
+        const saved = await decide(sketch, 'restore', statusBeforePark(sketch));
+        // An earlier version was not on the page.
+        if (saved && belongs(saved.status)) put({ ...sketch, status: saved.status });
+      },
       park: async (sketch, nextId) => {
         if (!await decide(sketch, 'park', 'parked')) return;
         if (latest.current.openId === sketch.id) latest.current.setOpenId(nextId ?? null);

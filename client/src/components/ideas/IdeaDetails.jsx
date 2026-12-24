@@ -70,11 +70,12 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
             <Archive className="h-4 w-4" aria-hidden="true" /> Park
           </button>
         )}
-        {status === 'parked' && statusBeforePark(sketch) && (
-          <button type="button" onClick={() => onRestore(sketch)} className="port-btn port-btn-secondary min-h-11">Bring back</button>
+        {['parked', 'superseded'].includes(status) && statusBeforePark(sketch) && (
+          <button type="button" onClick={() => onRestore(sketch)} className="port-btn port-btn-secondary min-h-11">{status === 'parked' ? 'Bring back' : 'Use this version'}</button>
         )}
         {['ready', 'kept'].includes(status) && <DevelopAsMenu source={{ kind: 'creative.sketch', id }} targets={developTargets(sketch)} triggerClassName="port-btn port-btn-secondary min-h-11" showLabel />}
       </div>
+      {status === 'superseded' && <p className="text-port-text-muted">A newer version replaced this one. If you use this one, the newer one is parked, unless you kept it.</p>}
       {status === 'failed' && <p role="alert" className="text-port-error">{sketch.failure_reason || 'No text was saved.'}</p>}
       <div className="space-y-1 text-xs">
         {status === 'failed' && sketch.request?.attempts?.map(({ failedAt, failureReason }) => (

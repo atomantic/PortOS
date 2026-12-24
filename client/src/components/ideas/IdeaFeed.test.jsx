@@ -270,6 +270,17 @@ describe('Ideas feed', () => {
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
+  it('uses an earlier version again and puts it on the page', async () => {
+    const earlier = { ...text, id: 'x-0', title: 'First weather', idea_id: 'idea-1', status: 'superseded' };
+    api.getSketch.mockResolvedValue({ ...earlier, request: {}, output: 'Rain.', sent_prompt: null });
+    await show('/creative-commission?sketch=x-0');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Use this version' }));
+    expect(api.decideSketch).toHaveBeenCalledWith('x-0', { action: 'restore' }, { silent: true });
+    expect(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Keep' })).toBeInTheDocument();
+    // The open window hides the page behind it from the accessibility tree.
+    await waitFor(() => expect(cards({ hidden: true })).toContain('First weather'));
+  });
+
   it('opens a linked idea that is not on the page, and says when it is gone', async () => {
     api.listSketches.mockResolvedValue([]);
     await show('/creative-commission?sketch=x-1');

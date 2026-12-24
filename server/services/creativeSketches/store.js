@@ -14,7 +14,7 @@ import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
-const activeDraft = () => new ServerError('This idea already has an active draft. Review or park it before queuing again.', { status: 409, code: 'IDEA_DRAFT_CONFLICT' });
+const activeDraft = () => new ServerError('This idea already has an active draft. Review or park it first.', { status: 409, code: 'IDEA_DRAFT_CONFLICT' });
 const wrongState = () => new ServerError('This sketch changed and no longer allows that. Reload it.', { status: 409, code: 'SKETCH_STATE' });
 const missing = () => new ServerError('Sketch not found.', { status: 404, code: 'NOT_FOUND' });
 // A database copy restored onto another installation never inherits dispatch consent.
@@ -193,20 +193,29 @@ export async function readSketch(id) {
   return row;
 }
 
+/** An idea's highest version (0 without one), and whether one of its drafts is active. An earlier version can be the active one. */
+async function versionsOf(client, instanceId, ideaId) {
+  const { rows: [versions] } = await client.query(`SELECT COALESCE(MAX(version), 0) AS version,
+      COALESCE(BOOL_OR(status IN ('queued', 'running', 'ready', 'failed')), FALSE) AS active
+    FROM creative_sketches WHERE idea_id = $1 AND instance_id = $2`, [ideaId, instanceId]);
+  return versions;
+}
+
 const DECISIONS = {
   keep: { from: ['ready'], status: 'kept' },
   park: { from: ['queued', 'ready', 'failed'], status: 'parked' },
-  restore: { from: ['kept', 'parked'], status: 'ready' },
+  restore: { from: ['kept', 'parked', 'superseded'], status: 'ready' },
   revise: { from: ['ready', 'failed'], status: 'superseded' },
 };
 
 /**
  * Keep, park, restore or revise. `restore` takes a keep or a park back, for a sketch that has something to show; one that
- * failed goes back to `failed`, where it can be tried again.
+ * failed goes back to `failed`, where it can be tried again. It also takes an earlier version up again and parks the newer one.
  * A revision is a new queued version for the nightly run, so only an idea draft has one.
  */
 export async function decideSketch(id, { action, feedback }) {
   const instanceId = await owner();
+  const changed = [id];
   const result = await withTransaction(async client => {
     await lock(client);
     const { rows: [sketch] } = await client.query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
@@ -216,16 +225,23 @@ export async function decideSketch(id, { action, feedback }) {
     const status = action === 'restore' && empty ? 'failed' : next;
     if (!from.includes(sketch.status) || (action === 'revise' && !sketch.idea_id)
       || (action === 'restore' && empty && !sketch.failure_reason)) throw wrongState();
+    if (sketch.status === 'superseded') {
+      // One that is being written now is not parked, so the update below is refused.
+      const { rows } = await client.query(`UPDATE creative_sketches SET status = 'parked'
+        WHERE idea_id = $1 AND instance_id = $2 AND status IN ('queued', 'ready', 'failed') RETURNING id`, [sketch.idea_id, instanceId]);
+      changed.push(...rows.map(row => row.id));
+    }
     const { rows: [updated] } = await client.query('UPDATE creative_sketches SET status = $2 WHERE id = $1 RETURNING *', [id, status]);
     if (action !== 'revise') return updated;
-    return insertRow(client, instanceId, { kind: sketch.kind, source: sketch.source, ideaId: sketch.idea_id, version: sketch.version + 1,
+    const { version } = await versionsOf(client, instanceId, sketch.idea_id);
+    return insertRow(client, instanceId, { kind: sketch.kind, source: sketch.source, ideaId: sketch.idea_id, version: version + 1,
       title: sketch.title, status: 'queued', request: sketch.request, parentId: sketch.id, feedback });
   }).catch(err => {
     // One idea has one active draft: a newer version took the place of the draft that was put away.
     if (err?.code === '23505') throw activeDraft();
     throw err;
   });
-  await announce([...new Set([id, result.id])]);
+  await announce([...new Set([...changed, result.id])]);
   return result;
 }
 
@@ -318,9 +334,9 @@ export async function queueIdeaDraft(idea, input) {
   const instanceId = await owner();
   const draft = await withTransaction(async client => {
     await lock(client);
-    const { rows: [prior] } = await client.query('SELECT version, status FROM creative_sketches WHERE idea_id = $1 AND instance_id = $2 ORDER BY version DESC LIMIT 1', [idea.id, instanceId]);
-    if (['queued', 'running', 'ready', 'failed'].includes(prior?.status)) throw activeDraft();
-    return insertRow(client, instanceId, { kind: input.kind, source: 'idea', ideaId: idea.id, version: (prior?.version || 0) + 1, title: idea.title, status: 'queued',
+    const { version, active } = await versionsOf(client, instanceId, idea.id);
+    if (active) throw activeDraft();
+    return insertRow(client, instanceId, { kind: input.kind, source: 'idea', ideaId: idea.id, version: version + 1, title: idea.title, status: 'queued',
       request: { ...input, idea: { title: idea.title, oneLiner: idea.oneLiner, notes: idea.notes || '' } } });
   });
   await announce([draft.id]);
