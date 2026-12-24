@@ -10,7 +10,7 @@ import { analyzeEpisodeGraph, computeGraphLayers } from './fableLoomGraph.js';
 import { analyzeSeriesStoryOutlines } from './fableLoomOutline.js';
 import {
   asFableLoomPlaybackMode, FABLELOOM_RUNTIME_VERSION,
-  inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
+  inspectEpisodeProductionReadiness, liveCharacterId, resolveFableLoomProtagonistPresence,
   sanitizeInteractionWindow, selectLiveVoice, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
 import { initialPlaybackPhase, resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
@@ -158,7 +158,7 @@ function fableLoomExportCastIds(loom, episodes) {
       for (const appearance of node.visualCanon?.characterAppearances || []) {
         if (typeof appearance?.characterId === 'string' && appearance.characterId) ids.add(appearance.characterId);
       }
-      const speaker = node.interactionWindow?.protagonistCharacterId;
+      const speaker = liveCharacterId(node, loom);
       if (typeof speaker === 'string' && speaker) ids.add(speaker);
     }
   }
