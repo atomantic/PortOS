@@ -113,7 +113,7 @@ describe('POST /api/digital-twin/export', () => {
     const content = await portrait();
     expect(content).toContain('**Type**: intermediate (30% confidence)');
     // The record the chronotype writer saves keeps its times in `recommendations`.
-    expect(content).toMatch(/- Wake: \d\d:\d\d \| Sleep: 23:00/);
+    expect(content).toContain('- Wake: 08:00 | Sleep: 23:00');
     expect(content).toContain('- Peak focus: 09:30–13:00');
     expect(await profile()).toContain('**Type**: intermediate (30% confidence)');
   });

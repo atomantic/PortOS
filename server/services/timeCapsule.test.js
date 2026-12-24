@@ -387,7 +387,7 @@ describe('genome capture', () => {
       caffeineMarkers: {},
       behavioralData,
       recommendations: {
-        wakeTime: '06:00',
+        wakeTime: '06:30',
         sleepTime: '22:00',
         peakFocusStart: '08:00',
         peakFocusEnd: '12:00',
