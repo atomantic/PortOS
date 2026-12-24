@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import {BookOpen,
   PenLine,
@@ -73,6 +73,7 @@ const SYNC_EVENT = 'digital-twin:changed';
 const predatesEdit = (story, madeAt) => Date.parse(story.updatedAt) > Date.parse(madeAt);
 
 export default function AutobiographyTab({ onRefresh }) {
+  const questionId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
   const selection = pickedSelection(defaultModelSelection(useDefaultModel()));
   const [stats, setStats] = useState(null);
@@ -675,7 +676,8 @@ export default function AutobiographyTab({ onRefresh }) {
               <span className="text-xs font-medium text-port-accent uppercase tracking-wide">
                 {currentPrompt.themeLabel}
               </span>
-              <p className="text-white text-lg mt-1">{currentPrompt.text}</p>
+              {/* A status: Skip keeps the keyboard and changes this text. */}
+              <p id={questionId} role="status" className="text-white text-lg mt-1">{currentPrompt.text}</p>
             </div>
             <button
               type="button"
@@ -689,6 +691,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
           <textarea
             aria-label="Your story"
+            aria-describedby={questionId}
             value={storyContent}
             onChange={(e) => setStoryContent(e.target.value)}
             placeholder="Start writing your story... Take about 5 minutes."

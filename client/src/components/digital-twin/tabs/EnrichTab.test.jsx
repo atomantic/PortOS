@@ -168,6 +168,7 @@ describe('EnrichTab answer submit', () => {
     resolveNext({ questionId: 'q2', question: 'What came next?', questionIndex: 1 });
     expect(await screen.findByText('What came next?')).toBeInTheDocument();
     expect(screen.getByLabelText('Your answer')).toHaveValue('');
+    expect(screen.getByLabelText('Your answer')).toHaveAccessibleDescription('What came next?');
     expect(screen.getByRole('button', { name: /Skip/ })).toBeEnabled();
   });
 

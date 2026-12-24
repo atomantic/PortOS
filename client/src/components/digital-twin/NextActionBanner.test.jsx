@@ -245,7 +245,9 @@ describe('NextActionBanner keyboard focus', () => {
     await user.tab();
     await user.keyboard(' ');
     await press('Submit');
-    expect(await screen.findByLabelText('Your answer')).toHaveFocus();
+    const field = await screen.findByLabelText('Your answer');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription('Second question?');
     await press('Skip');
     expect(await screen.findByRole('button', { name: /Generate a follow-up question/ })).toHaveFocus();
   });
