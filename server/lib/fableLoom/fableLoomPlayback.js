@@ -50,6 +50,13 @@ export const resolveFableLoomProtagonistPresence = (node, loom = null) => {
   return loom?.protagonistCharacterId ? 'onscreen' : null;
 };
 
+/**
+ * The character who answers in a scene: the one chosen for its live conversation, else the protagonist from
+ * Story settings, or null.
+ */
+export const liveCharacterId = (node, loom = null) => (node?.interactionWindow?.enabled
+  && node.interactionWindow.protagonistCharacterId) || loom?.protagonistCharacterId || null;
+
 export const FABLELOOM_AUDIO_TARGETS = Object.freeze(['host', 'audience']);
 export const FABLELOOM_AUDIO_TARGET_DEFAULT = 'host';
 
@@ -639,7 +646,8 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
       );
     }
 
-    if (!interaction.protagonistCharacterId) {
+    const characterId = liveCharacterId(node, loom);
+    if (!characterId) {
       push(
         'MISSING_PROTAGONIST_CHARACTER',
         'error',
@@ -647,12 +655,12 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         'Select a protagonist character in scene settings.',
       );
     } else if (universe && Array.isArray(universe.characters)) {
-      const found = universe.characters.some((c) => c.id === interaction.protagonistCharacterId);
+      const found = universe.characters.some((c) => c.id === characterId);
       if (!found) {
         push(
           'PROTAGONIST_NOT_IN_UNIVERSE',
           'error',
-          `Bound protagonist character "${interaction.protagonistCharacterId}" does not exist in the linked Universe.`,
+          `Bound protagonist character "${characterId}" does not exist in the linked Universe.`,
           'Re-bind a valid character from the Universe.',
         );
       }

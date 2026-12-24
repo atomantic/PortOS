@@ -11,6 +11,7 @@ import { synthesize } from '../voice/tts.js';
 import { transcribe } from '../voice/stt.js';
 import { isEchoOfRecentTts, rememberTtsSentence } from '../voice/echo.js';
 import { pcmToFloat } from '../voice/callEndpointing.js';
+import { liveCharacterId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { parseVoiceId } from '../pipeline/audio.js';
 import { getLoom } from './records.js';
@@ -18,11 +19,9 @@ import { publicNode, playTurn } from './weave.js';
 import { activeSessions, takePendingSpeech } from './hostedSessionRegistry.js';
 import { armPendingSpeech, commitHostedMove, releaseHostedStay } from './hostedSessionPlayback.js';
 
-// The character chosen for the scene's live conversation speaks, then the protagonist of the story. Stories
-// without a choice keep their first-character fallback. A deleted choice never becomes another actor.
+// Stories without a chosen character keep their first-character fallback. A deleted choice never becomes another actor.
 export const protagonistVoiceCharacter = (loom, universe, scene) => {
-  const { enabled, protagonistCharacterId } = scene?.interactionWindow || {};
-  const chosenId = (enabled && protagonistCharacterId) || loom.protagonistCharacterId;
+  const chosenId = liveCharacterId(scene, loom);
   return (chosenId
     ? universe?.characters?.find((character) => character.id === chosenId)
     : universe?.characters?.[0]) || null;
