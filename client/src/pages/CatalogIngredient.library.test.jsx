@@ -887,7 +887,7 @@ it('adds a card with rendering animation placeholder when editing an image from 
   const input = await within(dialog).findByLabelText('What should change?');
   fireEvent.change(input, { target: { value: 'make the jacket red' } });
   const form = input.closest('form');
-  await waitFor(() => expect(within(form).getByRole('button', { name: 'Edit' })).toBeEnabled());
+  await waitFor(() => expect(within(form).getByRole('button', { name: 'Create edit' })).toBeEnabled());
   await act(async () => { fireEvent.submit(form); });
 
   // generateImage is invoked with catalogIngredientId and reference
