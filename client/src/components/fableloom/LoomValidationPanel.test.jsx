@@ -171,12 +171,32 @@ describe('LoomValidationPanel', () => {
     await waitFor(() => expect(reviewLoomEpisodeContinuity).toHaveBeenCalledTimes(2));
   });
 
+  it.each([
+    ['audience role', { participationMode: 'helper' }, {}],
+    ['audience connection', {}, { audienceConnection: 'connected' }],
+    ['live window', {}, { interactionWindow: { enabled: true } }],
+    ['production clip', {}, { playbackAssets: { holdLoopVideoHistoryIds: ['video-example'] } }],
+    ['main clip', {}, { videoHistoryId: 'video-example' }],
+  ])('checks the structure again after a changed %s and shows the new result', async (_label, loomChange, nodeChange) => {
+    const loom = { id: 'loom-1', participationMode: 'protagonist', episodes: [episode] };
+    const view = renderPanel(loom);
+    await screen.findByText(/Graph is sound/i);
+    validateLoomEpisode.mockResolvedValue({ issues: [{ severity: 'error', message: 'No scene connects the audience.' }] });
+    const changed = { ...episode, nodes: [{ ...episode.nodes[0], ...nodeChange }] };
+    view.rerender(
+      <MemoryRouter initialEntries={['/?production=story']}>
+        <LoomValidationPanel loom={{ ...loom, ...loomChange, episodes: [changed] }} episode={changed} onSelectNode={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('No scene connects the audience.')).toBeInTheDocument();
+  });
+
   it('does not re-validate when only episode content (not structure) changes', async () => {
     const loom = { id: 'loom-1', episodes: [episode] };
     const view = renderPanel(loom);
     await screen.findByText(/Graph is sound/i);
     expect(validateLoomEpisode).toHaveBeenCalledTimes(1);
-    const edited = { ...episode, nodes: [{ ...episode.nodes[0], prose: 'edited' }] };
+    const edited = { ...episode, nodes: [{ ...episode.nodes[0], prose: 'edited', imagePrompt: 'edited', pos: { x: 1, y: 2 } }] };
     view.rerender(
       <MemoryRouter initialEntries={['/?production=story']}>
         <LoomValidationPanel loom={{ id: 'loom-1', episodes: [edited] }} episode={edited} onSelectNode={vi.fn()} />
