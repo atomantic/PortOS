@@ -174,6 +174,7 @@ describe('LoomValidationPanel', () => {
   it.each([
     ['audience role', { participationMode: 'helper' }, {}],
     ['audience connection', {}, { audienceConnection: 'connected' }],
+    ['protagonist presence', {}, { protagonistPresence: 'onscreen' }],
     ['live window', {}, { interactionWindow: { enabled: true } }],
     ['production clip', {}, { playbackAssets: { holdLoopVideoHistoryIds: ['video-example'] } }],
     ['main clip', {}, { videoHistoryId: 'video-example' }],

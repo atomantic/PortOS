@@ -525,6 +525,11 @@ export function sanitizeInteractionWindow(raw) {
   };
 }
 
+/** True when a scene offers typed and spoken answers, but play refuses them because the protagonist is in the picture. */
+export const onscreenProtagonistRefusesAnswers = (loom, node) => evaluateFableLoomLiveInput({
+  node, phase: 'hold', participationMode: loom?.participationMode,
+}).reason === 'PROTAGONIST_ONSCREEN';
+
 /** Resolve which video asset should be active for a given playback phase and node. */
 export function resolvePlaybackPhaseAsset({
   node,
@@ -701,6 +706,15 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         'Generate or attach a hold loop video asset.',
       );
     }
+  }
+
+  if (!interaction?.enabled && onscreenProtagonistRefusesAnswers(loom, node)) {
+    push(
+      'PROTAGONIST_ONSCREEN',
+      'warning',
+      'The protagonist is on screen, so hosted play and the exported player accept only the choice buttons here.',
+      'Set the visual protagonist presence to off-screen to accept typed and spoken answers.',
+    );
   }
 
   // Optional transition exit check

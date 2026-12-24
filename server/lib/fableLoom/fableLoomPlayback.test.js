@@ -414,6 +414,21 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
     }
   });
 
+  it('warns about a scene that offers answers which play refuses because the protagonist is on screen', () => {
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Maya' }] };
+    for (const participationMode of FABLELOOM_PARTICIPATION_MODES) {
+      for (const protagonistPresence of [null, 'offscreen', 'onscreen']) {
+        const loom = { participationMode, protagonistCharacterId: 'char-1' };
+        const node = { id: 'talk', playbackMode: 'decision', audienceConnection: 'connected', protagonistPresence, transitions: [] };
+        const expected = liveInputAllowed(node, 'hold', null, participationMode).allowed ? [] : ['warning'];
+        const label = `${participationMode} ${protagonistPresence}`;
+        expect(inspectNodeProductionReadiness(node, { loom, universe }).findings.map(({ severity }) => severity), label).toEqual(expected);
+        expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } })
+          .findings.filter(({ category }) => category === 'playback').map(({ severity }) => severity), label).toEqual(expected);
+      }
+    }
+  });
+
   // Play waits on the main clip when a scene has no hold loop, and it refuses clipped sound like speech.
   it.each([
     ['speech in the main clip, which play repeats without a hold loop', { entryVideoHistoryId: 'main' }, 'main', { characterDialogue: [{ startMs: 0, endMs: 900 }] }],
