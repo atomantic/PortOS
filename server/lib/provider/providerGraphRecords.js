@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from '../schema/index.js';
-import { REDACTED_CREDENTIAL, providerConnectionProfile } from './providerConnections.js';
+import { CONNECTION_CREDENTIAL_ENV_VARS, REDACTED_CREDENTIAL, providerConnectionProfile } from './providerConnections.js';
 import { buildProviderGraphPreview } from './providerGraphPreview.js';
 import { SERVICE_CREDENTIAL_VIAS, SERVICE_PLANS } from '../serviceDefinitions.js';
 import { isNonBlankStr } from '../textUtils.js';
@@ -512,6 +512,10 @@ export const reconciliationIsNoop = (plan) =>
  *   - value `null`→ an explicit clear
  *   - a string    → set it
  *
+ * `apiKey` means "this service's key", which a route-derived row holds under an
+ * environment name instead. Clearing it removes every credential name; setting
+ * it replaces the key in use wherever the row holds it, leaving unrelated keys.
+ *
  * A client can only have learned `REDACTED_CREDENTIAL` by reading a sanitized
  * response, so echoing it back is never an intentional value. It is reported as
  * `rejected` rather than written, because storing `'***'` as the real secret
@@ -519,23 +523,40 @@ export const reconciliationIsNoop = (plan) =>
  *
  * @param {Record<string,string>} current
  * @param {Record<string,string|null>|undefined} patch
+ * @param {readonly string[]} [keyNames] - the definition's own key variables, which
+ *   decide which stored key is in use
  * @returns {{credentials: Record<string,string>, rejected: string[]}}
  */
-export function mergeConnectionCredentials(current, patch) {
+export function mergeConnectionCredentials(current, patch, keyNames = []) {
   const credentials = { ...(current || {}) };
   const rejected = [];
   for (const [name, value] of Object.entries(patch || {})) {
-    if (value === null) {
-      delete credentials[name];
-      continue;
-    }
     if (value === REDACTED_CREDENTIAL) {
       rejected.push(name);
       continue;
     }
-    credentials[name] = value;
+    if (name === 'apiKey') {
+      setServiceKey(credentials, value, [name, ...keyNames, ...CONNECTION_CREDENTIAL_ENV_VARS]);
+    } else if (value === null) {
+      delete credentials[name];
+    } else {
+      credentials[name] = value;
+    }
   }
   return { credentials, rejected };
+}
+
+/** Apply an `apiKey` patch across every name the key can be stored under. */
+function setServiceKey(credentials, value, names) {
+  if (value === null) {
+    for (const name of names) delete credentials[name];
+    return;
+  }
+  const inUse = names.map((name) => credentials[name]).find(isNonBlankStr);
+  const holders = inUse ? names.filter((name) => credentials[name] === inUse) : ['apiKey'];
+  // A blank `apiKey` beside a named key would otherwise project over providers.
+  if (!holders.includes('apiKey')) delete credentials.apiKey;
+  for (const name of holders) credentials[name] = value;
 }
 
 /** Bound on a persisted refresh error, so one runaway provider message cannot bloat a row. */
