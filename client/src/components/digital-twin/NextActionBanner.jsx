@@ -55,6 +55,14 @@ For each topic, ask follow-up questions to get concrete examples, not just abstr
 After the interview, summarize your findings in a structured format I can paste back into my profile system.`;
 }
 
+// The next gap of another category, or `from` when there is none: a same-category
+// gap has nothing left to ask either.
+function nextGapIndex(gaps, from) {
+  const exhausted = gaps?.[from]?.suggestedCategory;
+  const next = gaps?.findIndex((g, i) => i > from && g.suggestedCategory && g.suggestedCategory !== exhausted) ?? -1;
+  return next === -1 ? from : next;
+}
+
 export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const navigate = useNavigate();
   const [question, setQuestion] = useState(null);
@@ -80,6 +88,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   // Use currentGapIdx to allow advancing past exhausted categories
   const activeGap = hasGaps ? gaps[currentGapIdx] || null : null;
   const activeCategory = activeGap?.suggestedCategory;
+  const activeDimension = activeGap?.dimension;
   const isListBased = activeCategory && ENRICHMENT_CATEGORIES[activeCategory]?.listBased;
 
   // Reset gap index when the actual gap categories change (stable dep, not array reference)
@@ -101,11 +110,11 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const providerNameRef = useRef('');
   useEffect(() => { gapsRef.current = gaps; }, [gaps]);
 
-  const loadQuestion = useCallback(async (category, { generate = false } = {}) => {
+  const loadQuestion = useCallback(async (category, dimension, { generate = false } = {}) => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setQuestionError(null);
-    const result = await getDigitalTwinEnrichQuestion(category, undefined, undefined, skippedRef.current[category], { silent: true, structuredOnly: !generate })
+    const result = await getDigitalTwinEnrichQuestion(category, undefined, undefined, skippedRef.current[category], { silent: true, structuredOnly: !generate, dimension })
       .then((q) => ({ q, error: null }), (error) => ({ q: null, error }));
     if (requestId !== requestIdRef.current) return; // stale response — a newer request superseded this one
     if (result.error) {
@@ -122,13 +131,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     }
     if (!q) {
       // Category exhausted — advance to the next gap with available questions
-      setCurrentGapIdx(prev => {
-        const currentGaps = gapsRef.current;
-        for (let i = prev + 1; i < (currentGaps?.length || 0); i++) {
-          if (currentGaps[i]?.suggestedCategory) return i;
-        }
-        return prev; // No more gaps, stay put (render will show completion)
-      });
+      setCurrentGapIdx(prev => nextGapIndex(gapsRef.current, prev));
       setQuestion(null);
       setLoading(false);
       return;
@@ -141,8 +144,8 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
 
   // Load a question for the active gap's category (only for Q&A categories)
   useEffect(() => {
-    if (activeCategory && !isListBased) loadQuestion(activeCategory);
-  }, [activeCategory, isListBased, loadQuestion]);
+    if (activeCategory && !isListBased) loadQuestion(activeCategory, activeDimension);
+  }, [activeCategory, activeDimension, isListBased, loadQuestion]);
 
   const handleSubmit = async () => {
     if (!question) return;
@@ -166,6 +169,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     } else {
       payload.questionType = 'text';
       payload.answer = answer.trim();
+      payload.dimension = activeDimension;
     }
 
     const result = await submitDigitalTwinEnrichAnswer(payload).catch(() => null);
@@ -177,7 +181,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     setAnswer('');
     setScaleValue(null);
     onRefresh?.();
-    await loadQuestion(activeCategory);
+    await loadQuestion(activeCategory, activeDimension);
     setSubmitting(false);
   };
 
@@ -186,17 +190,12 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     const idx = question.questionType === 'scale' ? -(question.scaleIndex + 1) : question.questionIndex;
     // Fallback/generated questions have no index — treat skip as category exhaustion
     if (idx == null) {
-      setCurrentGapIdx(prev => {
-        for (let i = prev + 1; i < (gaps?.length || 0); i++) {
-          if (gaps[i]?.suggestedCategory) return i;
-        }
-        return prev;
-      });
+      setCurrentGapIdx(prev => nextGapIndex(gaps, prev));
       setQuestion(null);
       return;
     }
     skippedRef.current[activeCategory] = [...(skippedRef.current[activeCategory] ?? []), idx];
-    loadQuestion(activeCategory);
+    loadQuestion(activeCategory, activeDimension);
   };
 
   const handleKeyDown = (e) => {
@@ -357,14 +356,14 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
             <ListLoadError
               what="the next question"
               error={questionError.error}
-              onRetry={() => loadQuestion(questionError.category, { generate: questionError.generate })}
+              onRetry={() => loadQuestion(questionError.category, activeDimension, { generate: questionError.generate })}
               className="my-2"
             />
           ) : question?.exhausted ? (
             <div className="flex flex-wrap items-center justify-between gap-2 py-2">
               <button
                 type="button"
-                onClick={() => loadQuestion(activeCategory, { generate: true })}
+                onClick={() => loadQuestion(activeCategory, activeDimension, { generate: true })}
                 className="port-btn port-btn-primary min-h-[44px] flex gap-1.5"
               >
                 <Sparkles size={14} />

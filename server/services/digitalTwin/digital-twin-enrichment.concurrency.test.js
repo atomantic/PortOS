@@ -250,3 +250,34 @@ it('preserves saved list items through a cold metadata load and settings save', 
   cache.meta.data = null;
   expect(await getEnrichmentListItems('favorite_books')).toEqual(items);
 });
+
+describe('a question for a named dimension (#26509)', () => {
+  const category = 'personality_assessments';
+  const next = (dimension, skipIndices) =>
+    generateEnrichmentQuestion(category, undefined, undefined, skipIndices, { structuredOnly: true, dimension });
+  const ratings = SCALE_QUESTIONS.filter(q => q.category === category);
+  const neurotic = ratings.flatMap((q, i) => (q.dimension === 'neuroticism' ? [i] : []));
+  const { questions } = ENRICHMENT_CATEGORIES[category];
+
+  it('offers its ratings first, and the present order without a dimension or once they are done', async () => {
+    expect(await next('neuroticism')).toMatchObject({ scaleQuestionId: ratings[neurotic[0]].id, scaleIndex: neurotic[0] });
+    expect(await next()).toMatchObject({ question: questions[0], questionIndex: 0 });
+    const allSkipped = neurotic.map(i => -(i + 1));
+    expect(await next('neuroticism', allSkipped)).toMatchObject({ question: questions[0] });
+
+    for (const i of neurotic) {
+      await processEnrichmentAnswer({
+        category, questionType: 'scale', question: ratings[i].text, scaleQuestionId: ratings[i].id, scaleValue: 4,
+      });
+    }
+    expect(await next('neuroticism')).toMatchObject({ question: questions[0] });
+  });
+
+  it('raises that dimension from a text answer, ignoring one the category does not rate', async () => {
+    const answered = dimension => processEnrichmentAnswer({ category, question: `Q ${dimension}`, answer: 'A', dimension });
+
+    expect(await answered('extraversion')).toMatchObject({ dimension: 'extraversion' });
+    expect((await readMeta()).confidence.dimensions.extraversion).toBeGreaterThan(0);
+    expect(await answered('values')).toMatchObject({ dimension: 'openness' });
+  });
+});
