@@ -177,9 +177,10 @@ const RECONCILABLE_FIELDS = ['enabled', 'assignment'];
  * the work already spawned:
  *
  *   delete            → stop everything.
- *   update + disabled → stop everything (Pause means STOP).
- *   update + enabled  → restart already-dispatched stages so they pick up the
- *   restore             commission's current provider on re-dispatch.
+ *   pause             → stop everything (Pause means STOP).
+ *   any other update  → restart already-dispatched stages so they pick up the
+ *   restore             commission's current provider on re-dispatch. Also on a paused
+ *                       commission, whose work under way is a manual run.
  *   create            → nothing; nothing has spawned yet.
  *   merge (no id)     → nothing; a peer merge carries only the federated brief, never
  *                       the machine-local schedule/assignment/runs.
@@ -203,7 +204,8 @@ export async function reconcileCommissionProjects({ id, action, fields } = {}) {
     await stopCommissionProjects(id, { reason: 'Creative commission deleted', commission });
     return { action: 'stopped' };
   }
-  if (commission.enabled === false) {
+  const mayBePause = !Array.isArray(fields) || fields.includes('enabled');
+  if (commission.enabled === false && mayBePause) {
     await stopCommissionProjects(id, { reason: 'Creative commission paused', commission });
     return { action: 'stopped' };
   }
