@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 
-const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
+const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
 vi.mock('../services/apiImageVideo', () => ({
@@ -596,7 +596,7 @@ describe('stitch job', () => {
     rows = ['a', 'b'].map(id => ({ kind: 'video', data: { id, filename: `${id}.mp4`, prompt: `Clip ${id}`, createdAt: '2026-01-01' } }));
     stitchVideos.mockResolvedValueOnce({ ok: true, job: { jobId: 'job-1', status: 'queued' } });
     jobsApi.getMediaJob.mockRejectedValueOnce(new Error('Status unavailable'));
-    open();
+    openTracked('/media/history');
     await screen.findByText('Clip a');
     fireEvent.click(screen.getByRole('button', { name: 'Stitch' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pick a.mp4' }));
@@ -615,6 +615,9 @@ describe('stitch job', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'job-1' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    render(toast.success.mock.calls[0][0]({ id: 'stitched' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })); });
+    expect(screen.getByTestId('location')).toHaveTextContent('/media/history?preview=video%3Ajob-1');
 
     stitchVideos.mockRejectedValueOnce(new Error('Queue full'));
     fireEvent.click(screen.getByRole('button', { name: 'Stitch' }));
