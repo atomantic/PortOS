@@ -151,6 +151,8 @@ describe('ci.yml shard wiring', () => {
 
       const red = run(true);
       expect(red.status).toBe(1);
+      // A child that stops for any other reason also exits 1, but reports no test failure.
+      expect(red.stdout, red.stderr).toMatch(/❌ 2 test failures:/);
       expect(existsSync(timingsPath)).toBe(false);
 
       const green = run(false);
