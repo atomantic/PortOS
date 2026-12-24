@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Palette, Check, Dice5, Cpu, Settings as SettingsIcon } from '../icons';
 import { randomSeed } from '../../lib/genUtils';
 import BackendChipStrip from '../media/BackendChipStrip';
@@ -168,6 +169,7 @@ const MODE_HINT = {
 };
 
 function ImageGenSettingsRow({ cfg, models, availableBackends = [], onChange }) {
+  const seedId = useId();
   const presetMatch = RES_PRESETS.find((p) => p.width === cfg.width && p.height === cfg.height);
   const currentModel = models.find((m) => m.id === cfg.modelId);
   const inputCls = 'w-full mt-0.5 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-none';
@@ -240,10 +242,11 @@ function ImageGenSettingsRow({ cfg, models, availableBackends = [], onChange }) 
               className={inputCls}
             />
           </label>
-          <label className="block">
-            <span className={labelCls}>Seed</span>
+          <div className="block">
+            <label htmlFor={seedId} className={labelCls}>Seed</label>
             <div className="flex items-stretch gap-1 mt-0.5">
               <input
+                id={seedId}
                 type="number"
                 value={cfg.seed}
                 onChange={(e) => onChange({ ...cfg, seed: e.target.value })}
@@ -260,7 +263,7 @@ function ImageGenSettingsRow({ cfg, models, availableBackends = [], onChange }) 
                 <Dice5 size={11} />
               </button>
             </div>
-          </label>
+          </div>
         </div>
       )}
     </div>

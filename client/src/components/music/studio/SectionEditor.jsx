@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { arrangeScore } from '../../../../../server/lib/songSynth/songSynthArrangement.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
+import FormAlert from '../../ui/FormAlert';
 import StudioButton from './StudioButton';
 import useStudioSource from './useStudioSource';
 
@@ -22,6 +23,7 @@ export default function SectionEditor({ source, original, score, loop, onChange,
   const stored = () => (data.sections ?? [create(0, original.bars, 'Theme')]).map(row);
   const [sections, setSections] = useState(stored);
   const setWritten = useStudioSource(source, (own) => { if (!own) setSections(stored()); });
+  const errorId = useId();
   const [error, setError] = useState('');
   const names = useRef({});
   const focusNext = useRef(null);
@@ -61,7 +63,7 @@ export default function SectionEditor({ source, original, score, loop, onChange,
   return (
     <details className="rounded border border-port-border p-2 text-xs">
       <summary className="cursor-pointer">Sections · {score.bars} bars · tempo and meter</summary>
-      <fieldset className="mt-2 min-w-0 space-y-2">
+      <fieldset className="mt-2 min-w-0 space-y-2" aria-describedby={error ? errorId : undefined}>
         <p>Use source bars 1–{original.bars}. Each section plays its note starts, stretches the pattern to the new meter and changes tempo once per bar.</p>
         {sections.map((section, index) => (
           <div key={section.id} role="group" aria-label={`Section ${index + 1}: ${section.name}`} className="space-y-2 border-t border-port-border pt-2">
@@ -89,7 +91,7 @@ export default function SectionEditor({ source, original, score, loop, onChange,
           <StudioButton primary off={blocked} onClick={() => apply(sections.map(plain))}>Apply arrangement</StudioButton>
           <StudioButton off={blocked || !data.sections} onClick={() => apply(null)}>Restore source order</StudioButton>
         </div>
-        {error && <p role="alert">{error}</p>}
+        <FormAlert as="p" id={errorId} className="">{error}</FormAlert>
       </fieldset>
     </details>
   );

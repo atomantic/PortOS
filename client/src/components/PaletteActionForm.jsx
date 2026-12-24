@@ -1,6 +1,7 @@
 // Collects command palette action inputs with item, error, submitting, onRun, and onBack.
 
 import LimitedTextarea, { isTextOverLimit } from './ui/LimitedTextarea.jsx';
+import FormAlert from './ui/FormAlert.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from './icons';
 import { modKey } from '../lib/platform';
@@ -16,16 +17,20 @@ function fieldLabel(name) {
 
 const isMultiline = (name, schema, capture) => !capture && schema.type === 'string' && !schema.enum && MULTILINE_FIELDS.has(name);
 
-function ActionField({ name, schema, required, firstRef, capture, submitting }) {
+function ActionField({ name, schema, required, firstRef, capture, submitting, error }) {
   const id = useId();
   const label = capture ? 'Capture to Brain' : schema.title || fieldLabel(name);
   const isNumber = schema.type === 'number' || schema.type === 'integer';
   const multiline = isMultiline(name, schema, capture);
+  const hasHelp = Boolean(schema.description || multiline);
+  const hasError = Boolean(error);
+  const describedBy = [hasHelp ? `${id}-help` : null, hasError ? `${id}-error` : null].filter(Boolean).join(' ') || undefined;
   const inputProps = {
     name,
     ref: firstRef,
     required,
-    'aria-describedby': schema.description || multiline ? `${id}-help` : undefined,
+    'aria-invalid': hasError ? 'true' : undefined,
+    'aria-describedby': describedBy,
     className: FIELD_CLASS,
   };
   let control;
@@ -65,9 +70,14 @@ function ActionField({ name, schema, required, firstRef, capture, submitting }) 
         <span className="text-xs text-gray-400">{required ? 'Required' : 'Optional'}</span>
       </div>
       {control}
-      {(schema.description || multiline) && (
+      {hasHelp && (
         <p id={`${id}-help`} className="wrap-anywhere text-xs text-gray-400">
           {schema.description}{multiline && <span className="block">{modKey}+Enter to submit</span>}
+        </p>
+      )}
+      {hasError && (
+        <p id={`${id}-error`} role="alert" className="wrap-anywhere text-sm text-port-error">
+          {error}
         </p>
       )}
     </div>
@@ -76,10 +86,11 @@ function ActionField({ name, schema, required, firstRef, capture, submitting }) 
 
 export default function PaletteActionForm({ item, error, submitting, onRun, onBack }) {
   const headingId = useId();
+  const formErrorId = useId();
   const firstRef = useRef(null);
   const runRef = useRef(null);
   const [confirmation, setConfirmation] = useState(null);
-  const [fieldError, setFieldError] = useState('');
+  const [fieldError, setFieldError] = useState(null);
   const [overLimit, setOverLimit] = useState(false);
   const fields = Object.entries(item.parameters?.properties ?? {});
   const required = item.parameters?.required ?? [];
@@ -109,7 +120,10 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
         else if (capture) arg = value.trim();
         entries.push([name, arg]);
       } else if (required.includes(name)) {
-        setFieldError(`${capture ? 'Capture to Brain' : schema.title || fieldLabel(name)} is required.`);
+        setFieldError({
+          name,
+          message: `${capture ? 'Capture to Brain' : schema.title || fieldLabel(name)} is required.`,
+        });
         event.currentTarget.elements.namedItem(name)?.focus();
         return;
       }
@@ -138,11 +152,12 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
   return (
     <form
       aria-labelledby={headingId}
+      aria-describedby={error ? formErrorId : undefined}
       onSubmit={submit}
       onKeyDown={handleKeyDown}
       onChange={event => {
         setOverLimit(hasOverLimitText(new FormData(event.currentTarget)));
-        setFieldError('');
+        setFieldError(null);
         setConfirmation(null);
       }}
       className="flex min-h-0 flex-col"
@@ -158,13 +173,14 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
             firstRef={index === 0 ? firstRef : undefined}
             capture={capture}
             submitting={submitting}
+            error={fieldError?.name === name ? fieldError.message : ''}
           />
         ))}
       </div>
       <div className="shrink-0 space-y-2 border-t border-port-border px-4 py-3">
-        {(fieldError || error) && (
-          <p role="alert" className="max-h-20 overflow-y-auto wrap-anywhere text-sm text-port-error">{fieldError || error}</p>
-        )}
+        <FormAlert id={formErrorId} as="p" className="max-h-20 overflow-y-auto wrap-anywhere text-sm text-port-error">
+          {error}
+        </FormAlert>
         {confirmation && (
           <p role="status" className="wrap-anywhere text-sm text-gray-300">
             {item.id === 'pm2_restart'

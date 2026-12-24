@@ -3,6 +3,7 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { formatCount, plural } from '../../lib/formatters.js';
 import useMindConfigDraft from './mind/useMindConfigDraft.js';
 import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
+import FormAlert from '../ui/FormAlert.jsx';
 import { getCosConfig, getPersistentMindMaintainer, previewPersistentMindMaintenance, updateCosConfig } from '../../services/apiAgents.js';
 
 export default function PersistentMindMaintainerControls({ onOpenTools, onAccessSaved }) {
@@ -108,7 +109,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
       <h3 id={`${id}-heading`} className="text-sm font-semibold text-port-text">Development maintainer</h3>
       <p className="mt-1 text-xs text-port-text-muted">Save your repository selection and rehearse with the role off. Enable the role when you want Mind to check these repositories.</p>
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
-      {!draft ? <p className="mt-2 text-xs text-port-text-muted">{error ? 'Settings unavailable.' : 'Loading maintainer settings…'}</p> : <form onSubmit={save} className="mt-3 space-y-3">
+      {!draft ? <p className="mt-2 text-xs text-port-text-muted">{error ? 'Settings unavailable.' : 'Loading maintainer settings…'}</p> : <form onSubmit={save} aria-describedby={previewError ? `${id}-preview-error` : undefined} className="mt-3 space-y-3">
         <MindDraftServerChanged draft={form} />
         <fieldset disabled={saving || rehearsing} className="space-y-3 disabled:opacity-60">
           <div className="flex items-center gap-2">
@@ -169,7 +170,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
           {onOpenTools && <button type="button" onClick={onOpenTools} className="min-h-9 rounded border border-port-border px-3 py-1.5 text-xs text-port-text hover:bg-port-bg">Review app permissions</button>}
         </div>
         <p className="text-xs text-port-text-muted">A rehearsal checks the saved scope without starting Mind. Save scope changes before rehearsing.</p>
-        {previewError && <p role="alert" className="text-xs text-port-error">{previewError}</p>}
+        <FormAlert id={`${id}-preview-error`} as="p" className="text-xs text-port-error">{previewError}</FormAlert>
         {rehearsal && <MaintenanceRehearsal result={rehearsal} applications={apps} />}
         <details className="rounded border border-port-border p-3">
           <summary className="cursor-pointer text-xs font-medium text-port-text">Maintainer charter preview (saved scope)</summary>

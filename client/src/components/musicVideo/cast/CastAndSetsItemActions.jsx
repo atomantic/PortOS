@@ -5,6 +5,7 @@ import CastAndSetsImageEditor from './CastAndSetsImageEditor.jsx';
 import { useId, useRef, useState } from 'react';
 import { Pencil, Plus, RotateCcw, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
+import FormAlert from '../../ui/FormAlert';
 import useMounted from '../../../hooks/useMounted.js';
 import { getMusicVideoCastAndSets } from '../../../services/apiMusicVideo.js';
 
@@ -113,6 +114,7 @@ function ItemEditor({ editor, label, busy, onSave, onCancel }) {
   const set = (key, value) => { setValidationError(null); setValues((old) => ({ ...old, [key]: value })); };
   return (
     <form className="space-y-2 rounded border border-port-border p-2" aria-label={`Edit ${label}`}
+      aria-describedby={validationError ? `${baseId}-error` : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         const error = values.renderingMedium?.length > 500 ? 'Rendering medium exceeds 500 characters. Shorten it before saving.' : editor.validate?.(values);
@@ -149,7 +151,7 @@ function ItemEditor({ editor, label, busy, onSave, onCancel }) {
             : <input id={`${baseId}-${key}`} className={fieldClass} value={values[key]} onChange={(e) => set(key, e.target.value)} />}
         </label>
       ))}
-      {validationError && <p role="alert" className="text-xs text-port-warning">{validationError}</p>}
+      <FormAlert as="p" id={`${baseId}-error`} className="text-xs text-port-warning">{validationError}</FormAlert>
       {Object.hasOwn(values, 'renderingMedium') && <p className="text-xs text-port-text-muted">The medium is sent verbatim. Empty inherits the direction medium. If that is also empty, legacy inference uses recognized media from this age’s film look, then the direction look or project style, otherwise photorealistic editorial photography.</p>}
       <p className="text-[11px] text-port-text-muted">Saving re-renders this image and anything drawn from it.</p>
       <div className="flex flex-wrap gap-2">

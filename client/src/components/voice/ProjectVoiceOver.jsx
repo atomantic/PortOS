@@ -1,5 +1,6 @@
 // Shared dialogue authoring and mix audition for Music Video and Creative Director.
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import FormAlert from '../ui/FormAlert';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
 import { Link } from '../../lib/router/index.js';
@@ -94,7 +95,8 @@ export default function ProjectVoiceOver({ project, tool, saveProject, onUpdated
     {disabled && disabledReason && <p className="text-port-text-muted">{disabledReason}</p>}
     {lines.map((line, i) => {
       const result = saved.some(old => old.id === line.id && old.voice === line.voice && old.text === line.text) ? status[line.id] : null;
-      return <fieldset key={line.id} disabled={locked} className="min-w-0 space-y-2 rounded border border-port-border p-2">
+      const lineErrorId = `voiceover-line-error-${line.id}`;
+      return <fieldset key={line.id} disabled={locked} aria-describedby={result?.error ? lineErrorId : undefined} className="min-w-0 space-y-2 rounded border border-port-border p-2">
         <legend className="px-1">Line {i + 1}</legend>
         <label className="block">Spoken text<LimitedTextarea className={field + ' block w-full'} limit={VOICED_TEXT_LIMIT}
           value={line.text} onChange={e => edit(line.id, { text: e.target.value })} /></label>
@@ -117,7 +119,7 @@ export default function ProjectVoiceOver({ project, tool, saveProject, onUpdated
           <button type="button" className={button} onClick={() => change(lines.filter(row => row.id !== line.id))}>Remove line</button>
           {result?.durationSec > 0 && <span>{result.durationSec.toFixed(2)} s</span>}
         </div>
-        {result?.error && <p role="alert" className="text-port-error">{result.error} <Link to="/settings/voice" className="underline">Voice settings</Link></p>}
+        {result?.error && <FormAlert as="p" id={lineErrorId} className="text-port-error">{result.error} <Link to="/settings/voice" className="underline">Voice settings</Link></FormAlert>}
       </fieldset>;
     })}
     <div className="flex flex-wrap gap-2">

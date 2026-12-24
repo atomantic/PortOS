@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { GIF_DEFAULTS, GIF_LIMITS } from '../../../../server/lib/gifExportSpec.js';
 import { request } from '../../services/apiCore';
+import FormAlert from '../ui/FormAlert';
 
 const fields = [
   { key: 'startSec', label: 'Start (seconds)', step: 'any' },
@@ -64,7 +65,7 @@ function GifForm({ videoId, initialDuration }) {
     }
   }
 
-  return <form onSubmit={submit} className="mt-2 space-y-3">
+  return <form onSubmit={submit} aria-describedby={error ? `${fieldId}-error` : undefined} className="mt-2 space-y-3">
     <p className="text-xs text-port-text-muted">Make a silent loop from the original video. The source is unchanged.</p>
     <div className="grid grid-cols-2 gap-2">
       {fields.map(({ key, label, step }) => <label key={key} htmlFor={`${fieldId}-${key}`} className="text-xs text-port-text-muted">
@@ -77,7 +78,7 @@ function GifForm({ videoId, initialDuration }) {
     <button type="submit" disabled={busy} className="rounded border border-port-accent px-3 py-1.5 text-sm text-port-accent disabled:opacity-50">
       {busy ? 'Encoding GIF…' : 'Preview GIF'}
     </button>
-    {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
+    <FormAlert id={`${fieldId}-error`} as="p" className="text-sm text-port-error">{error}</FormAlert>
     {result && <div className="space-y-1">
       <img src={result.url} alt="Animated GIF preview" className="max-h-72 max-w-full rounded object-contain" />
       <a href={result.url} download="portos-loop.gif" className="text-sm text-port-accent hover:underline">

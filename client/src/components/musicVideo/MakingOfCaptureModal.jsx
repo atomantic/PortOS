@@ -2,6 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Bookmark, Check, Plus, X } from '../icons';
 import Modal from '../ui/Modal.jsx';
+import FormAlert from '../ui/FormAlert';
 import toast from '../ui/Toast.jsx';
 import {
   MAKING_OF_ITEM_ROLES,
@@ -134,7 +135,7 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
   return (
     <Modal open={open} onClose={onClose} size="lg" ariaLabelledBy={titleId} closeOnBackdrop={false}
       panelClassName="rounded-lg border border-port-border bg-port-card p-4 shadow-xl">
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} aria-describedby={error ? idFor('error') : undefined} className="space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Bookmark size={16} className="shrink-0 text-port-accent" aria-hidden="true" />
@@ -163,7 +164,7 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
           </div>
         )}
 
-        {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
+        <FormAlert as="p" id={idFor('error')} className="text-xs text-port-error">{error}</FormAlert>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">

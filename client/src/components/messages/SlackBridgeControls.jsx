@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { SLACK_CHANNEL_SELECTION_LIMIT } from '../../../../server/lib/messageTransport.js';
 import { Link } from '../../lib/router/index.js';
 import { getSlackBridgeChannels, pairBridgeAccount, updateMessageAccount } from '../../services/apiMessages.js';
 import { FormField } from '../ui/FormField';
+import FormAlert from '../ui/FormAlert';
 import toast from '../ui/Toast';
 import { failureMessage } from './failureMessage';
 import { openSlackAuthorization } from './slackOAuth.js';
@@ -10,6 +11,7 @@ import { openSlackAuthorization } from './slackOAuth.js';
 const buttonClass = 'px-3 py-2 rounded-lg text-sm border border-port-border bg-port-card hover:bg-port-border disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0';
 
 export function SlackAuthorization({ account }) {
+  const errorId = useId();
   const [profile, setProfile] = useState('default');
   const [appToken, setAppToken] = useState('');
   const [busy, setBusy] = useState(false);
@@ -32,8 +34,8 @@ export function SlackAuthorization({ account }) {
   };
 
   return (
-    <form onSubmit={authorize} className="space-y-2">
-      {error && <p role="alert" className="text-sm text-port-warning">{error}</p>}
+    <form onSubmit={authorize} aria-describedby={error ? errorId : undefined} className="space-y-2">
+      <FormAlert id={errorId} as="p" className="text-sm text-port-warning">{error}</FormAlert>
       {!https && <p className="text-sm text-port-warning">Open this PortOS instance over private HTTPS to authorize Slack.</p>}
       <FormField label="Slack app profile" hint="Use the profile name saved in Settings › Credentials.">
         <input

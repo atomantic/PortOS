@@ -124,35 +124,37 @@ export default function WorkItemPicker({ appId, target, onChange }) {
 
   return (
     <section className="space-y-3">
-      <div className="text-xs text-gray-500 uppercase tracking-wide">Work item</div>
-      <div className="flex flex-col gap-2">
-        <label className="flex items-start gap-2 cursor-pointer select-none">
-          <input
-            type="radio"
-            name="do-next-scope"
-            checked={!pickSpecific}
-            onChange={chooseAuto}
-            className="mt-1 w-4 h-4 border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
-          />
-          <span className="text-sm text-gray-300">
-            Let the agent decide
-            <span className="block text-xs text-gray-500">Claims the next eligible item from this app&apos;s work tracker.</span>
-          </span>
-        </label>
-        <label className="flex items-start gap-2 cursor-pointer select-none">
-          <input
-            type="radio"
-            name="do-next-scope"
-            checked={pickSpecific}
-            onChange={choosePick}
-            className="mt-1 w-4 h-4 border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
-          />
-          <span className="text-sm text-gray-300">
-            Pick a specific {noun}
-            <span className="block text-xs text-gray-500">Pins the run to one item from PLAN.md / GitHub / GitLab / JIRA.</span>
-          </span>
-        </label>
-      </div>
+      <fieldset className="border-0 p-0 m-0 min-w-0">
+        <legend className="text-xs text-gray-500 uppercase tracking-wide mb-2">Work item</legend>
+        <div className="flex flex-col gap-2">
+          <label className="flex items-start gap-2 cursor-pointer select-none">
+            <input
+              type="radio"
+              name="do-next-scope"
+              checked={!pickSpecific}
+              onChange={chooseAuto}
+              className="mt-1 w-4 h-4 border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
+            />
+            <span className="text-sm text-gray-300">
+              Let the agent decide
+              <span className="block text-xs text-gray-500">Claims the next eligible item from this app&apos;s work tracker.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 cursor-pointer select-none">
+            <input
+              type="radio"
+              name="do-next-scope"
+              checked={pickSpecific}
+              onChange={choosePick}
+              className="mt-1 w-4 h-4 border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
+            />
+            <span className="text-sm text-gray-300">
+              Pick a specific {noun}
+              <span className="block text-xs text-gray-500">Pins the run to one item from PLAN.md / GitHub / GitLab / JIRA.</span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
 
       {pickSpecific && (
         <div className="space-y-3 pl-6">
@@ -192,26 +194,29 @@ export default function WorkItemPicker({ appId, target, onChange }) {
             <p className="text-xs text-port-warning">{emptyMessage(work)}</p>
           )}
           {items.length > 0 && (
-            <div className="max-h-64 overflow-y-auto border border-port-border rounded-lg divide-y divide-port-border">
-              {items.map(item => (
-                <label
-                  key={item.ref}
-                  className="flex items-start gap-2 p-2 cursor-pointer select-none hover:bg-port-bg/60 transition-colors"
-                >
-                  <input
-                    type="radio"
-                    name="do-next-item"
-                    checked={target === item.ref}
-                    onChange={() => onChange({ mode: 'pick', target: item.ref, issueAuthorFilter: authorFilter })}
-                    className="mt-1 w-4 h-4 border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
-                  />
-                  <span className="min-w-0">
-                    <span className="text-xs font-mono text-port-accent">{item.ref}</span>
-                    <span className="block text-sm text-gray-300 break-words">{item.title || '(no title)'}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            <fieldset className="border-0 p-0 m-0 min-w-0">
+              <legend className="sr-only">Specific {noun}</legend>
+              <div className="max-h-64 overflow-y-auto border border-port-border rounded-lg divide-y divide-port-border">
+                {items.map(item => (
+                  <label
+                    key={item.ref}
+                    className="flex items-start gap-2 p-2 cursor-pointer select-none hover:bg-port-bg/60 transition-colors"
+                  >
+                    <input
+                      type="radio"
+                      name="do-next-item"
+                      checked={target === item.ref}
+                      onChange={() => onChange({ mode: 'pick', target: item.ref, issueAuthorFilter: authorFilter })}
+                      className="mt-1 w-4 h-4 border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
+                    />
+                    <span className="min-w-0">
+                      <span className="text-xs font-mono text-port-accent">{item.ref}</span>
+                      <span className="block text-sm text-gray-300 break-words">{item.title || '(no title)'}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           )}
         </div>
       )}

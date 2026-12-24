@@ -15,6 +15,7 @@ import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggl
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import MediaImage from '../../MediaImage.jsx';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
+import FormAlert from '../../ui/FormAlert.jsx';
 import toast from '../../ui/Toast';
 import FilmReferenceFrames from './FilmReferenceFrames.jsx';
 
@@ -201,7 +202,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
   const set = (name, value) => setSettings((previous) => ({ ...previous, [name]: value }));
 
   return (
-    <form onSubmit={submit} className="space-y-4 text-sm">
+    <form onSubmit={submit} aria-describedby={error ? `${fieldId}-error` : undefined} className="space-y-4 text-sm">
       <p className="text-port-text-muted">This makes a new performance that follows the rehearsal’s blocking. It does not edit the rehearsal. The result joins this shot as a new take; the chosen take, picture and sound stay as they are.</p>
       <Choice label="Motion from" value={source} disabled={pending} onChange={setSource} options={data.motionTakes.map((take) => [take.filename, take.label])} />
       {blockedTake && <p role="status" className="text-port-warning">{blockedTake}</p>}
@@ -240,7 +241,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
       {current && <Preview preview={current} />}
       <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={current?.promptAdditions ?? null} refused={Boolean(error)} disabled={pending} />
       {current?.blockers.map((item) => <p key={item.code} role="status" className="text-port-warning">{item.message}</p>)}
-      {error && <p role="alert" className="text-port-error">{error}</p>}
+      <FormAlert id={`${fieldId}-error`} as="p" className="text-port-error">{error}</FormAlert>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="port-btn port-btn-secondary" disabled={invalid || pending} onClick={runPreview}>{preview && !current ? 'Preview again' : 'Preview request'}</button>
         <button type="submit" className="port-btn port-btn-primary" disabled={!canSubmit}>{pending ? 'Working…' : current && current.cost.credits !== null ? `Upload and generate for ${credits(current.cost.credits)}` : 'Upload and generate'}</button>

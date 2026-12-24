@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { Layers, Plus, Trash2 } from '../icons';
 import { createMoaPreset, deleteMoaPreset, listMoaPresets, updateMoaPreset } from '../../services/apiProviders';
@@ -6,6 +6,7 @@ import { filterSelectableModels } from '../../lib/providers/providerModels';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { formatCount } from '../../lib/formatters';
 import { FormField } from '../ui/FormField';
+import FormAlert from '../ui/FormAlert';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CopyableId from '../ui/CopyableId';
@@ -97,6 +98,7 @@ function MemberFields({ label, member, apiProviders, onChange, withTemperature }
 
 function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instructions, onSaved }) {
   const navigate = useNavigate();
+  const errorId = useId();
   const [draft, setDraft] = useState(() => (preset ? toDraft(preset) : blankDraft()));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -118,7 +120,7 @@ function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instruction
   };
 
   return (
-    <form onSubmit={save} className="bg-port-bg border border-port-border rounded-lg p-3 space-y-3">
+    <form onSubmit={save} aria-describedby={error ? errorId : undefined} className="bg-port-bg border border-port-border rounded-lg p-3 space-y-3">
       <h3 className="text-sm font-semibold text-white">{preset ? `Edit ${preset.name}` : 'New MoA preset'}</h3>
       <div className="grid gap-2 sm:grid-cols-2">
         <FormField label="Name">
@@ -183,7 +185,7 @@ function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instruction
         </details>
       )}
 
-      {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
+      <FormAlert as="p" id={errorId} className="text-sm text-port-error">{error}</FormAlert>
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={saving || !complete} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : 'Save preset'}

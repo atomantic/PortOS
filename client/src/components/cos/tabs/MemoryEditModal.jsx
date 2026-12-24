@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, Save, Archive, Lock } from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
+import FormAlert from '../../ui/FormAlert';
 import Modal from '../../ui/Modal';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';
@@ -144,8 +145,8 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {latest.error && <p role="alert" className="text-port-error">{latest.error.message || 'Unable to refresh memory'} <button type="button" onClick={latest.refetch} className="ml-2 rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-300 hover:bg-port-border/70 focus:outline-hidden focus:ring-2 focus:ring-port-accent">Retry memory</button></p>}
+        <form onSubmit={handleSubmit} aria-describedby={latest.error ? 'memory-edit-error' : undefined} className="space-y-4">
+          {latest.error && <FormAlert id="memory-edit-error" as="p" className="text-port-error">{latest.error.message || 'Unable to refresh memory'} <button type="button" onClick={latest.refetch} className="ml-2 rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-300 hover:bg-port-border/70 focus:outline-hidden focus:ring-2 focus:ring-port-accent">Retry memory</button></FormAlert>}
           {!loaded && !latest.error && <p role="status">Loading memory…</p>}
           {readOnly && (
             <Banner tone="info" icon={Lock} title="Read-only Persistent Mind memory">

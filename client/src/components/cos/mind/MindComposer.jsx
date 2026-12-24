@@ -3,6 +3,7 @@ import { Link } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import { ArrowUp, ImagePlus, RefreshCw, X } from '../../icons';
 import LimitedTextarea from '../../ui/LimitedTextarea';
+import FormAlert from '../../ui/FormAlert';
 import FilePickerButton from '../../ui/FilePickerButton';
 import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
 import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
@@ -31,10 +32,11 @@ export default function MindComposer({
   handleMessageKeyDown,
   selectedPreset,
 }) {
+  const errorIds = [submitError ? 'mind-submit-error' : null, messageImageError ? 'mind-image-error' : null].filter(Boolean).join(' ') || undefined;
   return (
     <form onSubmit={submitMessage} className="shrink-0 border-t border-port-border bg-port-card/95 px-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4">
-      {submitError && <p role="alert" className="mt-2 text-sm text-port-error">{submitError} — Retry uses the same id, so it will not duplicate the input.</p>}
-      {messageImageError && <p role="alert" className="mt-2 text-sm text-port-error">{messageImageError}</p>}
+      <FormAlert id="mind-submit-error" as="p" className="mt-2 text-sm text-port-error">{submitError ? `${submitError} — Retry uses the same id, so it will not duplicate the input.` : ''}</FormAlert>
+      <FormAlert id="mind-image-error" as="p" className="mt-2 text-sm text-port-error">{messageImageError}</FormAlert>
       {imageAttachmentsUnavailable && (
         <p className="mt-2 text-xs text-port-text-muted">
           Image attachments are unavailable for this Mind profile. {imageCapabilityGuidance || 'Choose a vision-capable provider or model in'}{' '}
@@ -78,7 +80,7 @@ export default function MindComposer({
           {messageImagesUploading ? <RefreshCw size={17} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={18} aria-hidden="true" />}
         </FilePickerButton>
         <label htmlFor="mind-input-text" className="sr-only">Message</label>
-        <div className="min-w-0 flex-1"><LimitedTextarea autoSize requireLimit limit={limits?.message} id="mind-input-text" value={messageText} onChange={(event) => changeMessageText(event.target.value)} onKeyDown={handleMessageKeyDown} rows={1} className="min-h-[36px] max-h-[40vh] w-full overflow-y-auto bg-transparent py-2 text-sm leading-5 text-port-text outline-none placeholder:text-port-text-muted" placeholder="Message Persistent Mind" /></div>
+        <div className="min-w-0 flex-1"><LimitedTextarea autoSize requireLimit limit={limits?.message} id="mind-input-text" aria-invalid={Boolean(submitError || messageImageError) || undefined} aria-describedby={errorIds} value={messageText} onChange={(event) => changeMessageText(event.target.value)} onKeyDown={handleMessageKeyDown} rows={1} className="min-h-[36px] max-h-[40vh] w-full overflow-y-auto bg-transparent py-2 text-sm leading-5 text-port-text outline-none placeholder:text-port-text-muted" placeholder="Message Persistent Mind" /></div>
         <button type="submit" disabled={(!messageText.trim() && messageImages.length === 0) || submitting || messageImagesUploading || overMindLimit(messageText, limits?.message)} aria-label={submitting ? 'Sending message' : submitError ? 'Retry' : selectedPreset ? `Send with ${selectedPreset.label}` : 'Send message'} title={overMindLimit(messageText, limits?.message) ? 'Message exceeds the limit or limits are unavailable' : selectedPreset ? `Send this one message with ${selectedPreset.label}` : undefined} className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:bg-port-border disabled:text-port-text-muted ${selectedPreset ? 'bg-port-warning text-port-on-warning hover:bg-port-warning/85' : 'bg-port-accent text-port-on-accent hover:bg-port-accent/85'}`}>
           {submitting ? <RefreshCw size={17} className="animate-spin" aria-hidden="true" /> : <ArrowUp size={19} strokeWidth={2.5} aria-hidden="true" />}
         </button>

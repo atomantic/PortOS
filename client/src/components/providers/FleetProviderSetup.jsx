@@ -333,8 +333,15 @@ export default function FleetProviderSetup({
 
       {activeTab === 'host' && <FleetHostSetup onConfigured={onConfigured} />}
 
-      {activeTab === 'client' && (
-        <form onSubmit={submit} className="space-y-4">
+      {activeTab === 'client' && (() => {
+        const selfHostErrorId = 'fleet-setup-self-host-error';
+        const formErrorId = 'fleet-setup-form-error';
+        const clientDescribedBy = [
+          selfHostReadFailed && !endpointInput && selfHostErrorId,
+          error && formErrorId,
+        ].filter(Boolean).join(' ') || undefined;
+        return (
+        <form onSubmit={submit} aria-describedby={clientDescribedBy} className="space-y-4">
           <Banner tone="info" icon={Network}>
             {selfHost
               ? (selfHostLoading
@@ -468,13 +475,13 @@ export default function FleetProviderSetup({
           )}
 
           {selfHostReadFailed && !endpointInput && (
-            <Banner tone="error" actions={(
+            <Banner id={selfHostErrorId} tone="error" actions={(
               <button type="button" onClick={() => setSelfHostAttempt((n) => n + 1)} className="min-h-[44px] px-2 underline">Retry</button>
             )}>
               Could not read this machine's model host status.
             </Banner>
           )}
-          {error && <Banner tone="error">{error}</Banner>}
+          {error && <Banner id={formErrorId} tone="error">{error}</Banner>}
 
           <div className="flex items-center justify-between gap-3 pt-2">
             <Link to="/instances" className="text-sm text-port-accent hover:underline">Manage peers</Link>
@@ -489,7 +496,8 @@ export default function FleetProviderSetup({
             </button>
           </div>
         </form>
-      )}
+        );
+      })()}
 
       {activeTab === 'verify' && (
         <div className="space-y-4 text-sm text-gray-300">

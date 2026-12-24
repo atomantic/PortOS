@@ -1,6 +1,7 @@
 import { inputXsClass as inputCls } from './controlClasses.js';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ListMusic, Plus, Trash2, Upload } from '../icons';
+import FormAlert from '../ui/FormAlert';
 import Modal from '../ui/Modal.jsx';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
 import { round3 } from '../../../../server/lib/primitives/roundNumber.js';
@@ -34,6 +35,7 @@ function nudgeWordBoundary(words, index, deltaSec) {
 }
 
 function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
+  const errorId = useId();
   const [error, setError] = useState('');
   const submit = (event) => {
     event.preventDefault();
@@ -56,7 +58,7 @@ function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
     <details className="basis-full min-w-0">
       <summary className="cursor-pointer min-h-[44px] pointer-fine:sm:min-h-0">Exact word times · line {lineNumber}</summary>
       <form onSubmit={submit}>
-        <fieldset disabled={disabled} className="min-w-0 space-y-1">
+        <fieldset disabled={disabled} aria-describedby={error ? errorId : undefined} className="min-w-0 space-y-1">
           <p className="text-port-text-muted">Seconds on the song clock. Save this line’s word times together; line bounds stay unchanged.</p>
           {cue.words.map((word, index) => (
             <div key={`${index}-${word.startSec}-${word.endSec}`} className="flex flex-wrap items-center gap-2">
@@ -74,7 +76,7 @@ function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
               })}
             </div>
           ))}
-          {error && <p role="alert" className="text-port-error">{error}</p>}
+          <FormAlert as="p" id={errorId} className="text-port-error">{error}</FormAlert>
           <button type="submit" className="min-h-[44px] text-port-accent">Save word times for line {lineNumber}</button>
         </fieldset>
       </form>

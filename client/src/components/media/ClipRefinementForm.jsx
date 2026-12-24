@@ -5,6 +5,7 @@
  */
 import { useId, useRef, useState } from 'react';
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
+import FormAlert from '../ui/FormAlert.jsx';
 import { formatUsd } from '../../lib/formatters.js';
 
 const field = 'min-h-11 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-port-text';
@@ -99,7 +100,7 @@ export default function ClipRefinementForm({ data, onPreview, onSubmit, onQueued
   const setLightingField = (name) => (event) => setLighting((value) => ({ ...value, [name]: event.target.value }));
 
   return (
-    <form onSubmit={submit} className="space-y-4 text-sm">
+    <form onSubmit={submit} aria-describedby={error ? `${fieldId}-error` : undefined} className="space-y-4 text-sm">
       <video controls playsInline preload="metadata" aria-label="Source clip"
         src={`/data/videos/${encodeURIComponent(data.source.filename)}`} className="max-h-64 w-full rounded bg-black" />
       <p className="text-port-text-muted">The result is a new take. The original, its sound and the shot's chosen take stay as they are until you pick it. Only the images you add are sent.</p>
@@ -158,7 +159,7 @@ export default function ClipRefinementForm({ data, onPreview, onSubmit, onQueued
           I accept an unpriced render
         </label>
       )}
-      {error && <p role="alert" className="text-port-error">{error}</p>}
+      <FormAlert id={`${fieldId}-error`} as="p" className="text-port-error">{error}</FormAlert>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="port-btn port-btn-secondary" disabled={invalid || pending} onClick={runPreview}>
           {preview && !current ? 'Preview again' : 'Preview request'}
