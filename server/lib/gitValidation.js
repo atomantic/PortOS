@@ -63,5 +63,7 @@ export const submoduleStatusQuerySchema = z.object({
 export const submoduleUpdateSchema = z.object({
   path: z.string().trim().min(1).max(4096),
   repoPath: optionalRepoPath,
-  commit: z.boolean().optional().default(false)
+  commit: z.boolean().optional().default(false),
+  // Record the pointer the checkout already has, without fetching or moving it (see commitSubmodulePointer).
+  commitOnly: z.boolean().optional().default(false)
 });

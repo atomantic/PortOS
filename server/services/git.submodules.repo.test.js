@@ -3,7 +3,7 @@ import { writeFile } from 'fs/promises';
 import { join } from 'path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
-import { getSubmodules, updateSubmodule } from './gitSubmodules.js';
+import { commitSubmodulePointer, getSubmodules, updateSubmodule } from './gitSubmodules.js';
 
 // Real Git, with temporary repositories only. The submodule is a local clone, so
 // git refuses its file transport unless it is allowed. `updateSubmodule` builds its
@@ -135,6 +135,40 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('submodule row state against real reposi
     const [committed] = await getSubmodules(app.repo);
     expect(committed).toMatchObject({ pointerStaged: false });
     expect(await git(['rev-parse', `HEAD:${SUB}`], app.repo)).toBe(mainTip);
+  });
+
+  it('commits a staged pointer as staged when the remote has moved on, and leaves the checkout alone', async () => {
+    const { dep, app } = await setup();
+    const stagedTip = await advanceMain(dep, app);
+    await git(['add', SUB], app.repo);
+    await writeFile(join(dep.repo, 'later.txt'), 'later\n');
+    await commitAll(dep.repo, 'later work');
+    await git(['push', 'origin', 'main'], dep.repo);
+    // Another file the user staged for their own commit must stay out of the pointer commit.
+    await writeFile(join(app.repo, 'notes.txt'), 'notes\n');
+    await git(['add', 'notes.txt'], app.repo);
+
+    const result = await commitSubmodulePointer(SUB, { repoPath: app.repo });
+
+    expect(result).toMatchObject({ committed: true, newCommit: stagedTip.slice(0, 7) });
+    expect(await git(['rev-parse', `HEAD:${SUB}`], app.repo)).toBe(stagedTip);
+    expect(await git(['rev-parse', 'HEAD'], join(app.repo, SUB))).toBe(stagedTip);
+    expect(await git(['show', '--name-only', '--format=', 'HEAD'], app.repo)).toBe(SUB);
+    expect(await git(['diff', '--cached', '--name-only'], app.repo)).toBe('notes.txt');
+  });
+
+  it('commits a staged local submodule commit that was never pushed', async () => {
+    const { app } = await setup();
+    const subRepo = join(app.repo, SUB);
+    await writeFile(join(subRepo, 'local.txt'), 'local\n');
+    const localTip = await commitAll(subRepo, 'local work');
+    await git(['add', SUB], app.repo);
+
+    const result = await commitSubmodulePointer(SUB, { repoPath: app.repo });
+
+    expect(result).toMatchObject({ committed: true, newCommit: localTip.slice(0, 7) });
+    expect(await git(['rev-parse', `HEAD:${SUB}`], app.repo)).toBe(localTip);
+    expect(await git(['rev-parse', 'HEAD'], subRepo)).toBe(localTip);
   });
 
   it('reports a new submodule as staged when HEAD has no entry for it', async () => {

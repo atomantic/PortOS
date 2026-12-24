@@ -8,7 +8,9 @@ import BrailleSpinner from '../../BrailleSpinner';
 import { getSubmodules, updateSubmodule } from '../../../services/apiGit.js';
 import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 
-/** A pointer is staged but not committed (a commit that failed leaves it so), or the checkout is on the newest remote commit while the repo points at another one. (`behind` is null when the remote could not be checked. A checkout with commits of its own is not behind either, but committing it here would first move it to the remote commit.) */
+/**
+ * The pointer is ready to commit as the checkout has it: it is staged but not committed (a commit that failed leaves it so), or the checkout is on the newest remote commit while the repo points at another one. Commit records it with `commitOnly`, which fetches and moves nothing, so a remote that has moved on is never taken in. (`behind` is null when the remote could not be checked.)
+ */
 const isUncommitted = (sub) => sub.initialized && !sub.conflicted && (sub.pointerStaged || (sub.outOfSync && sub.behind === 0 && sub.currentCommit === sub.latestCommit));
 
 /** Whether a submodule's checkout differs from what its remote default branch has. */
@@ -95,35 +97,39 @@ export default function SubmodulesTab({ repoPath }) {
 
   useEffect(() => { loadSubmodules(); }, [loadSubmodules]);
 
-  // The server updates and commits in one request, so a commit left over from an earlier update sends the same one.
+  // Commit on a row whose pointer is ready records that pointer only (`commitOnly`): the
+  // server neither fetches nor moves the checkout, and the row keeps what it knew about the remote.
+  // Update moves the checkout to the remote branch, and with the commit switch on it commits that.
   const handleUpdate = async (sub) => {
     const subPath = sub.path;
     const committing = isUncommitted(sub);
     setUpdating(subPath);
-    const result = await updateSubmodule(subPath, { repoPath, commit: committing || commitAfterUpdate })
-      .catch(() => null);
+    const options = committing
+      ? { repoPath, commit: true, commitOnly: true }
+      : { repoPath, commit: commitAfterUpdate };
+    const result = await updateSubmodule(subPath, options).catch(() => null);
     if (result?.success) {
       // The note comes from the server's own outcome, not from the toggle — the
       // toggle can be flipped mid-batch, and only the server knows what it did.
+      const pointerCleared = result.committed || result.commitSkipped === 'no-changes';
       if (!committing) toast.success(`Updated ${subPath} to ${result.newCommit}${result.commitNote ? ` — ${result.commitNote}` : ''}`);
       else if (result.commitSkipped === 'not-on-default-branch') toast.error(`${subPath}: ${result.commitNote}`);
       else toast.success(`${subPath}: ${result.commitNote}`);
-      setSubmodules(prev => prev.map(s =>
-        s.path === subPath
-          ? {
-            ...s,
-            currentCommit: result.newCommit,
-            latestCommit: result.newCommit,
-            behind: 0,
-            fetched: true,
-            outOfSync: result.outOfSync,
-            // A commit, or nothing left to commit, clears the staged pointer; a skipped commit leaves it staged.
-            pointerStaged: (result.committed || result.commitSkipped === 'no-changes') ? false : s.pointerStaged,
-            initialized: true,
-            conflicted: false
-          }
-          : s
-      ));
+      setSubmodules(prev => prev.map(s => {
+        if (s.path !== subPath) return s;
+        if (committing) return { ...s, outOfSync: result.outOfSync, pointerStaged: pointerCleared ? false : s.pointerStaged };
+        return {
+          ...s,
+          currentCommit: result.newCommit,
+          latestCommit: result.newCommit,
+          behind: 0,
+          fetched: true,
+          outOfSync: result.outOfSync,
+          pointerStaged: pointerCleared ? false : s.pointerStaged,
+          initialized: true,
+          conflicted: false
+        };
+      }));
     }
     if (!batchUpdating.current) setUpdating(null);
   };

@@ -278,6 +278,17 @@ async function commitSubmoduleBump(root, subPath, newCommit) {
 }
 
 /**
+ * Throws a 400 unless `subPath` is a submodule of the repo. Owns the known-submodule
+ * invariant for every caller, so the route doesn't have to re-list the submodules.
+ */
+async function assertKnownSubmodule(root, subPath) {
+  const knownPaths = await getSubmodulePaths(root);
+  if (!knownPaths.includes(subPath)) {
+    throw new ServerError(`Unknown submodule path: ${subPath}`, { status: 400, code: 'VALIDATION_ERROR' });
+  }
+}
+
+/**
  * Update a specific submodule to the latest remote version.
  * @param {string} subPath - Repo-relative submodule path
  * @param {object} [options]
@@ -288,12 +299,7 @@ async function commitSubmoduleBump(root, subPath, newCommit) {
  */
 export async function updateSubmodule(subPath, { repoPath, commit: shouldCommit = false } = {}) {
   const root = repoPath || PATHS.root;
-  // Owns the known-submodule invariant for every caller — thrown as a ServerError
-  // so the route doesn't have to re-list the submodules just to answer with a 400.
-  const knownPaths = await getSubmodulePaths(root);
-  if (!knownPaths.includes(subPath)) {
-    throw new ServerError(`Unknown submodule path: ${subPath}`, { status: 400, code: 'VALIDATION_ERROR' });
-  }
+  await assertKnownSubmodule(root, subPath);
   console.log(`📦 Updating submodule ${subPath}...`);
   const updateArgs = ['submodule', 'update', '--init', '--recursive', '--remote', subPath];
   // A submodule's lock lives in `.git/modules/<subPath>/`, which every worktree
@@ -318,4 +324,25 @@ export async function updateSubmodule(subPath, { repoPath, commit: shouldCommit 
   const bump = await commitSubmoduleBump(root, subPath, newCommit);
   // A commit, or nothing left to commit, means that the repo points here now.
   return { newCommit, ...bump, outOfSync: outOfSync && bump.commitSkipped === 'not-on-default-branch' };
+}
+
+/**
+ * Record the pointer the submodule checkout already has, on the default branch.
+ * Unlike `updateSubmodule`, nothing is fetched or moved: a remote that has moved on,
+ * or a local commit that was never pushed, is committed as the checkout has it, and
+ * a pointer staged earlier is not replaced by a newer remote commit.
+ * @param {string} subPath - Repo-relative submodule path
+ * @param {object} [options]
+ * @param {string} [options.repoPath] - Repo root; defaults to the PortOS checkout.
+ * @returns {Promise<{newCommit: string|null, outOfSync: boolean} & SubmoduleCommitResult>}
+ */
+export async function commitSubmodulePointer(subPath, { repoPath } = {}) {
+  const root = repoPath || PATHS.root;
+  await assertKnownSubmodule(root, subPath);
+  // `git add` on the submodule stages the checkout's HEAD, so the commit takes exactly what the row shows as Current.
+  const head = await execGitSafe(['rev-parse', '--short=7', 'HEAD'], join(root, subPath));
+  const newCommit = head.exitCode === 0 ? head.stdout.trim() : null;
+  const bump = await commitSubmoduleBump(root, subPath, newCommit);
+  const status = await execGit(['submodule', 'status', subPath], root);
+  return { newCommit, ...bump, outOfSync: parseSubmoduleStatusLine(status.stdout)?.statusChar === '+' };
 }

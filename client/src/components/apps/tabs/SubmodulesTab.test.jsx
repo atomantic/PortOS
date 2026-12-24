@@ -80,7 +80,31 @@ describe('SubmodulesTab', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
 
       expect(await screen.findByText('up to date')).toBeInTheDocument();
-      expect(mockUpdateSubmodule).toHaveBeenLastCalledWith('lib/dep', { repoPath: REPO, commit: true });
+      expect(mockUpdateSubmodule).toHaveBeenLastCalledWith('lib/dep', { repoPath: REPO, commit: true, commitOnly: true });
+    });
+
+    it('keeps a behind row behind after Commit, and offers Update for it', async () => {
+      const BEHIND_STAGED = { ...STAGED, latestCommit: 'ccccccc', behind: 2, trackingRef: 'origin/trunk' };
+      mockGetSubmodules.mockResolvedValue({ submodules: [BEHIND_STAGED], defaultBranch: 'trunk' });
+      mockUpdateSubmodule.mockResolvedValueOnce({ success: true, newCommit: 'bbbbbbb', committed: true, outOfSync: false, commitNote: 'committed on trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Commit' }));
+
+      expect(await screen.findByText('2 behind')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+      expect(screen.queryByText('up to date')).not.toBeInTheDocument();
+    });
+
+    it('takes the commit-only path for a staged row inside Update All', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [STAGED], defaultBranch: 'trunk' });
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: true, outOfSync: false, commitNote: 'committed on trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+      await screen.findByText('Pointer staged, not committed');
+      fireEvent.click(screen.getByRole('switch'));
+      fireEvent.click(screen.getByRole('button', { name: /Update All/ }));
+
+      await waitFor(() => expect(mockUpdateSubmodule).toHaveBeenCalledWith('lib/dep', { repoPath: REPO, commit: true, commitOnly: true }));
     });
 
     it('names the branch the row compares with', async () => {
@@ -116,7 +140,7 @@ describe('SubmodulesTab', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
       expect(await screen.findByText('up to date')).toBeInTheDocument();
-      expect(mockUpdateSubmodule).toHaveBeenLastCalledWith('lib/dep', { repoPath: REPO, commit: true });
+      expect(mockUpdateSubmodule).toHaveBeenLastCalledWith('lib/dep', { repoPath: REPO, commit: true, commitOnly: true });
       expect(mockToast.success).toHaveBeenLastCalledWith('lib/dep: committed on trunk');
     });
 
