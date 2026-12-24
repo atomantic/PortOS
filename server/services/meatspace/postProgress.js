@@ -372,12 +372,23 @@ export async function getPostProgress({ days = 90, history } = {}) {
     const compat = benchmarkCompatibility(s);
     if (compat === 'compatible') {
       pushMetricSeries(benchmarkMap, 'benchmark', date, s.score, null, null);
+      // Aggregate each protocol domain once per compatible session using uniform
+      // protocol weighting so multiple same-domain tasks never inflate session counts.
+      const sessionDomains = new Map();
       for (const task of s.tasks || []) {
         const domain = benchmarkTaskDomain(task);
         if (!domain) continue;
+        let bucket = sessionDomains.get(domain);
+        if (!bucket) { bucket = { scores: [], accs: [], resp: [] }; sessionDomains.set(domain, bucket); }
+        if (typeof task.score === 'number' && !Number.isNaN(task.score)) bucket.scores.push(task.score);
         const acc = deriveTaskAccuracy(task);
+        if (acc != null) bucket.accs.push(acc);
         const resp = deriveTaskAvgResponseMs(task);
-        pushMetricSeries(benchmarkDomainMap, domain, date, task.score, acc, resp);
+        if (resp != null) bucket.resp.push(resp);
+      }
+      for (const [domain, bucket] of sessionDomains) {
+        const domainScore = bucket.scores.length ? Math.round(mean(bucket.scores)) : null;
+        pushMetricSeries(benchmarkDomainMap, domain, date, domainScore, mean(bucket.accs), mean(bucket.resp));
       }
     } else if (compat === 'legacy') {
       benchmarkExcludedCount += 1;
@@ -447,7 +458,52 @@ export async function getPostProgress({ days = 90, history } = {}) {
 
   const benchmarkByDay = (finalizeMetricSeries(benchmarkMap).benchmark || [])
     .map(({ date, score, count }) => ({ date, score, sessions: count }));
-  const benchmarkByDomain = finalizeMetricSeries(benchmarkDomainMap);
+  const benchmarkByDomain = Object.fromEntries(
+    Object.entries(finalizeMetricSeries(benchmarkDomainMap)).map(([domain, rows]) => [
+      domain,
+      rows.map(({ date, score, accuracy, avgResponseMs, count }) => ({
+        date,
+        score,
+        accuracy,
+        avgResponseMs,
+        sessions: count,
+      })),
+    ])
+  );
+
+  // Derive actual non-benchmark training exposure over the inclusive interval
+  // between comparable baseline and retest so transfer metrics never conflate
+  // benchmark runs with training or lose older practice outside `days`.
+  const scoredBenchmarkDays = benchmarkByDay.filter(
+    (row) => typeof row.date === 'string' && typeof row.score === 'number' && !Number.isNaN(row.score)
+  );
+  let benchmarkTrainingExposure = null;
+  if (scoredBenchmarkDays.length >= 2) {
+    const fromDate = scoredBenchmarkDays[0].date;
+    const toDate = scoredBenchmarkDays[scoredBenchmarkDays.length - 1].date;
+    const exposureByDomain = {};
+    const recordExposure = (domain) => {
+      if (typeof domain !== 'string' || !domain || domain === 'undefined') return;
+      exposureByDomain[domain] = (exposureByDomain[domain] || 0) + 1;
+    };
+    for (const s of allSessions) {
+      if (benchmarkCompatibility(s) !== null) continue;
+      const date = recordDayKey(s, timezone);
+      if (!date || date < fromDate || date > toDate) continue;
+      const sessionDomains = new Set();
+      for (const task of s.tasks || []) {
+        if (typeof task?.module === 'string' && task.module) sessionDomains.add(task.module);
+      }
+      for (const domain of sessionDomains) recordExposure(domain);
+    }
+    for (const e of allTraining) {
+      const date = recordDayKey(e, timezone);
+      if (!date || date < fromDate || date > toDate) continue;
+      const task = trainingEntryTask(e);
+      if (typeof task?.module === 'string' && task.module) recordExposure(task.module);
+    }
+    benchmarkTrainingExposure = { fromDate, toDate, byDomain: exposureByDomain };
+  }
 
   const sessionMs = sessions.reduce((sum, s) => sum + (s.durationMs || 0), 0);
   const trainingMs = training.reduce((sum, e) => sum + (e.totalMs || 0), 0);
@@ -503,6 +559,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
         byDay: benchmarkByDay,
         byDomain: benchmarkByDomain,
         excludedCount: benchmarkExcludedCount,
+        trainingExposure: benchmarkTrainingExposure,
       },
     },
     totals: {

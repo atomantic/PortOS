@@ -171,16 +171,16 @@ describe('summarizeBenchmark', () => {
       ],
       byDomain: {
         'mental-math': [
-          { date: '2026-07-05', score: 68, count: 1 },
-          { date: '2026-08-20', score: 82, count: 2 },
+          { date: '2026-07-05', score: 68, sessions: 1 },
+          { date: '2026-08-20', score: 82, sessions: 2 },
         ],
         cognitive: [
-          { date: '2026-07-05', score: 72, count: 1 },
-          { date: '2026-08-20', score: 86, count: 2 },
+          { date: '2026-07-05', score: 72, sessions: 1 },
+          { date: '2026-08-20', score: 86, sessions: 2 },
         ],
         'private-secret-domain': [
-          { date: '2026-07-05', score: 10, count: 1 },
-          { date: '2026-08-20', score: 99, count: 1 },
+          { date: '2026-07-05', score: 10, sessions: 1 },
+          { date: '2026-08-20', score: 99, sessions: 1 },
         ],
       },
       excludedCount: 3,
@@ -258,33 +258,37 @@ describe('summarizeBenchmark', () => {
 });
 
 describe('summarizeTransfer', () => {
-  it('computes domain deltas, trained domain count, both-improved flag, and untrained domain transfer delta', () => {
-    const benchmark = summarizeBenchmark({
-      protocolId: 'post-foundation-battery',
-      protocolVersion: 1,
-      scorerVersion: 'post-deterministic-v2',
-      byDay: [
+  const twoDayBenchmark = summarizeBenchmark({
+    protocolId: 'post-foundation-battery',
+    protocolVersion: 1,
+    scorerVersion: 'post-deterministic-v2',
+    byDay: [
+      { date: '2026-07-01', score: 70, sessions: 1 },
+      { date: '2026-08-20', score: 82, sessions: 1 },
+    ],
+    byDomain: {
+      'mental-math': [
         { date: '2026-07-01', score: 70, sessions: 1 },
-        { date: '2026-08-20', score: 82, sessions: 1 },
+        { date: '2026-08-20', score: 86, sessions: 1 },
       ],
-      byDomain: {
-        'mental-math': [
-          { date: '2026-07-01', score: 70, count: 1 },
-          { date: '2026-08-20', score: 86, count: 1 },
-        ],
-        cognitive: [
-          { date: '2026-07-01', score: 70, count: 1 },
-          { date: '2026-08-20', score: 78, count: 1 },
-        ],
-      },
-      excludedCount: 0,
-    });
+      cognitive: [
+        { date: '2026-07-01', score: 70, sessions: 1 },
+        { date: '2026-08-20', score: 78, sessions: 1 },
+      ],
+    },
+    excludedCount: 0,
+  });
 
+  it('computes domain deltas, trained domain count, both-improved flag, and untrained domain transfer delta when trained in only one domain', () => {
     // Trained only mental-math and memory (+ unknown domain dropped); cognitive is untrained.
-    expect(summarizeTransfer(benchmark, {
-      'mental-math': [{ date: '2026-08-19', score: 85 }],
-      memory: [{ date: '2026-08-19', score: null, accuracy: 0.8 }],
-      'private-user-domain': [{ date: '2026-08-19', score: 100 }],
+    expect(summarizeTransfer(twoDayBenchmark, {
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: {
+        'mental-math': 4,
+        memory: 2,
+        'private-user-domain': 9,
+      },
     })).toEqual({
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: 2,
@@ -293,9 +297,13 @@ describe('summarizeTransfer', () => {
     });
 
     // When both benchmark domains were trained, untrainedDomainBenchmarkDelta is null.
-    expect(summarizeTransfer(benchmark, {
-      'mental-math': [{ date: '2026-08-19', score: 85 }],
-      cognitive: [{ date: '2026-08-19', score: 80 }],
+    expect(summarizeTransfer(twoDayBenchmark, {
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: {
+        'mental-math': 4,
+        cognitive: 3,
+      },
     })).toEqual({
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: 2,
@@ -304,7 +312,40 @@ describe('summarizeTransfer', () => {
     });
   });
 
-  it('returns null transfer indicators when fewer than two compatible benchmark days exist', () => {
+  it('handles benchmark-only runs with zero non-benchmark training without classifying benchmark domains as trained', () => {
+    expect(summarizeTransfer(twoDayBenchmark, {
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: {},
+    })).toEqual({
+      benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+      trainedDomainsCount: 0,
+      bothBenchmarkDomainsImproved: true,
+      untrainedDomainBenchmarkDelta: 12,
+    });
+  });
+
+  it('returns null exposure metrics when exposure/history cannot be established or fewer than two benchmark days exist', () => {
+    // Missing/null exposure on a valid two-day benchmark -> deltas remain, exposure metrics are null.
+    expect(summarizeTransfer(twoDayBenchmark, null)).toEqual({
+      benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+      trainedDomainsCount: null,
+      bothBenchmarkDomainsImproved: true,
+      untrainedDomainBenchmarkDelta: null,
+    });
+
+    // Mismatched interval dates -> exposure cannot be established for this baseline-to-retest span.
+    expect(summarizeTransfer(twoDayBenchmark, {
+      fromDate: '2026-07-21',
+      toDate: '2026-08-20',
+      byDomain: { 'mental-math': 2 },
+    })).toEqual({
+      benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+      trainedDomainsCount: null,
+      bothBenchmarkDomainsImproved: true,
+      untrainedDomainBenchmarkDelta: null,
+    });
+
     const emptyBenchmark = summarizeBenchmark({
       protocolId: 'post-foundation-battery',
       protocolVersion: 1,
@@ -314,17 +355,19 @@ describe('summarizeTransfer', () => {
       excludedCount: 0,
     });
     expect(summarizeTransfer(emptyBenchmark, {
-      'mental-math': [{ date: '2026-08-19', score: 85 }],
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: { 'mental-math': 2 },
     })).toEqual({
       benchmarkDomainDeltas: { 'mental-math': null, cognitive: null },
-      trainedDomainsCount: 1,
+      trainedDomainsCount: null,
       bothBenchmarkDomainsImproved: null,
       untrainedDomainBenchmarkDelta: null,
     });
 
-    expect(summarizeTransfer(null, {})).toEqual({
+    expect(summarizeTransfer(null, null)).toEqual({
       benchmarkDomainDeltas: { 'mental-math': null, cognitive: null },
-      trainedDomainsCount: 0,
+      trainedDomainsCount: null,
       bothBenchmarkDomainsImproved: null,
       untrainedDomainBenchmarkDelta: null,
     });
@@ -341,17 +384,21 @@ describe('summarizeTransfer', () => {
       ],
       byDomain: {
         'mental-math': [
-          { date: '2026-07-01', score: 70, count: 1 },
-          { date: '2026-08-20', score: 80, count: 1 },
+          { date: '2026-07-01', score: 70, sessions: 1 },
+          { date: '2026-08-20', score: 80, sessions: 1 },
         ],
         cognitive: [
-          { date: '2026-07-01', score: 80, count: 1 },
-          { date: '2026-08-20', score: 70, count: 1 },
+          { date: '2026-07-01', score: 80, sessions: 1 },
+          { date: '2026-08-20', score: 70, sessions: 1 },
         ],
       },
       excludedCount: 0,
     });
-    expect(summarizeTransfer(mixed, { 'mental-math': [{ date: '2026-08-19', score: 80 }] })).toEqual({
+    expect(summarizeTransfer(mixed, {
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: { 'mental-math': 2 },
+    })).toEqual({
       benchmarkDomainDeltas: { 'mental-math': 10, cognitive: -10 },
       trainedDomainsCount: 1,
       bothBenchmarkDomainsImproved: false,
@@ -417,19 +464,27 @@ describe('buildPortosMetricsReport', () => {
         ],
         byDomain: {
           'mental-math': [
-            { date: '2026-07-10', score: 74, count: 1 },
-            { date: today, score: 90, count: 1 },
+            { date: '2026-07-10', score: 74, sessions: 1 },
+            { date: today, score: 90, sessions: 1 },
           ],
           cognitive: [
-            { date: '2026-07-10', score: 78, count: 1 },
-            { date: today, score: 86, count: 1 },
+            { date: '2026-07-10', score: 78, sessions: 1 },
+            { date: today, score: 86, sessions: 1 },
           ],
           'Secret benchmark domain': [
-            { date: '2026-07-10', score: 50, count: 1 },
-            { date: today, score: 100, count: 1 },
+            { date: '2026-07-10', score: 50, sessions: 1 },
+            { date: today, score: 100, sessions: 1 },
           ],
         },
         excludedCount: 1,
+        trainingExposure: {
+          fromDate: '2026-07-10',
+          toDate: today,
+          byDomain: {
+            'mental-math': 3,
+            'Secret exposure domain': 2,
+          },
+        },
       },
     },
     mastery: {
@@ -530,9 +585,29 @@ describe('buildPortosMetricsReport', () => {
       'Private Skill Label',
       'Secret custom drill',
       'Secret benchmark domain',
+      'Secret exposure domain',
     ]) {
       expect(serialized).not.toContain(forbidden);
     }
+
+    // When trainingExposure is absent, buildPortosMetricsReport does NOT fall back to windowed series.byDomain.
+    const withoutExposure = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        series: {
+          ...progress.series,
+          benchmark: { ...progress.series.benchmark, trainingExposure: null },
+        },
+      },
+      generatedAt: '2026-08-30T12:00:00.000Z',
+    });
+    expect(withoutExposure.post.learning.transfer).toEqual({
+      benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+      trainedDomainsCount: null,
+      bothBenchmarkDomainsImproved: true,
+      untrainedDomainBenchmarkDelta: null,
+    });
   });
 
   it('degrades only memory or skill retention when those sub-stores are null', () => {

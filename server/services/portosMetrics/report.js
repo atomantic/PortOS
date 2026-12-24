@@ -265,9 +265,11 @@ export function summarizeBenchmark(benchmark) {
 
 /**
  * Aggregate-only cross-domain transfer rollup built from the protocol benchmark
- * domain splits and the allowlisted trained domains in `series.byDomain`.
+ * domain splits and non-benchmark training exposure over the interval between
+ * comparable baseline and retest. Returns null exposure metrics when training
+ * exposure/history over that interval cannot be established.
  */
-export function summarizeTransfer(benchmark, byDomain) {
+export function summarizeTransfer(benchmark, trainingExposure = benchmark?.trainingExposure) {
   const summary = benchmark && typeof benchmark === 'object' && Array.isArray(benchmark.byDay)
     ? summarizeBenchmark(benchmark)
     : benchmark;
@@ -277,20 +279,37 @@ export function summarizeTransfer(benchmark, byDomain) {
     benchmarkDomainDeltas[domain] = finite(delta) ? delta : null;
   }
 
-  const trainedDomains = new Set();
-  if (byDomain && typeof byDomain === 'object') {
-    for (const [domain, points] of Object.entries(byDomain)) {
-      if (!BUILTIN_DOMAIN_SET.has(domain) || !Array.isArray(points)) continue;
-      if (points.some((point) => typeof point?.date === 'string')) {
-        trainedDomains.add(domain);
-      }
-    }
-  }
-
   const allDeltasPresent = POST_BENCHMARK_DOMAINS.every((domain) => finite(benchmarkDomainDeltas[domain]));
   const bothBenchmarkDomainsImproved = allDeltasPresent
     ? POST_BENCHMARK_DOMAINS.every((domain) => benchmarkDomainDeltas[domain] > 0)
     : null;
+
+  const rawExposureByDomain = trainingExposure && typeof trainingExposure === 'object'
+    && trainingExposure.byDomain && typeof trainingExposure.byDomain === 'object'
+    && !Array.isArray(trainingExposure.byDomain)
+    ? trainingExposure.byDomain
+    : null;
+  const exposureKnown = rawExposureByDomain !== null
+    && typeof summary?.firstDate === 'string'
+    && typeof summary?.latestDate === 'string'
+    && summary.firstDate < summary.latestDate
+    && (trainingExposure.fromDate == null || trainingExposure.fromDate === summary.firstDate)
+    && (trainingExposure.toDate == null || trainingExposure.toDate === summary.latestDate);
+
+  if (!exposureKnown) {
+    return {
+      benchmarkDomainDeltas,
+      trainedDomainsCount: null,
+      bothBenchmarkDomainsImproved,
+      untrainedDomainBenchmarkDelta: null,
+    };
+  }
+
+  const trainedDomains = new Set();
+  for (const [domain, count] of Object.entries(rawExposureByDomain)) {
+    if (!BUILTIN_DOMAIN_SET.has(domain)) continue;
+    if (finite(count) && count > 0) trainedDomains.add(domain);
+  }
 
   const untrainedDeltas = POST_BENCHMARK_DOMAINS
     .filter((domain) => !trainedDomains.has(domain))
@@ -398,7 +417,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
         skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,
         recallHorizons: summarizeRecallHorizons(progress.mastery),
         benchmark,
-        transfer: summarizeTransfer(benchmark, progress.series?.byDomain),
+        transfer: summarizeTransfer(benchmark, progress.series?.benchmark?.trainingExposure),
       },
     };
   }
