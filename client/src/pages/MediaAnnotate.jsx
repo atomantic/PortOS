@@ -124,7 +124,14 @@ export default function MediaAnnotate() {
   // The strokes the last Clear removed, so Undo can restore them. Any other stroke
   // change, a discard or a new media key forgets them. null = nothing to restore.
   const [clearedStrokes, setClearedStrokes] = useState(null);
-  const [dims, setDims] = useState(null);
+  // The size the canvas last reported and the key of a picture that did not load. Each
+  // carries its media key: a cached picture reports before this page's effects run, so
+  // an effect that reset them would drop the only report.
+  const [canvasSize, setCanvasSize] = useState({ key: null, dims: null });
+  const dims = canvasSize.key === mediaKey ? canvasSize.dims : null;
+  const reportSize = useCallback((next) => setCanvasSize({ key: mediaKey, dims: next }), [mediaKey]);
+  const [brokenKey, setBrokenKey] = useState(null);
+  const imageError = brokenKey === mediaKey;
   const [color, setColor] = useState(DEFAULT_COLOR);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [mode, setMode] = useState('draw'); // 'draw' | 'erase'
@@ -142,10 +149,10 @@ export default function MediaAnnotate() {
     setSeenKey(mediaKey);
     setLoadResult({ key: null, status: 'pending' });
     setClearedStrokes(null);
+    setBrokenKey(null);
   }
   const loadStatus = loadResult.key === mediaKey ? loadResult.status : 'pending';
   const loaded = loadStatus === 'loaded';
-  const [imageError, setImageError] = useState(false);
 
   // Re-render (issue #2036 phase 2). `regenInfo` is the same local-FLUX
   // img2img availability the lightbox uses — it names the exact model a
@@ -173,27 +180,18 @@ export default function MediaAnnotate() {
   }, [isImage, parsed?.ref]);
 
   // Load any previously-saved strokes for this media key. The router reuses
-  // this component instance across :mediaKey changes (no remount), so reset all
-  // transient view state synchronously before fetching — otherwise the previous
-  // key's strokes / imageError / dims leak onto the new image.
+  // this component instance across :mediaKey changes (no remount), so reset
+  // the strokes synchronously before fetching — otherwise the previous key's
+  // strokes leak onto the new image.
   useEffect(() => {
     if (!isSupported) return;
     let active = true;
-    // A Retry reruns this effect for the SAME key: resetting dims then would strand
-    // Save disabled, since the unchanged <img> never fires onLoad again.
     if (resetKeyRef.current !== mediaKey) {
       resetKeyRef.current = mediaKey;
       const blank = [];
       setStrokes(blank);
       setSavedStrokes(blank);
       setClearedStrokes(null);
-      // In image mode dims come from the <img> onLoad, which re-fires when the src
-      // changes — so reset to null and let it re-report. In blank mode dims derive
-      // from the (stable-per-key) URL size params; the child's dims effect won't
-      // re-fire when navigating sketch→sketch at the same w/h, so clearing here
-      // would strand Save disabled (`!dims`). Leave blank dims in place.
-      if (!isBlank) setDims(null);
-      setImageError(false);
     }
     getMediaSketch(mediaKey, { silent: true })
       .then((res) => {
@@ -546,6 +544,7 @@ export default function MediaAnnotate() {
             {typeof continuityNote === 'string' && <p className="whitespace-pre-wrap break-words text-sm text-port-warning">{continuityNote}</p>}
             <div className={`flex justify-center items-start ${fullWidth ? '' : 'flex-1 min-h-60 [container-type:size]'}`}>
               <AnnotationCanvas
+                key={mediaKey}
                 ref={canvasApiRef}
                 fit={!fullWidth}
                 imageSrc={imageSrc}
@@ -554,8 +553,8 @@ export default function MediaAnnotate() {
                 strokes={strokes}
                 tool={tool}
                 onStrokesChange={handleStrokesChange}
-                onImageLoad={setDims}
-                onImageError={() => setImageError(true)}
+                onImageLoad={reportSize}
+                onImageError={() => setBrokenKey(mediaKey)}
               />
             </div>
           </div>

@@ -13,20 +13,16 @@ import { formatDateTime } from '../lib/formatters.js';
 vi.mock('../components/media/AnnotationCanvas', async () => {
   const React = await import('react');
   return {
-    default: function StubCanvas({ onImageLoad, onStrokesChange, imageSrc, blankWidth, blankHeight, fit, ref }) {
+    default: function StubCanvas({ onImageLoad, onImageError, onStrokesChange, imageSrc, blankWidth, blankHeight, fit, ref }) {
       React.useImperativeHandle(ref, () => ({ exportPng: () => 'data:image/png;base64,QQ==' }), []);
-      // Defer to a macrotask: the real <img> onLoad fires asynchronously, AFTER
-      // the page's own mount effect resets dims to null. Reporting synchronously
-      // here would be clobbered by that reset (child effects run before parent).
+      // A cached <img> and a blank canvas both report before the page's own effects run.
       React.useEffect(() => {
-        const t = setTimeout(() => onImageLoad?.(imageSrc
-          ? { w: 100, h: 80 }
-          : { w: blankWidth, h: blankHeight }), 0);
-        return () => clearTimeout(t);
+        onImageLoad?.(imageSrc ? { w: 100, h: 80 } : { w: blankWidth, h: blankHeight });
       }, [onImageLoad, imageSrc, blankWidth, blankHeight]);
       return (
         <div data-testid="stub-canvas" data-fit={fit}>
           <button type="button" onClick={() => onStrokesChange?.([{ mode: 'draw', color: '#000000', size: 2, points: [{ x: 0, y: 0 }] }])}>stub-draw</button>
+          <button type="button" onClick={() => onImageError?.()}>stub-image-error</button>
         </div>
       );
     },
@@ -500,6 +496,46 @@ describe('MediaAnnotate saved-state safety', () => {
       'image:foo.png',
       expect.objectContaining({ width: 100, height: 80, strokes: SAVED }),
       { silent: true },
+    ));
+  });
+
+  it('forgets that one picture could not be loaded when another one is opened, and when it is opened again', async () => {
+    getMediaSketch.mockResolvedValue({ sketch: null });
+    getRegenAvailability.mockResolvedValue({ available: false });
+    render(
+      <MemoryRouter initialEntries={['/media/annotate/image:a.png']}>
+        <Link to="/media/annotate/image:a.png">go-a</Link>
+        <Link to="/media/annotate/image:b.png">go-b</Link>
+        <Routes>
+          <Route path="/media/annotate/:mediaKey" element={<MediaAnnotate />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('stub-image-error'));
+    expect(screen.getByText(/Couldn't load this image/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('go-b'));
+    await awaitEnabled(() => screen.getByTitle('Save annotation'));
+    fireEvent.click(screen.getByText('go-a'));
+    await awaitEnabled(() => screen.getByTitle('Save annotation'));
+  });
+
+  it('keeps Save working from one blank sketch to another of the same size', async () => {
+    const B = 'sketch:22222222-2222-2222-2222-222222222222';
+    getMediaSketch.mockResolvedValue({ sketch: null });
+    render(
+      <MemoryRouter initialEntries={['/media/annotate/sketch:11111111-1111-1111-1111-111111111111']}>
+        <Link to={'/media/annotate/' + B}>go-b</Link>
+        <Routes>
+          <Route path="/media/annotate/:mediaKey" element={<MediaAnnotate />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await awaitEnabled(() => screen.getByTitle('Save sketch'));
+    fireEvent.click(screen.getByText('go-b'));
+    await waitFor(() => expect(getMediaSketch).toHaveBeenCalledWith(B, { silent: true }));
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Save sketch')));
+    await waitFor(() => expect(saveMediaSketch).toHaveBeenCalledWith(
+      B, expect.objectContaining({ width: 1024, height: 1024 }), { silent: true },
     ));
   });
 });
