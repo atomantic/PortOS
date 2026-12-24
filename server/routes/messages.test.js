@@ -47,7 +47,8 @@ vi.mock('../services/messageDrafts.js', () => ({
   approveDraft: vi.fn(),
   reconcileDraftSend: vi.fn(),
   deleteDraft: vi.fn(),
-  deleteDraftsByAccountId: vi.fn()
+  deleteDraftsByAccountId: vi.fn(),
+  deleteErasedOutreachDrafts: vi.fn()
 }));
 
 
@@ -257,6 +258,7 @@ describe('Messages Routes', () => {
       expect(messageDrafts.deleteDraftsByAccountId).toHaveBeenCalledWith(VALID_UUID);
       expect(humanActivity.deleteEvents).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
+      expect(messageDrafts.deleteErasedOutreachDrafts).toHaveBeenCalledAfter(humanActivity.deleteEvents);
       expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 1 });
     });

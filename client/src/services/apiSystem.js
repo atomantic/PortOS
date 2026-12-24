@@ -153,6 +153,8 @@ export const installManagedBlender = ({ acknowledgeBusy = false, expectedVersion
   body: JSON.stringify({ ...(acknowledgeBusy ? { acknowledgeBusy } : {}), expectedVersion }),
   ...options,
 });
+// The GitHub CLI through the platform package manager (progress on `software:gh`).
+export const installGhCli = (options) => request('/update/software/gh', { method: 'POST', ...options });
 // FFmpeg through the platform package manager (progress on `software:ffmpeg`).
 export const installFfmpeg = (options) => request('/update/software/ffmpeg', { method: 'POST', ...options });
 // Homebrew upgrade manager (macOS): outdated packages with their risk for PortOS,

@@ -48,12 +48,13 @@ describe('MoA through runPromptThroughProvider', () => {
 
   it('runs each member as its own bounded completion run and returns the aggregator answer', async () => {
     const { provider } = await resolveProviderAndModel({ providerId: 'moa:council' });
-    const result = await runPromptThroughProvider({ provider, prompt: 'Explain caching.', source: 'ask', completion: { temperature: 0.3 } });
+    const result = await runPromptThroughProvider({ provider, prompt: 'Explain caching.', source: 'ask', persistContent: false, completion: { temperature: 0.3 } });
 
     const calls = executeApiCompletionRun.mock.calls.map(([args]) => args);
     expect(calls.map((c) => [c.provider.id, c.model])).toEqual([['a', 'a-model'], ['b', 'b-small'], ['agg', 'agg-big']]);
     expect(calls.slice(0, 2).every((c) => c.completion.maxTokens === 256 && c.prompt.startsWith('Explain caching.'))).toBe(true);
     expect(calls[2].completion).toEqual({ temperature: 0.3 });
+    expect(calls.every((c) => c.persistContent === false)).toBe(true);
     expect(calls[2].prompt).toMatch(/^Explain caching\.[\s\S]*<moa-advisory responded="2" of="2">[\s\S]*a:a-model[\s\S]*b:b-small/);
     expect(result).toMatchObject({ text: 'agg:agg-big', runId: 'run-agg', moa: { aggregatorRunId: 'run-agg' } });
     expect(runner.patchRunMetadata).toHaveBeenCalledWith('run-a', { moa: expect.objectContaining({ role: 'reference', parentRunId: 'run-agg' }) });

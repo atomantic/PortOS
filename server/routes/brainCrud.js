@@ -29,7 +29,7 @@ import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js'
 
 const router = Router();
 
-async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey }) {
+async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey, alwaysPaged = false }) {
   // If cursor or search is passed, use stable cursor pagination
   const isCursorOrSearch = req.query.cursor !== undefined || req.query.search !== undefined;
   if (isCursorOrSearch) {
@@ -45,7 +45,7 @@ async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey }) {
   // Legacy paths: unpaginated or offset/limit envelope
   const legacyQuery = validateRequest(entityLegacyListQuerySchema, req.query);
   const records = await fetchLegacy(legacyQuery);
-  if (!isPaginationRequested(legacyQuery)) {
+  if (!alwaysPaged && !isPaginationRequested(legacyQuery)) {
     return res.json(records);
   }
 
@@ -254,7 +254,9 @@ router.get('/memories', asyncHandler(async (req, res) => {
   await handleEntityList(req, res, {
     type: 'memories',
     fetchLegacy: () => brainStorage.getMemoryEntries(),
-    fallbackKey: 'memories'
+    fallbackKey: 'memories',
+    // Memory bodies are large: no unpaged read.
+    alwaysPaged: true
   });
 }));
 

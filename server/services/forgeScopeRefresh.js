@@ -19,24 +19,14 @@
  * one would leave the merge failing, so that mismatch refuses up front.
  */
 
-import { spawn } from '../lib/childProcess.js';
-import { randomUUID } from 'crypto';
 import { execGh } from './github/github.js';
 import { REFRESHABLE_FORGE_SCOPES, forgeScopeRefreshCommand, isForgePersonalTokenRefusal } from '../lib/forgeAccessErrors.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
-import { attachSseClient, broadcastSse, closeJobAfterDelay } from '../lib/sseUtils.js';
-import { killWithEscalation } from '../lib/killWithEscalation.js';
+import { GH_DEVICE_FLOW_TIMEOUT_MS, createGhDeviceFlowJobs, ghDeviceFlowEnv } from '../lib/ghDeviceFlow.js';
 import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 
-// GitHub's device codes live 15 minutes; past that the flow cannot succeed.
-export const FORGE_REFRESH_TIMEOUT_MS = 15 * 60 * 1000;
+export const FORGE_REFRESH_TIMEOUT_MS = GH_DEVICE_FLOW_TIMEOUT_MS;
 const ACTIVE_USER_TIMEOUT_MS = 15_000;
-
-const DEVICE_CODE_RE = /one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i;
-const DEVICE_URL_RE = /(https?:\/\/[^\s]+\/login\/device)/i;
-const TOKEN_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
-const STDERR_LIMIT = 16 * 1024;
 
 // The variable gh would authenticate with for `host` ahead of the keyring. On
 // any host an owner-matched account's token is minted from the keyring and
@@ -47,76 +37,15 @@ const envTokenFor = (host, expectedAccount) => {
   return names.find((name) => process.env[name]) || null;
 };
 
-const jobs = new Map();
-const jobIdByHost = new Map();
-
-// An env token takes precedence over the keyring and `gh auth refresh` refuses to
-// touch it, so the refresh must run against the keyring login alone.
-const refreshEnv = () => {
-  const env = { ...process.env, GH_BROWSER: 'true', BROWSER: 'true', GH_PROMPT_DISABLED: '1' };
-  for (const key of TOKEN_ENV_KEYS) delete env[key];
-  return env;
-};
-
-const finish = (job, frame) => {
-  if (job.settled) return;
-  job.settled = true;
-  clearTimeout(job.timer);
-  clearTimeout(job.killTimer);
-  if (jobIdByHost.get(job.host) === job.id) jobIdByHost.delete(job.host);
-  broadcastSse(job, frame);
-  closeJobAfterDelay(jobs, job.id, undefined, job);
-};
-
-const lastLine = (text) => text.trim().split('\n').filter(Boolean).pop() || '';
-
-function spawnRefresh(job) {
-  const child = spawn('gh', ['auth', 'refresh', '-h', job.host, '-s', job.scopes.join(',')], {
-    shell: false,
-    env: refreshEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  // Terminal listeners go on in this same tick: a failed spawn reports on the
-  // next tick, and an unlistened `error` would take the server down.
-  job.child = child;
-  let stderr = '';
-  child.stderr.on('data', (chunk) => {
-    stderr = (stderr + chunk.toString()).slice(-STDERR_LIMIT);
-    if (job.deviceCode) return;
-    const code = DEVICE_CODE_RE.exec(stderr)?.[1];
-    const url = DEVICE_URL_RE.exec(stderr)?.[1];
-    if (!code || !url) return;
-    job.deviceCode = { code, url };
-    console.log(`🔑 Forge scope refresh for ${job.host} is waiting for browser approval`);
-    broadcastSse(job, { type: 'device-code', host: job.host, scopes: job.scopes, code, url });
-  });
-  child.stdout.on('data', () => {});
-  child.on('error', (err) => {
-    console.error(`❌ Forge scope refresh could not start gh: ${err.message}`);
-    finish(job, { type: 'error', error: `Could not run gh: ${err.message}` });
-  });
-  child.on('close', (code) => {
-    if (job.timedOut) return finish(job, { type: 'error', error: 'The one-time code expired before it was approved. Start the refresh again.' });
-    if (job.canceled) return finish(job, { type: 'canceled' });
-    if (code === 0) {
-      console.log(`✅ Forge scope refresh for ${job.host} granted ${job.scopes.join(',')}`);
-      return finish(job, { type: 'complete', host: job.host, scopes: job.scopes });
-    }
-    // The user declining in the browser or a restricted OAuth app is an expected
-    // outcome, not a defect: stdout, not stderr.
-    console.log(`🚫 Forge scope refresh for ${job.host} ended with code ${code}`);
-    finish(job, { type: 'error', error: lastLine(stderr) || `gh auth refresh exited with code ${code}` });
-  });
-  job.timer = setTimeout(() => {
-    job.timedOut = true;
-    try { job.killTimer = killWithEscalation(child, { label: 'Forge scope refresh', stillRunning: () => !job.settled && job.child === child }); }
-    catch (err) { console.error(`❌ Forge scope refresh: failed to stop timed-out gh: ${err.message}`); }
-  }, FORGE_REFRESH_TIMEOUT_MS);
-  job.timer.unref?.();
-}
+const flows = createGhDeviceFlowJobs({
+  label: 'Forge scope refresh',
+  ghArgs: (job) => ['auth', 'refresh', '-h', job.host, '-s', job.scopes.join(',')],
+  completeFrame: (job) => ({ scopes: job.scopes }),
+  expiredMessage: 'The one-time code expired before it was approved. Start the refresh again.',
+});
 
 async function activeLogin(host) {
-  const env = refreshEnv();
+  const env = ghDeviceFlowEnv();
   return execGh(['api', 'user', '--hostname', host, '--jq', '.login'], ACTIVE_USER_TIMEOUT_MS, { env })
     .catch(() => null);
 }
@@ -148,8 +77,8 @@ export async function startForgeScopeRefresh({ appId, host, scopes, expectedAcco
     );
   }
 
-  const running = jobs.get(jobIdByHost.get(host));
-  if (running && !running.settled) {
+  const running = flows.running(host);
+  if (running) {
     if ((running.expectedAccount || '').toLowerCase() !== (expectedAccount || '').toLowerCase()
       || scopes.some((scope) => !running.scopes.includes(scope))) {
       throw new ServerError(`A different token refresh is already in progress on ${host}. Finish or cancel it before starting this one.`, {
@@ -162,30 +91,27 @@ export async function startForgeScopeRefresh({ appId, host, scopes, expectedAcco
     return { jobId: running.id, host, scopes: running.scopes, adopted: true };
   }
 
-  // Reserve the host before the first await so two requests cannot both start a flow.
-  const job = { id: randomUUID(), appIds: new Set([appId]), host, scopes, expectedAccount, clients: [], lastPayload: null, settled: false, canceled: false, child: null, timer: null, deviceCode: null };
-  jobs.set(job.id, job);
-  jobIdByHost.set(host, job.id);
+  const job = flows.reserve(host, { appIds: new Set([appId]), scopes, expectedAccount });
 
   job.ready = (async () => {
     const active = expectedAccount ? await activeLogin(host) : null;
     if (expectedAccount && !active) {
-      throw new ServerError(`Could not verify gh's active account on ${host}. Check gh auth status -h ${host}, then try again.`, {
+      throw new ServerError(`Could not verify gh's active account on ${host}. Sign in on ${host} from GitHub › Accounts, then try again.`, {
         status: 409, code: 'FORGE_ACCOUNT_UNVERIFIED',
       });
     }
     if (expectedAccount && active.toLowerCase() !== expectedAccount.toLowerCase()) {
       throw new ServerError(
         `PortOS merges as ${expectedAccount} on ${host}, but gh's active account there is ${active}, and gh can only refresh the active one. `
-        + `Run gh auth switch -h ${host} -u ${expectedAccount}, then try again.`,
+        + `Switch to ${expectedAccount} from the account menu on the GitHub page, then try again.`,
         { status: 409, code: 'FORGE_ACCOUNT_NOT_ACTIVE', context: { host, expectedAccount, active } },
       );
     }
     // Cancelled while the account check was in flight: never spawn.
-    if (job.canceled) return finish(job, { type: 'canceled' });
-    spawnRefresh(job);
+    if (job.canceled) return flows.finish(job, { type: 'canceled' });
+    flows.spawn(job);
   })().catch((error) => {
-    finish(job, { type: 'error', error: error.message });
+    flows.finish(job, { type: 'error', error: error.message });
     throw error;
   });
   await job.ready;
@@ -193,7 +119,7 @@ export async function startForgeScopeRefresh({ appId, host, scopes, expectedAcco
 }
 
 const getAppRefreshJob = (jobId, appId) => {
-  const job = jobs.get(jobId);
+  const job = flows.jobs.get(jobId);
   return job?.appIds.has(appId) ? job : null;
 };
 
@@ -201,43 +127,18 @@ const getAppRefreshJob = (jobId, appId) => {
 export const hasForgeScopeRefresh = (jobId, appId) => getAppRefreshJob(jobId, appId) !== null;
 
 /** Attach an SSE response to a refresh started or adopted by the app. */
-export const attachForgeScopeRefreshClient = (jobId, res, appId) =>
-  hasForgeScopeRefresh(jobId, appId) && attachSseClient(jobs, jobId, res);
+export const attachForgeScopeRefreshClient = (jobId, res, appId) => {
+  const job = getAppRefreshJob(jobId, appId);
+  return job !== null && flows.attach(job, res);
+};
 
 /** Request cancellation of a refresh started or adopted by the app. */
 export function cancelForgeScopeRefresh(jobId, appId) {
   const job = getAppRefreshJob(jobId, appId);
-  if (!job) return null;
-  if (job.settled) return CANCEL_ALREADY_TERMINAL;
-  job.canceled = true;
-  try {
-    if (job.child) {
-      const child = job.child;
-      job.killTimer = killWithEscalation(child, { label: 'Forge scope refresh', stillRunning: () => !job.settled && job.child === child });
-    }
-    else finish(job, { type: 'canceled' });
-  } catch (err) {
-    console.error(`❌ Forge scope refresh: failed to stop gh: ${err.message}`);
-    finish(job, { type: 'canceled' });
-  }
-  return { ok: true, canceled: true };
+  return job ? flows.cancel(job) : null;
 }
 
-export function stopForgeScopeRefreshForShutdown() {
-  for (const job of jobs.values()) {
-    if (job.settled) continue;
-    job.canceled = true;
-    if (!job.child) {
-      finish(job, { type: 'canceled' });
-      continue;
-    }
-    try {
-      const child = job.child;
-      job.killTimer = killWithEscalation(child, { label: 'Forge scope refresh', stillRunning: () => !job.settled && job.child === child });
-    }
-    catch (err) { console.error(`❌ Forge scope refresh: failed to stop gh during shutdown: ${err.message}`); }
-  }
-}
+export const stopForgeScopeRefreshForShutdown = () => flows.stopAll();
 
 registerShutdownHook('forgeScopeRefresh:stop', stopForgeScopeRefreshForShutdown);
 

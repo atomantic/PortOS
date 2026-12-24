@@ -6,6 +6,7 @@ import { request } from '../lib/testHelper.js';
 import { spawn } from '../lib/childProcess.js';
 import { __resetGhCallBackoff, execGh } from '../services/github/ghCli.js';
 import * as github from '../services/github/github.js';
+import * as accountSwitch from '../services/github/githubAccountSwitch.js';
 import * as audit from '../services/github/githubNotificationAudit.js';
 import * as deployment from '../services/github/githubNotificationDeployment.js';
 import * as notifications from '../services/github/githubNotifications.js';
@@ -25,6 +26,7 @@ vi.mock('../services/github/github.js', () => ({
   getStatus: vi.fn(),
 }));
 vi.mock('../services/github/githubAccounts.js', () => ({}));
+vi.mock('../services/github/githubAccountSwitch.js', () => ({ listGitHubLogins: vi.fn(), switchGitHubAccount: vi.fn() }));
 vi.mock('../services/github/githubNotifications.js', () => ({
   listNotifications: vi.fn(),
   setNotificationMute: vi.fn(),
@@ -354,6 +356,26 @@ const ghFailure = async ({ stderr = '', exit = 1, spawnError, hang = false }) =>
   vi.useRealTimers();
   return error;
 };
+
+describe('GitHub account switch routes', () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it('lists logins for github.com by default and for a named host', async () => {
+    accountSwitch.listGitHubLogins.mockResolvedValue({ host: 'github.com', logins: [] });
+    expect((await request(app).get(`${base}/logins`)).status).toBe(200);
+    expect((await request(app).get(`${base}/logins?host=GHE.example.com`)).status).toBe(200);
+    expect(accountSwitch.listGitHubLogins.mock.calls).toEqual([['github.com'], ['ghe.example.com']]);
+  });
+
+  it('switches to a valid login and rejects a malformed one before gh runs', async () => {
+    accountSwitch.switchGitHubAccount.mockResolvedValue({ host: 'github.com', login: 'octo-two', logins: [] });
+    expect((await request(app).post(`${base}/switch`).send({ host: 'github.com', login: 'octo-two' })).status).toBe(200);
+    expect(accountSwitch.switchGitHubAccount).toHaveBeenCalledWith('github.com', 'octo-two');
+    expect((await request(app).post(`${base}/switch`).send({ host: 'github.com', login: '--hostname' })).status).toBe(400);
+    expect((await request(app).get(`${base}/logins?host=example.com&extra=1`)).status).toBe(400);
+    expect(accountSwitch.switchGitHubAccount).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('GitHub routes answer gh failures with typed HTTP statuses', () => {
   const routes = [

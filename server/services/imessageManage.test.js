@@ -10,7 +10,9 @@ const mocks = vi.hoisted(() => ({
   purgeBridgeCache: vi.fn(),
   query: vi.fn(),
   refreshDigests: vi.fn(),
+  deleteDrafts: vi.fn(),
 }));
+vi.mock('./messageDrafts.js', () => ({ deleteErasedOutreachDrafts: mocks.deleteDrafts }));
 vi.mock('./activityDigest.js', () => ({ refreshDigestsAfterErase: mocks.refreshDigests }));
 
 vi.mock('../lib/fileUtils.js', async (original) => ({
@@ -268,6 +270,7 @@ describe('addToBlocklist purgeExisting', () => {
     const result = await addToBlocklist(['blocked@example.com'], { purgeExisting: true });
     expect(result).toMatchObject({ purged: 3, touchpoints: 1 });
     expect(mocks.refreshDigests).toHaveBeenCalledExactlyOnceWith(['2026-07-04', '2026-07-05', '2026-07-06']);
+    expect(mocks.deleteDrafts).toHaveBeenCalledTimes(1);
     expect(mocks.deleteEvents).toHaveBeenNthCalledWith(1, {
       source: 'imessage',
       handle: 'Blocked@Example.com',

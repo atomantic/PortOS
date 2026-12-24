@@ -4,7 +4,7 @@
  * `source` is a module-level description of one draft family:
  * `{ event, slotKey, list, prepare, discard, failMessage }`, where `slotKey`
  * names the slot field on a draft and its socket event, and the three API
- * calls take `(projectId, …, { silent: true })`. A selection lifetime, rather
+ * calls take `(projectId, …, options)`. A selection lifetime, rather
  * than just the id, also rejects an old reply after switching A → B → A; the
  * previous project's state is hidden in the first render. `onPosted(event)`
  * runs when the server reports a post made from a filled tab, before the
@@ -80,7 +80,7 @@ export default function useBrowserDrafts(projectId, source, { onPosted = null } 
     const readDrafts = (opened) => {
       const snapshot = opened ? null : new Map(scope.latestDraftIds);
       const read = ++readNumber;
-      return source.list(projectId, { silent: true }).then((res) => {
+      return source.list(projectId, { silent: true, hostControlOptional: true }).then((res) => {
         if (!isCurrent()) return;
         // The error clears only on success, so a slow retry never reads as "no drafts".
         if (read === readNumber) updateDraftsError(null);
@@ -96,7 +96,9 @@ export default function useBrowserDrafts(projectId, source, { onPosted = null } 
           presentDraft(slot, draft);
         }
       }).catch((err) => {
-        if (isCurrent() && read === readNumber) updateDraftsError({ scope, error: err || new Error('Failed') });
+        if (!isCurrent() || read !== readNumber) return;
+        // Only the operator may read the drafts; any other device has none to show.
+        updateDraftsError(err?.code === 'HOST_CONTROL_FORBIDDEN' ? null : { scope, error: err || new Error('Failed') });
       });
     };
     const onDraft = (e) => {

@@ -123,6 +123,14 @@ export const githubAccountCreateSchema = z.object({
 
 export const githubAccountUpdateSchema = githubAccountCreateSchema.partial().strict();
 
+// A UI sign-in (`gh auth login --web`): the host to sign in to, and the job that runs it.
+export const githubSignInStartSchema = z.object({ host: z.string().trim().min(1).max(253).regex(/^[a-z0-9.-]+$/i, 'host must be a hostname') }).strict();
+export const githubLoginsQuerySchema = z.object({ host: githubSignInStartSchema.shape.host.optional() }).strict();
+export const githubSwitchSchema = githubSignInStartSchema.extend({
+  login: z.string().trim().min(1).max(39).regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i, 'login must be a GitHub username'),
+}).strict();
+export const githubSignInJobParamsSchema = z.object({ jobId: z.string().uuid() });
+
 // GitHub notifications inbox (#12870).
 export const githubNotificationsQuerySchema = z.object({
   accountId: z.string().trim().min(1).max(100).optional(),

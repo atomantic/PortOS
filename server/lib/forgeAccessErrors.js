@@ -43,7 +43,7 @@ export function isForgeNoAccessError(err) {
  */
 export function forgeNoAccessRemedy(repoSpec) {
   return `${repoSpec} is not visible to the gh account PortOS resolved for it — `
-    + 'log in to the owning account (`gh auth login`) or pin it on the app record\'s Forge account field';
+    + 'sign in to the owning account from GitHub › Accounts or pin it on the app record\'s Forge account field';
 }
 
 // A credential that REACHES the repo but lacks an OAuth scope: permanent until it changes, so

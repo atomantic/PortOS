@@ -10,6 +10,7 @@
 import { join } from 'path';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
@@ -31,6 +32,10 @@ const LAST_RUN_FILE = join(PATHS.digitalTwin, 'taste-memory-run.json');
 const now = () => new Date().toISOString();
 const changed = () => digitalTwinEvents.emit('taste:profile-updated', {});
 let learning = false;
+/** The run in progress, `erased` once the user erased history it may have sent. */
+let currentRun = null;
+/** An erase and the end of a run both rewrite the last run's file. */
+const withLastRunFile = createMutex();
 /** The last run when it ended before it sent anything. It must not replace the record of what was sent. */
 let unsentRun = null;
 
@@ -179,8 +184,40 @@ async function learn(choose, record) {
   record.status = 'learned';
 }
 
+const purgeLearningRuns = async () => {
+  const { purgeStoredRunsBySource } = await import('../privacy/runPurge.js');
+  await purgeStoredRunsBySource('taste-memory', { runsPath: PATHS.runs });
+};
+
+/**
+ * Forget what the learning runs sent, after the user erased the history their prompts quote (#26116). The saved runs
+ * go, and the last run keeps its result without its prompt. A run in progress forgets its own when it ends.
+ */
+export async function forgetSentPrompts() {
+  if (currentRun) currentRun.erased = true;
+  try {
+    await withLastRunFile(async () => {
+      const lastRun = await readJSONFile(LAST_RUN_FILE, null, { strict: true });
+      if (!lastRun?.sentPrompt) return;
+      const { sentPrompt: _erased, ...kept } = lastRun;
+      await atomicWrite(LAST_RUN_FILE, kept, { mode: 0o600, dirMode: 0o700 });
+    });
+    changed();
+  } finally {
+    await purgeLearningRuns();
+  }
+}
+
+/** Keep the record of a run that sent something. */
+const saveLastRun = (record, run) => withLastRunFile(async () => {
+  const { sentPrompt, ...kept } = record;
+  await atomicWrite(LAST_RUN_FILE, run.erased ? kept : { ...kept, sentPrompt }, { mode: 0o600, dirMode: 0o700 });
+});
+
 async function runLearning(choose, trigger) {
   const record = { at: now(), trigger, status: 'failed' };
+  const run = { erased: false };
+  currentRun = run;
   try {
     await learn(choose, record);
     console.log(record.status === 'learned'
@@ -192,8 +229,11 @@ async function runLearning(choose, trigger) {
   } finally {
     learning = false;
     unsentRun = record.sentPrompt ? null : record;
-    if (record.sentPrompt) await atomicWrite(LAST_RUN_FILE, record, { mode: 0o600, dirMode: 0o700 });
+    if (record.sentPrompt) await saveLastRun(record, run);
+    if (currentRun === run) currentRun = null;
     changed();
+    // Its own run record may have been written after the erase removed the others.
+    if (run.erased) await purgeLearningRuns();
   }
   return record;
 }

@@ -158,6 +158,7 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
     const { refreshDigestsAfterErase } = await import('../services/activityDigest.js');
     await refreshDigestsAfterErase(days);
   }
+  await messageDrafts.deleteErasedOutreachDrafts();
   await deleteAutoTouchpoints({ accountId: req.params.id });
   const remainingAccounts = ((await messageAccounts.listAccounts()) ?? [])
     .filter((account) => account.id !== req.params.id);
