@@ -117,6 +117,12 @@ export const segmentStarts = (segments) => {
   });
 };
 
+/** Where a dragged entry starts: the nearest of `targets` within `reachSec`, else the nearest frame. Never below 0. */
+export const snapStart = (sec, targets, reachSec, fps) => {
+  const nearest = targets.reduce((best, at) => (Math.abs(at - sec) < Math.abs(best - sec) ? at : best), targets[0]);
+  return Math.abs(nearest - sec) <= reachSec ? nearest : Math.max(0, Math.round(sec * fps) / fps);
+};
+
 // Film places a cue at a sum of shot lengths, so two that touch can overlap by a rounding error.
 const ROW_TOLERANCE_SEC = 0.005;
 
@@ -264,6 +270,10 @@ export const canvasAspectRatio = (segments, dimsFor, canvas = null) => {
 
 /** Mirrors DEFAULT_CANVAS in server/services/videoTimeline/local.js. */
 export const DEFAULT_CANVAS_ASPECT = 1280 / 720;
+
+/** The limits of an overlay's X and Y, in canvas fractions. */
+export const OVERLAY_PLACE = { min: -1, max: 2 };
+export const clampOverlayPlace = (at) => clamp(Math.round(at * 1000) / 1000, OVERLAY_PLACE.min, OVERLAY_PLACE.max);
 
 /** Mirrors MAX_FADE_SEC in server/services/videoTimeline/segments.js. */
 export const MAX_FADE_SEC = 30;
