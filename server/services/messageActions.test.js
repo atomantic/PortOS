@@ -223,6 +223,24 @@ describe('message action availability errors', () => {
     }
   });
 
+  it('keeps waiting for sign-in when only an embedded frame matches the provider', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.account.mockResolvedValue({ type: 'outlook' });
+      mocks.findOrOpenPage.mockResolvedValue({ id: 'auth', type: 'page', url: 'https://login.live.com/' });
+      mocks.isAuthPage.mockImplementation(p => p.id === 'auth');
+      mocks.getPages.mockResolvedValue([{ id: 'frame', type: 'iframe', url: 'https://outlook.office.com/mail/' }]);
+      const result = expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
+        status: 504, code: 'PROVIDER_LOGIN_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(120_000);
+      await result;
+      expect(mocks.evaluate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns 503 when Google OAuth is unavailable', async () => {
     mocks.account.mockResolvedValue({ type: 'gmail' });
     mocks.message.mockResolvedValue({ ...message, apiId: 'api-target' });

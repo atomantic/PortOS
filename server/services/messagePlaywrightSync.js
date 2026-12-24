@@ -7,6 +7,7 @@ import { isPlainObject } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { messageLogError } from '../lib/messageLogError.js';
 import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
+import { isCdpTab } from './browser/cdpClient.js';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS } from '../lib/messageSelectorDefaults.js';
 import {
   COMPOSE_PROVIDER_LABEL, SUBMIT_EVALUATE_TIMEOUT_MS, SUBMIT_OBSERVE_MS, buildComposePhaseScript, checkAccountIdentity, classifySendOutcome,
@@ -490,7 +491,7 @@ export async function refreshMessageDetail(account, message) {
 
   // Find existing Outlook tab — don't open a new one (it would need to load/auth)
   const pages = await getPages().catch(() => []);
-  const page = pages.find(p => matchesHttpsOriginHost(p.url, 'outlook.office.com', { pathPrefix: '/mail' }));
+  const page = pages.find(p => isCdpTab(p) && matchesHttpsOriginHost(p.url, 'outlook.office.com', { pathPrefix: '/mail' }));
   if (!page) {
     console.log(`📧 Refresh: no Outlook tab open — launch Outlook first`);
     return { error: 'no-browser', message: 'No Outlook tab open. Open Outlook in the browser first.' };
@@ -530,7 +531,7 @@ async function findExistingProviderPage(provider) {
   const match = SEND_PAGE_MATCH[provider];
   if (!match) return null;
   const pages = await getPages().catch(() => []);
-  return pages.find(page => (!page.type || page.type === 'page') && matchesHttpsOriginHost(page.url, match.host, { pathPrefix: match.pathPrefix })) ?? null;
+  return pages.find(page => isCdpTab(page) && matchesHttpsOriginHost(page.url, match.host, { pathPrefix: match.pathPrefix })) ?? null;
 }
 
 const notSent = (status, code, error) => ({ success: false, status, code, error });

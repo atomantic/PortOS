@@ -7,6 +7,7 @@ import { findOrOpenPage, getPages, isAuthPage, evaluateOnPage } from './messageP
 import { recordCorrection } from './messageTriageRules.js';
 import { UUID_RE, sleep } from '../lib/fileUtils.js';
 import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
+import { isCdpTab } from './browser/cdpClient.js';
 
 const PROVIDER_URLS = {
   outlook: 'https://outlook.office.com/mail/',
@@ -39,7 +40,7 @@ async function ensureProviderPage(accountType) {
   while (Date.now() - start < maxWait) {
     await sleep(pollInterval);
     const pages = await getPages().catch(() => []);
-    page = pages.find(p => matchesTargetOrigin(p.url, targetUrl));
+    page = pages.find(p => isCdpTab(p) && matchesTargetOrigin(p.url, targetUrl));
     if (page && !isAuthPage(page)) {
       console.log(`📧 ${accountType} auth complete, proceeding`);
       return page;
