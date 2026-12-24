@@ -98,6 +98,21 @@ const remapOutlineToExpandedNodeIds = (outline, idByKey) => ({
   })),
 });
 
+/** The stages of a character's evolution point at beats by key, so they follow the beats to their new keys. */
+const remapEvolutionEvidence = (loom, episodeId, idByKey) => {
+  const keysElsewhere = new Set(loom.episodes.filter(({ id }) => id !== episodeId).flatMap(({ nodes, storyOutline }) => [
+    ...nodes.map(({ id }) => id), ...(storyOutline?.scenes || []).map(({ key }) => key),
+  ]));
+  for (const { evolution } of loom.seriesPlan.characterEvolutions || []) {
+    for (const { evidence } of evolution.stages) {
+      if (!evidence || !idByKey.has(evidence.sceneKey)) continue;
+      // Without an episode, a key that several episodes use does not say which beat is meant.
+      const isThisEpisode = evidence.episodeId ? evidence.episodeId === episodeId : !keysElsewhere.has(evidence.sceneKey);
+      if (isThisEpisode) evidence.sceneKey = idByKey.get(evidence.sceneKey);
+    }
+  }
+};
+
 const episodeOutlineFingerprint = (loom, episode) => JSON.stringify({
   loom: {
     name: loom.name,
@@ -361,6 +376,7 @@ export async function weaveEpisode(loomId, episodeId, {
     ep.startNodeId = startNodeId;
     if (expandedOutline) {
       ep.storyOutline = expandedOutline;
+      remapEvolutionEvidence(current, episodeId, idByKey);
     } else if (ep.storyOutline) {
       ep.storyOutline.validation = { status: 'draft', issues: [] };
     }
