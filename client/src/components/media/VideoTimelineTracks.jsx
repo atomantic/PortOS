@@ -133,8 +133,7 @@ const LANES_PAD_PX = 8;
  * Keeps the playhead line in view while it moves, and what the user looks at in place while the zoom changes.
  * Scrolling by hand while paused moves neither, so the lanes stay where the user put them.
  */
-function useLaneScroll({ playheadSec, playing, pxPerSec }) {
-  const laneRef = useRef(null);
+function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec }) {
   // Zooming out shrinks the lanes, and the browser cuts the position down before an effect can read it.
   const viewRef = useRef({ left: 0, pxPerSec });
   const scrollTo = (left) => {
@@ -165,7 +164,7 @@ function useLaneScroll({ playheadSec, playing, pxPerSec }) {
 
 export default function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
-  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec,
+  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
 }) {
   // `show`: the user picked this clip, so a paused preview goes to it.
   const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key, show: true }), [setSelection]);
@@ -175,7 +174,7 @@ export default function VideoTimelineTracks({
   const selectBed = useCallback((key) => setSelection({ lane: 'audio', key }), [setSelection]);
   const removeBed = useCallback((key) => removeFromLane('audio', key), [removeFromLane]);
 
-  const laneScroll = useLaneScroll({ playheadSec, playing, pxPerSec });
+  const laneScroll = useLaneScroll({ laneRef, playheadSec, playing, pxPerSec });
 
   return (
     <div {...laneScroll} className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
