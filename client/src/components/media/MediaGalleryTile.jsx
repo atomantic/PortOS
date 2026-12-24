@@ -4,6 +4,7 @@ import MediaImage from '../MediaImage';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import HiddenMark from './HiddenMark';
 import { tileAriaLabel } from './tileAriaLabel';
+import { formatDateTime } from '../../lib/formatters';
 
 /**
  * Pure full-bleed media tile for gallery grids — hides all card metadata and
@@ -47,7 +48,7 @@ function MediaGalleryTile({
         aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', prompt)}
         aria-pressed={onClick ? Boolean(selected) : undefined}
         aria-describedby={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
-        title={prompt || undefined}
+        title={[prompt, formatDateTime(item.createdAt, null)].filter(Boolean).join('\n') || undefined}
         disabled={disabled}
         className="block w-full h-full disabled:cursor-not-allowed disabled:opacity-40"
       >

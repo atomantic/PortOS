@@ -51,7 +51,7 @@ import useMounted from '../hooks/useMounted';
 import useRangePick from '../hooks/useRangePick';
 import useUnusedMedia from '../hooks/useUnusedMedia';
 import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
-import { plural } from '../lib/formatters';
+import { formatDateShort, localDateKey, plural } from '../lib/formatters';
 import { UNSORTED_ID } from '../lib/unsorted';
 import { getMediaJob } from '../services/apiMediaJobs';
 import { stitchVideos, uploadGalleryImage } from '../services/apiImageVideo.js';
@@ -82,6 +82,15 @@ const FILTERS = [
   { id: 'image', label: 'Images' },
   { id: 'video', label: 'Videos' },
 ];
+
+// The start of the day after `until` in local time, or undefined unless it is a real YYYY-MM-DD day.
+// setHours, not + 24 h: a day on which the clock changes is longer or shorter.
+function startOfNextDay(until) {
+  const day = new Date(`${until}T00:00`);
+  if (Number.isNaN(day.getTime()) || localDateKey(day) !== until) return undefined;
+  day.setHours(24, 0, 0, 0);
+  return day.toISOString();
+}
 
 const UNUSED = ['unused', 'replaced', 'unlinked'];
 
@@ -141,7 +150,10 @@ export default function MediaHistory() {
   const project = (use && searchParams.get('project')) || undefined;
   // The cleanup list holds visible files only.
   const hiddenOnly = !use && searchParams.get('hidden') === '1';
-  const hasFilters = filter !== 'all' || Boolean(use || hiddenOnly || query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
+  const until = searchParams.get('until') || '';
+  const before = startOfNextDay(until);
+  const hasOtherFilters = filter !== 'all' || Boolean(use || hiddenOnly || query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
+  const hasFilters = hasOtherFilters || Boolean(before);
   const setFilters = patch => updateParams(patch, { replace: true });
   const setQuery = value => setFilters({ q: value });
   const [stitchMode, setStitchMode] = useState(false);
@@ -168,6 +180,7 @@ export default function MediaHistory() {
   const showTools = !galleryView;
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
   const filtersAndToolsId = useId();
+  const untilId = useId();
   const [selected, setSelected] = useState([]); // video ids
   const [compareMode, setCompareMode] = useState(false);
   const [comparePickedItems, setComparePickedItems] = useState([]); // picked media items, in pick order
@@ -203,11 +216,11 @@ export default function MediaHistory() {
   const galleryFilters = {
     kind: filter, q: query, collectionId: collectionId || undefined, starred: favoritesOnly, localOnly: localOnly || undefined,
     rating: ratingFilter || undefined, videoSizeOverBytes: videoSizeOverBytes ? Number(videoSizeOverBytes) : undefined,
-    summary: true, hidden: hiddenOnly, compact: true, use, project,
+    summary: true, hidden: hiddenOnly, compact: true, use, project, before,
   };
   // A new file joins the list on screen only when no filter could leave it out.
   const listsNew = newKind => (filter === 'all' || filter === newKind)
-    && !use && !hiddenOnly && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes;
+    && !use && !hiddenOnly && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes && !before;
   const page = useGalleryPage(galleryFilters, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
   // For an empty list only.
@@ -217,8 +230,8 @@ export default function MediaHistory() {
     setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key));
     setBulkSelected((picks) => new Map([...picks].filter(([key]) => key !== item.key)));
   }, []);
-  // A new image copy cannot match a video-size filter, and it is neither unused nor hidden.
-  const actions = useMediaLibraryActions({ page, items, listsHidden: hiddenOnly, prependDerived: !videoSizeOverBytes && !use && !hiddenOnly, onRemoved: dropPick });
+  // A new image copy cannot match a video-size filter, is neither unused nor hidden, and is made now.
+  const actions = useMediaLibraryActions({ page, items, listsHidden: hiddenOnly, prependDerived: !videoSizeOverBytes && !use && !hiddenOnly && !before, onRemoved: dropPick });
   const cleanup = useUnusedMedia({ filters: galleryFilters, page, annotations, onDeleted: announceCleanup });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   const [reveal, setReveal] = useState(null);
@@ -513,6 +526,16 @@ export default function MediaHistory() {
             <option value="">Any video size</option>
             {VIDEO_SIZE_FILTERS.map(([bytes, label]) => <option key={bytes} value={bytes}>Over {label}</option>)}
           </select>
+          <label htmlFor={untilId} className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 text-port-text-muted">
+            Made on or before
+            <input
+              id={untilId}
+              type="date"
+              value={until}
+              onChange={event => setFilters({ until: event.target.value })}
+              className="min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-port-text"
+            />
+          </label>
           {galleryView && (
             <div role="group" aria-label="Grid density" className="inline-flex items-center rounded-lg border border-port-border overflow-hidden">
               {DENSITIES.map((d) => (
@@ -754,6 +777,8 @@ export default function MediaHistory() {
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
           {onlyHiddenMatch
             ? 'Everything that matches is hidden.'
+            : before
+            ? <>{query.trim() ? <>No matches for <span className="text-port-text">"{query}"</span> were</> : hasOtherFilters ? 'Nothing that matches was' : 'Nothing was'} made on or before {formatDateShort(until)}.</>
             : query.trim()
             ? <>No matches for <span className="text-gray-300">"{query}"</span>.</>
             : use
@@ -783,7 +808,7 @@ export default function MediaHistory() {
           {hasFilters && (
             <button
               type="button"
-              onClick={() => setFilters({ q: null, kind: null, collection: null, fav: null, hidden: null, local: null, rating: null, minBytes: null, use: null, project: null })}
+              onClick={() => setFilters({ q: null, kind: null, collection: null, fav: null, hidden: null, local: null, rating: null, minBytes: null, use: null, project: null, until: null })}
               className="block mx-auto mt-3 port-btn port-btn-secondary"
             >
               Clear filters

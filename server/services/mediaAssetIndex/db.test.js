@@ -327,13 +327,17 @@ describe.skipIf(!runDb)('media asset index DB round-trip', () => {
     const listGallery = async () => [
       { filename: `${PFX}live1.png`, prompt: 'one', createdAt: '2026-03-01T00:00:00.000Z' },
       { filename: `${PFX}live2.png`, prompt: 'two', createdAt: '2026-03-02T00:00:00.000Z' },
+      { filename: `${PFX}undated.png` },
     ];
     const loadHistory = async () => [
       { id: `${PFX}vid1`, filename: `${PFX}vid1.mp4`, createdAt: '2026-03-03T00:00:00.000Z' },
     ];
 
     const res = await db.reconcileMediaAssets({ listGallery, loadHistory });
-    expect(res.indexed).toBe(3);
+    expect(res.indexed).toBe(4);
+    // Nothing is known about when it was made, so it is listed as the oldest, not as new.
+    expect((await db.listAssets({ kind: 'image', before: '2026-03-02T00:00:00.000Z' })).map((x) => x.filename))
+      .toEqual([`${PFX}live1.png`, `${PFX}undated.png`]);
 
     const imgs = await db.listAssets({ kind: 'image' });
     const refs = imgs.map((x) => x.filename);

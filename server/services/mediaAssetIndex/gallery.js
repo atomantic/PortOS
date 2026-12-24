@@ -86,7 +86,7 @@ async function videosOverSize(videos, threshold) {
 export async function listGalleryPage({
   limit = 60, offset = 0, q = '', hidden, filename, starred = false, rating, summary = false, compact = false, localOnly = false,
   kind = 'image', media = false, cover = false, videoSnapshot, collectionSnapshot, collectionId, universeId, entryCategory, entryKind, mediaKeys, videoSizeOverBytes, excludeTimelineRenders = false,
-  use, project,
+  use, project, before,
 } = {}, diskReader) {
   const sizeFiltered = videoSizeOverBytes !== undefined;
   const viewKind = sizeFiltered ? 'video' : kind;
@@ -118,8 +118,10 @@ export async function listGalleryPage({
   }
   const unused = use ? await (await import('../mediaUnused.js')).unusedMediaScope({ use, project }) : undefined;
   const scope = await resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot, unused });
+  // From a date on, a collection too lists by when its items were made, not by when they were added.
+  if (before) scope.orderedKeys = undefined;
   const filters = { kind: viewKind === 'all' ? undefined : viewKind, q, hidden, filename,
-    universeId, entryCategory, entryKind, videos,
+    universeId, entryCategory, entryKind, before, videos,
     ...(!fileBackend && { mediaKeys: sqlKeys(scope.mediaKeys), excludeKeys: sqlKeys(scope.excludeKeys) }),
     searchTextOf, localImages: sizeFiltered ? [] : localImages && [...localImages] };
   let items;
@@ -138,6 +140,7 @@ export async function listGalleryPage({
       && (filename === undefined || ((row.kind === 'image' ? row.data.filename : row.data.id) === filename || row.data.filename === filename))
       && (activeScope.mediaKeys === undefined || activeScope.mediaKeys.has(keyFor(row)))
       && !activeScope.excludeKeys?.has(keyFor(row))
+      && (before === undefined || time(row.data.createdAt) < Date.parse(before))
       && Object.entries({ universeId, entryCategory, entryKind }).every(([key, value]) => value === undefined || row.data[key] === value)
       && tokens.every(token => [JSON.stringify(row.data), row.kind,
         row.data.width && row.data.height ? `${row.data.width}x${row.data.height}` : '',

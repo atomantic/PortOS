@@ -163,7 +163,7 @@ function MediaCollectionDetailContent() {
     const present = new Set(page.items.filter(row => row.kind === 'image').map(row => row.data.filename));
     const remoteStubs = (collection?.items || [])
       .filter(item => item.kind === 'image' && item.location === 'remote' && !present.has(item.ref))
-      .map(item => ({ kind: 'image', data: { filename: item.ref, prompt: '', createdAt: item.addedAt, pendingDelete: item.pendingDelete } }));
+      .map(item => ({ kind: 'image', data: { filename: item.ref, prompt: '', pendingDelete: item.pendingDelete } }));
     return remoteStubs.length ? [...page.items, ...remoteStubs] : page.items;
   }, [page.items, collection, isUnsorted]);
   const isMember = useCallback(row => isUnsorted || locationByKey.has(galleryRowKey(row)), [isUnsorted, locationByKey]);

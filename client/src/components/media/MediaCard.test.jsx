@@ -465,6 +465,20 @@ describe('what tells two videos apart', () => {
     expect(clip).toContain('24fps');
     expect(clip).not.toContain('2:23');
   });
+
+  it('is when it was made, once, on every kind of card and in the tooltip of a tile', () => {
+    const createdAt = '2026-01-02T15:04:00.000Z';
+    const date = formatDateTime(createdAt);
+    const film = normalizeVideo({ id: 'film', filename: 'film.mp4', modelId: 'timeline', createdAt });
+    for (const item of [normalizeImage({ ...imageItem, createdAt }), normalizeVideo({ id: 'clip', filename: 'clip.mp4', createdAt }), film]) {
+      const { unmount } = render(<><MediaCard item={item} /><MediaGalleryTile item={item} /></>);
+      expect(screen.getAllByText(date)).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: /^Preview/ })[1]).toHaveAttribute('title', `${item.prompt}\n${date}`);
+      unmount();
+    }
+    render(<MediaCard item={normalizeImage(imageItem)} />);
+    expect(screen.queryByTitle('Made')).not.toBeInTheDocument();
+  });
 });
 
 describe('shared media-card file size', () => {

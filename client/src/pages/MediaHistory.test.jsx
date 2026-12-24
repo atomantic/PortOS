@@ -56,7 +56,7 @@ vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ a
 vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind, hideWhenEmpty, allowClearFailed }) => <div data-testid="queue">{JSON.stringify({ kind, hideWhenEmpty, allowClearFailed })}</div> }));
-vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, onDelete }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}<button type="button" onClick={() => onDelete(preview)}>Delete from preview</button></div> : null }));
+vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, setPreview, onDelete }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}<button type="button" onClick={() => onDelete(preview)}>Delete from preview</button><button type="button" onClick={() => setPreview(null)}>Close preview</button></div> : null }));
 vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleHidden, onToggleStar, onPreview, onClick, onAnnotate, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button><button type="button" onClick={() => onToggleHidden?.(item)}>Hide or unhide {item.filename}</button><button type="button" onClick={() => onAnnotate?.(item)}>Annotate {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, gap, estimateExtra, children }) => <div data-testid="grid" data-gap={gap} data-estimate-extra={estimateExtra}>{items.map(children)}</div> }));
 import MediaHistory from './MediaHistory';
@@ -228,6 +228,68 @@ describe('URL-backed media filters', () => {
     expect(screen.getByRole('button', { name: 'Bad' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('combobox', { name: 'Video file size' })).toHaveValue('');
     expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
+  });
+});
+
+describe('Made on or before (#26668)', () => {
+  const field = () => screen.getByLabelText('Made on or before');
+  const lastFilters = () => fetchPage.mock.lastCall[0];
+
+  it('asks for what was made before the next local midnight, keeps the day in the address, and survives a remount and closing the viewer', async () => {
+    const { unmount } = openTracked('/media/history?q=Picture&kind=image&collection=col-1&fav=1');
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.change(field(), { target: { value: '2025-11-02' } });
+    expect(currentLocation().searchParams.get('until')).toBe('2025-11-02');
+    // The day the clocks go back in New York has 25 hours.
+    const before = new Date(2025, 10, 3).toISOString();
+    expect(new Date(2025, 10, 2, 23, 30).toISOString() < before).toBe(true);
+    await waitFor(() => expect(lastFilters()).toMatchObject({ before, q: 'Picture', kind: 'image', collectionId: 'col-1', starred: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Picture 0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close preview' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const address = `${currentLocation().pathname}${currentLocation().search}`;
+    unmount();
+    openTracked(address);
+    expect(field()).toHaveValue('2025-11-02');
+    await waitFor(() => expect(lastFilters()).toMatchObject({ before }));
+  });
+
+  it.each(['2026-02-31', 'yesterday', '0202-01-01x'])('ignores %s, which is no day', async (until) => {
+    open(`/media/history?until=${until}`);
+    await screen.findByRole('button', { name: 'Picture 0' });
+    expect(lastFilters().before).toBeUndefined();
+  });
+
+  it.each([
+    ['', 'Nothing was made on or before Jan 2, 2020.'],
+    ['&fav=1', 'Nothing that matches was made on or before Jan 2, 2020.'],
+    ['&q=fox', 'No matches for "fox" were made on or before Jan 2, 2020.'],
+  ])('says so when nothing is that old%s, and Clear filters shows everything again', async (other, message) => {
+    fetchPage.mockImplementation(async ({ before }) => ({ items: before ? [] : rows.slice(0, 1), total: before ? 0 : 1, offset: 0, limit: 60, counts: {} }));
+    openTracked(`/media/history?until=2020-01-02${other}`);
+    const clear = await screen.findByRole('button', { name: 'Clear filters' });
+    expect(clear.parentElement).toHaveTextContent(message);
+    fireEvent.click(clear);
+    expect(currentLocation().search).toBe('');
+    expect(field()).toHaveValue('');
+    await screen.findByRole('button', { name: 'Picture 0' });
+  });
+
+  it('does not put an upload, which is made now, into an older day', async () => {
+    uploadGalleryImage.mockResolvedValue({ filename: 'uploaded.png', path: '/data/images/uploaded.png' });
+    const { container } = open('/media/history?view=gallery&until=2025-11-02');
+    await screen.findByRole('button', { name: 'Preview image: Picture 0' });
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Uploaded image to gallery'));
+    expect(container.querySelector('[src*="uploaded"]')).toBeNull();
+  });
+
+  it('selects only the unused files of that day and before', async () => {
+    unusedApi.getUnusedMediaSummary.mockResolvedValue({ replaced: { count: 61, bytes: 0 }, unlinked: { count: 0, bytes: 0 }, projects: [] });
+    open('/media/history?use=unused&until=2025-11-02');
+    await screen.findByRole('checkbox', { name: 'Pick 0.png for deletion' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    await waitFor(() => expect(lastFilters()).toMatchObject({ limit: 200, before: new Date(2025, 10, 3).toISOString() }));
   });
 });
 
