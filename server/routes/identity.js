@@ -132,13 +132,25 @@ router.put('/goals/:id', asyncHandler(async (req, res) => {
   res.json(goal);
 }));
 
-// DELETE /api/digital-twin/identity/goals/:id — Delete a goal
+// DELETE /api/digital-twin/identity/goals/:id — Delete a goal and its time blocks in Google Calendar.
+// Answers `{ timeBlocksLeft }` when blocks stay there because Google is not connected.
 router.delete('/goals/:id', asyncHandler(async (req, res) => {
+  const { goals } = await identityService.getGoals({ strict: true });
+  const timeBlocks = goals.find(({ id }) => id === req.params.id)?.scheduledEvents.length ?? 0;
+  let timeBlocksLeft = 0;
+  if (timeBlocks) {
+    // Any other calendar error keeps the goal, and with it the ids of the blocks that remain.
+    await goalCalendarScheduler.removeScheduledEvents(req.params.id).catch((err) => {
+      if (err.code !== 'NO_AUTH') throw err;
+      timeBlocksLeft = timeBlocks;
+    });
+  }
   const deleted = await identityService.deleteGoal(req.params.id);
   if (!deleted) {
     throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
   }
-  res.status(204).send();
+  if (timeBlocksLeft) res.json({ timeBlocksLeft });
+  else res.status(204).send();
 }));
 
 // POST /api/digital-twin/identity/goals/:id/milestones — Add milestone

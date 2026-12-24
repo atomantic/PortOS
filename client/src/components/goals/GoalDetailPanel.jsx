@@ -22,7 +22,7 @@ import GoalProgressLog from './GoalProgressLog';
 import GoalLinkedActivities from './GoalLinkedActivities';
 import GoalLinkedCalendars from './GoalLinkedCalendars';
 import { isEditableTarget } from '../../lib/a11yKeyboard';
-import { formatCount, formatDateNumeric } from '../../lib/formatters';
+import { formatCount, formatDateNumeric, plural } from '../../lib/formatters';
 
 // Re-exported for backward compatibility — GoalsListView/GoalsTreeView/GoalProgressWidget
 // import these from GoalDetailPanel. Source of truth is ./goalConstants.
@@ -85,6 +85,8 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
 
   const excludedIds = s.getDescendantIds(goal.id);
   const parentOptions = (allGoals || []).filter(g => !excludedIds.has(g.id));
+
+  const timeBlocks = goal.scheduledEvents?.length ?? 0;
 
   // Only declare provenance when an AI-derived reading is actually on the panel:
   // a modeled urgency, or an activity-budget block (which needs `feasibility.links`
@@ -351,15 +353,16 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             </button>
             <button
               onClick={() => requestDelete(goal.id)}
-              className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-red-500/20 text-red-400 hover:bg-red-500/30"
+              disabled={s.pendingActions.has('delete-goal')}
+              className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-red-500/20 text-red-400 hover:bg-red-500/30 disabled:opacity-50"
             >
               <Trash2 className="w-3 h-3" />
-              Delete
+              {s.pendingActions.has('delete-goal') ? 'Deleting...' : 'Delete'}
             </button>
           </div>
           {isConfirming(goal.id) && (
             <InlineConfirmRow
-              question="Delete this goal and all its todos & progress? This cannot be undone."
+              question={`Delete this goal and all its todos & progress? ${timeBlocks ? `Its ${plural(timeBlocks, 'time block')} ${timeBlocks === 1 ? 'is' : 'are'} removed from Google Calendar. ` : ''}This cannot be undone.`}
               confirmText="Delete goal"
               confirmTitle="Confirm delete goal"
               cancelTitle="Cancel delete"

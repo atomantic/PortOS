@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
 vi.mock('../services/identity.js', async (importOriginal) => ({
   ...await importOriginal(),
+  getGoals: vi.fn(),
   getGoalsTree: vi.fn(),
   setBirthDate: vi.fn(),
   createGoal: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('../services/goalCalendarScheduler.js', () => ({
 }));
 
 import * as identityService from '../services/identity.js';
+import { removeScheduledEvents } from '../services/goalCalendarScheduler.js';
 import identityRoutes from './identity.js';
 
 const app = express();
@@ -118,10 +120,42 @@ describe('/api/digital-twin/identity goals', () => {
   });
 
   it('answers 404 deleting a goal that does not exist and 204 for one that does', async () => {
+    identityService.getGoals.mockResolvedValue({ goals: [{ id: 'g1', scheduledEvents: [] }] });
     identityService.deleteGoal.mockResolvedValue(false);
     expect((await request(app).delete(`${BASE}/goals/missing`)).status).toBe(404);
     identityService.deleteGoal.mockResolvedValue(true);
     expect((await request(app).delete(`${BASE}/goals/g1`)).status).toBe(204);
+    expect(removeScheduledEvents).not.toHaveBeenCalled();
+  });
+
+  describe('deleting a goal with time blocks in Google Calendar', () => {
+    beforeEach(() => {
+      identityService.getGoals.mockResolvedValue({ goals: [{ id: 'g1', scheduledEvents: [{ id: 's1' }, { id: 's2' }] }] });
+      identityService.deleteGoal.mockResolvedValue(true);
+    });
+
+    it('removes the blocks, then the goal', async () => {
+      removeScheduledEvents.mockResolvedValue({ deleted: 2 });
+      expect((await request(app).delete(`${BASE}/goals/g1`)).status).toBe(204);
+      expect(removeScheduledEvents).toHaveBeenCalledWith('g1');
+      expect(removeScheduledEvents.mock.invocationCallOrder[0]).toBeLessThan(identityService.deleteGoal.mock.invocationCallOrder[0]);
+    });
+
+    it('deletes the goal without a Google connection and says how many blocks stay', async () => {
+      removeScheduledEvents.mockRejectedValue(new ServerError('Google OAuth not configured', { status: 401, code: 'NO_AUTH' }));
+      const res = await request(app).delete(`${BASE}/goals/g1`);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ timeBlocksLeft: 2 });
+      expect(identityService.deleteGoal).toHaveBeenCalledWith('g1');
+    });
+
+    it('keeps the goal when the calendar call fails', async () => {
+      removeScheduledEvents.mockRejectedValue(new ServerError('1 calendar events could not be removed.', { code: 'CALENDAR_CLEANUP_FAILED' }));
+      const res = await request(app).delete(`${BASE}/goals/g1`);
+      expect(res.status).toBe(500);
+      expect(res.body.error).toContain('could not be removed');
+      expect(identityService.deleteGoal).not.toHaveBeenCalled();
+    });
   });
 
   it('passes Express-decoded activity names through unchanged when unlinking', async () => {

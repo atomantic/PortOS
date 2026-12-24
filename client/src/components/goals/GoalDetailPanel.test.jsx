@@ -10,6 +10,7 @@ import { act, render, screen, fireEvent, within } from '@testing-library/react';
 const { getInstanceFeatures } = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [{ id: 'post', enabled: true }] })),
 }));
+vi.mock('../ui/Toast');
 vi.mock('../../services/apiMeatspace.js', () => ({
   getActivities: vi.fn(() => Promise.resolve([])),
 }));
@@ -19,6 +20,7 @@ vi.mock('../../services/apiCalendar.js', () => ({
 vi.mock('../../services/apiGoals.js', () => ({
   updateGoal: vi.fn(() => Promise.resolve({})),
   completeGoalMilestone: vi.fn(),
+  deleteGoal: vi.fn(),
   generateGoalPhases: vi.fn(),
   decomposeGoal: vi.fn(),
 }));
@@ -29,7 +31,8 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   getSettings: vi.fn(() => Promise.resolve({ timezone: 'UTC' })),
 }));
 
-import { completeGoalMilestone, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import toast from '../ui/Toast';
+import { completeGoalMilestone, deleteGoal, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -235,6 +238,18 @@ describe('GoalDetailPanel completion', () => {
     await renderPanel({ ...baseGoal, milestones: [{ id: 'ms-1', title: 'Draft', completedAt: '2026-05-01T00:00:00.000Z' }] });
     await press('Mark Draft incomplete');
     expect(completeGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
+  });
+});
+
+describe('GoalDetailPanel deletion', () => {
+  it('names the calendar time blocks in the question and says when they stay', async () => {
+    deleteGoal.mockResolvedValue({ timeBlocksLeft: 2 });
+    await renderPanel({ ...baseGoal, scheduledEvents: [{ id: 's1' }, { id: 's2' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText(/Its 2 time blocks are removed from Google Calendar\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /delete goal/i }));
+    await act(async () => { await Promise.resolve(); });
+    expect(toast.warning).toHaveBeenCalledWith('Goal deleted. 2 time blocks stay in Google Calendar because it is not connected.');
   });
 });
 
