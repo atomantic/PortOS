@@ -82,6 +82,15 @@ describe('MediaCompareDialog', () => {
     expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument();
   });
 
+  it('zooms around the middle of what is in view', async () => {
+    render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
+    const [a] = await screen.findAllByRole('img');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pan right' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(a.style.transform).toBe('translate(-90px, 0px) scale(2.25)');
+  });
+
   it('applies one zoom to both images and offers the swipe divider', async () => {
     render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
     const [a, b] = await screen.findAllByRole('img');
