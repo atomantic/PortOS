@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
-import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { CLOUD_VIDEO_GEN_MODES, hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { DEFAULT_REGISTRY } from '../../lib/mediaModels/catalogDefaults.js';
 import {
   compileFableLoomVisualRequest,
   fableLoomImageCapabilities,
   fableLoomVideoCapabilities,
 } from './visualConditioning.js';
+
+const localImageToVideoModel = Object.values(DEFAULT_REGISTRY.video).flat().find((model) => model?.supportedModes?.includes('image'));
 
 const identityPack = (prefix) => ({
   assets: [
@@ -456,7 +459,10 @@ describe('FableLoom visual conditioning compiler', () => {
       capability: fableLoomImageCapabilities({ mode: 'codex', inputBudget: 4 }),
       ...deps(loom),
     });
-    await expect(run).rejects.toMatchObject({ code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE' });
+    await expect(run).rejects.toMatchObject({
+      code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE',
+      message: expect.stringContaining('does not declare multi-character preservation for 2 characters'),
+    });
   });
 
   it('requires an approved storyboard first frame for locked video and records capability degradation', async () => {
@@ -487,6 +493,27 @@ describe('FableLoom visual conditioning compiler', () => {
       });
       expect(stale.sourceImagePath).toBeNull();
     }
+  });
+
+  it.each([
+    ...CLOUD_VIDEO_GEN_MODES.map((backend) => [backend, hostedVideoConditioningModel(backend)]),
+    ['local', localImageToVideoModel],
+  ])('makes a locked %s clip of two characters from their approved storyboard image only', async (backend, model) => {
+    const loom = loomWith({
+      mode: 'locked', storyboardImageApproved: true, characterAppearances: [{ characterId: 'char-a' }, { characterId: 'char-b' }],
+    });
+    const compile = () => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', authoredPrompt: 'Two rivals circle.',
+      capability: fableLoomVideoCapabilities({ backend, model }), sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+    });
+    const clip = await compile();
+    expect(clip.visualConditioning.status).toBe('locked');
+    expect(clip.sourceImagePath).toBe('/approved/storyboard.png');
+
+    loom.episodes[0].nodes.at(-1).visualCanon.storyboardImageApproved = false;
+    await expect(compile()).rejects.toThrow(backend === 'reactor'
+      ? /approve the current storyboard reference/
+      : /storyboard first frame is missing, stale, or not author-approved$/);
   });
 
   it('puts the canon exclusions in a Gemini clip prompt, because Gemini takes no negative prompt', async () => {

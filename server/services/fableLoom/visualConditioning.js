@@ -186,7 +186,7 @@ const allocateAssets = (candidates, capability) => {
 // Each conditioning step returns its own `omitted`/`failures`; the compiler
 // concatenates them in step order, so the manifest's omission order and the
 // locked-failure wording match one inline pass.
-const bindingConditioning = ({ bindings, locked, capability }) => {
+const bindingConditioning = ({ bindings, locked, kind, capability }) => {
   const omitted = [
     ...bindings.missing,
     ...bindings.offscreenAppearances.map((appearance) => ({
@@ -197,7 +197,8 @@ const bindingConditioning = ({ bindings, locked, capability }) => {
   ];
   const failures = [];
   if (locked && bindings.missing.length) failures.push('one or more stable bindings no longer resolve');
-  if (locked && bindings.boundCharacters.length > 1 && !capability.multiCharacterPreservation) {
+  // A locked clip starts from the scene's approved image, which already shows the whole cast.
+  if (kind === 'image' && locked && bindings.boundCharacters.length > 1 && !capability.multiCharacterPreservation) {
     failures.push(`backend does not declare multi-character preservation for ${bindings.boundCharacters.length} characters`);
   }
   return { omitted, failures };
@@ -373,7 +374,7 @@ export async function compileFableLoomVisualRequest({
 
   const bindings = bindScene({ node, episode, universe, loom });
   const locked = bindings.declared && node.visualCanon.mode !== 'draft';
-  const bindingStep = bindingConditioning({ bindings, locked, capability });
+  const bindingStep = bindingConditioning({ bindings, locked, kind, capability });
   const adapterStep = await resolveCharacterAdapters({ bindings, capability, locked, resolveLoras, hashFile });
   const { adapters, adapterTriggerWords } = adapterStep;
 
@@ -476,7 +477,6 @@ export function fableLoomVideoCapabilities({ backend, model = null }) {
     supportsLora: false,
     loraCompatKey: null,
     loraBudget: 0,
-    multiCharacterPreservation: model?.fableLoomMultiCharacterPreservation === true,
     firstFrame: supportedModes.includes('image'),
     lastFrame: supportedModes.includes('fflf'),
     extension: supportedModes.includes('extend'),
