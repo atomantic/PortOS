@@ -113,6 +113,7 @@ describe('run', () => {
     expect(result.dispatched).toBe(true);
     expect(result.detail).toMatchObject({ described: 1, failed: 1 });
     expect(result.detail.failures[0]).toContain('empty expansion');
+    expect(result.summary).toBe('Described 1 of 2 bible entries (1 field) in "Example Universe" via the active provider; 1 failed: Alice: empty expansion');
   });
 
   it('declines when nothing is under-described', async () => {
