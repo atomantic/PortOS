@@ -1,7 +1,8 @@
 /** Review and edit FableLoom episode teleplays through conversational feedback. */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraphPrompt.js';
 import {
   FABLELOOM_CAMERA_MOVEMENT_VALUES,
   fableLoomCameraMovementCatalogForPrompt,
@@ -28,7 +29,7 @@ export async function reviewEpisode(loomId, episodeId, { providerId, model, effo
   const { content, runId } = await runLoomAi('fableloom-review', {
     storyContext: storyContext(loom, episode),
     canonDigest: canonDigest || '(none)',
-    graphDigest: describeGraphForPrompt(episode, { proseLimit: Infinity, participationMode: loom.participationMode }),
+    graphDigest: describeGraphForPrompt(episode, { proseLimit: Infinity, loom }),
     structuralDigest: structural.issues.length
       ? structural.issues.map((i) => `- [${i.severity}] ${i.message}`).join('\n')
       : '(no structural issues)',
@@ -174,7 +175,7 @@ export async function feedbackEpisode(loomId, episodeId, {
     canonDigest: canonDigest || '(none)',
     graphDigest: describeGraphForPrompt(episode, {
       proseLimit: Infinity,
-      participationMode: loom.participationMode,
+      loom,
     }),
     cameraMovementCatalog: fableLoomCameraMovementCatalogForPrompt(),
     feedback: instruction,

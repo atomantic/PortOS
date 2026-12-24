@@ -63,6 +63,18 @@ describe('timed shot autopilot', () => {
     }
     expect((await getLoom(loom.id)).episodes).toEqual(updated.episodes);
   });
+  it('tells the planner where the protagonist is when the scene only inherits it', async () => {
+    const { loom, ep, groups } = await setup();
+    await updateLoom(loom.id, { participationMode: 'helper', audienceCommunicationMedium: 'radio', protagonistCharacterId: 'char-1' });
+    await updateNode(loom.id, ep, groups[0].sceneId, { audienceConnection: 'connected', protagonistPresence: null });
+    await updateNode(loom.id, ep, groups[1].sceneId, { protagonistPresence: 'offscreen' });
+    mockPlan(groups);
+    await runEpisodeShotAutopilot(loom.id, ep, { maxRounds: 1 }).catch(() => null);
+    const planned = runStagedLLM.mock.calls.filter(([stage]) => stage === 'fableloom-plan-shots')
+      .map(([, variables]) => JSON.parse(variables.source).scenes[0]);
+    expect(planned.map(({ protagonistPresence, protagonistPresenceInherited = false }) => [protagonistPresence, protagonistPresenceInherited]))
+      .toEqual([['offscreen', true], ['offscreen', false], ['onscreen', true]]);
+  });
   it('applies a reviewed split with preserved choices, quiet loop and untouched later episode', async () => {
     const { loom, ep, groups } = await setup();
     await updateNode(loom.id, ep, groups[0].sceneId, { interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' } });

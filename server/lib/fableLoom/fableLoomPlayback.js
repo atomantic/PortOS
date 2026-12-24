@@ -52,6 +52,10 @@ export const resolveFableLoomProtagonistPresence = (node, loom = null) => {
   return loom?.protagonistCharacterId ? 'onscreen' : null;
 };
 
+/** True when the scene names no presence itself and only the rules of its story give it one. */
+export const inheritsProtagonistPresence = (node, loom) => !resolveFableLoomProtagonistPresence(node)
+  && Boolean(resolveFableLoomProtagonistPresence(node, loom));
+
 /**
  * The character who answers in a scene: the one chosen for its live conversation, else the protagonist from
  * Story settings, or null.

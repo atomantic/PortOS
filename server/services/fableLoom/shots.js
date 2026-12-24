@@ -5,6 +5,7 @@ import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
+import { inheritsProtagonistPresence, resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { analyzeEpisodeOutline, outlineFromScenes } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
@@ -145,9 +146,11 @@ async function planEpisodeShotAttempt(id, episodeId, {
   for (const node of episode.nodes) {
     const state = checkpoint.scenes[node.id] ||= { rounds: [] };
     const { id: sceneId, title, prose, shot, imagePrompt, videoPrompt,
-      cameraMovement, image: referenceImage, visualCanon, protagonistPresence, challengePhase } = node;
+      cameraMovement, image: referenceImage, visualCanon, challengePhase } = node;
     const source = JSON.stringify({ ...context, scope: 'Only scenes are in scope for this call; sceneDigest supplies context, not additional source scenes to plan or review.', scenes: [{ id: sceneId, title, prose, ...plannerPlayback(node), shot, imagePrompt, videoPrompt,
-      cameraMovement, referenceImage, visualCanon, protagonistPresence, challengePhase,
+      cameraMovement, referenceImage, visualCanon, challengePhase,
+      protagonistPresence: resolveFableLoomProtagonistPresence(node, loom),
+      ...(inheritsProtagonistPresence(node, loom) ? { protagonistPresenceInherited: true } : {}),
       visibleCharacterIds: (visualCanon?.characterAppearances || []).map((appearance) => appearance.characterId),
       transitions: context.sceneDigest.find((scene) => scene.id === node.id).transitions }] });
     for (let round = Math.max(1, state.rounds.length + (state.rounds.at(-1)?.feedback ? 1 : 0)); !state.group && round <= maxRounds; round += 1) {
