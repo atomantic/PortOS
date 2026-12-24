@@ -349,6 +349,40 @@ const editorialVisualCanon = (visualCanon) => {
   return storyCanon;
 };
 
+/** The authored part of an episode: what the story says, without rendered media, positions or timestamps. */
+export const editorialEpisodeContent = (episode) => ({
+  id: episode.id,
+  number: episode.number,
+  title: episode.title,
+  synopsis: episode.synopsis,
+  startNodeId: episode.startNodeId,
+  storyOutline: episode.storyOutline ? {
+    version: episode.storyOutline.version,
+    startKey: episode.storyOutline.startKey,
+    scenes: episode.storyOutline.scenes,
+  } : null,
+  nodes: episode.nodes.map((node) => ({
+    id: node.id,
+    title: node.title,
+    prose: node.prose,
+    shot: node.shot,
+    plotPointId: node.plotPointId,
+    challengePhase: node.challengePhase,
+    imagePrompt: node.imagePrompt,
+    videoPrompt: node.videoPrompt,
+    cameraMovement: node.cameraMovement,
+    visualCanon: editorialVisualCanon(node.visualCanon),
+    playbackMode: node.playbackMode,
+    audienceConnection: node.audienceConnection,
+    protagonistPresence: node.protagonistPresence,
+    interactionWindow: node.interactionWindow,
+    isEnding: node.isEnding,
+    format: node.format,
+    endingLabel: node.endingLabel,
+    transitions: node.transitions,
+  })),
+});
+
 // Approval invalidation is content-aware: authoring edits reopen editorial and
 // final delivery, while a completed render only reopens delivery. This avoids
 // using loom.updatedAt as a proxy, because media completion also updates it.
@@ -366,38 +400,7 @@ export const editorialContentSignature = (loom) => JSON.stringify({
   universeId: loom.universeId,
   seriesId: loom.seriesId,
   seriesPlan: loom.seriesPlan,
-  episodes: loom.episodes.map((episode) => ({
-    id: episode.id,
-    number: episode.number,
-    title: episode.title,
-    synopsis: episode.synopsis,
-    startNodeId: episode.startNodeId,
-    storyOutline: episode.storyOutline ? {
-      version: episode.storyOutline.version,
-      startKey: episode.storyOutline.startKey,
-      scenes: episode.storyOutline.scenes,
-    } : null,
-    nodes: episode.nodes.map((node) => ({
-      id: node.id,
-      title: node.title,
-      prose: node.prose,
-      shot: node.shot,
-      plotPointId: node.plotPointId,
-      challengePhase: node.challengePhase,
-      imagePrompt: node.imagePrompt,
-      videoPrompt: node.videoPrompt,
-      cameraMovement: node.cameraMovement,
-      visualCanon: editorialVisualCanon(node.visualCanon),
-      playbackMode: node.playbackMode,
-      audienceConnection: node.audienceConnection,
-      protagonistPresence: node.protagonistPresence,
-      interactionWindow: node.interactionWindow,
-      isEnding: node.isEnding,
-      format: node.format,
-      endingLabel: node.endingLabel,
-      transitions: node.transitions,
-    })),
-  })),
+  episodes: loom.episodes.map(editorialEpisodeContent),
 });
 
 export const deliveryContentSignature = (loom) => JSON.stringify({
