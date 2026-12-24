@@ -11,7 +11,6 @@ import {
   Check,
   FileText,
   ChevronRight,
-  Save,
   Trash2
 } from '../../icons';
 import {
@@ -19,11 +18,11 @@ import {
   analyzeDigitalTwinImport,
   openDigitalTwinSpotifyBrowser,
   importDigitalTwinSpotifyBrowser,
-  saveDigitalTwinImport,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
+import SuggestedDocuments from '../SuggestedDocuments';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -59,7 +58,6 @@ export default function ImportTab() {
   // { message, fromBrowser }: the failed action that "Run again" repeats.
   const [importError, setImportError] = useState(null);
   const [analysisResult, setAnalysisResult] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [spotifyBrowserState, setSpotifyBrowserState] = useState(null);
   const [openingSpotifyBrowser, setOpeningSpotifyBrowser] = useState(false);
   const [importingSpotifyBrowser, setImportingSpotifyBrowser] = useState(false);
@@ -151,27 +149,8 @@ export default function ImportTab() {
     setImportingSpotifyBrowser(false);
   };
 
-  const handleSaveDocument = async (suggestedDoc) => {
-    setSaving(true);
-
-    const result = await saveDigitalTwinImport(
-      selectedSource.id,
-      suggestedDoc,
-      { silent: true }
-    ).catch(e => ({ error: e.message }));
-
-    if (result.error) {
-      toast.error(result.error);
-    } else {
-      toast.success(`Document "${suggestedDoc.title}" saved successfully`);
-      // Remove saved document from suggestions
-      setAnalysisResult(prev => ({
-        ...prev,
-        suggestedDocuments: prev.suggestedDocuments?.filter(d => d.filename !== suggestedDoc.filename)
-      }));
-    }
-
-    setSaving(false);
+  const updateSuggestions = (update) => {
+    setAnalysisResult(prev => prev && ({ ...prev, suggestedDocuments: update(prev.suggestedDocuments) }));
   };
 
   const handleReset = () => {
@@ -548,46 +527,16 @@ export default function ImportTab() {
           {/* Suggested Documents */}
           {analysisResult.suggestedDocuments?.length > 0 && (
             <div className="bg-port-card rounded-lg border border-port-border p-6">
-              <h3 className="text-lg font-semibold text-white mb-4">Save as Documents</h3>
+              <h3 className="text-lg font-semibold text-white mb-4">Suggested Documents</h3>
               <p className="text-sm text-gray-400 mb-4">
                 These documents have been generated from your {selectedSource?.name} data.
-                Save them to add this information to your digital twin.
+                Save them to add this information to your digital twin. Replace overwrites a document you already have.
               </p>
-              <div className="space-y-3">
-                {analysisResult.suggestedDocuments.map((doc, i) => (
-                  <div
-                    key={i}
-                    className="p-4 bg-port-bg rounded-lg border border-port-border"
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-gray-400" />
-                        <span className="font-medium text-white">{doc.title}</span>
-                        <span className="text-xs text-gray-500 bg-port-card px-2 py-0.5 rounded">
-                          {doc.category}
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => handleSaveDocument(doc)}
-                        disabled={saving}
-                        className="port-btn port-btn-primary flex gap-1"
-                      >
-                        <Save className="w-4 h-4" />
-                        Save
-                      </button>
-                    </div>
-                    <p className="text-xs text-gray-500">{doc.filename}</p>
-                    <details className="mt-2">
-                      <summary className="text-sm text-port-accent cursor-pointer hover:text-white">
-                        Preview content
-                      </summary>
-                      <pre className="mt-2 p-3 bg-port-card rounded text-xs text-gray-300 overflow-x-auto whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
-                        {doc.content}
-                      </pre>
-                    </details>
-                  </div>
-                ))}
-              </div>
+              <SuggestedDocuments
+                source={selectedSource.id}
+                documents={analysisResult.suggestedDocuments}
+                onChange={updateSuggestions}
+              />
             </div>
           )}
         </div>

@@ -59,8 +59,9 @@ export async function getDocumentById(id) {
 // The document file and the meta row that names it are one workflow, so each
 // mutation holds the backup lease from its first byte change through the meta
 // write (#9982).
-export const createDocument = (data, { operatorAuthored = false } = {}) =>
-  withBackupAssetPublication(() => withMetaLock(() => createDocumentLeased(data, operatorAuthored)));
+// `createOnly` refuses (409) any name that already has a file, listed in the metadata or not.
+export const createDocument = (data, { operatorAuthored = false, createOnly = false } = {}) =>
+  withBackupAssetPublication(() => withMetaLock(() => createDocumentLeased(data, operatorAuthored, createOnly)));
 export const updateDocument = (id, updates, { operatorAuthored = false } = {}) =>
   withBackupAssetPublication(() => withMetaLock(() => updateDocumentLeased(id, updates, operatorAuthored)));
 // One read-modify-write of a document by filename, so two overlapping edits both land. `edit(content)`
@@ -83,7 +84,27 @@ function documentWritePath(filename) {
   return filePath;
 }
 
-async function createDocumentLeased(data, operatorAuthored) {
+const statIfPresent = (filePath) => stat(filePath)
+  .catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
+
+// What saving under `filename` would overwrite: null when there is no file.
+// macOS and Windows open VALUES.md for values.md, so a row spelled differently
+// is returned when both names reach the same file. A case-sensitive disk holds
+// two files there, and the requested name is kept.
+export async function findExistingDocument(filename) {
+  const file = await statIfPresent(documentWritePath(filename));
+  if (!file) return null;
+  const docs = documentRecords(await loadMeta()).filter(usableDocument);
+  let doc = docs.find(d => d.filename === filename);
+  if (!doc) {
+    const other = docs.find(d => d.filename.toLowerCase() === filename.toLowerCase());
+    const otherFile = other && await statIfPresent(documentWritePath(other.filename));
+    if (otherFile && otherFile.ino === file.ino && otherFile.dev === file.dev) doc = other;
+  }
+  return { filename: doc?.filename ?? filename, title: doc?.title };
+}
+
+async function createDocumentLeased(data, operatorAuthored, createOnly = false) {
   // Validate before even creating the document directory or initializing metadata.
   const filePath = documentWritePath(data.filename);
   await ensureSoulDir();
@@ -92,11 +113,8 @@ async function createDocumentLeased(data, operatorAuthored) {
   const meta = structuredClone(await loadMeta());
 
   // A file with no meta entry is an orphan from a failed earlier create; adopt it.
-  const fileExisted = await stat(filePath).then(() => true, (err) => {
-    if (err.code === 'ENOENT') return false;
-    throw err;
-  });
-  if (fileExisted && documentRecords(meta).some(d => d?.filename === data.filename)) {
+  const fileExisted = Boolean(await statIfPresent(filePath));
+  if (fileExisted && (createOnly || documentRecords(meta).some(d => d?.filename === data.filename))) {
     throw new ServerError(`Document ${data.filename} already exists`, { status: 409, code: 'CONFLICT' });
   }
 

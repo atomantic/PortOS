@@ -7,7 +7,7 @@ import { assertContentFitsWindow } from '../../lib/contextBudget.js';
 import { callProviderAI, now, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
-import { createDocument, updateDocument } from './digital-twin-documents.js';
+import { createDocument, updateDocument, findExistingDocument } from './digital-twin-documents.js';
 import {
   getTwinContext,
   updateTraits,
@@ -294,7 +294,17 @@ async function analyzeWithPrompt(prompt, providerId, model, source, parsedData) 
   const result = await callProviderAI(provider, model, prompt);
   if (result.error) return { error: result.error };
 
-  return parseImportAnalysisResponse(result.text || '', source, parsedData, prompt) ?? { error: UNREADABLE_REPLY };
+  const analysis = parseImportAnalysisResponse(result.text || '', source, parsedData, prompt);
+  if (!analysis) return { error: UNREADABLE_REPLY };
+  return { ...analysis, suggestedDocuments: await Promise.all(analysis.suggestedDocuments.map(markReplacement)) };
+}
+
+// `replaces` is ours to state, never the model's: saving such a document
+// overwrites a file, so the tab asks with "Replace" instead of "Save".
+async function markReplacement({ replaces: _modelClaim, ...doc }) {
+  const { data: filename } = documentFilenameSchema.safeParse(doc.filename);
+  const existing = filename ? await findExistingDocument(filename) : null;
+  return existing ? { ...doc, filename: existing.filename, replaces: true } : doc;
 }
 
 // Empty lists and blank strings, at any depth, are nothing to show.
@@ -461,9 +471,10 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
 }
 
 /**
- * Save imported analysis as a document
+ * Save imported analysis as a document. Replaces a same-named document unless
+ * `createOnly`, which throws a 409 instead: pass it for any save no one confirmed.
  */
-export async function saveImportAsDocument(source, suggestedDoc) {
+export async function saveImportAsDocument(source, suggestedDoc, { createOnly = false } = {}) {
   const { content } = suggestedDoc;
   // A model may have written these: keep them inside what documentMetaSchema accepts.
   const title = typeof suggestedDoc.title === 'string' ? suggestedDoc.title.slice(0, 200) : '';
@@ -471,8 +482,12 @@ export async function saveImportAsDocument(source, suggestedDoc) {
   const filename = documentFilenameSchema.parse(suggestedDoc.filename);
 
   // Check if document already exists
-  const meta = await loadMeta();
-  const existingDoc = meta.documents.find(d => d.filename === filename);
+  let existingDoc = null;
+  if (!createOnly) {
+    // On a case-insensitive disk the file may be listed under another spelling.
+    const target = (await findExistingDocument(filename))?.filename ?? filename;
+    existingDoc = (await loadMeta()).documents.find(d => d.filename === target);
+  }
 
   if (existingDoc) {
     // Update existing document
@@ -487,7 +502,7 @@ export async function saveImportAsDocument(source, suggestedDoc) {
     content,
     enabled: true,
     priority: 5
-  });
+  }, { createOnly });
 }
 
 /**
@@ -534,7 +549,8 @@ export function getImportSources() {
 
 /**
  * Analyze a pasted personality assessment without session management.
- * Extracts traits, creates/updates documents, and returns gap recommendations.
+ * Applies traits, creates new documents and returns gap recommendations. It never
+ * writes over an existing document: those come back in `suggestedDocuments`.
  */
 export async function analyzeAssessment(content, { providerId, model, effort } = {}) {
   console.log(`🧪 [${now()}] Assessment analysis: provider=${providerId}, model=${model}, content=${content.length} chars`);
@@ -592,12 +608,10 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
       .map((key) => [key, accepted[key]]));
   }
 
-  // 5. Create/update documents from suggestions
+  // 5. Create new documents; hand existing ones back for the user to replace
   const docsCreated = [];
-  const docsUpdated = [];
+  const replacements = [];
   const documentsSkipped = [];
-  const metaBeforeDocs = await loadMeta();
-  const existingFilenames = new Set(metaBeforeDocs.documents.map(d => d.filename));
   const suggestions = Array.isArray(parsed.suggestedDocuments) ? parsed.suggestedDocuments : [];
   for (const doc of suggestions) {
     const filenameResult = documentFilenameSchema.safeParse(doc?.filename);
@@ -610,19 +624,33 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
       documentsSkipped.push({ filename, reason: 'invalid_content' });
       continue;
     }
-    const result = await saveImportAsDocument('interview', {
+    const suggestion = {
       filename,
-      title: doc.title || filename.replace('.md', ''),
-      category: doc.category,
+      title: typeof doc.title === 'string' && doc.title ? doc.title : filename.replace(/\.md$/i, ''),
+      category: documentCategoryEnum.safeParse(doc.category).data ?? 'enrichment',
       content: doc.content
-    }).catch(() => null);
-    if (!result) {
+    };
+    const failure = await saveImportAsDocument('interview', suggestion, { createOnly: true })
+      .then(() => null, (err) => err);
+    if (!failure) {
+      docsCreated.push(filename);
+      continue;
+    }
+    const existing = failure.code === 'CONFLICT'
+      ? await findExistingDocument(filename).catch(() => null)
+      : null;
+    if (!existing) {
       console.warn('⚠️ Digital twin assessment could not save a suggested document');
       documentsSkipped.push({ filename, reason: 'save_failed' });
       continue;
     }
-    (existingFilenames.has(filename) ? docsUpdated : docsCreated).push(filename);
-    existingFilenames.add(filename);
+    // A reply without a title must not rename the document it replaces.
+    replacements.push({
+      ...suggestion,
+      filename: existing.filename,
+      title: (typeof doc.title === 'string' && doc.title) || existing.title || suggestion.title,
+      replaces: true
+    });
   }
 
   // 6. Recalculate confidence with updated content and traits
@@ -635,7 +663,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
   const analysisResult = {
     traitsUpdated,
     documentsCreated: docsCreated,
-    documentsUpdated: docsUpdated,
+    suggestedDocuments: replacements,
     documentsSkipped,
     newDimensions: [parsed.newDimensions].flat().filter((label) => typeof label === 'string' && label.trim()),
     confidenceDelta: { before: confidenceBefore, after: confidenceAfter },
@@ -644,7 +672,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
   };
 
   digitalTwinEvents.emit('interview:analyzed', { analysisResult });
-  console.log(`🧪 [${now()}] Assessment complete: ${docsCreated.length} created, ${docsUpdated.length} updated, ${documentsSkipped.length} skipped, ${Object.keys(traitUpdates).length} trait categories`);
+  console.log(`🧪 [${now()}] Assessment complete: ${docsCreated.length} created, ${replacements.length} awaiting replace, ${documentsSkipped.length} skipped, ${Object.keys(traitUpdates).length} trait categories`);
 
   return { analysisResult, gaps };
 }

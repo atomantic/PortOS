@@ -23,6 +23,7 @@ import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaul
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
+import SuggestedDocuments from '../SuggestedDocuments';
 import { ENRICHMENT_CATEGORIES } from '../constants';
 import { formatCount } from '../../../lib/formatters';
 import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
@@ -90,6 +91,11 @@ export default function InterviewTab({ onRefresh }) {
     setAnalyzing(false);
   };
 
+  const updateSuggestions = (update) => {
+    setAnalysisResult((prev) => prev && ({ ...prev, suggestedDocuments: update(prev.suggestedDocuments) }));
+    onRefresh?.();
+  };
+
   const navigateToEnrich = (categoryId) => {
     navigate(`/digital-twin/enrich?category=${categoryId}`);
   };
@@ -110,7 +116,8 @@ export default function InterviewTab({ onRefresh }) {
           <div>
             <h2 className="text-lg font-semibold text-white">Analyze Personality Assessment</h2>
             <p className="text-sm text-gray-400">
-              Paste an AI personality assessment to automatically enrich your digital twin
+              Paste an AI personality assessment to automatically enrich your digital twin. You are asked before
+              an existing document is replaced.
             </p>
           </div>
         </div>
@@ -168,6 +175,20 @@ export default function InterviewTab({ onRefresh }) {
           )}
 
           <InterviewAnalysisCard analysisResult={analysisResult} />
+
+          {analysisResult.suggestedDocuments?.length > 0 && (
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-port-text mb-1">Suggested replacements</h3>
+              <p className="text-sm text-port-text-muted mb-3">
+                These documents already exist and were not changed.
+              </p>
+              <SuggestedDocuments
+                source="interview"
+                documents={analysisResult.suggestedDocuments}
+                onChange={updateSuggestions}
+              />
+            </div>
+          )}
         </div>
       )}
 
