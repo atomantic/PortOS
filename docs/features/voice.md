@@ -57,8 +57,19 @@ In a cast member’s **Voice → Voice canon**, **Choose from voice library** co
 
 The library is stored in the instance’s PostgreSQL database and travels with its database backups. It stays outside catalog federation.
 
+## Record and edit voice samples
+
+Open **Create → Voice Studio**. Use **Layout** to switch between the full studio, a wider bank of controls and a view for comparing outputs. You can drag the tabs and resize the panels like the Music DAW and Film Editor.
+
+1. **Record** a clean, solo performance, **Upload audio** in a format your browser can decode, or choose **Generate**. Record over HTTPS or on localhost. Takes can be 0.1 seconds to 2 minutes long, up to 64 MB.
+2. To generate a take, enter a line and choose a Piper or Qwen3-TTS voice, or describe the voice and set a variation seed in AuK. **Generate base** runs the selected local engine. You can also open a saved AuK preview and choose **Edit this recording**.
+3. Trim the source to the phrase you want. Turn on **Loop** and switch between **A · Original** and **B · Edit**. Try a starting sound, then adjust **Pitch** for higher or lower notes, **Formants** for the apparent size of the voice and **Pace** for timing. Add warmth or grain, soften sharp S sounds with the de-esser, or use compression to even out the level. Click a changed value to reset that control.
+4. Give the voice and output a name. **Save output** keeps the full base and up to 48 edited WAVs with their controls. **Recall** restores an edit and its trim. **New take** applies those controls to another performance, including a new line with the same generator settings. Deleting a saved AuK source also removes sample projects made from its preview.
+
+Download the original or any output as a **48 kHz mono, 16-bit PCM WAV**. The base is the full decoded recording in that format. The **WAV** button beside **Save output** also exports an unsaved edit. Audio stays on your browser and PortOS instance. For external training, use only permitted voices and check the destination’s requirements before uploading. Voice Studio does not submit samples or train a model.
+
 ## Character Voice Studio
 
-Open **Create → Voice Studio** to draft and audition voices. Assign an approved library reference to a universe character to copy it into a separate character voice profile. Library edits leave the cast voice intact. Deleting a source voice also removes its assigned copies, local reference files and render provenance. Dialogue audio already saved in projects stays there. Voice profiles and references stay local.
+Open **Create → Voice Studio → Design & cast** to draft and audition voices. Assign an approved library reference to a universe character to copy it into a separate character voice profile. Library edits leave the cast voice intact. Deleting a source voice also removes its assigned copies, local reference files and render provenance. Dialogue audio already saved in projects stays there. Voice profiles and references stay local.
 
 On Apple Silicon, **Set up AuK locally** requires `uv`, network access and at least 40 GB free. After explicit setup, preview the voice with your timbre, accent and delivery directions. Adjust pitch and pace when needed, then listen for intelligibility and clipping before assigning a version.

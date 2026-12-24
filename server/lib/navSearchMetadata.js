@@ -80,7 +80,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.create.world-builder.runs': { aliases: ['world-builder-activity', 'world-builder-runs'], keywords: ['agent runs', 'review', 'history'] },
   'nav.create.world-builder.settings': { aliases: ['world-builder-settings', 'world-builder-overview'], keywords: ['world project', 'style', 'universe', 'mood board', 'rename'] },
   'nav.create.authors': { aliases: ['authors', 'author', 'byline', 'author-persona', 'writer-persona'], keywords: ['author', 'byline', 'pen name', 'persona', 'writing style', 'bio', 'headshot', 'cover', 'book author'] },
-  'nav.create.voice-studio': { aliases: ['voice-studio', 'character-voices', 'voice-lab'], keywords: ['auk', 'speech', 'timbre', 'pitch', 'design', 'characters', 'tts'] },
+  'nav.create.voice-studio': { aliases: ['voice-studio', 'character-voices', 'voice-lab'], keywords: ['auk', 'piper', 'qwen3', 'speech', 'record', 'microphone', 'wav', 'timbre', 'pitch', 'formants', 'design', 'characters', 'tts'] },
   'nav.create.universe-builder': { aliases: ['universes', 'universe', 'universe-builder', 'worldbuild', 'world', 'lore', 'universe-canon', 'canon'], keywords: ['style template', 'sci-fi', 'fantasy', 'concept art', 'batch render', 'variations', 'characters', 'settings', 'objects', 'canon entries', 'list', 'manage'] },
   'nav.create.universe-builder.new': { aliases: ['new-universe', 'create-universe'] },
   'nav.create.importer': { aliases: ['importer', 'import'], keywords: ['paste', 'screenplay', 'novel', 'short story', 'comic script', 'analyze', 'reverse-engineer', 'extract'] },

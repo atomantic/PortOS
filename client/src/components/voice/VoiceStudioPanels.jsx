@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { AudioLines, Loader2, ArrowLeft, Check } from '../icons';
+import { AudioLines, Loader2, ArrowLeft, Check, SlidersHorizontal } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
@@ -46,7 +46,7 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
   const overLimit = isTextOverLimit(instructions, DESCRIPTION_LIMIT) || isTextOverLimit(text, PREVIEW_TEXT_LIMIT);
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!generating && !overLimit) generate(); }}>
     <h2 className="text-lg font-semibold">Design a character voice</h2>
-    <p className="text-sm text-gray-400">AuK-Flash · local Apple Silicon. Describe timbre, accent, age, and delivery, then audition a short line. Each generation saves a new candidate in your library.</p>
+    <p className="text-sm text-port-text-muted">AuK-Flash · local Apple Silicon. Describe timbre, accent, age, and delivery, then audition a short line. Each generation saves a new candidate in your library.</p>
     <fieldset disabled={generating} className="min-w-0 space-y-3">
       <div><label htmlFor="voice-label" className="block text-sm mb-1">Voice name</label>
         <input id="voice-label" required maxLength={160} value={label} onChange={event => setLabel(event.target.value)} className={fieldClass} /></div>
@@ -65,13 +65,13 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
         <div><label htmlFor="voice-duration" className="block text-sm mb-1">Base duration (seconds)</label>
           <input id="voice-duration" type="number" required min={2} max={6} step={0.5} value={duration} onChange={event => setDuration(Number(event.target.value))} className={fieldClass} /></div>
       </div>
-      <p className="text-xs text-gray-500">Controls apply when you generate. Pace adjusts the target duration; pitch uses a second model edit. Keep the line short enough to fit. First generation also loads the model.</p>
+      <p className="text-xs text-port-text-muted">Controls apply when you generate. Pace adjusts the target duration and pitch uses a second model edit. Keep the line short enough to fit. First generation also loads the model.</p>
     </fieldset>
     <button type="submit" disabled={overLimit || !ready || generating || !label.trim() || !instructions.trim() || !text.trim()} className={buttonClass}>
       {generating ? <Loader2 size={16} className="animate-spin" /> : <AudioLines size={16} />}
       {generating ? 'Generating voice preview…' : 'Generate & save preview'}
     </button>
-    <p className="text-xs text-gray-500">Characters keep their current voice until you explicitly assign a candidate.</p>
+    <p className="text-xs text-port-text-muted">Characters keep their current voice until you explicitly assign a candidate.</p>
   </form>;
 }
 
@@ -93,25 +93,25 @@ function VoiceAssignment({ profile, universeId, character, onAssigned }) {
       {assigning ? <Loader2 size={16} className="animate-spin" /> : assigned ? <Check size={16} /> : null}
       {assigned ? `Assigned to ${character.name}` : character ? `Use for ${character.name}` : 'Choose a character to assign'}
     </button>
-    <p className="text-xs text-gray-400">Assignment saves a local snapshot for this universe character. Series dialogue uses this character’s approved studio voice. FableLoom live conversations use it when you enable buffered playback above; otherwise the existing live voice fallback remains.</p>
+    <p className="text-xs text-port-text-muted">Assignment saves a local snapshot for this universe character. Series dialogue uses this character’s approved studio voice. FableLoom live conversations use it when you enable buffered playback above; otherwise the existing live voice fallback remains.</p>
     {!available && <p className="text-sm text-port-warning">This legacy voice is not available for assignment here. Create an AuK voice or use a Piper preset.</p>}
   </div>;
 }
 
-export function VoiceLibraryPanel({ library, profileId, context, onPick }) {
+export function VoiceLibraryPanel({ library, profileId, context, onPick, docked }) {
   const profiles = library.items;
   return (
-    <section aria-label="Voice library" className="min-w-0 rounded border border-port-border p-3 space-y-2 @[760px]:col-start-1 @[760px]:row-start-1">
+    <section aria-label="Voice library" className={docked ? 'min-w-0 space-y-2' : 'min-w-0 rounded border border-port-border p-3 space-y-2 @[760px]:col-start-1 @[760px]:row-start-1'}>
       {library.loading && <p role="status">Loading voice library…</p>}
-      <h2 className="font-semibold">Library <span className="text-gray-500">({formatCount(library.total ?? profiles.length)})</span></h2>
-      {!library.loading && !library.error && !profiles.length && <p className="text-sm text-gray-400">No voices yet. Create a voice, listen to the preview, then assign it to a character.</p>}
+      <h2 className="font-semibold">{docked ? 'Voices' : 'Library'} <span className="text-port-text-muted">({formatCount(library.total ?? profiles.length)})</span></h2>
+      {!library.loading && !library.error && !profiles.length && <p className="text-sm text-port-text-muted">No voices yet. Save an output or design a character voice to keep it here.</p>}
       {profiles.map(profile => <Link key={profile.id} to={`/voices/${encodeURIComponent(profile.id)}${context}`} onClick={onPick}
         aria-current={profile.id === profileId ? 'page' : undefined}
         className={`block rounded border p-3 break-words ${profile.id === profileId ? 'border-port-accent bg-port-accent/10' : 'border-port-border hover:border-port-accent/50'}`}>
         <span className="block text-sm font-medium">{profile.label || profile.voiceId}</span>
-        <span className="text-xs text-gray-500">{profile.engine} · {profile.library ? 'Library voice' : 'Character snapshot'}</span>
+        <span className="text-xs text-port-text-muted">{profile.engine === 'sample' ? 'Sample · Editable' : `${profile.engine} · ${profile.library ? 'Library voice' : 'Character snapshot'}`}</span>
       </Link>)}
-      <InfiniteScrollFooter hasMore={library.hasMore} loading={library.loading} error={library.error} onLoadMore={library.loadMore} autoLoad={false} label="Load more voices" />
+      {(!docked || library.hasMore || library.error) && <InfiniteScrollFooter hasMore={library.hasMore} loading={library.loading} error={library.error} onLoadMore={library.loadMore} autoLoad={false} label="Load more voices" />}
     </section>
   );
 }
@@ -130,10 +130,13 @@ function VoiceProfilePanel({ selected, params, universeId, characterId, characte
           mediaAlternativeLabel={selected.sourceAssets[0].transcript ? 'Voice preview for the reference transcript below' : undefined}
         />
         <p className="text-sm break-words">{selected.sourceAssets[0].transcript}</p>
+        {selected.engine === 'auk' && <Link className="port-btn port-btn-tint" to={`/voices?${new URLSearchParams({ ...Object.fromEntries(params), base: selected.id })}`}>
+          <SlidersHorizontal size={16} /> Edit this recording
+        </Link>}
       </div>}
-      {!selected.sourceAssets?.length && <p className="text-sm text-gray-400">This legacy profile has no saved reference preview.</p>}
-      <p className="text-sm text-gray-400 whitespace-pre-wrap break-words">{selected.inference?.instructions || 'Preset voice'}</p>
-      <p className="text-xs text-gray-500">Seed {selected.inference?.seed} · Pitch {selected.inference?.pitchSemitones || 0} semitones · Preview pace {selected.inference?.rate || 1}×</p>
+      {!selected.sourceAssets?.length && <p className="text-sm text-port-text-muted">This legacy profile has no saved reference preview.</p>}
+      <p className="text-sm text-port-text-muted whitespace-pre-wrap break-words">{selected.inference?.instructions || 'Preset voice'}</p>
+      <p className="text-xs text-port-text-muted">Seed {selected.inference?.seed} · Pitch {selected.inference?.pitchSemitones || 0} semitones · Preview pace {selected.inference?.rate || 1}×</p>
       <Link className="inline-flex text-sm text-port-accent" to={`/voices/new?${new URLSearchParams({ ...Object.fromEntries(params), from: selected.id })}`}>Adjust this voice as a new candidate</Link>
       <VoiceAssignment key={`${selected.id}:${universeId}:${characterId}`} profile={selected} universeId={universeId} character={character} onAssigned={putProfile} />
     </div>
@@ -158,7 +161,7 @@ function VoiceWorkspaceContent({ profileId, detailId, detail, selected, library,
   if (selected) return <VoiceProfilePanel {...{ selected, params, putProfile }} universeId={designProps.universeId}
     characterId={designProps.characterId} character={designProps.character} />;
   if (profileId && !library.loading && !library.error) return <p role="alert">Voice not found. Select another voice from the library.</p>;
-  return <p className="text-sm text-gray-400">Select a voice to listen and assign, or create a new character voice.</p>;
+  return <p className="text-sm text-port-text-muted">Select a voice to listen and assign, or create a new character voice.</p>;
 }
 
 export function VoiceWorkspace({ compactLibrary, libraryOpen, openLibrary, ...content }) {
@@ -189,10 +192,10 @@ export function VoiceEnginePanel({ engine }) {
     <section aria-label="Voice engine" className="rounded border border-port-border p-3 flex flex-wrap items-center gap-3">
       <div className="flex-1 min-w-0 text-sm">
         <strong>AuK-Flash</strong> · {status.state === 'running' ? status.stage : status.busy ? 'Rendering voice…' : status.ready ? 'Ready on this Mac' : 'Setup required'}
-        {!status.supported && <p className="text-gray-400">Generation requires an Apple Silicon Mac. Saved voices remain browsable.</p>}
+        {!status.supported && <p className="text-port-text-muted">Generation requires an Apple Silicon Mac. Saved voices remain browsable.</p>}
         {status.state === 'canceled' && <p role="status">{status.stage}</p>}
         {status.error && <p role="alert" className="text-port-error">{status.error}</p>}
-        {!status.ready && status.supported && <p className="text-xs text-gray-400">Setup installs an isolated runtime and downloads/converts several GB of model weights. Allow at least 40 GB of free disk space. No speech is generated during setup.</p>}
+        {!status.ready && status.supported && <p className="text-xs text-port-text-muted">Setup installs an isolated runtime and downloads/converts several GB of model weights. Allow at least 40 GB of free disk space. No speech is generated during setup.</p>}
       </div>
       {status.state === 'running' ?
         <button type="button" className={buttonClass} onClick={cancelSetup} disabled={settingUp || cancelingSetup}>{cancelingSetup ? 'Canceling setup…' : 'Cancel setup'}</button> :

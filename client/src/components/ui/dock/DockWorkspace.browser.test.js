@@ -2,7 +2,8 @@
 // Browser geometry and interaction tests for DockWorkspace across themes and viewports.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdir } from 'node:fs/promises';
+import { encodePcmToWav } from '../../../lib/audioRecorder.js';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -115,6 +116,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
               import { getTheme } from '/src/themes/portosThemes.js';
               import Film from '/src/pages/Film.jsx';
+              import VoiceStudio from '/src/pages/VoiceStudio.jsx';
               import DawStudio from '/src/components/music/daw/DawStudio.jsx';
               import Dashboard from '/src/pages/Dashboard.jsx';
               import SidebarNav from '/src/components/SidebarNav.jsx';
@@ -146,6 +148,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
                   sidebar && h(NotificationBellProvider, null, h(SidebarNav, { collapsed: false, setCollapsed() {}, mobileOpen: false, closeMobileNav() {}, desktopNav: true })),
                   h('main', { style: { height: '100dvh', marginLeft: sidebar ? '16rem' : 0, overflow: 'hidden' } },
                     h(Routes, null,
+                      h(Route, { path: '/voices/:profileId?', element: h(VoiceStudio) }),
                       h(Route, { path: '/film/:workId', element: h(Film) }),
                       h(Route, { path: '/film/:workId/shot/:shotId', element: h(Film) }),
                       h(Route, { path: '/film/:workId/script/:shotId?', element: h(Film, { script: true }) }),
@@ -265,6 +268,171 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       return route.fulfill({ json: [] });
     });
   }
+
+  it('edits and exports a Voice Studio recording and reopens its original and saved controls', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(6000);
+    const screenshot = async name => {
+      if (!process.env.PORTOS_DOCK_SCREENSHOTS) return;
+      await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, `voice-${name}.png`) });
+    };
+    try {
+      await wireRoutes(page);
+      const pcm = Float32Array.from({ length: 96000 }, (_, i) => Math.sin(i / 37) * Math.sin(i / 6300) ** 2 * 0.6);
+      const wav = Buffer.from(encodePcmToWav(pcm, 48000));
+      let stored;
+      let profile;
+      await page.route('**/api/voice/studio/status', route => route.fulfill({ json: { supported: true, ready: true } }));
+      await page.route('**/api/voice/studio/profiles?*', route => route.fulfill({ json: {
+        items: profile ? [profile] : [], total: profile ? 1 : 0, nextCursor: null,
+      } }));
+      await page.route('**/api/voice/studio/samples', route => {
+        stored = route.request().postDataJSON();
+        profile = { id: 'voice-1', label: stored.label, library: true, kind: 'sample', engine: 'sample',
+          sourceAssets: [{ filename: 'base.wav' }], sample: { frames: pcm.length, outputs: [
+            { ...stored.output, frames: Math.round(pcm.length / stored.output.settings.pace), id: 'take-1', createdAt: '2026-01-01T00:00:00Z' },
+          ] } };
+        return route.fulfill({ json: { profile } });
+      });
+      await page.route('**/api/voice/profiles/voice-1', route => route.fulfill({ json: { profile } }));
+      await page.route('**/data/voice-profiles/voice-1/source/base.wav', route =>
+        route.fulfill({ contentType: 'audio/wav', body: Buffer.from(stored.baseBase64, 'base64') }));
+      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.getByText('Start with a voice').waitFor();
+      await screenshot('empty');
+      const button = name => page.getByRole('button', { name, exact: true });
+      await page.getByLabel('Upload audio').setInputFiles({ name: 'Example.wav', mimeType: 'audio/wav', buffer: wav });
+      await page.getByLabel('Voice name').waitFor();
+      await page.getByLabel('Starting sound').selectOption({ label: 'Narrator' });
+      await page.getByLabel('Output name').fill('Warm narrator');
+      await button('Loop').click();
+      await button('Play').click();
+      await button('A · Original').click();
+      await button('B · Edit').click();
+      await button('Pause').click();
+      const download = page.waitForEvent('download');
+      await button('WAV').click();
+      const outputPath = join(fixture.temp, 'voice-export.wav');
+      await (await download).saveAs(outputPath);
+      const edited = await readFile(outputPath);
+      expect(edited.readUInt32LE(24)).toBe(48000);
+      expect(edited.length).toBe(44 + 2 * Math.round(pcm.length / 0.94));
+      await button('Save output').click();
+      await page.getByRole('link', { name: 'Download Warm narrator WAV' }).waitFor();
+      expect(stored.output.audioBase64 === edited.toString('base64')).toBe(true);
+      expect(stored.baseBase64 === stored.output.audioBase64).toBe(false);
+      await page.getByLabel('Seek in recording').waitFor();
+      expect(await page.getByRole('slider', { name: 'Pitch', exact: true }).inputValue()).toBe('-1.5');
+      await button('Reset').click();
+      await button('Recall').click();
+      expect(await page.getByLabel('Starting sound').inputValue()).toBe('Narrator');
+      await page.getByText(/Peak .*dBFS/).waitFor();
+      await screenshot('saved');
+      for (const width of [1280, 1024, 768, 480, 390, 320, 240]) {
+        await page.setViewportSize({ width, height: 820 });
+        await expect.poll(() => page.evaluate(() => {
+          const panels = [...document.querySelectorAll('[role="tabpanel"]:not([hidden])')];
+          const clipped = panels.filter(panel => {
+            const bounds = panel.getBoundingClientRect();
+            return panel.scrollWidth > panel.clientWidth + 1 || [...panel.querySelectorAll('input, select, button, a')].some(el => {
+              const rect = el.getBoundingClientRect();
+              return rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
+            });
+          });
+          return [document.documentElement.scrollWidth - window.innerWidth, ...clipped.map(el => el.id)];
+        })).toEqual([0]);
+        if (width === 390) await screenshot('phone');
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.getByRole('link', { name: 'New take' }).click();
+      await page.getByText('Using settings from Warm narrator').waitFor();
+      expect(await page.getByLabel('Starting sound').inputValue()).toBe('Narrator');
+      await button('Record').waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  it('brings generated and microphone bases into Voice Studio on demand without losing the draft on resize', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const renders = [];
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(6000);
+    try {
+      await wireRoutes(page);
+      const wav = Buffer.from(encodePcmToWav(Float32Array.from({ length: 24000 }, (_, i) => 0.3 * Math.sin(i / 29)), 24000));
+      await page.route('**/api/voice/studio/status', route => route.fulfill({ json: { supported: true, ready: true } }));
+      await page.route('**/api/voice/studio/profiles?*', route => route.fulfill({ json: { items: [], total: 0 } }));
+      await page.route('**/api/voice/voices?*', route => {
+        const engine = new URL(route.request().url()).searchParams.get('engine');
+        const voice = engine === 'piper' ? { name: 'example', downloaded: true } : { voice: 'warm-narrator', name: 'Warm Narrator' };
+        return route.fulfill({ json: { engine, voices: [voice] } });
+      });
+      await page.route('**/api/voice/studio/render', route => {
+        renders.push(route.request().postDataJSON());
+        return route.fulfill({ contentType: 'audio/wav', body: wav });
+      });
+      // Feed the test recording into a real MediaRecorder without requesting device access.
+      await page.addInitScript(base64 => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          const context = new AudioContext();
+          const target = context.createMediaStreamDestination();
+          const node = context.createBufferSource();
+          node.buffer = await context.decodeAudioData(Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer);
+          node.loop = true;
+          node.connect(target);
+          node.start();
+          window.testMic = target.stream;
+          return target.stream;
+        };
+      }, wav.toString('base64'));
+      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=lumen-glass-day`, { waitUntil: 'networkidle' });
+      const button = name => page.getByRole('button', { name, exact: true });
+      await button('Generate').click();
+      const engine = page.getByLabel('Speech engine');
+      await engine.selectOption('auk');
+      await page.getByLabel('Voice direction').fill('Calm, close voice');
+      const text = 'Line one';
+      await page.getByLabel('Line to speak').fill(text);
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.getByRole('tab', { name: 'Editor' }).waitFor();
+      expect(await page.getByLabel('Line to speak').inputValue()).toBe(text);
+      expect(renders).toEqual([]);
+      await button('Generate base').click();
+      await page.getByLabel('Seek in recording').waitFor();
+      expect(renders).toEqual([{ engine: 'auk', instructions: 'Calm, close voice', seed: 42, text }]);
+      await button('Shape voice').click();
+      await page.getByLabel('Starting sound').selectOption('Gravel');
+      await button('Save & export').click();
+      await button('Save output').waitFor();
+      await button('Discard take').click();
+      await button('Discard').click();
+      await button('Generate').click();
+      await engine.selectOption('qwen3-tts');
+      await page.getByLabel('Voice', { exact: true }).waitFor();
+      await engine.selectOption('piper');
+      await button('Generate base').click();
+      await page.getByLabel('Seek in recording').waitFor();
+      expect(renders[1]).toMatchObject({ engine: 'piper', voice: 'example' });
+      await button('Discard take').click();
+      await button('Discard').click();
+      await button('Record').click();
+      await page.locator('meter').waitFor();
+      await page.getByText(/0:0[1-9]\.\d/).waitFor();
+      await button('Stop recording').click();
+      await page.getByLabel('Seek in recording').waitFor();
+      expect(await page.evaluate(() => window.testMic.getAudioTracks()[0].readyState)).toBe('ended');
+      expect(renders).toHaveLength(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
 
   it.each(['lumen-glass-day', 'classic-midnight', 'black-ice-terminal', 'blueprint-ops', 'wizardry-day', 'kestrel-neon'])(
     'renders Film Editor dock workspace without clipping or vertical page scroll in %s',
