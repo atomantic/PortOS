@@ -91,6 +91,18 @@ describe('MediaCompareDialog', () => {
     expect(a.style.transform).toBe('translate(-90px, 0px) scale(2.25)');
   });
 
+  it('cuts the second picture at the divider line at any zoom', async () => {
+    render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
+    await screen.findAllByRole('img');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Swipe divider' }));
+    const b = screen.getByAltText('B image');
+    // A clip on the zoomed element itself would be zoomed with it.
+    expect(b.style.clipPath).toBe('');
+    expect(b.parentElement.style.clipPath).toBe('inset(0 0 0 50%)');
+    expect(b.parentElement.style.transform).toBe('');
+  });
+
   it('applies one zoom to both images and offers the swipe divider', async () => {
     render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
     const [a, b] = await screen.findAllByRole('img');
@@ -99,7 +111,7 @@ describe('MediaCompareDialog', () => {
     expect(b.style.transform).toBe(a.style.transform);
     fireEvent.click(screen.getByRole('button', { name: 'Swipe divider' }));
     expect(screen.getByLabelText('Divider')).toBeTruthy();
-    expect(screen.getAllByRole('img')[1].style.clipPath).toContain('inset(0 0 0 50%)');
+    expect(screen.getAllByRole('img')[1].parentElement.style.clipPath).toContain('inset(0 0 0 50%)');
   });
 
   it('offers Remix only on the side a model made from a prompt', async () => {
