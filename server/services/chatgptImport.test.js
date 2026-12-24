@@ -309,6 +309,49 @@ describe('chatgptImport service', () => {
       expect(archived.transcript).toContain('4, revised');
     });
 
+    describe('importing the same revision again with more images', () => {
+      const withImage = (conv) => {
+        conv.mapping.n2.message.content.parts = [
+          '4\r\nSee the photo',
+          { content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-A' }
+        ];
+        return conv;
+      };
+      const resolver = (pointer) => (pointer === 'file-service://file-A'
+        ? { url: 'assets/a.png', name: 'a.png', mime: 'image/png' }
+        : null);
+      const importWith = (assetResolver = null) => importConversations(
+        parseExport([withImage(sampleConversation())], { assetResolver })
+      );
+
+      it('lists the new images when the title was edited and the text was saved with LF line endings', async () => {
+        const { results } = await importWith();
+        const memory = memoryStore.get(results[0].memoryId);
+        expect(memory.content).toContain('\r\n');
+        expect(memory.content).toContain('[image]');
+        memoryStore.set(memory.id, {
+          ...memory,
+          title: 'My title',
+          content: memory.content.replace(/\r\n/g, '\n')
+        });
+
+        const again = await importWith(resolver);
+        expect(again.results[0].status).toBe('updated');
+        expect(memoryStore.get(memory.id).title).toBe('My title');
+        expect(memoryStore.get(memory.id).content).toContain('![a.png](assets/a.png)');
+      });
+
+      it('keeps a text the user changed when images are added', async () => {
+        const { results } = await importWith();
+        const memory = memoryStore.get(results[0].memoryId);
+        const content = `${memory.content.replace(/\r\n/g, '\n')}\n\nMy note.`;
+        memoryStore.set(memory.id, { ...memory, content });
+
+        await importWith(resolver);
+        expect(memoryStore.get(memory.id).content).toBe(content);
+      });
+    });
+
     describe('importing a newer revision of an edited conversation', () => {
       const NEWER_TIME = 1800000000;
       const newerConversation = () => {

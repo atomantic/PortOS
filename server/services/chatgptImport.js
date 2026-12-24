@@ -492,7 +492,8 @@ export async function importedConversationText(memory) {
   const archive = await readArchivedConversation(memory.sourceRef);
   if (!archive?.transcript) return { text, cut: true };
   const whole = fullContent(archive);
-  const untouched = text.endsWith(CUT_NOTE) && whole.startsWith(text.slice(0, -CUT_NOTE.length).trimEnd());
+  const preview = toLF(text);
+  const untouched = preview.endsWith(CUT_NOTE) && toLF(whole).startsWith(preview.slice(0, -CUT_NOTE.length).trimEnd());
   return { text: untouched ? whole : `${text}\n\n${whole}`, cut: safeDate(archive.updateTime) < importedRevision(memory) };
 }
 
@@ -585,7 +586,7 @@ export async function importConversations(parsed, options = {}) {
           // Text that is not what the import wrote is the user's own edit, and stays.
           if (addsAssets) {
             await updateWith('memories', existingMemory.id, (fresh) => (
-              fresh.content === buildContent(archive) ? { content: buildContent(summary) } : null
+              toLF(fresh.content) === toLF(buildContent(archive)) ? { content: buildContent(summary) } : null
             ));
           }
         });
