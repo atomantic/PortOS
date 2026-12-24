@@ -293,6 +293,19 @@ describe('Catalog page', () => {
     expect(screen.getByLabelText('Name', { exact: true })).toHaveFocus();
   });
 
+  it('keeps what was typed when the form is closed before it is created', async () => {
+    const user = userEvent.setup();
+    renderCatalog();
+    await screen.findByText('Echo Saint');
+    const toggle = screen.getByRole('button', { name: 'New' });
+    await user.click(toggle);
+    await user.type(screen.getByLabelText('Name', { exact: true }), 'Glass orchard');
+    await user.click(toggle);
+    expect(screen.queryByLabelText('Name', { exact: true })).toBeNull();
+    await user.click(toggle);
+    expect(screen.getByLabelText('Name', { exact: true })).toHaveValue('Glass orchard');
+  });
+
   it('prefills the filtered universe, starts at the name, and immediately prepends the created ingredient', async () => {
     const user = userEvent.setup();
     const created = { id: 'i-3', name: 'New Character', type: 'character', payload: {}, tags: [] };
