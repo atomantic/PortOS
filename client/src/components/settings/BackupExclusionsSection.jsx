@@ -163,7 +163,7 @@ export default function BackupExclusionsSection({
                   </button>
                   {disclosure.effectiveExcludes && (
                     <div id={effectiveExcludesPanelId} className="space-y-2">
-                      <p className="text-xs text-gray-500">The exact <code>--exclude</code> filters the next snapshot will use: enabled default rules plus your anchored patterns. Saved changes above are reflected here.</p>
+                      <p className="text-xs text-gray-500">The exact <code>--exclude</code> filters for the rules above: enabled default rules plus your anchored patterns. Save your changes to use them for the next snapshot.</p>
                       <ul className="flex flex-wrap gap-1.5">
                         {effectiveExcludes.map((pattern) => (
                           <li key={pattern}>
