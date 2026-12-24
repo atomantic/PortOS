@@ -34,7 +34,7 @@ vi.mock('./brain/brainStorage.js', async () => {
     getAll: async () => [], listStoredIds: async () => [], getById: async () => null };
 });
 vi.mock('./obsidian.js', () => ({}));
-vi.mock('./notifications.js', () => ({ addNotification: vi.fn(), NOTIFICATION_TYPES: {}, exists: async () => false }));
+vi.mock('./notifications.js', () => ({ addNotification: vi.fn(), completeNotificationActions: async () => [], NOTIFICATION_TYPES: {}, exists: async () => false }));
 vi.mock('./calendarSync.js', () => ({
   getEvents: async () => ({ events: [{ id: 'example', accountId: 'example-account' }], total: 1 }),
   withCalendarAccountWrite: async (_accountId, write) => write(),
