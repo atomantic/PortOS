@@ -295,7 +295,7 @@ function analyzeChallengeReadiness(challenge, scenes, byKey, push) {
   return challengeReady;
 }
 
-/** Deterministic validation for the log-line graph, independent of an LLM. */
+/** Deterministic validation for the log-line graph, independent of an LLM. Callers with a story use `analyzeEpisodeOutline`. */
 export function analyzeStoryOutline(outline, {
   participationMode = 'protagonist', requireAudienceIntroduction = false, challenges = [], plotPoints = [], episodeId = null, nodes = [],
 } = {}) {
@@ -453,6 +453,16 @@ export function analyzeStoryOutline(outline, {
   return { issues, stats };
 }
 
+/** `analyzeStoryOutline` with everything it needs to know from the story. `outline` can be one that is not saved yet. */
+export const analyzeEpisodeOutline = (loom, episode, outline = episode.storyOutline) => analyzeStoryOutline(outline, {
+  nodes: episode.nodes,
+  participationMode: loom.participationMode,
+  requireAudienceIntroduction: loom.episodes[0]?.id === episode.id,
+  challenges: fableLoomEpisodeChallenges(loom, episode.id),
+  plotPoints: loom.seriesPlan?.plotPoints,
+  episodeId: episode.id,
+});
+
 const sortedTransitionContract = (transitions, targetKey) => asArray(transitions)
   .map((transition) => `${transition?.[targetKey] || ''}\u0000${transition?.intent || ''}`)
   .sort();
@@ -560,14 +570,7 @@ export function analyzeSeriesStoryOutlines(loom, { replacingEpisodeId = null } =
       );
       return;
     }
-    const validation = analyzeStoryOutline(episode.storyOutline, {
-      nodes: episode.nodes,
-      participationMode: loom?.participationMode,
-      requireAudienceIntroduction: index === 0,
-      challenges: fableLoomEpisodeChallenges(loom, episode.id),
-      plotPoints: loom?.seriesPlan?.plotPoints,
-      episodeId: episode.id,
-    });
+    const validation = analyzeEpisodeOutline(loom, episode);
     validation.issues.forEach((issue) => {
       push(issue.code, issue.severity, `Episode ${episode.number || index + 1}: ${issue.message}`, {
         episodeId: episode.id,

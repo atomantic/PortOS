@@ -5,7 +5,7 @@ import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
-import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoom/fableLoomOutline.js';
+import { analyzeEpisodeOutline } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
 import { getLoom, findEpisode, mutateLoom } from './records.js';
@@ -61,7 +61,7 @@ function compile(loom, episode, groups) {
     playbackMode: node.playbackMode, audienceConnection: node.audienceConnection, protagonistPresence: node.protagonistPresence,
     isEnding: node.isEnding, endingLabel: node.endingLabel, transitions: node.transitions.map((t) => ({ targetKey: t.targetNodeId, intent: t.intent })),
   })) };
-  const outlineCheck = analyzeStoryOutline(outline, { participationMode: loom.participationMode, challenges: fableLoomEpisodeChallenges(loom, episode.id), plotPoints: loom.seriesPlan.plotPoints, episodeId: episode.id });
+  const outlineCheck = analyzeEpisodeOutline(loom, proposed, outline);
   const issues = [...timing.issues, ...graph.issues.filter((issue) => issue.severity === 'error'), ...outlineCheck.issues.filter((issue) => issue.severity === 'error')];
   proposed.storyOutline = { ...outline, validation: { status: issues.length ? 'invalid' : 'valid', issues, validatedAt: new Date().toISOString() } };
   return { groups: parsed, proposed, validation: { issues, stats: { ...timing.stats, ready: !issues.length } } };

@@ -95,8 +95,9 @@ export default function LoomEpisodeOutlinePlanner({
   };
 
   const scenes = asArray(outline?.scenes);
+  // A beat can still use a point that was given to another episode. It stays in the list so that it can be unmapped.
   const plotPoints = asArray(loom.seriesPlan?.plotPoints)
-    .filter((item) => item.episodeId === episode.id);
+    .filter((item) => item.episodeId === episode.id || scenes.some((scene) => scene.plotPointId === item.id));
   const outlineStatus = validation?.stats
     ? (validation.stats.errorCount ? 'invalid' : 'valid')
     : outline?.validation?.status || 'draft';
@@ -246,6 +247,7 @@ export default function LoomEpisodeOutlinePlanner({
                 index={index}
                 scenes={scenes}
                 plotPoints={plotPoints}
+                episodeId={episode.id}
                 expanded={expandedKey === scene.key}
                 onToggle={() => setExpandedKey((current) => current === scene.key ? null : scene.key)}
                 onChange={(patch) => updateBeat(scene.key, patch)}

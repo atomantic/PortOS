@@ -1642,6 +1642,27 @@ describe('series plan AI', () => {
     expect(runStagedLLM).toHaveBeenCalledTimes(1);
   });
 
+  it('marks an outline invalid when one of its plot points moves to another episode', async () => {
+    const { loomId, episodeId } = await setup();
+    const second = (await addEpisode(loomId, { title: 'Second' })).episodes[1];
+    const assignTo = (id) => updateLoom(loomId, { seriesPlan: { storyArc: 'Two distinct acts.', plotPoints: [
+      { id: 'plot-reveal', title: 'The reveal', description: '', episodeId: id },
+    ], sideQuests: [] } });
+    await assignTo(episodeId);
+    const outline = generatedOutline();
+    outline.scenes[0].plotPointId = 'plot-reveal';
+    runStagedLLM.mockResolvedValueOnce({ content: outline });
+    await generateEpisodeOutline(loomId, episodeId);
+    expect((await validateEpisodeOutline(loomId, episodeId)).outline.validation.status).toBe('valid');
+
+    const moved = await assignTo(second.id);
+    expect(moved.episodes[0].storyOutline.validation).toMatchObject({
+      status: 'invalid', issues: [expect.objectContaining({ code: 'WRONG_EPISODE_PLOT_POINT' })],
+    });
+    await assignTo(episodeId);
+    expect((await validateEpisodeOutline(loomId, episodeId)).outline.validation.status).toBe('valid');
+  });
+
   it('expands explicitly-authored challenges into a multi-scene interactive contract', async () => {
     const { loomId, episodeId } = await setup();
     await updateLoom(loomId, { seriesPlan: {

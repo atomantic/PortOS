@@ -3,9 +3,8 @@
 import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
 import { renderSeriesDesign } from '../../lib/story/storyArc.js';
 import {
-  analyzeStoryOutline,
+  analyzeEpisodeOutline,
   analyzeStoryOutlineTeleplaySync,
-  fableLoomEpisodeChallenges,
   fableLoomPlotPointKind,
 } from '../../lib/fableLoom/fableLoomOutline.js';
 import { participationContractForPrompt } from '../../lib/fableLoom/fableLoomParticipation.js';
@@ -116,14 +115,7 @@ export const storyContext = (loom, episode, { includeSeriesPlan = true } = {}) =
 ].filter(Boolean).join('\n');
 
 export const outlineStructuralAnalysis = (loom, episode) => {
-  const structural = analyzeStoryOutline(episode.storyOutline, {
-    nodes: episode.nodes,
-    participationMode: loom.participationMode,
-    requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
-    challenges: fableLoomEpisodeChallenges(loom, episode.id),
-    plotPoints: loom.seriesPlan?.plotPoints,
-    episodeId: episode.id,
-  });
+  const structural = analyzeEpisodeOutline(loom, episode);
   const teleplaySync = analyzeStoryOutlineTeleplaySync(episode, episode.storyOutline, {
     participationMode: loom.participationMode,
   });
