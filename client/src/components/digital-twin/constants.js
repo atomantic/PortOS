@@ -349,18 +349,7 @@ export const ENRICHMENT_CATEGORIES = {
 };
 
 // The traits a confidence gap can name
-export const DIMENSION_LABELS = {
-  openness: 'Openness',
-  conscientiousness: 'Conscientiousness',
-  extraversion: 'Extraversion',
-  agreeableness: 'Agreeableness',
-  neuroticism: 'Neuroticism',
-  values: 'Values',
-  communication: 'Communication',
-  decision_making: 'Decision Making',
-  boundaries: 'Boundaries',
-  identity: 'Identity'
-};
+export { DIMENSION_LABELS } from '../../../../server/lib/digitalTwin/enrichmentQuestions.js';
 
 // Opens the Enrich tab on the category of a gap, asking about the gap's own trait first
 export const enrichGapPath = ({ suggestedCategory, dimension }) =>

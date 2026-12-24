@@ -125,6 +125,8 @@ export default function EnrichTab({ onRefresh }) {
   const questionRequestRef = useRef(0);
   // Questions skipped since the category was opened. They come back when it is opened again.
   const [skippedIndices, setSkippedIndices] = useState([]);
+  // The texts of the skipped follow-up questions, which have no index.
+  const skippedTextsRef = useRef();
   // A skipped follow-up question ends the list until the user asks for another one: each is a model call.
   const [followUpSkipped, setFollowUpSkipped] = useState(false);
 
@@ -225,7 +227,7 @@ export default function EnrichTab({ onRefresh }) {
     setLoadingQuestion(true);
     setQuestionError(null);
     setFollowUpSkipped(false);
-    const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true, dimension: gapDimension })
+    const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true, dimension: gapDimension, skippedQuestions: skippedTextsRef.current })
       .then((question) => ({ question, error: null }), (error) => ({ question: null, error }));
     if (requestId !== questionRequestRef.current) return;
     setCurrentQuestion(result.question);
@@ -242,6 +244,7 @@ export default function EnrichTab({ onRefresh }) {
     const config = ENRICHMENT_CATEGORIES[categoryId];
     sessionRef.current += 1;
     setSkippedIndices([]);
+    skippedTextsRef.current = undefined;
     setActiveCategory(categoryId);
     setLastCategory(categoryId);
     setDimension(gapDimension);
@@ -312,6 +315,7 @@ export default function EnrichTab({ onRefresh }) {
     const idx = currentQuestion?.questionType === 'scale' ? -(currentQuestion.scaleIndex + 1) : currentQuestion?.questionIndex;
     // Generated questions have no index.
     if (idx == null) {
+      skippedTextsRef.current = [...(skippedTextsRef.current ?? []), currentQuestion.question];
       setCurrentQuestion(null);
       setFollowUpSkipped(true);
       return;

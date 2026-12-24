@@ -121,9 +121,9 @@ describe('Digital Twin analysis and enrichment routes', () => {
     },
     {
       method: 'post', path: '/enrich/question', service: twin.generateEnrichmentQuestion,
-      input: { category, ...overrides, skipIndices: [1, 3], structuredOnly: true },
-      invalid: { category, skipIndices: [1.5] },
-      args: [category, ...pickerArgs, [1, 3], { structuredOnly: true }],
+      input: { category, ...overrides, skipIndices: [1, 3], structuredOnly: true, skippedQuestions: ['Skipped?'] },
+      invalid: { category, skippedQuestions: Array(11).fill('Skipped?') },
+      args: [category, ...pickerArgs, [1, 3], { structuredOnly: true, skippedQuestions: ['Skipped?'] }],
     },
     {
       method: 'post', path: '/enrich/answer', service: twin.processEnrichmentAnswer,

@@ -144,6 +144,11 @@ it('offers another follow-up after a skipped one, and does not say that all were
   expect(screen.getByRole('button', { name: 'Generate a follow-up question' })).toBeInTheDocument();
   expect(screen.queryByText(/All enrichment questions answered/)).toBeNull();
   expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
+
+  getDigitalTwinEnrichQuestion.mockResolvedValueOnce({ questionId: 'g2', question: 'Another follow-up?', isGenerated: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate a follow-up question' }));
+  await screen.findByText('Another follow-up?');
+  expect(getDigitalTwinEnrichQuestion.mock.lastCall[4]).toMatchObject({ skippedQuestions: ['A generated follow-up?'] });
 });
 
 describe('NextActionBanner when the gap list changes (#26706)', () => {
