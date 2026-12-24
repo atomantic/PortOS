@@ -7,6 +7,9 @@ import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoMo
 import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from './video/vivixVideoModels.js';
 import { coverOrLongest, durationLengths, matchResolution } from './hostedVideoClipRules.js';
 import { normalizeRenderPinValue } from './renderTargets.js';
+import { GROK_VIDEO_DURATIONS } from './grokVideoClip.js';
+import { REACTOR_CLIP_LENGTHS } from './reactorVideoClip.js';
+import { GEMINI_OMNI_WEB_MODEL } from './geminiWebVideo.js';
 
 function clipOptions(model, rule, resolutions, defaultResolution = null, hasAudioSwitch = false) {
   const lengths = durationLengths(rule);
@@ -60,4 +63,10 @@ export function videoShotClipOptions(pin, hasImage = false) {
     vivix: VIVIX_DEFAULT_VIDEO_MODEL,
   };
   return hostedVideoClipOptions(mode, normalizeRenderPinValue(modelId) || defaults[mode]);
+}
+
+/** The lengths of one clip a hosted backend makes, shortest first. Empty when its catalog names none. */
+export function hostedClipLengths(pin, hasImage = false) {
+  const fixed = { grok: GROK_VIDEO_DURATIONS, reactor: REACTOR_CLIP_LENGTHS, gemini: [GEMINI_OMNI_WEB_MODEL.clipSeconds] };
+  return fixed[pin.mode] ?? videoShotClipOptions(pin, hasImage)?.lengths ?? [];
 }
