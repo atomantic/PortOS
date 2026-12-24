@@ -183,6 +183,23 @@ describe('analyzeAssessment', () => {
     expect(digitalTwinEvents.emit).toHaveBeenCalledWith('interview:analyzed', { analysisResult });
   });
 
+  it.each([
+    ['the labels the prompt asks for', ['stress response', 'humor'], ['stress response', 'humor']],
+    ['other shapes in the list', [{ name: 'stress response', traits: [] }, null, ' ', 'humor'], ['humor']],
+    ['null', null, []],
+    ['an object', { name: 'stress response' }, []],
+    ['no field', undefined, []],
+  ])('returns new dimensions as labels for %s', async (_name, newDimensions, expected) => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    getTwinContext.mockResolvedValue(twinCtx(''));
+    callProviderAI.mockResolvedValue({ text: JSON.stringify({ newDimensions, summary: 'Example summary.' }) });
+    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    getGapRecommendations.mockResolvedValue([]);
+
+    const { analysisResult } = await analyzeAssessment('Synthetic assessment', { providerId, model });
+    expect(analysisResult.newDimensions).toEqual(expected);
+  });
+
   it('refuses an over-limit assessment before any provider call instead of trimming it', async () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx('Bounded twin context'));
