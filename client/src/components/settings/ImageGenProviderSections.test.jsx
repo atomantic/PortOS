@@ -97,4 +97,10 @@ describe('image generation provider sections', () => {
     fireEvent.click(screen.getAllByRole('link').find((link) => link.getAttribute('href') === '/models/media'));
     expect(screen.getByRole('heading', { name: 'Media model management' })).toBeVisible();
   });
+
+  it('points the SynthID note at the Image Cleaner page by its nav breadcrumb', () => {
+    renderSection('local');
+    expect(screen.getByRole('link', { name: 'Dev Tools → Image Cleaner' })).toHaveAttribute('href', '/devtools/image-clean');
+    expect(screen.queryByText(/planned separately/)).toBeNull();
+  });
 });

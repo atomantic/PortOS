@@ -27,7 +27,7 @@ It adds no model call: the offer is part of a wake that runs anyway. The wake in
 
 ## Tool-free model delegation
 
-In **CoS → Persistent Mind → Tools**, configure approved API workers and a trusted API evaluator before enabling **Tool-free model delegation**. It starts disabled. The grant covers calls to those routes and sends the supplied context to those providers. The evaluator can consume paid quota.
+In **Chief of Staff → Mind → Tools**, configure approved API workers and a trusted API evaluator before enabling **Tool-free model delegation**. It starts disabled. The grant covers calls to those routes and sends the supplied context to those providers. The evaluator can consume paid quota.
 
 The `sandbox.models` tool lists approved routes. `sandbox.delegate` takes the task, relevant context, and acceptance criteria as text. Workers and evaluators have no shell, filesystem, browser, or semantic tools. Supply the context needed to answer and keep credentials and private records out of it. Independently validate returned proposals before acting on them. An evaluator verdict records model assessment only.
 

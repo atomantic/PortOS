@@ -24,6 +24,13 @@ describe('resolveAgentFinalVerdict', () => {
     expect(resolve({ reportedSuccess: false, drift: DRIFT, prEvidence: PR_MISSING })).toMatchObject({ source: 'pr', completionReason: 'pr-missing' });
   });
 
+  it('points a forge-unreachable PR failure at the System Resources page by its nav breadcrumb', () => {
+    const forgeDown = { completionOk: false, completionVerdict: { ok: false, category: 'pr-unverified', message: 'Forge unreachable', branch: 'b' } };
+    const { errorAnalysis } = resolve({ reportedSuccess: false, errorAnalysis: { category: 'unknown' }, prEvidence: forgeDown });
+    expect(errorAnalysis.suggestedFix).toContain('GitHub CLI warning on Dev Tools → System Resources');
+    expect(errorAnalysis.suggestedFix).not.toContain('forge probe');
+  });
+
   it('fails a successful run on any hook rejection and returns a frozen verdict', () => {
     const verdict = resolve({ hookResult: rejected() });
     expect(verdict).toMatchObject({ source: 'hook', success: false, completionReason: 'output-missing', error: 'No output' });

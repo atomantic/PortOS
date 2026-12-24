@@ -310,7 +310,7 @@ update. Retrying resumes the interrupted checkpoint download when possible.
 If mkserve exits with an engine error, **Repair** clears and rebuilds the
 current engine cache using the local checkpoint.
 
-An operator can separately opt in under **CoS → Mind → Tools → Allow Mind to
+An operator can separately opt in under **Chief of Staff → Mind → Tools → Allow Mind to
 repair the local mkserve engine cache**. The Mind needs PortOS reads, CoS Execute
 mode, and an enabled Development Maintainer role scoped to PortOS. The grant is
 off by default and applies only to self-directed wakes. This narrower action

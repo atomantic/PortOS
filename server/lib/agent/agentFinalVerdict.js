@@ -15,6 +15,7 @@
  * that module drags in.
  */
 
+import { getNavPageForPath } from '../navManifest.js';
 import { PR_MISSING_CATEGORY } from '../prDisposition.js';
 import { PRIMARY_CHECKOUT_MUTATED_ESCALATION, PRIMARY_CHECKOUT_MUTATED_REASON } from '../primaryCheckoutGuard.js';
 
@@ -50,7 +51,7 @@ function prVerificationAnalysis(verdict) {
     actionable: false,
     suggestedFix: verdict.category === PR_MISSING_CATEGORY
       ? `The branch ${verdict.branch} holds ${verdict.commitsAhead ?? 'unreviewed'} commit(s) but has no open change request. Re-run the task, or open it by hand (\`gh pr create --head ${verdict.branch}\` / \`glab mr create --source-branch ${verdict.branch}\`).`
-      : 'Check the forge probe on the System Health page — the forge CLI could not reach the forge, so the run\'s change request could not be confirmed.'
+      : `Look for a GitHub CLI warning on ${getNavPageForPath('/system-resources/overview')?.breadcrumb ?? 'the System Resources page'} — the forge CLI could not reach the forge, so the run's change request could not be confirmed.`
   };
 }
 

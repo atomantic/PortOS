@@ -1,6 +1,6 @@
 # Footage Archive
 
-**Media → Archive** is a local, searchable catalog, separate from the Media
+**Create → Footage Archive** is a local, searchable catalog, separate from the Media
 Gallery. A fresh installation includes one starter record. Browsing and search
 read this instance only; there is no background sync or live embed.
 
