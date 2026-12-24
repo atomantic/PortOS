@@ -316,7 +316,7 @@ export const AudioRow = memo(function AudioRow({ track, isPlaying, onToggleAudit
       </button>
       {/* Versions of one soundtrack differ only at the end of the name, so it wraps instead of being cut. */}
       <span className="min-w-0 flex-1 text-[10px] text-port-text" title={`${name}\n${track.filename}`}>
-        <span className="line-clamp-2 break-words">{name}</span>
+        <span className="line-clamp-4 break-words">{name}</span>
         {track.artist && <span className="block truncate text-port-text-muted">{track.artist}</span>}
         {Number.isFinite(track.durationSec) && track.durationSec >= 0 && (
           <span className="block tabular-nums text-port-text-muted">{formatDurationSec(track.durationSec)}</span>

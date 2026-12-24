@@ -145,7 +145,8 @@ export default function VideoTimeline() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <Link
                       to={`/media/timeline/${project.id}`}
-                      className="flex-1 min-w-0 text-left text-sm font-medium text-white hover:text-port-accent transition-colors truncate"
+                      title={project.name}
+                      className="flex-1 min-w-0 text-left text-sm font-medium text-white hover:text-port-accent transition-colors line-clamp-3 break-words"
                     >
                       {project.name}
                     </Link>
