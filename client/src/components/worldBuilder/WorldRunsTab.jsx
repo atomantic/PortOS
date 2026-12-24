@@ -1,25 +1,18 @@
 import { useState } from 'react';
 import { Square } from '../icons';
 import { Link } from '../../lib/router/index.js';
+import RoleProblem from './RoleProblem';
 import WorldAgentPicker from './WorldAgentPicker';
+import WorldAllRolesAgent from './WorldAllRolesAgent';
+import useProviderCatalog from '../../hooks/useProviderCatalog';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { formatDateTime } from '../../lib/formatters';
-import { SCENE_RUN_KINDS } from '../../lib/worldBuilder.js';
+import { SCENE_RUN_KINDS, WORLD_ROLES, roleProblem, runRoleProblem } from '../../lib/worldBuilder.js';
 import {
   cancelWorldRun, composeWorldRun, followUpWorldRun, setWorldRoles, startWorldRun,
 } from '../../services/apiWorldBuilder.js';
 import { sampleText } from './reviewSample.js';
 
-const ROLES = [
-  ['concept', 'Concept', 'Designs new concepts on the Concepts tab now. Runs without host tools.', 'authoringOneShot'],
-  ['modeler', 'Modeler', 'Builds an approved concept into a Blender model now. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['assembler', 'Assembler', 'Lays out the scene on the Scene tab now: where each asset stands and the named anchors. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['rigger', 'Rigger', 'Rigs a built cast member or object now: joints on its moving parts and the actions scenes use. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['animator', 'Animator', 'Writes what the cast and props do in the scene from a brief on the Scene tab now. Runs without host tools.', 'authoringOneShot'],
-  ['director', 'Director', 'Shoots and lights the scene from an instruction on the Direct tab now. Runs without host tools.', 'authoringOneShot'],
-  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, renders of the scene layout, and contact sheets of the scene\'s beats and shots. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['editor', 'Editor', 'Acts on a review now. Runs without host tools.', 'authoringOneShot'],
-];
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
 const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success', failed: 'text-port-error', canceled: 'text-port-text-muted', queued: 'text-port-text-muted' };
 
@@ -30,7 +23,9 @@ const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effo
 // A scene run's attempts are layouts, beat lists or directions, reviewed in rounds.
 const ATTEMPT_NOUN = { assemble: ['Layouts', 'Layout'], animate: ['Beat lists', 'Beats'], direct: ['Directions', 'Direction'] };
 
-function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
+function RunCard({ run, name, busy, improveProblem, reviewProblem, onStop, onImprove, onReviewAgain }) {
+  const canImprove = run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0;
+  const canReview = run.status !== 'running' && run.status !== 'queued' && Boolean(run.target);
   const sceneRun = SCENE_RUN_KINDS.has(run.kind);
   return (
     <li className="rounded border border-port-border p-3 space-y-2">
@@ -97,9 +92,11 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       )}
       <div className="flex flex-wrap gap-1">
         {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
-        {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
-        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
+        {canImprove && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || Boolean(improveProblem)} title={improveProblem || undefined} onClick={onImprove}>Improve</button>}
+        {canReview && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || Boolean(reviewProblem)} title={reviewProblem || undefined} onClick={onReviewAgain}>Review again</button>}
       </div>
+      {canImprove && improveProblem && <p className="text-xs text-port-warning">Improve: {improveProblem}</p>}
+      {canReview && reviewProblem && <p className="text-xs text-port-warning">Review again: {reviewProblem}</p>}
     </li>
   );
 }
@@ -114,6 +111,9 @@ export default function WorldRunsTab({ project, onSaved }) {
   const [catalogId, setCatalogId] = useState('');
   const [override, setOverride] = useState(null);
   const [preview, setPreview] = useState(null);
+  const catalog = useProviderCatalog(true);
+  const reviewProblem = runRoleProblem(project, 'review', catalog, override?.providerId);
+  const improveProblem = runRoleProblem(project, 'improve', catalog, override?.providerId);
   const chosen = catalogId || concepts[0]?.catalogId || '';
   const nameOf = (id) => concepts.find((c) => c.catalogId === id)?.item.name || 'Removed item';
   const runBody = (kind, extra = {}) => ({ kind, target: { type: 'concept', catalogId: chosen }, ...(agentBody(override) ? { agent: agentBody(override) } : {}), ...extra });
@@ -129,14 +129,19 @@ export default function WorldRunsTab({ project, onSaved }) {
       <section className="space-y-2" aria-labelledby="world-roles">
         <h2 id="world-roles" className="text-sm font-semibold text-port-text">Roles</h2>
         <p className="text-xs text-port-text-muted">Pick the provider, model and effort for each job. A blank role uses the active provider.</p>
+        <WorldAllRolesAgent busy={busy} onApply={(patch) => act(() => setWorldRoles(project.id, patch, { silent: true }))} />
         <div className="grid gap-3 md:grid-cols-2">
-          {ROLES.map(([role, label, help, capability]) => (
-            <div key={role} className="rounded border border-port-border p-2 space-y-1">
-              <WorldAgentPicker label={label} value={project.roles?.[role] || null} emptyLabel="Active provider" capability={capability} disabled={busy}
-                onChange={(value) => saveRole(role, value)} />
-              <p className="text-[11px] text-port-text-muted">{help}</p>
-            </div>
-          ))}
+          {WORLD_ROLES.map(({ id, label, help, capability }) => {
+            const problem = roleProblem(id, project.roles?.[id]?.providerId, catalog);
+            return (
+              <div key={id} className="rounded border border-port-border p-2 space-y-1">
+                <WorldAgentPicker label={label} value={project.roles?.[id] || null} emptyLabel="Active provider" capability={capability} disabled={busy}
+                  onChange={(value) => saveRole(id, value)} />
+                {problem && <p role="status" className="text-xs text-port-warning">{problem}</p>}
+                <p className="text-[11px] text-port-text-muted">{help}</p>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -158,10 +163,11 @@ export default function WorldRunsTab({ project, onSaved }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="port-btn port-btn-secondary" disabled={composing || busy} onClick={() => compose()}>Preview review</button>
-              <button type="button" className="port-btn port-btn-primary" disabled={busy}
+              <button type="button" className="port-btn port-btn-secondary" disabled={composing || busy || Boolean(reviewProblem)} onClick={() => compose()}>Preview review</button>
+              <button type="button" className="port-btn port-btn-primary" disabled={busy || Boolean(reviewProblem)}
                 onClick={() => act(() => startWorldRun(project.id, runBody('review'), { silent: true }))}>Start review</button>
             </div>
+            <RoleProblem projectId={project.id} reason={reviewProblem} />
             {preview && (
               <div className="rounded border border-port-border p-2 space-y-1 text-xs">
                 <p className="text-port-text-muted">Runs on {agentText(preview.agent)} with {preview.images.length} image{preview.images.length === 1 ? '' : 's'}: {preview.images.map((i) => i.label).join('; ')}</p>
@@ -178,6 +184,7 @@ export default function WorldRunsTab({ project, onSaved }) {
           <ul className="space-y-2">
             {runs.map((run) => (
               <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : SCENE_RUN_KINDS.has(run.kind) ? 'the scene' : 'new concepts'} busy={busy}
+                improveProblem={improveProblem} reviewProblem={reviewProblem}
                 onStop={() => act(() => cancelWorldRun(project.id, run.id, { silent: true }))}
                 onImprove={() => act(() => startWorldRun(project.id, { kind: 'improve', target: run.target, parentRunId: run.id,
                   ...(agentBody(override) ? { agent: agentBody(override) } : {}) }, { silent: true }))}

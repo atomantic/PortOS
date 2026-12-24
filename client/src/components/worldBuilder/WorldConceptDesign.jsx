@@ -3,9 +3,12 @@ import { Link } from '../../lib/router/index.js';
 import { Loader2, Sparkles, Square } from '../icons';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import RoleProblem from './RoleProblem';
 import WorldAgentPicker from './WorldAgentPicker';
+import useProviderCatalog from '../../hooks/useProviderCatalog';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
+import { runRoleProblem } from '../../lib/worldBuilder.js';
 import { cancelWorldRun, composeWorldRun, saveWorldProposal, startWorldRun } from '../../services/apiWorldBuilder.js';
 
 const BRIEF_LIMIT = 2000;
@@ -40,7 +43,8 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const [preview, setPreview] = useState(null);
   const agent = override?.providerId ? { providerId: override.providerId, model: override.model || null, effort: override.effort || null } : null;
   const body = () => ({ kind: 'concept', brief: brief.trim(), ...(conceptType ? { conceptType } : {}), ...(agent ? { agent } : {}) });
-  const ready = brief.trim() && !isTextOverLimit(brief, BRIEF_LIMIT);
+  const roleBlocker = runRoleProblem(project, 'concept', useProviderCatalog(true), agent?.providerId);
+  const ready = brief.trim() && !isTextOverLimit(brief, BRIEF_LIMIT) && !roleBlocker;
   // The latest runs, plus any older one with a proposal still to save.
   const conceptRuns = (project.runs || []).filter((run) => run.kind === 'concept');
   const runs = conceptRuns.filter((run, i) => i >= conceptRuns.length - SHOWN_RUNS || run.proposals?.some((p) => !p.catalogId)).reverse();
@@ -79,6 +83,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
         <button type="button" className="port-btn port-btn-primary" disabled={!ready || busy}
           onClick={() => act(() => startWorldRun(project.id, body(), { silent: true }))}>Design</button>
       </div>
+      <RoleProblem projectId={project.id} reason={roleBlocker} />
       {preview && <pre className="whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-xs text-port-text">{preview.prompt}</pre>}
       {runs.map((run) => (
         <div key={run.id} className="space-y-1 border-t border-port-border pt-2">

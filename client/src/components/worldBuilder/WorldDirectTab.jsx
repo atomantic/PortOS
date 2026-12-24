@@ -6,9 +6,11 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { isSceneBusy, sceneRunBlocker } from '../../lib/worldBuilder.js';
+import useProviderCatalog from '../../hooks/useProviderCatalog';
+import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
+import RoleProblem from './RoleProblem';
 import { sampleText } from './reviewSample.js';
 import { useWorldScene } from './useWorldScene.js';
 
@@ -74,6 +76,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
   const sceneBusy = isSceneBusy(project);
   const runBlocker = sceneRunBlocker(project, scene);
+  const roleBlocker = runRoleProblem(project, 'direct', useProviderCatalog(true));
   const stored = scene?.direction ?? null;
   const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
   const dirty = draft !== null;
@@ -138,9 +141,10 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
         <button type="button" className="port-btn port-btn-secondary"
-          disabled={startingDirect || sceneBusy || dirty || Boolean(runBlocker) || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
+          disabled={startingDirect || sceneBusy || dirty || Boolean(runBlocker || roleBlocker) || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
           <Clapperboard size={14} aria-hidden="true" /> Direct
         </button>
+        <RoleProblem projectId={project.id} reason={roleBlocker} />
         <p className="text-xs text-port-text-muted">
           {sceneBusy && !directing ? 'The scene is being assembled or animated now. The director can start when that run ends.'
             : runBlocker || (dirty ? 'Save or undo your edits below first: the director works from the saved direction.'

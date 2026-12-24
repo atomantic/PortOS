@@ -5,13 +5,15 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { isSceneBusy, sceneRunBlocker } from '../../lib/worldBuilder.js';
+import useProviderCatalog from '../../hooks/useProviderCatalog';
+import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import {
   addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
 } from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
+import RoleProblem from './RoleProblem';
 import { sampleText } from './reviewSample.js';
 import { useWorldScene } from './useWorldScene.js';
 
@@ -51,6 +53,9 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   const sceneBusy = isSceneBusy(project);
   const sceneReady = scene?.dataValid === true;
   const runBlocker = sceneRunBlocker(project, scene);
+  const catalog = useProviderCatalog(true);
+  const assembleRole = runRoleProblem(project, 'assemble', catalog);
+  const animateRole = runRoleProblem(project, 'animate', catalog);
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
   const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
@@ -74,7 +79,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
     <div className="max-w-4xl min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={filmPath(filmId)} className="port-btn port-btn-primary">Open the scene film</Link>
-        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || !sceneReady || Boolean(runBlocker)} title={runBlocker || undefined}
+        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || !sceneReady || Boolean(runBlocker || assembleRole)} title={runBlocker || assembleRole || undefined}
           onClick={() => assemble()}>
           <LayoutGrid size={14} aria-hidden="true" /> Assemble
         </button>
@@ -83,6 +88,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
           <Plus size={14} aria-hidden="true" /> Update from concepts
         </button>
       </div>
+      <RoleProblem projectId={project.id} reason={assembleRole} />
       <p className="text-xs text-port-text-muted">
         Update from concepts adds newly built models and takes out assets whose concept left the world.
       </p>
@@ -192,10 +198,11 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
         <button type="button" className="port-btn port-btn-secondary"
-          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || !sceneReady || Boolean(runBlocker)} title={runBlocker || undefined}
+          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || !sceneReady || Boolean(runBlocker || animateRole)} title={runBlocker || animateRole || undefined}
           onClick={() => animate()}>
           <Clapperboard size={14} aria-hidden="true" /> Animate
         </button>
+        <RoleProblem projectId={project.id} reason={animateRole} />
         <p className="text-xs text-port-text-muted">
           Animate has the animator write the beats from what you describe, checks that they play, renders a contact sheet of each beat (its start, middle and end), and has the reviewer check them. It replaces the beats above and needs Blender in Trusted local mode.
         </p>

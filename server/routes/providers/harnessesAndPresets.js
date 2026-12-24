@@ -33,7 +33,7 @@ export function createHarnessAndPresetRoutes(providerService, readProviders) {
     // Sync first: the composed catalog derives from the providers it may rewrite.
     const data = await readProviders();
     const [catalog, capabilities] = await Promise.all([buildProviderCatalog(), detectSystemCapabilities()]);
-    res.json({ ...catalog, harnesses: (catalog.harnesses || []).map(harness => ({ ...harness, executionOptionKeys: executionOptionKeysForHarness(harness.id) })), presets: data.providers.map((provider) => presentProvider(provider, capabilities)) });
+    res.json({ ...catalog, harnesses: (catalog.harnesses || []).map(harness => ({ ...harness, executionOptionKeys: executionOptionKeysForHarness(harness.id) })), presets: data.providers.map((provider) => presentProvider(provider, capabilities)), activeProvider: data.activeProvider ?? null });
   }));
 
   router.put('/harnesses/:id', asyncHandler(async (req, res) => {

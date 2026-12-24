@@ -35,21 +35,21 @@ async function enabledProvider(providerId) {
  * providers route's `imageReview` / `authoringOneShot` flags the pickers filter on.
  */
 const ROLE_CAPABILITY = {
-  concept: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
-  modeler: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the model script' },
-  rigger: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the model script' },
-  assembler: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the layout as data' },
-  animator: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI); it answers with the beats as data' },
-  director: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI); it answers with the shots and lights as data' },
-  reviewer: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok)' },
-  editor: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
+  concept: { job: 'design concepts', allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
+  modeler: { job: 'build models', allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the model script' },
+  rigger: { job: 'rig models', allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the model script' },
+  assembler: { job: 'lay out the scene', allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the layout as data' },
+  animator: { job: 'animate the scene', allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI); it answers with the beats as data' },
+  director: { job: 'direct the scene', allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI); it answers with the shots and lights as data' },
+  reviewer: { job: 'review renders and images', allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok)' },
+  editor: { job: 'act on reviews', allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
 };
 
 /** Refuse a provider that cannot do this role's job safely. */
 export function assertRoleCapable(role, provider) {
   const capability = ROLE_CAPABILITY[role];
   if (!capability || capability.allowed(provider)) return;
-  throw new ServerError(`${provider.name || provider.id} cannot be the ${role}: it must ${capability.needs}.`,
+  throw new ServerError(`${provider.name || provider.id} cannot ${capability.job}: it must ${capability.needs}.`,
     { status: 400, code: 'PROVIDER_ROLE_UNSUPPORTED' });
 }
 
