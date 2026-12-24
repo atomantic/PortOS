@@ -51,7 +51,7 @@ Measure imports with `node scripts/lib/importReach.js <source>`.
 
 - Run `node scripts/regen-shipped-prompt-hashes.js` after template edits. Keep historical hashes and migrations intact. The hash-based upgrade preserves customizations.
 - Ship media models in `catalogDefaults.js`. For updates, match prior shipped values in `VIDEO_REGISTRY_UPGRADES` or the image backfill chain to preserve customizations.
-- Use an unused migration number after dependencies. Keep shipped filenames stable and retire only through `RETIRED_MIGRATIONS`.
+- Number a migration above the ones it depends on. Two may share a number: installs record the file name, so never renumber after a merge. Keep shipped filenames stable and retire only through `RETIRED_MIGRATIONS`.
 - Add new IDs to `data.reference/providers.json` and the toolkit sample. Decide compatibility for renames, removals and default changes.
 - Freeze migration transforms with `_lib.js` primitives or pure helpers. Keep purge markers top-level and put additive DDL in `ensureSchema`.
 - After prompt-default edits, run `node scripts/regen-prompt-integrity-snapshot.js`. Take the base snapshot on conflict and regenerate.
