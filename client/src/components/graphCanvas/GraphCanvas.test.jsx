@@ -120,4 +120,75 @@ describe('GraphCanvas', () => {
     fireEvent.click(screen.getByLabelText('Node: Alpha'));
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it('nudges the selected node with single-pointer buttons, supports Shift+click coarse steps, clamps at 0, and announces coordinates', () => {
+    const onMove = vi.fn();
+    renderCanvas({ onMove, selectedId: 'a' });
+
+    expect(screen.getByTestId('graph-nudge-controls')).toBeInTheDocument();
+    const rightBtn = screen.getByRole('button', { name: 'Move node right' });
+    const leftBtn = screen.getByRole('button', { name: 'Move node left' });
+    const downBtn = screen.getByRole('button', { name: 'Move node down' });
+    const upBtn = screen.getByRole('button', { name: 'Move node up' });
+
+    fireEvent.click(rightBtn);
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 40, y: 20 });
+    expect(screen.getByRole('status')).toHaveTextContent('Moved Node: Alpha to 40, 20');
+
+    fireEvent.click(downBtn, { shiftKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 20, y: 80 });
+    expect(screen.getByRole('status')).toHaveTextContent('Moved Node: Alpha to 20, 80');
+
+    // Clamp at 0 when nudging past origin
+    fireEvent.click(leftBtn, { shiftKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 0, y: 20 });
+    fireEvent.click(upBtn, { shiftKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 20, y: 0 });
+  });
+
+  it('moves a focused node with Arrow and Shift+Arrow keys, prevents default scroll, and announces status', () => {
+    const onMove = vi.fn();
+    renderCanvas({ onMove });
+    const card = screen.getByLabelText('Node: Alpha');
+    card.focus();
+
+    const rightEvent = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+    act(() => { card.dispatchEvent(rightEvent); });
+    expect(rightEvent.defaultPrevented).toBe(true);
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 40, y: 20 });
+    expect(screen.getByRole('status')).toHaveTextContent('Moved Node: Alpha to 40, 20');
+
+    fireEvent.keyDown(card, { key: 'ArrowDown', shiftKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 20, y: 80 });
+
+    // Clamps at 0
+    fireEvent.keyDown(card, { key: 'ArrowLeft', shiftKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 0, y: 20 });
+  });
+
+  it('hides nudge controls and disables keyboard node moves when canDragNodes is false or no node is selected', () => {
+    const onMove = vi.fn();
+    const { rerender } = renderCanvas({ onMove, selectedId: null, canDragNodes: true });
+    expect(screen.queryByTestId('graph-nudge-controls')).toBeNull();
+
+    rerender(
+      <GraphCanvas
+        width={600}
+        height={200}
+        nodes={nodes}
+        positions={positions}
+        nodeW={160}
+        nodeH={80}
+        selectedId="a"
+        canDragNodes={false}
+        onMove={onMove}
+        nodeLabel={(n) => `Node: ${n.label}`}
+        renderNode={() => <rect width={160} height={80} />}
+        surfaceProps={{ 'data-testid': 'surface' }}
+      />,
+    );
+    expect(screen.queryByTestId('graph-nudge-controls')).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText('Node: Alpha'), { key: 'ArrowRight' });
+    expect(onMove).not.toHaveBeenCalled();
+  });
 });

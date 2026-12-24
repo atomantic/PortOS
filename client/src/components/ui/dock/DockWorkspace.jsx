@@ -131,6 +131,29 @@ export default function DockWorkspace({
   // Map each selected panelId to its pane's rect (none for an inactive tab or a collapsed rail; a folded pane shows no body).
   const paneRectByPanel = useMemo(() => new Map([...rects.panes.values()].map((rect) => [rect.pane.activeTab, rect])), [rects]);
 
+  // Map each leaf paneId to its nearest active horizontal (row) and vertical (col) splitters
+  // so DockPaneChrome can offer single-pointer resize and equalize controls without dragging.
+  const paneSplitsMap = useMemo(() => {
+    const splitterByKey = new Map(rects.splitters.map((s) => [s.id, s]));
+    const result = new Map();
+    const walk = (node, ancestors) => {
+      if (!node) return;
+      if (node.type === 'pane') {
+        result.set(node.id, ancestors);
+        return;
+      }
+      if (node.type !== 'split') return;
+      for (let i = 0; i < node.children.length; i += 1) {
+        const after = splitterByKey.get(`${node.id}:${i}`);
+        const before = i > 0 ? splitterByKey.get(`${node.id}:${i - 1}`) : null;
+        const activeSplit = after ? { splitter: after, growSign: 1 } : before ? { splitter: before, growSign: -1 } : null;
+        walk(node.children[i], activeSplit ? { ...ancestors, [node.direction]: activeSplit } : ancestors);
+      }
+    };
+    walk(layout, { row: null, col: null });
+    return result;
+  }, [layout, rects.splitters]);
+
   useEffect(() => {
     const newlyVisible = [];
     if (isMobile) {
@@ -289,8 +312,9 @@ export default function DockWorkspace({
     setAnnouncement(`Moved ${name}`);
   }, [onLayoutChange, panelMap, idPrefix]);
 
-  const handleResize = useCallback((splitId, index, deltaFraction, extentPx) => {
+  const handleResize = useCallback((splitId, index, deltaFraction, extentPx, announcementText = null) => {
     onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction, 0.08, extentPx));
+    if (announcementText) setAnnouncement(announcementText);
   }, [onLayoutChange]);
 
   const handleEqualize = useCallback((splitId) => {
@@ -430,6 +454,9 @@ export default function DockWorkspace({
                   onMoveTab={handleMoveTab}
                   onToggleFold={handleToggleFold}
                   onToggleCollapse={handleToggleCollapse}
+                  paneSplits={paneSplitsMap.get(rect.pane.id) ?? null}
+                  onResize={handleResize}
+                  onEqualize={handleEqualize}
                 />
               )}
               <div

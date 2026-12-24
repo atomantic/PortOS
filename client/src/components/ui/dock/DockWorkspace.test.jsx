@@ -172,6 +172,59 @@ describe('DockWorkspace', () => {
     expect(screen.getByText('Stage count: 1')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Fold Prompt' })).toBeInTheDocument();
   });
+
+  it('resizes horizontal and vertical splits and equalizes via single-pointer clicks in the Arrange menu while keeping the menu open', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const paneWidth = (id) => parseFloat(document.querySelector(`[data-pane-id="${id}"]`).style.width);
+    const paneHeight = (id) => parseFloat(document.querySelector(`[data-pane-id="${id}"]`).style.height);
+
+    // Shots sits in both a row split (root) and a col split (left).
+    const initialShotsW = paneWidth('shots');
+    const initialShotsH = paneHeight('shots');
+
+    await user.click(screen.getByRole('button', { name: 'Arrange Shots' }));
+    const widenBtn = screen.getByRole('menuitem', { name: 'Widen pane' });
+    const tallerBtn = screen.getByRole('menuitem', { name: 'Taller pane' });
+
+    // Repeated single-pointer clicks resize without closing the popover and keep focus on the clicked item.
+    await user.click(widenBtn);
+    expect(screen.getByRole('menu', { name: 'Arrange Shots' })).toBeInTheDocument();
+    expect(widenBtn).toHaveFocus();
+    const afterFirstWiden = paneWidth('shots');
+    expect(afterFirstWiden).toBeGreaterThan(initialShotsW);
+
+    await user.click(widenBtn);
+    expect(screen.getByRole('menu', { name: 'Arrange Shots' })).toBeInTheDocument();
+    expect(paneWidth('shots')).toBeGreaterThan(afterFirstWiden);
+
+    // Vertical resize on the same pane
+    await user.click(tallerBtn);
+    expect(screen.getByRole('menu', { name: 'Arrange Shots' })).toBeInTheDocument();
+    expect(tallerBtn).toHaveFocus();
+    expect(paneHeight('shots')).toBeGreaterThan(initialShotsH);
+
+    // Equalize columns resets the 3-column root split to equal thirds
+    await user.click(screen.getByRole('menuitem', { name: 'Equalize columns' }));
+    expect(screen.getByRole('menu', { name: 'Arrange Shots' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Reset split proportions');
+    expect(paneWidth('shots')).toBeCloseTo(paneWidth('main'), 0);
+
+    // Escape closes the popover and returns focus to the trigger
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: 'Arrange Shots' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Arrange Shots' })).toHaveFocus();
+  });
+
+  it('omits resize actions in Arrange menu when there is only a single pane', () => {
+    const panels = [{ id: 'only', title: 'Only', content: <p>Solo</p> }];
+    render(<DockWorkspace layout={createDockPane('solo', ['only'])} onLayoutChange={() => {}} panels={panels} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange Only' }));
+    expect(screen.queryByRole('menuitem', { name: 'Widen pane' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Taller pane' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Equalize/ })).toBeNull();
+  });
 });
 
 describe('the way from a tab to its panel', () => {

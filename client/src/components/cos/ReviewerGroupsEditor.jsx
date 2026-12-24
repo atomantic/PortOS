@@ -224,24 +224,23 @@ export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerH
                 disabled={disabled} handles={handles}
                 className={`rounded-lg border bg-port-card ${isPrimary ? 'border-port-accent/60 shadow-sm' : 'border-port-border'}`}>
                 {handle => <section aria-label={name} className="min-w-0">
-                  <div className="flex items-start gap-1 p-2">
+                  <div className="flex flex-wrap sm:flex-nowrap items-start gap-1 p-2">
                     {handle}
                     <span aria-hidden="true" className={`mt-2 pointer-fine:sm:mt-1 shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-mono font-semibold ${isPrimary ? 'bg-port-accent/15 text-port-accent' : 'bg-port-bg text-gray-400'}`}>
                       {index + 1}
                     </span>
                     {isPrimary ? (
-                      <div className="min-w-0 flex-1 px-2 py-1.5 pointer-fine:sm:py-1">{title}</div>
+                      <div className="min-w-[8rem] flex-1 px-2 py-1.5 pointer-fine:sm:py-1">{title}</div>
                     ) : (
                       <button type="button" disabled={disabled} onClick={promote} aria-label={`Make ${name} primary`}
                         title="Move this tier to the top so it runs first"
-                        className="group min-w-0 flex-1 min-h-11 pointer-fine:sm:min-h-8 px-2 py-1.5 pointer-fine:sm:py-1 rounded text-left hover:bg-port-bg focus-visible:bg-port-bg disabled:hover:bg-transparent">
+                        className="group min-w-[8rem] flex-1 min-h-11 pointer-fine:sm:min-h-8 px-2 py-1.5 pointer-fine:sm:py-1 rounded text-left hover:bg-port-bg focus-visible:bg-port-bg disabled:hover:bg-transparent">
                         {title}
                       </button>
                     )}
-                    {/* Phones drop the one-step arrows: tapping a tier promotes it, and drag still reorders. */}
-                    <div className="flex shrink-0 items-center">
-                      <button type="button" disabled={disabled || isPrimary} onClick={() => moveTier(index, index - 1)} aria-label={`Move ${name} earlier`} title="Run earlier" className={`hidden sm:flex ${iconBase}`}><ChevronUp size={16} /></button>
-                      <button type="button" disabled={disabled || index === groups.length - 1} onClick={() => moveTier(index, index + 1)} aria-label={`Move ${name} later`} title="Run later" className={`hidden sm:flex ${iconBase}`}><ChevronDown size={16} /></button>
+                    <div className="ml-auto flex shrink-0 items-center">
+                      <button type="button" disabled={disabled || isPrimary} onClick={() => moveTier(index, index - 1)} aria-label={`Move ${name} earlier`} title="Run earlier" className={`flex ${iconBase}`}><ChevronUp size={16} /></button>
+                      <button type="button" disabled={disabled || index === groups.length - 1} onClick={() => moveTier(index, index + 1)} aria-label={`Move ${name} later`} title="Run later" className={`flex ${iconBase}`}><ChevronDown size={16} /></button>
                       {!isPrimary && !empty && (
                         <button type="button" onClick={() => toggleEditing(group.id)} aria-expanded={open} aria-label={open ? `Close ${name}` : `Edit ${name}`} title={open ? 'Close' : 'Edit reviewers'}
                           className={`flex ${iconBase} ${open ? 'text-port-accent' : ''}`}>
