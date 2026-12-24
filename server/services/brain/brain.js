@@ -20,6 +20,7 @@ import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { eraseDeletedConversations } from './conversationErasure.js';
 import { createLinkFromUrl } from './brainLinks.js';
 import { parseBareUrl } from '../../lib/bareUrl.js';
+import { keepLocalRunLocal } from '../../lib/provider/localOnlyModel.js';
 import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
@@ -117,7 +118,7 @@ async function callAI(promptStageName, variables, providerOverride, modelOverrid
     : provider;
 
   const { text, model: effectiveModel } = await runPromptThroughProvider({
-    provider: providerForCall, prompt, source: `brain-${promptStageName}`, model,
+    provider: providerForCall, prompt, source: `brain-${promptStageName}`, model, ...keepLocalRunLocal(provider, model),
   });
   return { content: text, model: effectiveModel || model, providerId: provider.id, prompt };
 }

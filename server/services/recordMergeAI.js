@@ -13,6 +13,7 @@ import { extractJson as extractJsonShared } from '../lib/jsonExtract.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { stripPromptControlChars, buildUniverseStyleContext } from './universeBuilder.js';
 import { isNonBlankStr } from '../lib/textUtils.js';
+import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 
 export const ERR_NO_PROVIDER = 'MERGE_AI_NO_PROVIDER';
 export const ERR_NO_MERGEABLE_FIELDS = 'MERGE_AI_NO_MERGEABLE_FIELDS';
@@ -138,6 +139,7 @@ export async function mergeFieldsWithAI({ kind, survivor, loser, fields, provide
     model: selectedModel,
     prompt,
     source: 'record-merge-ai',
+    ...keepLocalRunLocal(provider, selectedModel),
   });
 
   // Empty / non-string LLM responses route through the same typed error as

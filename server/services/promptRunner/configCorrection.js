@@ -6,6 +6,7 @@ import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacke
 import { isLocalInstanceEndpoint } from '../../lib/localEndpoint.js';
 import { isGenerationModel } from '../../lib/localModelHeuristics.js';
 import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
+import { isLocalOnlyModel } from '../../lib/provider/localOnlyModel.js';
 import { executeProviderRunOnce, providerHonorsModelOverride } from './providerExecution.js';
 
 // Provider fields naming a model the operator chose, in the order Tier 1 prefers them.
@@ -20,6 +21,7 @@ const CONFIGURED_MODEL_KEYS = ['fallbackModel', 'defaultModel', 'mediumModel', '
  * the smallest install). Falls back to the first listed generation model. Returns null (Tier 1
  * declines) when the provider has no enumerable `models`, or only the failed id and/or
  * embedding-only ids. The failed id is excluded so the same broken request is never re-issued.
+ * A model on this machine is never replaced by one that the same daemon runs on a hosted service.
  * @param {object} provider
  * @param {string} [failedModel] — the model id that just failed model-not-found
  * @returns {string|null}
@@ -27,7 +29,9 @@ const CONFIGURED_MODEL_KEYS = ['fallbackModel', 'defaultModel', 'mediumModel', '
 export function pickConfigCorrectedModel(provider, failedModel) {
   const models = provider?.models;
   if (!Array.isArray(models)) return null;
-  const usable = (m) => typeof m === 'string' && m && m !== failedModel && models.includes(m) && isGenerationModel(m);
+  const staysLocal = isLocalOnlyModel(provider, failedModel);
+  const usable = (m) => typeof m === 'string' && m && m !== failedModel && models.includes(m) && isGenerationModel(m)
+    && (!staysLocal || isLocalOnlyModel(provider, m));
   const configured = CONFIGURED_MODEL_KEYS.map((key) => provider[key]).find(usable);
   return configured || models.find(usable) || null;
 }

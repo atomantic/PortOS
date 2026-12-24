@@ -152,13 +152,18 @@ export async function recoverProviderFailure(args, rawArgs, firstError) {
   if (rawArgs.allowFallback === false) {
     // A pinned provider still corrects a stale model on that SAME provider when the caller opts in
     // (`allowModelCorrection`): the pin protects provider identity (e.g. a tool-free admission),
-    // and a model the provider no longer lists cannot succeed on any retry. No other tier runs.
+    // and a model the provider no longer lists cannot succeed on any retry. An answer off the
+    // caller's `responseSchema` is asked for once more there too. No other provider is tried.
     if (rawArgs.allowModelCorrection === true) {
       try {
         const tier1Result = await attemptConfigCorrection({
           args, source: rawArgs.source, failed, failedModel, category, investigation, primaryKey, stopOnTerminalRequest,
         });
         if (tier1Result) return tier1Result;
+        const tier2Result = await attemptSchemaCorrection({
+          args, rawArgs, failed, failedModel, category, firstError, investigation, primaryKey, stopOnTerminalRequest,
+        });
+        if (tier2Result) return tier2Result;
         // A declined or failed correction leaves exactly one investigation (no-op when nothing
         // was suppressed, so the hook's own queued task still owns the failure).
         await investigation.escalateAndRelease();

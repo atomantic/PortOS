@@ -189,10 +189,11 @@ const COMPLETION_ARGS = new Set([
  *   feature contract: disables proactive substitution and every retry tier. Provider-health
  *   bookkeeping still runs (a failure that benches the provider still benches it), except usage
  *   limits, whose observed-block ledger a pinned caller records itself.
- * @param {boolean} [args.allowModelCorrection=false] — with `allowFallback: false`, still run Tier 1:
- *   on model-not-found/model-not-supported, retry the SAME provider once with another model it
- *   lists. For callers that pin the provider (a tool-free admission) but not the model, so a stale
- *   saved model id doesn't fail every scheduled run. No effect when fallback is allowed.
+ * @param {boolean} [args.allowModelCorrection=false] — with `allowFallback: false`, still run Tier 1
+ *   and Tier 2, which stay on the SAME provider: on model-not-found/model-not-supported, retry once
+ *   with another model it lists; on an answer off `responseSchema`, ask once more. For callers that
+ *   pin the provider (a tool-free admission, private text on a local model) but not the model, so a
+ *   stale saved model id doesn't fail every scheduled run. No effect when fallback is allowed.
  * @param {boolean} [args.toolFree=false] — the prompt carries text this caller does not control
  *   (#9008). A headless CLI run gets no approval-bypass flag and, where the vendor has one, its
  *   tool-disable switch (`toolFreeOneShotArgs`). Rides every fallback tier; does not reach TUI runs,

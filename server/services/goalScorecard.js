@@ -40,6 +40,7 @@ import { getProviderById, getActiveProvider } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { assertRequestFitsContext } from './promptRunner/localBudget.js';
+import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 
 const INSIGHTS_DIR = join(PATHS.data, 'insights');
 const SCORECARD_FILE = join(INSIGHTS_DIR, 'goal-scorecard.json');
@@ -611,6 +612,7 @@ export async function refreshScorecardNarrative(providerId, model) {
     prompt,
     source: 'goal-scorecard',
     model: selectedModel,
+    ...keepLocalRunLocal(provider, selectedModel),
   }).catch((err) => {
     console.error(`🎯 Goal scorecard narrative failed: ${err.message}`);
     return null;
