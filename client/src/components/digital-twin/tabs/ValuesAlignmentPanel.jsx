@@ -18,7 +18,7 @@ import TwinEvaluationSuitePanel, { SuiteModelResponses } from './TwinEvaluationS
 const SUITE = {
   HeaderIcon: Scale,
   title: 'Values-Alignment Tests',
-  description: 'Ethical dilemmas scored against your ranked values hierarchy (Identity tab).',
+  description: 'Ethical dilemmas scored against your ranked values (Overview tab, Personality Traits, Show Details).',
   runLabel: 'Run Dilemmas',
   loadingText: 'Loading values suite',
   itemLabel: 'Dilemma',

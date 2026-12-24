@@ -124,6 +124,19 @@ describe('ExportTab', () => {
     downloadSpy.mockRestore();
   });
 
+  it('leaves the test suite, which no export holds, out of the list, the default selection and All', async () => {
+    getDigitalTwinDocuments.mockResolvedValue([
+      { id: 'doc-1', enabled: true, title: 'Values', category: 'core' },
+      { id: 'suite', enabled: true, title: 'Behavioral Test Suite', category: 'behavioral' },
+    ]);
+    render(<ExportTab />);
+
+    expect(await screen.findByRole('heading', { name: 'Documents (1)' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Behavioral Test Suite/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('heading', { name: 'Documents (1)' })).toBeInTheDocument();
+  });
+
   it('All also includes disabled documents, and disabled checkboxes stay locked while that is off', async () => {
     const user = userEvent.setup();
     getDigitalTwinDocuments.mockResolvedValue([

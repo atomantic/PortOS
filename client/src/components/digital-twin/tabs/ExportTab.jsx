@@ -18,9 +18,10 @@ import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 
+import { isExportableDocument } from '../../../../../server/lib/digitalTwin/exportableDocuments.js';
 import { DOCUMENT_CATEGORIES } from '../constants';
 
-const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
+const fetchDocuments = () => getDigitalTwinDocuments({ silent: true }).then(documents => documents.filter(isExportableDocument));
 const fetchFormats = () => getDigitalTwinExportFormats({ silent: true });
 
 export default function ExportTab({ onRefresh: _onRefresh }) {
