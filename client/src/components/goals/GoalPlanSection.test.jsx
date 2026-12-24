@@ -60,4 +60,23 @@ describe('GoalPlanSection', () => {
     expect(phases[0].order).toBe(0);
     expect(phases[1].order).toBe(1);
   });
+
+  const done = { completedAt: '2026-01-01T00:00:00.000Z' };
+  const open = { completedAt: null };
+
+  it.each([
+    [[open, open, open, done, done], 'Replaces 3 open milestones. Your 2 completed ones stay.'],
+    [[open, done], 'Replaces 1 open milestone. Your 1 completed one stays.'],
+    [[open, open], 'Replaces 2 open milestones.'],
+    [[done, done], 'Your 2 completed milestones stay.'],
+    [[done], 'Your 1 completed milestone stays.']
+  ])('says what accepting either proposal does to %j', (milestones, text) => {
+    renderSection({ goal: { ...GOAL, milestones }, proposedPhases: [], proposedDecomposition: [] });
+    expect(screen.getAllByText(text)).toHaveLength(2);
+  });
+
+  it('says nothing about replacement when the goal has no milestones', () => {
+    renderSection({ goal: { ...GOAL, milestones: [] }, proposedPhases: [], proposedDecomposition: [] });
+    expect(screen.queryByText(/Replaces|completed/)).toBeNull();
+  });
 });
