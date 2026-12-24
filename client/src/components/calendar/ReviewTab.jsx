@@ -318,16 +318,18 @@ export default function ReviewTab({ accounts = [] }) {
                     )}
 
                     {isReviewed && (
-                      <div className={`flex shrink-0 items-center gap-1 text-xs ${isConfirmed ? 'text-port-success' : 'text-port-text-muted'}`}>
-                        {isConfirmed ? <Check size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
-                        {isConfirmed ? 'Happened' : 'Skipped'}
+                      <div className={`flex shrink-0 flex-col items-end gap-1 text-xs sm:flex-row sm:items-center sm:gap-2 ${isConfirmed ? 'text-port-success' : 'text-port-text-muted'}`}>
+                        <span className="flex items-center gap-1">
+                          {isConfirmed ? <Check size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
+                          {isConfirmed ? 'Happened' : 'Skipped'}
+                        </span>
                         {!isEditing && (
                           <button
                             ref={!editingEvent && eventId === changedId ? reviewRef : undefined}
                             onClick={() => { setChangedId(eventId); openForm(event, confirmation); }}
                             disabled={confirming === eventId}
                             aria-label={`Change the answer for ${event.title}`}
-                            className="port-studio-btn pointer-coarse:min-h-11 ml-1 inline-flex items-center gap-1 px-2 py-1 text-xs"
+                            className="port-studio-btn pointer-coarse:min-h-11 inline-flex items-center gap-1 px-2 py-1 text-xs"
                           >
                             <Pencil size={12} aria-hidden="true" />
                             Change
