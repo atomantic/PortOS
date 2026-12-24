@@ -72,7 +72,7 @@ describe('remapSongTimeline', () => {
     const revision = { baseline, cueStatus: diff.cueStatus };
     const result = remapSongTimeline(project, revision);
     const byId = Object.fromEntries(result.scenes.map((s) => [s.sceneId, s]));
-    expect(byId.intro).toMatchObject({ startSec: 0, endSec: 12 });
+    expect(byId.intro).toMatchObject({ startSec: 0, endSec: 12, pacingCut: true });
     expect(result.sceneReview.intro.status).toBe('kept');
     expect(byId.ab).toMatchObject({ startSec: 12, endSec: 20, lyricText: 'line a / line b changed' });
     expect(result.sceneReview.ab.status).toBe('changed');

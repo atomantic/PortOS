@@ -3,6 +3,7 @@ import { buildProjectRecord, cloneProjectRecord, applyProjectPatch, setAudioAnal
 import { captureMusicVideoEvidence, musicVideoRenderDependencyState } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { sanitizeProjectForSync } from '../../../lib/projectStoreKit.js';
 
+import { beatSnapClips } from '../render/renderPlan.js';
 import { productionReviewBasis } from '../productionReview.js';
 import { treatmentBasis } from '../treatment.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
@@ -1688,5 +1689,21 @@ describe('a shot that returns to another shot\'s clip', () => {
     expect(clone.previz.cuts.map((cut) => cut.sceneId)).toEqual([middle.sceneId, null]);
     expect(clone.takeRepairPins).toEqual({ [first.sceneId]: { shotId: first.sceneId, revision: 'r1' } });
     expect(cloneProjectRecord(source, { id: 'mv-clean', now: '2026-01-01T00:00:00.000Z', includeGeneratedMedia: false }).takeRepairPins).toEqual({});
+  });
+});
+
+describe('a cut set by hand', () => {
+  const timed = (scenes) => ({ id: 'mv-cut', scenes: scenes.map(([startSec, endSec], order) => ({ sceneId: `s${order}`, order, label: '', prompt: '', startSec, endSec, takes: [] })) });
+  // Each clip runs 8 seconds, longer than the shots.
+  const rendered = (project) => beatSnapClips(project.scenes.map(({ sceneId }) => ({ sceneId, inSec: 0, outSec: 8, duration: 8 })), [], { scenes: project.scenes }).map((clip) => clip.duration);
+
+  it('is the length the final render plays, not the whole clip', () => {
+    expect(rendered(applySceneUpdate(timed([[0, 8], [8, 16]]), 's0', { endSec: 6 }).project)).toEqual([6, 8]);
+    expect(rendered(splitScene(timed([[0, 8], [8, 16]]), 's0', { atSec: 3 }).project)).toEqual([3, 5, 8]);
+  });
+
+  it('stays unmarked when only its text changes or a timeline drag says how it was placed', () => {
+    expect(applySceneUpdate(timed([[0, 8]]), 's0', { prompt: 'new' }).updated).not.toHaveProperty('pacingCut');
+    expect(applySceneUpdate(timed([[0, 8]]), 's0', { endSec: 6, beatAligned: false }).updated).not.toHaveProperty('pacingCut');
   });
 });

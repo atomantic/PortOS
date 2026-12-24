@@ -31,6 +31,13 @@ describe('keyboard controls', () => {
     expect(screen.getByRole('slider', { name: 'Trim end of scene 1' })).toHaveAttribute('aria-valuetext', expect.stringContaining('ends 0:03'));
   });
 
+  it('commits a trim off the beat as the length the shot plays', () => {
+    const onCommit = vi.fn();
+    render(<BeatTimeline audioAnalysis={{ durationSec: 10 }} scenes={scenes} onCommit={onCommit} />);
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Trim end of scene 1' }), { key: 'ArrowRight' });
+    expect(onCommit).toHaveBeenLastCalledWith('s1', { startSec: 1, endSec: 3.25, beatAligned: false, pacingCut: true });
+  });
+
   it('scrolls the timeline from the overview via keys and ignores keyboard-synthesized clicks', () => {
     render(<BeatTimeline audioAnalysis={audioAnalysis} scenes={scenes} onCommit={vi.fn()} />);
     const overview = screen.getByRole('button', { name: /Song overview/ });
