@@ -413,31 +413,25 @@ export async function saveWorldDirection(projectId, direction, { expectedRevisio
 /**
  * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
  * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
- * still left out. Each time is in exactly one shot, so its still is found by its file name.
+ * still left out. Each is read from the shot that holds that time now: a shot also keeps the
+ * stills of moments it held before a cut moved.
  */
 export async function sceneStillsAt(owner, times) {
-  const [{ readBlenderManifest }, { blenderShotDir }, { blenderStillsFile }, { blenderStillName }] = await Promise.all([
+  const [{ readBlenderManifest }, { blenderShotDir }, { blenderStillsFile }, { blenderStillFrames, blenderStillName }] = await Promise.all([
     import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/renderJob.js'),
   ]);
   const manifest = await readBlenderManifest(owner).catch(() => null);
   if (!manifest) return [];
-  const found = new Map();
+  const listed = new Map();
   for (const shot of manifest.shots) {
-    let listed;
-    try {
-      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
-    } catch {
-      continue;
-    }
-    for (const still of Array.isArray(listed) ? listed : []) {
-      if (typeof still?.file === 'string' && !found.has(still.file)) {
-        found.set(still.file, { shotId: shot.id, label: shot.label || shot.id, absolute: join(blenderShotDir(owner, shot.id, 'stills'), still.file) });
-      }
-    }
+    const stills = await readFile(blenderStillsFile(owner, shot.id), 'utf8').then(JSON.parse).catch(() => null);
+    listed.set(shot.id, new Set((Array.isArray(stills) ? stills : []).map((still) => still?.file)));
   }
   return times.flatMap((time) => {
-    const still = found.get(blenderStillName(Math.round(time * manifest.fps), manifest.fps));
-    return still ? [{ time, ...still }] : [];
+    const shot = manifest.shots.find((candidate) => blenderStillFrames(candidate, manifest.fps, [time]).length);
+    const file = blenderStillName(Math.round(time * manifest.fps), manifest.fps);
+    if (!shot || !listed.get(shot.id).has(file)) return [];
+    return [{ time, shotId: shot.id, label: shot.label || shot.id, absolute: join(blenderShotDir(owner, shot.id, 'stills'), file) }];
   });
 }
 
