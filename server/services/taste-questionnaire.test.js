@@ -295,6 +295,49 @@ describe('generatePersonalizedTasteQuestion outcomes', () => {
     }
   });
 
+  it('leaves switched-off documents out of the prompt, the sources and the provider call', async () => {
+    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
+    resolveTextProvider.mockResolvedValue(PROVIDER);
+    callProviderAISimple.mockResolvedValue({ text: 'Which score stays with you?' });
+    const taste = await import('./taste-questionnaire.js');
+    await clearIdentityContext(taste);
+    const dir = join(tempRoot, 'digital-twin');
+    const docs = { 'MUSIC.md': 'Music marker', 'MOVIES.md': 'Movies marker', 'PERSONALITY.md': 'Private marker' };
+    const { cache } = await import('./digitalTwin/digital-twin-meta.js');
+    const writeMeta = async (content) => {
+      await writeFile(join(dir, 'meta.json'), content);
+      cache.meta.data = null;
+    };
+    // MOVIES.md has no entry on purpose: untracked files are still read.
+    const metaWithDisabled = (disabled) => JSON.stringify({
+      documents: ['MUSIC.md', 'PERSONALITY.md'].map(filename => ({ filename, enabled: !disabled.includes(filename) })),
+    });
+
+    try {
+      await mkdir(dir, { recursive: true });
+      await Promise.all(Object.entries(docs).map(([name, content]) => writeFile(join(dir, name), content)));
+      await writeMeta(metaWithDisabled(['PERSONALITY.md']));
+
+      const { question } = await taste.generatePersonalizedTasteQuestion('movies');
+      const prompt = callProviderAISimple.mock.calls[0][2];
+      expect(prompt).toContain('Music marker');
+      expect(prompt).toContain('Movies marker');
+      expect(prompt).not.toContain('Private marker');
+      expect(question.identityContextUsed.map(source => source.name)).toEqual(['MUSIC.md', 'MOVIES.md']);
+
+      callProviderAISimple.mockClear();
+      await rm(join(dir, 'MOVIES.md'));
+      await writeMeta(metaWithDisabled(['MUSIC.md', 'PERSONALITY.md']));
+      expect(await taste.generatePersonalizedTasteQuestion('movies')).toEqual({ question: null, reason: 'no-context' });
+
+      await writeMeta('{ broken');
+      await expect(taste.generatePersonalizedTasteQuestion('movies')).rejects.toThrow('meta.json');
+      expect(callProviderAISimple).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([...Object.keys(docs), 'meta.json'].map(name => rm(join(dir, name), { force: true })));
+    }
+  });
+
   it('returns the question with reason null on success', async () => {
     const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
     resolveTextProvider.mockResolvedValue(PROVIDER);
