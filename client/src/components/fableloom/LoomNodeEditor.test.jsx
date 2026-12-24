@@ -654,6 +654,18 @@ describe('LoomNodeEditor scene media', () => {
     expect(screen.queryByLabelText('Protagonist character')).not.toBeInTheDocument();
   });
 
+  it('opens a live conversation off-screen, also when an earlier one was left on-screen', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderCanonicalEditor('offscreen', {}, {
+      nodeFields: { interactionWindow: { enabled: false, protagonistCharacterId: null, protagonistPresence: 'onscreen' } },
+    });
+
+    await user.click(screen.getByLabelText('Live conversation window (off-screen voice)'));
+
+    expect(updateLoomNode.mock.lastCall[3].interactionWindow).toMatchObject({ enabled: true, protagonistPresence: 'offscreen' });
+  });
+
   // Nothing in Play or in an export used the ducking level (#26267) or the hold rotation (#26705).
   it('offers no ducking or rotation control and keeps the stored values when another setting is saved', async () => {
     const user = userEvent.setup();
