@@ -37,6 +37,8 @@ vi.mock('../creativeStyleSources.js', () => ({
 }));
 vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: f.enqueue, listJobs: () => f.jobs,
+  canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest),
+  checkRemoteRequestAgain: async (id) => Object.assign(f.jobs.find((job) => job.id === id), { status: 'queued' }),
   // As the queue does: a job that started is not one of its waiting jobs, and the render hook settles a canceled one.
   cancelQueuedJobs: async ({ match }) => {
     const waiting = f.jobs.filter(job => job.status === 'queued' && match(job));
@@ -100,8 +102,8 @@ beforeEach(() => {
   Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {}, jobs: [] });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
-  f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
-  f.video.mockImplementation(async () => ({ jobId: 'clip-job' }));
+  f.enqueue.mockReset().mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
+  f.video.mockReset().mockImplementation(async () => ({ jobId: 'clip-job' }));
   f.code.mockResolvedValue({ code: 'export default song({}, {});' });
   f.wav.mockResolvedValue({ wav: Buffer.from('RIFF'), durationSeconds: 66 });
 });
@@ -434,6 +436,14 @@ describe('trying an unfinished idea again', () => {
     f.jobs = [{ id: 'old', status: 'failed', params: { creativeSketch: { sketchId: 'sketch-1' } } }, { id: 'again', status: 'running', params: { creativeSketch: { sketchId: 'sketch-1' } } }];
     expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId: 'again' });
     expect(f.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it.each([['grok', 'old'], ['gemini', 'clip-job']])('checks an accepted clip again instead of paying for a second one while the commission still renders on %s', async (clipMode, jobId) => {
+    f.settings = { imageGen: { mode: 'local', grok: { enabled: true } } };
+    await failed({ clip: 1 }, { clipMode });
+    f.jobs = [{ id: 'old', kind: 'video', status: 'failed', remoteRequest: {}, params: { mode: 'grok', creativeSketch: { sketchId: 'sketch-1' } } }];
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId });
+    expect(f.video).toHaveBeenCalledTimes(jobId === 'old' ? 0 : 1);
   });
 
   it('refuses when the commission is deleted, and leaves the idea and its reason alone', async () => {

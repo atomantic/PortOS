@@ -102,7 +102,7 @@ const nothingToRenderWith = () => new ServerError('The commission of this idea w
  * has now. No text model runs. Resolves the sketch: `queued`, or `failed` when that renderer still cannot run.
  */
 export async function retrySketch(id) {
-  const [{ getCommission, ERR_NOT_FOUND }, { getSettings }, { listJobs }] = await Promise.all([
+  const [{ getCommission, ERR_NOT_FOUND }, { getSettings }, { canCheckAgain, checkRemoteRequestAgain, listJobs }] = await Promise.all([
     import('../creativeCommissions/store.js'), import('../settings.js'), import('../mediaJobQueue/index.js'),
   ]);
   const { source_id: commissionId } = await readSketch(id);
@@ -111,8 +111,14 @@ export async function retrySketch(id) {
   const settings = await getSettings();
   const sketch = await requeueSketch(id);
   // The Render Queue can already hold a render of this sketch. Wait for that one instead of paying for another.
-  const live = listJobs().find(job => job.params?.creativeSketch?.sketchId === id && ['queued', 'running'].includes(job.status));
-  if (live) await setSketchJob(id, live.id);
+  const jobs = listJobs().filter(job => job.params?.creativeSketch?.sketchId === id);
+  // A clip that its provider accepted is checked again under its own job. Another renderer makes a new one.
+  const waiting = jobs.find(job => ['queued', 'running'].includes(job.status))
+    ?? jobs.findLast(job => canCheckAgain(job) && job.params.mode === commission.sketchSet.clipMode);
+  if (waiting) {
+    await setSketchJob(id, waiting.id);
+    if (canCheckAgain(waiting)) await checkRemoteRequestAgain(waiting.id);
+  }
   else await queueRender({ sketch, commission, settings });
   return readSketch(id);
 }
