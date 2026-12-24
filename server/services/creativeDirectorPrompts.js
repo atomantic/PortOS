@@ -157,7 +157,7 @@ function hostedRenderer(project, pin) {
   return {
     modelId: clip?.model.id ?? pin.mode,
     modelName: clip ? `${clip.model.label} on ${provider}` : provider,
-    options: { clipSeconds: hostedLengthChoices(pin, hasImage), resolutions: clip?.resolutions, promptMaxChars: clip?.promptMaxChars ?? undefined },
+    options: { clipSeconds: hostedLengthChoices(pin, hasImage), resolutions: clip?.resolutions, promptMaxChars: (pin.mode === VIDEO_GEN_MODE.REACTOR ? REACTOR_MAX_PROMPT_LENGTH : clip?.promptMaxChars) ?? undefined },
   };
 }
 

@@ -17,6 +17,8 @@ import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/ba
 import { getDefaultVideoModelId, getImageModels, getVideoModels, isEditOnly } from '../../../lib/mediaModels.js';
 import { localImageInputLimits } from '../../../lib/localImageInputRules.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
+import { REACTOR_MAX_PROMPT_LENGTH } from '../../../lib/reactorVideoClip.js';
+import { ServerError } from '../../../lib/errorHandler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
 import { fitVideoParamsToModel } from '../../../lib/video/fitVideoParams.js';
 import { FRAME_OPTIONS } from '../../../lib/video/videoFrameOptions.js';
@@ -398,6 +400,10 @@ const mediaTool = (kind, label) => ({
       }
       if (kind === 'image') params = enforceImageRenderPreset(params, project);
       params = await enforceRenderBackendPin(kind, params, project);
+      // Refused here, the planner reads why and writes a shorter one. A failed Reactor job would wait for the user as a possible bill.
+      if (params.mode === VIDEO_GEN_MODE.REACTOR && params.prompt?.length > REACTOR_MAX_PROMPT_LENGTH) {
+        throw new ServerError(`The prompt and style together are ${params.prompt.length} characters. Reactor takes at most ${REACTOR_MAX_PROMPT_LENGTH}, so shorten them.`, { status: 400, code: 'VIDEO_PROMPT_TOO_LONG' });
+      }
       if (kind === 'image') params = await applyStyleReferenceImages(params, project);
       // Resolve the selected local model AFTER the backend ladder has applied
       // project/install pins. The same model-catalog fields that drive Video
