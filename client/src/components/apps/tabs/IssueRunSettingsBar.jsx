@@ -1,7 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useState } from 'react';
 import { Bot } from '../../icons';
-import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionOption } from '../../cos/constants';
+import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionOption, prCompletionReviews } from '../../cos/constants';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import useRunWithPicker from '../../../hooks/useRunWithPicker';
 import useClaimReviewers from '../../../hooks/useClaimReviewers';
@@ -57,15 +57,15 @@ export function useIssueRunSettings(appId) {
   const reviewerModelOptions = useReviewerModelOptions();
   // A claim needs someone it can wait on: a non-Copilot AI reviewer or a
   // GitHub/GitLab user. Copilot alone has no CLI for the claim agent to run.
-  const invalidReviewOverride = prCompletion === 'review-then-merge'
+  const invalidReviewOverride = prCompletionReviews(prCompletion)
     && Array.isArray(reviewOverrides.reviewers)
     && !reviewOverrides.reviewers.some(reviewer => reviewer !== 'copilot')
     && !(reviewOverrides.usernames ?? claimReviewers?.usernames ?? []).length;
   const [showReviewOverride, setShowReviewOverride] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // An invalid or active review override must never hide behind the collapsed summary.
-  // Overrides only render (and apply) under review-then-merge, so only they can lock the panel open.
-  const settingsForcedOpen = prCompletion === 'review-then-merge'
+  // Overrides only render (and apply) under a policy that runs reviewers, so only they can lock the panel open.
+  const settingsForcedOpen = prCompletionReviews(prCompletion)
     && (invalidReviewOverride || Object.keys(reviewOverrides).length > 0);
   const settingsOpen = showSettings || settingsForcedOpen;
   useEffect(() => {
@@ -99,7 +99,7 @@ export default function IssueRunSettingsBar({ settings }) {
     ? reviewerModelOptions.providers
     : (picker.providers || []);
   const hasOverrides = Object.keys(reviewOverrides).length > 0;
-  const reviewsEnabled = claimReviewers && prCompletion === 'review-then-merge';
+  const reviewsEnabled = claimReviewers && prCompletionReviews(prCompletion);
   let reviewerCsv = null;
   if (reviewsEnabled && !invalidReviewOverride) {
     const resolveProviderNames = claimReviewers.csv?.includes('provider:') && providersList.length > 0;

@@ -21,7 +21,7 @@
 import { sanitizeTaskMetadata, reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { resolveClaimReviewerConfig, hasReviewerOverride } from '../../lib/reviewerConfig.js';
 import { applyAppPlaceholders } from '../../lib/appPromptPlaceholders.js';
-import { prStaysOpen, resolveAppPrCompletion } from '../../lib/prDisposition.js';
+import { claimReviewTiming, prStaysOpen, resolveAppPrCompletion } from '../../lib/prDisposition.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -264,7 +264,8 @@ export async function buildClaimWorkTask(app, {
   // the same replacer below. A pinned target claims exactly one item, so the
   // swarm wrapper (claim N in parallel) is suppressed — the two are exclusive.
   const leaveOpen = prStaysOpen({ metadata: { prCompletion: effectivePrCompletion } });
-  const swarmBlock = targetRef ? '' : resolveSwarmBlock(promptTaskType, metadata.swarmCount, { leaveOpen, singlePr: metadata.swarmSinglePr === true });
+  const reviewAfterMerge = claimReviewTiming(effectivePrCompletion) === 'after';
+  const swarmBlock = targetRef ? '' : resolveSwarmBlock(promptTaskType, metadata.swarmCount, { leaveOpen, singlePr: metadata.swarmSinglePr === true, reviewAfterMerge });
 
   const policyHeader = composed ? '' : `## Claim target and completion policy\n\nTarget: ${targetRef || 'selected from the configured tracker'}. Effective PR completion policy: ${effectivePrCompletion}. Follow the runtime safety and completion contracts for this run.\n\n`;
   const renderedTemplate = applyAppPlaceholders(`${swarmBlock}${template}`, app)
@@ -289,10 +290,11 @@ export async function buildClaimWorkTask(app, {
     + reviewerIdentityNotice
     + (composed ? '' : appendTargetWorkItemBlock(promptTaskType, targetRef, issueExcludeLabelsBlock))
     + appendReviewerEffortBlock(reviewersList, promptReviewerEfforts, promptReviewerModels, claimReviewers.reviewerCatalogs)
-    + appendReviewerMaxRoundsBlock(reviewersList, promptReviewerMaxRounds, claimReviewers.usernames)
+    + (reviewAfterMerge ? '' : appendReviewerMaxRoundsBlock(reviewersList, promptReviewerMaxRounds, claimReviewers.usernames))
     + buildLocalReviewerInstructions(reviewersList, promptReviewerModels, promptReviewerEfforts, {
       claimCommentGate: promptTaskType === 'claim-issue' && commentsClear !== true,
       enforceIsolation: promptTaskType.startsWith('claim-issue'),
+      afterMerge: reviewAfterMerge,
     });
 
   // Mirror the scheduler: inherit the delegated flow's isolation posture so the

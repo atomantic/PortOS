@@ -1,6 +1,7 @@
 /** Resolve deterministic CoS preflight outcomes and render their task prompts. */
 
-import { prStaysOpen } from '../../lib/prDisposition.js';
+import { claimReviewTiming, prStaysOpen } from '../../lib/prDisposition.js';
+import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -74,8 +75,9 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // merged (global → per-app override) + value-constrained by
   // sanitizeTaskMetadata, so read it from `metadata`. Empty for non-issue
   // trackers and when swarm is off.
+  const reviewAfterMerge = hasClaimFlowContract({ metadata }) && claimReviewTiming(metadata.prCompletion) === 'after';
   const swarmBlock = resolveSwarmBlock(promptTaskType, metadata.swarmCount, {
-    leaveOpen: prStaysOpen({ metadata }), singlePr: metadata.swarmSinglePr === true,
+    leaveOpen: prStaysOpen({ metadata }), singlePr: metadata.swarmSinglePr === true, reviewAfterMerge,
   });
   // Persist what the prompt just named, so `resolveReviewerConfig(task.metadata, …)`
   // at spawn time reads back THIS list instead of re-deriving the install-wide
@@ -137,10 +139,11 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
     // and give it two owners to drift apart.
     + (rendersReviewers
         ? appendReviewerEffortBlock(promptReviewers, promptReviewerEfforts, promptReviewerModels, claimReviewers.reviewerCatalogs)
-          + appendReviewerMaxRoundsBlock(promptReviewers, promptReviewerMaxRounds, claimReviewers.usernames)
+          + (reviewAfterMerge ? '' : appendReviewerMaxRoundsBlock(promptReviewers, promptReviewerMaxRounds, claimReviewers.usernames))
           + buildLocalReviewerInstructions(promptReviewers, promptReviewerModels, promptReviewerEfforts, {
             claimCommentGate: promptTaskType === 'claim-issue' && !commentsClear,
             enforceIsolation: promptTaskType.startsWith('claim-issue'),
+            afterMerge: reviewAfterMerge,
           })
         : '');
 }

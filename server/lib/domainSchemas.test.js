@@ -545,7 +545,10 @@ describe('domain validation schemas', () => {
         expect(appUpdateSchema.parse({ defaultPrCompletion: policy }).defaultPrCompletion).toBe(policy);
         expect(appSchema.parse({ name: 'Example', repoPath: '/repo', defaultPrCompletion: policy }).defaultPrCompletion).toBe(policy);
       }
-      expect(appUpdateSchema.safeParse({ defaultPrCompletion: 'later' }).success).toBe(false);
+      // An app default reaches ordinary tasks, and only a claim can review after its merge.
+      for (const policy of ['later', 'merge-then-review']) {
+        expect(appUpdateSchema.safeParse({ defaultPrCompletion: policy }).success).toBe(false);
+      }
     });
 
     it('preserves per-app taskTypeOverrides scheduling fields (intervalMs/providerId/model/taskMetadata)', () => {
@@ -948,6 +951,8 @@ describe('domain validation schemas', () => {
         .toEqual({ prCompletion: 'review-then-merge' });
       expect(sanitizeTaskMetadata({ prCompletion: 'leave-open' }))
         .toEqual({ prCompletion: 'leave-open' });
+      expect(sanitizeTaskMetadata({ prCompletion: 'merge-then-review' }))
+        .toEqual({ prCompletion: 'merge-then-review' });
       expect(sanitizeTaskMetadata({ prCompletion: 'later' })).toBeNull();
     });
 

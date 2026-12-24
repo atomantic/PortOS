@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { RotateCcw } from '../../../icons';
 import ReviewerPicker from '../../ReviewerPicker';
 import { FormField } from '../../../ui/FormField';
-import { DEFAULT_REVIEW_STOP_MODE, IMPLICIT_PR_COMPLETION, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, REVIEWER_OVERRIDE_KEYS as REVIEW_CONFIG_KEYS } from '../../constants';
+import { DEFAULT_REVIEW_STOP_MODE, IMPLICIT_PR_COMPLETION, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, TASK_PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, REVIEWER_OVERRIDE_KEYS as REVIEW_CONFIG_KEYS } from '../../constants';
 import { useCodeReviewDefaults } from '../../../../hooks/useCodeReviewDefaults';
 import useReviewerModelOptions from '../../../../hooks/useReviewerModelOptions';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../../../lib/reviewerModels';
@@ -90,13 +90,13 @@ export default function ReviewerPolicySection({ taskType, config, updating, edit
             className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
           >
             <option value="">{claimFlow ? 'Automatic merge after reviews and CI (default)' : 'App default'}</option>
-            {PR_COMPLETION_OPTIONS.map(option => (
+            {(claimFlow ? PR_COMPLETION_OPTIONS : TASK_PR_COMPLETION_OPTIONS).map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
           <p className="text-xs text-gray-500 mt-1">
             {claimFlow
-              ? (prCompletion === 'merge-on-green'
+              ? (['merge-on-green', 'merge-then-review'].includes(prCompletion)
                   ? prCompletionOption(prCompletion)?.description
                   : (prCompletion === 'leave-open'
                       ? 'Configured reviews and CI still run. Leave open hands the PR to you for further review without merging or closing the issue.'

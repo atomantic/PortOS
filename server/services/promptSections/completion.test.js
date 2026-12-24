@@ -252,6 +252,25 @@ describe('pending-merge handoff instructions (#12247)', () => {
   });
 });
 
+describe('claim review after the merge', () => {
+  const review = '## Review after the merge';
+
+  it('comes only with its own policy and names the reviewers', () => {
+    const section = buildClaimFlowCompletionSection({ agentId: 'example-claim', rawPrCompletion: PR_COMPLETIONS.MERGE_THEN_REVIEW, reviewersCsv: 'claude,codex' });
+    expect(section).toContain(review);
+    expect(section).toContain('claude,codex');
+    for (const rawPrCompletion of [null, PR_COMPLETIONS.REVIEW_THEN_MERGE, PR_COMPLETIONS.MERGE_ON_GREEN, PR_COMPLETIONS.LEAVE_OPEN]) {
+      expect(buildClaimFlowCompletionSection({ agentId: 'example-claim', rawPrCompletion, reviewersCsv: 'claude,codex' })).not.toContain(review);
+    }
+  });
+
+  it('keeps the review first for a PR that a human lands', () => {
+    const options = { agentId: 'example-claim', prStaysOpen: true, reviewersCsv: 'claude,codex' };
+    expect(buildClaimFlowCompletionSection({ ...options, rawPrCompletion: PR_COMPLETIONS.MERGE_THEN_REVIEW }))
+      .toBe(buildClaimFlowCompletionSection({ ...options, rawPrCompletion: PR_COMPLETIONS.REVIEW_THEN_MERGE }));
+  });
+});
+
 describe('claim flow Use auto-merge', () => {
   it('enables GitHub auto-merge after reviews only when the claim merges its own PR', () => {
     const merging = buildClaimFlowCompletionSection({ agentId: 'example-claim', autoMerge: true });
