@@ -64,7 +64,7 @@ export default function Post() {
       <div className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">
         <TabbedSectionOutlet
           label={TABS.find((entry) => entry.id === activeTab)?.label || activeTab}
-          resetKey={tab || activeTab}
+          resetKey={`${tab || activeTab}:${subtab ?? ''}:${mode ?? ''}`}
         >
           <PostTab tab={tab} subtab={subtab} mode={mode} />
         </TabbedSectionOutlet>

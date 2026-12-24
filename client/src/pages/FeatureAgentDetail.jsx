@@ -127,7 +127,7 @@ export default function FeatureAgentDetail() {
       })}>
         <TabbedSectionOutlet
           label={isCreate ? 'Config' : (TABS.find((t) => t.id === activeTab)?.label || activeTab)}
-          resetKey={isCreate ? 'create' : activeTab}
+          resetKey={isCreate ? 'create' : `${id ?? ''}:${activeTab}`}
         >
           {appsError && (isCreate || activeTab === 'config') && (
             <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} className="mb-4" />

@@ -98,7 +98,7 @@ export default function Models({ fixedTab, fixedRecordId } = {}) {
             the section header and tab bar while its chunk loads or throws. */}
         <TabbedSectionOutlet
           label={destination?.label || activeTab}
-          resetKey={activeTab}
+          resetKey={`${activeTab}:${recordId ?? ''}:${taskView ?? ''}:${params.assessmentKey ?? ''}`}
           fallback={<PageSkeleton header="none" label="Loading models section" cards={3} sidebar={false} />}
         >
           <TabContent view={recordId} taskView={taskView} assessmentKey={params.assessmentKey} />

@@ -644,7 +644,7 @@ export default function Game() {
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <TabbedSectionOutlet
           label={DETAIL_TABS.find((tab) => tab.id === activeTab)?.label || activeTab}
-          resetKey={activeTab}
+          resetKey={`${id ?? ''}:${activeTab}`}
         >
           {activeTab === 'bundle' && (
             <div id="game-panel-bundle" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'bundle')}>

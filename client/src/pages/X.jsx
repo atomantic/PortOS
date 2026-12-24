@@ -747,8 +747,10 @@ export default function XPage() {
       <section role="tabpanel" id={`x-panel-${activeTab}`} aria-labelledby={tabButtonId('x-panel', activeTab)} className="flex-1 overflow-auto p-4">
         <TabbedSectionOutlet
           label={TABS.find((t) => t.id === activeTab)?.label || activeTab}
-          resetKey={activeTab}
+          resetKey={`${accountId ?? ''}:${activeTab}`}
         >
+          {() => (
+            <>
           {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
           {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
           {notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
@@ -758,6 +760,8 @@ export default function XPage() {
           {activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}
           {activeTab === 'accounts' && renderAccounts()}
           {accountDrawer}
+            </>
+          )}
         </TabbedSectionOutlet>
       </section>
     </div>

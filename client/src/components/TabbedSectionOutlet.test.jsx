@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import TabbedSectionOutlet from './TabbedSectionOutlet';
@@ -6,6 +6,15 @@ import TabbedSectionOutlet from './TabbedSectionOutlet';
 function CrashableSection({ shouldThrow, message = 'Section boom' }) {
   if (shouldThrow) throw new Error(message);
   return <div data-testid="section-ok">Section healthy</div>;
+}
+
+function StatefulChild({ label }) {
+  const [count, setCount] = useState(0);
+  return (
+    <button type="button" data-testid="stateful-counter" onClick={() => setCount((c) => c + 1)}>
+      {label}:{count}
+    </button>
+  );
 }
 
 describe('TabbedSectionOutlet', () => {
@@ -76,5 +85,46 @@ describe('TabbedSectionOutlet', () => {
 
     resolveChunk({ default: () => <div data-testid="lazy-loaded">Lazy loaded</div> });
     expect(await screen.findByTestId('lazy-loaded')).toBeInTheDocument();
+  });
+
+  it('executes a render-callback child inside the boundary and preserves child state across re-renders', () => {
+    let shouldThrow = true;
+    const renderBody = () => {
+      if (shouldThrow) throw new Error('Eager render helper failed');
+      return <StatefulChild label="stable" />;
+    };
+
+    const { rerender } = render(
+      <TabbedSectionOutlet label="Posts" resetKey="acc-1:posts">
+        {() => renderBody()}
+      </TabbedSectionOutlet>,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveAttribute('data-error-variant', 'panel');
+    expect(alert).toHaveTextContent('Posts hit an error');
+    expect(alert).toHaveTextContent('Eager render helper failed');
+
+    shouldThrow = false;
+    rerender(
+      <TabbedSectionOutlet label="Posts" resetKey="acc-2:posts">
+        {() => renderBody()}
+      </TabbedSectionOutlet>,
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const button = screen.getByTestId('stateful-counter');
+    expect(button).toHaveTextContent('stable:0');
+
+    fireEvent.click(button);
+    expect(button).toHaveTextContent('stable:1');
+
+    // Re-rendering with a new inline callback must not remount StatefulChild.
+    rerender(
+      <TabbedSectionOutlet label="Posts" resetKey="acc-2:posts">
+        {() => <StatefulChild label="updated" />}
+      </TabbedSectionOutlet>,
+    );
+    expect(screen.getByTestId('stateful-counter')).toHaveTextContent('updated:1');
   });
 });
