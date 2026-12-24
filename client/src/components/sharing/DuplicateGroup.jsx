@@ -15,18 +15,18 @@ import useSwapFocus from '../../hooks/useSwapFocus.js';
 export default function DuplicateGroup({ kind, label, group, onMerge, onRenamed, onKeepBoth }) {
   return (
     <div className="border border-port-border rounded-lg p-4 bg-port-card">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-medium text-white flex items-center gap-2">
-          <Copy size={14} className="text-port-warning" /> {label}: <span className="text-port-warning">{group.records[0].name}</span>
-          <span className="text-xs text-gray-500">({group.records.length} copies)</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 className="min-w-0 text-sm font-medium text-port-text [overflow-wrap:anywhere]">
+          <Copy size={14} className="mr-2 inline text-port-warning" aria-hidden="true" />{label}: <span className="text-port-warning">{group.records[0].name}</span>
+          {' '}<span className="text-xs text-port-text-muted">({group.records.length} copies)</span>
         </h3>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={() => onMerge(kind, group.records)}
             className="port-studio-btn port-studio-btn-primary gap-1.5">
             <GitMerge size={13} /> Merge…
           </button>
           <button type="button" onClick={onKeepBoth}
-            className="px-2.5 py-1.5 rounded border border-port-border text-gray-400 hover:text-white text-xs">
+            className="px-2.5 py-1.5 rounded border border-port-border text-port-text-muted hover:text-port-text text-xs">
             Keep both
           </button>
         </div>
@@ -70,19 +70,19 @@ function RecordRow({ kind, record, onRenamed }) {
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)}
               aria-label={`Rename ${record.name}`}
               onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
-              className="flex-1 px-2 py-1 bg-port-card border border-port-border rounded text-white" />
+              className="flex-1 px-2 py-1 bg-port-card border border-port-border rounded text-port-text" />
             <button type="button" onClick={save} disabled={busy} aria-label="Save" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-success hover:opacity-80"><Check size={14} /></button>
-            <button type="button" onClick={() => { setEditing(false); setName(record.name); }} aria-label="Cancel" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white"><X size={14} /></button>
+            <button type="button" onClick={() => { setEditing(false); setName(record.name); }} aria-label="Cancel" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-text"><X size={14} /></button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <span className="text-white truncate">{record.name}</span>
-            <button ref={renameRef} type="button" onClick={() => setEditing(true)} aria-label="Rename" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white" title="Rename"><Pencil size={12} /></button>
+            <span className="text-port-text truncate">{record.name}</span>
+            <button ref={renameRef} type="button" onClick={() => setEditing(true)} aria-label="Rename" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-text" title="Rename"><Pencil size={12} /></button>
           </div>
         )}
-        <div className="text-gray-500 mt-0.5 font-mono truncate">{record.id}</div>
+        <div className="text-port-text-muted mt-0.5 font-mono truncate">{record.id}</div>
       </div>
-      <div className="text-gray-400 text-right whitespace-nowrap">
+      <div className="text-port-text-muted text-right whitespace-nowrap">
         {counts && <div>{counts.characters}c · {counts.places}p · {counts.objects}o · {counts.categories} cats</div>}
         {kind === 'universe' && <div>{record.linkedSeriesCount} series · {record.linkedCollectionItemCount} media</div>}
         {kind === 'series' && <div>{record.seasonCount} seasons{record.hasArc ? ' · arc' : ''}</div>}
