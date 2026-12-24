@@ -171,6 +171,14 @@ describe('useDrumPlayer', () => {
     expect(result.current.countInBars).toBe(2);
     expect(result.current.playing).toBe(true);
 
+    act(() => { result.current.setCountInBars('   '); });
+    expect(result.current.countInBars).toBe(2);
+    expect(result.current.playing).toBe(true);
+
+    act(() => { result.current.setCountInBars('\t\n'); });
+    expect(result.current.countInBars).toBe(2);
+    expect(result.current.playing).toBe(true);
+
     act(() => { result.current.setCountInBars(Number.NaN); });
     expect(result.current.countInBars).toBe(2);
     expect(result.current.playing).toBe(true);

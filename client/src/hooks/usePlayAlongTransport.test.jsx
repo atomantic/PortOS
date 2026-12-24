@@ -224,4 +224,43 @@ describe('usePlayAlongTransport', () => {
     expect(noRaf.result.current.playing).toBe(true);
     expect(noRaf.result.current.pulse).toBeNull();
   });
+
+  it('rejects blank, whitespace-only, boolean, and non-finite setCountInBars without stopping playback', async () => {
+    const source = { id: 'a' };
+    const player = createMockPlayer();
+    const createPlayer = vi.fn(() => player);
+    const resolvePlayhead = () => null;
+    const mapPulse = (h) => h;
+
+    const { result } = renderHook(() => usePlayAlongTransport({
+      source,
+      canMount: true,
+      canPlay: true,
+      createPlayer,
+      resolvePlayhead,
+      mapPulse,
+      bpmStorageKey: null,
+      clickStorageKey: 'test:click',
+      writtenTempo: 100,
+      initialCountInBars: 2,
+    }));
+
+    await act(async () => {
+      result.current.toggle();
+      await Promise.resolve();
+    });
+    expect(result.current.playing).toBe(true);
+
+    player.stop.mockClear();
+    player.setCountIn.mockClear();
+
+    for (const invalid of [null, undefined, '', '   ', '\t\n', true, false, Number.NaN, 'abc']) {
+      act(() => { result.current.setCountInBars(invalid); });
+      expect(result.current.countInBars).toBe(2);
+      expect(result.current.playing).toBe(true);
+    }
+
+    expect(player.stop).not.toHaveBeenCalled();
+    expect(player.setCountIn).not.toHaveBeenCalled();
+  });
 });

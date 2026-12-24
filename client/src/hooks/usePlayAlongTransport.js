@@ -1,12 +1,12 @@
 /**
  * Shared play-along transport hook for SongBook chord and drum players: owns player mount/teardown,
- * `playingRef` intent mirroring, autoplay rejection recovery, `requestAnimationFrame` pulse
- * polling, and persisted tempo / count-in / click controls.
+ * RAF pulse polling, and persisted tempo / count-in / click controls.
  *
- * Returns `{ playerRef, bpm, setBpm, setBpmPercent, countInBars, setCountInBars, clickEnabled,
- * setClickEnabled, playing, pulse, getPlayhead, toggle, stop, stopIfPlaying }`. Timing-critical
- * edits stop playback rather than re-timing a running schedule, while the click toggle applies live
- * in its own effect. Use when: `useChordPlayer` and `useDrumPlayer`.
+ * Mirrors play intent via `playingRef`, recovers from autoplay rejections, and returns `{ playerRef,
+ * bpm, setBpm, setBpmPercent, countInBars, setCountInBars, clickEnabled, setClickEnabled, playing,
+ * pulse, getPlayhead, toggle, stop, stopIfPlaying }`. Timing-critical edits stop playback rather
+ * than re-timing a running schedule, while the click toggle applies live in its own effect. Use
+ * when: `useChordPlayer` and `useDrumPlayer`.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,7 +19,9 @@ import { useLocalStorageBool } from './useLocalStorageBool.js';
 // to 0 — 0 is a legitimate "no count-in" choice, so invalid input must not
 // masquerade as it or stop active playback.
 function clampCountInBars(value) {
-  if (value == null || value === '' || typeof value === 'boolean') return null;
+  if (value == null || (typeof value === 'string' && !value.trim()) || typeof value === 'boolean') {
+    return null;
+  }
   const n = Math.trunc(Number(value));
   if (!Number.isFinite(n)) return null;
   return Math.max(0, Math.min(CHORD_COUNT_IN_MAX, n));
