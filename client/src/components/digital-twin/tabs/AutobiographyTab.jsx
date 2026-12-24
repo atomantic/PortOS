@@ -22,6 +22,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Pill from '../../ui/Pill';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StoryCraftPanel from '../StoryCraftPanel';
 import {
@@ -124,7 +125,9 @@ export default function AutobiographyTab({ onRefresh }) {
   const [parentStoryId, setParentStoryId] = useState(null); // when writing a follow-up
 
   // Woven-narrative state
-  const [narrative, setNarrative] = useState(null); // { storyId, text, storyCount }
+  const [narrative, setNarrative] = useState(null); // { storyId, text, storyCount, copied }
+  // The narrative is stored nowhere: only a copy keeps it.
+  const narrativeDraft = useDraftExit(narrative !== null && !narrative.copied);
   const [weavingStoryId, setWeavingStoryId] = useState(null);
 
   // Where the keyboard goes when the control it is on goes away. After a save the first of two equally near targets
@@ -333,6 +336,10 @@ export default function AutobiographyTab({ onRefresh }) {
     setWeavingStoryId(null);
   };
 
+  const copyNarrative = async () => {
+    if (await copyToClipboard(narrative.text, 'Narrative copied')) setNarrative(prev => prev && { ...prev, copied: true });
+  };
+
   // A story's chain is "weavable" once it links to at least one other story
   // (it's part of a follow-up chain as either parent or child).
   const isChainable = useCallback((story) => (
@@ -453,6 +460,13 @@ export default function AutobiographyTab({ onRefresh }) {
         question="Discard your unsaved story?"
         label="Discard unsaved story"
         onDiscard={discardAndLeave}
+      />
+      <UnsavedChangesConfirm
+        guard={narrativeDraft.exit}
+        question="The woven narrative is not saved. Copy it first, or discard it."
+        cancelText="Keep it"
+        label="Discard the woven narrative"
+        onDiscard={narrativeDraft.discard}
       />
       {/* Header Stats */}
       <div className="flex flex-wrap items-center gap-4">
@@ -950,7 +964,7 @@ export default function AutobiographyTab({ onRefresh }) {
                           </span>
                           <div className="flex items-center gap-2">
                             <button
-                              onClick={() => copyToClipboard(narrative.text, 'Narrative copied')}
+                              onClick={copyNarrative}
                               className="text-xs text-gray-400 hover:text-white transition-colors"
                             >
                               Copy
@@ -986,7 +1000,7 @@ export default function AutobiographyTab({ onRefresh }) {
                         <button
                           ref={story.id === lastWovenId ? weaveRef : undefined}
                           type="button"
-                          onClick={() => handleWeaveNarrative(story.id)}
+                          onClick={() => narrativeDraft.leave(() => handleWeaveNarrative(story.id))}
                           disabled={weavingStoryId === story.id}
                           className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
                           title="Weave this chain of stories into one cohesive narrative"
