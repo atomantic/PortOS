@@ -2,6 +2,7 @@ import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { useState } from 'react';
 import { Mic, Wand2, X } from '../icons';
 import toast from '../ui/Toast';
+import FilePickerButton from '../ui/FilePickerButton';
 import { uploadMusicVideoVocalStem, removeMusicVideoVocalStem, updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 
 const HELP = 'Optional. A full-length vocal bounce from the same session as the song, starting at 0:00. '
@@ -43,7 +44,6 @@ export default function VocalStemControl({ project, masterFilename = null, hasAu
 
   const upload = (e) => {
     const file = e.target.files?.[0];
-    e.target.value = '';
     if (!file) return;
     run(() => uploadMusicVideoVocalStem(project.id, file, { silent: true }), 'Vocal stem attached', 'Failed to attach the vocal stem');
   };
@@ -52,11 +52,10 @@ export default function VocalStemControl({ project, masterFilename = null, hasAu
   const disabled = busy || !hasAudio || separating;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" title={hasAudio ? HELP : 'Link a track first'}>
-      <input id={inputId} type="file" accept="audio/*" className="sr-only" onChange={upload} disabled={disabled} />
-      <label htmlFor={inputId}
-        className={`flex items-center gap-1 bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-port-border/40'}`}>
+      <FilePickerButton id={inputId} accept="audio/*" onChange={upload} disabled={disabled}
+        className={`flex items-center gap-1 bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0 ${disabled ? '' : 'hover:bg-port-border/40'}`}>
         <Mic size={13} /> {busy ? 'Working…' : stem ? 'Replace vocal stem' : 'Add vocal stem'}
-      </label>
+      </FilePickerButton>
       {separation && (
         <button type="button" onClick={() => separation.start(project.id)} disabled={busy || !hasAudio || separation.active}
           title={hasAudio ? SEPARATE_HELP : 'Link a track first'}

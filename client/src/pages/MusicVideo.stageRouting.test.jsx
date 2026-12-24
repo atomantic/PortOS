@@ -753,7 +753,7 @@ describe('Music Video native bundles', () => {
     renderMV('/music-video', <LocationProbe />);
     const filter = await screen.findByRole('group', { name: 'Filter projects by status' });
     expect(screen.queryByText(/Preview, not a full backup/)).not.toBeInTheDocument();
-    expect(importProjectBundleField.get().closest('label')).toHaveAttribute('title', expect.stringMatching(/Preview, not a full backup/));
+    expect(screen.getByText('Import project bundle')).toHaveAttribute('title', expect.stringMatching(/Preview, not a full backup/));
     expect(filter).toBeInTheDocument();
   });
 
