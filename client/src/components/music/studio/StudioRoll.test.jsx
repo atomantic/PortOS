@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -190,4 +191,54 @@ it('lets a phrase source bar be retyped without snapping to the fallback', async
   expect(start).toHaveValue(2);
   await user.tab();
   expect(start).toHaveValue(2);
+});
+
+it('stays on the edited note after Apply, and starts again from the song when another edit replaces it', () => {
+  const start = 'export default song({ bpm:120, bars:1 }, { lead:note("c4 e4 g4") });';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  function Host() {
+    const [code, setCode] = useState(start);
+    return <><button type="button" onClick={() => setCode(start)}>Undo</button>
+      <StudioRoll source={code} score={load(code)} focusLane="lead" onChange={setCode} /></>;
+  }
+  render(<Host />);
+  const next = screen.getByText('Next note');
+  fireEvent.click(next);
+  next.focus();
+  fireEvent.click(next);
+  expect(next).toHaveAttribute('aria-disabled', 'true');
+  expect(next).toHaveFocus();
+
+  // The last note moves to the front of the song, so Apply changes its place in the list.
+  const pitch = screen.getByLabelText('Pitch');
+  fireEvent.change(pitch, { target: { value: '72' } });
+  fireEvent.change(screen.getByLabelText('Start (s)'), { target: { value: '0.1' } });
+  const save = screen.getByText('Apply to song');
+  save.focus();
+  fireEvent.click(save);
+  expect(save).toHaveFocus();
+  expect(save).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByLabelText('Pitch')).toHaveValue('72');
+  expect(screen.getByText(/^2 \/ 3 · C5$/)).toBeInTheDocument();
+
+  fireEvent.change(pitch, { target: { value: '74' } });
+  fireEvent.click(screen.getByText('Undo'));
+  expect(screen.getByText(/^1 \/ 3 · C4$/)).toBeInTheDocument();
+  expect(save).toHaveAttribute('aria-disabled', 'true');
+});
+
+it('keeps the keyboard on Add lane and opens the new lane once the song has it', () => {
+  const start = 'export default song({ bpm:120, bars:2 }, { lead:note("c4 e4") });';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  const onChange = vi.fn();
+  const view = render(<StudioRoll source={start} score={load(start)} onChange={onChange} />);
+  fireEvent.change(screen.getByLabelText('New lane name'), { target: { value: 'Keys' } });
+  const add = screen.getByText('Add lane');
+  add.focus();
+  fireEvent.click(add);
+  expect(screen.getByLabelText('Edit lane')).toHaveValue('lead');
+  const code = onChange.mock.calls[0][0];
+  view.rerender(<StudioRoll source={code} score={load(code)} onChange={onChange} />);
+  expect(screen.getByLabelText('Edit lane')).toHaveValue('Keys');
+  expect(add).toHaveFocus();
 });

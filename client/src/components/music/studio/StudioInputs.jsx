@@ -236,7 +236,7 @@ export function MidiCapture({ append, controls, playing, score, performed = scor
   const disconnect = useRef(null);
   const mounted = useMounted();
   const live = useRef();
-  live.current = { append, playing };
+  live.current = { append, playing, score, performed };
   useEffect(() => () => disconnect.current?.(), []);
   const toggle = async () => {
     if (armed) { disconnect.current(); arm(false); return; }
@@ -251,7 +251,7 @@ export function MidiCapture({ append, controls, playing, score, performed = scor
         const [status, n, velocity] = event.data;
         const type = status & 240;
         const key = [event.target.id, status & 15, n].join('/');
-        const at = capturePosition(score, performed, controls.position());
+        const at = capturePosition(live.current.score, live.current.performed, controls.position());
         if (type === 144 && velocity > 0) held.set(key, { ...at, n: Math.max(0, Math.min(135, n - at.nudge)), velocity: Number((velocity / 127).toFixed(3)) });
         else if ((type === 128 || type === 144) && held.has(key)) {
           const note = held.get(key);

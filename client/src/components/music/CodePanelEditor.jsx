@@ -1,8 +1,7 @@
 import FavoritePhrases from './studio/FavoritePhrases';
-import SectionEditor, { BlankScore } from './studio/SectionEditor';
+import { BlankScore } from './studio/SectionEditor';
+import SynthEditors from './studio/SynthEditors';
 import { scoreStarter } from './studio/scoreStarters';
-import LiveRemix from './studio/LiveRemix';
-import StudioRoll from './studio/StudioRoll';
 import CodeSongLibrary from './studio/CodeSongLibrary';
 import StudioEditor from './studio/StudioEditor';
 import ScoreStage from './ScoreStage';
@@ -122,17 +121,10 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
         score={scorePlayback?.engineScore} disabled={disabled}
         canCapture={compiled} />
       {children}
-      {compiled && scorePlayback.engineScore && (
-        <>
-          <LiveRemix loop={loop} key={code} score={scorePlayback.engineScore} source={code} onChange={applyStudio}
-            controls={scorePlayback.controls} playing={scorePlayback.playing} disabled={disabled} />
-          <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
-            loop={loop} source={code} disabled={disabled} onChange={applyStudio} />
-          <StudioRoll key={focus?.name} focusLane={focus?.name} focusPart={focus?.part}
-            performed={scorePlayback.engineScore} controls={scorePlayback.controls} playing={scorePlayback.playing}
-            score={scorePlayback.original ?? scorePlayback.engineScore} source={code} disabled={disabled}
-            onChange={(source, name, part) => { onFocusLane(name, part); applyStudio(source); }} />
-        </>
+      {scorePlayback?.engineScore && (
+        <SynthEditors base={{ source: scorePlayback.source, score: scorePlayback.engineScore, original: scorePlayback.original }}
+          source={code} failed={!!scorePlayback.error} loop={loop} controls={scorePlayback.controls} playing={scorePlayback.playing}
+          disabled={disabled} focusLane={focus?.name} focusPart={focus?.part} onFocusLane={onFocusLane} onChange={applyStudio} />
       )}
     </>
   );
