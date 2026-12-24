@@ -11,11 +11,11 @@ import { synthesize } from '../voice/tts.js';
 import { transcribe } from '../voice/stt.js';
 import { isEchoOfRecentTts, rememberTtsSentence } from '../voice/echo.js';
 import { pcmToFloat } from '../voice/callEndpointing.js';
-import { liveCharacterId } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { liveCharacterId, publicNode } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { parseVoiceId } from '../pipeline/audio.js';
 import { getLoom } from './records.js';
-import { publicNode, playTurn } from './weave.js';
+import { playTurn } from './weave.js';
 import { activeSessions, takePendingSpeech } from './hostedSessionRegistry.js';
 import { armPendingSpeech, commitHostedMove, releaseHostedStay } from './hostedSessionPlayback.js';
 

@@ -2,7 +2,7 @@ import { Loader2, RotateCcw, Send, Flag, Mic, CheckCircle2, AlertCircle, QrCode,
 import AccessibleVideo from '../AccessibleVideo.jsx';
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
-import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
+import { movesOnByItself } from './useLoomPlaybackState';
 import { resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 import { evaluateFableLoomLiveInput } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import LoomHostedSessionModal from './LoomHostedSessionModal';
@@ -253,16 +253,12 @@ function PlayTranscript({ loom, series, playback, turn }) {
       {transcript.map((turn, i) => {
         if (turn.role === 'scene') {
           if (i === latestSceneTurnIndex) return null;
-          const historicalCut = !turn.node.isEnding
-            && turn.node.choices?.length > 0
-            && (!audienceCanParticipate(loom, turn.node)
-              || (turn.node.playbackMode === 'cut' && turn.node.choices.length === 1));
           return (
             <SceneScriptCard
               key={i}
               node={turn.node}
               format={loom.format}
-              automaticCut={historicalCut}
+              automaticCut={movesOnByItself(loom, turn.node)}
               helperMode={loom.participationMode === 'helper'}
               historical
             />
