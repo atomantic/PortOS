@@ -12,6 +12,7 @@ import testRoutes from './tests.js';
 vi.mock('../../services/socketIo.js', () => ({ emitToOperatorsOn: vi.fn() }));
 vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   runTests: vi.fn(),
+  addTestsToSuite: vi.fn(),
   getPersonaById: vi.fn(),
   getTestHistory: vi.fn(),
   generateDynamicTests: vi.fn(),
@@ -128,6 +129,16 @@ describe('Digital Twin behavioral test routes', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual(generated);
     expect(twin.generateDynamicTests).toHaveBeenCalledExactlyOnceWith(...pickerArgs);
+  });
+
+  it('adds tests to the suite with only the four fields it holds', async () => {
+    const fields = { testName: 'Example', prompt: 'Example prompt', expectedBehavior: 'Stays direct', failureSignals: 'Drifts' };
+    twin.addTestsToSuite.mockResolvedValueOnce([{ testId: 3, ...fields }]);
+    const response = await request(app).post(base + '/tests').send({ tests: [{ ...fields, category: 'values', rationale: 'Example' }] });
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual([{ testId: 3, ...fields }]);
+    expect(twin.addTestsToSuite).toHaveBeenCalledExactlyOnceWith([fields]);
+    expect((await request(app).post(base + '/tests').send({ tests: [{ ...fields, failureSignals: ' ' }] })).status).toBe(400);
   });
 
   it('rejects generation without a model before calling the service', async () => {

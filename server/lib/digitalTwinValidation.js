@@ -164,6 +164,17 @@ export const generateTestsInputSchema = z.object({
   model: z.string().min(1)
 });
 
+// Tests to append to the behavioral suite; the four fields its document holds.
+const suiteTestText = z.string().trim().min(1).max(4000);
+export const addTestsInputSchema = z.object({
+  tests: z.array(z.object({
+    testName: z.string().trim().min(1).max(200),
+    prompt: suiteTestText,
+    expectedBehavior: suiteTestText,
+    failureSignals: suiteTestText
+  })).min(1).max(50)
+});
+
 // Writing sample analysis input
 // Refuse what the analyzers would otherwise cut: the joined text the model receives must fit.
 const joinedWithinLimit = (join, label) => (samples, ctx) => {
