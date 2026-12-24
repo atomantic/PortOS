@@ -6,6 +6,7 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import { focusGroup } from '../../lib/a11yKeyboard';
 import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
@@ -136,6 +137,8 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   };
   const setLight = (patch) => edit((now) => ({ lighting: { ...now.lighting, ...patch } }));
   const setShot = (index, patch) => edit((now) => ({ shots: now.shots.map((shot, i) => (i === index ? { ...shot, ...patch } : shot)) }));
+  // The pressed button goes away with its row, so the keyboard stays at the list.
+  const removeAt = (event, remove) => { focusGroup(event.currentTarget.closest('ol, ul')); remove(); };
   const practicals = lighting?.practicals || [];
 
   return (
@@ -196,7 +199,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
               <p className={labelCls}>Lamps on assets</p>
               <ul className="space-y-1" aria-label="Lamps">
                 {practicals.map((lamp, index) => (
-                  <li key={`${lamp.slug}-${index}`} className="grid grid-cols-[1fr_6rem_6rem_auto] items-end gap-2">
+                  <li key={index} className="grid grid-cols-[1fr_6rem_6rem_auto] items-end gap-2">
                     <FormField label="On" labelClassName={labelCls}>
                       <select value={lamp.slug} className={inputCls}
                         onChange={(event) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, slug: event.target.value } : p)) })}>
@@ -208,8 +211,8 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, watts: value } : p)) })} />
                     <NumberField label="Color (K)" value={lamp.colorTempK} min={1500} max={12000} step={100} placeholder="preset"
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, colorTempK: value } : p)) })} />
-                    <button type="button" className="port-btn port-btn-secondary text-xs min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Remove the lamp on ${lamp.slug}`}
-                      onClick={() => setLight({ practicals: practicals.filter((_, i) => i !== index) })}>
+                    <button type="button" className="port-btn port-btn-secondary text-xs min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Remove the lamp on ${placed.find((asset) => asset.slug === lamp.slug)?.name || lamp.slug}`}
+                      onClick={(event) => removeAt(event, () => setLight({ practicals: practicals.filter((_, i) => i !== index) }))}>
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
                   </li>
@@ -277,7 +280,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
               <NumberField label="Field of view (°)" value={shot.fovDeg} min={5} max={120} step={1} placeholder="framing's" onCommit={(value) => setShot(index, { fovDeg: value })} />
               <div className="flex items-end">
                 <button type="button" className="port-btn port-btn-secondary text-xs" aria-label={`Remove ${shot.label || 'this shot'}`}
-                  onClick={() => edit((now) => ({ shots: now.shots.filter((_, i) => i !== index) }))}>
+                  onClick={(event) => removeAt(event, () => edit((now) => ({ shots: now.shots.filter((_, i) => i !== index) })))}>
                   <Trash2 size={14} aria-hidden="true" /> Remove
                 </button>
               </div>
