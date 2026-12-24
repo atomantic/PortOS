@@ -223,11 +223,11 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
       ? mergeBehavioralOverrides(existing.behavioralData, overrides)
       : existing.behavioralData;
 
-    // Behavioral edits on a peer without a local genome still use its synced markers.
-    const useSyncedMarkers = overrides && !genomeSummary?.uploaded;
+    // A machine without the genome still uses the markers synced from the one that has it.
+    const useSyncedMarkers = !withoutGenetics && !genomeSummary?.uploaded;
     const geneticMarkers = useSyncedMarkers ? foundMarkers(existing.geneticMarkers) : extractSleepMarkers(savedMarkers);
     const caffeineMarkers = useSyncedMarkers ? foundMarkers(existing.caffeineMarkers) : extractCaffeineMarkers(savedMarkers);
-    // A behavioral edit on a cleared record keeps its erasure stamp; real markers drop it.
+    // A later derivation of a cleared record keeps its erasure stamp; real markers drop it.
     const geneticsClearedAt = withoutGenetics
       ? new Date().toISOString()
       : useSyncedMarkers ? existing.geneticsClearedAt : undefined;
