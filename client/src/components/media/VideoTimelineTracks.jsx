@@ -3,7 +3,7 @@ import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
   closestCenter, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
-import { segmentStarts } from '../../lib/videoTimelineModel';
+import { imageLabel, segmentStarts } from '../../lib/videoTimelineModel';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { FloatingLane, LaneTitle, TimelineBlock } from './VideoTimelineLanes';
 
@@ -19,10 +19,8 @@ const TIMELINE_KEYBOARD_CODES = {
   end: ['Space', 'Tab'],
 };
 
-const overlayName = (overlay) => overlay.assetFile;
-
 const SortableVideoLane = memo(function SortableVideoLane({
-  playSegments, metaFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, moveSegment,
+  playSegments, metaFor, imageFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, moveSegment,
 }) {
   // Reordering segments by dragging is the only clip-reorder path on this page,
   // so the KeyboardSensor is what makes the timeline orderable without a mouse.
@@ -110,6 +108,7 @@ const SortableVideoLane = memo(function SortableVideoLane({
             key={segment._key}
             clip={segment}
             clipMeta={segment.type === 'clip' ? metaFor(segment.clipId) : null}
+            image={segment.type === 'still' ? imageFor(segment.assetFile) : null}
             startSec={starts[index]}
             index={index}
             isSelected={segment._key === selectedKey}
@@ -166,8 +165,10 @@ function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec, activeStartSec
 
 export default function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
-  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
+  metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
 }) {
+  // Stable, so the overlay blocks do not re-render while the playhead moves.
+  const overlayName = useCallback((overlay) => imageLabel(imageFor(overlay.assetFile), overlay.assetFile), [imageFor]);
   // `show`: the user picked this clip, so a paused preview goes to it.
   const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key, show: true }), [setSelection]);
   const removeSegment = useCallback((key) => removeFromLane('segment', key), [removeFromLane]);
@@ -199,6 +200,7 @@ export default function VideoTimelineTracks({
                 <SortableVideoLane
                   playSegments={playSegments}
                   metaFor={metaFor}
+                  imageFor={imageFor}
                   selectedKey={selection?.lane === 'segment' ? selection.key : null}
                   isSegmentMissing={isSegmentMissing}
                   pxPerSec={pxPerSec}

@@ -15,7 +15,7 @@ import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { assetUrl, historySourceDuration, laneRows, segmentDuration, segmentLabel } from '../../lib/videoTimelineModel';
+import { assetUrl, historySourceDuration, imageLabel, laneRows, segmentDuration, segmentLabel, segmentName, shortName } from '../../lib/videoTimelineModel';
 
 // Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
 const CONTROLS_MIN_PX = 56;
@@ -62,14 +62,15 @@ function HoldTail({ holdSec, duration }) {
 // Draggable+sortable video-lane block. Its border is drawn by a layer inside it: a border of its own would keep a
 // clip of a few pixels wider than its length.
 export const TimelineBlock = memo(function TimelineBlock({
-  clip, clipMeta, startSec, index, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
+  clip, clipMeta, image, startSec, index, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip._key });
   const isStill = clip.type === 'still';
   const dur = segmentDuration(clip);
   const width = dur * pxPerSec;
   const roomy = width >= CONTROLS_MIN_PX;
-  const label = segmentLabel(clip, clipMeta);
+  // The full name: CSS cuts the caption where the block ends, and the tooltip keeps all of it.
+  const label = segmentLabel(clip, clipMeta, image);
   const caption = isMissing ? '(missing)' : label;
   const length = isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s${clip.holdSec > 0 ? ' · hold' : ''}`;
   const corners = width >= 16 ? 'rounded-md' : '';
@@ -93,7 +94,7 @@ export const TimelineBlock = memo(function TimelineBlock({
       <button
         type="button"
         className={`absolute inset-0 h-full w-full text-left ${corners}`}
-        title={`${caption} · ${length}`}
+        title={`${caption} · ${length}${isStill && caption !== clip.assetFile ? ` · ${clip.assetFile}` : ''}`}
         onClick={() => onSelect(clip._key)}
         {...attributes}
         {...listeners}
@@ -126,7 +127,7 @@ export const TimelineBlock = memo(function TimelineBlock({
           onClick={() => onRemove(clip._key)}
           className={`absolute top-0 right-0 inline-flex min-w-[44px] min-h-[44px] pointer-fine:min-w-6 pointer-fine:min-h-6 items-start justify-end p-1 rounded opacity-40 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white group/remove ${touchControls(width)}`}
           title="Remove from timeline"
-          aria-label={`Remove ${isMissing ? 'missing clip' : label} from timeline`}
+          aria-label={`Remove ${isMissing ? 'missing clip' : segmentName(clip, clipMeta, image)} from timeline`}
         >
           <span className="inline-flex items-center justify-center p-0.5 bg-black/60 group-hover/remove:bg-port-error rounded transition-colors" aria-hidden="true">
             <X className="w-3 h-3" />
@@ -160,7 +161,7 @@ export const LaneBlock = memo(function LaneBlock({
       <button
         type="button"
         className="absolute inset-0 h-full w-full rounded text-left"
-        title={entry.assetFile}
+        title={entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ${entry.assetFile}` : entry.assetFile}
         onClick={() => onSelect(entry._key)}
       >
         <span
@@ -184,7 +185,7 @@ export const LaneBlock = memo(function LaneBlock({
           onClick={() => onRemove(entry._key)}
           className="absolute top-1/2 right-0 -translate-y-1/2 inline-flex min-w-[44px] min-h-[44px] items-center justify-center p-1 text-white/70 hover:text-port-error"
           title="Remove"
-          aria-label={`Remove ${label} from timeline`}
+          aria-label={`Remove ${shortName(label)} from timeline`}
         >
           <X className="w-3 h-3" aria-hidden="true" />
         </button>
@@ -271,13 +272,14 @@ export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
 // current playhead.
 export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverlay }) {
   const src = assetUrl('images', image.filename);
+  const name = imageLabel(image);
   return (
     <div className="bg-port-card border border-port-border rounded-md overflow-hidden hover:border-port-accent/50 transition-colors">
       <div className="aspect-video bg-port-bg">
-        {src && <img src={src} alt={image.filename} className="w-full h-full object-cover" loading="lazy" />}
+        {src && <img src={src} alt={name} className="w-full h-full object-cover" loading="lazy" />}
       </div>
       <div className="p-1.5 space-y-1">
-        <p className="text-[10px] text-gray-300 truncate" title={image.filename}>{image.filename}</p>
+        <p className="text-[10px] text-gray-300 truncate" title={`${name} · ${image.filename}`}>{name}</p>
         <div className="flex gap-1">
           <button
             type="button"

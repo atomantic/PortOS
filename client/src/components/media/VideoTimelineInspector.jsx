@@ -13,7 +13,7 @@ import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { MAX_AUDIO_TRACK_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
-import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
 
@@ -144,7 +144,12 @@ function ClipStepper({ position, onStep }) {
 // Mirrors MIN_MEDIA_SEC on the server.
 const MIN_ENTRY_SEC = 0.05;
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, bedName, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
+function PictureName({ image, file }) {
+  const name = imageLabel(image, file);
+  return <div className="text-[11px] text-gray-300 truncate" title={name === file ? file : `${name} · ${file}`}>{name}</div>;
+}
+
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -222,7 +227,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
       {selectedSegment && !isSegmentMissing(selectedSegment) && selectedSegment.type === 'still' && (
         <>
           <img src={assetUrl(selectedSegment.assetKind, selectedSegment.assetFile)} alt="" className="w-full aspect-video object-cover rounded" />
-          <div className="text-[11px] text-gray-300 truncate" title={selectedSegment.assetFile}>{selectedSegment.assetFile}</div>
+          <PictureName image={imageFor(selectedSegment.assetFile)} file={selectedSegment.assetFile} />
           <NumberField
             id="still-duration" label="Hold (s)" value={selectedSegment.durationSec} min={MIN_ENTRY_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('segment', selectedSegment._key, n)}
@@ -254,7 +259,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
       {selectedOverlay && (
         <>
           <img src={assetUrl(selectedOverlay.assetKind, selectedOverlay.assetFile)} alt="" className="w-full aspect-video object-contain rounded bg-port-bg" />
-          <div className="text-[11px] text-gray-300 truncate" title={selectedOverlay.assetFile}>{selectedOverlay.assetFile}</div>
+          <PictureName image={imageFor(selectedOverlay.assetFile)} file={selectedOverlay.assetFile} />
           <NumberField id="overlay-start" label="Start (s)" value={selectedOverlay.startSec}
             onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ startSec: n }), 'start change')} />
           <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_ENTRY_SEC} max={MAX_STILL_SEC}

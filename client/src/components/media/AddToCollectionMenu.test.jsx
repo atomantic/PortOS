@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import AddToCollectionMenu from './AddToCollectionMenu';
 
 const api = vi.hoisted(() => ({
@@ -82,13 +82,13 @@ describe('AddToCollectionMenu summary loading and membership', () => {
 });
 
 describe('AddToCollectionMenu row presentation', () => {
-  it('sorts by the displayed title across collection sources and item counts', async () => {
+  it('sorts by the displayed title across collection sources and item counts, with the holding collection first', async () => {
     await openMenu();
 
     expect(rowTitles()).toEqual([
+      'Keepers',
       'Creative DirectorAmber Loop',
       'UniverseExample Universe',
-      'Keepers',
       'Reference Shots',
       'Wallpapers',
       'Creative DirectorZephyr Drift',
@@ -133,5 +133,52 @@ describe('AddToCollectionMenu row presentation', () => {
     });
 
     expect(rowTitles()).toEqual(['Wallpapers']);
+  });
+});
+
+describe('AddToCollectionMenu holding collections first', () => {
+  it('lists the collection that holds the picture first, out of 100, and keeps the order when a row is ticked', async () => {
+    const many = Array.from({ length: 100 }, (_, n) => ({
+      id: `c-${n}`, name: `Album ${String(n).padStart(3, '0')}`, source: 'user', itemCount: 0,
+      hasMember: n === 90,
+    }));
+    api.listMediaCollectionSummaries.mockResolvedValue(many);
+    api.addMediaCollectionItem.mockResolvedValue({ id: 'c-5', name: 'Album 005', items: [{ kind: 'image', ref: 'hero.png' }] });
+    render(<AddToCollectionMenu item={item} />);
+    fireEvent.click(screen.getByTitle('Add to collection'));
+    await screen.findByRole('button', { name: /Album 090/ });
+
+    const before = rowTitles();
+    expect(before[0]).toBe('Album 090');
+    expect(before.slice(1, 4)).toEqual(['Album 000', 'Album 001', 'Album 002']);
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Album 005/ })); });
+    expect(screen.getByRole('button', { name: /Album 005/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(rowTitles()).toEqual(before);
+  });
+
+  it('lists the collections of the next picture first when the menu opens again for it', async () => {
+    const albums = (holder) => ['A', 'B', 'C'].map((name) => ({ id: name, name, source: 'user', itemCount: 0, hasMember: name === holder }));
+    api.listMediaCollectionSummaries.mockResolvedValueOnce(albums('C')).mockResolvedValueOnce(albums('B'));
+    const { rerender } = render(<AddToCollectionMenu item={item} />);
+    fireEvent.click(screen.getByTitle('Add to collection'));
+    await waitFor(() => expect(rowTitles()).toEqual(['C', 'A', 'B']));
+    fireEvent.click(screen.getByTitle('Add to collection'));
+
+    rerender(<AddToCollectionMenu item={{ ...item, id: 'next', key: 'image:next.png', ref: 'next.png', filename: 'next.png' }} />);
+    fireEvent.click(screen.getByTitle('Add to collection'));
+    await waitFor(() => expect(rowTitles()).toEqual(['B', 'A', 'C']));
+  });
+
+  it('shows a collection created from the picker at the top, since the picture goes into it', async () => {
+    api.createMediaCollection.mockResolvedValue({ id: 'c-new', name: 'Brand New' });
+    api.addMediaCollectionItem.mockResolvedValue({ id: 'c-new', name: 'Brand New', items: [{ kind: 'image', ref: 'hero.png' }] });
+    await openMenu();
+
+    fireEvent.change(screen.getByPlaceholderText('New collection name'), { target: { value: 'Brand New' } });
+    await act(async () => { fireEvent.submit(screen.getByPlaceholderText('New collection name').closest('form')); });
+
+    expect(await screen.findByRole('button', { name: /Brand New/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(rowTitles()[0]).toBe('Brand New');
   });
 });

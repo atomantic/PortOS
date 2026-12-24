@@ -16,7 +16,7 @@
  * tests alike.
  */
 
-import { clamp } from './formatters';
+import { clamp, formatDateTime } from './formatters';
 import { fitFades } from '../../../server/lib/video/videoTimelineFades.js';
 
 import {
@@ -45,12 +45,36 @@ export const assetUrl = (assetKind, assetFile) => {
   return `${prefix}/${encodeURIComponent(assetFile)}`;
 };
 
-/** What a clip or a still is called: the start of its prompt or title, or its file. */
-export const segmentLabel = (segment, meta) => {
-  if (!segment) return 'clip';
-  if (segment.type === 'still') return segment.assetFile || 'still';
-  return meta?.prompt?.trim().slice(0, 40) || meta?.title?.trim().slice(0, 40) || 'clip';
+/**
+ * A picture's name: its prompt, else when it was made, else its file name, which is a random id.
+ * `image` is the gallery record; pass `filename` too where that record may not be loaded.
+ */
+export const imageLabel = (image, filename = image?.filename) => {
+  const prompt = image?.prompt?.trim();
+  if (prompt) return prompt;
+  const made = formatDateTime(image?.createdAt, '');
+  return made ? `Image from ${made}` : filename || 'image';
 };
+
+/**
+ * A clip's or a still's full name, for a timeline block. The block cuts it with CSS and its tooltip keeps all of it,
+ * so this never truncates. Use `segmentName` for a message or a button name.
+ */
+export const segmentLabel = (segment, meta, image) => {
+  if (!segment) return 'clip';
+  if (segment.type === 'still') return imageLabel(image, segment.assetFile);
+  return meta?.prompt?.trim() || meta?.title?.trim() || 'clip';
+};
+
+/** Cut `text` to at most `max` characters, at the last word that fits, with "…". Text without a space is cut mid-word. */
+export const shortName = (text, max = 40) => {
+  if (text.length <= max) return text;
+  const lastSpace = text.lastIndexOf(' ', max);
+  return `${text.slice(0, lastSpace > 0 ? lastSpace : max).trimEnd()}…`;
+};
+
+/** A clip's or a still's name in a message or a button label. */
+export const segmentName = (segment, meta, image) => shortName(segmentLabel(segment, meta, image));
 
 /** Project-time length a clip's trim plays for at its speed, without any held tail. */
 export const playedDuration = (segment) => Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) / clipSpeedRate(segment);
