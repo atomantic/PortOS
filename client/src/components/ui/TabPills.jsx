@@ -98,6 +98,10 @@ export default function TabPills({
   const visibleTabs = tabs.filter(Boolean);
   const tabRefs = useRef([]);
   const stripRef = useRef(null);
+  const dockStripRef = useCallback((node) => {
+    stripRef.current = node;
+    onStripRef?.(node);
+  }, [onStripRef]);
   // Widest scrollLeft the strip can reach. Held in a ref because it only moves
   // on resize or a tab-count change — reading `scrollWidth` per scroll event
   // would force a layout flush on every frame of a momentum scroll.
@@ -268,10 +272,7 @@ export default function TabPills({
   if (variant === 'dock') {
     return (
       <div
-        ref={(node) => {
-          stripRef.current = node;
-          onStripRef?.(node);
-        }}
+        ref={dockStripRef}
         role="tablist"
         aria-label={ariaLabel}
         className={`port-dock-tabs ${className}`.trim()}
