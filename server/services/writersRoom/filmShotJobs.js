@@ -7,6 +7,7 @@
  * finished batch leaves on a shot: any picture for stills, a clip take for clips.
  */
 import { filmScript } from '../../lib/film/filmScript.js';
+import { retryCostUsd } from '../../lib/video/renderRetryPrice.js';
 
 const MAX_JOB_ERROR_CHARS = 300;
 
@@ -52,20 +53,30 @@ export async function collectableFilmShotJobs(jobs, matches) {
  * This work's jobs of `kind`: `jobs` still queued or rendering (so a reloaded page shows its spinners again) and
  * `failed`, the failed or canceled job of each shot that has no newer one, with a bounded error. That is the job a retry
  * takes: `collectable` marks an accepted render that is fetched for no new charge, else it is the shot's newest.
+ * `retryCostUsd` is what the retry pays for it: 0 when it is collected, left out (canceled, or the shot changed) or runs on an
+ * unmetered backend, null when the price is not known. The caller leaves out shots that have a picture or render again.
  */
 export async function listFilmShotJobs(workId, kind, currentExpectation) {
   const [jobs, { canCheckAgain }] = await Promise.all([workFilmJobs(workId, kind), import('../mediaJobQueue/index.js')]);
-  const collectable = jobs.some(canCheckAgain)
-    ? await collectableFilmShotJobs(jobs, (await loadShotMatch(workId, currentExpectation)).matches) : new Map();
+  const ended = newestPerShot(jobs).filter(job => job.status === 'failed' || job.status === 'canceled');
+  const priceOf = job => (job.status === 'failed' ? retryCostUsd(job) : 0);
+  // Only a paid render needs the shot as it is now, which loads the whole work.
+  const needsShots = jobs.some(canCheckAgain) || ended.some(job => priceOf(job) !== 0);
+  const { matches } = needsShots ? await loadShotMatch(workId, currentExpectation) : { matches: () => true };
+  const collectable = await collectableFilmShotJobs(jobs, matches);
   return {
     jobs: jobs.filter(isInFlight)
       .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status })),
-    failed: newestPerShot(jobs).filter(job => job.status === 'failed' || job.status === 'canceled')
-      .map(newest => collectable.get(newest.params.filmShot.shotId) ?? newest).map(job => ({
-        jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status,
+    failed: ended.map((newest) => {
+      const { shotId } = newest.params.filmShot;
+      const job = collectable.get(shotId) ?? newest;
+      return {
+        jobId: job.id, shotId, draftId: job.params.filmShot.draftId, status: job.status,
         error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_JOB_ERROR_CHARS) : null,
-        ...(collectable.has(job.params.filmShot.shotId) ? { collectable: true } : {}),
-      })),
+        ...(collectable.has(shotId) ? { collectable: true } : {}),
+        retryCostUsd: collectable.has(shotId) || !matches(job) ? 0 : priceOf(job),
+      };
+    }),
   };
 }
 

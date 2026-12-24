@@ -18,6 +18,7 @@ import { cancelQueuedMusicVideoSceneJobs, retryFailedMusicVideoSceneJobs } from 
 import { deleteFailedCanceledMediaJobs, resumeMediaHold } from '../../../services/apiMediaJobs';
 import { batchSceneName } from '../../../lib/musicVideoBatchPlan.js';
 import { formatCount, formatTimeOfDay, plural } from '../../../lib/formatters.js';
+import { retryFailedLabel } from '../../../lib/retryFailedLabel.js';
 
 const SLOT_LABEL = { start: 'frame', end: 'end frame', clip: 'clip', upscale: 'upscale' };
 
@@ -28,7 +29,8 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
   if (!renders && submitting === 0) return null;
 
   const { queued = 0, running = 0, failed = [], holds = [], nextTryAt = null } = renders || {};
-  const failedCount = failed.filter((job) => job.status === 'failed').length;
+  const retryable = failed.filter((job) => job.status === 'failed');
+  const failedCount = retryable.length;
   const canceledCount = failed.length - failedCount;
   if (submitting === 0 && queued + running + failed.length === 0) return null;
 
@@ -62,8 +64,11 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
     const outcomes = await Promise.allSettled(kinds.map((kind) => deleteFailedCanceledMediaJobs(kind, { projectId: project.id, silent: true })));
     const cleared = new Set(outcomes.flatMap((outcome) => (outcome.status === 'fulfilled' ? outcome.value.deletedIds : [])));
     onRenders?.((prev) => (prev ? { ...prev, failed: prev.failed.filter((job) => !cleared.has(job.jobId)) } : prev));
-    const remaining = failed.filter((job) => !cleared.has(job.jobId)).length;
-    if (remaining > 0) toast.error(`${plural(remaining, 'render')} could not be cleared`);
+    const remaining = failed.filter((job) => !cleared.has(job.jobId));
+    // The queue keeps a paid render that can still be fetched, and answers that without an error.
+    const reason = outcomes.find((outcome) => outcome.status === 'rejected')?.reason?.message
+      || (remaining.some((job) => job.collectable) ? 'a paid clip can still be fetched' : null);
+    if (remaining.length > 0) toast.error(`${plural(remaining.length, 'render')} could not be cleared${reason ? ` (${reason})` : ''}`);
   });
 
   const resumeHold = (holdId) => run(`resume:${holdId}`, async () => {
@@ -97,7 +102,7 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
         )}
         {failedCount > 0 && (
           <button type="button" onClick={retryFailed} disabled={busy !== null} className={`${buttonCls} !py-1`}>
-            {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+            {busy === 'retry' ? 'Retrying…' : retryFailedLabel(retryable)}
           </button>
         )}
         {confirming === 'clear' ? (
