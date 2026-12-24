@@ -152,6 +152,24 @@ describe('call audio install', () => {
     expect(admin.mock.calls[0][1]).toEqual([DRIVER_16CH]);
   });
 
+  it('creates a missing voice home before the admin dialog, so a first-run install is recorded', async () => {
+    const root = tempDir();
+    const home = join(root, '.portos', 'voice');
+    const mac = fakeMac(root);
+    expect(await installCallAudio({ home, brew: '/example/brew', ...mac })).toMatchObject({ success: true });
+    expect(ownedBlackHoleDrivers(home)).toEqual([DRIVER_2CH, DRIVER_16CH]);
+  });
+
+  it('refuses a linked voice home before downloading or asking for the password', async () => {
+    const root = tempDir();
+    mkdirSync(join(root, 'elsewhere'));
+    symlinkSync(join(root, 'elsewhere'), join(root, 'voice'));
+    const mac = fakeMac(root);
+    expect(await installCallAudio({ home: join(root, 'voice'), brew: '/example/brew', ...mac })).toMatchObject({ success: false, error: expect.stringContaining('is a link') });
+    expect(mock.runs).toEqual([]);
+    expect(mac.admin).not.toHaveBeenCalled();
+  });
+
   it('records the device a partial install added and reports the failure', async () => {
     const home = tempDir();
     const mac = fakeMac(home, { installs: (pkgs) => pkgs.slice(0, 1), result: { success: false, error: 'installer failed' } });

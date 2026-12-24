@@ -73,6 +73,15 @@ async function runAsAdmin(shell, args, onProgress) {
   return { success: false, error: ADMIN_CANCELLED.test(String(result.error)) ? 'The macOS password dialog was cancelled.' : result.error };
 }
 
+/**
+ * A Mac that never set up Voice has no ~/.portos/voice yet; create it before any work whose result PortOS must
+ * record there. A linked home is someone else's folder. Returns a refusal, or null when the home is usable.
+ */
+async function ensureVoiceHome(home) {
+  await mkdir(home, { recursive: true });
+  return lstatSync(home).isSymbolicLink() ? { success: false, error: `${home} is a link, so PortOS will not keep FaceTime software records there.` } : null;
+}
+
 /** Whether the Xcode Command Line Tools (swiftc) are installed. `/usr/bin/swiftc` is a stub without them. */
 const hasCommandLineTools = async () => (await bufferedSpawn('/usr/bin/xcode-select', ['-p'], { timeoutMs: PROBE_TIMEOUT_MS, shell: false })).success === true;
 
@@ -84,9 +93,8 @@ export async function installFaceTimeHelper({ onProgress = () => {}, home = voic
     await bufferedSpawn('/usr/bin/xcode-select', ['--install'], { timeoutMs: PROBE_TIMEOUT_MS, shell: false });
     return { success: false, code: 'COMMAND_LINE_TOOLS_INSTALLING', error: 'macOS opened the Command Line Tools installer. Finish it, then press Install helper.' };
   }
-  // A Mac that never set up Voice has no ~/.portos/voice yet. A symlinked home is someone else's folder.
-  await mkdir(home, { recursive: true });
-  if (lstatSync(home).isSymbolicLink()) return { success: false, error: `${home} is a link, so PortOS will not write the FaceTime helper there.` };
+  const unusable = await ensureVoiceHome(home);
+  if (unusable) return unusable;
   const output = facetimeHelperFile(home);
   const staged = `${output}.${randomUUID()}.tmp`;
   try {
@@ -141,6 +149,9 @@ export async function installCallAudio({
 } = {}) {
   const missing = BLACKHOLE_DEVICES.filter(({ driver }) => !exists(driver));
   if (!missing.length) return { success: true, note: 'is already installed' };
+  // The ownership marker must be writable before macOS installs anything PortOS will later remove.
+  const unusable = await ensureVoiceHome(home);
+  if (unusable) return unusable;
   if (!brew) return { success: false, error: 'PortOS downloads BlackHole with Homebrew, which is not installed. Install Homebrew from https://brew.sh first.' };
   const casks = missing.map(({ cask }) => cask);
   const fetched = await stream(brew, ['fetch', '--cask', ...casks], onProgress, { timeoutMs: DOWNLOAD_TIMEOUT_MS, env });
