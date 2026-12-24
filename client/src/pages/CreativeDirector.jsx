@@ -191,8 +191,6 @@ export default function CreativeDirector() {
   });
 
   const openDirective = () => {
-    setDirectiveName('');
-    setDirectiveDraft(EMPTY_DIRECTIVE);
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.set('new', 'directive'); return n; }, { replace: true });
   };
   const closeDirective = () => {

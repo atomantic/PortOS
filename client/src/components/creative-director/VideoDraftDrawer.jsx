@@ -58,13 +58,15 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
     setSourceId('');
     setSourceQuery('');
     const draft = project?.videoDraft;
-    setForm({ name: project?.name || storyboard?.name || '', userStory: project?.userStory || storyboard?.logline || '', styleSpec: project?.styleSpec || '',
+    const saved = { name: project?.name || storyboard?.name || '', userStory: project?.userStory || storyboard?.logline || '', styleSpec: project?.styleSpec || '',
       videoMode: project?.renderBackend?.video?.mode || 'local', backendModelId: project?.renderBackend?.video?.modelId || '',
       aspectRatio: project?.aspectRatio || (ASPECT_RATIOS.includes(storyboard?.aspectRatio) ? storyboard.aspectRatio : '16:9'), quality: project?.quality || 'standard', modelId: (project?.renderBackend?.video?.mode === 'local' ? project.renderBackend.video.modelId : '') || project?.modelId || '',
       min: draft?.durationRange?.min || 30, max: draft?.durationRange?.max || 60,
       reviewPolicy: draft?.reviewPolicy || 'review', transition: draft?.transition || 'cut', audioMode: draft?.audio?.mode || 'native', trackId: draft?.audio?.trackId || '', audioPrompt: draft?.audio?.prompt || '', audioProvider: draft?.audio?.providerId || '', audioModel: draft?.audio?.model || '',
       compositionEnabled: Boolean(draft?.composition), snapToBeats: draft?.composition?.snapToBeats ?? true,
-      sources: draft?.sources || catalogIngredientIds.map(id => ({ kind: 'catalog', id })) });
+      sources: draft?.sources || catalogIngredientIds.map(id => ({ kind: 'catalog', id })) };
+    // A new draft that was closed unsaved opens as it was left; its sources follow what it is opened with.
+    setForm(prev => project || storyboard ? saved : { ...saved, ...prev, sources: saved.sources });
     const rows = data => Array.isArray(data) ? data : data?.items || data?.series || data?.universes || [];
     Promise.all([listUniverseNames({ silent: true }), listPipelineSeriesNames({ silent: true }), listCatalogIngredients({ limit: 100, silent: true })]).then(([u, s, c]) => { if (active) setSourceOptions({ universe: rows(u), series: rows(s), catalog: rows(c) }); }).catch(() => { if (active) toast.error('Unable to load source choices. Close and reopen to retry.'); });
     return () => { active = false; };

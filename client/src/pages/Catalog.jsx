@@ -475,11 +475,12 @@ export default function Catalog() {
   };
 
   const openForm = () => {
-    setForm((previous) => ({ ...previous, universeId: selectedUniverse }));
+    setForm((previous) => ({ ...previous, universeId: selectedUniverse || previous.universeId }));
     setShowForm(true);
   };
 
-  // Single reset path used by Cancel + toolbar toggle + post-submit.
+  // Cancel and the toolbar toggle only hide the form; a created entry empties it.
+  const hideForm = () => setShowForm(false);
   const closeForm = () => {
     setForm((f) => ({ type: f.type, name: '', content: '', universeId: '' }));
     setShowForm(false);
@@ -684,7 +685,7 @@ export default function Catalog() {
           </Link>
           <button
             type="button"
-            onClick={showForm ? closeForm : openForm}
+            onClick={showForm ? hideForm : openForm}
             className="port-btn port-btn-primary flex-1 sm:flex-none gap-2 min-h-[40px]"
           >
             <Plus size={16} className="shrink-0" aria-hidden="true" />
@@ -817,7 +818,7 @@ export default function Catalog() {
           universesResource={placeUniversesResource}
           creating={creating}
           onCreate={handleCreate}
-          onCancel={closeForm}
+          onCancel={hideForm}
           onBabble={cancelQMirror}
         />
       )}
