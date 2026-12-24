@@ -23,7 +23,7 @@ export default function WorldModelChange({ project, subject, act, locked, tone }
       act(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId }, brief: text.trim() }, { silent: true }));
     }}>
       <FormField label="What should change?" labelClassName={labelCls}>
-        <LimitedTextarea value={text} limit={CHANGE_LIMIT} rows={2} disabled={locked} placeholder={EXAMPLES[type]}
+        <LimitedTextarea autoSize value={text} limit={CHANGE_LIMIT} rows={2} disabled={locked} placeholder={EXAMPLES[type]}
           className={`${inputCls} pointer-coarse:text-base`} onChange={(event) => setText(event.target.value)} />
       </FormField>
       {subject.rigActions?.length > 0 && <p className="text-xs text-port-text-muted">It can {actionList(subject.rigActions)}. You can ask for another movement here.</p>}

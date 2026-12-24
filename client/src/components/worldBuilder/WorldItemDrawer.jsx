@@ -105,7 +105,7 @@ function ItemDetails(props) {
       }}>
         <fieldset className="min-w-0 space-y-3" disabled={locked}>
           <FormField label="What does it look like?" labelClassName={labelCls}>
-            <LimitedTextarea value={draft.description ?? item.description} className={`${inputCls} pointer-coarse:text-base`} rows={2} limit={2000}
+            <LimitedTextarea autoSize value={draft.description ?? item.description} className={`${inputCls} pointer-coarse:text-base`} rows={2} limit={2000}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
           </FormField>
           <h3 className="font-medium">Real size in meters{item.estimated && ' (AI estimate)'}</h3>
