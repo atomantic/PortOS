@@ -326,7 +326,7 @@ export default function ThreadsTab() {
     if (selectedIdRef.current !== full.id) return;
     beginRecordRead();
     setRecord(full);
-    setDraft((prev) => rebaseDraft(prev, from, full));
+    setDraft((prev) => (prev ? rebaseDraft(prev, from, full) : toDraft(full)));
   };
 
   const completeFromSource = (updated) => {
