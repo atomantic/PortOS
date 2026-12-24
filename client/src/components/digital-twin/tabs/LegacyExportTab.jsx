@@ -52,9 +52,16 @@ export default function LegacyExportTab() {
     } catch (err) {
       // The last preview and the choices stay.
       setPreviewError(err);
+      return false;
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
+    return true;
   }, []);
+
+  const refresh = async () => {
+    if (await loadPreview()) toast.success('Sections refreshed');
+  };
 
   useEffect(() => { loadPreview(); }, [loadPreview]);
 
@@ -134,7 +141,7 @@ export default function LegacyExportTab() {
           <h2 className="font-semibold text-white">Sections ({selectedPresent.length})</h2>
           <button
             ref={refreshRef}
-            onClick={loadPreview}
+            onClick={refresh}
             className="flex items-center gap-1.5 text-xs py-1 px-2 min-h-[32px] text-gray-400 hover:text-white"
             title="Re-scan sections"
           >

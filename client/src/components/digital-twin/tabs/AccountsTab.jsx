@@ -181,6 +181,20 @@ export default function AccountsTab() {
   }, [retryAccounts, retryOrgLinks, loadStats]);
   useSocketEvent(SYNC_EVENT, handleSynced, { reconcile: handleSynced });
 
+  // Refresh was pressed and its lists are still on the way.
+  const refreshing = useRef(false);
+  const resources = [accountsResource, platformsResource, orgLinksResource];
+  const reading = resources.some(({ state }) => state === 'loading');
+  useEffect(() => {
+    if (reading || !refreshing.current) return;
+    refreshing.current = false;
+    if (resources.every(({ state }) => state === 'ready')) toast.success('Social accounts refreshed');
+  }, [reading]);
+  const refresh = () => {
+    refreshing.current = true;
+    reloadAll();
+  };
+
   const reloadAll = () => {
     retryAccounts();
     retryPlatforms();
@@ -317,11 +331,11 @@ export default function AccountsTab() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={reloadAll}
+            onClick={refresh}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white border border-port-border rounded-lg hover:bg-port-card transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center"
             title="Refresh" aria-label="Refresh"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${reading ? 'animate-spin' : ''}`} />
           </button>
           <button
             ref={openerId === null ? openerRef : undefined}

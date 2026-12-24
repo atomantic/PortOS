@@ -22,6 +22,7 @@ vi.mock('../../../services/socket', async () => {
 });
 import socket from '../../../services/socket';
 
+import toast from '../../ui/Toast';
 import AccountsTab from './AccountsTab';
 import {
   getSocialAccounts,
@@ -101,6 +102,25 @@ describe('AccountsTab', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load social platforms — offline');
     expect(screen.getByRole('button', { name: 'Edit GitHub @octocat' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus();
+  });
+
+  it('says that Refresh is done, once all lists are read, and only for the button', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+    expect(toast.success).not.toHaveBeenCalled();
+    let answer;
+    getSocialAccounts.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    await act(async () => answer(MOCK_ACCOUNTS));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Social accounts refreshed');
+
+    getSocialAccounts.mockRejectedValueOnce(new Error('offline'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
   it('renders directory/profile reference text and hides ingestion metric and badge', async () => {

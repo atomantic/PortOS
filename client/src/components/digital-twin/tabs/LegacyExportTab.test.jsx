@@ -210,6 +210,17 @@ describe('LegacyExportTab Refresh', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
   });
 
+  it('says that it is done, and says nothing on the first load or after a failure', async () => {
+    const user = await openWithoutGoals();
+    expect(toast.success).not.toHaveBeenCalled();
+    await user.click(refresh());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith('Sections refreshed'));
+    getLegacyExportPreview.mockRejectedValueOnce(new Error('offline'));
+    await user.click(refresh());
+    await screen.findByRole('alert');
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the choices when it fails, and Retry works', async () => {
     const user = await openWithoutGoals();
     getLegacyExportPreview.mockRejectedValueOnce(new Error('offline'));
