@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Settings2 } from '../../icons';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ProgressBar from '../../ui/ProgressBar';
+import { JobStage } from '../../ui/JobProgress.jsx';
 import { formatDateTime } from '../../../lib/formatters';
 import useFieldDraft from '../../../hooks/useFieldDraft';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
@@ -246,9 +247,9 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       </p>
       {session.importedCodeInert && <p className="text-xs text-port-warning">Imported source is kept as text and cannot run in this session.</p>}
       {phase === 'rendering' && (
-        <div role="status" className="space-y-1">
+        <div className="space-y-1">
           <ProgressBar percent={typeof latest?.progress === 'number' ? Math.round(latest.progress * 100) : null} label="SuperCollider render progress" />
-          <p className="text-xs text-gray-400">{latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Rendering…')}</p>
+          <p className="text-xs text-gray-400"><JobStage icon={null} label={latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Rendering…')} /></p>
         </div>
       )}
       {phase === 'saving' && <p role="status" className="text-xs text-gray-400">Saving the take…</p>}

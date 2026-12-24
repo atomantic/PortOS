@@ -103,3 +103,11 @@ export const applyGitHubAuditSuggestion = (accountId, suggestionId, options = {}
 export const getGitHubAuditChanges = (options = {}) => request('/github/audit-changes', options);
 export const undoGitHubAuditChange = (id, options = {}) =>
   request(`/github/audit-changes/${encodeURIComponent(id)}/undo`, { method: 'POST', ...options });
+
+// Sign gh in from the UI (`gh auth login --web` on the host): kickoff returns `{ jobId }`; the one-time code
+// and outcome stream over SSE (`useGitHubSignIn`).
+export const startGitHubSignIn = (host, options = {}) =>
+  request('/github/sign-in', { method: 'POST', body: JSON.stringify({ host }), ...options });
+export const gitHubSignInEventsUrl = (jobId) => `/api/github/sign-in/${encodeURIComponent(jobId)}/events`;
+export const cancelGitHubSignIn = (jobId, options = {}) =>
+  request(`/github/sign-in/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });

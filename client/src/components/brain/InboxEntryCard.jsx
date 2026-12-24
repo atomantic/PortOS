@@ -3,6 +3,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ConfidenceBadge from './ConfidenceBadge';
 import { DESTINATIONS, MANUAL_DESTINATIONS, destinationInfo } from './constants';
 import { timeAgo } from '../../lib/formatters';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // One shared card for the four Brain Inbox row kinds (needs review, error,
 // filed, done). The kinds differ only in tone and in which actions they offer;
@@ -102,9 +103,11 @@ function DestinationBadge({ info }) {
 }
 
 function FixControls({ entry, fix, busy }) {
+  const fixRef = useSwapFocus(fix.fixingId === entry.id);
   if (fix.fixingId !== entry.id) {
     return (
       <button
+        ref={fixRef}
         onClick={() => fix.onStart(entry.id)}
         className={`${CHIP_BTN} text-gray-400 hover:text-white`}
         title="Fix/move to different destination"
@@ -117,6 +120,7 @@ function FixControls({ entry, fix, busy }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <select
+        ref={fixRef}
         aria-label="Fix destination"
         value={fix.destination}
         onChange={(e) => fix.setDestination(e.target.value)}
@@ -182,6 +186,7 @@ export default function InboxEntryCard({
   const tone = VARIANTS[variant];
   const editable = variant === 'review' || variant === 'error';
   const editing = editable && editor.editingId === entry.id;
+  const editRef = useSwapFocus(editing);
   const confirming = del.confirmingId === entry.id;
   const destInfo = variant === 'filed' || variant === 'done' ? destinationInfo(entry) : null;
   const cleanedUp = entry.classification?.cleanedUp && entry.classification.cleanedUp !== entry.capturedText
@@ -215,6 +220,7 @@ export default function InboxEntryCard({
             <p className="text-white flex-1 min-w-0 break-words">{entry.capturedText}</p>
             <div className="flex gap-2">
               <button
+                ref={editRef}
                 onClick={() => editor.onStart(entry)}
                 className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 transition-colors text-gray-400 hover:text-white`}
                 title="Edit text" aria-label="Edit text"

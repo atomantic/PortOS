@@ -40,6 +40,8 @@ export const maintenanceJournalSchema = z.object({
 export const maintenanceBeginSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strict();
 export const maintenanceResumeSchema = z.object({ id: z.string().uuid(), revision: z.number().int().positive() }).strict();
 export const isMaintenanceHold = err => ['MAINTENANCE_HELD', 'MAINTENANCE_UNAVAILABLE'].includes(err?.code);
+// The same error codes also refuse for other reasons (low disk); only a hold is worth waiting out.
+export const refusedByHold = (admission, err) => isMaintenanceHold(err) && admission.held();
 const AGENT_DISK_HEADROOM_BYTES = 1024 ** 3;
 // Well past a writer's own lock patience (~500 ms of retries), so an older lock
 // is a crashed or wedged writer rather than one mid-publication.
@@ -59,6 +61,24 @@ const adopt = op => {
 // has no stamp to compare and cannot be completed through this capability.
 const recoverySnapshot = op => Object.freeze({ id: op.id, kind: op.kind, resource: op.resource, pid: op.pid, startedAt: op.startedAt,
   unsettled: op.unsettled === true, uncertaintyStamp: op.uncertaintyStamp });
+
+/**
+ * Resolves true once `admission` holds no new work, false when `signal` aborts
+ * first. The listener is removed either way, so nothing stays behind.
+ */
+export const maintenanceEnded = (admission, signal) => new Promise((resolve) => {
+  if (signal?.aborted) { resolve(false); return; }
+  const settle = (ended) => {
+    admission.events.off('changed', check);
+    signal?.removeEventListener('abort', abort);
+    resolve(ended);
+  };
+  const check = () => { if (!admission.held()) settle(true); };
+  const abort = () => settle(false);
+  admission.events.on('changed', check);
+  signal?.addEventListener('abort', abort, { once: true });
+  check();
+});
 
 export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, ioPromises = io.promises ?? fsPromises, assertWrite = assertNotRealDataWrite,
   makeId = randomUUID, now = Date.now, verifyExclusiveReceipt = () => false, harnessAbsent, harnessOwnerPresent, harnessParentPid,

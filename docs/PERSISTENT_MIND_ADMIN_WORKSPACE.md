@@ -31,9 +31,11 @@ The owner should be able to explain a wake without reading its whole prompt.
 - **Wake inputs** shows what each wake receives. Queued wake signals (such as
   saved X posts whose triage the Mind owns) list what is waiting, oldest
   first, and update live; each can be switched off or capped per wake, which
-  only stops it reaching the prompt. Below them is every other input a wake
-  carries, with whether it is on and which control changes it. Signal
-  providers live in `server/services/persistent/persistentMindWakeSignals.js`.
+  only stops it reaching the prompt.
+  [Creative play](features/persistent-mind-continuous-play.md#creative-play)
+  is an offer for a quiet wake and is off until you turn it on. Below them is
+  every other input a wake carries, with whether it is on and which control
+  changes it. Signal providers live in `server/services/persistent/persistentMindWakeSignals.js`.
 - In **Context → Role & playbook → Development maintainer**, choose **Select
   and allow all** to cover every available repository in the list. Uncheck
   any exceptions and choose **Save maintainer settings**. Saving adds missing

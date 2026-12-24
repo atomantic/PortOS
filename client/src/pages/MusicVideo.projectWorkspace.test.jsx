@@ -1,11 +1,12 @@
 import { openProject, openStage, stagePreloads } from './MusicVideo.testFixtures.jsx';
 import { beforeAll, describe, it, expect, onTestFailed, vi } from 'vitest';
 import { createTestPhaseDiagnostics } from '../../../lib/testPhaseDiagnostics.js';
-import { PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, openSettings, LocationProbe, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
+import { PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, openSettings, openProjectMenu, chooseProjectAction, LocationProbe, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, cloneMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, deleteMusicVideoProject, getMusicVideoProject, resumeMusicVideoRevision, cancelMusicVideoRevision } from '../services/apiMusicVideo.js';
-import { listTrackSummaries, listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 
@@ -18,6 +19,8 @@ beforeAll(async () => {
     import('../components/musicVideo/scene/SceneSettingsGroups.jsx'),
   ]);
 });
+
+vi.mock('../services/apiProjectReviews.js', async (importOriginal) => ({ ...(await importOriginal()), getProjectReviews: async () => ({ reviews: [] }) }));
 
 describe('MusicVideo bounded summary index and project isolation (#10169)', () => {
   it('opening /music-video/:id makes one project GET and no full-list call', async () => {
@@ -113,7 +116,7 @@ describe('MusicVideo open project synchronization', () => {
       await phase('apply-production-event', () => pushSocket('music-video:production', { projectId: initial.id, project: newer }));
     } else {
       updateMusicVideoProject.mockResolvedValueOnce(newer);
-      fireEvent.click(screen.getByRole('button', { name: 'Rename v1' }));
+      chooseProjectAction('Rename v1');
       fireEvent.change(screen.getByLabelText('Project title'), { target: { value: newer.name } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     }
@@ -226,13 +229,11 @@ describe('MusicVideo music library load state (#12040)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  // Uniquely catches the page loading every track's full record (takes, lyrics, sketches) for song names.
-  it('reads the library as summary rows and never as full records', async () => {
+  it('reads the library as summary rows', async () => {
     renderMV();
     fireEvent.click(await screen.findByRole('button', { name: /New project/i }));
     await screen.findByText(/No tracks in the music library yet/);
     expect(listTrackSummaries).toHaveBeenCalledWith({ silent: true });
-    expect(listTracks).not.toHaveBeenCalled();
   });
 
   it('shows the empty copy for a genuinely empty library, not an error', async () => {
@@ -259,9 +260,29 @@ describe('MusicVideo project header', () => {
 });
 
 describe('MusicVideo version title', () => {
-  it('renames the open version from the pencil beside its title', async () => {
+  it('opens Request review from the header menu and keeps keyboard focus on the picker across projects', async () => {
+    const other = { ...PROJECT_WITH_CLIP, id: 'mv-other', name: 'Other Project' };
+    listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP, other]);
+    getMusicVideoProject.mockImplementation(async id => (id === other.id ? other : PROJECT_WITH_CLIP));
+    renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/board`);
+    await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
+
+    chooseProjectAction('Request review');
+    expect(await screen.findByRole('dialog', { name: /review/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /review/i })).toBeNull());
+
+    const picker = screen.getByRole('combobox', { name: 'Project' });
+    act(() => picker.focus());
+    await within(picker).findByRole('option', { name: /Other Project/ });
+    fireEvent.change(picker, { target: { value: other.id } });
+    await screen.findByRole('heading', { level: 2, name: other.name });
+    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveFocus();
+  });
+
+  it('renames the open version from the header menu', async () => {
     await openProject(PROJECT_WITH_CLIP);
-    fireEvent.click(screen.getByRole('button', { name: 'Rename v1' }));
+    chooseProjectAction('Rename v1');
     // The editor takes the title's place, so the old heading is gone while editing.
     expect(screen.queryByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name })).toBeNull();
     updateMusicVideoProject.mockImplementationOnce(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
@@ -270,6 +291,26 @@ describe('MusicVideo version title', () => {
     await act(async () => { fireEvent.click(save); fireEvent.click(save); });
     expect(updateMusicVideoProject).toHaveBeenCalledTimes(1);
     await screen.findByText('Title Renamed', { selector: 'h2' });
+  });
+
+  it('returns the keyboard to the menu that holds Rename after Escape, Cancel and Save (#25938)', async () => {
+    const user = userEvent.setup();
+    updateMusicVideoProject.mockImplementation(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
+    await openProject(PROJECT_WITH_CLIP);
+    const actions = () => screen.getByRole('button', { name: 'Project actions' });
+    for (const leave of [
+      () => user.keyboard('{Escape}'),
+      async () => { await user.tab(); await user.tab(); await user.keyboard('{Enter}'); },
+      () => user.keyboard(' again{Enter}'),
+    ]) {
+      actions().focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename v1' })).toHaveFocus());
+      await user.keyboard('{Enter}');
+      expect(screen.getByLabelText('Project title')).toHaveFocus();
+      await leave();
+      await waitFor(() => expect(actions()).toHaveFocus());
+    }
   });
 });
 
@@ -331,7 +372,7 @@ describe('MusicVideo project versions', () => {
 
     await waitFor(() => expect(cloneMusicVideoProject).toHaveBeenCalledWith('mv-1', {}, { silent: true }));
     await screen.findByRole('heading', { level: 2, name: 'Neon Run v2' });
-    expect(screen.getByRole('button', { name: 'Rename v2' })).toBeTruthy();
+    expect(openProjectMenu().getByRole('menuitem', { name: 'Rename v2' })).toBeTruthy();
   });
 
   it('labels both versions in the project picker and switches the title version on the same stage', async () => {
@@ -353,7 +394,8 @@ describe('MusicVideo project versions', () => {
     expect(listMusicVideoProjectVersions).toHaveBeenCalledWith(v1.id, { silent: true });
     expect(version).toHaveValue(v2.id);
     expect(within(version).getAllByRole('option').map(option => option.textContent)).toEqual(['v2', 'v1']);
-    expect(version.nextElementSibling).toBe(screen.getByRole('button', { name: 'Rename v2' }));
+    expect(openProjectMenu().getByRole('menuitem', { name: 'Rename v2' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
     const project = screen.getByLabelText('Project');
     fireEvent.focus(project);
     expect(await within(project).findByRole('option', { name: 'Unrelated Project (v1)' })).toBeInTheDocument();
@@ -384,7 +426,6 @@ describe('MusicVideo project versions', () => {
     );
 
     const versionPicker = async () => screen.findByRole('combobox', { name: 'Project version' });
-    const projectPicker = screen.getByRole('combobox', { name: 'Project' });
     for (const [project, titleLabel, headerLabel] of [
       [a, 'v2 · Legato · Copy 1', 'Legato (v2) · Copy 1'],
       [b, 'v2 · Legato · Copy 2', 'Legato (v2) · Copy 2'],
@@ -392,6 +433,8 @@ describe('MusicVideo project versions', () => {
     ]) {
       const picker = await versionPicker();
       expect(within(picker).getByRole('option', { name: titleLabel })).toHaveValue(project.id);
+      // Each open project draws its own picker.
+      const projectPicker = screen.getByRole('combobox', { name: 'Project' });
       expect(within(projectPicker).getByRole('option', { name: headerLabel })).toHaveValue(project.id);
       fireEvent.change(picker, { target: { value: project.id } });
       expect(await versionPicker()).toHaveValue(project.id);

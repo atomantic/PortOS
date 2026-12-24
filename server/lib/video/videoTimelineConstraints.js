@@ -5,6 +5,9 @@ export const IMAGE_ASSET_KINDS = ['images', 'video-thumbnails'];
 
 export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 
+export const TIMELINE_NAME_MAX = 200;
+export const TRACK_LABEL_MAX = 120;
+
 export const MAX_SEGMENTS = 200;
 
 export const MAX_OVERLAYS = 50;

@@ -192,6 +192,15 @@ it.each([
   }
 });
 
+it('refuses a check-in route that is off, absent or takes no reference images', async () => {
+  const settings = { imageGen: { mode: 'codex', codex: { enabled: true }, grok: { enabled: false }, external: { sdapiUrl: 'http://192.0.2.10:7860' } } };
+  const params = (route, common = {}) => service.imageJobParams(settings, { model: null, ...route }, { prompt: 'p', ...common });
+  await expect(params({ mode: null })).rejects.toMatchObject({ status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE', message: 'The null image backend is not available' });
+  await expect(params({ mode: 'grok' })).rejects.toMatchObject({ status: 400, code: 'GROK_IMAGEGEN_DISABLED' });
+  await expect(params({ mode: 'external' }, { referenceImagePaths: ['/tmp/guide.png'] }))
+    .rejects.toMatchObject({ status: 400, code: 'EXTERNAL_IMAGE_INPUT_UNSUPPORTED' });
+});
+
 it.each([
   ['only its angle guide', 0],
   ['only its identity reference', 1],

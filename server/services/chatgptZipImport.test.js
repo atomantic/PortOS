@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm, writeFile, readdir, readFile, mkdir, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import express from '../lib/http/index.js';
+import { makePathsProxy, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
+import { request } from '../lib/testHelper.js';
 
 // --- Minimal ZIP fixture builder (mirrors lib/zipStream.test.js) -----------
 const LOCAL_SIG = 0x04034b50;
@@ -501,6 +504,115 @@ describe('chatgptZipImport service', () => {
       const leftover = await readdir(ASSET_DIR).catch(() => []);
       expect(leftover).toEqual([]);
       vi.resetModules();
+    });
+  });
+
+  // Through the real routes, archives and Brain store, in a temp data root.
+  describe('importing a conversation again', () => {
+    const IMAGE = '/data/brain-imports/file-IMG.png';
+    let zipImport;
+    let storage;
+    let app;
+
+    beforeEach(async () => {
+      vi.resetModules();
+      vi.doUnmock('./brain/brainStorage.js');
+      vi.doMock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: join(TMP, 'data') }));
+      vi.doMock('./instanceIdentity.js', () => mockTestIdentity());
+      zipImport = await import('./chatgptZipImport.js');
+      storage = await import('./brain/brainStorage.js');
+      app = express();
+      app.use(express.json());
+      app.use('/api/brain/import', (await import('../routes/brainImport.js')).default);
+    });
+    afterEach(() => {
+      vi.doUnmock('../lib/fileUtils.js');
+      vi.doUnmock('./instanceIdentity.js');
+      vi.resetModules();
+    });
+
+    const conversation = (updateTime) => ({
+      id: 'c1', title: 'A knot', create_time: 1700000000, update_time: updateTime, current_node: 'n1',
+      mapping: {
+        n1: {
+          id: 'n1', parent: null,
+          message: {
+            id: 'm1', author: { role: 'user' },
+            content: {
+              parts: [
+                'Look at this:',
+                { content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-IMG' },
+                { content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-NEVER' },
+              ],
+            },
+            metadata: { attachments: [{ id: 'file-DOC', name: 'notes.pdf' }] },
+          },
+        },
+      },
+    });
+    const FILES = [['file-IMG.dat', PNG], ['file-DOC.dat', PDF]];
+    const importZip = async (updateTime, files = FILES) => zipImport.importChatgptZip(
+      await writeZip([['conversations-000.json', JSON.stringify([conversation(updateTime)])], ...files]),
+    );
+    const importJson = async (updateTime) => (await request(app).post('/api/brain/import/chatgpt').send({ data: [conversation(updateTime)] })).body;
+    const stored = async () => {
+      const [memory] = await storage.getMemoryEntries();
+      const archive = (await request(app).get(`/api/brain/import/chatgpt/archive/${memory.sourceRef}`)).body;
+      return { memory, archive };
+    };
+    const expectFilesLinked = async () => {
+      const { memory, archive } = await stored();
+      for (const text of [memory.content, archive.transcript]) {
+        expect(text).toContain(`](${IMAGE})`);
+        expect(text).toContain('[📎 notes.pdf](/data/brain-imports/file-DOC.pdf)');
+        // In no upload and not on disk.
+        expect(text).toContain('[image]');
+      }
+    };
+
+    it.each([
+      ['ZIP that leaves the files out', () => importZip(1700000200, [])],
+      ['lone conversations.json', () => importJson(1700000200)],
+    ])('keeps the links to stored files when a newer %s arrives', async (_, importNewer) => {
+      expect(await importZip(1700000100)).toMatchObject({ imported: 1 });
+
+      expect(await importNewer()).toMatchObject({ imported: 0, updated: 1 });
+
+      await expectFilesLinked();
+    });
+
+    it('adds the files of a ZIP to the same revision imported without them, once', async () => {
+      expect(await importJson(1700000100)).toMatchObject({ imported: 1 });
+      expect((await stored()).memory.content).not.toContain(IMAGE);
+
+      expect(await importZip(1700000100)).toMatchObject({ updated: 1, unchanged: 0, results: [{ status: 'updated' }] });
+      await expectFilesLinked();
+
+      const before = await stored();
+      expect(await importZip(1700000100)).toMatchObject({ updated: 0, unchanged: 1 });
+      expect(await stored()).toEqual(before);
+    });
+
+    it('never replaces an archive with one of the same revision that has fewer files', async () => {
+      await importZip(1700000100);
+      const before = await stored();
+      await rm(join(TMP, 'data', 'brain', 'imports', 'assets'), { recursive: true });
+
+      expect(await importJson(1700000100)).toMatchObject({ updated: 0, unchanged: 1 });
+
+      expect(await stored()).toEqual(before);
+    });
+
+    it('leaves text the user edited alone and adds the files to the archive only', async () => {
+      await importJson(1700000100);
+      const { memory } = await stored();
+      await storage.updateMemoryEntry(memory.id, { title: 'My knot', content: `${memory.content}\n\nMy own note.` });
+
+      expect(await importZip(1700000100)).toMatchObject({ updated: 1 });
+
+      const after = await stored();
+      expect(after.memory).toMatchObject({ title: 'My knot', content: `${memory.content}\n\nMy own note.` });
+      expect(after.archive.transcript).toContain(IMAGE);
     });
   });
 });

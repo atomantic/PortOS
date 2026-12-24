@@ -43,7 +43,7 @@ async function installBlockedReason() {
     return has('brew') ? null : 'PortOS installs FFmpeg with Homebrew, which is not installed. Install Homebrew from https://brew.sh first.';
   }
   if (platform === 'win32') {
-    return 'PortOS cannot install FFmpeg on Windows. Download it from https://ffmpeg.org/download.html (or run winget install Gyan.FFmpeg), then restart PortOS.';
+    return has('winget') ? null : 'PortOS installs FFmpeg with winget, which is not installed. Install "App Installer" from the Microsoft Store first.';
   }
   if (platform !== 'linux') return 'PortOS cannot install FFmpeg on this platform. Install it manually, then restart PortOS.';
 

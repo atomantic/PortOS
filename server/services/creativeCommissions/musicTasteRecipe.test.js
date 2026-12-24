@@ -80,6 +80,14 @@ describe('buildMusicTasteRecipe', () => {
     expect(result.recipe.anchors.every((anchor) => anchor.name.length <= 120)).toBe(true);
   });
 
+  it('counts only the last reaction to a tune that was rated while it was made and once it was finished', () => {
+    const result = buildMusicTasteRecipe(sourceArgs({
+      config: config({ explorationPercent: 20 }),
+      feedback: [{ runId: 'run-a', rating: 'up', tags: ['more-familiar'] }, { runId: 'run-a', rating: 'up', tags: ['more-experimental'] }],
+    }));
+    expect(result.recipe.explorationPercent).toBe(30);
+  });
+
   it('changes the rated anchor combination when feedback asks for new anchors', () => {
     const first = buildMusicTasteRecipe(sourceArgs({ config: config({ anchorCount: 2, explorationPercent: 0 }) })).recipe;
     const next = buildMusicTasteRecipe(sourceArgs({

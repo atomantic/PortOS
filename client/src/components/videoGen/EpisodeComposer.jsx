@@ -26,6 +26,7 @@ import useCurrentSseRun from '../../hooks/useCurrentSseRun.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import toast from '../ui/Toast';
 import { uuidv4 } from '../../lib/uuid.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const PREVIEW_DEBOUNCE_MS = 500;
 
@@ -344,6 +345,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
   };
 
   const streaming = !!queuedJobId && !sse.closed;
+  const swapRef = useSwapFocus(queuedJobId ? (streaming ? 'running' : 'ended') : 'idle');
   const busy = queuing || streaming;
   const streamCompleted = !streaming && currentFrame?.type === 'complete';
   const streamCanceled = !streaming && (currentFrame?.type === 'canceled' || currentFrame?.type === 'cancelled');
@@ -441,6 +443,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
             </div>
             {streaming && (
               <button
+                ref={swapRef}
                 type="button"
                 onClick={handleCancel}
                 disabled={canceling}
@@ -455,13 +458,14 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
             <ProgressBar percent={Math.round(currentFrame.progress * 100)} label="Episode generation progress" track="border" />
           )}
           {!streaming && (
-            <button type="button" onClick={resetForNewEpisode} className="text-[11px] text-port-accent hover:underline">
+            <button ref={swapRef} type="button" onClick={resetForNewEpisode} className="text-[11px] text-port-accent hover:underline">
               Compose another episode
             </button>
           )}
         </div>
       ) : (
         <button
+          ref={swapRef}
           type="button" onClick={handleQueue} disabled={!canQueue}
           className="port-btn port-btn-primary w-full min-h-[44px] gap-1.5"
         >

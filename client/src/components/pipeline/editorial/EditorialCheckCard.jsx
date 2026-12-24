@@ -26,6 +26,7 @@ import ToggleSwitch from '../../ToggleSwitch';
 import CheckKindBadge from './CheckKindBadge';
 import useBaselineDraft from '../../../hooks/useBaselineDraft';
 import { SEVERITY_BADGE_CLASSES, checkMaturity } from '../../../lib/editorialChecks';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const SEVERITY_LEVELS = ['high', 'medium', 'low'];
 
@@ -159,6 +160,7 @@ function EditorialCheckCard({
   const domBase = idScope ? `${idScope}-${check.id}` : check.id;
   const [seriesExpanded, setSeriesExpanded] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteRef = useSwapFocus(confirmDelete);
   const hasConfig = Array.isArray(check.configFields) && check.configFields.length > 0;
   const isCustom = !!check.isCustom;
   // Effective severity (#1596): the stored override or the registry default.
@@ -333,6 +335,7 @@ function EditorialCheckCard({
                 <Trash2 size={12} /> Delete
               </button>
               <button
+                ref={deleteRef}
                 type="button"
                 onClick={() => setConfirmDelete(false)}
                 className="rounded border border-port-border px-2 py-1 text-[11px] text-gray-300 hover:bg-port-border/40"
@@ -354,6 +357,7 @@ function EditorialCheckCard({
               ) : null}
               {onDelete ? (
                 <button
+                  ref={deleteRef}
                   type="button"
                   onClick={() => setConfirmDelete(true)}
                   disabled={saving}

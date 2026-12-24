@@ -23,6 +23,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
   getBackupSnapshots: (...args) => mockGetBackupSnapshots(...args),
   downloadBackupSnapshot: (...args) => mockDownloadBackupSnapshot(...args),
   restoreBackup: (...args) => mockRestoreBackup(...args),
+  dismissFileRestore: vi.fn(),
   triggerBackup: (...args) => mockTriggerBackup(...args),
 }));
 
@@ -168,7 +169,7 @@ describe('BackupWidget snapshots', () => {
     ]);
     mockRestoreBackup
       .mockResolvedValueOnce({ changedFiles: ['brain/example.json'] })
-      .mockResolvedValueOnce({ changedFiles: ['brain/example.json'] });
+      .mockResolvedValueOnce({ staged: true, id: 'restore-example', restarting: true });
     renderWidget();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Snapshots' }));
@@ -273,9 +274,10 @@ describe('BackupWidget snapshots', () => {
     expect(snapshots).toBeDisabled();
 
     await act(async () => {
-      finishRestore({ changedFiles: ['brain/example.json'] });
+      finishRestore({ staged: true, id: 'restore-example', restarting: true });
     });
-    expect(mockToast.success).toHaveBeenCalledWith('File restore complete — 1 file(s) restored');
+    expect(screen.getByText('Restoring files. PortOS is restarting').closest('[role="status"]')).toHaveTextContent(/2026-08-25T11-00-00 \(folder brain\)/);
+    expect(filter).not.toBeInTheDocument();
   });
 
   it('keeps the live federation identity unless the operator adopts the snapshot identity (#12596)', async () => {
@@ -283,7 +285,7 @@ describe('BackupWidget snapshots', () => {
     mockRestoreBackup
       .mockResolvedValueOnce({ changedFiles: ['>f+++++++++ brain/example.json'], identityPreserved: ids })
       .mockResolvedValueOnce({ changedFiles: ['>f+++++++++ instances.json'], identityAdopted: ids })
-      .mockResolvedValueOnce({ changedFiles: ['>f+++++++++ instances.json'], identityAdopted: ids });
+      .mockResolvedValueOnce({ staged: true, id: 'restore-example', restarting: true });
     renderWidget();
 
     await openRestorePanel();
@@ -319,7 +321,7 @@ describe('BackupWidget snapshots', () => {
     mockRestoreBackup
       .mockResolvedValueOnce({ changedFiles: ['>f+++++++++ brain/example.json'], identityPreserved: { liveInstanceId: 'a', snapshotInstanceId: 'b' } })
       .mockResolvedValueOnce({ changedFiles: ['>f+++++++++ brain/example.json'] })
-      .mockResolvedValueOnce({ changedFiles: ['>f+++++++++ brain/example.json'] });
+      .mockResolvedValueOnce({ staged: true, id: 'restore-example', restarting: true });
     renderWidget();
 
     await openRestorePanel();
@@ -347,7 +349,7 @@ describe('BackupWidget snapshots', () => {
     expect(screen.queryByText(/already up to date/)).toBeNull();
   });
 
-  it('keeps the legacy snapshot warning through restore completion', async () => {
+  it('warns that a legacy snapshot cannot be verified', async () => {
     mockRestoreBackup.mockResolvedValue({
       dryRun: true,
       changedFiles: ['settings.json'],
@@ -362,10 +364,6 @@ describe('BackupWidget snapshots', () => {
       'Legacy snapshot: no integrity manifest is available. PortOS cannot verify these backup bytes before restore.',
     );
     expect(screen.getByRole('button', { name: 'Restore 1 file(s)' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore 1 file(s)' }));
-    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(
-      'File restore complete — 1 file(s) restored (unverified legacy snapshot)',
-    ));
   });
 
   it('warns when a folder restore installs files older than the applied migrations', async () => {
@@ -386,64 +384,40 @@ describe('BackupWidget snapshots', () => {
     expect(screen.getByRole('button', { name: 'Restore 1 file(s)' })).toBeEnabled();
   });
 
-  it('announces a pre-split store conversion and names where the replaced store was kept', async () => {
-    mockRestoreBackup
-      .mockResolvedValueOnce({
-        dryRun: true,
-        changedFiles: ['brain/people.json'],
-        restoredLegacyStores: [{ store: 'brain/people', legacyFile: 'brain/people.json', status: 'pending', parkedAs: null }],
-      })
-      .mockResolvedValueOnce({
-        changedFiles: ['brain/people.json'],
-        restoredLegacyStores: [{ store: 'brain/people', legacyFile: 'brain/people.json', status: 'converted', parkedAs: 'brain/people.pre-restore-example' }],
-      });
+  it('announces a pre-split store conversion', async () => {
+    mockRestoreBackup.mockResolvedValueOnce({
+      dryRun: true,
+      changedFiles: ['brain/people.json'],
+      restoredLegacyStores: [{ store: 'brain/people', legacyFile: 'brain/people.json', status: 'pending', parkedAs: null }],
+    });
     renderWidget();
     await openRestorePanel();
     fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/keeps brain\/people in an older single-file format.*pre-restore/);
-    fireEvent.click(screen.getByRole('button', { name: 'Restore 1 file(s)' }));
-    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(
-      'File restore complete — 1 file(s) restored. Converted older-format data; the replaced stores were kept as brain/people.pre-restore-example',
-    ));
   });
 
-  it('announces the migrations a pre-split restore runs through the split and reports them afterwards', async () => {
+  it('announces the migrations a pre-split restore runs through the split', async () => {
     const migrations = { through: '200-split-example.js', names: ['081-example.js', '200-split-example.js'] };
-    mockRestoreBackup
-      .mockResolvedValueOnce({ dryRun: true, changedFiles: ['brain/journals.json'], restoredLegacyMigrations: { status: 'pending', ...migrations } })
-      .mockResolvedValueOnce({ changedFiles: ['brain/journals.json'], restoredLegacyMigrations: { status: 'applied', ...migrations } });
+    mockRestoreBackup.mockResolvedValueOnce({ dryRun: true, changedFiles: ['brain/journals.json'], restoredLegacyMigrations: { status: 'pending', ...migrations } });
     renderWidget();
     await openRestorePanel();
     fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/predates 2 data migrations up to 200-split-example\.js.*runs them right away, in order/);
-    fireEvent.click(screen.getByRole('button', { name: 'Restore 1 file(s)' }));
-    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(
-      'File restore complete — 1 file(s) restored. Ran the 2 data migrations the snapshot predates through 200-split-example.js',
-    ));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/predates 2 data migrations up to 200-split-example\.js.*runs them in order when it restarts/);
   });
 
-  it('announces a pre-May-2026 ledger adoption and asks for a restart afterwards', async () => {
-    mockRestoreBackup
-      .mockResolvedValueOnce({
-        dryRun: true,
-        changedFiles: ['migrations/.applied.json'],
-        restoredLegacyLedger: { status: 'pending', parkedAs: null },
-      })
-      .mockResolvedValueOnce({
-        changedFiles: ['migrations/.applied.json'],
-        restoredLegacyLedger: { status: 'adopted', parkedAs: 'migrations.applied.json.pre-restore-example' },
-      });
+  it('announces a pre-May-2026 ledger adoption', async () => {
+    mockRestoreBackup.mockResolvedValueOnce({
+      dryRun: true,
+      changedFiles: ['migrations/.applied.json'],
+      restoredLegacyLedger: { status: 'pending', parkedAs: null },
+    });
     renderWidget();
     await openRestorePanel();
     fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/older migrations\/\.applied\.json location.*re-runs every migration/);
-    fireEvent.click(screen.getByRole('button', { name: 'Restore 1 file(s)' }));
-    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(
-      "File restore complete — 1 file(s) restored. Adopted the snapshot's migration record (previous record kept as migrations.applied.json.pre-restore-example); restart PortOS to re-run the migrations it predates",
-    ));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/older migrations\/\.applied\.json location.*runs every migration/);
   });
 
   it('warns that an unreadable legacy ledger keeps this install\'s record', async () => {
@@ -471,26 +445,6 @@ describe('BackupWidget snapshots', () => {
       await screen.findByRole('button', { name: 'Restore 1 file(s)' });
       expect(screen.queryByRole('alert')).toBeNull();
     }
-  });
-
-  it('reports execution verification even when the preview was verified', async () => {
-    mockRestoreBackup
-      .mockResolvedValueOnce({
-        changedFiles: ['settings.json'],
-        verification: { status: 'verified', checkedFiles: 1 },
-      })
-      .mockResolvedValueOnce({
-        changedFiles: ['settings.json'],
-        verification: { status: 'unverified', reason: 'manifest_absent', checkedFiles: 0 },
-      });
-    renderWidget();
-    await openRestorePanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
-    await screen.findByRole('status');
-    fireEvent.click(screen.getByRole('button', { name: 'Restore 1 file(s)' }));
-    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(
-      'File restore complete — 1 file(s) restored (unverified legacy snapshot)',
-    ));
   });
 
   it('invalidates a selective preview when the filter is cleared', async () => {
@@ -683,6 +637,33 @@ describe('BackupWidget status read states (#24036)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByText(/Showing the last known status/)).not.toBeInTheDocument());
+  });
+});
+
+describe('BackupWidget last successful run', () => {
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+  it.each(['error', 'degraded'])('separates a %s attempt from the last successful run', async (state) => {
+    mockGetBackupStatus.mockResolvedValue({ status: state, lastRun: hoursAgo(2), lastSuccessfulRun: hoursAgo(26) });
+    renderWidget();
+    expect(await screen.findByText('Last attempt')).toBeInTheDocument();
+    expect(screen.getByText('2h ago')).toBeInTheDocument();
+    expect(screen.getByText('1d ago').parentElement).toHaveTextContent('Last successful run: 1d ago');
+  });
+
+  it('says none yet when every run failed', async () => {
+    mockGetBackupStatus.mockResolvedValue({ status: 'error', lastRun: hoursAgo(2), lastSuccessfulRun: null });
+    renderWidget();
+    expect((await screen.findByText('None yet')).parentElement).toHaveTextContent('Last successful run: None yet');
+  });
+
+  it('drops the extra line once a manual run succeeds', async () => {
+    mockGetBackupStatus.mockResolvedValue({ status: 'error', lastRun: hoursAgo(2), lastSuccessfulRun: null });
+    mockTriggerBackup.mockResolvedValue({ status: 'ok', lastRun: new Date().toISOString(), filesChanged: 1 });
+    renderWidget();
+    fireEvent.click(await screen.findByRole('button', { name: 'Backup Now' }));
+    expect(await screen.findByText('Last backup')).toBeInTheDocument();
+    expect(screen.queryByText(/Last successful run/)).not.toBeInTheDocument();
   });
 });
 

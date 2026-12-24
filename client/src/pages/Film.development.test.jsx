@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { devLibrary, draft, open } from '../test/filmPageMocks.jsx';
-import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
+import { boatLine, devLibrary, draft, open, openFilm, openPanel } from '../test/filmPageMocks.jsx';
+import { saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { getFilmDevelopment, updateFilmDevelopmentFile, uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 
@@ -27,10 +27,8 @@ describe('Film Development library', () => {
     ], [0.21, 0.54, 0.25]);
     localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree: saved, presetId: null }));
     try {
-      getWritersRoomWork.mockResolvedValue(draft);
-      open('/film/example/shot/pier');
-      await screen.findByText('A boat drifts.');
-      fireEvent.click(screen.getByRole('tab', { name: /Development/ }));
+      await openFilm(draft, '/film/example/shot/pier');
+      openPanel('development');
       expect(await screen.findByText('Maps, plans, references, comparisons and viewers')).toBeInTheDocument();
     } finally {
       localStorage.removeItem('portos.dock.film-studio.v1');
@@ -43,9 +41,11 @@ describe('Film Development library', () => {
       file('Earlier plan', { deleted: true }),
     ] };
     try {
-      getWritersRoomWork.mockResolvedValue(draft);
-      open('/film/example/shot/pier?panel=development');
-      expect(await screen.findByRole('button', { name: 'Artifacts · 101' })).toBeInTheDocument();
+      open('/film/example/shot/pier?panel=development', draft);
+      await screen.findByRole('tab', { name: /Development/ });
+      fireEvent.click(screen.getByRole('button', { name: 'Film workspace layout' }));
+      expect(await screen.findByRole('menuitem', { name: 'Development · 101' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Film workspace layout' }));
       expect(await screen.findByText('32 of 101 files')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Load more artifacts' }));
       expect(await screen.findByText('64 of 101 files')).toBeInTheDocument();
@@ -79,11 +79,9 @@ describe('Film Development library', () => {
       return { library: await getFilmDevelopment(_workId, { query: { view: 'summary' } }), artifact };
     });
     try {
-      getWritersRoomWork.mockResolvedValue(draft);
       const saves = saveWritersRoomDraft.mock.calls.length;
-      open('/film/example/shot/pier');
-      await screen.findByText('A boat drifts.');
-      fireEvent.click(screen.getByRole('tab', { name: /Development/ }));
+      await openFilm(draft, '/film/example/shot/pier');
+      openPanel('development');
 
       // Links that no longer resolve stay visible as such.
       expect(await screen.findByText('Shot gone · not in script')).toBeInTheDocument();
@@ -103,7 +101,7 @@ describe('Film Development library', () => {
       expect(screen.getByRole('button', { name: 'Shot pier · 2' })).toBeInTheDocument();
       // The screenplay is not saved or changed by managing files.
       expect(saveWritersRoomDraft.mock.calls).toHaveLength(saves);
-      expect(screen.getByText('A boat drifts.')).toBeInTheDocument();
+      expect(boatLine()).toBeInTheDocument();
 
       fireEvent.click(screen.getByText('Export bundle', { selector: 'summary' }));
       expect(screen.getByText(/3 Development files stay on this machine and are not included/)).toBeInTheDocument();

@@ -5,12 +5,13 @@ import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
-import { resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { canFollowShots, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
 import FilmAudioCueGeneration from './soundtrack/FilmAudioCueGeneration.jsx';
 import FilmAudioSources from './soundtrack/FilmAudioSources.jsx';
+import FilmFollowShots from './soundtrack/FilmFollowShots.jsx';
 import FilmTakes from './soundtrack/FilmTakes.jsx';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import VoicePicker from '../voice/VoicePicker';
@@ -32,7 +33,7 @@ function blockedReason(role, bound) {
 }
 
 // A cue already has its file; it only mixes and places it.
-function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary, sources, cue = null }) {
+function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary, sources, following, cue = null }) {
   const [choosing, setChoosing] = useState(false);
   const key = track ? soundtrackTrackKey(track) : role;
   const target = { ...(track ? { key } : {}), role, label, startSec: cue?.startSec ?? track?.offsetSec ?? 0, lengthSec: track?.endSec ?? null };
@@ -60,8 +61,11 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
               {label} audio is missing or unreadable on this machine. Replace or remove it.
             </p>
           )}
+          {canFollowShots(track) && (
+            <FilmFollowShots key={track.filename} {...following} label={label} track={track} disabled={locked} onChange={(fields) => soundtrack.patch(key, fields)} />
+          )}
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
-            <label className="flex items-center gap-1">
+            {!track.followShots && <label className="flex items-center gap-1">
               {cue?.anchorLabel ? 'After shot start (s)' : 'Start (s)'}
               <DraftNumber value={track.offsetSec} min={0} max={36000} onCommit={(offsetSec) => soundtrack.patch(key, { offsetSec })}>
                 {(field) => (
@@ -75,8 +79,8 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                   />
                 )}
               </DraftNumber>
-            </label>
-            {cue && (
+            </label>}
+            {cue && !track.followShots && (
               <label className="flex items-center gap-1">
                 Length (s)
                 <DraftNumber value={track.endSec ?? 0} min={0} max={36000} onCommit={(endSec) => soundtrack.patch(key, { endSec: endSec > 0 ? endSec : undefined })}>
@@ -175,7 +179,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
 const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 'Effects' }, { role: 'voiceover', label: 'Voiceover' }];
 
 // Score, effects and voice cues placed at a shot: they follow it when the script is retimed.
-function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing, sources }) {
+function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing, sources, following }) {
   const [chosenRole, setRole] = useState('score');
   const [choosing, setChoosing] = useState(false);
   const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
@@ -211,6 +215,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
                 library={library}
                 loadLibrary={loadLibrary}
                 sources={sources}
+                following={following}
                 cue={{ startSec: cue.startSec, shot: shots.find((shot) => shot.sceneId === cue.anchorShotId) ?? null, anchorLabel: group, anchorMissing: cue.anchorMissing, pictureStale: cue.runwayCue && filmCuePictureStale(cue.runwayCue, shots, finishing) }}
               />
             ))}
@@ -319,7 +324,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
+export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
   const [library, setLibrary] = useState(null);
   // The cue whose chooser asked for Runway. Each request reopens the one Runway panel for that cue.
   const [runway, setRunway] = useState(null);
@@ -348,6 +353,7 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], s
   const bound = new Set(soundtrack.tracks.filter((track) => !track.id).map((track) => track.role));
   const roles = new Set(soundtrack.tracks.map((track) => track.role));
   const sources = { workId, title, auditioning: auditioningFile, brokenFiles, onAudition: onAuditionTake, onStopAudition, onRunway: (request) => setRunway((current) => ({ ...request, id: (current?.id ?? 0) + 1 })) };
+  const following = { workId, follow, scriptDirty };
   return (
     <div className="space-y-2">
       <p role="status" className="text-[11px] text-port-text-muted">
@@ -371,10 +377,11 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], s
             library={library}
             loadLibrary={loadLibrary}
             sources={sources}
+            following={following}
           />
         ))}
       </ul>
-      <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} finishing={finishing} sources={sources} />
+      <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} finishing={finishing} sources={sources} following={following} />
       {workId && draft && finishing && <FilmAudioCueGeneration key={runway?.id ?? 0} request={runway} auditioningFile={auditioningFile} onAuditionTake={onAuditionTake} workId={workId} draft={draft} shots={shots} shotId={generationShotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
       <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>

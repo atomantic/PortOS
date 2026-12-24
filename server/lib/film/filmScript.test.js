@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, reorderFilmShot, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -319,4 +319,92 @@ it('never reuses a reserved id when adding or splitting a shot (#24981)', () => 
   const script = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.';
   expect(insertFilmShotAfter(script, 'a', { id: 'shot-3', reserved: ['shot-3'] }).sceneId).toBe('shot-3-2');
   expect(splitFilmShot(script, 'a', 2, { reserved: new Set(['a-2']) }).newId).toBe('a-3');
+});
+
+describe('mergeFilmShot', () => {
+  const script = [
+    'EXT. PIER', '',
+    '[[SHOT a 4s | wide]]', '[[TAKE a.mp4 | A clip]]', 'Rain falls.', '',
+    '[[SHOT b 3s | close]]', '[[TAKE b.png | B still]]', '[[TAKE b.mp4 | B clip | approved]]', '[[NOTE fix the hands]]', 'JO', 'Hello.', '',
+    '[[SHOT c 2s]]', 'A door.',
+  ].join('\n');
+  it('folds the next shot into this one: its takes become alternates after the default and later times hold', () => {
+    const { body: next, removedId } = mergeFilmShot(script, 'a', 'next');
+    const plan = filmScript(next);
+    expect(removedId).toBe('b');
+    expect(timing(next)).toEqual([['a', 0, 7], ['c', 7, 9]]);
+    const [a] = plan.scenes;
+    expect(a.direction).toBe('wide');
+    expect(a.takes.map(item => [item.filename, item.review])).toEqual([['a.mp4', null], ['b.png', null], ['b.mp4', 'approved']]);
+    expect(filmDefaultTake(a).filename).toBe('a.mp4');
+    expect(a.action).toBe('Rain falls.');
+    expect(a.dialogue).toEqual([{ name: 'JO', text: 'Hello.' }]);
+    expect(a.notes.map(note => note.text)).toEqual(['fix the hands']);
+    expect(plan.issues).toEqual([]);
+    expect(next).toBe(['EXT. PIER', '', '[[SHOT a 7s | wide]]', '[[TAKE a.mp4 | A clip]]', '[[TAKE b.png | B still]]', '[[TAKE b.mp4 | B clip | approved]]',
+      'Rain falls.', '', '[[NOTE fix the hands]]', 'JO', 'Hello.', '', '[[SHOT c 2s]]', 'A door.'].join('\n'));
+  });
+  it('extends this shot back over the previous one, keeping its own default take first', () => {
+    const { body: next, removedId } = mergeFilmShot(script, 'b', 'previous');
+    expect(removedId).toBe('a');
+    expect(timing(next)).toEqual([['b', 0, 7], ['c', 7, 9]]);
+    const [b] = filmScript(next).scenes;
+    expect(b.direction).toBe('close');
+    expect(b.takes.map(item => item.filename)).toEqual(['b.png', 'b.mp4', 'a.mp4']);
+    expect(filmScript(next).issues).toEqual([]);
+  });
+  it('merges the last shot back and undoes a split, listing a shared take once', () => {
+    expect(timing(mergeFilmShot(script, 'c', 'previous').body)).toEqual([['a', 0, 4], ['c', 4, 9]]);
+    const split = splitFilmShot(script, 'a', 1);
+    const joined = mergeFilmShot(split.body, 'a', 'next').body;
+    expect(timing(joined)).toEqual(timing(script));
+    expect(filmScript(joined).scenes[0].takes.map(item => item.filename)).toEqual(['a.mp4']);
+  });
+  it('keeps CRLF line endings and indentation', () => {
+    const crlf = '  [[SHOT a 1s]]\r\n  [[TAKE a.png]]\r\nHi.\r\n\r\n  [[SHOT b 2s]]\r\n  [[TAKE b.png]]\r\nBye.';
+    expect(mergeFilmShot(crlf, 'a', 'next').body).toBe('  [[SHOT a 3s]]\r\n  [[TAKE a.png]]\r\n  [[TAKE b.png]]\r\nHi.\r\n\r\nBye.');
+  });
+  it('refuses a missing side, provisional shots, duplicates, a scene heading between and overlong joins', () => {
+    expect(mergeFilmShot(script, 'c', 'next')).toBeNull();
+    expect(mergeFilmShot(script, 'a', 'previous')).toBeNull();
+    expect(mergeFilmShot(script, 'nope', 'next')).toBeNull();
+    expect(mergeFilmShot(script, 'a', 'sideways')).toBeNull();
+    expect(mergeFilmShot('INT. LAB\n\nHe waits.\n\n[[SHOT x 3s]]\nHi.', 'x', 'previous')).toBeNull();
+    expect(mergeFilmShot('[[SHOT x 3s]]\nHi.\n\nINT. LAB\n\n[[SHOT y 3s]]\nHe waits.', 'x', 'next')).toBeNull();
+    expect(mergeFilmShot('[[SHOT x 3s]]\n\n[[SHOT y 1s]]\n\n[[SHOT x 1s]]', 'y', 'next')).toBeNull();
+    expect(mergeFilmShot('[[SHOT x 3000s]]\nA.\n\n[[SHOT y 1000s]]\nB.', 'x', 'next')).toBeNull();
+  });
+});
+
+describe('removeFilmShot', () => {
+  const script = 'EXT. PIER\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nRain.\n\n[[SHOT b 3s]]\n[[TAKE b.mp4]]\n[[NOTE redo]]\nJO\nHi.\n\n[[SHOT c 2s]]\nA door.';
+  it('deletes the shot, its takes and text, and moves later shots up', () => {
+    const next = removeFilmShot(script, 'b');
+    expect(next).toBe('EXT. PIER\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nRain.\n\n[[SHOT c 2s]]\nA door.');
+    expect(timing(next)).toEqual([['a', 0, 4], ['c', 4, 6]]);
+    expect(removeFilmShot(script, 'c')).toBe('EXT. PIER\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nRain.\n\n[[SHOT b 3s]]\n[[TAKE b.mp4]]\n[[NOTE redo]]\nJO\nHi.');
+    expect(timing(removeFilmShot(script, 'a'))).toEqual([['b', 0, 3], ['c', 3, 5]]);
+  });
+  it('refuses provisional, unknown, duplicated and only shots', () => {
+    expect(removeFilmShot('INT. LAB\n\nHe waits.\n\n[[SHOT x 3s]]\nHi.', 'auto-1')).toBeNull();
+    expect(removeFilmShot(script, 'nope')).toBeNull();
+    expect(removeFilmShot('[[SHOT x 1s]]\n\n[[SHOT x 1s]]', 'x')).toBeNull();
+    expect(removeFilmShot('[[SHOT x 1s]]\nHi.', 'x')).toBeNull();
+  });
+});
+
+describe('mergeFilmShot paragraph boundary', () => {
+  const compact = '[[SHOT a 3s]]\nALICE\nHi.\n[[SHOT b 3s]]\nBOB\nHello.';
+  const speakers = (text) => filmScript(text).scenes.map(shot => shot.dialogue.map(line => [line.name, line.text]));
+  it('keeps each shot\'s speakers apart in both directions', () => {
+    const expected = [[['ALICE', 'Hi.'], ['BOB', 'Hello.']]];
+    expect(speakers(mergeFilmShot(compact, 'a', 'next').body)).toEqual(expected);
+    expect(speakers(mergeFilmShot(compact, 'b', 'previous').body)).toEqual(expected);
+    expect(mergeFilmShot(compact, 'a', 'next').body).toBe('[[SHOT a 6s]]\nALICE\nHi.\n\nBOB\nHello.');
+  });
+  it('adds one CRLF blank line, and none on top of an existing one', () => {
+    expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\nHello.');
+    expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n\n[[SHOT b 3s]]\n\nBye.\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\nBye.\n\n[[SHOT c 1s]]');
+    expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n[[SHOT b 3s]]\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\n[[SHOT c 1s]]');
+  });
 });

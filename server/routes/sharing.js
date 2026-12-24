@@ -7,6 +7,8 @@
  *   DELETE /api/sharing/buckets/:id           → unregister + detach watcher
  *   POST   /api/sharing/buckets/:id/watch/retry → retry the registered bucket watcher
  *   POST   /api/sharing/buckets/:id/export    → export series/universe/media
+ *   GET    /api/sharing/buckets/:id/locations → name shared files that still say where they were taken
+ *   POST   /api/sharing/buckets/:id/locations/replace → put clean copies in their place
  *   GET    /api/sharing/buckets/:id/inbox     → list pending imports
  *   POST   /api/sharing/buckets/:id/inbox/:manifestId/promote → adopt into local state
  *   POST   /api/sharing/buckets/:id/inbox/:manifestId/dismiss → drop from inbox
@@ -23,6 +25,7 @@ import {
 import { SHARING_SCHEMA_VERSION } from '../services/sharing/version.js';
 import { attachWatcher, getBucketWatch, retryWatcher, unregisterWatchedBucket } from '../services/sharing/watcher.js';
 import { fullDiskAccessDetails } from '../lib/fullDiskAccess.js';
+import { checkBucketLocations, replaceBucketLocations } from '../services/sharing/bucketLocations.js';
 import { exportByKind } from '../services/sharing/exporter.js';
 import {
   listInbox, promoteInboxItem, dismissInboxItem, processBacklog,
@@ -32,7 +35,7 @@ import {
   listSubscriptions, subscribe, unsubscribe,
 } from '../services/sharing/subscriptions.js';
 import { listManifestFilenames, readManifest, sortManifestFilenamesByMtime } from '../services/sharing/manifest.js';
-import { bucketCreateSchema, bucketUpdateSchema, sharingExportSchema, subscriptionCreateSchema, retryWatchBodySchema } from '../lib/sharingValidation.js';
+import { bucketCreateSchema, bucketUpdateSchema, emptyBodySchema, sharingExportSchema, subscriptionCreateSchema } from '../lib/sharingValidation.js';
 
 const router = Router();
 
@@ -137,7 +140,7 @@ router.delete('/buckets/:id', asyncHandler(async (req, res) => {
 
 router.post('/buckets/:id/watch/retry', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  validateRequest(retryWatchBodySchema, req.body ?? {});
+  validateRequest(emptyBodySchema, req.body ?? {});
   const watch = await retryWatcher(req.params.id).catch((err) => {
     if (err?.code === 'SHARING_BUCKET_NOT_FOUND') {
       throw new ServerError('Share bucket not found', { status: 404, code: err.code });
@@ -151,6 +154,17 @@ router.post('/buckets/:id/export', asyncHandler(async (req, res) => {
   const body = validateRequest(sharingExportSchema, req.body || {});
   const result = await exportByKind({ ...body, bucketId: req.params.id }).catch(rethrowSharingError);
   res.json(result);
+}));
+
+router.get('/buckets/:id/locations', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await checkBucketLocations(req.params.id).catch(rethrowSharingError));
+}));
+
+router.post('/buckets/:id/locations/replace', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(emptyBodySchema, req.body ?? {});
+  res.json(await replaceBucketLocations(req.params.id).catch(rethrowSharingError));
 }));
 
 router.get('/buckets/:id/inbox', asyncHandler(async (req, res) => {

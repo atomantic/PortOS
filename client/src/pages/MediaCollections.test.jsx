@@ -543,6 +543,17 @@ describe('MediaCollections', () => {
     await waitFor(() => expect(screen.getByTestId('pathname')).toHaveTextContent('/media/collections/joined'));
   });
 
+  it('keeps the keyboard at the selection form and back at Select collections (#25938)', async () => {
+    const user = userEvent.setup();
+    renderPage('/media/collections?empty=1');
+    (await screen.findByRole('button', { name: 'Select collections' })).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('form', { name: 'Join collections' })).toHaveFocus();
+    screen.getByRole('button', { name: 'Cancel selection' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Select collections' })).toHaveFocus();
+  });
+
   it('sends keepOriginals when the user keeps the original collections', async () => {
     const { joinMediaCollections } = await import('../services/apiImageVideo.js');
     joinMediaCollections.mockResolvedValueOnce({ id: 'col-1', name: 'Alpha', items: [], removedCollectionIds: ['col-2'], keptCollectionIds: [] });

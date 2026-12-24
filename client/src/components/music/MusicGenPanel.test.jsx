@@ -767,7 +767,7 @@ describe('MusicGenPanel', () => {
     getMediaJob.mockResolvedValue({ status: 'running', startedAt: new Date(Date.now() - 5000).toISOString() });
     render(<MusicGenPanel track={{ id: 'track-1' }} prompt="warm folk" lyrics="" />);
     expect(await screen.findByText(/processing on the gpu|rendering audio/i)).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(/elapsed/);
+    expect(screen.getByText(/elapsed/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /instrumental only/i })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /instrumental only/i })).toBeDisabled();
   });
@@ -829,6 +829,21 @@ describe('MusicGenPanel', () => {
     await emitSocket('audio-gen:failed', { generationId: 'job-failed', error: 'Render failed' });
     expect(screen.getByRole('button', { name: /^generate$/i })).toBeEnabled();
     expect(toast.error).toHaveBeenCalledWith('Render failed');
+  });
+
+  it('offers Install runtime after a failed render when the runtime no longer passes its check', async () => {
+    listMusicEngines.mockResolvedValueOnce({ defaultEngine: 'musicgen', engines: [engine({ ready: true, runtimeReady: true })] });
+    listMusicEngines.mockResolvedValue({ defaultEngine: 'musicgen', engines: [engine({ ready: false, runtimeReady: false })] });
+    getActiveProcessing.mockResolvedValue({ jobs: [{
+      id: 'job-broke', kind: 'audio', status: 'running', params: { musicStudio: { trackId: 'track-1' } },
+    }] });
+    getMediaJob.mockResolvedValue({ status: 'running' });
+    render(<MusicGenPanel track={{ id: 'track-1' }} prompt="warm folk" lyrics="" />);
+    await screen.findByText(/processing on the gpu|rendering audio/i);
+
+    await emitSocket('audio-gen:failed', { generationId: 'job-broke', error: 'Render failed' });
+
+    expect(await screen.findByRole('button', { name: 'Install runtime' })).toBeInTheDocument();
   });
 
   it('suggests a lyric-aware MiniMax ceiling and sends Auto mode', async () => {
@@ -1106,9 +1121,10 @@ describe('MusicGenPanel', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /generate/i }));
     expect(await screen.findByRole('status')).toHaveTextContent('Processing on the GPU');
-    expect(screen.getByRole('status')).toHaveTextContent('0:00 elapsed');
-    expect(screen.getByRole('status')).toHaveTextContent(/does not report an exact percentage/i);
-    expect(screen.getByRole('status')).toHaveTextContent(/tens of minutes on a 24 GB GPU/i);
+    // Each second counts on screen only; a live region would read the whole text again.
+    expect(screen.getByText(/0:00 elapsed/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveTextContent('elapsed');
+    expect(screen.getByText(/does not report an exact percentage.*tens of minutes on a 24 GB GPU/i)).toBeInTheDocument();
   });
 });
 

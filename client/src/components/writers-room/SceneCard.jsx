@@ -16,6 +16,7 @@ import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import { getWritersRoomAnalysis } from '../../services/apiWritersRoom';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import { WR_IMAGE_DEFAULTS, buildSceneRenderPayload } from '../../lib/wrImageDefaults';
 import {
   buildScenePromptParts,
@@ -380,13 +381,13 @@ function SceneCard({
           </a>
         )}
         {view === 'spinner' && (
-          <div role="status" className="text-gray-500 text-[11px] flex flex-col items-center gap-2 px-3 text-center">
-            <Loader2 size={20} aria-hidden="true" className="animate-spin text-port-accent" />
-            <span className="font-medium text-gray-300">
-              {progress?.step != null && progress?.totalSteps
-                ? `Step ${progress.step}/${progress.totalSteps}`
-                : 'Queued…'}
-            </span>
+          <div className="text-gray-500 text-[11px] flex flex-col items-center gap-2 px-3 text-center">
+            <InlineStatus className="flex-col font-medium text-gray-300" iconSize={20} iconClassName="text-port-accent">
+              {progress?.step != null && progress?.totalSteps ? 'Rendering…' : 'Queued…'}
+            </InlineStatus>
+            {progress?.step != null && progress?.totalSteps && (
+              <span className="font-medium text-gray-300">{`Step ${progress.step}/${progress.totalSteps}`}</span>
+            )}
             {progress?.eta != null && (
               <span className="text-[10px] text-gray-500">~{Math.max(0, Math.round(progress.eta))}s</span>
             )}

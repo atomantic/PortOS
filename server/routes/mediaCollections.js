@@ -1,8 +1,8 @@
 /**
- *   GET    /api/media/collections                  → Collection[]       (`?limit`/`?offset` switch it to
- *                                                                       `{ items, total, limit, offset }`;
- *                                                                       `?view=summary` returns rows without `items`,
- *                                                                       and `&member=<kind>:<ref>` adds `hasMember`)
+ *   GET    /api/media/collections                  → row[]              (rows without `items`; `?view=full`
+ *                                                                       returns Collection[]; `?limit`/`?offset`
+ *                                                                       switch it to `{ items, total, limit, offset }`;
+ *                                                                       `?member=<kind>:<ref>` adds `hasMember`)
  *   POST   /api/media/collections                  → Collection         (body: { name, description? })
  *   POST   /api/media/collections/join             → Collection & { removedCollectionIds, keptCollectionIds }
  *                                                  (body: { name, collectionIds, keepOriginals? }; merges into the
@@ -70,13 +70,13 @@ const summarize = (collection, member) => ({
   ...(member ? { hasMember: (collection.items ?? []).some((item) => svc.itemKey(item) === member) } : {}),
 });
 
-// Backward-compatible by default: returns the full collections array. When a
+// Returns rows without `items`; `?view=full` returns the collections. When a
 // client passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(listQuerySchema, req.query);
   const all = await svc.listCollections();
-  const project = query.view === 'summary' ? (c) => summarize(c, query.member) : (c) => c;
+  const project = query.view === 'full' ? (c) => c : (c) => summarize(c, query.member);
   if (!isPaginationRequested(query)) return res.json(all.map(project));
   // Project only the requested page; `total` still counts every collection.
   const page = paginateArray(all, query, { defaultLimit: 50, maxLimit: 500 });

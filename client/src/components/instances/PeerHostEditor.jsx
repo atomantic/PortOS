@@ -3,11 +3,13 @@ import { updatePeer } from '../../services/apiInstances.js';
 import { Check, X, Wifi } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function PeerHostEditor({ peer, onRefresh, tailnetInfo }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
+  const editRef = useSwapFocus(editing);
 
   // Auto-detected DNS suggestion from the local tailscale status map:
   // match the peer by IP first (authoritative), fall back to composing
@@ -90,6 +92,7 @@ export default function PeerHostEditor({ peer, onRefresh, tailnetInfo }) {
         </Pill>
       )}
       <button
+        ref={editRef}
         type="button"
         onClick={startEdit}
         className="inline-flex items-center rounded border border-port-border bg-port-bg/60 px-2 py-0.5 text-[11px] text-gray-300 hover:text-white hover:border-port-accent/50 hover:bg-port-bg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:min-h-11 pointer-coarse:px-2 pointer-coarse:inline-flex pointer-coarse:items-center transition-colors"

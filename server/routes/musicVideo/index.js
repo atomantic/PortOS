@@ -10,7 +10,6 @@ import {
   musicVideoCatalogCompletionSchema,
   musicVideoCompletionSchema,
   musicVideoFromTrackSchema,
-  musicVideoFinishedOutsideSchema,
   musicVideoLibraryArchiveSchema,
   musicVideoPacingRecutSchema,
   musicVideoProjectCloneSchema,
@@ -27,15 +26,15 @@ import { Router } from '../../lib/http/index.js';
 import { unlink } from 'node:fs/promises';
 import { trustImportedFilmSchema } from '../../lib/codeAnimation/films.js';
 import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../../lib/projectBundles/bundleUpload.js';
-import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedOutside.js';
 import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { writeOriginScope } from '../../lib/writeOrigin.js';
-import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, parsePagination, projectBundleStreamQuerySchema } from '../../lib/queryValidation.js';
 import {
   listProjectPickerPage,
   listMidiSourceRows,
+  listProjects,
   listProjectPage,
   listProjectVersionPage,
   getProject,
@@ -105,9 +104,10 @@ router.get('/:id/bundle-check', asyncHandler(async (req, res) => {
   res.json(await (await import('../../services/musicVideo/bundle.js')).checkMusicVideoBundle(req.params.id));
 }));
 router.get('/:id/bundle-stream', asyncHandler(async (req, res) => {
+  const { locations } = validateRequest(projectBundleStreamQuerySchema, req.query);
   const abort = new AbortController(), onClose = () => { if (!res.writableFinished) abort.abort(); };
   res.once('close', onClose);
-  try { await (await import('../../services/musicVideo/bundle.js')).streamMusicVideoBundle(req.params.id, res, { signal: abort.signal }); }
+  try { await (await import('../../services/musicVideo/bundle.js')).streamMusicVideoBundle(req.params.id, res, { signal: abort.signal, omitLocations: locations === 'omit' }); }
   catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); }
 }));
@@ -125,10 +125,10 @@ router.post('/:id/trust-imported-source', asyncHandler(async (req, res) => {
   res.json(project);
 }));
 
-// Unpaged requests return cards in store order; explicit pagination without summary=1 returns full records.
+// Unpaged requests return cards in store order; `view=full` or pagination without summary=1 returns full records.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(musicVideoProjectListQuerySchema, req.query);
-  if (query.summary === '1' || query.summary === 'true') {
+  if (query.view ? query.view === 'summary' : query.summary === '1' || query.summary === 'true') {
     const paging = projectPaging(query, true);
     if (query.versionRoot) return res.json(withProjectCursor(await listProjectVersionPage(query.versionRoot, paging)));
     return res.json(withProjectCursor(await listProjectCardPage({ ...paging, q: query.q, statusFilter: query.statusFilter, sort: query.sort })));
@@ -137,6 +137,7 @@ router.get('/', asyncHandler(async (req, res) => {
     const page = await listProjectPage(projectPaging(query, false));
     return res.json({ ...page, items: await Promise.all(page.items.map((project) => presentProjectForRead(project))) });
   }
+  if (query.view === 'full') return res.json(await Promise.all((await listProjects()).map((project) => presentProjectForRead(project))));
   res.json(await listProjectCards());
 }));
 
@@ -231,18 +232,6 @@ router.patch('/:id', asyncHandler(async (req, res) => {
 router.post('/:id/references/catalog-labels', asyncHandler(async (req, res) => {
   await requireProject(req.params.id);
   res.json({ labels: (await labelProjectReferences(req.params.id, { backfill: true, getProject, mutateProjectRecord }))?.labels || {} });
-}));
-
-// Finished outside PortOS: earlier steps count as done without forging approvals.
-router.put('/:id/finished-outside', asyncHandler(async (req, res) => {
-  const { finished, note } = validateRequest(musicVideoFinishedOutsideSchema, req.body);
-  if (finished) {
-    const blocker = finishedOutsideBlocker(await getProject(req.params.id));
-    if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_NO_FINAL_RENDER' });
-  }
-  const finishedOutside = finished ? { markedAt: new Date().toISOString(), ...(note ? { note } : {}) } : null;
-  await updateProject(req.params.id, { finishedOutside });
-  res.json(openProjectView(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 // Director's own word on whether the video is finished (`complete`, `in-progress`, or `auto`).

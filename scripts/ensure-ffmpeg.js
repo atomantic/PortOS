@@ -14,14 +14,16 @@
  * `--non-interactive` is for callers with no TTY (the update scripts): a Linux
  * install then uses `sudo -n` and gives up with a manual hint when passwordless
  * sudo is unavailable, instead of blocking on a password prompt nobody can answer.
- * Windows has no automated install; it prints a manual hint.
+ * Windows installs through winget (Gyan.FFmpeg) with every prompt and
+ * agreement answered, so a spawned child never waits on a person.
  *
  * Node builtins only: scripts/setup.js runs this on a clone with no node_modules.
  */
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { delimiter, join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
+import { FFMPEG_WINGET_ID, wingetFfmpegCandidates } from '../lib/wingetFfmpeg.js';
 
 /** True when `name` resolves to an executable file on PATH (PATHEXT-aware on win32). */
 export function commandExists(name, { platform = process.platform, env = process.env } = {}) {
@@ -48,8 +50,12 @@ function runCommand([command, ...args]) {
   return result.status === 0;
 }
 
+/** The winget package and the flags that keep winget from waiting on a prompt nobody can answer. */
+export const WINGET_FFMPEG_INSTALL = Object.freeze(['winget', 'install', '--id', FFMPEG_WINGET_ID, '--exact',
+  '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements']);
+
 const MANUAL_HINTS = {
-  win32: 'Install ffmpeg manually so media/video features work: winget install Gyan.FFmpeg (or https://ffmpeg.org/download.html), then restart PortOS.',
+  win32: 'winget (App Installer from the Microsoft Store) is not installed, so ffmpeg cannot be installed automatically.',
   darwin: 'Install Homebrew (https://brew.sh) then run: brew install ffmpeg',
   other: 'Unrecognized platform — install ffmpeg manually so media/video features work.'
 };
@@ -103,9 +109,11 @@ export function ensureFfmpeg({
   has = (name) => commandExists(name, { platform }),
   run = runCommand,
   canSudoNonInteractive = () => runCommand(['sudo', '-n', 'true']),
-  log = console.log
+  log = console.log,
+  // winget links the binary into a directory a PATH inherited from before the install lacks.
+  wingetInstalled = () => wingetFfmpegCandidates().some((candidate) => existsSync(candidate))
 } = {}) {
-  if (has('ffmpeg')) return 'present';
+  if (has('ffmpeg') || (platform === 'win32' && wingetInstalled())) return 'present';
   log('🎞️  ffmpeg not found — required for camera devices, video generation, and thumbnails.');
 
   if (platform === 'darwin') {
@@ -127,6 +135,10 @@ export function ensureFfmpeg({
       const installed = plan.commands.every((command) => run(command));
       if (!installed) log(`⚠️  ${manager.bin} install ffmpeg failed — install manually: ${isRoot ? '' : 'sudo '}${manager.bin} install ffmpeg`);
     }
+  } else if (platform === 'win32' && has('winget')) {
+    log('📦 Installing ffmpeg via winget...');
+    if (!run(WINGET_FFMPEG_INSTALL)) log('⚠️  winget install of ffmpeg failed');
+    if (wingetInstalled()) return 'installed';
   } else {
     log(`⚠️  ${MANUAL_HINTS[platform] ?? MANUAL_HINTS.other}`);
   }

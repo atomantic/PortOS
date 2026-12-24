@@ -34,6 +34,16 @@ An advertised tool schema must accept every submitted field, including the
 idempotency identifier for generation. If it changes incompatibly, PortOS
 refuses the submission rather than stripping input or trying a different tool.
 
+## Import a song by its link
+
+PortOS downloads the WAV through the signed-in PortOS Browser and checks the
+song ID before it imports the file. This can take several minutes, because Suno
+prepares a WAV on request. When Suno gives no WAV, PortOS takes the public audio,
+or the sound of the public video, in its compressed format. A private song needs
+the browser. A public link never spends a download unlock. When nothing works,
+the message names the step that failed: sign in only when it says so, otherwise
+try again, or download the WAV on Suno and upload it.
+
 ## DAW to Suno
 
 **Suno** in a DAW session (`/music/daw/:sessionId`) loops a sketch through Suno
@@ -69,8 +79,9 @@ and back.
      Suno Create**, then upload it yourself. This needs no browser automation.
 4. **Bring a result back.** Each upload's drafts are listed with their
    suno.com links. **Import to lane** imports a song (or any pasted Suno link)
-   as a track, the same way Music › Tracks imports one, and adds it as a lane.
-   The track keeps the Suno song ID. With **Match the session tempo** on,
+   as a new song or a new take of one (**Import as**, preset to the open track),
+   and adds it as a lane. The take keeps the Suno song ID, so the same song is
+   never stored twice. With **Match the session tempo** on,
    PortOS measures the song's tempo and sets the clip's playback rate to
    `session BPM / song BPM` when the two are within 15%. **Split vocals** then
    separates the imported song into vocal and instrumental lanes.

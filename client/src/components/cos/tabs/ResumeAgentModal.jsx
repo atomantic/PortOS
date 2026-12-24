@@ -10,6 +10,7 @@ import FilePickerButton from '../../ui/FilePickerButton';
 import { FormField } from '../../ui/FormField';
 import { effortAwareModelOptions, effortSurvivingModel, seedModelEffort } from '../../../lib/providers/providerModels';
 import { isAgentHandoff, agentHandoffReason } from '../../../lib/agentOutcome';
+import { resumePins } from '../../../lib/agentResumeOutcome';
 import AgentResultLine from '../AgentResultLine';
 
 export default function ResumeAgentModal({ agent, taskType = 'user', providers, providersLoaded = true, apps, onSubmit, onClose }) {
@@ -48,7 +49,7 @@ export default function ResumeAgentModal({ agent, taskType = 'user', providers, 
     outputSummary ? `\n## Last Output:\n\`\`\`\n${outputSummary}\n\`\`\`` : ''
   ].filter(Boolean).join('\n');
 
-  const [formData, setFormData] = useState(() => {
+  const [opened] = useState(() => {
     const provider = agent.metadata?.providerId || agent.metadata?.provider || '';
     // The agent being resumed may have run on a pre-split Antigravity id
     // (`gemini-3.6-flash-high`), which the Model select no longer lists. Seed the
@@ -67,6 +68,7 @@ export default function ResumeAgentModal({ agent, taskType = 'user', providers, 
       app: agent.metadata?.taskApp || agent.metadata?.app || ''
     };
   });
+  const [formData, setFormData] = useState(opened);
   const [screenshots, setScreenshots] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -100,10 +102,8 @@ export default function ResumeAgentModal({ agent, taskType = 'user', providers, 
     await onSubmit({
       description: `[Resume] ${taskDescription}`,
       context: fullContext,
-      model: formData.model,
-      provider: formData.provider,
+      ...resumePins(opened, formData),
       executionOptions: formData.executionOptions,
-      effort: formData.effort,
       app: formData.app,
       type: taskType,
       screenshots: screenshots.length > 0 ? screenshots.map(s => s.path) : undefined

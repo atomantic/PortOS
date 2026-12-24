@@ -3,6 +3,7 @@ import { KeyRound } from '../icons';
 import toast from '../ui/Toast';
 import { getAgentKeyStatus, setAgentKeyEnabled, rotateAgentKey } from '../../services/apiAuth.js';
 import { formatDateShort } from '../../lib/formatters';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // The agent API key lets a Claude Code / Codex session on this computer call
 // the PortOS API without the password: the server keeps a revocable session
@@ -10,6 +11,7 @@ import { formatDateShort } from '../../lib/formatters';
 export default function AgentKeyCard() {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(null);
+  const swapRef = useSwapFocus(status?.enabled);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +69,7 @@ export default function AgentKeyCard() {
               {busy === 'rotate' ? 'Rotating…' : 'Rotate'}
             </button>
             <button
+              ref={swapRef}
               type="button"
               onClick={() => run('off', () => setAgentKeyEnabled(false), 'Agent key revoked')}
               disabled={!!busy}
@@ -77,6 +80,7 @@ export default function AgentKeyCard() {
           </>
         ) : (
           <button
+            ref={swapRef}
             type="button"
             onClick={() => run('on', () => setAgentKeyEnabled(true), 'Agent key turned on')}
             disabled={!!busy}

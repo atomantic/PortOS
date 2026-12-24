@@ -38,6 +38,7 @@ export {
   makeRender,
   selectRenderPatch,
   deleteRenderPatch,
+  annotateRenderPatch,
 } from './logic.js';
 
 // Shared dispatcher (#2909). ensureSchema() runs inside the selector so the

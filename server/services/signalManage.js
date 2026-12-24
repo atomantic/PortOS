@@ -16,19 +16,31 @@ export async function listConversations(options = {}) {
     blocked: isBlocked({ conversationId: row.chatGuid, handles: [row.handle] }),
   }));
 }
+// Runs once the purge has committed, so the digests are rebuilt without the erased events.
+async function refreshDigests(days) {
+  if (!days.size) return;
+  const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+  await refreshDigestsAfterErase([...days]);
+}
+
 async function purge(conversationId, aliases = []) {
   const { deleteAutoTouchpoints } = await import('./tribe.js');
   await ensureSchema();
-  return withTransaction(async (client) => {
+  const erasedDays = new Set();
+  const purged = await withTransaction(async (client) => {
     const result = { deleted: 0, touchpoints: 0, auditRows: 0, conversationId };
     for (const id of new Set([conversationId, ...aliases])) {
-      result.deleted += (await humanActivity.deleteEvents({ source: 'signal', conversationId: id, client })).deleted;
+      const { deleted, days = [] } = await humanActivity.deleteEvents({ source: 'signal', conversationId: id, client });
+      result.deleted += deleted;
+      for (const day of days) erasedDays.add(day);
       const touchpoints = await deleteAutoTouchpoints({ signalConversationId: id, client });
       result.touchpoints += touchpoints.touchpoints;
       result.auditRows += touchpoints.auditRows;
     }
     return result;
   });
+  await refreshDigests(erasedDays);
+  return purged;
 }
 
 async function purgeInbox(blocklist) {
@@ -70,7 +82,8 @@ export function blockConversation(conversationId, { purgeExisting = false } = {}
 async function purgeHandles(keys) {
   const { deleteAutoTouchpoints } = await import('./tribe.js');
   await ensureSchema();
-  return withTransaction(async (client) => {
+  let erasedDays = new Set();
+  const result = await withTransaction(async (client) => {
     const { rows } = await client.query(
       `SELECT id, metadata->>'handle' AS handle, metadata->>'conversationId' AS conversation_id, participants
        FROM human_activity_events WHERE source = $1`,
@@ -84,7 +97,8 @@ async function purgeHandles(keys) {
     if (matching.length === 0) return { purged: 0, touchpoints: 0 };
 
     const ids = matching.map(({ id }) => id);
-    const { deleted: purged } = await humanActivity.deleteEvents({ source: 'signal', ids, client });
+    const { deleted: purged, days } = await humanActivity.deleteEvents({ source: 'signal', ids, client });
+    erasedDays = new Set(days);
     const conversations = new Set(matching.map((row) => row.conversation_id).filter(Boolean));
     if (conversations.size === 0) return { purged, touchpoints: 0 };
 
@@ -101,6 +115,8 @@ async function purgeHandles(keys) {
     }
     return { purged, touchpoints };
   });
+  await refreshDigests(erasedDays);
+  return result;
 }
 
 export function addBlockedHandles(handles, { purgeExisting = false } = {}) {

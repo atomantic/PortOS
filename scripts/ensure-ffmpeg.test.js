@@ -6,10 +6,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { commandExists, ensureFfmpeg } from './ensure-ffmpeg.js';
+import { wingetFfmpegCandidates } from '../lib/wingetFfmpeg.js';
 
 const SCRIPT = join(import.meta.dirname, 'ensure-ffmpeg.js');
 
@@ -18,7 +19,7 @@ const SCRIPT = join(import.meta.dirname, 'ensure-ffmpeg.js');
  * on PATH, `run` records each install command and installs ffmpeg when it
  * succeeds (so the final 'installed' check sees it), `failing` makes it fail.
  */
-function simulate({ platform, available = [], isRoot = false, nonInteractive = false, passwordlessSudo = true, failing = [] }) {
+function simulate({ platform, available = [], isRoot = false, nonInteractive = false, passwordlessSudo = true, failing = [], wingetInstalled = () => false }) {
   const present = new Set(available);
   const ran = [];
   const logs = [];
@@ -30,10 +31,11 @@ function simulate({ platform, available = [], isRoot = false, nonInteractive = f
     run: (command) => {
       ran.push(command.join(' '));
       if (failing.some((prefix) => command.join(' ').startsWith(prefix))) return false;
-      if (command.includes('ffmpeg') && command.some((part) => part === 'install' || part === '-S')) present.add('ffmpeg');
+      if ((command.includes('ffmpeg') || command.includes('Gyan.FFmpeg')) && command.some((part) => part === 'install' || part === '-S')) present.add('ffmpeg');
       return true;
     },
     canSudoNonInteractive: () => passwordlessSudo,
+    wingetInstalled,
     log: (line) => logs.push(line)
   });
   return { status, ran, logs: logs.join('\n') };
@@ -113,11 +115,41 @@ describe('ensureFfmpeg', () => {
     expect(result.status).toBe('unavailable');
   });
 
-  it('never attempts an install on Windows and says how to install by hand', () => {
+  it('installs through winget on Windows without any prompt', () => {
     const result = simulate({ platform: 'win32', available: ['winget', 'brew', 'apt-get'] });
+    expect(result.status).toBe('installed');
+    expect(result.ran).toEqual(['winget install --id Gyan.FFmpeg --exact --disable-interactivity --accept-source-agreements --accept-package-agreements']);
+  });
+
+  it('finds an earlier winget install that is not on PATH yet and runs nothing', () => {
+    const result = simulate({ platform: 'win32', available: ['winget'], wingetInstalled: () => true });
+    expect(result).toMatchObject({ status: 'present', ran: [] });
+  });
+
+  it('says what is missing on Windows without winget and runs nothing', () => {
+    const result = simulate({ platform: 'win32', available: ['brew'] });
     expect(result.status).toBe('unavailable');
     expect(result.ran).toEqual([]);
-    expect(result.logs).toContain('winget install Gyan.FFmpeg');
+    expect(result.logs).toContain('App Installer');
+  });
+});
+
+describe('wingetFfmpegCandidates', () => {
+  it('lists the Links alias for both scopes and the versioned package bin directory', () => {
+    const root = mkdtempSync(join(tmpdir(), 'winget-ffmpeg-'));
+    try {
+      const packages = join(root, 'Microsoft', 'WinGet', 'Packages');
+      mkdirSync(join(packages, 'Gyan.FFmpeg_Microsoft.Winget.Source_example', 'ffmpeg-8.0-full_build', 'bin'), { recursive: true });
+      mkdirSync(join(packages, 'Other.Tool_Microsoft.Winget.Source_example', 'build'), { recursive: true });
+      expect(wingetFfmpegCandidates({ LOCALAPPDATA: root, ProgramFiles: join(root, 'pf') })).toEqual([
+        join(root, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'),
+        join(root, 'pf', 'WinGet', 'Links', 'ffmpeg.exe'),
+        join(packages, 'Gyan.FFmpeg_Microsoft.Winget.Source_example', 'ffmpeg-8.0-full_build', 'bin', 'ffmpeg.exe'),
+      ]);
+      expect(wingetFfmpegCandidates({})).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

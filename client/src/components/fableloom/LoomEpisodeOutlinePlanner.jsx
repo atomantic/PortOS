@@ -17,6 +17,7 @@ import LoomAiRunStatus from './LoomAiRunStatus';
 import OutlineBeat from './OutlineBeat';
 import OutlineValidationResult from './OutlineValidationResult';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 const TELEPLAY_SYNC_ISSUE_CODES = new Set([
   'TELEPLAY_SCENE_MEMBERSHIP_MISMATCH',
   'TELEPLAY_START_MISMATCH',
@@ -47,6 +48,7 @@ export default function LoomEpisodeOutlinePlanner({
   expanding = false,
 }) {
   const [outline, setOutline] = useState(() => cloneOutline(episode.storyOutline));
+  const swapRef = useSwapFocus(!!outline);
   const lastServerOutline = useRef({ episodeId: episode.id, outline: episode.storyOutline });
   const publishedOutline = useRef(null);
   const [dirty, setDirty] = useState(false);
@@ -195,6 +197,7 @@ export default function LoomEpisodeOutlinePlanner({
 
       {!outline ? (
         <button
+          ref={swapRef}
           type="button"
           onClick={generateOutline}
           disabled={actionsBusy}
@@ -225,6 +228,7 @@ export default function LoomEpisodeOutlinePlanner({
               />
             ) : (
               <button
+                ref={swapRef}
                 type="button"
                 onClick={() => setConfirmRefresh(true)}
                 disabled={actionsBusy}

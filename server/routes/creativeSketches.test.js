@@ -35,7 +35,8 @@ describe('creative sketch API', () => {
     agent();
     expect((await request(app).get('/api/creative-sketches?source=commission&unrated=true&limit=12')).status).toBe(200);
     expect(f.list).toHaveBeenCalledExactlyOnceWith({ source: 'commission', unrated: true, limit: 12 });
-    expect((await request(app).post(`${url}/rating`).send({ rating: 'good' })).status).toBe(200);
+    expect((await request(app).post(`${url}/rating`).send({ rating: 'good', tags: ['more-experimental'] })).status).toBe(200);
+    expect(f.rate).toHaveBeenCalledExactlyOnceWith(id, { rating: 'good', tags: ['more-experimental'] });
     expect((await request(app).post(`${url}/decision`).send({ action: 'park' })).status).toBe(200);
   });
 

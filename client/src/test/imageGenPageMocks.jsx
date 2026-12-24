@@ -99,6 +99,7 @@ export const state = {
   stylePresets: [],
   getGalleryImages: vi.fn(async () => []),
   listMediaJobs: vi.fn(async () => []),
+  listQueueMediaJobs: vi.fn(async () => []),
   locationSearch: '',
   initImagePickerProps: null,
   referenceImagePickerProps: null,
@@ -157,6 +158,7 @@ export function resetImageGenMockState() {
   state.stylePresets = [];
   state.getGalleryImages.mockReset().mockResolvedValue([]);
   state.listMediaJobs.mockReset().mockResolvedValue([]);
+  state.listQueueMediaJobs.mockReset().mockResolvedValue([]);
   state.locationSearch = '';
   state.initImagePickerProps = null;
   state.referenceImagePickerProps = null;
@@ -199,7 +201,9 @@ vi.mock('../services/apiInstances.js', () => ({
   getInstances: vi.fn(async () => ({ peers: state.peers })),
 }));
 vi.mock('../services/apiMediaJobs.js', () => ({
+  // The page must read the active queue only; the full archive list stays a guard spy.
   listMediaJobs: (...args) => state.listMediaJobs(...args),
+  listQueueMediaJobs: (...args) => state.listQueueMediaJobs(...args),
   getMediaJob: vi.fn(async () => ({ status: 'queued' })),
 }));
 vi.mock('../services/apiMedia.js', () => ({ lookupMediaUsages: vi.fn(async () => ({ items: {} })) }));

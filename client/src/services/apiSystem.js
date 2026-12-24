@@ -62,6 +62,14 @@ export const runSystemResourceReport = (options = {}) => request('/system-resour
   method: 'POST',
   ...options,
 });
+// The last low-space check. Reading it starts no scan; `scanSpaceRecovery` does.
+export const getSpaceRecovery = (options = {}) => request('/system-resources/recovery', options);
+export const scanSpaceRecovery = (options = {}) => request('/system-resources/recovery/scan', { method: 'POST', ...options });
+export const recoverSpace = (ids, options = {}) => request('/system-resources/recovery', {
+  method: 'POST',
+  body: JSON.stringify({ ids }),
+  ...options,
+});
 // Runs one Spotlight index query per code/data folder (macOS), so only on an explicit tap.
 export const checkSpotlightIndexing = (options = {}) => request('/system-resources/spotlight', {
   method: 'POST',
@@ -404,6 +412,7 @@ export const getBackupStatus = (options) => request('/backup/status', options);
 export const triggerBackup = (options) => request('/backup/run', { method: 'POST', ...options });
 export const getBackupSnapshots = (options) => request('/backup/snapshots', options);
 export const restoreBackup = (data, options = {}) => request('/backup/restore', { method: 'POST', body: JSON.stringify(data), ...options });
+export const dismissFileRestore = (id, options) => request(`/backup/restore/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export async function downloadBackupSnapshot(snapshotId, source) {
   // The server names the file the same way; deriving it here too lets the save
   // picker open BEFORE the fetch, while the click's transient user activation is

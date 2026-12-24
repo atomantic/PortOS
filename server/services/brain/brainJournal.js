@@ -27,7 +27,7 @@ import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../lib/fileUtils
 import { createMutex } from '../../lib/asyncMutex.js';
 import { createSettingsStore } from '../../lib/settingsStore.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { replaceMarkedSection } from '../../lib/markedSection.js';
+import { hasMarkedSection, replaceMarkedSection } from '../../lib/markedSection.js';
 import * as brainStorage from './brainStorage.js';
 import { brainEvents, now } from './brainStorage.js';
 import * as obsidian from '../obsidian.js';
@@ -87,7 +87,6 @@ function invalidateObsidianLocations() {
 }
 
 export const _clearObsidianLocationsCacheForTest = invalidateObsidianLocations;
-export const withLiveRestore = restore => storeMutex(() => restore(invalidateObsidianLocations));
 
 async function loadObsidianLocations() {
   const nowMs = Date.now();
@@ -412,6 +411,10 @@ export async function appendJournal(date, text, { source = 'text' } = {}) {
  * so a re-run replaces just the auto section and typed/dictated text stays
  * primary. Passing an empty `body` removes the section.
  *
+ * A full rewrite (setJournalContent) stores the whole day, section included, as
+ * one 'edit' segment. That copy is updated too, so removed text does not stay in
+ * the record and sync to the user's other machines.
+ *
  * Rides the same brainStorage.upsertWithId path as every other journal write
  * (via putEntry), so the edit federates + re-embeds through brainMemoryBridge.
  * Returns the updated entry, or null when there was nothing to write (no
@@ -423,13 +426,21 @@ export async function upsertAutoSection(date, body, markers) {
   const entry = await storeMutex(() => putEntry(date, (existing) => {
     const base = existing || newEntry(date);
     const nextContent = replaceMarkedSection(base.content || '', body, markers);
+    const segments = Array.isArray(base.segments) ? base.segments : [];
+    const nextSegments = segments
+      .map((segment) => (hasMarkedSection(segment?.text, markers)
+        ? { ...segment, text: replaceMarkedSection(segment.text, body, markers) }
+        : segment))
+      .filter((segment, i) => segment === segments[i] || segment.text);
+    const sameSegments = nextSegments.length === segments.length
+      && nextSegments.every((segment, i) => segment?.text === segments[i]?.text);
     // Idempotent re-run against an unchanged day: skip the write, sync-log
     // append, and Obsidian round-trip entirely.
-    if (existing && nextContent === (base.content || '')) return null;
+    if (existing && sameSegments && nextContent === (base.content || '')) return null;
     // Nothing to persist: no prior entry and the draft produced no section.
     if (!existing && !nextContent.trim()) return null;
     changed = true;
-    return { ...base, content: nextContent };
+    return { ...base, content: nextContent, ...(sameSegments ? {} : { segments: nextSegments }) };
   }));
   if (!changed) return entry;
   scheduleObsidianSync(entry);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
@@ -141,6 +141,43 @@ describe('Catalog3dPanel', () => {
     expect(attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mapKey: 'a.png' });
     expect(attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mapKey: 'b.png' });
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows a failed check in full with a one-tap remake by the model that made it, previewed before sending', async () => {
+    await mountReady();
+    expect(screen.getAllByText('The depth map is nearly flat.')[0].className).not.toMatch(/line-clamp/);
+    // Codex made the failed map and is still enabled, so the remake uses it, from the current front view.
+    fireEvent.click(screen.getByRole('button', { name: 'Make another with Codex' }));
+    expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mode: 'codex' }));
+  });
+
+  it('sends one local remake at a time, like Make and Local', async () => {
+    let finish;
+    generateCatalogSurfaceMap.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const localFailed = { ...depth('local-bad.png', 'front.png', { ok: false, reasons: ['Too flat.'] }) };
+    localFailed.library = { ...localFailed.library, map: { ...localFailed.library.map, source: { mode: 'local-depth' } } };
+    await mountReady({ media: [...media, localFailed] });
+    const remake = screen.getByRole('button', { name: 'Make another with Depth Anything' });
+    fireEvent.click(remake);
+    await waitFor(() => expect(remake).toBeDisabled());
+    fireEvent.click(remake);
+    expect(screen.getAllByRole('button', { name: /Make another with/ }).every((b) => b.disabled)).toBe(true);
+    expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ jobId: 'job' }));
+    expect(remake).not.toBeDisabled();
+  });
+
+  it('asks to detach a map in a full-width row under its image, and detaches on confirm', async () => {
+    const onDetach = vi.fn();
+    await mountReady({ onDetach });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Detach' })[0]);
+    const confirm = screen.getByRole('group', { name: 'Confirm media detach' });
+    expect(confirm.parentElement.className).toMatch(/border-t/);
+    expect(screen.getAllByRole('button', { name: 'Detach' }).length).toBeGreaterThan(0);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Detach' }));
+    expect(onDetach).toHaveBeenCalledWith('good-depth.png', 'reference');
   });
 
   it('asks for camera height and field of view on an environment view', async () => {

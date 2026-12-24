@@ -636,7 +636,7 @@ describe('heading hierarchy and section labels', () => {
     expect(screen.getByRole('heading', { level: 4, name: 'Approval gates' })).toBeInTheDocument();
 
     const sections = [...container.querySelectorAll('section[aria-labelledby]')];
-    expect(sections).toHaveLength(7);
+    expect(sections).toHaveLength(8);
     for (const section of sections) {
       const target = document.getElementById(section.getAttribute('aria-labelledby'));
       expect(target).not.toBeNull();
@@ -660,5 +660,17 @@ describe('active autonomy mode text contrast tokens', () => {
     expect(execute).toHaveAttribute('aria-pressed', 'true');
     expect(execute).toHaveClass('text-port-on-success');
     expect(execute).not.toHaveClass('text-white');
+  });
+});
+
+describe('disk space and performance settings', () => {
+  it('leaves automatic clearing off until the user grants it, and saves only that field', async () => {
+    api.updateCosConfig.mockResolvedValue({ ...config, resourceGuard: { enabled: true, minFreeGb: 20, performanceAlerts: true, autoClearCaches: true } });
+    renderConfig();
+    expect(screen.getByRole('checkbox', { name: 'Watch this machine' })).toBeChecked();
+    const grant = screen.getByRole('checkbox', { name: 'Clear caches automatically' });
+    expect(grant).not.toBeChecked();
+    fireEvent.click(grant);
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({ resourceGuard: { autoClearCaches: true } }, { silent: true }));
   });
 });

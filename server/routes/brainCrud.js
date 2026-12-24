@@ -9,6 +9,7 @@ import { Router } from '../lib/http/index.js';
 import * as brainService from '../services/brain/brain.js';
 import * as brainStorage from '../services/brain/brainStorage.js';
 import { openConversationStory } from '../services/brain/conversationStory.js';
+import { searchMemoryPage } from '../services/brain/conversationText.js';
 import { listOwnWriting } from '../services/chatgptImport.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -28,7 +29,7 @@ import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js'
 
 const router = Router();
 
-async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey }) {
+async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey, alwaysPaged = false }) {
   // If cursor or search is passed, use stable cursor pagination
   const isCursorOrSearch = req.query.cursor !== undefined || req.query.search !== undefined;
   if (isCursorOrSearch) {
@@ -44,7 +45,7 @@ async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey }) {
   // Legacy paths: unpaginated or offset/limit envelope
   const legacyQuery = validateRequest(entityLegacyListQuerySchema, req.query);
   const records = await fetchLegacy(legacyQuery);
-  if (!isPaginationRequested(legacyQuery)) {
+  if (!alwaysPaged && !isPaginationRequested(legacyQuery)) {
     return res.json(records);
   }
 
@@ -246,13 +247,16 @@ router.get('/memories', asyncHandler(async (req, res) => {
   if (req.query.yourWriting !== undefined) {
     const query = validateRequest(yourWritingQuerySchema, req.query);
     const words = await listOwnWriting();
-    const page = await brainStorage.getEntityPage('memories', { ...query, sourceRefs: words });
+    const page = await searchMemoryPage({ ...query, sourceRefs: words });
     return res.json({ ...page, items: page.items.map((item) => ({ ...item, longestMessageWords: words.get(item.sourceRef) })) });
   }
+  if (req.query.search !== undefined) return res.json(await searchMemoryPage(validateRequest(entityQuerySchema, req.query)));
   await handleEntityList(req, res, {
     type: 'memories',
     fetchLegacy: () => brainStorage.getMemoryEntries(),
-    fallbackKey: 'memories'
+    fallbackKey: 'memories',
+    // Memory bodies are large: no unpaged read.
+    alwaysPaged: true
   });
 }));
 

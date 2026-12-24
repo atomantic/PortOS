@@ -10,6 +10,7 @@ import { getCredentialInventory, saveCredential } from '../../services/apiSystem
 const SOURCE_LABEL = {
   settings: 'Settings',
   'env-file': '.env',
+  'env-file-unread': '.env (not read)',
   env: 'Configured externally',
   cli: 'CLI / keychain',
   config: 'Instance config',
@@ -123,6 +124,14 @@ export function CredentialsTab() {
                   )}
                 </div>
               </div>
+
+              {credential.source === 'env-file-unread' && (
+                <p className="text-xs text-amber-300/90">
+                  A key is in .env, but this feature does not read it from there.
+                  {' '}
+                  {credential.editable ? 'Save it here.' : 'Add it on the provider instead.'}
+                </p>
+              )}
 
               {credential.unavailableFeatures?.length > 0 && (
                 <p className="text-xs text-amber-300/90">

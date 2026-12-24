@@ -8,7 +8,7 @@
 
 import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
 import { memo } from 'react';
-import { Music, Trash2 } from '../icons';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
@@ -84,7 +84,7 @@ export const SegmentLookChip = memo(function SegmentLookChip({ look, onClear }) 
   return (
     <div className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
       <span>Look: {name}</span>
-      <button type="button" onClick={onClear} aria-label="Clear this segment's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
+      <button type="button" onClick={onClear} aria-label="Clear this clip's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
     </div>
   );
 });
@@ -94,19 +94,50 @@ export const RemoveButton = memo(function RemoveButton({ label, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="w-full px-2 py-1.5 bg-port-error/20 hover:bg-port-error/40 text-port-error text-xs rounded flex items-center justify-center gap-1"
+      className="w-full px-2 py-1.5 bg-port-error/20 hover:bg-port-error/40 text-port-error text-xs rounded flex items-center justify-center gap-1 pointer-coarse:min-h-11"
     >
       <Trash2 className="w-3 h-3" /> {label}
     </button>
   );
 });
 
+// Stays focusable at the ends of the lane (`aria-disabled`), so stepping or moving never drops the focus.
+function LaneButton({ end, onClick, className = '', ...rest }) {
+  return (
+    <button
+      type="button"
+      aria-disabled={end || undefined}
+      onClick={() => { if (!end) onClick(); }}
+      className={`inline-flex items-center justify-center gap-1 rounded border border-port-border px-2 py-1.5 text-xs text-gray-300 hover:text-white hover:bg-port-border/50 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed pointer-coarse:min-h-11 ${className}`}
+      {...rest}
+    />
+  );
+}
+
+/**
+ * Which clip is selected, and the way to its neighbours: at a low zoom a clip can be a few pixels wide, too
+ * narrow to hit with a finger.
+ */
+function ClipStepper({ position, onStep }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <LaneButton end={position.index === 0} onClick={() => onStep(-1)} aria-label="Previous clip" title="Previous clip" className="pointer-coarse:min-w-11">
+        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+      </LaneButton>
+      <span role="status" className="text-xs text-gray-300 tabular-nums">Clip {position.index + 1} of {position.count}</span>
+      <LaneButton end={position.index === position.count - 1} onClick={() => onStep(1)} aria-label="Next clip" title="Next clip" className="pointer-coarse:min-w-11">
+        <ChevronRight className="w-4 h-4" aria-hidden="true" />
+      </LaneButton>
+    </div>
+  );
+}
+
 // Mirrors MAX_STILL_SEC / MIN_MEDIA_SEC on the server.
 const MIN_ENTRY_SEC = 0.05;
 const MAX_ENTRY_SEC = 600;
 const MAX_VOLUME = 4;
 
-export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFor, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, bedName, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -122,14 +153,15 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
       <h2 id="timeline-inspector-heading" className="text-xs uppercase text-gray-500 tracking-wide">Inspector</h2>
 
       {!selected && (
-        <div className="text-xs text-gray-500">Select a block on the timeline to edit it.</div>
+        <div className="text-xs text-gray-500">Select a clip, overlay or audio track on the timeline to edit it.</div>
       )}
 
+      {selectedSegment && <ClipStepper position={position} onStep={onStep} />}
+
       {selectedSegment && isSegmentMissing(selectedSegment) && (
-        <div role="alert" className="text-xs text-port-error space-y-2">
-          <p>Source missing — it may have been deleted from the gallery. Remove this block from the timeline.</p>
-          <RemoveButton label="Remove" onClick={() => removeFromLane('segment', selectedSegment._key)} />
-        </div>
+        <p role="alert" className="text-xs text-port-error">
+          Source missing — it may have been deleted from the gallery. Remove this clip from the timeline.
+        </p>
       )}
 
       {selectedSegment && !isSegmentMissing(selectedSegment) && selectedSegment.type === 'clip' && (
@@ -177,7 +209,6 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             onCommit={(n) => patchLane('segment', selectedSegment._key, () => ({ volume: n }))}
           />
           <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }))} />
-          <RemoveButton label="Remove from timeline" onClick={() => removeFromLane('segment', selectedSegment._key)} />
         </>
       )}
 
@@ -196,6 +227,19 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)))}
           />
           <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }))} />
+        </>
+      )}
+
+      {selectedSegment && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <LaneButton end={position.index === 0} onClick={() => onMove(-1)}>
+              <ArrowLeft className="w-3 h-3" aria-hidden="true" /> Move earlier
+            </LaneButton>
+            <LaneButton end={position.index === position.count - 1} onClick={() => onMove(1)}>
+              Move later <ArrowRight className="w-3 h-3" aria-hidden="true" />
+            </LaneButton>
+          </div>
           <RemoveButton label="Remove from timeline" onClick={() => removeFromLane('segment', selectedSegment._key)} />
         </>
       )}
@@ -232,7 +276,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
         <>
           <div className="flex items-center gap-2 text-[11px] text-gray-300">
             <Music className="w-3 h-3 text-gray-500" aria-hidden="true" />
-            <span className="truncate" title={selectedBed.assetFile}>{selectedBed.assetFile}</span>
+            <span className="truncate" title={selectedBed.assetFile}>{bedName(selectedBed)}</span>
           </div>
           <NumberField id="bed-start" label="Start (s)" value={selectedBed.startSec}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }))} />
@@ -250,7 +294,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             duration={selectedBed.durationSec}
             onCommit={(patch) => patchLane('audio', selectedBed._key, (tr) => fitFadePatch(tr, patch, tr.durationSec))}
           />
-          <RemoveButton label="Remove bed" onClick={() => removeFromLane('audio', selectedBed._key)} />
+          <RemoveButton label="Remove audio track" onClick={() => removeFromLane('audio', selectedBed._key)} />
         </>
       )}
 
@@ -260,7 +304,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
           label="Clip audio (×)"
           value={clipVolume ?? 1}
           max={MAX_VOLUME}
-          hint="Scales every video segment's own audio"
+          hint="Scales every clip's own audio"
           onCommit={(n) => updateLanes((prev) => ({ ...prev, audio: { ...prev.audio, clipVolume: n } }))}
         />
       </div>

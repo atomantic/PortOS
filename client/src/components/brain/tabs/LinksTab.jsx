@@ -302,7 +302,7 @@ export default function LinksTab({ onRefresh }) {
                     {Icon && <Icon size={14} />}
                     {tab.label}
                     {tab.count !== undefined && (
-                      <span className="text-xs opacity-60">({tab.count})</span>
+                      <span className="text-xs">({tab.count})</span>
                     )}
                   </button>
                 );

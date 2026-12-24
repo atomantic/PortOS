@@ -14,7 +14,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
 import {
-  applyMemoryOperations, liveEntries, MAX_MEMORY_ENTRIES, memoryReplySchema, withEntries,
+  applyMemoryOperations, askQuestion, liveEntries, MAX_MEMORY_ENTRIES, memoryReplySchema, memoryTextSchema, withEntries,
 } from '../../lib/digitalTwin/tasteMemory.js';
 import { buildTasteMemoryPrompt, chooseReactions } from '../../lib/digitalTwin/tasteMemoryPrompt.js';
 import { resolveTasteMemorySettings } from '../../lib/digitalTwin/tasteMemorySettings.js';
@@ -97,10 +97,20 @@ export function updateTasteEntry(id, { pinned, ...stated }) {
     }
     return question.about;
   };
-  return changeEntry(id, ({ answers, about, ...entry }) => ({
+  return changeEntry(id, ({ answers, about, why, ...entry }) => ({
     ...entry, ...(pinned === undefined ? {} : { pinned }), ...stated,
     ...(Object.keys(stated).length ? { source: 'owner', confidence: 3 } : {}),
   }), answered);
+}
+
+/** Put one question of the Persistent Mind to the user, next to those of a learning run. */
+export async function askTasteQuestion({ domain, text, why }) {
+  await changeTasteMemory((memory) => {
+    const next = askQuestion(memory, { id: uuidv4(), domain, text: memoryTextSchema.parse(text), why, at: now() });
+    if (!next) throw new ServerError('Three questions are open already, or the owner has seen this one.', { status: 409, code: 'TASTE_QUESTION' });
+    return next;
+  });
+  changed();
 }
 
 export const deleteTasteEntry = (id) => changeEntry(id, removed);

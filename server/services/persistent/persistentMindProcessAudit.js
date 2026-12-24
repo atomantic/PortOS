@@ -29,12 +29,9 @@ const getAgentRecord = async id => (await import('../cos/cosAgentLifecycle.js'))
 const STORE = join(PATHS.cos, 'persistent-mind-process-audit.json');
 const serialize = createFileWriteQueue();
 
-/** Live file restore fence: drains in-flight ledger writes and holds new ones until the restore settles. */
-export const withLiveRestore = (restore) => serialize(() => restore());
-
-// A cold agent index loads under a backup publication lease, which waits out
-// the snapshot cut a live restore holds while it drains this queue. Warm it
-// before taking a queue turn so no turn blocks on the cut and stalls the drain.
+// A cold agent index loads under a backup publication lease, which waits while a
+// backup holds its snapshot cut. Warm it before taking a queue turn so no turn
+// blocks on the cut.
 async function serializeWithAgentIndex(work) {
   await loadAgentIndex();
   return serialize(work);

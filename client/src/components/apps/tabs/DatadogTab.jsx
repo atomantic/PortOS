@@ -27,7 +27,7 @@ export default function DatadogTab({ app }) {
   useEffect(() => {
     // Always reset on instance change so the previous app's site doesn't linger.
     setDdSite(null);
-    if (!dd?.instanceId) return;
+    if (!dd?.enabled || !dd.instanceId) return;
     let cancelled = false;
     getDatadogInstances({ silent: true }).then(res => {
       if (cancelled) return;
@@ -35,7 +35,7 @@ export default function DatadogTab({ app }) {
       if (inst?.site) setDdSite(inst.site);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [dd?.instanceId]);
+  }, [dd?.enabled, dd?.instanceId]);
 
   const fetchErrors = useCallback(async () => {
     if (!dd?.enabled || !dd?.instanceId || !dd?.serviceName || !dd?.environment) { setLoading(false); return; }

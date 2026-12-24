@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: vi.fn() }));
 vi.mock('./apps.js', () => ({ getAppById: vi.fn() }));
 vi.mock('./perpetualWork.js', () => ({ detectActionableWork: vi.fn() }));
-vi.mock('./quotaBurnInvoke.js', () => ({ resolveQuotaBurnStep: vi.fn() }));
+vi.mock('./scheduledStepInvoke.js', () => ({ resolveScheduledStep: vi.fn() }));
 vi.mock('./quotaBurnStore.js', () => ({ getQuotaBurnConfig: vi.fn() }));
 vi.mock('./quotaBurnCompletions.js', () => ({ recordQuotaBurnJobCompletion: vi.fn() }));
 import { getAllTasks } from './cos/cosTaskStore.js';
 import { getAppById } from './apps.js';
 import { detectActionableWork } from './perpetualWork.js';
-import { resolveQuotaBurnStep } from './quotaBurnInvoke.js';
+import { resolveScheduledStep } from './scheduledStepInvoke.js';
 import { getQuotaBurnConfig } from './quotaBurnStore.js';
 import { recordQuotaBurnJobCompletion } from './quotaBurnCompletions.js';
 import { nextQuotaBurnSequenceJob, completeQuotaBurnSequenceStep, heldForDeepCheckpoint } from './quotaBurnSequence.js';
@@ -22,7 +22,7 @@ beforeEach(() => {
   getAllTasks.mockResolvedValue({ cos: { tasks: [] }, user: { tasks: [] } });
   getQuotaBurnConfig.mockResolvedValue({ families: { codex: family } });
   getAppById.mockResolvedValue({ id: 'app-1', taskTypeOverrides: { 'claim-issue': { taskMetadata: { issueAuthorFilter: 'collaborators', issueExcludeLabels: ['hold'] } } } });
-  resolveQuotaBurnStep.mockResolvedValue({ ref: { taskType: 'claim-issue', appId: 'app-1' }, interval: { perpetual: true, taskMetadata: { issueAuthorFilter: 'self' } } });
+  resolveScheduledStep.mockResolvedValue({ ref: { taskType: 'claim-issue', appId: 'app-1' }, interval: { perpetual: true, taskMetadata: { issueAuthorFilter: 'self' } } });
   detectActionableWork.mockResolvedValue({ hasDetector: true, actionable: true, count: 2 });
   recordQuotaBurnJobCompletion.mockImplementation(async (f, j) => ({ [`${f}:${j}`]: 'done' }));
 });
@@ -31,7 +31,7 @@ describe('maintenance sequence workflow', () => {
   // later step in the family stopped running for good.
   it('passes an audit that does not apply to its app instead of stalling the family on it', async () => {
     const onlyAudits = { id: 'codex', sequence: true, jobs: [audit, docs] };
-    resolveQuotaBurnStep.mockImplementation(async (job) => (job.id === 'audit'
+    resolveScheduledStep.mockImplementation(async (job) => (job.id === 'audit'
       ? { unavailable: { code: 'not-applicable', reason: 'does not apply' } } : {}));
     const ctx = { completions: {}, reservations: {}, catalog: {} };
     expect(await nextQuotaBurnSequenceJob(onlyAudits, ctx)).toEqual({ job: docs });
