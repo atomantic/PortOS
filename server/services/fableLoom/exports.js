@@ -20,6 +20,7 @@ import { createZip } from '../../lib/zipWriter.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { exportOptionsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
+import { withFiledRenderRecord } from '../../lib/fableLoom/fableLoomClips.js';
 import { computeGraphLayers } from '../../lib/fableLoom/fableLoomGraph.js';
 import { isAssetSafeForLiveVoice } from '../../lib/fableLoom/fableLoomPlayback.js';
 import {
@@ -147,19 +148,10 @@ async function prune() {
 }
 
 function assetProvenance(loom, node, request) {
-  const assets = node.playbackAssets;
-  const perAsset = assets?.visualConditioningByAsset || {};
-  // Each render replaces the node's latest manifest and leaves the previous one
-  // in the per-asset map, which holds one image manifest: the current still's.
-  const imageConditioning = node.visualConditioning?.capability?.kind === 'image'
-    ? node.visualConditioning : Object.values(perAsset).find(m => m?.capability?.kind === 'image');
-  const typedVideo = perAsset[request.sourceId]?.capability?.kind === 'video'
-    ? perAsset[request.sourceId] : null;
-  const hasTypedPlayback = assets?.entryVideoHistoryId || assets?.holdLoopVideoHistoryIds?.length
-    || Object.keys(assets?.exitByTransition || {}).length;
-  const legacyVideo = !hasTypedPlayback && node.videoHistoryId === request.sourceId
-    && node.visualConditioning?.capability?.kind === 'video' ? node.visualConditioning : null;
-  const conditioning = request.kind === 'image' ? imageConditioning : typedVideo || legacyVideo;
+  const records = withFiledRenderRecord(node).playbackAssets?.visualConditioningByAsset || {};
+  const record = request.kind === 'image'
+    ? Object.values(records).find(({ capability }) => capability?.kind === 'image') : records[request.sourceId];
+  const conditioning = record?.capability?.kind === request.kind ? record : null;
   const approved = request.kind === 'image' ? node.visualCanon?.storyboardImageApproved === true
     : typeof loom.productionStatus?.deliveryApprovedAt === 'string'
       && Number.isFinite(Date.parse(loom.productionStatus.deliveryApprovedAt));
