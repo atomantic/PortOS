@@ -969,7 +969,10 @@ export async function linkMemory(personId, memoryId, note = '') {
     `INSERT INTO tribe_memory_links (person_id, memory_id, note)
      VALUES ($1, $2, $3)
      ON CONFLICT (person_id, memory_id)
-     DO UPDATE SET note = EXCLUDED.note
+     DO UPDATE SET note = CASE
+       WHEN COALESCE(BTRIM(EXCLUDED.note), '') = '' THEN tribe_memory_links.note
+       ELSE EXCLUDED.note
+     END
      RETURNING *`,
     [personId, memoryId, note],
   ).catch((err) => {
