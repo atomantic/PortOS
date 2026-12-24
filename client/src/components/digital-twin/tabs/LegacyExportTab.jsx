@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Download, Archive, RefreshCw, Package, AlertTriangle } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { getLegacyExportPreview, downloadLegacyExport } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
@@ -28,6 +29,9 @@ function describeCounts(meta) {
 export default function LegacyExportTab() {
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState(null);
+  const refreshRef = useSwapFocus(Boolean(previewError));
+  // The sections the user could choose from so far.
+  const offered = useRef([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState([]);
   const [generating, setGenerating] = useState(false);
@@ -40,13 +44,13 @@ export default function LegacyExportTab() {
     try {
       const data = await getLegacyExportPreview({ silent: true });
       setPreview(data);
-      // Default selection: every present section.
-      if (data?.sections) {
-        setSelected(Object.entries(data.sections).filter(([, m]) => m.present).map(([k]) => k));
-      }
+      // A section that is new here starts selected; the others keep the user's choice.
+      const present = Object.entries(data?.sections ?? {}).filter(([, m]) => m.present).map(([k]) => k);
+      const before = offered.current;
+      offered.current = present;
+      setSelected(prev => present.filter(k => prev.includes(k) || !before.includes(k)));
     } catch (err) {
-      // A failed read must not render as "No identity data available yet" (an empty state).
-      setPreview(null);
+      // The last preview and the choices stay.
       setPreviewError(err);
     }
     setLoading(false);
@@ -99,7 +103,7 @@ export default function LegacyExportTab() {
     warnPdfTextSubstitutions(download.textSubstitutions);
   };
 
-  if (loading) {
+  if (loading && !preview) {
     return (
       <div className="flex items-center justify-center h-64">
         <BrailleSpinner text="Loading" />
@@ -129,17 +133,20 @@ export default function LegacyExportTab() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold text-white">Sections ({selectedPresent.length})</h2>
           <button
+            ref={refreshRef}
             onClick={loadPreview}
             className="flex items-center gap-1.5 text-xs py-1 px-2 min-h-[32px] text-gray-400 hover:text-white"
             title="Re-scan sections"
           >
-            <RefreshCw size={14} /> Refresh
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
         </div>
 
-        {previewError ? (
-          <ListLoadError what="legacy bundle sections" error={previewError} onRetry={loadPreview} />
-        ) : presentSections.length === 0 ? (
+        {previewError && (
+          <ListLoadError what="legacy bundle sections" error={previewError} onRetry={loadPreview} className="mb-4" />
+        )}
+        {/* A failed read is not "no identity data". */}
+        {preview && (presentSections.length === 0 ? (
           <p className="text-sm text-gray-500 py-4 text-center">
             No identity data available yet — build out your Digital Twin to populate the bundle.
           </p>
@@ -168,7 +175,7 @@ export default function LegacyExportTab() {
               );
             })}
           </div>
-        )}
+        ))}
 
         {/* Estimated size */}
         {preview && (
