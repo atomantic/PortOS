@@ -15,6 +15,7 @@ vi.mock('../../services/socket', () => ({
 
 import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
+import toast from '../ui/Toast';
 import LoomEpisodeFeedback from './LoomEpisodeFeedback';
 
 const loom = { id: 'loom-1', name: 'Example Loom' };
@@ -68,6 +69,18 @@ describe('LoomEpisodeFeedback', () => {
     await user.click(screen.getByRole('button', { name: 'Apply AI feedback' }));
     await waitFor(() => expect(feedbackLoomEpisode).toHaveBeenCalledTimes(1));
     expect(feedbackLoomEpisode.mock.calls[0][2]).not.toHaveProperty('providerId');
+  });
+
+  it('says how many edits were left out because the text had changed', async () => {
+    feedbackLoomEpisode.mockResolvedValue({ loom, changedScenes: 0, appliedEdits: 0, skippedEdits: 2 });
+    const success = vi.spyOn(toast, 'success');
+    const user = userEvent.setup();
+    render(<LoomEpisodeFeedback open loom={loom} episode={episode} onLoomUpdate={vi.fn()} />);
+    await user.type(screen.getByLabelText('What should change?'), 'Tighten the ending.');
+    await user.click(screen.getByRole('button', { name: 'Apply AI feedback' }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith(
+      'No edits applied. 2 edits were left out because the text had changed',
+    ));
   });
 
   it('keeps the AI action disabled until feedback text exists', async () => {

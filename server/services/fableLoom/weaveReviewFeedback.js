@@ -121,6 +121,24 @@ const normalizeFeedbackPatch = (content, episode) => {
   return { episodePatch, scenePatches };
 };
 
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Write the model's edits onto the stored record, keeping every field that was
+ * saved after the model read it: the model wrote from the older text.
+ */
+const applyUnsavedFields = (target, read, patch, fields, tally) => {
+  for (const key of fields) {
+    if (!Object.hasOwn(patch, key) || sameValue(patch[key], read[key]) || sameValue(patch[key], target[key])) continue;
+    if (!sameValue(target[key], read[key])) {
+      tally.skipped += 1;
+      continue;
+    }
+    target[key] = patch[key];
+    tally.applied += 1;
+  }
+};
+
 /**
  * Apply one natural-language author instruction to an existing episode. The
  * prompt asks for sparse edits, so omitted fields preserve their authored
@@ -152,24 +170,24 @@ export async function feedbackEpisode(loomId, episodeId, {
   });
 
   const { episodePatch, scenePatches } = normalizeFeedbackPatch(content, episode);
+  const tally = { applied: 0, skipped: 0 };
+  let changedScenes = 0;
   const updated = await mutateLoom(loomId, (current) => {
     const currentEpisode = findEpisode(current, episodeId);
-    for (const key of ['title', 'synopsis']) {
-      if (Object.hasOwn(episodePatch, key)) currentEpisode[key] = episodePatch[key];
-    }
+    applyUnsavedFields(currentEpisode, episode, episodePatch, ['title', 'synopsis'], tally);
     for (const scenePatch of scenePatches) {
       const node = currentEpisode.nodes.find((candidate) => candidate.id === scenePatch.id);
       if (!node) continue;
-      for (const key of FEEDBACK_NODE_FIELDS) {
-        if (Object.hasOwn(scenePatch, key)) node[key] = scenePatch[key];
-      }
+      const readNode = episode.nodes.find((candidate) => candidate.id === scenePatch.id);
+      const appliedBefore = tally.applied;
+      applyUnsavedFields(node, readNode, scenePatch, FEEDBACK_NODE_FIELDS, tally);
       for (const transitionPatch of scenePatch.transitions || []) {
         const transition = (node.transitions || []).find((candidate) => candidate.id === transitionPatch.id);
         if (!transition) continue;
-        for (const key of FEEDBACK_TRANSITION_FIELDS) {
-          if (Object.hasOwn(transitionPatch, key)) transition[key] = transitionPatch[key];
-        }
+        const readTransition = readNode.transitions.find((candidate) => candidate.id === transitionPatch.id);
+        applyUnsavedFields(transition, readTransition, transitionPatch, FEEDBACK_TRANSITION_FIELDS, tally);
       }
+      if (tally.applied > appliedBefore) changedScenes += 1;
     }
     currentEpisode.updatedAt = new Date().toISOString();
     return current;
@@ -177,7 +195,9 @@ export async function feedbackEpisode(loomId, episodeId, {
   return {
     loom: updated,
     episodeId,
-    changedScenes: scenePatches.length,
+    changedScenes,
+    appliedEdits: tally.applied,
+    skippedEdits: tally.skipped,
     runId,
   };
 }
