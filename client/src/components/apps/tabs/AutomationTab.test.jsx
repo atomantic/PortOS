@@ -114,6 +114,13 @@ it('clears the stale pause banner when automation has already resumed elsewhere'
 });
 
 describe('AutomationTab per-app options', () => {
+  it('leaves out the tasks that never run for an app', async () => {
+    await renderTab({}, undefined, undefined, { tasks: { ...SCHEDULE.tasks, 'universe-bible-images': { type: 'cron', programmatic: true }, 'error-log-triage': { type: 'cron', installWide: true } } });
+    expect(screen.getByText('security')).toBeInTheDocument();
+    expect(screen.queryByText('universe-bible-images')).toBeNull();
+    expect(screen.queryByText('error-log-triage')).toBeNull();
+  });
+
   it('labels the bulk toggle and confirms the affected task count before enabling all', async () => {
     await renderTab();
     const toggle = screen.getByRole('switch', { name: 'Enable every scheduled task for this app' });

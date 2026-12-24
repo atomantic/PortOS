@@ -16,6 +16,7 @@ import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTa
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
 import { quietStartMinutes } from '../../../../../server/lib/cos/quietStart.js';
+import { requiresInstallWideTarget } from '../../../../../server/lib/taskTargetScope.js';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
@@ -222,7 +223,8 @@ export default function AutomationTab({ app }) {
     return <BrailleSpinner text="Loading automation settings" />;
   }
 
-  const taskTypes = schedule?.tasks ? Object.keys(schedule.tasks).sort() : [];
+  // The scheduler refuses an app for the types left out here.
+  const taskTypes = Object.keys(schedule?.tasks ?? {}).filter(type => !requiresInstallWideTarget(type)).sort();
   const enabledCount = taskTypes.filter(t => overrides[t]?.enabled === true).length;
   // A configured app opens on its live automation; an unconfigured one on the full catalogue.
   const defaultShow = enabledCount > 0 ? 'on' : 'all';
