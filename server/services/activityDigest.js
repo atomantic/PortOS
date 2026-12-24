@@ -22,7 +22,8 @@
 import { join } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
-import { buildMarkers } from '../lib/markedSection.js';
+import { createMutex } from '../lib/asyncMutex.js';
+import { buildMarkers, hasMarkedSection } from '../lib/markedSection.js';
 import { getDaySummary } from './humanActivity.js';
 import * as journal from './brain/brainJournal.js';
 import { getPerson } from './tribe.js';
@@ -292,6 +293,63 @@ async function generateNarrative(template, date, settings) {
   return { text: text || null };
 }
 
+// A draft reads the day's events, then may wait on a provider before it writes.
+// An erase in that gap marks the draft, so it cannot write the erased details
+// back. The mutex orders the final write against the erase's own refresh.
+const openDrafts = new Set();
+const withDigestWrite = createMutex();
+
+// The day's bullets, or a null template when it has no tracked events.
+async function readDigestTemplate(date) {
+  const daySummary = await getDaySummary({ date });
+  const events = daySummary?.events || [];
+  const template = formatActivityDigest(daySummary, { nameByPersonId: await buildNameMap(events) });
+  return { template, eventCount: events.length };
+}
+
+// Write the day's section, or clear it when there is nothing to show.
+function writeDigestSection(date, template, narrative = null) {
+  if (!template) return journal.upsertAutoSection(date, '', DIGEST_MARKERS);
+  // Prose narrative on top; keep the structured bullets beneath it for
+  // provenance / at-a-glance scanning.
+  const body = narrative ? `${narrative}\n\n${template}` : template;
+  return journal.upsertAutoSection(date, buildSectionBody(date, body, { usedLlm: Boolean(narrative) }), DIGEST_MARKERS);
+}
+
+/**
+ * Remove erased Timeline events from the digests that quote them (#26075). Call
+ * after the delete has committed, with the `days` it returned. Each day that has
+ * a digest is rebuilt from its remaining events, or loses the section when none
+ * remain. Bullets only: an erase is not a request for a provider call, and the
+ * old narrative can quote what was erased. Limit it to `days`: journal entries
+ * sync between machines but the Timeline does not, so another day's digest may
+ * come from events this machine never had.
+ *
+ * Every day is attempted; a failure is then thrown so the user learns that a
+ * copy may remain.
+ */
+export async function refreshDigestsAfterErase(days = []) {
+  for (const draft of openDrafts) {
+    if (days.includes(draft.date)) draft.erased = true;
+  }
+  let refreshed = 0;
+  const errors = [];
+  for (const date of days) {
+    await withDigestWrite(async () => {
+      const entry = await journal.getJournal(date);
+      if (!hasMarkedSection(entry?.content, DIGEST_MARKERS)) return;
+      const { template } = await readDigestTemplate(date);
+      await writeDigestSection(date, template);
+      refreshed += 1;
+    }).catch((err) => { errors.push(err); });
+  }
+  if (refreshed) console.log(`🗓️  Activity digest refreshed for ${refreshed} day(s) after an erase`);
+  if (errors.length) {
+    console.error(`❌ Activity digest refresh failed for ${errors.length} day(s) after an erase: ${errors[0].message}`);
+    throw errors[0];
+  }
+}
+
 /**
  * Draft (or re-draft) the activity digest for one calendar day and splice it
  * into that day's Brain daily-log entry. Idempotent — re-runs replace only the
@@ -307,40 +365,41 @@ async function generateNarrative(template, date, settings) {
  */
 export async function runDigestForDate(date, { recordRun = false } = {}) {
   if (!journal.isIsoDate(date)) throw new Error(`invalid date: ${date}`);
+  const draft = { date, erased: false };
+  openDrafts.add(draft);
+  return draftDigest(draft, { recordRun }).finally(() => openDrafts.delete(draft));
+}
+
+async function draftDigest(draft, { recordRun }) {
+  const { date } = draft;
   const started = Date.now();
   const settings = await getSettings();
-  const daySummary = await getDaySummary({ date });
-  const events = daySummary?.events || [];
+  let { template, eventCount } = await readDigestTemplate(date);
 
-  const template = formatActivityDigest(daySummary, {
-    nameByPersonId: await buildNameMap(events),
+  let narrative = null;
+  let narrativeSkipped = null;
+  if (template && settings.provider) {
+    const { text, skipped } = await generateNarrative(template, date, settings);
+    narrative = text;
+    narrativeSkipped = skipped || null;
+  }
+
+  await withDigestWrite(async () => {
+    if (draft.erased) {
+      ({ template, eventCount } = await readDigestTemplate(date));
+      narrative = null;
+    }
+    // With no template this clears a stale section from a previous draft.
+    await writeDigestSection(date, template, narrative);
   });
+  if (recordRun) await stampRun(date);
 
   if (!template) {
     console.log(`🗓️  Activity digest ${date}: no tracked activity — nothing to draft`);
-    // Clear a stale auto section from a previous draft if the day is now empty.
-    await journal.upsertAutoSection(date, '', DIGEST_MARKERS);
-    if (recordRun) await stampRun(date);
     return { date, drafted: false, usedLlm: false, reason: 'no-activity' };
   }
-
-  let sectionBody = template;
-  let usedLlm = false;
-  let narrativeSkipped = null;
-  if (settings.provider) {
-    const { text: narrative, skipped } = await generateNarrative(template, date, settings);
-    narrativeSkipped = skipped || null;
-    if (narrative) {
-      // Prose narrative on top; keep the structured bullets beneath it for
-      // provenance / at-a-glance scanning.
-      sectionBody = `${narrative}\n\n${template}`;
-      usedLlm = true;
-    }
-  }
-
-  await journal.upsertAutoSection(date, buildSectionBody(date, sectionBody, { usedLlm }), DIGEST_MARKERS);
-  if (recordRun) await stampRun(date);
-  console.log(`🗓️  Activity digest drafted ${date} (${events.length} event(s), ${usedLlm ? 'LLM' : 'non-LLM'}) in ${Date.now() - started}ms`);
+  const usedLlm = Boolean(narrative);
+  console.log(`🗓️  Activity digest drafted ${date} (${eventCount} event(s), ${usedLlm ? 'LLM' : 'non-LLM'}) in ${Date.now() - started}ms`);
   return { date, drafted: true, usedLlm, ...(narrativeSkipped ? { narrativeSkipped } : {}) };
 }
 
