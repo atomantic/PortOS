@@ -165,7 +165,40 @@ describe('analyzeImportedData', () => {
     expect(dataDescription).toContain('Calendar Analysis (2 events, 1 recurring)');
     expect(dataDescription).toContain('Event types: work: 1, social: 1');
     expect(dataDescription).toContain('Categories: Planning, Internal');
-    expect(dataDescription).toContain('Recurring commitments: Project sync');
+    expect(dataDescription).toContain('Recurring commitments: Project sync (weekly, Wednesday)');
+  });
+
+  it('gives the hours per kind of event, and how often and how long each recurring one is (#26794)', async () => {
+    const event = (...lines) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT'];
+    const ics = [
+      ...event('SUMMARY:Team meeting', 'DTSTART;TZID=Europe/Berlin:20250106T090000', 'DTEND;TZID=Europe/Berlin:20250106T100000', 'RRULE:FREQ=WEEKLY;BYDAY=MO'),
+      ...event('SUMMARY:Planning call', 'DTSTART:20250103T090000Z', 'DTEND:20250103T093000Z', 'RRULE:FREQ=MONTHLY;BYDAY=-1FR'),
+      ...event('SUMMARY:Yoga', 'DTSTART:20250107T180000', 'DTEND:20250107T191500', 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,', ' TH'),
+      ...event('SUMMARY:Birthday', 'DTSTART;VALUE=DATE:20250201', 'DTEND;VALUE=DATE:20250202', 'RRULE:FREQ=YEARLY'),
+    ].join('\r\n');
+    await analyzeImportedData('ical', ics, providerId, model);
+    const { dataDescription } = buildPrompt.mock.calls[0][1];
+    expect(dataDescription).toMatch(/Hours per type, without all-day events and with a recurring event counted once: work: 1\.5 h, fitness: 1\.25 h\n/);
+    expect(dataDescription).toContain('Recurring commitments: Team meeting (weekly, Monday, 1 h); Planning call (monthly, last Friday, 0.5 h); '
+      + 'Yoga (every 2 weeks, Tuesday and Thursday, 1.25 h); Birthday (yearly)');
+  });
+
+  it('fills the book list with others when few books have 4 or 5 stars (#26794)', async () => {
+    const describeBooks = async (rows) => {
+      await analyzeImportedData('goodreads', ['Title,Author,My Rating,Exclusive Shelf', ...rows].join('\n'), providerId, model);
+      return buildPrompt.mock.lastCall[1].dataDescription;
+    };
+    expect(await describeBooks(Array.from({ length: 25 }, (_, i) => `Book ${i + 1},Ann,0,read`)))
+      .toMatch(/Other books: "Book 1" by Ann \(not rated\), .*"Book 20" by Ann \(not rated\)\n/);
+    expect(await describeBooks(['High,Ann,5,read', 'Low,Bo,2,read'])).toContain('Top-rated books: "High" by Ann (5/5)\nOther books: "Low" by Bo (2/5)\n');
+    expect(await describeBooks([...Array.from({ length: 20 }, () => 'High,Ann,5,read'), 'Low,Bo,2,read'])).not.toContain('Low');
+  });
+
+  it('keeps the title of a document that a save replaces (#26794)', async () => {
+    loadMeta.mockResolvedValueOnce({ documents: [{ id: 'd1', filename: 'A.md', title: 'My own title' }] });
+    findExistingDocument.mockResolvedValueOnce({ filename: 'A.md', title: 'My own title' });
+    await saveImportAsDocument('goodreads', { filename: 'A.md', title: 'Model title', content: '# New' });
+    expect(updateDocument).toHaveBeenLastCalledWith('d1', { content: '# New' });
   });
 });
 

@@ -82,7 +82,7 @@ export async function analyzeIdentityImage({ imageDataUrl, providerId, model }) 
   const analysis = parseIdentityImage(vision.text, prompt);
   const existing = analysis.suggestedDocument && await findExistingDocument(IDENTITY_DOC.filename);
   // Saving would overwrite that document, so the tab asks with "Replace".
-  return existing ? { ...analysis, suggestedDocument: { ...analysis.suggestedDocument, replaces: true } } : analysis;
+  return existing ? { ...analysis, suggestedDocument: { ...analysis.suggestedDocument, title: existing.title ?? analysis.suggestedDocument.title, replaces: true } } : analysis;
 }
 
 /**
@@ -97,18 +97,15 @@ export async function saveIdentityImageDocument(suggestedDoc) {
   if (!content) {
     return { error: 'No document content to save' };
   }
-  const title = (typeof suggestedDoc?.title === 'string' && suggestedDoc.title.trim())
-    ? suggestedDoc.title.trim()
-    : IDENTITY_DOC.title;
-
   const meta = await loadMeta();
   const existing = meta.documents.find(d => d.filename === IDENTITY_DOC.filename);
   if (existing) {
-    return updateDocument(existing.id, { content, title });
+    // It keeps its title, which the user can have changed.
+    return updateDocument(existing.id, { content });
   }
   return createDocument({
     filename: IDENTITY_DOC.filename,
-    title,
+    title: (typeof suggestedDoc.title === 'string' && suggestedDoc.title.trim()) || IDENTITY_DOC.title,
     category: IDENTITY_DOC.category,
     content,
     enabled: true,

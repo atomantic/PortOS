@@ -137,6 +137,31 @@ describe('ImportTab failed analysis', () => {
     expect(await screen.findByText(/^File loaded: /)).toBeInTheDocument();
   });
 
+  it('joins several Spotify files up to the limit, the newest first, and names those it did not read (#26794)', async () => {
+    analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 2 });
+    const user = userEvent.setup();
+    const { container } = render(<ImportTab />);
+    await user.click(await screen.findByText('Spotify'));
+    const file = (name, content, size) => {
+      const made = new File([content], name);
+      if (size) Object.defineProperty(made, 'size', { value: size });
+      return made;
+    };
+    const input = container.querySelector('input[type="file"]');
+    expect(input).toHaveAttribute('multiple');
+    fireEvent.change(input, { target: { files: [
+      file('History_2015.json', '[{"artistName":"Old"}]', MAX_IMPORT_DATA_CHARS),
+      file('History_2023.json', '{"streams":[{"artistName":"B"}]}'),
+      file('History_2024.json', '[{"artistName":"A"}]'),
+      file('Userdata.json', '{"country":"XX"}'),
+    ] } });
+
+    expect(await screen.findByText(/^File loaded: 2 of 4 files/)).toBeInTheDocument();
+    expect(screen.getByText(/^Not read: History_2015\.json, Userdata\.json\. Each needs listening history/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Analyze Data' }));
+    expect(JSON.parse(analyzeDigitalTwinImport.mock.calls[0][1])).toEqual([{ artistName: 'A' }, { artistName: 'B' }]);
+  });
+
   it('offers Replace, not Save, for a document that already exists', async () => {
     importDigitalTwinSpotifyBrowser.mockResolvedValue({
       status: 'complete',

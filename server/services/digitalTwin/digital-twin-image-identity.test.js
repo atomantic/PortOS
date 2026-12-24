@@ -141,7 +141,7 @@ describe('analyzeIdentityImage', () => {
     expect(await analyze()).not.toHaveProperty('replaces');
 
     findExistingDocument.mockResolvedValue({ filename: 'APPEARANCE.md', title: 'My Look' });
-    expect(await analyze()).toMatchObject({ filename: 'APPEARANCE.md', replaces: true });
+    expect(await analyze()).toMatchObject({ filename: 'APPEARANCE.md', title: 'My Look', replaces: true });
     expect(findExistingDocument).toHaveBeenLastCalledWith('APPEARANCE.md');
   });
 });
@@ -166,13 +166,11 @@ describe('saveIdentityImageDocument', () => {
     expect(r.filename).toBe('APPEARANCE.md');
   });
 
-  it('updates the existing document when APPEARANCE.md is present', async () => {
+  it('updates the text of the existing document and leaves its title (#26794)', async () => {
     loadMeta.mockResolvedValue({ documents: [{ id: 'existing', filename: 'APPEARANCE.md' }] });
     updateDocument.mockResolvedValue({ id: 'existing', filename: 'APPEARANCE.md' });
-    await saveIdentityImageDocument({ content: '## Appearance\nupdated', title: 'My Look' });
-    expect(updateDocument).toHaveBeenCalledWith('existing', expect.objectContaining({
-      content: '## Appearance\nupdated', title: 'My Look'
-    }));
+    await saveIdentityImageDocument({ content: '## Appearance\nupdated', title: 'Model title' });
+    expect(updateDocument).toHaveBeenCalledWith('existing', { content: '## Appearance\nupdated' });
     expect(createDocument).not.toHaveBeenCalled();
   });
 });
