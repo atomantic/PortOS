@@ -149,6 +149,7 @@ describe('cosTaskStore working-set cache (#3497)', () => {
     clone.mockRestore();
 
     await updateTask(user.id, { status: 'completed' }, 'user');
+    await addTask({ description: 'Example task the user has not approved', approvalRequired: true }, 'internal');
     expect(await getPendingTaskIds()).toEqual([internal.id]);
     await seed('internal', (await stored('internal')).map((t) => ({ ...t, status: 'completed' })));
     expect(await getPendingTaskIds()).toEqual([]);

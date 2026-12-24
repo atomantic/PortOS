@@ -300,7 +300,6 @@ describe('queued agent count', () => {
     deps.mind.mockResolvedValue({ trusted: true, persistentMind: { activeTurn: { id: 'turn' } } });
     deps.runCount.mockResolvedValue(1);
     expect(await getAgentWorkActivity()).toMatchObject({ idle: true, blockers: [] });
-    expect(deps.tasks).toHaveBeenLastCalledWith({ awaitingApproval: false });
 
     deps.tasks.mockResolvedValue(['task-waiting']);
     deps.agents.mockResolvedValue([{ id: 'agent-1', status: 'running', startedAt: new Date().toISOString() }]);
