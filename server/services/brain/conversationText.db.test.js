@@ -152,6 +152,34 @@ describe.skipIf(!runDb)('full-text search of imported conversations', () => {
     expect(page.items[0].content).not.toContain(word('vellichor'));
   });
 
+  it('does not read a large conversation: the result keeps its preview and carries the words', async () => {
+    // About 1.3 MB of archive; the word sits far beyond the preview.
+    const [{ memoryId: id }] = (await importAll(conversation('big', 'A big talk', [
+      'How it opened. ', 'plain filler sentence. '.repeat(30_000), `At last the ${word('gneiss')} café.`,
+    ]))).results;
+    const typed = `${word('gneiss')} & café`;
+
+    const [hit] = await brainHits(typed);
+    const page = await listSearch(typed);
+
+    expect(hit.url).toBe(`/brain/memory/memories/${id}?find=${encodeURIComponent(typed)}`);
+    expect(hit.snippet).toContain('Source: ChatGPT export');
+    expect(page.items).toEqual([expect.objectContaining({ id, textMatch: { find: typed } })]);
+
+    await deleteMemoryEntry(id);
+    await filesRemoved();
+  });
+
+  it('does not take an archive of unknown size for a small one', async () => {
+    await query("UPDATE conversation_text SET file_stamp = 'unknown' WHERE archive_name = $1", [archiveName('early')]);
+
+    const [hit] = await brainHits(word('heron'));
+
+    expect(hit.url).toBe(`/brain/memory/memories/${memoryId('early')}?find=${word('heron')}`);
+    await query('DELETE FROM conversation_text WHERE archive_name = $1', [archiveName('early')]);
+    await fillConversationText({ pauseMs: 0 });
+  });
+
   it('answers any typed text without an error, and nothing under three characters', async () => {
     for (const q of [`'; DROP TABLE conversation_text; --`, `"quoted" & (this | !that):*`, '!!!...', '🎉🎉🎉', `\\'''`, '½½½']) {
       await expect(findConversationMatches(q), q).resolves.not.toThrow();

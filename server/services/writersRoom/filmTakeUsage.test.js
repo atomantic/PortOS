@@ -79,6 +79,12 @@ describe('listFilmTakeUsageRows', () => {
     expect(await listFilmTakeUsageRows()).toEqual([]);
   });
 
+  it('marks a work whose active text is not the one its row describes, takes or not', async () => {
+    await seed({ [active]: script() });
+    store.works[0].drafts = [{ id: active, contentHash: 'hash-of-a-text-still-on-its-way' }];
+    expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: { shots: [] }, textPending: true }]);
+  });
+
   it('reads a story that Film opened as well as a screenplay', async () => {
     await seed({ [active]: script('[[TAKE still-a.png]]') }, { kind: 'short-story' });
     expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(1);
