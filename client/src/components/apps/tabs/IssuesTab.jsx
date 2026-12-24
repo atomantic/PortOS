@@ -79,7 +79,7 @@ export default function IssuesTab({ appId, appName }) {
   const requestRef = useRef(0);
 
   const filters = useIssueFilters(appId, data);
-  const { issues, total } = filters;
+  const { issues, total, capped } = filters;
   const settings = useIssueRunSettings(appId);
 
   const load = useCallback(async () => {
@@ -118,6 +118,12 @@ export default function IssuesTab({ appId, appName }) {
   return (
     <div className="space-y-4">
       <IssueFilterToolbar filters={filters} forgeLabel={forgeLabel} fullName={data?.fullName} load={load} loading={loading} refreshDisabled={retry.waiting} />
+
+      {capped && (
+        <p className="text-xs text-gray-500">
+          Showing the first {total} open issues. Search and labels cover only these.
+        </p>
+      )}
 
       {error && (
         <Banner tone="error" size="md" icon={AlertTriangle}>
