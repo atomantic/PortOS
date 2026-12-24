@@ -23,6 +23,7 @@ import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { PATHS } from '../../lib/paths.js';
 import { KIND_OF_SLOT, usedKeys } from './mediaPoolWriteGuard.js';
+import { touchProjectRecord } from './projects/projectRecordUpdate.js';
 
 export { KIND_OF_SLOT, usedKeys };
 
@@ -121,7 +122,7 @@ function applyPoolMark(project, keys, mark, options) {
       return scene;
     });
     return {
-      project: { ...project, assetMarks, ...(cleaned ? { scenes } : {}) },
+      project: touchProjectRecord(project, { assetMarks, ...(cleaned ? { scenes } : {}) }),
       scenes: cleaned ? scenes.filter((s, i) => s !== project.scenes[i]) : [],
       changes: [],
     };
@@ -139,7 +140,7 @@ function applyPoolMark(project, keys, mark, options) {
       changed.push(next);
       return next;
     });
-    return { project: { ...project, assetMarks, scenes }, scenes: changed, changes: [] };
+    return { project: touchProjectRecord(project, { assetMarks, scenes }), scenes: changed, changes: [] };
   }
 
   const changed = [];
@@ -225,7 +226,7 @@ function applyPoolMark(project, keys, mark, options) {
     }
     return scene;
   });
-  return { project: { ...project, assetMarks, scenes }, scenes: changed, changes };
+  return { project: touchProjectRecord(project, { assetMarks, scenes }), scenes: changed, changes };
 }
 
 /**
@@ -251,7 +252,7 @@ export function forgetPoolAssets(project, keys) {
   const cast = project.castAndSets;
   const castAndSets = cast?.images && { ...cast, images: Object.fromEntries(Object.entries(cast.images).map(([key, image]) => [key,
     Array.isArray(image?.history) ? { ...image, history: image.history.filter((id) => !gone.has(`image:${id}`)) } : image])) };
-  return { project: { ...project, scenes, assetMarks, ...(castAndSets ? { castAndSets } : {}) }, removed };
+  return { project: touchProjectRecord(project, { scenes, assetMarks, ...(castAndSets ? { castAndSets } : {}) }), removed };
 }
 
 /** Each media key `after` selects that `before` did not, with its local file or history entry (null when gone).
