@@ -9,7 +9,7 @@ import { withTransaction } from '../../lib/db.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
+import { assertBundleMedia, restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 import { stageStoredBundle } from '../../lib/projectBundles/stageStoredBundle.js';
 import { stableImportId } from '../../lib/projectBundles/stableImportId.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
@@ -114,7 +114,7 @@ const regularFile = async (path, label) => {
  * Everything that decides whether a project exports and what it leaves out. The export and its check
  * both run this, so they cannot disagree. It reads records and file metadata only: nothing is copied.
  */
-async function planMusicVideoExport(id) {
+async function planMusicVideoExport(id, { missingStatus } = {}) {
   const source = await requireSource(id);
   assertSupportedMusicVideoBundle(source);
   const stripped = omitFromMusicVideoBundle(source), omitted = stripped.omitted;
@@ -139,7 +139,10 @@ async function planMusicVideoExport(id) {
   const catalog = await exportSliceForRef('music-video', id), allHistory = await readHistorySnapshot();
   const refs = collectMusicVideoReferences(project, collection, allHistory);
   const history = allHistory.filter(row => refs.videos.has(row?.id));
-  if (history.length !== refs.videos.size) throw conflict('A Music Video take is missing from history');
+  const shotsOf = (kind, ref) => [...new Set(projectTakeAssets(project).filter(asset => asset.kind === kind && asset.ref === ref).map(asset => asset.sceneId))]
+    .map(sceneId => `Shot ${project.scenes.findIndex(scene => scene.sceneId === sceneId) + 1}`).join(', ') || undefined;
+  const known = new Set(history.map(row => row.id));
+  const deletedVideos = [...refs.videos].filter(ref => !known.has(ref)).map(ref => ({ filename: `deleted video ${ref}`, use: shotsOf('video', ref) }));
   for (const row of history) if (row.musicVideo?.sourceImageId) refs.images.add(row.musicVideo.sourceImageId);
   let audio = null;
   if (project.trackId) {
@@ -151,28 +154,31 @@ async function planMusicVideoExport(id) {
     audio = { filename, track: { ...track, audioFilename: filename } };
   } else if (project.uploadedAudioFilename) audio = { filename: project.uploadedAudioFilename, track: null };
   const references = [];
-  if (audio) references.push({ area: 'music', filename: audio.filename });
-  for (const filename of refs.images) references.push({ area: 'images', filename });
+  if (audio) references.push({ use: 'song', area: 'music', filename: audio.filename });
+  for (const filename of refs.images) references.push({ use: shotsOf('image', filename), area: 'images', filename });
   for (const row of history) {
-    references.push({ area: 'videos', filename: row.filename });
-    if (row.thumbnail) references.push({ area: 'videoThumbnails', filename: row.thumbnail });
+    references.push({ use: shotsOf('video', row.id), area: 'videos', filename: row.filename });
+    if (row.thumbnail) references.push({ use: `thumbnail of ${row.filename}`, area: 'videoThumbnails', filename: row.thumbnail });
   }
   for (const item of catalog.ingredients) for (const media of item.media) {
     const area = filmBundleMediaAreas[media.kind];
     if (!area) throw conflict('Unsupported Music Video Catalog media');
-    references.push({ area, filename: media.mediaKey });
+    references.push({ use: `Catalog entry ${item.name}`, area, filename: media.mediaKey });
   }
   for (const item of project.bundleImport?.media ?? []) {
     if (!item || !/^[a-f0-9]{64}$/.test(item.sha256 ?? '') || !Number.isSafeInteger(item.size)) throw conflict('Invalid retained Music Video provenance');
-    references.push({ area: item.area, filename: item.localFilename, expectedSha: item.sha256, expectedSize: item.size, provenance: item.provenance });
+    references.push({ use: 'kept from the imported bundle', area: item.area, filename: item.localFilename, expectedSha: item.sha256, expectedSize: item.size, provenance: item.provenance });
   }
-  references.push(...carriedMediaRefs(project), ...soundTracks.map(track => ({ area: 'music', filename: track.filename })));
+  // A vocal stem or cover that is gone was left out above, so a missing carried file is an audio layer.
+  references.push(...carriedMediaRefs(project).map(ref => ({ use: 'audio layer', ...ref })), ...soundTracks.map(track => ({ use: `sound ${track.title}`, area: 'music', filename: track.filename })));
+  if (references.some(ref => !isFilmBundleAssetName(ref.area, ref.filename))) throw conflict('Unsafe or unsupported Music Video media filename');
+  await assertBundleMedia([...deletedVideos, ...references.map(({ area, filename, use }) => ({ path: join(PATHS[area], filename), filename, use })),
+    ...devSources.map(file => ({ path: file.source, filename: file.path, use: 'development file' }))], { status: missingStatus });
 
   // Validate the manifest now, with stand-in digests, so a refusal does not wait for the media copy.
   const standIn = key => createHash('sha256').update(key).digest('hex');
   const assets = new Map();
   for (const ref of references) {
-    if (!isFilmBundleAssetName(ref.area, ref.filename)) throw conflict('Unsafe or unsupported Music Video media filename');
     const key = keyOf(ref.area, ref.filename);
     const prior = assets.get(key);
     if (prior) {
@@ -213,7 +219,7 @@ async function storedBytes(files) {
 }
 
 export async function checkMusicVideoBundle(id) {
-  const { omitted, packed } = await planMusicVideoExport(id);
+  const { omitted, packed } = await planMusicVideoExport(id, { missingStatus: 409 });
   return { ok: true, omitted, sizeBytes: await storedBytes(packed) };
 }
 

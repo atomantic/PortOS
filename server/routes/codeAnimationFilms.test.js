@@ -29,7 +29,10 @@ vi.mock('../services/codeAnimation/events.js', () => ({
 }));
 vi.mock('../services/musicVideo/catalogLinks.js', () => ({ queueProjectCatalogLinkSync: vi.fn() }));
 vi.mock('../services/sharing/recordEvents.js', () => ({ emitRecordUpdated: vi.fn(), emitRecordDeleted: vi.fn(), autoSubscribeRecordToAllPeers: vi.fn(async () => {}) }));
-vi.mock('../services/videoGen/history.js', () => ({ mutateVideoHistory: vi.fn(async change => { state.history = change(state.history); }) }));
+vi.mock('../services/videoGen/history.js', () => ({
+  mutateVideoHistory: vi.fn(async change => { state.history = change(state.history); }), readHistorySnapshot: vi.fn(async () => state.history),
+}));
+vi.mock('../services/catalogDB/facets.js', () => ({ exportSliceForRef: vi.fn(async () => ({ ingredients: [] })) }));
 vi.mock('../services/codeAnimation/execution.js', () => ({
   getCodeAnimationExecution: (...args) => state.blender.getCodeAnimationExecution(...args),
   resolveBlenderTool: (...args) => state.blender.resolveBlenderTool(...args),
@@ -443,4 +446,14 @@ it('refuses invalid, missing-audio and unauthorized promotions without changing 
   const remote = await request(appFor('192.0.2.10')).post(`${base()}/promote`).send({ trackId: 'track' });
   expect([remote.status, remote.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   expect(state.projects.get(id)).toEqual(original);
+});
+
+it('names every missing video of a project bundle with the shot that refers to it', async () => {
+  await create();
+  const reference = (file) => ({ id: `mr-${file}`, filename: `${file}.mp4`, inSec: 0, outSec: 1, speed: 1, note: '' });
+  await mutateFilmProject(id, ({ film }) => ({ film: { ...film, motionReferences: { s010: [reference('walk')], s020: [reference('run'), reference('walk')] } } }));
+  const response = await request(app).get(`${base()}/bundle-stream`);
+  expect(response.status).toBe(500);
+  expect(response.body.error).toContain(
+    '2 media files of this project are missing: walk.mp4 (motion reference of shot s010, motion reference of shot s020); run.mp4 (motion reference of shot s020).');
 });
