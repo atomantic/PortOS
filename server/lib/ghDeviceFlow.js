@@ -44,6 +44,9 @@ const lastLine = (text) => text.trim().split('\n').filter(Boolean).pop() || '';
 // login a refresh already verified. Held from reservation (before any account check) until the job settles.
 const hostOwners = new Map();
 
+/** Whether a sign-in or scope refresh holds `host` right now. */
+export const ghAuthFlowRunning = (host) => hostOwners.has(host);
+
 /**
  * A per-host registry of device-flow jobs.
  *
