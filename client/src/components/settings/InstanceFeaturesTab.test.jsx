@@ -137,14 +137,14 @@ describe('InstanceFeaturesTab', () => {
   it('shows the instance-local feature switch', async () => {
     render(<InstanceFeaturesTab />);
 
-    const toggle = await screen.findByRole('switch', { name: 'Disable POST on this instance' });
+    const toggle = await screen.findByRole('switch', { name: 'POST on this instance' });
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('Active on this instance')).toBeInTheDocument();
   });
 
   it('persists a toggle and reflects the saved state', async () => {
     render(<InstanceFeaturesTab />);
-    const toggle = await screen.findByRole('switch', { name: 'Disable POST on this instance' });
+    const toggle = await screen.findByRole('switch', { name: 'POST on this instance' });
 
     fireEvent.click(toggle);
 
@@ -418,7 +418,7 @@ describe('InstanceFeaturesTab', () => {
       mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE] });
       fireEvent.click(retry);
 
-      await screen.findByRole('switch', { name: 'Disable POST on this instance' });
+      await screen.findByRole('switch', { name: 'POST on this instance' });
       expect(heard.some((detail) => Array.isArray(detail?.features))).toBe(true);
     } finally {
       window.removeEventListener(INSTANCE_FEATURES_CHANGED, listen);
@@ -433,7 +433,7 @@ describe('InstanceFeaturesTab', () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE] });
     fireEvent.click(retry);
 
-    expect(await screen.findByRole('switch', { name: 'Disable POST on this instance' })).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'POST on this instance' })).toBeInTheDocument();
   });
 
   // #40 — Comms feature group: a group row with its own toggle, member rows
@@ -450,10 +450,10 @@ describe('InstanceFeaturesTab', () => {
       render(<InstanceFeaturesTab />);
 
       // Ungrouped POST keeps its plain on/off switch, untouched by grouping.
-      expect(await screen.findByRole('switch', { name: 'Disable POST on this instance' })).toBeInTheDocument();
+      expect(await screen.findByRole('switch', { name: 'POST on this instance' })).toBeInTheDocument();
 
       // The group itself gets one toggle, labeled by the group (not a member).
-      const groupToggle = screen.getByRole('switch', { name: 'Disable the Comms feature group' });
+      const groupToggle = screen.getByRole('switch', { name: 'Comms feature group' });
       expect(groupToggle).toHaveAttribute('aria-checked', 'true');
 
       // Every member gets a three-way override control instead of a switch.
@@ -485,11 +485,11 @@ describe('InstanceFeaturesTab', () => {
       });
       render(<InstanceFeaturesTab />);
 
-      const groupToggle = await screen.findByRole('switch', { name: 'Disable the Comms feature group' });
+      const groupToggle = await screen.findByRole('switch', { name: 'Comms feature group' });
       fireEvent.click(groupToggle);
 
       await waitFor(() => expect(mock.updateInstanceFeatureGroup).toHaveBeenCalledWith('comms', false, { silent: true }));
-      expect(await screen.findByRole('switch', { name: 'Enable the Comms feature group' })).toHaveAttribute('aria-checked', 'false');
+      expect(await screen.findByRole('switch', { name: 'Comms feature group' })).toHaveAttribute('aria-checked', 'false');
       // All three members are hidden by the off group with no override of their own.
       expect(screen.getAllByText('hidden by the group toggle above', { exact: false })).toHaveLength(3);
     });
@@ -554,10 +554,10 @@ describe('InstanceFeaturesTab', () => {
 
       // Every grouped member still renders — as a plain on/off switch, since
       // there's no resolved group to attach a three-way override control to.
-      expect(await screen.findByRole('switch', { name: 'Disable POST on this instance' })).toBeInTheDocument();
-      expect(screen.getByRole('switch', { name: 'Disable iMessage on this instance' })).toBeInTheDocument();
-      expect(screen.getByRole('switch', { name: 'Disable Signal on this instance' })).toBeInTheDocument();
-      expect(screen.getByRole('switch', { name: 'Enable FaceTime Audio on this instance' })).toBeInTheDocument();
+      expect(await screen.findByRole('switch', { name: 'POST on this instance' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'iMessage on this instance' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Signal on this instance' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'FaceTime Audio on this instance' })).toBeInTheDocument();
       // No group toggle or group heading rendered — there's no group record to render one from.
       expect(screen.queryByRole('switch', { name: /the Comms feature group/ })).not.toBeInTheDocument();
     });
@@ -573,9 +573,9 @@ describe('InstanceFeaturesTab', () => {
       });
       render(<InstanceFeaturesTab />);
 
-      const domainToggle = await screen.findByRole('switch', { name: 'Hide Brain Training in navigation' });
+      const domainToggle = await screen.findByRole('switch', { name: 'Show Brain Training in navigation' });
       expect(screen.getByRole('heading', { name: 'Sidebar domains' })).toBeInTheDocument();
-      expect(screen.getByRole('switch', { name: 'Disable POST on this instance' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'POST on this instance' })).toBeInTheDocument();
 
       fireEvent.click(domainToggle);
       await waitFor(() => {

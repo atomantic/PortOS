@@ -73,7 +73,7 @@ describe('FeedsTab delete confirmation', () => {
 
   it('cancels via the in-flow InlineConfirmRow', async () => {
     render(<FeedsTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove feed' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove / }));
     expect(screen.getByText('Remove this feed?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('Remove this feed?')).not.toBeInTheDocument();
@@ -82,7 +82,7 @@ describe('FeedsTab delete confirmation', () => {
 
   it('confirms removal', async () => {
     render(<FeedsTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove feed' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove / }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(api.removeFeed).toHaveBeenCalledWith('feed-1');
     expect(await screen.findByText('No feeds subscribed yet.')).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe('FeedsTab rejected mutations', () => {
   it('keeps the feed and shows no success toast when removeFeed rejects', async () => {
     api.removeFeed.mockRejectedValueOnce(new Error('nope'));
     render(<FeedsTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove feed' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove / }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(api.removeFeed).toHaveBeenCalled());
     await Promise.resolve();

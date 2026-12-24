@@ -95,9 +95,9 @@ describe('MortalLoom import', () => {
     const importButton = await screen.findByRole('button', { name: 'Import from MortalLoom' });
     expect(importButton).toBeEnabled();
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Disable MortalLoom sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'MortalLoom sync' }));
     expect(importButton).toBeDisabled();
-    fireEvent.click(screen.getByRole('switch', { name: 'Enable MortalLoom sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'MortalLoom sync' }));
     expect(importButton).toBeEnabled();
 
     fireEvent.change(screen.getByLabelText('iCloud file path'), { target: { value: '/new.json' } });
@@ -117,7 +117,7 @@ describe('MortalLoom import', () => {
     api.importMortalLoom.mockImplementationOnce(() => new Promise(resolve => { finishImport = resolve; }));
     render();
     fireEvent.click(await screen.findByRole('button', { name: 'Import from MortalLoom' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Disable MortalLoom sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'MortalLoom sync' }));
     fireEvent.change(screen.getByLabelText('iCloud file path'), { target: { value: '/draft.json' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 

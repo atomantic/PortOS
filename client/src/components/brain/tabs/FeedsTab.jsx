@@ -236,6 +236,7 @@ export default function FeedsTab({ onRefresh }) {
           <button
             ref={markedReadRef}
             onClick={() => setSelectedFeedId(null)}
+            aria-pressed={!selectedFeedId}
             className={`px-3 py-1.5 text-sm rounded-lg transition-colors min-h-[44px] pointer-fine:sm:min-h-[36px] ${
               !selectedFeedId
                 ? 'bg-port-accent/20 text-port-accent border border-port-accent/30'
@@ -249,6 +250,7 @@ export default function FeedsTab({ onRefresh }) {
           </button>
           <button
             onClick={() => setUnreadOnly(!unreadOnly)}
+            aria-pressed={unreadOnly}
             className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg transition-colors min-h-[44px] pointer-fine:sm:min-h-[36px] ${
               unreadOnly
                 ? 'bg-port-warning/20 text-port-warning border border-port-warning/30'
@@ -300,6 +302,7 @@ export default function FeedsTab({ onRefresh }) {
               <div key={feed.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
                 <button
                   onClick={() => setSelectedFeedId(selectedFeedId === feed.id ? null : feed.id)}
+                  aria-pressed={selectedFeedId === feed.id}
                   className={`w-full text-left px-2 py-2 rounded-lg text-sm transition-colors flex items-center gap-2 ${
                     selectedFeedId === feed.id
                       ? 'bg-port-accent/20 text-port-accent'
@@ -311,7 +314,7 @@ export default function FeedsTab({ onRefresh }) {
                   <span className="truncate flex-1">{feed.title}</span>
                   {feed.unreadCount > 0 && (
                     <span className="text-xs px-1.5 py-0.5 bg-port-accent/30 text-port-accent rounded-full shrink-0">
-                      {feed.unreadCount}
+                      {feed.unreadCount}<span className="sr-only"> unread</span>
                     </span>
                   )}
                 </button>
@@ -320,14 +323,14 @@ export default function FeedsTab({ onRefresh }) {
                   <button
                     onClick={(e) => { e.stopPropagation(); handleRefreshFeed(feed.id); }}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-gray-500 hover:text-white rounded"
-                    title="Refresh feed" aria-label="Refresh feed"
+                    title="Refresh feed" aria-label={`Refresh ${feed.title}`}
                   >
                     <RefreshCw size={10} />
                   </button>
                   <button
                     onClick={(e) => { e.stopPropagation(); setConfirmingDeleteId(feed.id); }}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-gray-500 hover:text-port-error rounded"
-                    title="Remove feed" aria-label="Remove feed"
+                    title="Remove feed" aria-label={`Remove ${feed.title}`}
                   >
                     <Trash2 size={10} />
                   </button>
@@ -371,7 +374,7 @@ export default function FeedsTab({ onRefresh }) {
                       {/* Unread dot */}
                       <div className="mt-1.5 shrink-0">
                         {!item.read ? (
-                          <div className="w-2 h-2 rounded-full bg-port-accent" />
+                          <div className="w-2 h-2 rounded-full bg-port-accent"><span className="sr-only">Unread</span></div>
                         ) : (
                           <div className="w-2 h-2" />
                         )}

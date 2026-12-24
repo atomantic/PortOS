@@ -40,7 +40,7 @@ const CALENDAR = {
   ],
 };
 
-const removeButtons = () => screen.getAllByRole('button', { name: 'Remove activity' });
+const removeButtons = () => screen.getAllByRole('button', { name: /^Remove / });
 const confirmRemoval = () => screen.getByRole('button', { name: 'Remove' });
 
 async function removeActivityAt(index) {

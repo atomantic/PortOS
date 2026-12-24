@@ -288,7 +288,7 @@ export default function ReviewTab({ accounts = [] }) {
                           onClick={() => handleConfirm(event, true)}
                           disabled={confirming === eventId}
                           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-success/20 text-gray-500 hover:text-port-success transition-colors"
-                          title="Confirm - it happened" aria-label="Confirm - it happened"
+                          title="Confirm - it happened" aria-label={`Confirm ${event.title} happened`}
                         >
                           <Check size={16} />
                         </button>
@@ -296,7 +296,7 @@ export default function ReviewTab({ accounts = [] }) {
                           onClick={() => handleConfirm(event, false)}
                           disabled={confirming === eventId}
                           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-red-500/20 text-gray-500 hover:text-red-400 transition-colors"
-                          title="Skip - didn't happen" aria-label="Skip - didn't happen"
+                          title="Skip - didn't happen" aria-label={`Skip ${event.title}, it didn't happen`}
                         >
                           <X size={16} />
                         </button>
@@ -304,12 +304,9 @@ export default function ReviewTab({ accounts = [] }) {
                     )}
 
                     {isReviewed && (
-                      <div className="shrink-0">
-                        {isConfirmed ? (
-                          <Check size={16} className="text-port-success" />
-                        ) : (
-                          <X size={16} className="text-gray-600" />
-                        )}
+                      <div className={`flex shrink-0 items-center gap-1 text-xs ${isConfirmed ? 'text-port-success' : 'text-port-text-muted'}`}>
+                        {isConfirmed ? <Check size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
+                        {isConfirmed ? 'Happened' : 'Skipped'}
                       </div>
                     )}
                   </div>
