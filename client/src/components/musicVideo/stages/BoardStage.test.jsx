@@ -125,6 +125,19 @@ describe('BoardStage scene filter', () => {
     await act(async () => {});
   });
 
+  it('ignores j and k when single-character shortcuts are disabled', () => {
+    window.localStorage.setItem('portos:singleCharShortcuts', '0');
+    try {
+      const b = board(scenes);
+      renderBoard(b);
+      fireEvent.keyDown(window, { key: 'j' });
+      fireEvent.keyDown(window, { key: 'k' });
+      expect(b.onToggleSceneExpand).not.toHaveBeenCalled();
+    } finally {
+      window.localStorage.removeItem('portos:singleCharShortcuts');
+    }
+  });
+
   it('the open card steps to the neighboring shots in song order, past the filter', async () => {
     // Listed out of song order, and shot 2 has its clip so ?scenes=missing hides it.
     const shuffled = [scene(3), scene(1), scene(2)];

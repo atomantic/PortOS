@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, fireEvent } from '@testing-library/react';
 import useKeyboardShortcuts from './useKeyboardShortcuts';
+import { SINGLE_CHAR_SHORTCUTS_KEY } from '../lib/a11yKeyboard.js';
 
 // Dispatch a keydown from `target` (the listener reads e.target). Defaults to
 // the window itself, which is not an editable field. `fireEvent` returns false
@@ -10,7 +11,10 @@ function press(key, { target = window, meta = false, ctrl = false, alt = false }
   return { defaultPrevented: !notCanceled };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.removeItem(SINGLE_CHAR_SHORTCUTS_KEY);
+});
 
 describe('useKeyboardShortcuts', () => {
   it('fires the matching handler and preventDefaults the event', () => {
@@ -144,5 +148,38 @@ describe('useKeyboardShortcuts', () => {
     unmount();
     press('a');
     expect(a).not.toHaveBeenCalled();
+  });
+
+  it('ignores bare single-character shortcuts when disabled while keeping ArrowLeft and ArrowRight active', () => {
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    const handlers = {
+      ArrowLeft: vi.fn(),
+      ArrowRight: vi.fn(),
+      k: vi.fn(),
+      j: vi.fn(),
+      a: vi.fn(),
+      d: vi.fn(),
+      f: vi.fn(),
+      g: vi.fn(),
+      m: vi.fn(),
+      ' ': vi.fn(),
+      '+': vi.fn(),
+      '[': vi.fn(),
+      ']': vi.fn(),
+      '0': vi.fn(),
+      p: vi.fn(),
+    };
+    renderHook(() => useKeyboardShortcuts(true, handlers));
+
+    for (const key of ['k', 'j', 'a', 'd', 'f', 'g', 'm', ' ', '+', '[', ']', '0', 'p']) {
+      const event = press(key);
+      expect(handlers[key], key).not.toHaveBeenCalled();
+      expect(event.defaultPrevented, key).toBe(false);
+    }
+
+    press('ArrowLeft');
+    press('ArrowRight');
+    expect(handlers.ArrowLeft).toHaveBeenCalledTimes(1);
+    expect(handlers.ArrowRight).toHaveBeenCalledTimes(1);
   });
 });

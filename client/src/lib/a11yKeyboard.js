@@ -4,6 +4,39 @@
  * Makes an element with `onClick` keyboard-operable (Enter/Space, `role`, `tabIndex`), plus predicates global key handlers consult: `<div onClick={select} {...clickableProps(select)}>`.
  */
 
+import { safeReadStorage } from './safeStorage.js';
+
+/** Storage key for the persisted single-character shortcuts preference (default enabled). */
+export const SINGLE_CHAR_SHORTCUTS_KEY = 'portos:singleCharShortcuts';
+
+/**
+ * True when bare single-character shortcuts are enabled (default `true` when unset).
+ * Reads through `safeReadStorage` so restricted storage environments fall back cleanly.
+ * @returns {boolean}
+ */
+export function areSingleCharShortcutsEnabled() {
+  const raw = safeReadStorage(SINGLE_CHAR_SHORTCUTS_KEY);
+  if (raw === null) return true;
+  return raw === '1' || raw === 'true';
+}
+
+/**
+ * True for a bare single-character printable key (letters, numbers, punctuation, symbols, and Space)
+ * without a non-printable modifier (`metaKey`, `ctrlKey`, `altKey`). Shift+character (such as `?`, `+`, `A`)
+ * still counts as a single-character shortcut under WCAG 2.2 SC 2.1.4.
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+export function isSingleCharKey(event) {
+  if (!event || event.metaKey || event.ctrlKey || event.altKey) return false;
+  if (event.key === 'Spacebar') return true;
+  if (typeof event.key !== 'string' || event.key.length === 0) return false;
+  const chars = Array.from(event.key);
+  if (chars.length !== 1) return false;
+  const code = chars[0].codePointAt(0);
+  return code >= 0x20 && code !== 0x7f;
+}
+
 /**
  * Build an `onKeyDown` handler that invokes `handler` on Enter or Space (Space is `preventDefault`ed so the page doesn't scroll); `undefined` when `handler` isn't a function.
  * @param {(event: KeyboardEvent) => void} handler
@@ -262,6 +295,7 @@ export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRe
   // Cheapest guards first: runs on every keystroke of every mounted consumer.
   if (!allowChords && (event.metaKey || event.ctrlKey || event.altKey)) return true;
   if (ignoreRepeat && event.repeat) return true;
+  if (!areSingleCharShortcutsEnabled() && isSingleCharKey(event)) return true;
   // A range slider moves by the navigation keys only (`isWidgetNavigation`): Space and letters stay with the page.
   if (isEditableTarget(event.target) && !event.target.matches?.('input[type="range"]')) return true;
   if (isButtonActivation(event)) return true;

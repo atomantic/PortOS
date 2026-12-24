@@ -49,6 +49,30 @@ describe('useLocalStorageBool', () => {
     act(() => result.current[1](true));
     expect(result.current[0]).toBe(true);
   });
+
+  it('synchronizes updates immediately across mounted hooks sharing the same key', () => {
+    const first = renderHook(() => useLocalStorageBool('shared-pref', true));
+    const second = renderHook(() => useLocalStorageBool('shared-pref', true));
+    const unrelated = renderHook(() => useLocalStorageBool('other-pref', true));
+
+    act(() => first.result.current[2]());
+    expect(first.result.current[0]).toBe(false);
+    expect(second.result.current[0]).toBe(false);
+    expect(unrelated.result.current[0]).toBe(true);
+
+    act(() => second.result.current[1](true));
+    expect(first.result.current[0]).toBe(true);
+    expect(second.result.current[0]).toBe(true);
+  });
+
+  it('reacts to cross-tab storage events for the same key', () => {
+    const { result } = renderHook(() => useLocalStorageBool('tab-pref', true));
+    window.localStorage.setItem('tab-pref', '0');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tab-pref', newValue: '0' }));
+    });
+    expect(result.current[0]).toBe(false);
+  });
 });
 
 describe('useLocalStoragePersisted', () => {

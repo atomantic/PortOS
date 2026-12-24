@@ -6,6 +6,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { normalizeImage, normalizeVideo } from './normalize';
 import MediaLightbox from './MediaLightbox';
 import Modal from '../ui/Modal';
+import { SINGLE_CHAR_SHORTCUTS_KEY } from '../../lib/a11yKeyboard.js';
 
 const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', async original => ({
@@ -902,5 +903,72 @@ describe('MediaLightbox image edit draft', () => {
     rerender(<MediaLightbox item={{ ...item, key: 'image:next.png', filename: 'next.png' }} imageUpscale onClose={onClose} />);
     fireEvent.click(editButton());
     expect(field()).toHaveValue('');
+  });
+});
+
+describe('MediaLightbox keyboard shortcuts', () => {
+  afterEach(() => {
+    window.localStorage.removeItem(SINGLE_CHAR_SHORTCUTS_KEY);
+  });
+
+  it('ignores Cmd/Ctrl+S and Cmd/Ctrl+F chords so browser shortcuts pass through', () => {
+    const onAnnotationChange = vi.fn();
+    render(
+      <MediaLightbox
+        item={imageItem}
+        onClose={vi.fn()}
+        annotation={{ starred: false }}
+        onAnnotationChange={onAnnotationChange}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+
+    for (const chord of [
+      { key: 's', metaKey: true },
+      { key: 's', ctrlKey: true },
+      { key: 'f', metaKey: true },
+      { key: 'f', ctrlKey: true },
+    ]) {
+      fireEvent.keyDown(dialog, chord);
+    }
+
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+  });
+
+  it('disables bare f and s when single-character shortcuts are off, while keeping arrows and Escape active', () => {
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    const onAnnotationChange = vi.fn();
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <MediaLightbox
+        item={imageItem}
+        onClose={onClose}
+        onPrevious={onPrevious}
+        onNext={onNext}
+        hasPrevious
+        hasNext
+        annotation={{ starred: false }}
+        onAnnotationChange={onAnnotationChange}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+
+    fireEvent.keyDown(dialog, { key: 's' });
+    fireEvent.keyDown(dialog, { key: 'S', shiftKey: true });
+    fireEvent.keyDown(dialog, { key: 'f' });
+    fireEvent.keyDown(dialog, { key: 'F', shiftKey: true });
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+    expect(onPrevious).toHaveBeenCalledTimes(1);
+    expect(onNext).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

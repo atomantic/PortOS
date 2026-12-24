@@ -19,6 +19,8 @@ import { getSettings, patchSettingsSlice, updateSettings } from '../../services/
 import { GeneralTab } from './GeneralTab';
 import InstanceAppIconContext from '../InstanceAppIconContext.js';
 import Logo from '../Logo.jsx';
+import { KEYBOARD_HELP_OPEN_EVENT } from '../../hooks/useKeyboardHelp.js';
+import { SINGLE_CHAR_SHORTCUTS_KEY } from '../../lib/a11yKeyboard.js';
 
 const SETTINGS = {
   timezone: 'UTC',
@@ -387,6 +389,29 @@ describe('App icon', () => {
       await waitFor(() => expectChromeIcons('/portos-logo.png'));
     } finally {
       head.forEach(link => link.remove());
+    }
+  });
+});
+
+describe('GeneralTab keyboard shortcuts', () => {
+  it('persists the Single-character shortcuts switch and opens the shortcut guide via button', async () => {
+    window.localStorage.removeItem(SINGLE_CHAR_SHORTCUTS_KEY);
+    const onOpenHelp = vi.fn();
+    document.addEventListener(KEYBOARD_HELP_OPEN_EVENT, onOpenHelp);
+    try {
+      await renderTab();
+      const toggle = screen.getByRole('switch', { name: 'Single-character shortcuts' });
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(window.localStorage.getItem(SINGLE_CHAR_SHORTCUTS_KEY)).toBe('0');
+
+      fireEvent.click(screen.getByRole('button', { name: 'View keyboard shortcuts' }));
+      expect(onOpenHelp).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener(KEYBOARD_HELP_OPEN_EVENT, onOpenHelp);
+      window.localStorage.removeItem(SINGLE_CHAR_SHORTCUTS_KEY);
     }
   });
 });

@@ -5,7 +5,8 @@
  * disclosure (the SongBook viewer's Audio / Sheet controls / Chords used cards).
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LOCAL_STORAGE_BOOL_CHANGED } from '../constants/events.js';
 import {
   safeReadJsonStorage,
   safeReadStorage,
@@ -28,14 +29,36 @@ import {
 // disclosure header wants, so a caller never re-rolls `() => set((v) => !v)`.
 export function useLocalStorageBool(key, defaultValue = false, { format = '1' } = {}) {
   const [value, setValue] = useState(() => readBool(key, defaultValue));
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  useEffect(() => {
+    const syncValue = (next) => {
+      valueRef.current = next;
+      setValue(next);
+    };
+    const onLocalChange = (event) => {
+      if (event.detail?.key !== key) return;
+      syncValue(!!event.detail.value);
+    };
+    const onStorage = (event) => {
+      if (event.key !== null && event.key !== key) return;
+      syncValue(readBool(key, defaultValue));
+    };
+    window.addEventListener(LOCAL_STORAGE_BOOL_CHANGED, onLocalChange);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(LOCAL_STORAGE_BOOL_CHANGED, onLocalChange);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [key, defaultValue]);
 
   const write = useCallback((next) => {
-    setValue((prev) => {
-      const resolved = typeof next === 'function' ? next(prev) : next;
-      const bool = !!resolved;
-      writeBool(key, bool, format);
-      return bool;
-    });
+    const resolved = typeof next === 'function' ? next(valueRef.current) : next;
+    const bool = !!resolved;
+    valueRef.current = bool;
+    writeBool(key, bool, format);
+    setValue(bool);
   }, [key, format]);
 
   const toggle = useCallback(() => write((prev) => !prev), [write]);
@@ -77,6 +100,9 @@ function readBool(key, defaultValue) {
 
 function writeBool(key, bool, format) {
   safeWriteStorage(key, format === 'true' ? String(bool) : (bool ? '1' : '0'));
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(LOCAL_STORAGE_BOOL_CHANGED, { detail: { key, value: bool } }));
+  }
 }
 
 // `safeReadJsonStorage` collapses "missing" and "corrupt" into its fallback, so
