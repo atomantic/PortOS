@@ -175,10 +175,6 @@ export function CosLiveStoreProvider({ store, children }) {
   );
 }
 
-export function useCosLiveStore() {
-  return useContext(CosLiveStoreContext);
-}
-
 /**
  * Subscribe to a single agent's live stdout buffer.
  * When an explicit `fallback` prop is supplied (`fallback !== undefined`),
@@ -197,28 +193,6 @@ export function useAgentLiveOutput(agentId, fallback) {
     if (useFallback) return fallback;
     if (!store || !agentId) return undefined;
     return store.getAgentOutput(agentId);
-  }, [useFallback, fallback, store, agentId]);
-
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
-
-/**
- * Boolean presence selector for a single agent: updates only when the agent
- * transitions between no output (0 lines) and active output (>=1 line).
- */
-export function useAgentHasLiveOutput(agentId, fallback) {
-  const store = useContext(CosLiveStoreContext);
-  const useFallback = fallback !== undefined;
-
-  const subscribe = useCallback((listener) => {
-    if (useFallback || !store || !agentId) return NOOP_UNSUBSCRIBE;
-    return store.subscribeAgentPresence(agentId, listener);
-  }, [useFallback, store, agentId]);
-
-  const getSnapshot = useCallback(() => {
-    if (useFallback) return Boolean(fallback?.length);
-    if (!store || !agentId) return false;
-    return store.hasAgentOutput(agentId);
   }, [useFallback, fallback, store, agentId]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
