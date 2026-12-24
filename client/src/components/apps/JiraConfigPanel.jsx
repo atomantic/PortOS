@@ -159,15 +159,17 @@ export default function JiraConfigPanel({ app, onSaved }) {
   const dirty = changedFormKeys(base.saved, form).length > 0;
   const guard = useUnsavedChangesGuard(dirty);
   const changedElsewhere = !saving && app !== base.app && changedFormKeys(base.saved, toForm(app.jira)).length > 0;
+  // Unsaved text stays until the user decides, unless the stored settings already say the same (a save whose answer was lost).
+  const undecided = changedElsewhere && dirty && changedFormKeys(toForm(app.jira), form).length > 0;
   const loadStored = useCallback(() => {
     const saved = toForm(app.jira);
     setForm(saved);
     setBase({ saved, app });
   }, [app]);
-  // Unsaved text stays until the user decides; a form without any follows the stored settings.
+  // A form without unsaved text follows the stored settings.
   useEffect(() => {
-    if (changedElsewhere && !dirty) loadStored();
-  }, [changedElsewhere, dirty, loadStored]);
+    if (changedElsewhere && !undecided) loadStored();
+  }, [changedElsewhere, undecided, loadStored]);
   const [error, setError] = useState(null);
   const { items: instances, state: instancesState, error: instancesError, retry: retryInstances } = useListResource(fetchJiraInstances);
   // Every read below asks JIRA itself, so while the switch is off there is no instance to ask.
@@ -364,7 +366,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
         </div>
       )}
 
-      {changedElsewhere && dirty && (
+      {undecided && (
         <Banner tone="warning" size="md">
           <span className="flex flex-wrap items-center gap-2">
             <span className="grow basis-64">These settings changed elsewhere while you were editing. Saving replaces them with yours.</span>

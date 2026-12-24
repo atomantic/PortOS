@@ -118,6 +118,22 @@ describe('JiraTab', () => {
       expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
     });
 
+    it('keeps the text of a failed save, and asks nothing when the settings were stored after all', async () => {
+      const { rerender } = render(tab(APP));
+      const field = await screen.findByLabelText('Labels (comma-separated)');
+      updateApp.mockRejectedValue(new Error('Server unreachable'));
+      fireEvent.change(field, { target: { value: 'mine' } });
+      fireEvent.click(screen.getByRole('button', { name: /Save JIRA Settings/ }));
+      expect(await screen.findByText(/Server unreachable/)).toBeInTheDocument();
+      expect(field).toHaveValue('mine');
+
+      rerender(tab({ ...APP, overallStatus: 'stopped' }));
+      expect(labels()).toHaveValue('mine');
+      rerender(tab(withLabels('mine')));
+      expect(labels()).toHaveValue('mine');
+      expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+    });
+
     it('shows a change made elsewhere in an untouched form', async () => {
       const { rerender } = render(tab(APP));
       expect(await screen.findByLabelText('Labels (comma-separated)')).toHaveValue('cos-auto');
