@@ -100,7 +100,8 @@ attaches two assets built directly from the verified release commit:
   tagged release commit.
 - `SHA256SUMS` — SHA-256 digest manifest for `portos-vX.Y.Z.tar.gz`.
 
-Both files are also attested with a GitHub SLSA build provenance attestation.
+Both files are attested with a GitHub SLSA build provenance attestation before
+the GitHub Release is published.
 
 To download and verify a release locally:
 
@@ -117,6 +118,49 @@ sha256sum -c SHA256SUMS
 gh attestation verify portos-vX.Y.Z.tar.gz --repo atomantic/PortOS
 gh attestation verify SHA256SUMS --repo atomantic/PortOS
 ```
+
+## Recovering from a Failed Release Upload
+
+When `gh release create` uploads assets, GitHub creates an unpublished draft
+release, uploads each asset, and then publishes the release. If asset upload
+fails partway through, that unpublished draft remains on GitHub and rerunning
+`.github/workflows/release.yml` fails closed with
+`vX.Y.Z already has a release that is not stable and published`.
+
+Never delete, overwrite, or retarget a published release or an existing git
+tag. Only remove an unpublished workflow-owned draft after verifying its exact
+state:
+
+1. **Inspect all releases matching `vX.Y.Z` (read-only)** and confirm whether a
+   git tag already exists:
+
+   ```bash
+   gh api --paginate repos/atomantic/PortOS/releases \
+     --jq '.[] | select(.tag_name == "vX.Y.Z") | {id, tag_name, draft, prerelease, target_commitish, published_at, author: .author.login}'
+
+   # Check whether the tag already exists (do not delete or retarget it)
+   gh api repos/atomantic/PortOS/git/ref/tags/vX.Y.Z 2>/dev/null || echo "Tag does not exist"
+   ```
+
+   **Stop immediately** if any of the following is true:
+   - `draft` is not `true`, or `prerelease` is not `false`, or `published_at` is
+     non-null (the release is already published or is a prerelease).
+   - `author` is not `github-actions[bot]`.
+   - `target_commitish` does not match the exact verified release merge commit
+     SHA on `main`.
+
+2. **Delete only that verified draft by its numeric release ID** (this endpoint
+   removes the draft object only and never deletes or modifies git tags):
+
+   ```bash
+   gh api --method DELETE repos/atomantic/PortOS/releases/<DRAFT_RELEASE_ID>
+   ```
+
+3. **Rerun the original failed Release workflow run** (or manually dispatch
+   `gh workflow run release.yml --ref main` only while `main` is still at that
+   exact release commit). The workflow will re-verify the commit, rebuild the
+   deterministic archive and `SHA256SUMS`, attest build provenance, and publish
+   `vX.Y.Z`.
 
 ## CI Skip
 

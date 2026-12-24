@@ -170,18 +170,23 @@ describe('release.yml publication contract', () => {
     expect(yaml).not.toMatch(/--force|git push[^\n]*\btag\b|git tag /);
   });
 
-  it('packages a deterministic archive and SHA256SUMS, attaches both, and attests provenance', () => {
+  it('packages a deterministic archive with pipefail, attests provenance before publishing, and attaches both assets', () => {
     const packageIdx = release.indexOf('- name: Package release archive and checksums');
-    const createIdx = release.indexOf('- name: Create Release');
     const attestIdx = release.indexOf('- name: Attest build provenance');
+    const createIdx = release.indexOf('- name: Create Release');
     expect(packageIdx).toBeGreaterThan(-1);
-    expect(createIdx).toBeGreaterThan(packageIdx);
-    expect(attestIdx).toBeGreaterThan(createIdx);
+    expect(attestIdx).toBeGreaterThan(packageIdx);
+    expect(createIdx).toBeGreaterThan(attestIdx);
 
-    expect(release).toContain('git archive --format=tar --prefix="portos-${RELEASE_TAG}/" "$TARGET_SHA"');
-    expect(release).toContain('gzip -n > "$DIST_DIR/$ARCHIVE_NAME"');
-    expect(release).toContain('sha256sum "$ARCHIVE_NAME" > SHA256SUMS');
-    expect(release).toContain('sha256sum -c SHA256SUMS');
+    const packageStep = release.slice(packageIdx, attestIdx);
+    const pipefailIdx = packageStep.indexOf('set -euo pipefail');
+    const archiveIdx = packageStep.indexOf('git archive --format=tar --prefix="portos-${RELEASE_TAG}/" "$TARGET_SHA"');
+    expect(pipefailIdx).toBeGreaterThan(-1);
+    expect(archiveIdx).toBeGreaterThan(pipefailIdx);
+
+    expect(packageStep).toContain('gzip -n > "$DIST_DIR/$ARCHIVE_NAME"');
+    expect(packageStep).toContain('sha256sum "$ARCHIVE_NAME" > SHA256SUMS');
+    expect(packageStep).toContain('sha256sum -c SHA256SUMS');
     expect(release).toMatch(/gh release create "\$RELEASE_TAG"\s*\\\s*\n\s*"\$ARCHIVE_PATH"\s*\\\s*\n\s*"\$CHECKSUMS_PATH"/);
     expect(release).toMatch(/uses: actions\/attest-build-provenance@[a-f0-9]{40} # v\d+\.\d+\.\d+/);
     expect(release).toContain('${{ steps.package.outputs.archive_path }}');
