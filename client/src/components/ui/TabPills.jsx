@@ -253,16 +253,17 @@ export default function TabPills({
   // strip keeps only what makes it the scroller. A select fallback hides this
   // whole bar below `sm` — hiding only the strip would leave an empty flex row
   // beside the select.
+  // The arrows are for the mouse and touch: the arrow keys already reach every tab, and an arrow that ran out would drop the keyboard's place.
   const withArrows = (strip) => (scrollCue ? (
     <div className={`${selectFallback ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch ${variant === 'underline' ? 'border-b border-port-border' : ''} ${className}`}>
       {strip}
       {hasOverflow && (
-        <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" aria-hidden={!canScrollLeft} disabled={!canScrollLeft} className={`${ARROW_CLASS} ${canScrollLeft ? '' : 'invisible'}`}>
+        <button type="button" tabIndex={-1} onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" aria-hidden={!canScrollLeft} disabled={!canScrollLeft} className={`${ARROW_CLASS} ${canScrollLeft ? '' : 'invisible'}`}>
           <ChevronLeft size={18} />
         </button>
       )}
       {hasOverflow && (
-        <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" aria-hidden={!canScrollRight} disabled={!canScrollRight} className={`${ARROW_CLASS} ${canScrollRight ? '' : 'invisible'}`}>
+        <button type="button" tabIndex={-1} onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" aria-hidden={!canScrollRight} disabled={!canScrollRight} className={`${ARROW_CLASS} ${canScrollRight ? '' : 'invisible'}`}>
           <ChevronRight size={18} />
         </button>
       )}

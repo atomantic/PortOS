@@ -67,7 +67,7 @@ export default function SectionEditor({ source, original, score, loop, onChange,
         {sections.map((section, index) => (
           <div key={section.id} role="group" aria-label={`Section ${index + 1}: ${section.name}`} className="space-y-2 border-t border-port-border pt-2">
             <div className="flex flex-wrap gap-1">
-              <input ref={(node) => { names.current[section.id] = node; }} className={`${FIELD_CLASS} min-w-0 flex-1`} maxLength={64} aria-label={`Section ${index + 1} name`} value={section.name}
+              <input ref={(node) => { names.current[section.id] = node; }} className={`${FIELD_CLASS} min-w-32 flex-1`} maxLength={64} aria-label={`Section ${index + 1} name`} value={section.name}
                 onChange={(e) => set(index, { name: e.target.value })} />
               <StudioButton off={!index} onClick={(event) => move(event, index, -1)}>Earlier</StudioButton>
               <StudioButton off={index === sections.length - 1} onClick={(event) => move(event, index, 1)}>Later</StudioButton>

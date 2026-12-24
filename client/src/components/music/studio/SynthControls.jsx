@@ -3,7 +3,10 @@ import { SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_
 import { GROUP_CONTROLS, MOD_SOURCES, MOD_TARGETS } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
+import useSwapFocus from '../../../hooks/useSwapFocus';
+import DraftNumber from '../../ui/DraftNumber';
 import toast from '../../ui/Toast';
+import StudioButton from './StudioButton';
 
 const initial = {
   consonant: 0.075, consonantgain: 1, hardness: 0.6, strike: 0.32, ringtime: 1.4,
@@ -19,31 +22,34 @@ const initial = {
 
 export const defaultValue = (key, spec) => initial[key] ?? spec.values?.[0] ?? Math.max(0, spec.min);
 const grid = 'grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]';
+function Parameter({ name, label, spec, stored, own, set, reset }) {
+  const { min, max } = spec;
+  const value = (spec.values || Number.isFinite(stored)) && stored !== undefined ? stored : defaultValue(label, spec);
+  const step = ['cut', 'unison', 'grid', 'root'].includes(label) || max >= 1000 ? 1 : 0.001;
+  const swapRef = useSwapFocus(own); // Reset goes away once it is pressed.
+  return <div className="min-w-0 rounded border border-port-border bg-port-bg p-2">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <span className={own ? 'text-port-accent' : ''}>{label}</span>
+      {own && <button type="button" className="rounded border border-port-border px-1 hover:text-port-accent" aria-label={'Reset ' + name} onClick={reset}>Reset</button>}
+    </div>
+    {spec.values ? <select ref={swapRef} className={FIELD_CLASS} aria-label={name} value={stored ?? ''} onChange={(e) => set(e.target.value)}>
+      <option value="" disabled>Default</option>
+      {spec.values.map((v) => <option key={v}>{v}</option>)}
+    </select> : <div className="flex items-center gap-1">
+      <input ref={swapRef} className="min-w-0 flex-1 accent-port-accent" aria-label={name} type="range" {...{ min, max, value, step }} onChange={(e) => set(Number(e.target.value))} />
+      <DraftNumber value={Number(value.toFixed(4))} min={min} max={max} onCommit={set}>
+        {(field) => <input className="w-20 max-w-full rounded border border-port-border bg-port-bg p-1 tabular-nums" aria-label={name + ' value'} type="number" step={step} {...field} />}
+      </DraftNumber>
+    </div>}
+  </div>;
+}
+
 export function Parameters({ specs, values = {}, inherited = {}, onChange, prefix = '' }) {
-  return <div className={grid}>{Object.entries(specs).map(([key, spec]) => {
-    const { min, max } = spec;
-    const name = prefix + key;
-    const stored = values[key] ?? inherited?.[key];
-    const value = (spec.values || Number.isFinite(stored)) && stored !== undefined ? stored : defaultValue(key, spec);
-    const set = (next) => onChange({ ...values, [key]: next });
-    const step = ['cut', 'unison', 'grid', 'root'].includes(key) || max >= 1000 ? 1 : 0.001;
-    const change = (event) => set(Math.min(max, Math.max(min, Number(event.target.value))));
-    return <div className="min-w-0 rounded border border-port-border bg-port-bg p-2" key={name}>
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <span className={values[key] !== undefined ? 'text-port-accent' : ''}>{key}</span>
-        {values[key] !== undefined && <button type="button" className="rounded border border-port-border px-1 hover:text-port-accent" aria-label={'Reset ' + name}
-          onClick={() => { const next = { ...values }; delete next[key]; onChange(next); }}>Reset</button>}
-      </div>
-      {spec.values ? <select className={FIELD_CLASS} aria-label={name} value={stored ?? ''} onChange={(e) => set(e.target.value)}>
-        <option value="" disabled>Default</option>
-        {spec.values.map((v) => <option key={v}>{v}</option>)}
-      </select> : <div className="flex items-center gap-1">
-        <input className="min-w-0 flex-1 accent-port-accent" aria-label={name} type="range" {...{ min, max, value, step }} onChange={change} />
-        <input className="w-20 max-w-full rounded border border-port-border bg-port-bg p-1 tabular-nums" aria-label={name + ' value'} type="number"
-          min={min} max={max} step={step} key={value} defaultValue={Number(value.toFixed(4))} onBlur={change} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-      </div>}
-    </div>;
-  })}</div>;
+  return <div className={grid}>{Object.entries(specs).map(([key, spec]) => (
+    <Parameter key={key} name={prefix + key} label={key} spec={spec} stored={values[key] ?? inherited?.[key]} own={values[key] !== undefined}
+      set={(next) => onChange({ ...values, [key]: next })}
+      reset={() => { const next = { ...values }; delete next[key]; onChange(next); }} />
+  ))}</div>;
 }
 
 const families = [
@@ -83,7 +89,7 @@ function Presets({ draft, update, note }) {
       {Object.keys(SONG_SYNTH_PRESETS).map((key) => <option key={key}>{key}</option>)}
     </select>
     <input aria-label="Instrument name" placeholder="Instrument name" className={FIELD_CLASS + ' min-w-0 flex-1'} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
-    <button type="button" className={GHOST_BTN} onClick={save} disabled={!name.trim()}>Save instrument locally</button>
+    <StudioButton off={!name.trim()} onClick={save}>Save instrument locally</StudioButton>
   </div>;
 }
 
@@ -110,6 +116,7 @@ export function VocoderModulator({ score, sourceLane, disabled, onRoute }) {
 
 export function SoundRack({ draft, update, note, layer, score }) {
   const routes = draft.routes ?? [];
+  const addRouteRef = useSwapFocus(routes.length);
   const replace = (i, change) => update({ routes: routes.map((r, j) => i === j ? { ...r, ...change } : r) });
   return <div className="space-y-2">
     <Presets draft={draft} update={update} note={note} />
@@ -154,7 +161,7 @@ export function SoundRack({ draft, update, note, layer, score }) {
         <label>Depth {route.amount}<input className="w-full" type="range" min="-1" max="1" step="0.01" value={route.amount} onChange={(e) => replace(i, { amount: Number(e.target.value) })} /></label>
         <button type="button" className={GHOST_BTN} onClick={() => update({ routes: routes.filter((_, j) => j !== i) })}>Remove route</button>
       </div>)}
-      <button type="button" disabled={routes.length >= 16} className={GHOST_BTN} onClick={() => update({ routes: [...routes, { source: 'envelope', target: 'filter', amount: 0.5 }] })}>Add route</button>
+      <StudioButton ref={addRouteRef} off={routes.length >= 16} onClick={() => update({ routes: [...routes, { source: 'envelope', target: 'filter', amount: 0.5 }] })}>Add route</StudioButton>
     </details>
     <details><summary className="cursor-pointer py-2">Draw oscillator cycle</summary>
       <div className="flex h-28">{(draft.table ?? Array.from({ length: 32 }, (_, i) => Math.sin(i * Math.PI / 16))).map((value, i, table) =>
@@ -182,7 +189,7 @@ export function MixerRack({ settings, score, draft, update, change, children, gr
     <label>Route entire lane<select aria-label="Mix group" className={FIELD_CLASS} value={draft.group === null ? '' : draft.group ?? group ?? ''} onChange={(e) => update({ group: e.target.value === '' ? null : Number(e.target.value) })}>
       <option value="">Master</option>{groups.map((g, i) => <option key={i} value={i}>{g.name || 'Group ' + (i + 1)}</option>)}
     </select></label>
-    <button type="button" className={GHOST_BTN} disabled={groups.length >= 8} onClick={() => change({ groups: [...groups, {}] })}>Add group</button>
+    <StudioButton off={groups.length >= 8} onClick={() => change({ groups: [...groups, {}] })}>Add group</StudioButton>
     {groups.map((values, i) => {
       const save = (v) => change({ groups: groups.map((g, j) => i === j ? v : g) });
       return <details key={i}><summary className="cursor-pointer break-all py-2">{values.name || 'Group ' + (i + 1)}</summary>

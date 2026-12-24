@@ -144,7 +144,7 @@ describe('DawSunoDrawer', () => {
     render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={onImportTake} />);
     fireEvent.click(screen.getAllByRole('button', { name: /^Import to lane/ })[0]);
     const cancel = await screen.findByRole('button', { name: 'Cancel import' });
-    fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Suno' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Suno is still working. Wait for it to finish, or cancel the import.');
     fireEvent.click(cancel);
     expect(cancelTrackImport).toHaveBeenCalledWith('import-2');
