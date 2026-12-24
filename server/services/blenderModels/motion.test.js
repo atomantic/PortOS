@@ -52,6 +52,20 @@ describe('moving parts', () => {
     });
   });
 
+  it('only warns of an overlap that no action comes to, once every action was measured', () => {
+    const together = edit(inset().filter((event) => event.event !== 'sweep-overlap' || event.kind === 'pair'), named('sweep'), { overlaps: 1 });
+    const report = reportOf(together);
+    expect(report.publishable).toBe(true);
+    expect(finding(report, 'sweep-overlap')).toMatchObject({ severity: 'warning', message: expect.stringMatching(/^box and lid pass through each other, first with .*, which no action does$/) });
+    expect(report.checks.motion.sweep.clean).toBe(false);
+    for (const events of [
+      edit(together, named('described'), { actions: [] }),
+      edit(together, (event) => event.event === 'sweep-scope' && event.kind === 'action', { measured: 3 }),
+    ]) {
+      expect(finding(reportOf(events), 'sweep-overlap')).toMatchObject({ severity: 'error', message: expect.not.stringContaining('no action') });
+    }
+  });
+
   it('lists an allowed contact instead of hiding it, and does not count it as an overlap', () => {
     const report = reportOf(edit(inset(), named('described'), { allowContact: [['lid', 'box'], ['lid', 'clip'], ['lid', 'ghost']] }));
     expect(finding(report, 'sweep-overlap')).toBeUndefined();

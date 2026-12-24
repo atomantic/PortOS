@@ -182,9 +182,12 @@ function sweepChecks(controls, declared, facts, add) {
   const stuck = facts.motion.filter((event) => event.event === 'sweep-scope' && event.kind === 'control' && event.blocked > 0).map((event) => event.ids[0]);
   if (stuck.length) add('error', 'control-unreachable', 'A control\'s dependencies contradict each other, so it cannot reach part of its range', listed(stuck));
   const unmeasured = unmeasuredScopes(controls, declared.actions, facts);
+  const actionsMeasured = declared.actions.length > 0 && declared.actions.every(({ id }) => !unmeasured.some(({ what }) => what === scopeLabel({ kind: 'action', ids: [id] })));
 
   for (const entry of overlaps.slice(0, OVERLAPS_LISTED)) {
-    add('error', 'sweep-overlap', `${entry.parts.join(' and ')} pass through each other, first with ${poseLabel(entry.first, controls)}`, {
+    // Two controls moved together by nothing but the sweep: a flaw of the model, not of anything it does.
+    const unused = actionsMeasured && entry.where.every(({ kind }) => kind === 'pair');
+    add(unused ? 'warning' : 'error', 'sweep-overlap', `${entry.parts.join(' and ')} pass through each other, first with ${poseLabel(entry.first, controls)}${unused ? ', which no action does' : ''}`, {
       subjects: entry.parts, pose: entry.first, values: { where: entry.where },
     });
   }
