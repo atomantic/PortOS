@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinGaps: vi.fn(),
@@ -201,4 +201,32 @@ it('moves keyboard focus to the suggested documents after a save, and to the res
   await pressControl(user, screen.getByRole('button', { name: /^Save/ }));
   await waitFor(() => expect(screen.queryByText('# Second')).toBeNull());
   expect(screen.getByRole('group', { name: 'Analysis results' })).toHaveFocus();
+});
+
+it('asks before a page change drops the suggested documents, and not after they are saved', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+  getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  analyzeAssessment.mockResolvedValue({ analysisResult: { suggestedDocuments: [{ filename: 'VALUES.md', title: 'Values', content: '# Values', replaces: true }] }, gaps: [] });
+  saveDigitalTwinImport.mockResolvedValue({});
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/twin']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/twin" element={<InterviewTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'x'.repeat(60) } });
+  await user.click(screen.getByRole('button', { name: 'Analyze' }));
+  await screen.findByRole('button', { name: 'Replace Values' });
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+  await user.click(screen.getByRole('button', { name: 'Replace Values' }));
+  await waitFor(() => expect(screen.queryByText('Preview content')).toBeNull());
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

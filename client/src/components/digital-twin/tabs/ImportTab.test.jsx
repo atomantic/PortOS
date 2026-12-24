@@ -7,6 +7,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   analyzeDigitalTwinImport: vi.fn(),
   openDigitalTwinSpotifyBrowser: vi.fn(),
   importDigitalTwinSpotifyBrowser: vi.fn(),
+  saveDigitalTwinImport: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -18,8 +19,9 @@ vi.mock('../TwinProviderPicker.jsx', () => ({
   ),
 }));
 
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 import ImportTab from './ImportTab';
-import { analyzeDigitalTwinImport, getDigitalTwinImportSources, importDigitalTwinSpotifyBrowser } from '../../../services/apiDigitalTwin.js';
+import { analyzeDigitalTwinImport, getDigitalTwinImportSources, importDigitalTwinSpotifyBrowser, saveDigitalTwinImport } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import toast from '../../ui/Toast';
 import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
@@ -38,7 +40,7 @@ describe('ImportTab failed loads', () => {
   it('shows a retryable error instead of an empty source grid, then the sources after Retry', async () => {
     getDigitalTwinImportSources.mockRejectedValueOnce(new Error('boom'));
     const user = userEvent.setup();
-    render(<ImportTab />);
+    render(<ImportTab />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load import sources');
     expect(screen.queryByText('Spotify')).toBeNull();
@@ -51,7 +53,7 @@ describe('ImportTab failed loads', () => {
   it('shows a provider load error with Retry, keeps Spotify import blocked, and seeds the first enabled provider on retry', async () => {
     getProviders.mockRejectedValueOnce(new Error('providers down'));
     const user = userEvent.setup();
-    render(<ImportTab />);
+    render(<ImportTab />, { wrapper: MemoryRouter });
 
     await user.click(await screen.findByText('Spotify'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load AI providers');
@@ -66,7 +68,7 @@ describe('ImportTab failed loads', () => {
 
   it('says that the chosen provider receives a summary, and what it holds (#26134)', async () => {
     const user = userEvent.setup();
-    const { container } = render(<ImportTab />);
+    const { container } = render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
 
     expect(screen.getByText('The summary of your Spotify data holds your most played artists.')).toBeInTheDocument();
@@ -90,7 +92,7 @@ describe('ImportTab failed analysis', () => {
     arrange();
     analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 1, rawSummary: 'Likes long books.' });
     const user = userEvent.setup();
-    const { container } = render(<ImportTab />);
+    const { container } = render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['[]'], 'history.json')] } });
     await screen.findByText(/^File loaded: /);
@@ -108,7 +110,7 @@ describe('ImportTab failed analysis', () => {
   it('gives the keyboard back to Analyze Data when Run again fails too', async () => {
     analyzeDigitalTwinImport.mockResolvedValue({ error: 'The reply could not be read' });
     const user = userEvent.setup();
-    const { container } = render(<ImportTab />);
+    const { container } = render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['[]'], 'history.json')] } });
     await screen.findByText(/^File loaded: /);
@@ -119,7 +121,7 @@ describe('ImportTab failed analysis', () => {
 
   it('refuses a file over the limit when it is chosen, and sends nothing (#26623)', async () => {
     const user = userEvent.setup();
-    const { container } = render(<ImportTab />);
+    const { container } = render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
     const choose = (size) => {
       const file = new File(['[]'], 'history.json');
@@ -140,7 +142,7 @@ describe('ImportTab failed analysis', () => {
   it('joins several Spotify files up to the limit, the newest first, and names those it did not read (#26794)', async () => {
     analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 2 });
     const user = userEvent.setup();
-    const { container } = render(<ImportTab />);
+    const { container } = render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
     const file = (name, content, size) => {
       const made = new File([content], name);
@@ -171,7 +173,7 @@ describe('ImportTab failed analysis', () => {
       ],
     });
     const user = userEvent.setup();
-    render(<ImportTab />);
+    render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
     await user.click(screen.getByRole('button', { name: /Request and import history/ }));
 
@@ -182,7 +184,7 @@ describe('ImportTab failed analysis', () => {
   it('repeats the browser import when that was what failed', async () => {
     importDigitalTwinSpotifyBrowser.mockResolvedValue({ status: 'error', error: 'The reply could not be read' });
     const user = userEvent.setup();
-    render(<ImportTab />);
+    render(<ImportTab />, { wrapper: MemoryRouter });
     await user.click(await screen.findByText('Spotify'));
     await user.click(screen.getByRole('button', { name: /Request and import history/ }));
 
@@ -206,7 +208,7 @@ it('moves keyboard focus to the upload panel, back to the source, to the result 
   getProviders.mockResolvedValue({ providers: [PROVIDER] });
   analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 1, suggestedDocuments: [doc] });
   const user = userEvent.setup();
-  render(<ImportTab />);
+  render(<ImportTab />, { wrapper: MemoryRouter });
   await pressControl(user, await screen.findByRole('button', { name: /Goodreads/ }));
   expect(screen.getByRole('group', { name: 'Goodreads' })).toHaveFocus();
   await pressControl(user, screen.getByRole('button', { name: 'Change Source' }));
@@ -218,6 +220,7 @@ it('moves keyboard focus to the upload panel, back to the source, to the result 
   await pressControl(user, screen.getByRole('button', { name: 'Analyze Data' }));
   expect(await screen.findByRole('group', { name: 'Analysis Complete' })).toHaveFocus();
   await pressControl(user, screen.getByRole('button', { name: 'Start Over' }));
+  await pressControl(user, await screen.findByRole('button', { name: 'Discard' }));
   expect(screen.getByRole('group', { name: 'Import sources' })).toHaveFocus();
 });
 
@@ -225,7 +228,7 @@ it('says which file is loaded, and names the control by its visible text (#26682
   getDigitalTwinImportSources.mockResolvedValue({ sources: [{ ...SOURCE, id: 'goodreads', name: 'Goodreads', format: 'CSV' }] });
   getProviders.mockResolvedValue({ providers: [PROVIDER] });
   const user = userEvent.setup();
-  render(<ImportTab />);
+  render(<ImportTab />, { wrapper: MemoryRouter });
   await user.click(await screen.findByRole('button', { name: 'Goodreads' }));
   const status = screen.getByRole('status');
   expect(status).toBeEmptyDOMElement();
@@ -240,4 +243,35 @@ it('says which file is loaded, and names the control by its visible text (#26682
   await user.click(screen.getByRole('button', { name: 'Goodreads' }));
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
   expect(screen.getByLabelText('Click to upload CSV file')).toBeInTheDocument();
+});
+
+it('asks before a page change drops the suggested documents, and not after they are saved', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinImportSources.mockResolvedValue({ sources: [SOURCE] });
+  getProviders.mockResolvedValue({ providers: [PROVIDER] });
+  analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 2, suggestedDocuments: [{ filename: 'MUSIC.md', title: 'Music', content: '# Music' }] });
+  saveDigitalTwinImport.mockResolvedValue({});
+  const user = userEvent.setup();
+  const { container } = render(
+    <MemoryRouter initialEntries={['/twin']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/twin" element={<ImportTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByText('Spotify'));
+  fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['[]'], 'history.json')] } });
+  await screen.findByText(/^File loaded: /);
+  await user.click(screen.getByRole('button', { name: 'Analyze Data' }));
+  await screen.findByRole('button', { name: 'Save Music' });
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+  await user.click(screen.getByRole('button', { name: 'Start Over' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+  await user.click(screen.getByRole('button', { name: 'Save Music' }));
+  await waitFor(() => expect(screen.queryByText('Preview content')).toBeNull());
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

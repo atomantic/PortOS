@@ -11,7 +11,7 @@ import {Sparkles,
   PenTool,
   Eye} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import SuggestedDocuments from '../SuggestedDocuments';
+import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
 import {
   getDigitalTwinEnrichProgress,
   analyzeWritingSamples,
@@ -142,6 +142,9 @@ export default function EnrichTab({ onRefresh }) {
   const sampleRef = useSwapFocus(writingSamples.length);
   const [analyzingWriting, setAnalyzingWriting] = useState(false);
   const [writingAnalysis, setWritingAnalysis] = useState(null);
+  // Asked in every view: an open category hides the document, and leaving there loses it too.
+  const writingDraft = useDraftExit(writingAnalysis?.documents.length > 0);
+  const writingExit = <SuggestedDocumentsExit draft={writingDraft} />;
   const [writingError, setWritingError] = useState(null);
   const analyzeRef = useSwapFocus(Boolean(writingError));
   const providerList = useProviderList();
@@ -363,6 +366,7 @@ export default function EnrichTab({ onRefresh }) {
   if (activeCategory && activeCategoryConfig?.listBased) {
     return (
       <div key="list" ref={viewRef} role="group" aria-label={activeCategoryConfig.label}>
+        {writingExit}
         <ListEnrichment
           categoryId={activeCategory}
           onBack={exitCategory}
@@ -385,6 +389,7 @@ export default function EnrichTab({ onRefresh }) {
   if (activeCategory && !currentQuestion && loadingQuestion) {
     return (
       <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-64">
+        {writingExit}
         <BrailleSpinner text="Loading question" />
       </div>
     );
@@ -396,6 +401,7 @@ export default function EnrichTab({ onRefresh }) {
     const Icon = categoryConfig?.icon || Sparkles;
     return (
       <div className="max-w-2xl mx-auto px-1">
+        {writingExit}
         <div className="mb-6">
           <button
             onClick={exitCategory}
@@ -454,6 +460,7 @@ export default function EnrichTab({ onRefresh }) {
 
     return (
       <div className="max-w-2xl mx-auto px-1">
+        {writingExit}
         {/* Header */}
         <div className="mb-6 sm:mb-8">
           <button
@@ -594,6 +601,7 @@ export default function EnrichTab({ onRefresh }) {
   // Category selection view
   return (
     <div className="space-y-6">
+      {writingExit}
       {progressError && (
         <ListLoadError what="enrichment progress" error={progressError} onRetry={loadData} />
       )}

@@ -19,12 +19,13 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
-import SuggestedDocuments from '../SuggestedDocuments';
+import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
 import { ENRICHMENT_CATEGORIES, enrichGapPath } from '../constants';
 import { formatCount } from '../../../lib/formatters';
 import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
@@ -40,6 +41,7 @@ export default function InterviewTab({ onRefresh }) {
   const [content, setContent] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] = useState(null);
+  const suggestionsDraft = useDraftExit(analysisResult?.suggestedDocuments?.length > 0);
   const {
     items: gaps, state: gapsState, error: gapsError, retry: retryGaps, setItems: setGaps
   } = useListResource(fetchGaps);
@@ -109,6 +111,7 @@ export default function InterviewTab({ onRefresh }) {
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
+      <SuggestedDocumentsExit draft={suggestionsDraft} />
       {/* Section 1: Paste & Analyze */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
         <div className="flex items-start gap-3 mb-4">
@@ -141,7 +144,7 @@ export default function InterviewTab({ onRefresh }) {
               {formatCount(sentChars)} / {formatCount(MAX_ANALYSIS_INPUT_CHARS)} characters {content.length > 0 && content.length < 50 && '(need 50+)'}{overLimit && ' (over the limit: shorten it)'}
             </span>
             <button
-              onClick={handleAnalyze}
+              onClick={() => suggestionsDraft.leave(handleAnalyze)}
               disabled={analyzing || content.trim().length < 50 || overLimit}
               className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
             >

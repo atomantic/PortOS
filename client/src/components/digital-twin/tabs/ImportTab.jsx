@@ -22,7 +22,7 @@ import {
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
-import SuggestedDocuments from '../SuggestedDocuments';
+import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -31,6 +31,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
 import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const SOURCE_ICONS = {
@@ -90,6 +91,7 @@ export default function ImportTab() {
   const [importError, setImportError] = useState(null);
   const actionRef = useSwapFocus(Boolean(importError));
   const [analysisResult, setAnalysisResult] = useState(null);
+  const suggestionsDraft = useDraftExit(analysisResult?.suggestedDocuments?.length > 0);
   // Change Source goes back to this source's button, Start Over to the whole list.
   const [lastSourceId, setLastSourceId] = useState(null);
   let step = 'sources';
@@ -224,6 +226,7 @@ export default function ImportTab() {
 
   return (
     <div className="space-y-6">
+      <SuggestedDocumentsExit draft={suggestionsDraft} />
       {/* Header */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
         <div className="flex items-center gap-3 mb-4">
@@ -462,7 +465,7 @@ export default function ImportTab() {
                 Analysis Complete
               </h3>
               <button
-                onClick={() => { handleReset(); setLastSourceId(null); }}
+                onClick={() => suggestionsDraft.leave(() => { handleReset(); setLastSourceId(null); })}
                 className="text-sm text-gray-400 hover:text-white flex items-center gap-1"
               >
                 <Trash2 className="w-4 h-4" />
