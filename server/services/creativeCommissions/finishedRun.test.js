@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ getCommission: vi.fn(), insertFinishedSketches: vi.fn(async () => []), tracks: [], createTrack: vi.fn() }));
+const f = vi.hoisted(() => ({ getCommission: vi.fn(), insertFinishedSketches: vi.fn(async () => []), tracks: [], createTrack: vi.fn(), notify: vi.fn(async () => {}) }));
 vi.mock('./store.js', () => ({ getCommission: f.getCommission }));
 vi.mock('../creativeSketches/store.js', () => ({ insertFinishedSketches: f.insertFinishedSketches }));
+vi.mock('../notifications.js', () => ({ addNotification: f.notify, NOTIFICATION_TYPES: { CREATIVE_COMMISSION: 'creative_commission' }, PRIORITY_LEVELS: { MEDIUM: 'medium' } }));
 vi.mock('../tracks/index.js', () => ({
   listTracks: async ({ includeDeleted }) => f.tracks.filter(({ deleted }) => includeDeleted || !deleted),
   createTrack: f.createTrack,
@@ -47,6 +48,24 @@ it('puts each finished image of an image commission in the feed, and nothing for
   f.getCommission.mockResolvedValue(commission('series'));
   await fileFinishedCommissionProject({ id: 'cd-2', commissionId: 'commission-1', plan });
   expect(f.insertFinishedSketches).toHaveBeenCalledTimes(1);
+});
+
+it('tells the user about a finished series, with a link to it, because it has no card in the feed', async () => {
+  f.getCommission.mockResolvedValue(commission('series'));
+  const plan = (result) => ({ steps: [
+    { toolName: 'pipeline_createSeries', status: 'done', result }, { toolName: 'pipeline_generateStage', status: 'done', result: { id: 'iss-1', seriesId: 'ser-1' } },
+  ] });
+  const project = { id: 'cd-1', commissionId: 'commission-1', name: 'Nightly — 2026-01-01', plan: plan({ id: 'ser-1', name: 'Salt Road' }) };
+  await fileFinishedCommissionProject({ ...project, status: 'paused' });
+  expect(f.notify).not.toHaveBeenCalled();
+  await fileFinishedCommissionProject({ ...project, status: 'complete' });
+  expect(f.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: '“Nightly — 2026-01-01” finished', description: 'It made the series “Salt Road”.', link: '/pipeline/series/ser-1',
+    metadata: { commissionId: 'commission-1', projectId: 'cd-1' },
+  }));
+  await fileFinishedCommissionProject({ ...project, status: 'complete', plan: { steps: [] } });
+  expect(f.notify).toHaveBeenLastCalledWith(expect.objectContaining({ description: expect.stringContaining('It made no series'), link: '/creative-commission/commission-1' }));
+  expect(f.insertFinishedSketches).not.toHaveBeenCalled();
 });
 
 it('shows what the run was asked for, also when the commission makes something else now', async () => {
