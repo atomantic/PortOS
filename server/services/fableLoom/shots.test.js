@@ -18,6 +18,7 @@ vi.mock('../pipeline/series.js', () => ({ getSeries: async () => null }));
 const { createLoom, addEpisode, addNode, attachNodeImage, mutateLoom, updateLoom, updateNode, getLoom } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const { runEpisodeShotAutopilot, applyEpisodeShots } = await import('./shots.js');
+const { buildEpisodeProductionPlan } = await import('../../lib/fableLoom/fableLoomProduction.js');
 const { CONTINUITY_CODES, analyzeEpisodeContinuity } = await import('../../lib/fableLoom/fableLoomContinuity.js');
 beforeEach(() => { rmSync(join(TEST_DATA_ROOT, 'fableloom'), { recursive: true, force: true }); _resetFableLoomBackend(); runStagedLLM.mockReset(); startAIOp.mockReset().mockReturnValue(aiStatus); Object.values(aiStatus).forEach(mock => mock.mockClear()); resolveStageRoute.mockReset().mockResolvedValue({ provider: { id: 'test-provider', timeout: 300000 } }); });
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
@@ -83,6 +84,25 @@ describe('timed shot autopilot', () => {
     expect(nodes[0].shot.durationSeconds).toBe(10);
     expect(nodes[0].shot.dramaticSceneId).toBe(nodes[1].shot.dramaticSceneId);
     expect(result.validation.stats.ready).toBe(true);
+  });
+  it.each([1, 2])('keeps the continuity source of a scene where paths meet when its source becomes %i shot(s)', async (sourceShots) => {
+    const { loom, ep } = await setup();
+    const [choice, north, south] = loom.episodes[0].nodes;
+    const locked = { mode: 'locked', characterAppearances: [], objectIds: [] };
+    let updated = await addNode(loom.id, ep, { title: 'Meeting', isEnding: true, visualCanon: { ...locked, continuitySourceNodeId: south.id } });
+    const meeting = updated.episodes[0].nodes.at(-1);
+    for (const scene of [north, south]) {
+      await updateNode(loom.id, ep, scene.id, { isEnding: false, playbackMode: 'cut', transitions: [{ targetNodeId: meeting.id, intent: 'continue' }] });
+    }
+    const splits = [[choice, 1], [north, 1], [south, sourceShots], [meeting, 2]];
+    mockPlan(splits.map(([scene, count]) => ({ sceneId: scene.id, shots: Array.from({ length: count }, (_, index) => shot(`${scene.title} ${index}`)) })));
+    await runEpisodeShotAutopilot(loom.id, ep, { apply: true });
+    updated = await getLoom(loom.id);
+    const [episode] = updated.episodes;
+    const titled = (title) => episode.nodes.find((node) => node.title === title);
+    expect(titled('Meeting 0').visualCanon.continuitySourceNodeId).toBe(titled(`South ${sourceShots - 1}`).id);
+    expect(titled('Meeting 1').visualCanon.continuitySourceNodeId).toBeNull();
+    expect(buildEpisodeProductionPlan({ loom: updated, episode, universe: { id: 'example-universe' } }).convergenceIssues).toEqual([]);
   });
   it('counts short and compound speaker cues before accepting a shot plan', async () => {
     const { loom, ep, groups } = await setup();

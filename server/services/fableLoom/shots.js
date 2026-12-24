@@ -43,7 +43,9 @@ function compile(loom, episode, groups) {
       imagePrompt: shot.imagePrompt, videoPrompt: `One continuous shot. ${shot.videoPrompt}`, cameraMovement: 'static',
       image: null, imageJobId: null, videoHistoryId: null, visualConditioning: null, playbackAssets: {}, pos: null,
       protagonistPresence: shot.protagonistPresence || scene.protagonistPresence,
-      visualCanon: scene.visualCanon ? { ...scene.visualCanon, characterAppearances: shot.visibleCharacterIds ? appearances.filter((appearance) => shot.visibleCharacterIds.includes(appearance.characterId)) : appearances, storyboardImageApproved: false, continuitySourceNodeId: null } : null,
+      visualCanon: scene.visualCanon ? { ...scene.visualCanon, characterAppearances: shot.visibleCharacterIds ? appearances.filter((appearance) => shot.visibleCharacterIds.includes(appearance.characterId)) : appearances, storyboardImageApproved: false,
+        // The paths into a scene lead into its first shot, from the last shot of the scene before.
+        continuitySourceNodeId: (index === 0 && ids.get(scene.visualCanon.continuitySourceNodeId)?.at(-1)) || null } : null,
       playbackMode: last ? scene.playbackMode : 'cut', isEnding: last && scene.isEnding,
       endingLabel: last ? scene.endingLabel : '',
       // The viewer talks over a decision's hold loop, and only the last shot has one.
