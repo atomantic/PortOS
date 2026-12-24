@@ -130,6 +130,9 @@ are never listed. **Select all** also leaves out favorites and files rated good.
 is deleted. Files go to the Trash, so empty it to free the space. A file that another of your machines owns is kept, so
 clean up there. Nothing is deleted while a saved version of a film is still syncing.
 
+Cleanup goes by the records on this machine. If you use a file on another machine, let that machine sync before you clean
+up here.
+
 ### Repair baseline
 
 When a take is right except for one fault, pin it in **Compare takes**. Later
