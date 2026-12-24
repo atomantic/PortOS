@@ -496,18 +496,22 @@ describe('ci.yml seeded checkout (#25504)', () => {
     ]);
   });
 
-  it('only restores in the impact job, before its checkout, and never fails it', () => {
+  it('only restores directly before the checkout of the planning and Linux test jobs, and never fails them', () => {
     const readers = jobs.filter(([, steps]) => steps.some((step) => isRepositoryCache(step) && step.includes('restore-keys:')));
-    expect(readers.map(([id]) => id)).toEqual(['impact']);
-    const [restore, checkout] = readers[0][1];
+    expect(readers.map(([id]) => id)).toEqual(['impact', 'server', 'client', 'database']);
+    const [restore] = readers[0][1];
     expect(isRepositoryCache(restore)).toBe(true);
     expect(restore).toContain('uses: actions/cache/restore@');
     expect(restore).toContain('continue-on-error: true');
+    expect(restore).toContain('timeout-minutes: 2\n');
     // A dispatched branch would keep the entry's stale origin/main, which the
     // hidden-content scan takes as its base and cannot diff against.
     expect(restore).toContain("if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n");
     expect(restore).toContain('restore-keys: git-seed-v1-${{ runner.os }}-\n');
-    expect(checkout).toContain('uses: actions/checkout@');
+    for (const [id, [first, checkout]] of readers) {
+      expect(first.trimEnd(), id).toBe(restore.trimEnd());
+      expect(checkout, id).toContain('uses: actions/checkout@');
+    }
   });
 });
 

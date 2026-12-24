@@ -85,11 +85,12 @@ describe('ci.yml shard wiring', () => {
     const steps = body.split(/^ {6}- name: /m).slice(1);
     const names = steps.map(step => step.split('\n')[0]);
     expect(names).toEqual([
+      'Seed the checkout from the cached repository',
       'Restore the test memo', 'Check remaining DB tests', 'Restore server Vitest transforms', 'Provision test database (portos_test)',
       'Install PostgreSQL client and audio verification tools', 'Restore a real pg_dump into a scratch database',
       'Run DB-backed tests (portos_test)', 'Some tests passed only when run again', 'Save the test memo',
     ]);
-    const [memo, plan, cache, provision, tools, restore, run, , save] = steps;
+    const [, memo, plan, cache, provision, tools, restore, run, , save] = steps;
     expect(memo).toContain('uses: ./.github/actions/test-memo');
     expect(memo).toContain('partition: db');
     expect(CI_JOBS.database).toMatch(/key: test-memo-[^\n]*-db-\$\{\{ github\.run_id \}\}/);
