@@ -756,72 +756,158 @@ describe('LoomPlayPanel', () => {
       expect(rotatedVideo.getAttribute('src')).toContain('vid-hold-2');
     });
 
-    // Tap path 'open the gate' -> starts exit clip vid-exit-gate
+    // Tap path 'open the gate' -> the move arrives and its exit clip vid-exit-gate plays
     playLoomTurn.mockResolvedValue({
-      action: 'move', narration: '', ended: true,
+      action: 'move', transitionId: 'tr-gate', narration: '', ended: true,
       node: { id: 'node-inside', title: 'Inside Sanctum', prose: 'Inside the quiet hall.', isEnding: true, choices: [] },
     });
 
     await user.click(screen.getByRole('button', { name: 'Take path: open the gate' }));
 
-    // Rehearses exit clip before sending turn
     await waitFor(() => {
       const exitVideo = screen.getByLabelText('Courtyard');
       expect(exitVideo.getAttribute('src')).toContain('vid-exit-gate');
     });
 
-    // Exit video ends -> finishes turn and enters next node
-    fireEvent.ended(screen.getByLabelText('Courtyard'));
-
-    await waitFor(() => expect(playLoomTurn).toHaveBeenCalledWith(
+    expect(playLoomTurn).toHaveBeenCalledWith(
       'loom-1', 'ep-prod', expect.objectContaining({ transitionId: 'tr-gate' }), { silent: true },
-    ));
-    await waitFor(() => expect(screen.getAllByText('Ending')).not.toHaveLength(0));
+    );
+    expect(screen.queryByText('Ending')).not.toBeInTheDocument();
+
+    // Exit video ends -> enters next node, without a second turn
+    fireEvent.ended(screen.getByLabelText('Courtyard'));
+    expect(screen.getAllByText('Ending')).not.toHaveLength(0);
+    expect(playLoomTurn).toHaveBeenCalledTimes(1);
   });
 
-  it('commits a choice when its exit video fails and skips the failed clip on retry', async () => {
-    const user = userEvent.setup();
-    const videoEpisode = {
+  describe('exit clips', () => {
+    const exitEpisode = {
       ...episode,
       nodes: [{
         ...episode.nodes[0],
-        playbackAssets: {
-          holdLoopVideoHistoryIds: ['hold-video'],
-          exitByTransition: { t1: 'missing-exit' },
-        },
+        image: 'gate-still.png',
+        playbackAssets: { holdLoopVideoHistoryIds: ['hold-video'], exitByTransition: { t1: 'exit-video' } },
       }, episode.nodes[1]],
     };
-    playLoomTurn
-      .mockRejectedValueOnce(new Error('Connection lost'))
-      .mockResolvedValueOnce({
-        action: 'move', narration: '', ended: false,
-        node: { id: 'n2', title: 'Inside', prose: 'Torchlight.', choices: [] },
-      });
+    const inside = { id: 'n2', title: 'Inside', prose: 'Torchlight.', choices: [{ id: 't2', intent: 'retreat' }] };
+    const move = { action: 'move', transitionId: 't1', narration: 'The hinges groan.', ended: false, node: inside };
+    const gateVideo = () => screen.getByLabelText('The Gate');
+    const playing = (id) => expect(gateVideo()).toHaveAttribute('src', expect.stringContaining(id));
 
-    render(<LoomPlayPanel loom={loom} episode={videoEpisode} />);
-    const choice = screen.getByRole('button', { name: 'Take path: enter the gate' });
-    await user.click(choice);
+    // Only a tapped choice showed its exit clip (#26265).
+    it('plays the exit clip of a typed choice before the next scene', async () => {
+      const user = userEvent.setup();
+      playLoomTurn.mockResolvedValue(move);
+      render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+      playing('hold-video');
+      await sendMessage(user, 'push it open');
 
-    const exitVideo = screen.getByLabelText('The Gate');
-    expect(exitVideo).toHaveAttribute('src', expect.stringContaining('missing-exit'));
-    expect(playLoomTurn).not.toHaveBeenCalled();
+      expect(await screen.findByText('The hinges groan.')).toBeInTheDocument();
+      playing('exit-video');
+      expect(screen.queryByText('Torchlight.')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Your action')).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Take path: enter the gate' }));
 
-    fireEvent.error(exitVideo);
+      fireEvent.ended(gateVideo());
+      expect(screen.getByText('Torchlight.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Your action')).toBeEnabled();
+      expect(playLoomTurn).toHaveBeenCalledTimes(1);
+    });
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Connection lost'));
-    expect(playLoomTurn).toHaveBeenCalledExactlyOnceWith(
-      'loom-1', 'ep-1', {
-        nodeId: 'n1',
-        transitionId: 't1',
-        transcript: [{ role: 'reader', text: 'enter the gate' }],
-      }, { silent: true },
+    it('plays the exit clip of a tapped choice once', async () => {
+      const user = userEvent.setup();
+      playLoomTurn.mockResolvedValue(move);
+      render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+      await user.click(screen.getByRole('button', { name: 'Take path: enter the gate' }));
+      playing('exit-video');
+      fireEvent.ended(gateVideo());
+      expect(screen.getByText('Torchlight.')).toBeInTheDocument();
+      expect(playLoomTurn).toHaveBeenCalledExactlyOnceWith('loom-1', 'ep-1', {
+        nodeId: 'n1', transitionId: 't1', transcript: [{ role: 'reader', text: 'enter the gate' }],
+      }, { silent: true });
+    });
+
+    it('enters the next scene when the exit clip fails', async () => {
+      const user = userEvent.setup();
+      playLoomTurn.mockResolvedValue(move);
+      render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+      await sendMessage(user, 'push it open');
+      playing('exit-video');
+      fireEvent.error(gateVideo());
+      expect(screen.getByText('Torchlight.')).toBeInTheDocument();
+    });
+
+    it.each([['text', 't1'], ['image', 't1'], ['video', 't-without-clip']])(
+      'enters the next scene at once in the %s preview for choice %s', async (mode, transitionId) => {
+        const user = userEvent.setup();
+        playLoomTurn.mockResolvedValue({ ...move, transitionId });
+        render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+        await user.selectOptions(screen.getByLabelText('Preview stage'), mode);
+        await sendMessage(user, 'push it open');
+        expect(await screen.findByText('Torchlight.')).toBeInTheDocument();
+      },
     );
-    expect(screen.getByLabelText('The Gate')).toHaveAttribute('src', expect.stringContaining('hold-video'));
 
-    await user.click(choice);
-    expect(await screen.findByText('Torchlight.')).toBeInTheDocument();
-    expect(playLoomTurn).toHaveBeenCalledTimes(2);
-    expect(playLoomTurn.mock.calls[1][2]).toMatchObject({ nodeId: 'n1', transitionId: 't1' });
+    it('enters the next scene when the preview leaves video during the exit clip', async () => {
+      const user = userEvent.setup();
+      playLoomTurn.mockResolvedValue(move);
+      render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+      await sendMessage(user, 'push it open');
+      playing('exit-video');
+      await user.selectOptions(screen.getByLabelText('Preview stage'), 'text');
+      expect(screen.getByText('Torchlight.')).toBeInTheDocument();
+    });
+
+    it('drops the next scene when the episode changes during the exit clip', async () => {
+      const user = userEvent.setup();
+      playLoomTurn.mockResolvedValue(move);
+      const other = { ...exitEpisode, id: 'ep-2', nodes: [{ ...exitEpisode.nodes[0], prose: 'Another gate.' }, exitEpisode.nodes[1]] };
+      const { rerender } = render(<LoomPlayPanel loom={{ ...loom, episodes: [exitEpisode, other] }} episode={exitEpisode} />);
+      await sendMessage(user, 'push it open');
+      playing('exit-video');
+      rerender(<LoomPlayPanel loom={{ ...loom, episodes: [exitEpisode, other] }} episode={other} />);
+      expect(await screen.findByText('Another gate.')).toBeInTheDocument();
+      playing('hold-video');
+      fireEvent.ended(gateVideo());
+      expect(screen.queryByText('Torchlight.')).not.toBeInTheDocument();
+    });
+
+    it('keeps the scene and its hold loop when the turn of a tapped choice fails', async () => {
+      const user = userEvent.setup();
+      playLoomTurn.mockRejectedValueOnce(new Error('Connection lost'));
+      render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+      await user.click(screen.getByRole('button', { name: 'Take path: enter the gate' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Connection lost'));
+      playing('hold-video');
+    });
+
+    it('plays the exit clip of a spoken choice and never moves the hosted session back', async () => {
+      const user = userEvent.setup();
+      render(<LoomPlayPanel loom={loom} episode={exitEpisode} />);
+      await user.click(screen.getByRole('button', { name: 'Host (QR)' }));
+      await user.click(screen.getByRole('button', { name: 'Start hosted session' }));
+      const socket = io.mock.results.at(-1).value;
+      const transition = socket.on.mock.calls.find(([event]) => event === 'hosted:story:transition')[1];
+      const updates = () => socket.emit.mock.calls
+        .filter(([event]) => event === 'hosted:playback:update').map(([, update]) => update.nodeId);
+      socket.emit.mockClear();
+
+      act(() => transition({ transitionId: 't1', playbackPhase: 'hold', node: inside }));
+      playing('exit-video');
+      expect(updates()).toEqual([]);
+      fireEvent.ended(gateVideo());
+      expect(screen.getByText('Torchlight.')).toBeInTheDocument();
+      expect(updates()).toEqual(['n2']);
+
+      // The audience can go on from the new scene while the exit clip still plays.
+      act(() => transition({ transitionId: 't2', playbackPhase: 'hold', node: { ...exitEpisode.nodes[0], choices: [] } }));
+      act(() => transition({ transitionId: 't1', playbackPhase: 'hold', node: inside }));
+      playing('exit-video');
+      act(() => transition({ transitionId: 't2', playbackPhase: 'hold', node: { ...inside, id: 'n3', title: 'Beyond', prose: 'Daylight.' } }));
+      expect(screen.getByText('Daylight.')).toBeInTheDocument();
+      expect(screen.getAllByText('Torchlight.')).toHaveLength(2);
+      expect(updates().at(-1)).toBe('n3');
+    });
   });
 
   it('opens the decision voice window when its entry video fails', () => {
