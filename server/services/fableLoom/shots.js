@@ -21,6 +21,8 @@ const requireSource = async (id, episodeId) => {
   if (!episode.nodes.length) throw new ServerError('Write the dramatic scenes before splitting them into shots.', { status: 409 });
   return { loom, episode };
 };
+// An ending's mode has no meaning, so the planner is told it cuts: it must not get a silent loop.
+const plannerPlayback = ({ isEnding, playbackMode }) => ({ isEnding, playbackMode: isEnding ? 'cut' : playbackMode });
 const script = (shot) => [shot.action, ...shot.dialogue.map((line) => `${line.speaker.toUpperCase()}\n${line.text.replace(/\s+/g, ' ').trim()}`)].join('\n\n');
 
 function compile(loom, episode, groups) {
@@ -34,7 +36,7 @@ function compile(loom, episode, groups) {
   const ids = new Map(episode.nodes.map((node) => [node.id, byId.get(node.id).shots.map((_, i) => i === 0 ? node.id : `node-${randomUUID()}`)]));
   const nodes = episode.nodes.flatMap((scene) => byId.get(scene.id).shots.map((shot, index, all) => {
     const last = index === all.length - 1;
-    const decision = scene.playbackMode === 'decision';
+    const decision = sceneTakesChoice(scene);
     const appearances = scene.visualCanon?.characterAppearances || [];
     if (shot.visibleCharacterIds?.some((id) => !appearances.some((appearance) => appearance.characterId === id))) throw new ServerError('A shot names a character outside its source scene cast.', { status: 422 });
     return {
@@ -113,7 +115,7 @@ async function planEpisodeShotAttempt(id, episodeId, {
   const cast = (universe?.characters || []).map(({ id, name, physicalDescription }) => ({ id, name, physicalDescription }));
   // The rest of the episode supplies graph context, never another scene's teleplay.
   const context = { cast, synopsis: episode.synopsis, startNodeId: episode.startNodeId,
-    sceneDigest: episode.nodes.map(({ id, title, playbackMode, transitions }) => ({ id, title, playbackMode, transitions: transitions.map(({ targetNodeId, intent }) => ({ targetNodeId, intent })) })) };
+    sceneDigest: episode.nodes.map(({ id, title, transitions, ...node }) => ({ id, title, ...plannerPlayback(node), transitions: transitions.map(({ targetNodeId, intent }) => ({ targetNodeId, intent })) })) };
   const route = { returnsJson: true, ...(providerId ? { providerOverride: providerId } : {}), ...(model ? { modelOverride: model } : {}), ...(effort ? { effortOverride: effort } : {}) };
   const checkCanceled = () => {
     if (isCanceled()) throw new ServerError('Shot planning canceled; completed steps preserved.', { status: 409, code: 'SHOT_PLAN_CANCELED' });
@@ -142,9 +144,9 @@ async function planEpisodeShotAttempt(id, episodeId, {
   const groups = [];
   for (const node of episode.nodes) {
     const state = checkpoint.scenes[node.id] ||= { rounds: [] };
-    const { id: sceneId, title, prose, playbackMode, shot, imagePrompt, videoPrompt,
+    const { id: sceneId, title, prose, shot, imagePrompt, videoPrompt,
       cameraMovement, image: referenceImage, visualCanon, protagonistPresence, challengePhase } = node;
-    const source = JSON.stringify({ ...context, scope: 'Only scenes are in scope for this call; sceneDigest supplies context, not additional source scenes to plan or review.', scenes: [{ id: sceneId, title, prose, playbackMode, shot, imagePrompt, videoPrompt,
+    const source = JSON.stringify({ ...context, scope: 'Only scenes are in scope for this call; sceneDigest supplies context, not additional source scenes to plan or review.', scenes: [{ id: sceneId, title, prose, ...plannerPlayback(node), shot, imagePrompt, videoPrompt,
       cameraMovement, referenceImage, visualCanon, protagonistPresence, challengePhase,
       visibleCharacterIds: (visualCanon?.characterAppearances || []).map((appearance) => appearance.characterId),
       transitions: context.sceneDigest.find((scene) => scene.id === node.id).transitions }] });
@@ -165,7 +167,10 @@ async function planEpisodeShotAttempt(id, episodeId, {
       }
       // Timing can be checked locally; full graph/outline validation runs on the assembled plan.
       const group = parsed.data[0];
-      const timing = analyzeEpisodeShots({ nodes: group.shots.map((shot, index) => ({ id: String(index), title: shot.title, playbackMode: index === group.shots.length - 1 ? node.playbackMode : 'cut', prose: script(shot), shot: { ...shot, durationSeconds: Math.max(shot.durationSeconds, Math.min(10, Math.ceil(estimatedShotSeconds(script(shot))))) } })) });
+      const timing = analyzeEpisodeShots({ nodes: group.shots.map((shot, index, all) => {
+        const last = index === all.length - 1;
+        return { id: String(index), title: shot.title, playbackMode: last ? node.playbackMode : 'cut', isEnding: last && node.isEnding, prose: script(shot), shot: { ...shot, durationSeconds: Math.max(shot.durationSeconds, Math.min(10, Math.ceil(estimatedShotSeconds(script(shot))))) } };
+      }) });
       const sceneCast = (node.visualCanon?.characterAppearances || []).map((appearance) => appearance.characterId);
       const invalidCast = group.shots.some((shot) => shot.visibleCharacterIds?.some((id) => !sceneCast.includes(id)));
       if (timing.issues.length || invalidCast) {
