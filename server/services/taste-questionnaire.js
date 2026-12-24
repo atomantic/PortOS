@@ -15,7 +15,7 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { trimContextWithUsage } from '../lib/contextBudget.js';
 import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { isPlainObject } from '../lib/objects.js';
-import { compareNewerWins } from '../lib/lwwTimestamp.js';
+import { parseTsMs } from '../lib/lwwTimestamp.js';
 // `resolveTextProvider`, not `resolveAPIProvider`: every provider resolved here
 // goes straight to `callProviderAISimple`, which is the one path that can run a
 // ChatGPT-subscription record as a bounded text call. Callers that hand their
@@ -39,6 +39,12 @@ const NO_API_PROVIDER_HINT = 'No API-based AI provider is configured. Open AI Pr
 
 function now() {
   return new Date().toISOString();
+}
+
+/** Now, or just past the latest of `stamps` when one is ahead of this machine's clock. */
+function stampAfter(stamps) {
+  const floor = Math.max(0, ...stamps.map((stamp) => parseTsMs(stamp) ?? 0));
+  return new Date(Math.max(Date.now(), floor + 1)).toISOString();
 }
 
 // =============================================================================
@@ -156,12 +162,13 @@ export async function readTasteSections() {
 
 /**
  * What AESTHETICS.md must lose for a reset section. `sides` are copies of the section
- * from before the reset reached them; `section` is the current one.
+ * from before the reset reached them; `section` is the current one. `asked` names
+ * questions whose blocks go even when no side holds an answer to them.
  */
-function resetAnswerEntries(sectionId, section, sides) {
+function resetAnswerEntries(sectionId, section, sides, asked = []) {
   const current = new Map((section.responses || []).map((r) => [resolveQuestionText(sectionId, r), r.answer]));
   const stale = sides.flatMap((side) => side?.responses || []).filter((r) => !answeredAfter(r, section.resetAt));
-  const questions = new Set([...sectionQuestionTexts(sectionId), ...stale.map((r) => resolveQuestionText(sectionId, r))]);
+  const questions = new Set([...asked, ...stale.map((r) => resolveQuestionText(sectionId, r))]);
   // Two sections can ask the same personalized question, so a block under another section's heading stays.
   const otherSections = Object.entries(TASTE_SECTIONS).filter(([id]) => id !== sectionId).map(([, { label }]) => label);
   return [...questions].map((question) => ({
@@ -349,14 +356,14 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
     let stored = existing;
     if (existing) {
       existing.answer = answer;
-      existing.updatedAt = now();
+      existing.updatedAt = stampAfter([section.resetAt]);
       if (source) existing.source = source;
       if (generatedQuestion && !existing.generatedQuestion) existing.generatedQuestion = generatedQuestion;
     } else {
       const responseEntry = {
         questionId,
         answer,
-        answeredAt: now()
+        answeredAt: stampAfter([section.resetAt])
       };
       if (source) responseEntry.source = source;
       if (generatedQuestion) responseEntry.generatedQuestion = generatedQuestion;
@@ -532,16 +539,14 @@ export async function resetSection(sectionId) {
   await withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
     const before = profile.sections[sectionId];
     if (!before && !TASTE_SECTIONS[sectionId]) return;
-    // Never earlier than an answer it clears: a peer with a fast clock may have stamped one ahead of this machine.
-    // Nor earlier than the reset before it.
-    const resetAt = [before?.resetAt, ...(before?.responses || []).map(answerStamp)]
-      .reduce((latest, stamp) => (compareNewerWins(stamp, latest) ? stamp : latest), now());
+    // Past every answer it clears and the reset before it: a peer with a fast clock may have stamped either.
+    const resetAt = stampAfter([before?.resetAt, ...(before?.responses || []).map(answerStamp)]);
     const section = { status: 'pending', responses: [], summary: null, resetAt };
     profile.sections[sectionId] = section;
     await writeTasteProfile(profile);
     // The answers name the personalized headings. Put them back when the document
     // cannot be written, so another reset still finds them.
-    await removeAestheticsAnswers(resetAnswerEntries(sectionId, section, [before])).catch(async (err) => {
+    await removeAestheticsAnswers(resetAnswerEntries(sectionId, section, [before], sectionQuestionTexts(sectionId))).catch(async (err) => {
       profile.sections[sectionId] = before;
       await writeTasteProfile(profile);
       throw err;

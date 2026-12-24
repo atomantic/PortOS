@@ -810,11 +810,15 @@ describe('resetting a section (#26505)', () => {
     expect(await readDoc()).toContain('Shared start\nand more');
   });
 
-  it('never moves a reset back', async () => {
+  it('a later reset and later answers sort past a reset from a fast clock', async () => {
     const taste = await import('./taste-questionnaire.js');
     const resetAt = '2999-01-01T00:00:00.000Z';
     await taste.applyTasteProfileMerge(() => ({ merged: { sections: { movies: { status: 'pending', responses: [], resetAt } } }, changed: true }));
     await taste.resetSection('movies');
-    expect((await taste.readTasteSections()).movies.resetAt).toBe(resetAt);
+    const second = (await taste.readTasteSections()).movies.resetAt;
+    expect(second > resetAt).toBe(true);
+
+    await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One');
+    expect((await taste.readTasteSections()).movies.responses[0].answeredAt > second).toBe(true);
   });
 });
