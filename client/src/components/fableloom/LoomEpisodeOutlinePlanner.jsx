@@ -17,7 +17,7 @@ import LoomAiRunStatus from './LoomAiRunStatus';
 import OutlineBeat from './OutlineBeat';
 import OutlineValidationResult from './OutlineValidationResult';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
-import { isStoryOutlineTeleplaySyncIssue, outlineFromScenes } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
+import { analyzeSeriesStoryOutlines, isStoryOutlineTeleplaySyncIssue, outlineFromScenes } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { followRecord } from './useRecordForm';
 
@@ -114,6 +114,11 @@ export default function LoomEpisodeOutlinePlanner({
     && replacementBlockingIssues.length > 0
     && replacementBlockingIssues.every(isStoryOutlineTeleplaySyncIssue);
   const canExpand = outlineStatus === 'valid' || teleplayReplacementReady;
+  // Every episode needs its outline before the first one is expanded.
+  const seriesIssue = useMemo(() => (canExpand && !dirty
+    ? analyzeSeriesStoryOutlines(loom, teleplayReplacementReady ? { replacingEpisodeId: episode.id } : {})
+      .issues.find(({ severity }) => severity === 'error')
+    : null), [loom, episode.id, canExpand, dirty, teleplayReplacementReady]);
   const differsFromScenes = hasScenes && activeValidationIssues.some(isStoryOutlineTeleplaySyncIssue);
 
   const updateOutline = (updater) => {
@@ -291,11 +296,12 @@ export default function LoomEpisodeOutlinePlanner({
             status={outlineStatus}
             teleplayReplacementReady={teleplayReplacementReady}
           />
+          {onExpand && seriesIssue ? <p className="text-xs text-port-warning">{seriesIssue.message}</p> : null}
           {onExpand ? (
             <button
               type="button"
               onClick={() => onExpand(routeBody)}
-              disabled={dirty || !canExpand || actionsBusy}
+              disabled={dirty || !canExpand || Boolean(seriesIssue) || actionsBusy}
               className="port-btn port-btn-primary flex w-full gap-2"
             >
               {expanding ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}

@@ -352,6 +352,13 @@ describe('LoomEpisodeOutlinePlanner', () => {
   });
 });
 
+it('names what else the series needs before this episode can be expanded', async () => {
+  const other = { id: 'ep-2', number: 2, title: 'Next', nodes: [] };
+  render(<LoomEpisodeOutlinePlanner open loom={{ ...loom, participationMode: 'protagonist', episodes: [episode, other] }} episode={episode} onLoomUpdate={vi.fn()} onExpand={vi.fn()} />);
+  expect(await screen.findByText('Episode 2 has no beat outline yet.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Expand validated outline/ })).toBeDisabled();
+});
+
 it('says that a beat has no challenge phase yet, as validation does', async () => {
   const user = userEvent.setup();
   const challenge = { id: 'gate', kind: 'challenge', title: 'Open the gate', episodeId: 'ep-1' };
