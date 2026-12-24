@@ -609,6 +609,36 @@ describe('<DawStudio>', () => {
     expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
   });
 
+  it('shows the code of a selected Synth track without taking the keys from the song, and jumps to it on request', async () => {
+    const user = userEvent.setup();
+    const saved = session();
+    saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];
+    getDawSession.mockResolvedValue(saved);
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const bass = await screen.findByTitle('Inspect bass');
+    const editor = screen.getByLabelText('PortOS Synth source');
+    const box = editor.closest('[data-studio-editor]');
+    // Five lines of 20 px in a box that shows three: "bass" on line 3 is at its edge.
+    Object.defineProperty(editor, 'scrollHeight', { value: 100 });
+    Object.defineProperty(box, 'clientHeight', { value: 60 });
+
+    act(() => bass.focus());
+    await user.keyboard('{Enter}');
+    expect(bass).toHaveAttribute('aria-pressed', 'true');
+    expect(bass).toHaveFocus();
+    expect(box.scrollTop).toBe(20);
+
+    await user.click(screen.getByTitle('Inspect kick'));
+    await user.keyboard(' ');
+    await waitFor(() => expect(engine.current.start).toHaveBeenCalledTimes(1));
+    expect(editor).toHaveValue(MULTI_TRACK_SYNTH_SONG);
+
+    await user.click(screen.getByTitle('Jump to lead in code'));
+    expect(editor).toHaveFocus();
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual(Array(2).fill(MULTI_TRACK_SYNTH_SONG.indexOf('const lead')));
+  });
+
   it('keeps Apply in place and says what became of the code', async () => {
     const saved = session();
     saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];

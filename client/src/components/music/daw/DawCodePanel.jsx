@@ -26,7 +26,7 @@ import StudioEditor from '../studio/StudioEditor';
 import { findStudioSections, studioColor } from '../studio/studioCode';
 import { mixSource } from '../studio/studioMix';
 import { scoreStarter } from '../studio/scoreStarters';
-import { selectErrorLine } from '../CodePanelEditor';
+import { goToLine, scrollToLine, selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, isCodeLane, laneCodeField, LANE_KIND_LABELS, mapLane, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
 import { loadSynthPlayer } from './useDawSynthCompiler.js';
 import { ApplyCodeButton } from './DawFields';
@@ -71,20 +71,17 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
   const score = live?.validated?.engineScore ?? null;
   const trackNames = useMemo(() => (score?.tracks ?? []).map((track) => track.name), [score]);
 
-  // Clicking a track in the Arrangement scrolls & selects its declaration in the code editor.
+  // A track selected in the Arrangement only shows its code here: the keyboard stays with the arrangement.
   useEffect(() => {
     if (!focusTrack || !editorRef.current) return;
     const section = findStudioSections(draft, trackNames).find((item) => item.name === focusTrack);
-    if (section) selectErrorLine(editorRef.current, section.startLine + 1);
+    if (section) scrollToLine(editorRef.current, section.startLine + 1);
   }, [focusTrack]);
 
   const locateTrack = (name) => {
     onSelectTrack?.(name);
     const section = findStudioSections(draft, trackNames).find((item) => item.name === name);
-    if (section && editorRef.current) {
-      editorRef.current.focus();
-      selectErrorLine(editorRef.current, section.startLine + 1);
-    }
+    if (section && editorRef.current) goToLine(editorRef.current, section.startLine + 1);
   };
 
   const saveTake = async () => {
