@@ -37,6 +37,8 @@ STEEPEST_RISE, OFF_THE_GROUND_M = 0.6, 0.3
 TIPS = {"front": ("x", 1.0), "back": ("x", -1.0), "left": ("y", 1.0), "right": ("y", -1.0)}
 # Someone tipped farther than this lies.
 LYING_DEG = 45.0
+# What is tipped to within this of flat comes down onto the ground all around its middle.
+SETTLING_DEG = 20.0
 # What of a body is this near its lowest point, as a share of its height, touches the ground; and farther than this from
 # its middle, as a share of the way to its end, that is at one end of it.
 TOUCHING, AT_ONE_END = 0.02, 0.4
@@ -398,20 +400,52 @@ def drags(points):
     return min(touching) > end or max(touching) < -end
 
 
+def _highest(clear):
+    """The rise, up to STEEPEST_RISE either way, at which `clear(rise)` is highest. It has one peak; where that is flat,
+    as over a single point right under the middle, the most level rise of it."""
+    def worth(rise):
+        return clear(rise) - 1e-4 * abs(rise)
+
+    low, high = -STEEPEST_RISE, STEEPEST_RISE
+    for _step in range(24):
+        third = (high - low) / 3.0
+        if worth(low + third) < worth(high - third):
+            low += third
+        else:
+            high -= third
+    return (low + high) / 2.0
+
+
 def sag(clear):
     """How far a body that drags goes over about its X, in radians, until the ground carries it at both ends.
 
     `clear(rise)` is how high even ground that rises this much toward its back can come under its middle: it settles
     on the ground that comes highest. Standard library only.
     """
-    low, high = -STEEPEST_RISE, STEEPEST_RISE
-    for _step in range(24):
-        third = (high - low) / 3.0
-        if clear(low + third) < clear(high - third):
-            low += third
-        else:
-            high -= third
-    return -math.atan((low + high) / 2.0)
+    return -math.atan(_highest(clear))
+
+
+def settle(clear):
+    """The same for a body that lies, to all sides: how much the ground it comes to rest on rises per meter toward its
+    left and toward its back. `clear(left, back)` is how high ground that rises so can come under its middle."""
+    def across(back):
+        return _highest(lambda left: clear(left, back))
+
+    back = _highest(lambda back: clear(across(back), back))
+    return across(back), back
+
+
+def _settling(points, middle):
+    """The turn that brings a body, every one of its `points` as it lies, down onto the ground all around its middle."""
+    from mathutils import Vector
+
+    x, y, z = (points - middle).T
+    rises = [STEEPEST_RISE * step / 6.0 for step in range(-6, 7)]
+    # A handful of its thousands of points can touch the ground at all.
+    low = sorted({int((z - left * x - back * y).argmin()) for left in rises for back in rises})
+    x, y, z = x[low], y[low], z[low]
+    left, back = settle(lambda left, back: float((z - left * x - back * y).min()))
+    return Vector((-left, -back, 1.0)).rotation_difference(Vector((0.0, 0.0, 1.0)))
 
 
 def slope(ground, x, y, heading, size):
@@ -436,11 +470,12 @@ def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False, drag
 
     `lift` is its root's height above its lowest point when it is upright, `size` its sizeMeters. One that leans or
     lies (`tip`, as in a placement or a state) rests on whatever of it is lowest then; on the way down or up it is so
-    by its `share`, so nobody jumps at either end. What lies on a slope goes with it, and so does a cast member longer
-    than it is tall; everything else stands straight. One that is `dragging` (`drags`) rests on both its ends as it is
-    posed, except where something else carries it: in the water, on a bed, in the air.
+    by its `share`, so nobody jumps at either end. One that lies flat rolls until it rests all around its middle, not on
+    one fin or a handle. What lies on a slope goes with it, and so does a cast member longer than it is tall; everything
+    else stands straight. One that is `dragging` (`drags`) rests on both its ends as it is posed, except where something
+    else carries it: in the water, on a bed, in the air.
     """
-    from mathutils import Matrix, Vector
+    from mathutils import Matrix, Quaternion, Vector
 
     x, y, up = spot
     turn = Matrix.Rotation(math.radians(heading), 3, "Z")
@@ -463,6 +498,10 @@ def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False, drag
         if tip:
             axis, way = TIPS[tip["toward"]]
             own = Matrix.Rotation(way * math.radians(tip["deg"]), 3, axis.upper()) @ own
+            flat = _clamp(1.0 - abs(90.0 - tip["deg"]) / SETTLING_DEG) * _clamp(1.0 + up / OFF_THE_GROUND_M)
+            if flat > 0.0:
+                roll = _settling(points @ [list(row) for row in own.transposed()], own @ Vector((0.0, 0.0, size["z"] / 2.0)))
+                own = Quaternion().slerp(roll, flat).to_matrix() @ own
         posed = points @ [list(row) for row in own.transposed()]
         low, high = Vector(posed.min(axis=0)), Vector(posed.max(axis=0))
         rest = rest.lerp(Vector((0.0, 0.0, -low.z)), settled)
