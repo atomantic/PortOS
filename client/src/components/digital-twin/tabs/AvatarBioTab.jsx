@@ -267,7 +267,7 @@ export default function AvatarBioTab() {
         )}
 
         {polished && polished.error && polished.rawResponse && (
-          <div className="flex items-center gap-3 text-sm text-gray-400">
+          <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
             <AlertCircle size={16} className="text-port-warning" />
             The model response could not be parsed as an avatar bio.
           </div>

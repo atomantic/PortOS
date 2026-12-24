@@ -56,6 +56,13 @@ describe('AvatarBioTab draft load failure', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('says that the refined reply could not be read', async () => {
+    polishAvatarBio.mockResolvedValue({ error: 'Failed to parse', rawResponse: 'not JSON' });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Refine with AI' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The model response could not be parsed');
+  });
+
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const { unmount } = renderTab();
