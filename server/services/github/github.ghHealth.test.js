@@ -418,7 +418,7 @@ describe('checkGhHealth credential keying and remedies (#23959)', () => {
     spawnMock.mockImplementation(() => fakeChild({ code: 1, stderr: 'HTTP 401: Bad credentials' }));
     const health = await checkGhHealth({ hostname: GHE });
     expect(health.status).toBe('not-authenticated');
-    expect(health.remedy).toContain(`gh auth login --hostname ${GHE}`);
+    expect(health.remedy).toContain(`Sign in to ${GHE} from GitHub › Accounts`);
   });
 
   it('keeps distinct enterprise tokens on one hostname apart', async () => {
