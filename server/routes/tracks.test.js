@@ -280,6 +280,29 @@ describe('tracks routes', () => {
     expect(names.layers).toHaveBeenCalledExactlyOnceWith('audioLayerNames');
   });
 
+  it('GET /library takes no generated or echoed file name for a name', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const hex = 'a'.repeat(32);
+    const generated = [`music-${id}`, `music-gen-${id}.wav`, `music-${id}-mix`, `music-${id}-part-2`, `daw-${id}-1.mp3`,
+      `${id}-vocals`, `film-read-${hex}`, `film-dialogue-${hex}.wav`, `film-${hex}${hex}-${'b'.repeat(20)}.wav`];
+    const files = [...generated.map((_, index) => ({ filename: `file-${index}.wav` })),
+      { filename: 'room tone.wav' }, { filename: 'door.wav' }, { filename: 'kept.wav' }];
+    musicLibrary.listMusicLibrary.mockResolvedValueOnce(files);
+    tracks.listTracks.mockResolvedValueOnce([]);
+    names.soundtracks.mockResolvedValueOnce([
+      ...generated.map((label, index) => ({ filename: `file-${index}.wav`, label })),
+      { filename: 'room tone.wav', label: 'room tone' },
+      { filename: 'door.wav', label: 'door.wav' },
+      { filename: 'kept.wav', label: 'Film noir theme' },
+    ]);
+    names.layers.mockResolvedValueOnce([{ id: 'mv-1', layers: [{ filename: 'door.wav', label: 'Door slam' }] }]);
+
+    const r = await request(app).get('/api/tracks/library');
+
+    expect(r.body.tracks.map((row) => row.title ?? null))
+      .toEqual([...generated.map(() => null), null, 'Door slam', 'Film noir theme']);
+  });
+
   it('rejects malformed voices and unbounded vocal renders before running the optional engine', async () => {
     const voice = { lyrics: 'Sea glass', melody: '60 57', body: 'male', bpm: 90, vibrato: 5 };
     for (const bad of [{ body: 'invalid' }, { bpm: 0 }, { melody: '60@16 '.repeat(12) }, { melody: '52@-1' }]) {

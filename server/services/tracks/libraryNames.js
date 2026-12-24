@@ -7,14 +7,24 @@
 
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 
-// A record that picked an unnamed library file holds its stored id as the label.
-const STORED_ID_RE = /^music-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.\w+)?$/i;
+// The names PortOS generates for stored audio. A record that picked such a file can hold one as its label,
+// also on a different file (a voice stem keeps its source's label, an imported copy its original's).
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const GENERATED_NAME_RE = new RegExp(`^(?:(?:music|music-gen|daw)-${UUID}(?:-mix|-part-\\d+|-\\d+)?|${UUID}-[a-z]+`
+  + `|film-(?:read-|dialogue-)?[0-9a-f]{32,}(?:-[0-9a-f]+)?)(?:\\.\\w+)?$`, 'i');
 // What an audio layer is labelled when nothing named it (musicVideo/audioLayers.js).
 const UNNAMED_LAYER_LABEL = 'Audio';
 
 const nameOf = (value) => {
   const text = typeof value === 'string' ? value.trim() : '';
-  return STORED_ID_RE.test(text) ? '' : text;
+  return GENERATED_NAME_RE.test(text) ? '' : text;
+};
+
+// A record's label that only echoes its file's own name says nothing. Track and take titles are typed
+// by the user, so they are not held to this.
+const labelOf = (value, filename) => {
+  const text = nameOf(value);
+  return text === filename || text === filename?.replace(/\.[^.]+$/, '') ? '' : text;
 };
 
 /** Every `{ filename, title, artist?, durationSec? }` the sources offer, best source first. */
@@ -32,16 +42,15 @@ function* candidates({ tracks, soundtracks, projects }) {
   for (const track of soundtracks) {
     const takes = [track, ...(track.takes ?? [])];
     for (const [index, filename] of trackFilenames(track).entries()) {
-      yield { filename, title: nameOf(takes[index].label), durationSec: takes[index].durationSec };
+      yield { filename, title: labelOf(takes[index].label, filename), durationSec: takes[index].durationSec };
     }
   }
-  const layers = projects.flatMap((project) => project.layers).map((layer) => ({
-    ...layer, title: layer.label === UNNAMED_LAYER_LABEL ? '' : nameOf(layer.label),
-  }));
-  for (const { filename, title, durationSec } of layers) yield { filename, title, durationSec };
+  const layers = projects.flatMap((project) => project.layers).map((layer) => (
+    layer.label === UNNAMED_LAYER_LABEL ? { ...layer, label: '' } : layer));
+  for (const { filename, label, durationSec } of layers) yield { filename, title: labelOf(label, filename), durationSec };
   // The file a voice isolation replaced still belongs to its layer.
-  for (const { originalFilename, title, originalDurationSec } of layers) {
-    yield { filename: originalFilename, title, durationSec: originalDurationSec };
+  for (const { originalFilename, label, originalDurationSec } of layers) {
+    yield { filename: originalFilename, title: labelOf(label, originalFilename), durationSec: originalDurationSec };
   }
 }
 
