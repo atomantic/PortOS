@@ -330,6 +330,11 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await button('Recall').click();
       expect(await page.getByLabel('Starting sound').inputValue()).toBe('Narrator');
       await page.getByText(/Peak .*dBFS/).waitFor();
+      const recallDownload = page.waitForEvent('download');
+      await button('WAV').click();
+      const recalledPath = join(fixture.temp, 'voice-recalled.wav');
+      await (await recallDownload).saveAs(recalledPath);
+      expect((await readFile(recalledPath)).equals(edited)).toBe(true);
       await screenshot('saved');
       for (const width of [1280, 1024, 768, 480, 390, 320, 240]) {
         await page.setViewportSize({ width, height: 820 });

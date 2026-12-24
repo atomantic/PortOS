@@ -6,6 +6,15 @@ import { encodePcmToWav } from '../../../lib/audioRecorder.js';
 export const sampleUrl = (id, filename) => `/data/voice-profiles/${encodeURIComponent(id)}/source/${encodeURIComponent(filename)}`;
 export const sampleWav = samples => encodePcmToWav(samples, SAMPLE_RATE);
 
+// The server accepts only our 44-byte header and mono PCM16. Browser decoders
+// can scale positive PCM differently, changing the edit when it is recalled.
+function readBasePcm(bytes, samples) {
+  if (bytes.byteLength !== 44 + samples.length * 2) throw new Error('The base recording length has changed.');
+  const pcm = new DataView(bytes, 44);
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm.getInt16(2 * i, true) / 32768;
+  return samples;
+}
+
 export async function decodeSample(blob) {
   if (blob.size > 64 * 1024 * 1024) throw new Error('Choose an audio file up to 64 MB.');
   const bytes = await blob.arrayBuffer();
@@ -22,11 +31,8 @@ export async function decodeSample(blob) {
     for (let i = 0; i < samples.length; i++) samples[i] += (data[i] - samples[i]) / (channel + 1);
   }
   if (!samples.some(value => Math.abs(value) >= 1 / 32767)) throw new Error('No audio detected. Check your mic or choose another file.');
-  // The first render and every recall start from the same PCM16 values.
   const baseWav = sampleWav(samples);
-  const pcm = new DataView(baseWav, 44);
-  for (let i = 0; i < samples.length; i++) samples[i] = pcm.getInt16(2 * i, true) / 32768;
-  return { samples, baseWav };
+  return { samples: readBasePcm(baseWav, samples), baseWav };
 }
 
 export async function loadSample(profile, signal) {
@@ -36,7 +42,5 @@ export async function loadSample(profile, signal) {
   if (!response.ok) throw new Error('Could not load the base recording. Check your connection and retry.');
   if (!profile.sample) return decodeSample(await response.blob());
   const bytes = await response.arrayBuffer();
-  const samples = (await new OfflineAudioContext(1, 1, SAMPLE_RATE).decodeAudioData(bytes)).getChannelData(0);
-  if (profile.sample.frames !== samples.length) throw new Error('The base recording length has changed.');
-  return { samples };
+  return { samples: readBasePcm(bytes, new Float32Array(profile.sample.frames)) };
 }
