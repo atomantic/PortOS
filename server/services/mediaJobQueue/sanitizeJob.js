@@ -4,9 +4,8 @@ import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenanc
 import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
 import { videoHoldSchema } from './videoHolds.js';
 import { laneHoldSchema } from './laneHolds.js';
-import { isRemoteMediaJob } from './remoteMediaJob.js';
+import { continuesRemoteRequest, isRemoteMediaJob } from './remoteMediaJob.js';
 import { jobLane } from './jobLane.js';
-import { continuesRemoteRequest } from './state.js';
 import { jobOrigin } from './jobOrigin.js';
 import { videoExecutionSchema, videoSegmentExecutionsSchema, videoSegmentReplayReceiptSchema } from './videoExecution.js';
 
