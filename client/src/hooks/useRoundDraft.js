@@ -3,11 +3,19 @@
  * in-memory draft and handles saving.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
 import { useAsyncAction } from './useAsyncAction';
 import { getRound, updateRound, refreshRoundTemplate } from '../services/apiRounds.js';
 import { buildRoundPatch } from '../lib/roundDraft.js';
+import { keepTyped } from '../lib/changedFields.js';
+import { sameJsonShape } from '../lib/sameJsonShape.js';
+
+// The draft fields an AI draft may replace, with the name the editor shows.
+const GENERATED_FIELDS = {
+  title: 'title', artist: 'artist', key: 'key', tempo: 'tempo', rhythmShapeId: 'rhythm shape',
+  notation: 'notation', notes: 'notes', sections: 'lyrics', layers: 'voice layers',
+};
 
 /**
  * The Round editor's draft lifecycle (`/rounds/:id`): load the server record,
@@ -32,6 +40,8 @@ import { buildRoundPatch } from '../lib/roundDraft.js';
  */
 export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
   const [song, setSong] = useState(null);
+  const songRef = useRef(song);
+  songRef.current = song;
   const [loading, setLoading] = useState(true);
   // A failed read other than 404 — the page offers Retry instead of "not found".
   const [loadError, setLoadError] = useState(null);
@@ -41,9 +51,10 @@ export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
   // The last canonical server song — the whole-draft dirty comparison baseline.
   const [serverSong, setServerSongState] = useState(null);
 
-  // Adopt a server-canonical song: set the draft AND snapshot its saved base.
-  const setServerSong = useCallback((s) => {
-    setSong(s);
+  // Adopt a server-canonical song: set the draft AND snapshot its saved base. After a save, `submitted`
+  // is the draft it sent: a field edited since then keeps the edit.
+  const setServerSong = useCallback((s, submitted = null) => {
+    setSong((prev) => (submitted && prev ? { ...s, ...keepTyped(prev, submitted, s) } : s));
     setServerSongState(s);
     setSavedBase({ score: s?.score || '', key: s?.key || '' });
   }, []);
@@ -72,9 +83,9 @@ export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
   }, []);
 
   const [save, saving] = useAsyncAction(async () => {
-    const data = await updateRound(id, buildRoundPatch(song), { silent: true });
+    const data = await updateRound(id, buildRoundPatch(song, serverSong), { silent: true });
     if (data?.round) {
-      setServerSong(data.round);
+      setServerSong(data.round, song);
       // Saving strips temp reference ids, so a freshly-added reference gets a
       // new server uuid — re-point an open ?analyze= deep link at its saved
       // twin (matched by url + audioFilename) instead of stranding the
@@ -93,35 +104,32 @@ export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
 
   // Restore a built-in default to its shipped content (lyrics, layers,
   // references). Persists server-side immediately and preserves the user's
-  // recordings + learned progress; replaces any local unsaved edits, so the
-  // BuiltInBanner gates this behind an inline confirm.
+  // recordings + learned progress, also the ones not saved yet; replaces the
+  // other unsaved edits, so the BuiltInBanner gates this behind an inline confirm.
   const [refreshTemplate, refreshing] = useAsyncAction(async () => {
     const data = await refreshRoundTemplate(id, { silent: true });
-    if (data?.round) setServerSong(data.round);
+    if (data?.round) {
+      const { recordings, learned, progress } = songRef.current;
+      setServerSong(data.round);
+      setSong({ ...data.round, ...keepTyped({ recordings, learned, progress }, serverSong, data.round) });
+    }
     toast.success('Refreshed from the bundled template');
     return data?.round;
   }, { errorMessage: 'Failed to refresh from template' });
 
-  // Merge an AI-generated draft into the editor. The server returns canonical
-  // fields with server-assigned ids; we replace the editable content (metadata,
-  // sections, layers, notation, notes) but PRESERVE the user's recordings and
-  // `learned` flag — those aren't the model's to overwrite. Nothing persists
-  // until the user hits Save (matches the universe-builder review-then-commit
-  // flow). The server already folded any prior draft in when expanding, so we
-  // simply apply the returned fields.
-  const applyGenerated = useCallback((generated) => {
+  // Merge an AI-generated draft into the editor. It replaces the metadata, lyrics,
+  // layers, notation and notes the answer holds, and never the recordings or the
+  // `learned` flag. `startedFrom` is the draft when the run began: a field edited
+  // since then keeps the edit, and the names of those fields are returned. Nothing
+  // persists until the user hits Save.
+  const applyGenerated = useCallback((generated, startedFrom) => {
+    const fields = Object.keys(GENERATED_FIELDS).filter((key) => generated[key] != null && (key !== 'title' || generated.title));
+    const kept = fields.filter((key) => !sameJsonShape(songRef.current[key], startedFrom[key]));
     setSong((prev) => ({
       ...prev,
-      title: generated.title || prev.title,
-      artist: generated.artist ?? prev.artist,
-      key: generated.key ?? prev.key,
-      tempo: generated.tempo ?? prev.tempo,
-      rhythmShapeId: generated.rhythmShapeId ?? prev.rhythmShapeId,
-      notation: generated.notation ?? prev.notation,
-      notes: generated.notes ?? prev.notes,
-      sections: Array.isArray(generated.sections) ? generated.sections : prev.sections,
-      layers: Array.isArray(generated.layers) ? generated.layers : prev.layers,
+      ...Object.fromEntries(fields.filter((key) => !kept.includes(key)).map((key) => [key, generated[key]])),
     }));
+    return kept.map((key) => GENERATED_FIELDS[key]);
   }, []);
 
   // True while the base melody carries unsaved edits — the AI derive reads the

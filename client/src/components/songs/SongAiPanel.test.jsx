@@ -20,13 +20,14 @@ describe('SongAiPanel sent prompt', () => {
       promptAdditions: [{ id: 'arranger-instructions', label: 'Arranger instructions', text: 'Arranger text.' }],
     });
     const onApply = vi.fn();
-    render(<SongAiPanel songId="song-1" onApplyGenerated={onApply} />);
+    const draft = { title: 'Old' };
+    render(<SongAiPanel songId="song-1" draft={draft} onApplyGenerated={onApply} />);
     fireEvent.change(screen.getByLabelText(/Brief/), { target: { value: 'a lament' } });
     fireEvent.click(screen.getByRole('button', { name: /Generate draft/ }));
     expect(await screen.findByRole('button', { name: '+ Arranger instructions' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
     expect(screen.getByText(/Brief: a lament/)).toBeInTheDocument();
-    expect(onApply).toHaveBeenCalledWith({ title: 'T' });
+    expect(onApply).toHaveBeenCalledWith({ title: 'T' }, draft);
   });
 
   it('renders no panel when the call fails', async () => {

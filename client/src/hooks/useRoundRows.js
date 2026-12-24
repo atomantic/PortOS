@@ -13,6 +13,7 @@ import { useCallback, useMemo } from 'react';
 import toast from '../components/ui/Toast';
 import { VOICE_LAYERS } from '../lib/songCraft';
 import { SCORE_PARTS_MAX, localId } from '../lib/roundDraft.js';
+import { uuidv4 } from '../lib/uuid';
 
 /**
  * Row-level edits on a Round draft — lyric sections, voice layers, reference
@@ -20,8 +21,9 @@ import { SCORE_PARTS_MAX, localId } from '../lib/roundDraft.js';
  * lands in the in-memory draft only; the page's Save button persists it.
  *
  * Freshly added rows carry a temp id (`localId`) that `buildRoundPatch` strips on
- * save so the server mints a stable uuid. Layer PRESETS are the exception: they
- * carry the stable bare preset id (`lead`), which is what keeps
+ * save so the server mints a stable uuid. Layers are the exception, because takes
+ * and reference segments link to them by id: a blank layer gets its real id at
+ * once, and a PRESET carries the stable bare preset id (`lead`), which also keeps
  * `remainingPresets` dedup working across a save.
  *
  * @param {object} args
@@ -48,10 +50,10 @@ export default function useRoundRows({ song, setSong }) {
     // Presets carry the STABLE bare preset id (`lead`) — the picker already
     // prevents adding the same preset twice, so it's unique among layers, it
     // survives save (not a temp id), and it keeps remainingPresets dedup
-    // working. Blank layers use a temp id stripped on save.
+    // working.
     layers: [...(prev.layers || []), preset
       ? { id: preset.id, label: preset.label, part: preset.voices, notes: preset.advice }
-      : { id: localId('layer'), label: 'Layer', part: '', notes: '' }],
+      : { id: `layer-${uuidv4()}`, label: 'Layer', part: '', notes: '' }],
   })), [setSong]);
   const updateLayer = useCallback((lid, key, value) => setSong((prev) => ({
     ...prev,
