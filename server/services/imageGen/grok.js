@@ -18,6 +18,7 @@ import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { getNavPageForPath } from '../../lib/navManifest.js';
 import { buildNoImageReason } from './noImageReason.js';
 import { noFabricationClause } from './fabricationGuard.js';
 import { createRestrictedSaveDenialWatch, findGrokMediaOutput, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
@@ -94,7 +95,7 @@ const GROK_NO_IMAGE_HINT =
 // or not offered on this plan). Its own explanation is long, so name the fix instead.
 const GROK_TOOL_MISSING = /\b(?:GenerateImage|GenerateVideo|image_gen|image_edit|image_to_video)\b[^.]{0,80}?\b(?:is not|isn't|was not|wasn't|not) (?:available|offered|present|found)|\b(?:no|does not have|doesn't have|do not include|does not include)\b[^.]{0,40}?\b(?:GenerateImage|GenerateVideo|image_gen|image_edit|image_to_video)\b/i;
 export const GROK_TOOL_MISSING_MESSAGE =
-  'Grok did not offer its image tool to this run, so no image was made. Update PortOS, and update the Grok CLI with the Update button under Models → Harnesses, then retry. If it keeps happening, check that your Grok plan includes image generation, or pick another backend.';
+  `Grok did not offer its image tool to this run, so no image was made. Update PortOS, and update the Grok CLI with the Update button under ${getNavPageForPath('/ai/harnesses')?.breadcrumb || 'the harnesses page'}, then retry. If it keeps happening, check that your Grok plan includes image generation, or pick another backend.`;
 
 export const noImageReason = (stdoutTail = '') => GROK_TOOL_MISSING.test(String(stdoutTail))
   ? GROK_TOOL_MISSING_MESSAGE
