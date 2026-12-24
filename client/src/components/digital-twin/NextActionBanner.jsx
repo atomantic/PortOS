@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import {
   Sparkles,
@@ -16,6 +16,7 @@ import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useCopied from '../../hooks/useCopied';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import InlineStatus from '../ui/InlineStatus';
 import { DIMENSION_LABELS, ENRICHMENT_CATEGORIES, enrichGapPath } from './constants';
 import ScaleInput from './ScaleInput';
@@ -192,6 +193,15 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     }
   };
 
+  let view = 'end';
+  if (!hasGaps) view = 'done';
+  else if (isListBased) view = activeCategory;
+  else if (loading) view = 'loading';
+  else if (questionError) view = 'error';
+  else if (question) view = question.exhausted ? 'generate' : question.questionId;
+  // The keys below keep React from reusing one view's focused group for the next view.
+  const viewRef = useSwapFocus(view);
+
   // Mode 1: No traits and no enrichment - suggest interview
   if (!hasTraits && !hasEnrichment) {
     return (
@@ -228,6 +238,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               All personality dimensions have strong confidence. Run behavioral tests to validate accuracy.
             </p>
             <button
+              ref={viewRef}
               onClick={() => navigate('/digital-twin/test')}
               className="px-4 py-2 bg-port-success text-white rounded-lg text-sm hover:bg-port-success/80 flex items-center gap-2"
             >
@@ -312,6 +323,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               Add your {catConfig?.label?.toLowerCase() || 'items'} to strengthen this dimension.
             </p>
             <button
+              ref={viewRef}
               onClick={() => navigate(enrichGapPath(activeGap))}
               className="px-4 py-2 bg-yellow-600 text-white rounded-lg text-sm hover:bg-yellow-500 flex items-center gap-2"
             >
@@ -336,19 +348,22 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
           </div>
 
           {loading ? (
-            <div className="flex items-center gap-2 text-gray-400 py-4">
+            <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center gap-2 text-gray-400 py-4">
               <BrailleSpinner text="Loading question..." />
             </div>
           ) : questionError ? (
-            <ListLoadError
-              what="the next question"
-              error={questionError.error}
-              onRetry={() => loadQuestion(questionError.category, activeDimension, { generate: questionError.generate })}
-              className="my-2"
-            />
+            <div key="error" ref={viewRef} role="group" aria-label="Next question">
+              <ListLoadError
+                what="the next question"
+                error={questionError.error}
+                onRetry={() => loadQuestion(questionError.category, activeDimension, { generate: questionError.generate })}
+                className="my-2"
+              />
+            </div>
           ) : question?.exhausted ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div key="generate" className="flex flex-wrap items-center justify-between gap-2 py-2">
               <button
+                ref={viewRef}
                 type="button"
                 onClick={() => loadQuestion(activeCategory, activeDimension, { generate: true })}
                 className="port-btn port-btn-primary min-h-[44px] flex gap-1.5"
@@ -365,11 +380,12 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               </button>
             </div>
           ) : question ? (
-            <>
+            <Fragment key={question.questionId}>
               <p className="text-sm text-gray-300 mb-3">{question.question}</p>
               {question.questionType === 'scale' ? (
                 <div className="mb-2">
                   <ScaleInput
+                    ref={viewRef}
                     groupLabel={question.question}
                     labels={question.labels}
                     value={scaleValue}
@@ -379,6 +395,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                 </div>
               ) : (
                 <textarea
+                  ref={viewRef}
                   aria-label="Your answer"
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
@@ -416,9 +433,9 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               {question.questionType !== 'scale' && (
                 <div className="text-xs text-gray-600 mt-1">{modKey}+Enter to submit</div>
               )}
-            </>
+            </Fragment>
           ) : (
-            <div>
+            <div key="end" ref={viewRef} role="group" aria-label="No more questions">
               <p className="text-sm text-gray-400 mb-3">
                 All enrichment questions answered. Copy this prompt into ChatGPT or Claude to dig deeper into <span className="text-white font-medium">{dimensionLabel}</span>:
               </p>

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiDigitalTwin.js', () => ({
@@ -186,5 +187,30 @@ describe('NextActionBanner named dimension (#26509)', () => {
 
     view.rerender(<MemoryRouter><NextActionBanner gaps={gap('neuroticism')} status={{}} traits={{ openness: 0.5 }} /></MemoryRouter>);
     await waitFor(() => expect(getDigitalTwinEnrichQuestion.mock.lastCall[4]).toMatchObject({ dimension: 'neuroticism' }));
+  });
+});
+
+describe('NextActionBanner keyboard focus', () => {
+  it('goes to the next question after Skip and Submit, and to the button when they run out', async () => {
+    vi.clearAllMocks();
+    getActiveProvider.mockResolvedValue({ id: 'example', name: 'Example Provider' });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce({ questionId: 'q1', question: 'First question?', questionIndex: 0 })
+      .mockResolvedValueOnce({ questionId: 'r1', question: 'I like people.', questionType: 'scale', scaleQuestionId: 's-1', scaleIndex: 0 })
+      .mockResolvedValueOnce({ questionId: 'q2', question: 'Second question?', questionIndex: 1 })
+      .mockResolvedValueOnce({ category: 'core_memories', exhausted: true });
+    const user = userEvent.setup();
+    const press = async (name) => { (await screen.findByRole('button', { name })).focus(); await user.keyboard('{Enter}'); };
+    renderBanner();
+
+    await press('Skip');
+    expect(await screen.findByRole('group', { name: 'I like people.' })).toHaveFocus();
+    await user.tab();
+    await user.keyboard(' ');
+    await press('Submit');
+    expect(await screen.findByLabelText('Your answer')).toHaveFocus();
+    await press('Skip');
+    expect(await screen.findByRole('button', { name: /Generate a follow-up question/ })).toHaveFocus();
   });
 });

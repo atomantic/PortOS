@@ -2,13 +2,13 @@ const DEFAULT_LABELS = ['Strongly Disagree', 'Disagree', 'Neutral', 'Agree', 'St
 const SHORT_LABELS = ['SD', 'D', 'N', 'A', 'SA'];
 const VALUES = [1, 2, 3, 4, 5];
 
-export default function ScaleInput({ labels, value, onChange, disabled, groupLabel }) {
+export default function ScaleInput({ labels, value, onChange, disabled, groupLabel, ref }) {
   // A caller-supplied `labels` array may be short or sparse — fall back per position
   // so the accessible name never announces "undefined".
   const labelFor = (val) => labels?.[val - 1] || DEFAULT_LABELS[val - 1];
 
   return (
-    <div className="flex gap-2 justify-center" role="group" aria-label={groupLabel || 'Rating scale'}>
+    <div ref={ref} className="flex gap-2 justify-center" role="group" aria-label={groupLabel || 'Rating scale'}>
       {VALUES.map((val) => {
         const selected = value === val;
         return (
