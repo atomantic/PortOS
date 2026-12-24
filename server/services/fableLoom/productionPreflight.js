@@ -23,7 +23,7 @@ import {
 } from '../../lib/fableLoom/fableLoomProduction.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
-import { findLinkedUniverse } from './linkedRecords.js';
+import { findLoomUniverse } from './linkedRecords.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { getLoom, findEpisode } from './records.js';
 import {
@@ -175,7 +175,7 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   const episode = findEpisode(loom, episodeId);
   if (!episode) throw new ServerError('Episode not found', { status: 404, code: 'NOT_FOUND' });
   const [universe, voiceProfiles] = await Promise.all([
-    loom.universeId ? findLinkedUniverse(loom.universeId) : null,
+    findLoomUniverse(loom),
     listVoiceProfiles(),
   ]);
   const plan = buildEpisodeProductionPlan({
@@ -227,7 +227,7 @@ export async function reviewEpisodeContinuity(loomId, episodeId) {
   const episode = findEpisode(loom, episodeId);
   if (!episode) throw new ServerError('Episode not found', { status: 404, code: 'NOT_FOUND' });
   const [universe, voiceProfiles] = await Promise.all([
-    loom.universeId ? findLinkedUniverse(loom.universeId) : null,
+    findLoomUniverse(loom),
     listVoiceProfiles(),
   ]);
   return analyzeEpisodeContinuity({

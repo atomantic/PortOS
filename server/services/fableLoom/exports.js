@@ -28,7 +28,7 @@ import {
   inspectFableLoomExportCharacters, projectFableLoomExportManifest, projectFableLoomExportNode,
   selectFableLoomExportVoice,
 } from '../../lib/fableLoom/fableLoomExport.js';
-import { findLinkedUniverse } from './linkedRecords.js';
+import { findLoomUniverse } from './linkedRecords.js';
 import { loadHistory } from '../videoGen/history.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { getLoom } from './records.js';
@@ -521,7 +521,7 @@ export async function preflightFableLoomExport(loomId, input = {}) {
   const ids = options.episodeIds ?? loom.episodes.map(e => e.id);
   const episodes = ids.map(id => loom.episodes.find(e => e.id === id));
   if (!episodes.length || episodes.some(e => !e)) throw error('EXPORT_EPISODES_INVALID', 'Select existing episodes from this loom.', 400);
-  const universe = loom.universeId ? await findLinkedUniverse(loom.universeId) : null;
+  const universe = await findLoomUniverse(loom);
   const job = { options, findings: [] };
   await inspectContext(job, loom, episodes, universe);
   return { findings: job.findings, canBuild: !job.findings.some(f => f.severity === 'error'),
@@ -554,7 +554,7 @@ export async function startFableLoomExport(loomId, input = {}) {
       const videoIds = new Set(episodes.flatMap(e => e.nodes.flatMap(n => fableLoomExportAssetRequests(n)
         .filter(a => a.kind === 'video').map(a => a.sourceId))));
       const history = sourceHistory.filter(h => h && videoIds.has(h.id)).map(({ id, filename }) => ({ id, filename }));
-      const universe = snapshot.universeId ? structuredClone(await findLinkedUniverse(snapshot.universeId)) : null;
+      const universe = structuredClone(await findLoomUniverse(snapshot));
       const job = { version: 1, jobId, loomId, createdAt: Date.now(), status: 'queued', options,
         progress: { completed: 0, total: 0 }, findings: [] };
       await save(job);

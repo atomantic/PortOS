@@ -1,7 +1,7 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
 vi.mock('../services/fableLoom/index.js', () => ({
@@ -57,6 +57,10 @@ vi.mock('../services/fableLoom/index.js', () => ({
 }));
 
 vi.mock('../services/fableLoom/shotRuns.js', () => ({ startEpisodeShotRun: vi.fn(), getEpisodeShotRun: vi.fn(), cancelEpisodeShotRun: vi.fn() }));
+vi.mock('../services/universeBuilder.js', () => ({ getUniverse: vi.fn() }));
+vi.mock('../services/pipeline/series.js', () => ({ getSeries: vi.fn() }));
+import { getUniverse } from '../services/universeBuilder.js';
+import { getSeries } from '../services/pipeline/series.js';
 import * as shotRuns from '../services/fableLoom/shotRuns.js';
 import * as fableLoom from '../services/fableLoom/index.js';
 import routes from './fableLoom.js';
@@ -399,6 +403,27 @@ describe('FableLoom routes', () => {
     expect(response.status).toBe(200);
     expect(response.body.stats.nodeCount).toBe(1);
     expect(response.body.issues).toEqual([]);
+  });
+
+  it('GET validate checks the cast of the linked series and reports a database failure', async () => {
+    const loom = {
+      id: 'loom-1', universeId: null, seriesId: 'series-1',
+      episodes: [{ id: 'ep-1', startNodeId: 'n1', nodes: [{
+        id: 'n1', isEnding: true, transitions: [],
+        interactionWindow: { enabled: true, protagonistCharacterId: 'char-missing' },
+      }] }],
+    };
+    const validate = () => {
+      fableLoom.getLoom.mockResolvedValueOnce(loom);
+      getSeries.mockResolvedValueOnce({ id: 'series-1', universeId: 'universe-1' });
+      return request(makeApp()).get('/api/fableloom/loom-1/episodes/ep-1/validate');
+    };
+    getUniverse.mockResolvedValueOnce({ id: 'universe-1', characters: [{ id: 'char-1', name: 'Mara' }] });
+    const checked = await validate();
+    expect(checked.status).toBe(200);
+    expect(JSON.stringify(checked.body.productionReadiness)).toContain('PROTAGONIST_NOT_IN_UNIVERSE');
+    getUniverse.mockRejectedValueOnce(new ServerError('down', { status: 503, code: 'DATABASE_UNAVAILABLE' }));
+    expect((await validate()).status).toBe(503);
   });
 
   it('GET /outlines/validate reports whether the complete series beat arc is ready', async () => {

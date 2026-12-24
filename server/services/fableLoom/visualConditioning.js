@@ -25,7 +25,7 @@ import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { isFlux2 } from '../../lib/runners.js';
 import { buildFableLoomVisualPrompts } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
-import { findLinkedSeries, findLinkedUniverse } from './linkedRecords.js';
+import { findLinkedSeries, findLoomUniverse } from './linkedRecords.js';
 import { getLoom } from './records.js';
 import { assertReactorNegativePromptSupported } from '../videoGen/negativePrompt.js';
 
@@ -364,8 +364,7 @@ export async function compileFableLoomVisualRequest({
   const node = episode?.nodes?.find((item) => item.id === tag.nodeId);
   if (!loom || !episode || !node) throw new ServerError('FableLoom scene not found', { status: 404, code: 'NOT_FOUND' });
   const series = loom.seriesId ? await findLinkedSeries(loom.seriesId, loadSeries) : null;
-  const universeId = loom.universeId || series?.universeId || null;
-  const loadedUniverse = universeId ? await findLinkedUniverse(universeId, loadUniverse) : null;
+  const loadedUniverse = await findLoomUniverse(loom, { loadUniverse, loadSeries: () => series });
   const universe = loadedUniverse ? { ...loadedUniverse, visualProfile: resolveUniverseVisualProfile(loadedUniverse, visualProfileOverride, series) } : null;
   // Legacy/unlinked scenes keep their pre-compiler prompt-only behavior. A
   // scene carrying explicit canon bindings must resolve the canon it names.

@@ -34,6 +34,7 @@ vi.mock('../../lib/fableLoom/fableLoomExport.js', async original => {
 vi.mock('./records.js', () => ({ getLoom: vi.fn() }));
 vi.mock('../videoGen/history.js', () => ({ loadHistory: vi.fn() }));
 vi.mock('../universeBuilder.js', () => ({ getUniverse: vi.fn() }));
+vi.mock('../pipeline/series.js', () => ({ getSeries: vi.fn() }));
 vi.mock('../voice/profiles.js', () => ({ listVoiceProfiles: vi.fn() }));
 vi.mock('./index.js', () => ({}));
 vi.mock('./shotRuns.js', () => ({}));
@@ -43,6 +44,7 @@ import { listActiveRenders } from '../renderActivity.js';
 import { getLoom } from './records.js';
 import { loadHistory } from '../videoGen/history.js';
 import { getUniverse } from '../universeBuilder.js';
+import { getSeries } from '../pipeline/series.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import * as media from './exportMedia.js';
 import * as voiceReferences from './exportVoice.js';
@@ -640,6 +642,15 @@ describe('portable FableLoom export boundary', () => {
     for (const marker of [privateMarker, sourcePath, 'SECRET_TOKEN_SENTINEL', 'SESSION_TRANSCRIPT_SENTINEL', 'SECRET_CAST_SENTINEL', 'kokoro:', 'recordingPath']) {
       expect(packed.includes(marker), marker).toBe(false);
     }
+  });
+
+  videoIt('exports the cast of a story that has its universe through its series', async () => {
+    useCast();
+    Object.assign(loom, { universeId: null, seriesId: 'example-series' });
+    getSeries.mockResolvedValue({ id: 'example-series', universeId: 'example-universe' });
+    expect((await preflightFableLoomExport(loom.id, { includeCharacters: true })).canBuild).toBe(true);
+    const packed = await archive(await begin({ episodeIds: ['episode-one'], includeCharacters: true }));
+    expect(JSON.parse(packed.files.get('manifest.json')).characters.map(character => character.id)).toEqual(['example-character']);
   });
 
   it('fails closed when character approval, membership or identifiers are not portable', async () => {
