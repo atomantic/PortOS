@@ -1,7 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField.jsx';
 import { fieldClass, labelClass } from './fieldStyles';
-import { FABLELOOM_HOLD_ROTATION_MODES, FABLELOOM_PROTAGONIST_PRESENCE, inspectNodeProductionReadiness } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
+import { FABLELOOM_PROTAGONIST_PRESENCE, inspectNodeProductionReadiness } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import characterReferenceInfo from './characterReferenceInfo';
 
 export default function NodeInteractionFields({
@@ -107,35 +107,17 @@ export default function NodeInteractionFields({
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <FormField label="Protagonist presence" labelClassName={labelClass}>
-                <select
-                  className={fieldClass}
-                  value={form.interactionWindow.protagonistPresence || scenePresence || 'offscreen'}
-                  onChange={(e) => setScenePresence(e.target.value)}
-                >
-                  {FABLELOOM_PROTAGONIST_PRESENCE.map((p) => (
-                    <option key={p} value={p}>{p === 'offscreen' ? 'Off-screen' : 'On-screen'}</option>
-                  ))}
-                </select>
-              </FormField>
-
-              <FormField label="Hold rotation" labelClassName={labelClass}>
-                <select
-                  className={fieldClass}
-                  value={form.interactionWindow.holdLoopRotation || 'deterministic'}
-                  onChange={(e) => {
-                    const next = { ...form.interactionWindow, holdLoopRotation: e.target.value };
-                    setForm((p) => ({ ...p, interactionWindow: next }));
-                    patchNode({ interactionWindow: next });
-                  }}
-                >
-                  {FABLELOOM_HOLD_ROTATION_MODES.map((mode) => (
-                    <option key={mode} value={mode}>{mode[0].toUpperCase() + mode.slice(1)}</option>
-                  ))}
-                </select>
-              </FormField>
-            </div>
+            <FormField label="Protagonist presence" labelClassName={labelClass}>
+              <select
+                className={fieldClass}
+                value={form.interactionWindow.protagonistPresence || scenePresence || 'offscreen'}
+                onChange={(e) => setScenePresence(e.target.value)}
+              >
+                {FABLELOOM_PROTAGONIST_PRESENCE.map((p) => (
+                  <option key={p} value={p}>{p === 'offscreen' ? 'Off-screen' : 'On-screen'}</option>
+                ))}
+              </select>
+            </FormField>
           </div>
         )}
 

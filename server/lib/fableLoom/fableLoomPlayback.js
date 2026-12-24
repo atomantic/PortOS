@@ -5,7 +5,7 @@
  * shared live-input admission for connected decision holds, offscreen presence and safe audio, with
  * legacy playback defaults.
  *
- * Supports entry clips, deterministic hold loops, transition exit clips,
+ * Supports entry clips, hold loops in order, transition exit clips,
  * live interaction windows, audio-occupancy manifests, and production
  * readiness inspection. Legacy nodes default to decision mode and single
  * videoHistoryId playback.
@@ -53,6 +53,7 @@ export const resolveFableLoomProtagonistPresence = (node, loom = null) => {
 export const FABLELOOM_AUDIO_TARGETS = Object.freeze(['host', 'audience']);
 export const FABLELOOM_AUDIO_TARGET_DEFAULT = 'host';
 
+// Loops always play in order. The field stays readable for older installs and exported players.
 export const FABLELOOM_HOLD_ROTATION_MODES = Object.freeze(['deterministic', 'shuffle', 'sequential']);
 export const FABLELOOM_HOLD_ROTATION_MODE_DEFAULT = 'deterministic';
 
@@ -521,8 +522,6 @@ export function resolvePlaybackPhaseAsset({
   phase = 'entry',
   activeHoldIndex = 0,
   transitionId = null,
-  seed = 0,
-  iteration = 0,
 } = {}) {
   if (!node) {
     return {
@@ -549,22 +548,7 @@ export function resolvePlaybackPhaseAsset({
     }
   } else if (effectivePhase === 'hold') {
     const holdIds = holds.length ? holds : [entry].filter(Boolean);
-
-    if (holdIds.length > 0) {
-      const rotationMode = node.interactionWindow?.holdLoopRotation || 'deterministic';
-      let index = 0;
-      if (rotationMode === 'sequential') {
-        index = Math.abs(activeHoldIndex) % holdIds.length;
-      } else if (rotationMode === 'shuffle') {
-        // deterministic pseudo-random from seed and iteration
-        const hash = Math.abs((Number(seed) || 0) * 31 + (Number(iteration) || 0) * 17 + Number(activeHoldIndex));
-        index = hash % holdIds.length;
-      } else {
-        // deterministic
-        index = (Math.abs(Number(seed) || 0) + Number(iteration) + Number(activeHoldIndex)) % holdIds.length;
-      }
-      selectedVideoId = holdIds[index] || holdIds[0];
-    }
+    if (holdIds.length) selectedVideoId = holdIds[activeHoldIndex % holdIds.length];
   } else if (effectivePhase === 'exit') {
     selectedVideoId = exits[transitionId] || null;
   }
