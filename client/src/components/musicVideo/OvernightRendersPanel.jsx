@@ -22,6 +22,14 @@ export function nextClockTime(clock, after = new Date()) {
   return at;
 }
 
+/** The run window of a batch queued `now`: inside the clock window it starts at once instead of a day later. */
+function runWindow(start, stop, now = new Date()) {
+  const startAt = nextClockTime(start, now);
+  const stopNow = nextClockTime(stop, now);
+  if (startAt && stopNow && stopNow < startAt) return { stopBy: stopNow };
+  return { startAt, stopBy: nextClockTime(stop, startAt || now) };
+}
+
 /**
  * Queue a batch of local reference-conditioned clip renders for chosen shots,
  * held until a start time, and review what each batch made. Each render is the
@@ -50,8 +58,7 @@ export default function OvernightRendersPanel({ project, models }) {
 
   const toggle = (list, setList, id) => setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const queue = () => {
-    const startAt = start ? nextClockTime(start) : null;
-    const stopBy = stop ? nextClockTime(stop, startAt || new Date()) : null;
+    const { startAt, stopBy } = runWindow(start, stop);
     setSending(true);
     queueOvernightRenders({ projectId: project.id, sceneIds, modelIds,
       ...(startAt ? { startAt: startAt.toISOString() } : {}), ...(stopBy ? { stopBy: stopBy.toISOString() } : {}) })
@@ -111,7 +118,7 @@ export default function OvernightRendersPanel({ project, models }) {
           Queue {formatCount(sceneIds.length * modelIds.length)} {sceneIds.length * modelIds.length === 1 ? 'render' : 'renders'}
         </button>
       </div>
-      <p className="text-[11px] text-port-text-muted">Clear a time to start now or run until done. Takes land on their shots and never replace a selected clip.</p>
+      <p className="text-[11px] text-port-text-muted">Between the two times a batch starts at once. Clear a time to start now or run until done. Takes land on their shots and never replace a selected clip.</p>
       {batches?.map((batch) => {
         const live = batch.jobs.some((job) => job.status === 'queued' || job.status === 'running');
         return (
