@@ -36,6 +36,7 @@ import {
   getAIToolkitInstance,
   requireToolkit,
 } from '../lib/aiToolkitState.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 
 // Re-exported so `server/services/promptRunner.js` can import via the runner
 // (its existing dependency boundary). The canonical home is now
@@ -371,7 +372,7 @@ export async function patchRunMetadata(runId, patch) {
  */
 const describeSpawnFailure = (spawnError, command) =>
   spawnError?.code === 'ENOENT'
-    ? `${command || 'The provider CLI'} is not installed on PortOS's PATH — install it from the AI Providers page, then re-run`
+    ? `${command || 'The provider CLI'} is not installed on PortOS's PATH — install it from ${PROVIDERS_PAGE_BREADCRUMB}, then re-run`
     : `Spawn failed: ${spawnError.message}`;
 
 /**

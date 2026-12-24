@@ -311,12 +311,6 @@ describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
     expect(result.stdout).not.toContain('ACE-Step venv ready');
     expect(install.commands()).not.toContain('uv pip install');
   });
-
-  it('refuses a CUDA index the locks were not compiled for', () => {
-    let result;
-    try { installer().run({ PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu132' }); } catch (error) { result = error; }
-    expect(result?.stderr).toContain('ACE-Step CUDA is locked to cu126');
-  });
 });
 
 describe('ACE-Step 1.5 Apple Silicon install is hash-pinned', () => {
@@ -417,11 +411,5 @@ describe.each(['windows', 'linux'])('ACE-Step 1.5 %s Install/Repair', (target) =
     expect(result).toBeDefined();
     expect(result.stdout).not.toContain('ACE-Step 1.5 venv ready');
     expect(install.commands()).not.toContain('uv pip install');
-  });
-
-  it('refuses a CUDA index the locks were not compiled for', () => {
-    let result;
-    try { installer().run({ PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu132' }); } catch (error) { result = error; }
-    expect(result?.stderr).toContain('ACE-Step 1.5 CUDA is locked to cu126');
   });
 });

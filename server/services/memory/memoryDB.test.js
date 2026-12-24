@@ -66,7 +66,7 @@ it('selects and maps confidence on memory list rows, preserving 0 and normalizin
 
 it('preserves the complete public memoryDB API across its decomposed modules', () => {
   expect(Object.keys(memoryDB).sort()).toEqual([
-    'approveMemory', 'archiveMemory', 'countMemories', 'createMemory', 'getBrainMemoryLinks',
+    'adoptBrainMemoryLink', 'approveMemory', 'archiveMemory', 'countMemories', 'createMemory', 'getBrainMemoryLinks',
     'getGraphData', 'getMemories', 'getMemory', 'getMemoryIdsMissingEmbedding',
     'getMemoryVersion', 'getMemoryVersions', 'getStats', 'hybridSearchMemories',
     'invalidateCaches', 'listDailyLogDigestMemories', 'peekMemories', 'peekMemory', 'purgeMemory', 'recordMemoryAccess',

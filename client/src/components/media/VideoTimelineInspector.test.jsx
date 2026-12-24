@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { NumberField, FadeFields, RemoveButton, SegmentLookChip, VideoTimelineInspector } from './VideoTimelineInspector';
 
@@ -121,6 +123,160 @@ describe('retime readout', () => {
     render(<VideoTimelineInspector selected={clip} lane="segment" position={{ index: 0, count: 1 }} metaFor={() => null} isSegmentMissing={() => false} patchLane={vi.fn()} removeFromLane={vi.fn()} />);
     expect(screen.getByTestId('segment-retime')).toHaveTextContent('speed: 48 fps (2×) · reversed, preview is silent · set in Film');
     expect(screen.getByText(/trimmed: 3\.00s/)).toBeInTheDocument();
+  });
+});
+
+describe('In and Out refuse a trim past the other end, and say why', () => {
+  // An 8s, 24fps source with the clip trimmed to 6.00s..8.00s.
+  const meta = { fps: 24, durationSec: 8 };
+  const clipAt = (inSec, outSec) => ({ _key: 'c', type: 'clip', clipId: 'c1', inSec, outSec, speedFps: 0, reverse: false });
+
+  // patchLane applies the edit to a held clip so the field re-renders from the
+  // persisted value, as it does in the app.
+  const Harness = ({ initial, onPatch }) => {
+    const [clip, setClip] = useState(initial);
+    const patchLane = (_lane, _key, patch, what) => {
+      onPatch(what);
+      setClip((c) => ({ ...c, ...patch(c) }));
+    };
+    return (
+      <VideoTimelineInspector
+        selected={clip} lane="segment" position={{ index: 0, count: 1 }} metaFor={() => meta}
+        isSegmentMissing={() => false} patchLane={patchLane} removeFromLane={vi.fn()}
+      />
+    );
+  };
+
+  const setup = (initial = clipAt(6, 8)) => {
+    const onPatch = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness initial={initial} onPatch={onPatch} />);
+    return { user, onPatch, out: screen.getByRole('spinbutton', { name: 'Out (s)' }), in: screen.getByRole('spinbutton', { name: 'In (s)' }) };
+  };
+
+  it('keeps the clip, shows the reason beside the field, and keeps the typed value', async () => {
+    const { user, onPatch, out } = setup();
+    await user.clear(out);
+    await user.type(out, '2');
+    await user.tab();
+    expect(onPatch).not.toHaveBeenCalled();
+    expect(out).toHaveValue(2);
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    expect(out).toHaveAttribute('aria-invalid', 'true');
+    expect(out).toHaveAccessibleDescription('Out must be after In, 6.00');
+  });
+
+  it('refuses an Out equal to In and an Out closer than one frame', async () => {
+    const { user, onPatch, out } = setup();
+    await user.clear(out);
+    await user.type(out, '6');
+    await user.tab();
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    await user.clear(out);
+    await user.type(out, '6.02');
+    await user.tab();
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an In at or after Out', async () => {
+    const { user, onPatch, in: inField } = setup();
+    await user.clear(inField);
+    await user.type(inField, '7.99');
+    await user.tab();
+    expect(screen.getByText('In must be before Out, 8.00')).toBeInTheDocument();
+    expect(inField).toHaveAttribute('aria-invalid', 'true');
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus on the field after a refused Enter so the value can be corrected', async () => {
+    const { user, onPatch, out } = setup();
+    await user.clear(out);
+    await user.type(out, '2{Enter}');
+    expect(out).toHaveFocus();
+    expect(out).toHaveValue(2);
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('reverts a refused value and clears the reason on Escape', async () => {
+    const { user, onPatch, out } = setup();
+    await user.clear(out);
+    await user.type(out, '2{Enter}');
+    await user.keyboard('{Escape}');
+    expect(out).toHaveValue(8);
+    expect(out).toHaveFocus();
+    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    expect(out).not.toHaveAttribute('aria-invalid');
+    await user.tab();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('clears the reason once the value is corrected, and commits the corrected value', async () => {
+    const { user, onPatch, out } = setup();
+    await user.clear(out);
+    await user.type(out, '2{Enter}');
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    await user.clear(out);
+    await user.type(out, '7');
+    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    await user.tab();
+    expect(onPatch).toHaveBeenCalledWith('trim');
+    expect(out).toHaveValue(7);
+  });
+
+  it('lets a value past the source length clamp as before', async () => {
+    const { user, out } = setup();
+    await user.clear(out);
+    await user.type(out, '99');
+    await user.tab();
+    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    expect(out).toHaveValue(8);
+  });
+
+  it.each([
+    ['Out', '-5', 'Out must be after In, 6.00'],
+    ['In', '99', 'In must be before Out, 8.00'],
+  ])('refuses an %s of %s, which the field limits would turn into a one-frame clip', async (field, typed, reason) => {
+    const { user, onPatch } = setup();
+    const input = screen.getByRole('spinbutton', { name: `${field} (s)` });
+    await user.clear(input);
+    await user.type(input, typed);
+    await user.tab();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('waits for the commit before it gives a reason, so a longer number can be typed', async () => {
+    const { user, out } = setup();
+    await user.clear(out);
+    await user.type(out, '2');
+    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    await user.tab();
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+  });
+
+  // The field stays mounted here, as it does in the editor.
+  it.each([
+    ['the selected clip changes', { ...clipAt(6, 8), _key: 'd' }],
+    ['undo changes the clip', clipAt(5, 8)],
+  ])('drops a refused value and its reason when %s', async (_when, next) => {
+    const user = userEvent.setup();
+    const inspector = (selected) => (
+      <VideoTimelineInspector
+        selected={selected} lane="segment" position={{ index: 0, count: 1 }} metaFor={() => meta}
+        isSegmentMissing={() => false} patchLane={vi.fn()} removeFromLane={vi.fn()}
+      />
+    );
+    const { rerender } = render(inspector(clipAt(6, 8)));
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
+    await user.clear(out);
+    await user.type(out, '2{Enter}');
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    rerender(inspector(next));
+    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Out (s)' })).toBe(out);
+    expect(out).toHaveValue(8);
   });
 });
 

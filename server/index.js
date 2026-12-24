@@ -38,6 +38,7 @@ import { errorMiddleware } from './lib/errorHandler.js';
 import { setHttpsEnabledAtBoot } from './lib/httpsState.js';
 import { JSON_BODY_LIMIT } from './lib/uploadLimits.js';
 import { configureTailcatIngress } from './services/tailcatIngress.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from './lib/navManifest.js';
 
 // Before any service can call a local model server PortOS launched with a key.
 installLocalServerKeyFetch();
@@ -661,7 +662,7 @@ if (!isSmokeBoot()) {
   import('./services/llamaServerAutoStart.js').then(({ autoStartLlamaServer }) => autoStartLlamaServer())
     .catch((err) => console.error(`❌ llama-server auto-start could not load: ${err.message}`));
   import('./services/fleetLlmHost.js').then(({ startFleetLlmHost, describeFleetHostError }) => startFleetLlmHost().catch((err) => {
-    console.error(`❌ Dedicated model host listener could not start (${describeFleetHostError(err)}); open AI Providers → Model host setup.`);
+    console.error(`❌ Dedicated model host listener could not start (${describeFleetHostError(err)}); open ${PROVIDERS_PAGE_BREADCRUMB} → Model host setup.`);
   }))
     .catch((err) => console.error(`❌ Dedicated model host listener could not load: ${err.message}`));
   // Local file scan only (no provider calls): keeps each provider app's own usage

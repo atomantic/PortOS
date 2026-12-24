@@ -335,6 +335,31 @@ export async function refreshDailyLogMemories() {
 }
 
 /**
+ * Memory records that became one (`[oldId, survivorId]` pairs): their memory copy, with the links to it, moves to the
+ * survivor. Text only, so no provider call.
+ */
+export async function adoptBrainMemories(aliases) {
+  const map = await loadBridgeMap();
+  const links = await memory.getBrainMemoryLinks(map, { readOnly: false });
+  for (const [fromId, toId] of aliases) {
+    const fromKey = bridgeKey('memories', fromId);
+    if (!links[fromKey]) continue;
+    const toKey = bridgeKey('memories', toId);
+    await queueBridgeCommit(toKey, async () => {
+      const adopted = await memory.adoptBrainMemoryLink(fromKey, toKey, links);
+      if (!adopted) return;
+      if (adopted.dropId) await memory.purgeMemory(adopted.dropId);
+      delete map[fromKey];
+      map[toKey] = adopted.keepId;
+      await saveBridgeMap();
+      const record = await brainStorage.getById('memories', toId);
+      const data = record && !record.archived && brainRecordToMemory('memories', record);
+      if (data) await memory.upsertBrainMemory(toKey, data, null, adopted.keepId);
+    });
+  }
+}
+
+/**
  * Bulk sync all existing brain data into the memory system.
  * Used for initial migration and catch-up.
  *

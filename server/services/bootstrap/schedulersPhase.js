@@ -34,6 +34,7 @@ import { startScreenshotsGc } from '../screenshotsGc.js';
 import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
 import { initBridge as initBrainMemoryBridge, refreshDailyLogMemories } from '../brain/brainMemoryBridge.js';
 import { initBrainAskErasure } from '../brain/brainAskSources.js';
+import { initConversationDuplicates } from '../brain/conversationDuplicates.js';
 import { initConversationErasure } from '../brain/conversationErasure.js';
 import { initObsidianMirror } from '../brain/brainJournal.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
@@ -71,6 +72,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   initBrainAskErasure();
   // Deleting an imported conversation on another machine also removes its text and images here.
   void initConversationErasure();
+  // One memory per imported conversation, also for copies that arrive from another machine. No provider call at boot.
+  void initConversationDuplicates();
   // Days that arrive from, or are deleted on, another machine reach the Obsidian mirror.
   initObsidianMirror();
   // Load any on-disk POST drill cache into memory. Does NOT trigger LLM calls —

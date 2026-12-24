@@ -21,19 +21,21 @@
  */
 
 import { join } from 'node:path';
-import { CHATGPT_ROLE_LABELS, OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
+import {
+  CHATGPT_CONTENT_HEADER, CHATGPT_CUT_NOTE, CHATGPT_ROLE_LABELS, OWN_WRITING_MIN_WORDS, stripChatgptCitations,
+} from '../lib/chatgptText.js';
+import { chatgptMemoryId, conversationKey, importedRevision } from '../lib/brain/conversationCopies.js';
 import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
 import { BRAIN_ENTITY_TYPES } from './brain/brainEvents.js';
-import { createMemoryEntry, updateWith, query as queryBrain } from './brain/brainStorage.js';
+import { createMemoryEntry, updateWith, upsertWithId, query as queryBrain } from './brain/brainStorage.js';
 import { updateConversationText } from './brain/conversationText.js';
 import { chatgptArchiveRoot, isArchiveName } from './chatgptArchive.js';
 
 const MAX_MEMORY_CONTENT = 9800;
-const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
 const MAX_TITLE_LEN = 200;
 const MAX_TAG_LEN = 50;
 const sanitizeTag = (s) => String(s || '')
@@ -436,16 +438,8 @@ const fullContent = (summary) => {
 const buildContent = (summary) => {
   const combined = fullContent(summary);
   if (combined.length <= MAX_MEMORY_CONTENT) return combined;
-  return `${combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd()}\n\n${CUT_NOTE}`;
+  return `${combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd()}\n\n${CHATGPT_CUT_NOTE}`;
 };
-
-// The revision an entry was imported from. Imports before `sourceUpdatedAt` existed name it only in their text.
-// Without it, importing the same export again would replace the user's edits to every such entry.
-const importedRevision = (memory) => safeDate(memory.sourceUpdatedAt
-  ?? memory.content?.match(/^Updated: (\d{4}-\d\d-\d\dT[\d:.]+Z)$/m)?.[1]);
-
-// The header `fullContent` writes before the transcript.
-const CONTENT_HEADER = /^Source: ChatGPT export\n(?:Started: \S+\n)?(?:Updated: \S+\n)?Messages: \d+\n(?:Assets: \d+\n)?\n/;
 
 // A textarea saves CRLF as LF, also in a field the user did not change.
 const toLF = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
@@ -453,10 +447,10 @@ const toLF = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
 // True when `content` is an import's own text, cut or not, of a conversation that has since only grown.
 const isEarlierImport = (content, transcript) => {
   const text = toLF(content);
-  const header = text.match(CONTENT_HEADER)?.[0];
+  const header = text.match(CHATGPT_CONTENT_HEADER)?.[0];
   if (!header) return false;
   const body = text.slice(header.length);
-  const kept = (body.endsWith(CUT_NOTE) ? body.slice(0, -CUT_NOTE.length) : body).trimEnd();
+  const kept = (body.endsWith(CHATGPT_CUT_NOTE) ? body.slice(0, -CHATGPT_CUT_NOTE.length) : body).trimEnd();
   return kept !== '' && toLF(transcript).startsWith(kept);
 };
 
@@ -488,12 +482,12 @@ const keepUserEdits = (memory, previous, summary, next) => {
  */
 export async function importedConversationText(memory) {
   const text = memory.content || '';
-  if (!text.includes(CUT_NOTE)) return { text, cut: false };
+  if (!text.includes(CHATGPT_CUT_NOTE)) return { text, cut: false };
   const archive = await readArchivedConversation(memory.sourceRef);
   if (!archive?.transcript) return { text, cut: true };
   const whole = fullContent(archive);
   const preview = toLF(text);
-  const untouched = preview.endsWith(CUT_NOTE) && toLF(whole).startsWith(preview.slice(0, -CUT_NOTE.length).trimEnd());
+  const untouched = preview.endsWith(CHATGPT_CUT_NOTE) && toLF(whole).startsWith(preview.slice(0, -CHATGPT_CUT_NOTE.length).trimEnd());
   return { text: untouched ? whole : `${text}\n\n${whole}`, cut: safeDate(archive.updateTime) < importedRevision(memory) };
 }
 
@@ -658,7 +652,11 @@ export async function importConversations(parsed, options = {}) {
     // The assets were extracted earlier and are named only by this row.
     const entry = await withBackupAssetPublication(async () => {
       await archiveConversation(summary, archiveName);
-      return createMemoryEntry(memoryData);
+      // The id follows from the conversation, so another machine that imports it writes the same record. A row
+      // deleted here is written again; one that arrived by sync since the look above is left as it is.
+      return conversationKey(memoryData)
+        ? upsertWithId('memories', chatgptMemoryId(archiveName), (live) => (live ? null : memoryData))
+        : createMemoryEntry(memoryData);
     });
 
     results.push({

@@ -389,6 +389,15 @@ describe('Brain memory reader', () => {
     expect(await screen.findByText('Entry not found')).toBeTruthy();
   });
 
+  it('follows a link to an entry that was merged into another copy', async () => {
+    api.getBrainMemories.mockResolvedValue([]);
+    const survivor = { id: 'kept', title: 'Kept note', content: 'Kept body', conversationMerge: { ids: ['old'] } };
+    api.getBrainMemory.mockResolvedValue(survivor);
+    mount('/brain/memory/memories/old');
+    expect(await screen.findByText('Kept body')).toBeTruthy();
+    expect(api.getBrainMemory).toHaveBeenLastCalledWith('kept', expect.anything());
+  });
+
   it('renders preview in a sidebar aside area without popping a modal dialog', async () => {
     api.getBrainMemories.mockResolvedValue([
       { id: 'mem-1', title: 'First memory', content: 'First memory full content', mood: 'reflective' },

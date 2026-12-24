@@ -34,11 +34,6 @@
 set -euo pipefail
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
-# CUDA wheel index for every runtime that needs torch on Windows, where the
-# default PyPI wheel is CPU-only. One definition: a cu126 → cu130 bump has to
-# move in lockstep with WIN_TORCH_CUDA_INDEX in server/lib/pythonSetup.js, and
-# a per-block copy makes that a grep instead of an edit.
-TORCH_CUDA_INDEX="${PORTOS_TORCH_CUDA_INDEX:-https://download.pytorch.org/whl/cu126}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Scratch files are kept in these globals (empty when none is live) so one EXIT
@@ -373,16 +368,12 @@ portos_uv() {
 
 # Runtimes installed from x86_64 Windows/Linux cu126 hash locks
 # (scripts/ml/requirements/requirements-<name>-cuda-{windows,linux}.lock.txt) share this flow.
-# $1 = label for messages, $2 = doc that explains regenerating the locks.
+# $1 = label for messages.
 require_cuda_lock_host() {
   case "$(uname -m)" in
     x86_64|amd64|AMD64) ;;
     *) echo "❌ $1 CUDA hash locks support x86_64 Windows/Linux only." >&2; exit 1 ;;
   esac
-  if [[ "$TORCH_CUDA_INDEX" != "https://download.pytorch.org/whl/cu126" ]]; then
-    echo "❌ $1 CUDA is locked to cu126. Unset PORTOS_TORCH_CUDA_INDEX; see $2." >&2
-    exit 1
-  fi
 }
 
 # $1 = label, $2 = venv, $3 = lock name prefix (requirements-<prefix>-<os>.lock.txt),
@@ -1057,10 +1048,6 @@ if [[ "$INSTALL_MINIMAX_H3_CUDA" == "1" ]]; then
     x86_64|amd64|AMD64) ;;
     *) echo "❌ MiniMax H3 CUDA hash locks support x86_64 Windows/Linux only." >&2; exit 1 ;;
   esac
-  if [[ "$TORCH_CUDA_INDEX" != "https://download.pytorch.org/whl/cu126" ]]; then
-    echo "❌ MiniMax H3 CUDA is locked to cu126. Unset PORTOS_TORCH_CUDA_INDEX for this runtime; see docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda." >&2
-    exit 1
-  fi
   MINIMAX_H3_CUDA_DIR="${HOME}/.portos/minimax-h3-cuda"
   MINIMAX_H3_CUDA_VENV="${MINIMAX_H3_CUDA_DIR}/.venv"
   if is_windows; then
@@ -1168,10 +1155,6 @@ if [[ "$INSTALL_WAN22_CUDA" == "1" ]]; then
     x86_64|amd64|AMD64) ;;
     *) echo "❌ Wan 2.2 CUDA hash locks support x86_64 Windows/Linux only." >&2; exit 1 ;;
   esac
-  if [[ "$TORCH_CUDA_INDEX" != "https://download.pytorch.org/whl/cu126" ]]; then
-    echo "❌ Wan 2.2 CUDA is locked to the cu126 stack. Unset PORTOS_TORCH_CUDA_INDEX for this runtime; see docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda." >&2
-    exit 1
-  fi
   WAN22_CUDA_DIR="${HOME}/.portos/wan2.2-cuda"
   WAN22_CUDA_VENV="${WAN22_CUDA_DIR}/.venv"
   if is_windows; then
@@ -1282,7 +1265,7 @@ if [[ "$INSTALL_AUDIOLDM2" == "1" ]]; then
       echo "❌ AudioLDM2 hash locks cover Apple Silicon and x86_64 Windows/Linux; Intel macOS is unsupported." >&2
       exit 1
     fi
-    require_cuda_lock_host AudioLDM2 docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda
+    require_cuda_lock_host AudioLDM2
   fi
   mkdir -p "${HOME}/.portos"
   reset_universal_venv "$AUDIOLDM2_VENV" "$PYTHON_BIN"
@@ -1344,7 +1327,7 @@ if [[ "$INSTALL_ACESTEP" == "1" ]]; then
       echo "❌ ACE-Step hash locks cover Apple Silicon and x86_64 Windows/Linux; Intel macOS is unsupported." >&2
       exit 1
     fi
-    require_cuda_lock_host ACE-Step docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda
+    require_cuda_lock_host ACE-Step
   fi
   mkdir -p "${HOME}/.portos"
   reset_universal_venv "$ACESTEP_VENV" "$PYTHON_BIN"
@@ -1444,7 +1427,7 @@ if [[ "$INSTALL_ACESTEP15" == "1" ]]; then
       echo "❌ ACE-Step 1.5 hash locks cover Apple Silicon and x86_64 Windows/Linux; Intel macOS is unsupported." >&2
       exit 1
     fi
-    require_cuda_lock_host "ACE-Step 1.5" docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda
+    require_cuda_lock_host "ACE-Step 1.5"
   fi
   mkdir -p "${HOME}/.portos"
   reset_universal_venv "$ACESTEP15_VENV" "$PYTHON_BIN"
@@ -1535,7 +1518,7 @@ if [[ "$INSTALL_MINIMAX_MUSIC3" == "1" ]]; then
     echo "❌ MiniMax Music 3 CUDA needs an NVIDIA GPU. Use the Music 3 MLX runtime on Apple Silicon." >&2
     exit 1
   fi
-  require_cuda_lock_host "MiniMax Music 3" docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda
+  require_cuda_lock_host "MiniMax Music 3"
   MINIMAX_MUSIC3_VENV="${HOME}/.portos/venv-minimax-music3"
   mkdir -p "${HOME}/.portos"
   reset_universal_venv "$MINIMAX_MUSIC3_VENV" "$PYTHON_BIN"
@@ -1613,7 +1596,7 @@ if [[ "$INSTALL_MUSCRIPTOR" == "1" ]]; then
       echo "❌ MuScriptor hash locks cover Apple Silicon and x86_64 Windows/Linux; Intel macOS is unsupported." >&2
       exit 1
     fi
-    require_cuda_lock_host MuScriptor docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda
+    require_cuda_lock_host MuScriptor
   fi
   mkdir -p "${HOME}/.portos"
   reset_universal_venv "$MUSCRIPTOR_VENV" "$PYTHON_BIN"
@@ -1675,7 +1658,7 @@ if [[ "$INSTALL_FLUX2" == "1" ]]; then
       echo "❌ FLUX.2 hash locks cover Apple Silicon and x86_64 Windows/Linux; Intel macOS is unsupported." >&2
       exit 1
     fi
-    require_cuda_lock_host FLUX.2 docs/internal/RUNTIME_LOCKS.md#windows-and-linux-cuda
+    require_cuda_lock_host FLUX.2
   fi
   mkdir -p "${HOME}/.portos"
 

@@ -42,6 +42,8 @@ export const MIGRATION_OWNED_PATHS = new Set([
   'meatspace/activities.json',
   // Migration 492 extends the installation's Signal privacy list.
   'signal-blocklist.json',
+  // Migration 535 merges this install's own imported conversation memories; records are user data, never seeded.
+  'brain/memories',
   // Migration 496 recomputes story counts in this install's own Time Capsule snapshots.
   'digital-twin/snapshots',
   // Migration 503 sweeps orphaned derivative previews; they are regenerable and never seeded.

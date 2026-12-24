@@ -12,6 +12,10 @@
 import { useRef, useState } from 'react';
 import { useDraftCommitMode } from './useDraftCommitMode';
 
+// Returned by an `onCommit` that declines the draft. The draft then stays in
+// the field so the user can see and correct what they typed.
+export const REFUSED = Symbol('useFieldDraft.refused');
+
 export default function useFieldDraft(persisted, onCommit) {
   const immediate = useDraftCommitMode() === 'change';
   const [draft, setDraft] = useState(undefined);
@@ -37,7 +41,7 @@ export default function useFieldDraft(persisted, onCommit) {
     if (immediate) { setDraft(undefined); return; }
     if (draft === undefined) return;
     if (draft === persistedStr) { setDraft(undefined); return; }
-    onCommit(draft);
+    if (onCommit(draft) === REFUSED) return;
     setDraft(undefined);
   };
 

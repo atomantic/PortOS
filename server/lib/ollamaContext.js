@@ -9,6 +9,7 @@
 // The `internal/` leaf on purpose: the toolkit barrel reaches `fs`/`child_process` and this is in the prompt budgeter and dispatch gate closure (import budget).
 import { DEFAULT_MANAGED_OLLAMA_BASE_URL, isOllamaBackedProvider, ollamaBaseFromProvider, withRuntimeContextWindow } from './aiToolkit/internal/ollamaBacked.js'
 import { LIFECYCLE_LINES } from './agent/agentOutputMarkers.js'
+import { PROVIDERS_PAGE_BREADCRUMB } from './navManifest.js';
 
 /** Threshold below which PortOS warns before spawning: 32K (the common VRAM auto-pick) is consumed by scaffold, tools and a few reads. */
 export const OLLAMA_AGENT_MIN_CONTEXT = 65536
@@ -169,7 +170,7 @@ export function describeOllamaContextOverflow(overflow, { model = null, provider
   const what = model ? ` for ${model}` : ''
   return `🪟 Ollama ran out of context${what}: the request needed ${tokenLabel(overflow?.promptTokens)} tokens ` +
     `but the model was loaded with a ${tokenLabel(overflow?.contextLength)} window. ` +
-    `Raise ${who} "Local num_ctx" in AI Providers (or set ${OLLAMA_CONTEXT_ENV_VAR}) and PortOS will reload ` +
+    `Raise ${who} "Local num_ctx" in ${PROVIDERS_PAGE_BREADCRUMB} (or set ${OLLAMA_CONTEXT_ENV_VAR}) and PortOS will reload ` +
     `the Ollama daemon at that window — check the model still fits in VRAM at the larger size.`
 }
 
@@ -183,6 +184,7 @@ export function describeOllamaContextOverflow(overflow, { model = null, provider
 export function describeOllamaContextTooSmall(runtimeContext, { providerName = null } = {}) {
   // Lands in the agent's output buffer, so it is the lifecycle line the PR-body reader strips.
   return LIFECYCLE_LINES.ollamaContextTooSmall({
+    page: PROVIDERS_PAGE_BREADCRUMB,
     who: providerName || 'This provider',
     runtime: tokenLabel(runtimeContext),
     minimum: tokenLabel(OLLAMA_AGENT_MIN_CONTEXT),

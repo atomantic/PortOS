@@ -211,7 +211,7 @@ describe('TasteTab session transitions', () => {
     await user.click(screen.getByRole('button', { name: 'Review Movies' }));
     const generate = await screen.findByRole('button', { name: 'Regenerate Summary' });
     expect(generate).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Open AI Providers' })).toHaveAttribute('href', '/ai');
+    expect(screen.getByRole('link', { name: 'Open Models → Providers' })).toHaveAttribute('href', '/ai');
     await user.click(generate);
     expect(generateTasteSummary).not.toHaveBeenCalled();
 

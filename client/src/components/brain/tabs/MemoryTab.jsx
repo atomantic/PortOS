@@ -185,6 +185,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const listedRecordRef = useRef(listedRecord);
   listedRecordRef.current = listedRecord;
   const beginDetailRead = useLatestRequest();
+  // A ref, so that a new `navigate` or list filter does not read the entry again.
+  const followRef = useRef(null);
+  followRef.current = (id) => navigate(`${basePath}/${selectedType}/${encodeURIComponent(id)}${listSearch}`, { replace: true });
   const readDetail = useCallback(async (background = false) => {
     if (!recordId || (background && editSession.current)) return;
     const isCurrent = beginDetailRead();
@@ -197,6 +200,11 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       if (err?.status !== 404) error = err;
     }
     if (!isCurrent() || (background ? editSession.current : listedRecordRef.current)) return;
+    // This entry was merged into another copy of the same conversation: follow it.
+    if (full?.conversationMerge?.ids?.includes(recordId)) {
+      followRef.current(full.id);
+      return;
+    }
     const record = full?.id === recordId && !full.archived && !deletedIdsRef.current.has(full.id)
       ? full : null;
     setDetailResult(previous => background && error && previous?.id === recordId && previous.type === selectedType && previous.record

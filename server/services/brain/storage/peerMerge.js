@@ -1,4 +1,5 @@
 /** Apply peer changes and maintain Brain tombstones and record origins. */
+import { mergeConversationVersions } from '../../../lib/brain/conversationCopies.js';
 import { mergeDailyLogVersions } from '../../../lib/brain/dailyLogVersions.js';
 import { mergeIncomingLinkRecord } from '../../../lib/brainLinkLocalFields.js';
 import { parseTsMs, compareNewerWins } from '../../../lib/lwwTimestamp.js';
@@ -44,8 +45,9 @@ function rejectedAgainst(existing, record, incomingIsDelete) {
  * already applied — `current` is our copy in wire shape); see rejectedAgainst.
  *
  * A Daily Log day that was written here and there independently is merged instead
- * (dailyLogVersions.js). The result then carries the merged `record`, which is
- * what the caller must relay.
+ * (dailyLogVersions.js), and so are two versions of an imported conversation that
+ * do not include each other (conversationCopies.js). The result then carries the
+ * merged `record`, which is what the caller must relay.
  */
 export async function applyRemoteRecord(type, id, record, op) {
   const store = storeFor(type);
@@ -69,8 +71,9 @@ export async function applyRemoteRecord(type, id, record, op) {
   }
   return store.queueRecordWrite(id, async () => {
     const existing = await store.loadOne(id);
-    const isEditOfLiveDay = type === 'journals' && op !== 'delete' && !record._deleted && existing && !isTombstone(existing);
-    const merged = isEditOfLiveDay ? mergeDailyLogVersions(existing, record) : null;
+    const isEditOfLive = op !== 'delete' && !record._deleted && existing && !isTombstone(existing);
+    const merge = { journals: mergeDailyLogVersions, memories: mergeConversationVersions }[type];
+    const merged = isEditOfLive && merge ? merge(existing, record) : null;
 
     if (merged) {
       await store.saveOneNow(id, merged);

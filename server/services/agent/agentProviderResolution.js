@@ -34,6 +34,7 @@ import { allowedModesFor, callerModeRejection } from '../../lib/callerModePolicy
 import { attachGatewaySiblingKey } from '../../lib/provider/providerGateways.js';
 import { PRIMARY_ORCHESTRATION_ROLE, roleAssignment } from '../../lib/orchestrationProfile.js';
 import { publicReviewPostureForTask, resolvePublicReviewProvider } from '../publicReviewProviderSelection.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 
 /**
  * Resolve the provider + model for a task.
@@ -209,7 +210,7 @@ async function resolveOrdinaryProviderAndModel(task) {
         ok: false,
         permanent: true,
         providerId: userProviderId,
-        error: `Provider "${userProviderId}" picked for this task is missing or turned off. Turn it on in AI Providers or pick another provider for the task, then run it again.`,
+        error: `Provider "${userProviderId}" picked for this task is missing or turned off. Turn it on in ${PROVIDERS_PAGE_BREADCRUMB} or pick another provider for the task, then run it again.`,
       };
     }
     emitLog('info', providerNote || `Using user-specified provider: ${userProviderId}`, { taskId: task.id });

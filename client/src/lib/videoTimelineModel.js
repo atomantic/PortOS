@@ -341,6 +341,28 @@ export function fitFadePatch(entry, patch, duration) {
   return { ...patch, ...fitFades(fin, fout, duration) };
 }
 
+// The shortest trim the server accepts: one frame, matching its CLIP_TOO_SHORT guard.
+const trimFloor = (fps) => (fps && fps > 0 ? 1 / fps : 0.04);
+
+/**
+ * Why a typed In or Out cannot be applied as typed, or null. A value that
+ * would leave less than one frame between the two ends is refused rather than
+ * clamped, so the field can say why and the clip stays as it was. A value past
+ * the source length is not refused here: `clampTrim` pulls it back as before.
+ */
+export function trimRefusal(segment, patch, fps) {
+  const minDur = trimFloor(fps);
+  // A float sum can land a hair above the exact frame, so compare with slack.
+  const slack = 1e-9;
+  if (patch.outSec != null && patch.outSec < segment.inSec + minDur - slack) {
+    return `Out must be after In, ${segment.inSec.toFixed(2)}`;
+  }
+  if (patch.inSec != null && patch.inSec > segment.outSec - minDur + slack) {
+    return `In must be before Out, ${segment.outSec.toFixed(2)}`;
+  }
+  return null;
+}
+
 /**
  * Clamp a trim edit to `0..sourceDur`, keeping at least one frame between in
  * and out. The floor is `1/fps` to match the server's CLIP_TOO_SHORT guard —
@@ -349,7 +371,7 @@ export function fitFadePatch(entry, patch, duration) {
  */
 export function clampTrim(segment, patch, sourceDur, fps) {
   const limit = sourceDur || Infinity;
-  const minDur = fps && fps > 0 ? 1 / fps : 0.04;
+  const minDur = trimFloor(fps);
   let inSec = patch.inSec != null ? patch.inSec : segment.inSec;
   let outSec = patch.outSec != null ? patch.outSec : segment.outSec;
   inSec = Math.max(0, Math.min(inSec, limit - minDur));

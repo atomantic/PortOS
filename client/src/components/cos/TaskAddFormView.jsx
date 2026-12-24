@@ -17,6 +17,7 @@ import { isOpencodeLocalProvider } from '../../lib/providers/providerTypes';
 import { providerModeSelectionPolicy } from '../../lib/providers/providerSelection';
 import { TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, reviewerLabel } from './constants';
 import { slashdoLabel } from '../../lib/slashdoCatalog';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 
 // Opt-ins for a PR that a required code-owner review blocks (server: resolveAutoApprovePR / resolveAdminMerge).
 const CODE_OWNER_BLOCK_OPTIONS = [
@@ -390,7 +391,7 @@ function TaskTypeFields({ form, compact, queueFirst }) {
 
       {apiOnlyProviders && (
         <div className="px-3 py-2 bg-port-warning/10 border border-port-warning/40 rounded-lg text-xs text-port-warning">
-          Your enabled providers are HTTP API providers with no file-writing harness, so they can&apos;t run agent tasks. Enable <span className="font-semibold">Claude Ollama</span> for Ollama, <span className="font-semibold">OpenCode llama</span> for llama.cpp / DFlash, or <span className="font-semibold">OpenCode MTPLX</span> for a separately running MTPLX server, on the AI Providers page to run file-writing tasks on a local model.
+          Your enabled providers are HTTP API providers with no file-writing harness, so they can&apos;t run agent tasks. Enable <span className="font-semibold">Claude Ollama</span> for Ollama, <span className="font-semibold">OpenCode llama</span> for llama.cpp / DFlash, or <span className="font-semibold">OpenCode MTPLX</span> for a separately running MTPLX server, in {PROVIDERS_PAGE_BREADCRUMB} to run file-writing tasks on a local model.
         </div>
       )}
 

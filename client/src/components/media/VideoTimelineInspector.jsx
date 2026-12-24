@@ -7,13 +7,13 @@
  */
 
 import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
-import { memo, useRef } from 'react';
+import { memo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Music, Trash2 } from '../icons';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { REFUSED } from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { MAX_AUDIO_TRACK_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
-import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
 
@@ -21,18 +21,65 @@ import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
  * Numeric input that commits on blur and on Enter. The draft buffer is what lets the user type
  * "0." — committing per keystroke would round-trip each stroke through the
  * clamp and make that impossible.
+ *
+ * `validate(n)` returns a reason the typed value cannot be applied, or null. A
+ * refused value stays in the field with the reason beside it, and nothing is
+ * committed until the user corrects it. It gets the value after the min/max
+ * clamp, which is the one that would be committed. The reason first appears on
+ * commit, not while a longer number is still being typed. `resetKey` changes
+ * when the edited record does, so a refused draft never outlives it.
  */
-export const NumberField = memo(function NumberField({ id, label, value, step = 0.05, min = 0, max, hint, onCommit }) {
+export const NumberField = memo(function NumberField({ id, label, value, step = 0.05, min = 0, max, hint, validate, resetKey, onCommit }) {
+  const [error, setError] = useState(null);
+  const lastResetKey = useRef(resetKey);
+  const refusalFor = (text) => {
+    if (!validate || String(text).trim() === '') return null;
+    const n = Number(text);
+    return Number.isFinite(n) ? validate(clamp(n, min, max ?? Infinity)) : null;
+  };
   const draft = useFieldDraft(Number.isFinite(value) ? Number(value).toFixed(2) : '', (next) => {
     // An emptied or non-numeric field is a discard, not a commit of zero:
     // useFieldDraft clears its buffer either way, so the input snaps back to
     // the persisted value instead of silently writing the clamped minimum.
-    if (String(next).trim() === '') return;
+    if (String(next).trim() === '') { setError(null); return undefined; }
     const n = Number(next);
+    if (!Number.isFinite(n)) return undefined;
+    const refusal = refusalFor(next);
+    setError(refusal);
+    if (refusal) return REFUSED;
     const committed = clamp(n, min, max ?? Infinity);
-    if (Number.isFinite(n) && committed !== value) onCommit(committed);
+    if (committed !== value) onCommit(committed);
+    return undefined;
   });
+  // Render-phase reset: the record changed under this field, so drop its draft
+  // and any refusal rather than letting them apply to the new record.
+  if (lastResetKey.current !== resetKey) {
+    lastResetKey.current = resetKey;
+    if (error) setError(null);
+    draft.reset();
+  }
   const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+  const onChange = (e) => {
+    draft.onChange(e);
+    if (error) setError(refusalFor(e.target.value));
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      // A refused value keeps focus on the field, so the user can correct it
+      // without the input snapping back to the saved value.
+      const refusal = refusalFor(e.currentTarget.value);
+      if (refusal) { e.preventDefault(); setError(refusal); return; }
+      commitOnEnterToGroup(e);
+    } else if (e.key === 'Escape' && error) {
+      // Discard the refused draft and keep focus here. Blurring would commit
+      // the stale draft from this render.
+      e.stopPropagation();
+      setError(null);
+      draft.reset();
+    }
+  };
   return (
     <div role="group" aria-label={label} className="block text-xs text-gray-400">
       <label htmlFor={id}>{label}</label>
@@ -43,15 +90,17 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
         min={min}
         max={max}
         value={draft.value}
-        onChange={draft.onChange}
+        onChange={onChange}
         onBlur={draft.onBlur}
-        onKeyDown={commitOnEnterToGroup}
+        onKeyDown={onKeyDown}
+        aria-invalid={error ? true : undefined}
         // The hint is described-by rather than nested in the label, or it
         // would be read as part of the field's name on every focus.
-        aria-describedby={hintId}
+        aria-describedby={describedBy}
         className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent"
       />
       {hint && <span id={hintId} className="block mt-0.5 text-[10px] text-gray-500">{hint}</span>}
+      {error && <span id={errorId} aria-live="polite" className="block mt-0.5 text-[10px] text-port-error">{error}</span>}
     </div>
   );
 });
@@ -171,6 +220,8 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
   const selectedBed = lane === 'audio' ? selected : null;
   const selectedMeta = selectedSegment?.type === 'clip' ? metaFor(selectedSegment.clipId) : null;
   const selectedSourceDur = historySourceDuration(selectedMeta);
+  // Identifies the clip and its trim, so a refused In or Out clears when either changes.
+  const trimResetKey = selectedSegment ? `${selectedSegment._key}|${selectedSegment.inSec}|${selectedSegment.outSec}` : null;
 
   // Committing a duration also has to refit the fades that were sized against
   // the old one, so the three lanes share one commit path.
@@ -208,10 +259,14 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           <ContinuityReportBadge assetId={selectedSegment.clipId} />
           <NumberField
             id="segment-in" label="In (s)" value={selectedSegment.inSec} max={selectedSourceDur ?? undefined}
+            resetKey={trimResetKey}
+            validate={(n) => trimRefusal(selectedSegment, { inSec: n }, selectedMeta?.fps)}
             onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { inSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim')}
           />
           <NumberField
             id="segment-out" label="Out (s)" value={selectedSegment.outSec} max={selectedSourceDur ?? undefined}
+            resetKey={trimResetKey}
+            validate={(n) => trimRefusal(selectedSegment, { outSec: n }, selectedMeta?.fps)}
             onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { outSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim')}
           />
           <div className="text-[10px] text-gray-500">

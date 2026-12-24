@@ -21,8 +21,9 @@ import { isApiProvider } from '../../../lib/providers/providerTypes';
 import TasteOverview from './TasteOverview';
 import TasteQuestionSession from './TasteQuestionSession';
 import TasteReviewView from './TasteReviewView';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 
-const NO_API_PROVIDER_TOAST = 'No API provider configured — open AI Providers to add one (e.g. LM Studio, OpenAI).';
+const NO_API_PROVIDER_TOAST = `No API provider configured — open ${PROVIDERS_PAGE_BREADCRUMB} to add one (e.g. LM Studio, OpenAI).`;
 
 // "Go deeper" came back with no question. Each `reason` names the precondition that
 // was actually missing, so only a genuine lack of identity context points the user at
