@@ -284,12 +284,12 @@ export default function GoalPlanSection({
           )}
 
           {/* Schedule Controls */}
-          {goal.milestones?.length > 0 && goal.timeBlockConfig && (
+          {(goal.scheduledEvents?.length > 0 || (goal.milestones?.length > 0 && goal.timeBlockConfig)) && (
             <div className="pt-2 border-t border-port-border space-y-2">
               <div className="text-[10px] text-gray-500">
                 <CalendarPlus className="w-3 h-3 inline mr-1" />
                 {goal.scheduledEvents?.length
-                  ? `${goal.scheduledEvents.length} events scheduled`
+                  ? `${plural(goal.scheduledEvents.length, 'event')} scheduled`
                   : 'No events scheduled'}
               </div>
               {!goal.scheduledEvents?.length ? (
@@ -303,14 +303,17 @@ export default function GoalPlanSection({
                 </button>
               ) : (
                 <div className="flex gap-1">
-                  <button
-                    onClick={handleReschedule}
-                    disabled={schedulingBusy}
-                    className="port-studio-btn port-btn-tint flex-1 px-2 py-1 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    Reschedule
-                  </button>
+                  {/* Reschedule takes the blocks out first, so without these two it would only remove them. */}
+                  {goal.timeBlockConfig && goal.targetDate && (
+                    <button
+                      onClick={handleReschedule}
+                      disabled={schedulingBusy}
+                      className="port-studio-btn port-btn-tint flex-1 px-2 py-1 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Reschedule
+                    </button>
+                  )}
                   <button
                     onClick={() => requestDelete('schedule')}
                     disabled={schedulingBusy}

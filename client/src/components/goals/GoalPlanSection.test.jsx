@@ -36,6 +36,15 @@ describe('GoalPlanSection', () => {
     expect(handleRemoveSchedule).toHaveBeenCalledTimes(1);
   });
 
+  it('can still remove the scheduled blocks after the time block config was cleared', () => {
+    const { handleRemoveSchedule } = renderSection({ goal: { ...GOAL, timeBlockConfig: null } });
+    expect(screen.getByText('1 event scheduled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Remove$/ }));
+    fireEvent.click(screen.getByTitle('Confirm remove schedule'));
+    expect(handleRemoveSchedule).toHaveBeenCalledTimes(1);
+  });
+
   it('cancelling the confirmation does not remove the schedule', () => {
     const { handleRemoveSchedule } = renderSection();
     fireEvent.click(screen.getByRole('button', { name: /^Remove$/ }));
