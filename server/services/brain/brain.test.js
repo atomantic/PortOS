@@ -576,7 +576,7 @@ describe('brain service', () => {
       expect(storage.createInboxLog).toHaveBeenCalledWith(expect.objectContaining({
         capturedText: 'https://example.com/parks',
         status: 'filed',
-        filed: { destination: 'links', destinationId: 'link-001' }
+        filed: { destination: 'links', destinationId: 'link-001', created: true }
       }));
       expect(result.link.id).toBe('link-001');
       expect(result.inboxLog.filed.destination).toBe('links');
@@ -621,7 +621,7 @@ describe('brain service', () => {
       expect(result.link.id).toBe('link-existing');
       expect(result.message).toMatch(/already saved/i);
       expect(storage.createInboxLog).toHaveBeenCalledWith(expect.objectContaining({
-        filed: { destination: 'links', destinationId: 'link-existing' }
+        filed: { destination: 'links', destinationId: 'link-existing', created: false }
       }));
     });
 
@@ -663,7 +663,7 @@ describe('brain service', () => {
       expect(storage.createLink).toHaveBeenCalled();
       expect(storage.createInboxLog).toHaveBeenCalledWith(expect.objectContaining({
         status: 'filed',
-        filed: { destination: 'links', destinationId: 'link-001' }
+        filed: { destination: 'links', destinationId: 'link-001', created: true }
       }));
       expect(storage.createInboxLog).toHaveBeenCalledWith(
         expect.not.objectContaining({ creative: expect.anything() })
@@ -1677,8 +1677,11 @@ describe('brain service', () => {
         id: 'inbox-002',
         status: 'filed',
         capturedText: 'https://example.com',
-        filed: { destination: 'links', destinationId: 'link-001' }
+        filed: { destination: 'links', destinationId: 'link-001', created: true }
       });
+      storage.listInboxEntries.mockResolvedValue([
+        { id: 'inbox-002', filed: { destination: 'links', destinationId: 'link-001', created: true } }
+      ]);
       storage.createIdea.mockResolvedValue({ id: 'idea-001' });
 
       await fixClassification('inbox-002', 'ideas', undefined, 'not a bookmark');
@@ -1688,6 +1691,56 @@ describe('brain service', () => {
       expect(storage.createIdea).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'https://example.com' })
       );
+    });
+
+    it('keeps a bookmark that an earlier re-paste found already saved', async () => {
+      storage.getInboxLogById.mockResolvedValue({
+        id: 'inbox-003',
+        status: 'filed',
+        capturedText: 'https://example.com',
+        filed: { destination: 'links', destinationId: 'link-001', created: false }
+      });
+      storage.createIdea.mockResolvedValue({ id: 'idea-002' });
+
+      await fixClassification('inbox-003', 'ideas', undefined, 'wrong pile');
+
+      expect(storage.deleteLink).not.toHaveBeenCalled();
+      expect(storage.listInboxEntries).not.toHaveBeenCalled();
+      expect(storage.createIdea).toHaveBeenCalled();
+    });
+
+    it('keeps a link for an older inbox entry that has no created flag', async () => {
+      storage.getInboxLogById.mockResolvedValue({
+        id: 'inbox-004',
+        status: 'filed',
+        capturedText: 'https://example.com',
+        filed: { destination: 'links', destinationId: 'link-001' }
+      });
+      storage.createIdea.mockResolvedValue({ id: 'idea-003' });
+
+      await fixClassification('inbox-004', 'ideas', undefined, 'old entry');
+
+      expect(storage.deleteLink).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link when another inbox entry is also filed to it', async () => {
+      storage.getInboxLogById.mockResolvedValue({
+        id: 'inbox-005',
+        status: 'filed',
+        capturedText: 'https://example.com',
+        filed: { destination: 'links', destinationId: 'link-001', created: true }
+      });
+      storage.listInboxEntries.mockResolvedValue([
+        { id: 'inbox-005', filed: { destination: 'links', destinationId: 'link-001', created: true } },
+        { id: 'inbox-006', filed: { destination: 'links', destinationId: 'link-001', created: false } },
+        { id: 'inbox-007', filed: { destination: 'links', destinationId: 'link-other', created: true } }
+      ]);
+      storage.createIdea.mockResolvedValue({ id: 'idea-004' });
+
+      await fixClassification('inbox-005', 'ideas', undefined, 'not a bookmark');
+
+      expect(storage.deleteLink).not.toHaveBeenCalled();
+      expect(storage.createIdea).toHaveBeenCalled();
     });
   });
 
