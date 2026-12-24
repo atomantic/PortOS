@@ -2,39 +2,61 @@ import { threadRefUrl } from '../lib/threadRefKinds.js';
 import { readScriptText } from './writersRoom/search/scriptText.js';
 
 const RESULT_LIMIT = 5;
+const WRITERS_ROOM_BATCH_SIZE = 4;
 // The workbench keeps a version chain per idea; bound the scan to the newest drafts.
 const DRAFT_LIMIT = 200;
 
 const matchesQuery = (value, lower) => typeof value === 'string' && value.toLowerCase().includes(lower);
 
-// Lazily evaluate Writers Room works in updatedAt DESC, id ASC order and stop once RESULT_LIMIT
-// matches are collected, avoiding fs.stat and script reads on the rest of the corpus.
+async function evaluateWritersRoomWork(work, lower, loadWorkSearchLogline) {
+  const titleMatched = matchesQuery(work.title, lower);
+  const formattedKind = work.kind?.replaceAll('-', ' ');
+  const kindMatched = matchesQuery(formattedKind, lower);
+  // Work manifests have a format (kind). Loglines live in saved evaluations.
+  const logline = await loadWorkSearchLogline(work.id).catch(() => null);
+  // Logline and formatted kind outrank script body for snippet selection, so matching either skips readScriptText.
+  if (matchesQuery(logline, lower) || kindMatched) {
+    return { ...work, logline, bodyText: '' };
+  }
+  if (work.kind === 'screenplay') {
+    // Screenplays are found by their script (dialogue, headings, shot prompts); an unreadable draft stays title-searchable.
+    const bodyText = await readScriptText(work).catch(() => '');
+    if (titleMatched || matchesQuery(bodyText, lower)) {
+      return { ...work, logline, bodyText };
+    }
+    return null;
+  }
+  return titleMatched ? { ...work, logline, bodyText: '' } : null;
+}
+
+// Lazily evaluate Writers Room works in updatedAt DESC, id ASC order using bounded parallel batches
+// and stop once RESULT_LIMIT matches are collected, preserving exact snippet priority without
+// serializing rare/no-match scans.
 async function loadWritersRoomMatches(lower) {
   const { writersRoomStore } = await import('./writersRoom/store.js');
   const { loadWorkSearchLogline } = await import('./writersRoom/analysisSnapshots.js');
   const works = [...await writersRoomStore().listWorkSummaries()];
   works.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id));
   const records = [];
-  for (const work of works) {
-    const titleMatched = matchesQuery(work.title, lower);
-    const formattedKind = work.kind?.replaceAll('-', ' ');
-    const kindMatched = matchesQuery(formattedKind, lower);
-    if (kindMatched && !titleMatched) {
-      records.push({ ...work, logline: null, bodyText: '' });
-    } else {
-      // Work manifests have a format (kind). Loglines live in saved evaluations.
-      const logline = await loadWorkSearchLogline(work.id).catch(() => null);
-      if (titleMatched || kindMatched || matchesQuery(logline, lower)) {
-        records.push({ ...work, logline, bodyText: '' });
-      } else if (work.kind === 'screenplay') {
-        // Screenplays are found by their script (dialogue, headings, shot prompts); an unreadable draft stays title-searchable.
-        const bodyText = await readScriptText(work).catch(() => '');
-        if (matchesQuery(bodyText, lower)) {
-          records.push({ ...work, logline, bodyText });
-        }
+  for (let i = 0; i < works.length && records.length < RESULT_LIMIT; ) {
+    const remaining = RESULT_LIMIT - records.length;
+    const batch = [];
+    let guaranteed = 0;
+    while (i < works.length && batch.length < WRITERS_ROOM_BATCH_SIZE && guaranteed < remaining) {
+      const work = works[i++];
+      if (matchesQuery(work.title, lower) || matchesQuery(work.kind?.replaceAll('-', ' '), lower)) {
+        guaranteed += 1;
       }
+      batch.push(work);
     }
-    if (records.length === RESULT_LIMIT) break;
+    const evaluated = await Promise.all(
+      batch.map((work) => evaluateWritersRoomWork(work, lower, loadWorkSearchLogline))
+    );
+    for (const record of evaluated) {
+      if (!record) continue;
+      records.push(record);
+      if (records.length === RESULT_LIMIT) break;
+    }
   }
   return { records };
 }

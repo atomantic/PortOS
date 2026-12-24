@@ -89,7 +89,7 @@ describe('codeAnimationFilms search adapter', () => {
 });
 
 describe('writersRoom lazy search adapter', () => {
-  it('stops after 5 recent title matches with at most 5 logline checks and 0 script reads', async () => {
+  it('stops after 5 recent title matches without overshooting and skips script reads when logline matches', async () => {
     const works = Array.from({ length: 20 }, (_, i) => ({
       id: `work-${String(i).padStart(2, '0')}`,
       title: `Horizon Script ${i}`,
@@ -99,14 +99,14 @@ describe('writersRoom lazy search adapter', () => {
       updatedAt: i < 2 ? '2026-05-01T00:00:00.000Z' : `2026-04-${String(25 - i).padStart(2, '0')}T00:00:00.000Z`,
     })).reverse();
     mocks.listWorkSummaries.mockResolvedValue(works);
-    mocks.loadWorkSearchLogline.mockImplementation(async (id) => `Logline for ${id}`);
+    mocks.loadWorkSearchLogline.mockImplementation(async (id) => `Horizon logline for ${id}`);
 
     const { results } = await getAdapter('writersRoom').search('horizon');
     expect(results.map((r) => r.id)).toEqual(['work-00', 'work-01', 'work-02', 'work-03', 'work-04']);
     expect(results[0]).toEqual({
       id: 'work-00',
       title: 'Horizon Script 0',
-      snippet: 'Logline for work-00',
+      snippet: 'Horizon logline for work-00',
       url: '/film/work-00',
       type: 'work',
     });
@@ -114,22 +114,75 @@ describe('writersRoom lazy search adapter', () => {
     expect(mocks.readScriptText).not.toHaveBeenCalled();
   });
 
-  it('matches formatted kind without calling loadWorkSearchLogline or readScriptText', async () => {
+  it('preserves matching screenplay line snippet priority when a screenplay matches on title', async () => {
     mocks.listWorkSummaries.mockResolvedValue([
-      { id: 'w1', title: 'Quiet Night', kind: 'short-story', updatedAt: '2026-05-01T00:00:00.000Z' },
+      { id: 'w1', title: 'Horizon', kind: 'screenplay', activeDraftVersionId: 'd1', updatedAt: '2026-05-01T00:00:00.000Z' },
+      { id: 'w2', title: 'Horizon Two', kind: 'screenplay', activeDraftVersionId: 'd2', updatedAt: '2026-04-30T00:00:00.000Z' },
     ]);
+    mocks.loadWorkSearchLogline.mockResolvedValue('A quiet sci-fi drama');
+    mocks.readScriptText
+      .mockResolvedValueOnce('INT. BRIDGE - NIGHT\nMARA\nThe horizon glows violet.')
+      .mockResolvedValueOnce('INT. ROOM - DAY\nNo matching dialogue here.');
+
+    const { results } = await getAdapter('writersRoom').search('horizon');
+    expect(results).toEqual([
+      {
+        id: 'w1',
+        title: 'Horizon',
+        snippet: 'The horizon glows violet.',
+        url: '/film/w1',
+        type: 'work',
+      },
+      {
+        id: 'w2',
+        title: 'Horizon Two',
+        snippet: 'A quiet sci-fi drama',
+        url: '/film/w2',
+        type: 'work',
+      },
+    ]);
+    expect(mocks.readScriptText).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves matching logline priority over formatted kind while skipping readScriptText', async () => {
+    mocks.listWorkSummaries.mockResolvedValue([
+      { id: 'w1', title: 'Quiet Night', kind: 'short-story', updatedAt: '2026-05-02T00:00:00.000Z' },
+      { id: 'w2', title: 'Another Tale', kind: 'short-story', updatedAt: '2026-05-01T00:00:00.000Z' },
+      { id: 'w3', title: 'Draft Film', kind: 'screenplay', activeDraftVersionId: 'd3', updatedAt: '2026-04-30T00:00:00.000Z' },
+    ]);
+    mocks.loadWorkSearchLogline
+      .mockResolvedValueOnce('A short story about a vanishing train')
+      .mockResolvedValueOnce('Unrelated premise')
+      .mockResolvedValueOnce('Unrelated screenplay premise');
 
     const { results } = await getAdapter('writersRoom').search('short story');
     expect(results).toEqual([
       {
         id: 'w1',
         title: 'Quiet Night',
-        snippet: 'short story',
+        snippet: 'A short story about a vanishing train',
         url: '/writers-room/works/w1',
         type: 'work',
       },
+      {
+        id: 'w2',
+        title: 'Another Tale',
+        snippet: 'short story',
+        url: '/writers-room/works/w2',
+        type: 'work',
+      },
     ]);
-    expect(mocks.loadWorkSearchLogline).not.toHaveBeenCalled();
+    expect(mocks.loadWorkSearchLogline).toHaveBeenCalledTimes(3);
+    expect(mocks.readScriptText).toHaveBeenCalledTimes(1);
+    expect(mocks.readScriptText).toHaveBeenCalledWith(expect.objectContaining({ id: 'w3' }));
+
+    vi.clearAllMocks();
+    mocks.listWorkSummaries.mockResolvedValue([
+      { id: 'w4', title: 'Untitled', kind: 'screenplay', activeDraftVersionId: 'd4', updatedAt: '2026-05-01T00:00:00.000Z' },
+    ]);
+    mocks.loadWorkSearchLogline.mockResolvedValue('Unrelated premise');
+    const kindFilm = await getAdapter('writersRoom').search('screenplay');
+    expect(kindFilm.results[0].snippet).toBe('screenplay');
     expect(mocks.readScriptText).not.toHaveBeenCalled();
   });
 
@@ -173,6 +226,31 @@ describe('writersRoom lazy search adapter', () => {
     ]);
     expect(mocks.readScriptText).toHaveBeenCalledTimes(1);
     expect(mocks.readScriptText).toHaveBeenCalledWith(expect.objectContaining({ id: 'w-film' }));
+  });
+
+  it('evaluates non-matching works in bounded parallel batches rather than serially', async () => {
+    const works = Array.from({ length: 8 }, (_, i) => ({
+      id: `miss-${i}`,
+      title: `Work ${i}`,
+      kind: 'essay',
+      updatedAt: `2026-05-${String(20 - i).padStart(2, '0')}T00:00:00.000Z`,
+    }));
+    mocks.listWorkSummaries.mockResolvedValue(works);
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mocks.loadWorkSearchLogline.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      inFlight -= 1;
+      return 'Nothing here';
+    });
+
+    const { results } = await getAdapter('writersRoom').search('zzzznomatch');
+    expect(results).toEqual([]);
+    expect(maxInFlight).toBe(4);
+    expect(mocks.loadWorkSearchLogline).toHaveBeenCalledTimes(8);
   });
 
   it('preserves snippet fallback priority and error swallowing for unreadable files', async () => {
