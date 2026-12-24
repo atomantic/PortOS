@@ -34,7 +34,7 @@ vi.mock('./digital-twin-helpers.js', async () => {
         return { text: JSON.stringify({ bigFive: { O: 0.9 }, valuesHierarchy: [], communicationProfile: {} }) };
       }
       if (prompt === 'twin-confidence-analyzer') return { text: JSON.stringify({ dimensions: { openness: 0.5 } }) };
-      return { text: '{"result":"aligned"}' };
+      return { text: '{"result":"partial"}' };
     },
   };
 });

@@ -14,7 +14,7 @@ import {
   confidenceOverall,
 } from '../../lib/digitalTwinSchemas.js';
 import { isPlainObject, canonicalStringify } from '../../lib/objects.js';
-import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, callProviderAI, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs, readTwinDoc } from './digital-twin-context.js';
 import {
@@ -135,8 +135,6 @@ export async function validateCompleteness() {
     suggestions: missing.map(m => m.suggestion)
   };
 }
-
-const UNREADABLE_REPLY = "The model's reply could not be read, so there is no result. Run it again, or pick another model.";
 
 /** A result without an `issues` list means nothing was compared; `message` or `error` says why. */
 export async function detectContradictions(providerId, model) {
@@ -570,7 +568,9 @@ export async function getConfidence() {
 }
 
 /**
- * Calculate confidence scores for all personality dimensions
+ * Calculate confidence scores for all personality dimensions. Without a
+ * provider this is the local estimate. With one, the scores come from that
+ * model or not at all: a `{ error }` never silently becomes the local estimate.
  */
 export async function calculateConfidence(providerId, model) {
   const meta = await loadMeta();
@@ -581,38 +581,31 @@ export async function calculateConfidence(providerId, model) {
     return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
 
+  const failed = (reason) => ({ error: `${reason} For the local estimate, calculate without a provider.` });
+
   const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
   const prompt = await buildPrompt('twin-confidence-analyzer', {
     twinContent,
     currentTraits: JSON.stringify(currentTraits, null, 2)
   }).catch(() => null);
 
-  if (!prompt) {
-    // Fall back to local calculation on full unbounded content
-    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
-  }
+  if (!prompt) return failed('Confidence analyzer prompt template not found.');
 
   const provider = await getProviderById(providerId);
-  if (!provider || !provider.enabled) {
-    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
-  }
+  if (!provider || !provider.enabled) return failed('Provider not found or disabled.');
 
   const result = await callProviderAI(provider, model, prompt);
-  if (!result.error && result.text) {
-    const parsed = parseConfidenceResponse(result.text, prompt);
+  if (result.error) return failed(`The model call failed: ${result.error}.`);
 
-    if (!parsed.error) {
-      let confidence = null;
-      await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
-      if (confidence) {
-        digitalTwinEvents.emit('confidence:calculated', confidence);
-        return { confidence, context };
-      }
-    }
+  const parsed = parseConfidenceResponse(result.text || '', prompt);
+  let confidence = null;
+  if (!parsed.error) {
+    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
   }
+  if (!confidence) return failed(UNREADABLE_REPLY);
 
-  // Fall back to local calculation on full unbounded content
-  return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
+  digitalTwinEvents.emit('confidence:calculated', confidence);
+  return { confidence, context };
 }
 
 function parseConfidenceResponse(response, promptToStrip = '') {
