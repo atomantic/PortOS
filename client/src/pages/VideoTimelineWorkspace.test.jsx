@@ -40,6 +40,8 @@ it('scrubs across a still-to-video seam and mixes the overlay and bed at project
   expect(video.parentElement.querySelector('img[src="/data/images/opening.png"]')).toBeInTheDocument();
   expect(video.parentElement).toHaveStyle({ aspectRatio: '0.75' });
   expect(caption).toHaveStyle({ left: '10%', top: '20%', width: '30%', opacity: '0' });
+  // An overlay can be wider than the canvas; the base style caps every image at 100%.
+  expect(caption).toHaveClass('max-w-none');
 
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
   fireEvent.change(slider, { target: { value: '2' } });
