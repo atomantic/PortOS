@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render as renderPlain, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 import VideoUpscaleDrawer from './VideoUpscaleDrawer';
 import toast from '../ui/Toast';
 import { upscaleVideo, getUpscalePlan, upscaleAdapterDownloadUrl, quoteTopazUpscale, startTopazUpscale } from '../../services/apiImageVideo';
@@ -16,6 +17,7 @@ vi.mock('../../services/apiImageVideo', () => ({
 vi.mock('../ui/Toast');
 
 const ITEM = { id: 'video-1' };
+const render = (ui) => renderPlain(ui, { wrapper: MemoryRouter });
 
 const TOPAZ_QUOTE = {
   token: 'quote-1',
@@ -259,6 +261,39 @@ describe('VideoUpscaleDrawer', () => {
     const radio = await screen.findByLabelText(/LTX-2\.5 generative/i);
     await waitFor(() => expect(radio).toBeDisabled());
     expect(await screen.findByText(/no generative upscale backend exists/i)).toBeTruthy();
+  });
+
+  it('links the credentials page where a cloud method needs a key', async () => {
+    getUpscalePlan.mockImplementation(async (_id, method) => ({
+      plan: method === 'fal-seedvr2' ? { runtime: { installed: false, reason: 'fal.ai is not configured.' } } : READY_PLAN,
+    }));
+    render(<VideoUpscaleDrawer item={ITEM} onClose={vi.fn()} onUpscaled={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText(/Topaz Labs cloud/));
+    expect(screen.getByRole('link', { name: 'Settings → Credentials' })).toHaveAttribute('href', '/settings/credentials');
+    fireEvent.click(screen.getByLabelText(/SeedVR2 cloud/));
+    expect(await screen.findByText(/fal.ai is not configured/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Settings → Credentials' })).toHaveAttribute('href', '/settings/credentials');
+  });
+
+  it.each([
+    ['ltx', null],
+    ['fal-seedvr2', /SeedVR2 cloud/],
+    ['realesrgan', /Real-ESRGAN \(local GPU/],
+  ])('a failed %s readiness check can be tried again', async (failing, radio) => {
+    let fail = true;
+    getUpscalePlan.mockImplementation(async (_id, method) => {
+      if (method === failing && fail) throw new Error('server restarted');
+      return { plan: method === 'realesrgan' ? realesrganPlan('realesrgan-x4plus')
+        : method === 'fal-seedvr2' ? { targetResolution: '1080p', runtime: { installed: true }, estimatedCostUsd: 0.4 } : READY_PLAN };
+    });
+    render(<VideoUpscaleDrawer item={ITEM} onClose={vi.fn()} onUpscaled={vi.fn()} />);
+    if (radio) fireEvent.click(screen.getByLabelText(radio));
+    expect(await screen.findByText(/server restarted/)).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/server restarted/)).toBeNull());
+    if (!radio) await waitFor(() => expect(screen.getByLabelText(/LTX-2\.5 generative/)).toBeEnabled());
+    else await waitFor(() => expect(screen.getByRole('button', { name: /^Start / })).toBeEnabled());
   });
 
   it('renders nothing when no item is open', () => {

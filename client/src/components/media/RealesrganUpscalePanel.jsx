@@ -1,3 +1,4 @@
+import ListLoadError from '../ui/ListLoadError';
 import RealesrganInstallButton from './RealesrganInstallButton';
 
 // The Real-ESRGAN weights the server can run (`REALESRGAN_MODEL_IDS`), in picker order.
@@ -7,7 +8,7 @@ const REALESRGAN_MODEL_OPTIONS = Object.freeze([
 ]);
 
 export default function RealesrganUpscalePanel({
-  model, onModelChange, readiness: { plan, loading, error, runtime, refreshPlan },
+  model, onModelChange, readiness: { plan, loading, error, retry, runtime, refreshPlan },
 }) {
   return (
     <div className="p-2 border border-port-border rounded space-y-1 text-[11px] text-gray-400">
@@ -22,7 +23,7 @@ export default function RealesrganUpscalePanel({
         {REALESRGAN_MODEL_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
       {loading && <p>Checking Real-ESRGAN readiness…</p>}
-      {error && <p role="alert" className="text-port-error">{error}</p>}
+      {error && <ListLoadError what="the Real-ESRGAN readiness check" error={error} onRetry={retry} />}
       {runtime && (
         <>
           {runtime.installTarget && (

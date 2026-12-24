@@ -35,6 +35,9 @@ export default function useUpscalePlan(open, itemId, method, {
   const [realesrganPlan, setRealesrganPlan] = useState(null);
   const [realesrganPlanLoading, setRealesrganPlanLoading] = useState(false);
   const [realesrganPlanError, setRealesrganPlanError] = useState(null);
+  // Bumped by Retry; each check runs again when its own count changes.
+  const [attempts, setAttempts] = useState({ ltx: 0, fal: 0, realesrgan: 0 });
+  const retry = (check) => () => setAttempts((current) => ({ ...current, [check]: current[check] + 1 }));
   const [topazModel, setTopazModel] = useState('proteus');
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState(null);
@@ -77,10 +80,10 @@ export default function useUpscalePlan(open, itemId, method, {
     setPlanError(null);
     getUpscalePlan(itemId, 'ltx')
       .then((res) => { if (!cancelled) setPlan(res?.plan || null); })
-      .catch((err) => { if (!cancelled) setPlanError(err.message || 'Could not check generative upscale readiness'); })
+      .catch((err) => { if (!cancelled) setPlanError(err); })
       .finally(() => { if (!cancelled) setPlanLoading(false); });
     return () => { cancelled = true; };
-  }, [open, itemId]);
+  }, [open, itemId, attempts.ltx]);
 
   useEffect(() => {
     if (!open || !itemId || method !== 'fal-seedvr2') return undefined;
@@ -90,10 +93,10 @@ export default function useUpscalePlan(open, itemId, method, {
     setFalPlan(null);
     getUpscalePlan(itemId, 'fal-seedvr2', { targetResolution })
       .then((res) => { if (!cancelled) setFalPlan(res?.plan || null); })
-      .catch((err) => { if (!cancelled) setFalPlanError(err.message || 'Could not check fal.ai SeedVR2 readiness'); })
+      .catch((err) => { if (!cancelled) setFalPlanError(err); })
       .finally(() => { if (!cancelled) setFalPlanLoading(false); });
     return () => { cancelled = true; };
-  }, [open, itemId, method, targetResolution]);
+  }, [open, itemId, method, targetResolution, attempts.fal]);
 
   // Read-only like the others: the plan stats the Real-ESRGAN install and its
   // receipt, and never downloads; only the Install button below does (#19985).
@@ -105,10 +108,10 @@ export default function useUpscalePlan(open, itemId, method, {
     setRealesrganPlanError(null);
     getUpscalePlan(itemId, 'realesrgan', { realesrganModel })
       .then((res) => { if (!cancelled) setRealesrganPlan(res?.plan || null); })
-      .catch((err) => { if (!cancelled) setRealesrganPlanError(err.message || 'Could not check Real-ESRGAN readiness'); })
+      .catch((err) => { if (!cancelled) setRealesrganPlanError(err); })
       .finally(() => { if (!cancelled) setRealesrganPlanLoading(false); });
     return () => { cancelled = true; };
-  }, [open, itemId, method, realesrganModel, realesrganPlan]);
+  }, [open, itemId, method, realesrganModel, realesrganPlan, attempts.realesrgan]);
   const refreshRealesrganPlan = useCallback(() => setRealesrganPlan(null), []);
 
   const falSeedvr2Ready = falPlan?.runtime?.installed === true && falPlan?.alreadyUpscaled !== true
@@ -168,6 +171,7 @@ export default function useUpscalePlan(open, itemId, method, {
       plan,
       loading: planLoading,
       error: planError,
+      retry: retry('ltx'),
       ...getLtxReadiness(plan),
       downloading,
       downloadFrame: dl.latest,
@@ -177,6 +181,7 @@ export default function useUpscalePlan(open, itemId, method, {
       plan: falPlan,
       loading: falPlanLoading,
       error: falPlanError,
+      retry: retry('fal'),
       ready: falSeedvr2Ready,
       clearPlan: () => setFalPlan(null),
     },
@@ -184,6 +189,7 @@ export default function useUpscalePlan(open, itemId, method, {
       plan: realesrganPlan,
       loading: realesrganPlanLoading,
       error: realesrganPlanError,
+      retry: retry('realesrgan'),
       ready: realesrganReady,
       runtime: realesrganRuntime,
       refreshPlan: refreshRealesrganPlan,
