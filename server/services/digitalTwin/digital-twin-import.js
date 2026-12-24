@@ -111,6 +111,8 @@ function parseSpotifyJSON(jsonData) {
   // Aggregate by artist
   const artistCounts = new Map();
   const trackCounts = new Map();
+  let playCount = 0;
+  let msTotal = 0;
 
   for (const entry of streams) {
     const artist = entry.artistName || entry.master_metadata_album_artist_name;
@@ -118,6 +120,8 @@ function parseSpotifyJSON(jsonData) {
     const msPlayed = entry.msPlayed || entry.ms_played || 0;
 
     if (artist) {
+      playCount++;
+      msTotal += msPlayed;
       const existing = artistCounts.get(artist) || { playCount: 0, msPlayed: 0 };
       artistCounts.set(artist, {
         playCount: existing.playCount + 1,
@@ -147,7 +151,7 @@ function parseSpotifyJSON(jsonData) {
     .sort((a, b) => b.playCount - a.playCount)
     .slice(0, 50);
 
-  return { artists: topArtists, tracks: topTracks };
+  return { artists: topArtists, tracks: topTracks, playCount, msPlayed: msTotal };
 }
 
 /**
@@ -372,7 +376,7 @@ function parseImportAnalysisResponse(response, source, parsedData, promptToStrip
 
   return {
     source,
-    itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0),
+    itemCount: Array.isArray(parsedData) ? parsedData.length : parsedData.playCount,
     insights,
     suggestedDocuments,
     rawSummary
@@ -411,8 +415,8 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
       }
       const topArtists = parsedData.artists.slice(0, 15);
       const topTracks = parsedData.tracks?.slice(0, 15) || [];
-      const totalHours = Math.round(topArtists.reduce((sum, a) => sum + a.msPlayed, 0) / 3600000);
-      dataDescription = `Listening History (${totalHours} hours tracked):\n` +
+      const totalHours = Math.round(parsedData.msPlayed / 3600000);
+      dataDescription = `Listening History (${parsedData.playCount} plays, ${totalHours} hours tracked):\n` +
         `Top artists: ${topArtists.map(a => `${a.artistName} (${Math.round(a.msPlayed / 60000)} min)`).join(', ')}\n` +
         `Top tracks: ${topTracks.map(t => `"${t.trackName}" by ${t.artistName}`).join(', ')}`;
       break;
@@ -459,7 +463,7 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
   const prompt = await buildPrompt('twin-import-analyzer', {
     source,
     dataDescription,
-    itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0)
+    itemCount: Array.isArray(parsedData) ? parsedData.length : parsedData.playCount
   }).catch(() => null);
 
   if (!prompt) {
