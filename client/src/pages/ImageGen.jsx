@@ -35,7 +35,7 @@ export default function ImageGen() {
         generation={generation}
         onSendToVideo={gallery.cards.handleSendToVideo}
       />
-      <MediaJobsQueue kind="image" />
+      <MediaJobsQueue kind="image" practiceOffer />
       <ImageGenGallerySections gallery={gallery.view} cards={gallery.cards} />
       <ImageGenOverlays
         preview={gallery.overlay}
