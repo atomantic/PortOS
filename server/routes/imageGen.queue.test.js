@@ -7,6 +7,8 @@ import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), setAvatar: vi.fn() }));
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => tempDataDir }));
 vi.mock('../lib/fetchWithTimeout.js', async original => ({ ...await original(), fetchWithTimeout: mocks.fetch }));
+// The external adapter asks for its picture over the transport without a header limit.
+vi.mock('../lib/aiToolkit/internal/streamTransport.js', () => ({ requestProviderStream: mocks.fetch }));
 vi.mock('../services/imageGen/index.js', async original => ({
   ...await original(), local: await import('../services/imageGen/localGallery.js'),
 }));
