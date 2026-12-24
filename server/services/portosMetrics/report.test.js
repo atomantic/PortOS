@@ -55,11 +55,17 @@ describe('summarizeDrillTrends', () => {
 });
 
 describe('summarizeDifficulty', () => {
-  it('exposes level and floorLevel for ladders and filters cognitive keys by built-in enum', () => {
+  it('exposes level and floorLevel for ladders and filters mathLadders and cognitive keys by built-in enums', () => {
     expect(summarizeDifficulty({
       multiplication: { level: 3, floorLevel: 2, description: '2x2-digit' },
       powers: { level: 2, floorLevel: 1, description: 'Double up' },
       appliedNumeracy: { level: 2, floorLevel: 1, levels: [] },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1, label: '10 steps' },
+        'serial-subtraction': { level: 1, floorLevel: 1, label: '8 steps' },
+        estimation: { level: 3, floorLevel: 2, label: '±5% tolerance' },
+        'custom-math-secret': { level: 7, floorLevel: 7 },
+      },
       cognitive: {
         'n-back': { level: 4, floorLevel: 3, label: 'ignored' },
         'custom-secret-key': { level: 9, floorLevel: 9 },
@@ -68,6 +74,11 @@ describe('summarizeDifficulty', () => {
       multiplication: { level: 3, floorLevel: 2 },
       powers: { level: 2, floorLevel: 1 },
       appliedNumeracy: { level: 2, floorLevel: 1 },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1 },
+        estimation: { level: 3, floorLevel: 2 },
+        'serial-subtraction': { level: 1, floorLevel: 1 },
+      },
       cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
     });
 
@@ -75,6 +86,7 @@ describe('summarizeDifficulty', () => {
       multiplication: null,
       powers: null,
       appliedNumeracy: { level: null, floorLevel: null },
+      mathLadders: {},
       cognitive: {},
     });
   });
@@ -257,6 +269,12 @@ describe('buildPortosMetricsReport', () => {
       multiplication: { level: 2, floorLevel: 1, description: 'Secret note' },
       powers: { level: 1, floorLevel: 0 },
       appliedNumeracy: { level: 2, floorLevel: 1 },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1, label: 'Private math label' },
+        'serial-subtraction': { level: 1, floorLevel: 0 },
+        estimation: { level: 0, floorLevel: 0 },
+        'Secret custom math': { level: 5, floorLevel: 5 },
+      },
       cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
       memoryItems: [{ id: 'm1', title: 'Top Secret Memory Title', overallPct: 80, dueCount: 1 }],
       reviews: {
@@ -310,6 +328,11 @@ describe('buildPortosMetricsReport', () => {
             multiplication: { level: 2, floorLevel: 1 },
             powers: { level: 1, floorLevel: 0 },
             appliedNumeracy: { level: 2, floorLevel: 1 },
+            mathLadders: {
+              'doubling-chain': { level: 2, floorLevel: 1 },
+              estimation: { level: 0, floorLevel: 0 },
+              'serial-subtraction': { level: 1, floorLevel: 0 },
+            },
             cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
           },
           benchmark: {
@@ -338,6 +361,8 @@ describe('buildPortosMetricsReport', () => {
       'Private User Note',
       'Private Skill Label',
       'Secret custom drill',
+      'Private math label',
+      'Secret custom math',
     ]) {
       expect(serialized).not.toContain(forbidden);
     }

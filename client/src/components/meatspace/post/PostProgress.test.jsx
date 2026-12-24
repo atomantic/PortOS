@@ -34,6 +34,44 @@ const PROGRESS = {
   streak: { current: 3, longest: 5, lastActiveDate: '2026-06-03' },
   mastery: {
     multiplication: { level: 2, description: '1×1×1-digit', floorLevel: 1 },
+    mathLadders: {
+      'doubling-chain': {
+        type: 'doubling-chain',
+        level: 1,
+        floorLevel: 1,
+        label: '8 steps',
+        levels: [
+          { level: 0, label: '4 steps', samples: 3, accuracy: 0.98, completion: 1, incompleteSamples: 0, mastered: true },
+          { level: 1, label: '8 steps', samples: 1, accuracy: 0.95, completion: 1, incompleteSamples: 0, mastered: false },
+        ],
+        thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+        decision: { action: 'hold', reasons: ['samples'] },
+      },
+      'serial-subtraction': {
+        type: 'serial-subtraction',
+        level: 2,
+        floorLevel: 2,
+        label: '10 steps',
+        levels: [
+          { level: 0, label: '6 steps', samples: 3, accuracy: 1, completion: 1, incompleteSamples: 0, mastered: true },
+          { level: 1, label: '8 steps', samples: 3, accuracy: 0.96, completion: 1, incompleteSamples: 0, mastered: true },
+          { level: 2, label: '10 steps', samples: 1, accuracy: 0.92, completion: 0.9, incompleteSamples: 0, mastered: false },
+        ],
+        thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+        decision: { action: 'hold', reasons: ['samples'] },
+      },
+      estimation: {
+        type: 'estimation',
+        level: 0,
+        floorLevel: 0,
+        label: '±15% tolerance',
+        levels: [
+          { level: 0, label: '±15% tolerance', samples: 1, accuracy: 0.85, completion: 0.8, incompleteSamples: 0, mastered: false },
+        ],
+        thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+        decision: { action: 'hold', reasons: ['samples', 'accuracy'] },
+      },
+    },
     cognitive: {
       stroop: {
         type: 'stroop',
@@ -75,9 +113,15 @@ describe('PostProgress', () => {
     expect(screen.getByRole('heading', { name: 'Score Trend' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Accuracy Trend' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Response Time/ })).toBeInTheDocument();
-    // Mastery panel: multiplication + performance-valid cognitive rung + memory.
+    // Mastery panel: multiplication + math ladders + performance-valid cognitive rung + memory.
     expect(screen.getByText('Multiplication Ladder')).toBeInTheDocument();
     expect(screen.getByText('L2')).toBeInTheDocument();
+    expect(screen.getByText('Math Ladders')).toBeInTheDocument();
+    expect(screen.getByText('Doubling Chain')).toBeInTheDocument();
+    expect(screen.getByText('Serial Subtraction')).toBeInTheDocument();
+    expect(screen.getByText('Estimation')).toBeInTheDocument();
+    expect(screen.getByText('L1 · Level 2 of 2 · 8 steps')).toBeInTheDocument();
+    expect(screen.getByText('Earned floor: L2')).toBeInTheDocument();
     expect(screen.getByText('Cognitive Ladders')).toBeInTheDocument();
     expect(screen.getByText('Stroop')).toBeInTheDocument();
     expect(screen.getByText('2/3 exact-rung runs')).toBeInTheDocument();

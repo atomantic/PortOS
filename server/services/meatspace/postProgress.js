@@ -2,6 +2,7 @@
 
 import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
 import {
+  MATH_LADDER_TYPES,
   MATH_LADDER_MASTERY_DEFAULTS,
   isMathLadderType,
   mathLadderLevelForConfig,
@@ -121,9 +122,10 @@ export async function getMasteredSkills(history) {
   const postHistory = history ?? await loadPostHistory();
   const skills = [];
 
-  const [mul, powers, cog, numeracy] = await Promise.all([
+  const [mul, powers, mathLadders, cog, numeracy] = await Promise.all([
     getMultiplicationProgress(postHistory),
     getPowersProgress(postHistory),
+    getMathLaddersProgress(postHistory),
     getCognitiveProgress(postHistory),
     getAppliedNumeracyProgress(postHistory),
   ]);
@@ -152,6 +154,23 @@ export async function getMasteredSkills(history) {
         level: rung.level,
         config: { technique: rung.technique },
       });
+    }
+  }
+
+  for (const [type, prog] of Object.entries(mathLadders)) {
+    if (!prog) continue;
+    for (const rung of prog.levels || []) {
+      if (rung.mastered && rung.level < prog.level) {
+        skills.push({
+          skillId: `math:${type}:L${rung.level}`,
+          kind: 'math-ladder',
+          label: `${type} ${rung.label}`,
+          drillType: type,
+          module: 'mental-math',
+          level: rung.level,
+          config: rung.config,
+        });
+      }
     }
   }
 
@@ -217,6 +236,9 @@ export function getSessionSkillContext(session) {
       practicedSkillIds.add(`multiplication:L${cfg.level}`);
     } else if (task.type === 'powers' && Number.isInteger(cfg.level)) {
       practicedSkillIds.add(`powers:L${cfg.level}`);
+    } else if (isMathLadderType(task.type)) {
+      const level = mathLadderLevelForConfig(task.type, cfg);
+      if (level != null) practicedSkillIds.add(`math:${task.type}:L${level}`);
     } else if (cognitiveLadder(task.type) && Number.isInteger(cfg.level)) {
       practicedSkillIds.add(`cognitive:${task.type}:L${cfg.level}`);
     } else if (task.type === APPLIED_NUMERACY_DRILL_TYPE) {
@@ -428,10 +450,11 @@ export async function getPostProgress({ days = 90, history } = {}) {
   // evidence plus per-item memory mastery/due. Sub-stores (memory, review
   // schedule, Learn decks) degrade to null when unreadable rather than crashing
   // the rest of the progress snapshot.
-  const [mulProgress, powersProgress, appliedNumeracyProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
+  const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
     getPowersProgress(postHistory),
     getAppliedNumeracyProgress(postHistory),
+    getMathLaddersProgress(postHistory),
     getCognitiveProgress(postHistory),
     // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
     getMemoryItems().catch((error) => {
@@ -499,6 +522,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
         difficulty: appliedNumeracyProgress.difficulty,
         levels: appliedNumeracyProgress.levels,
       },
+      mathLadders: mathLaddersProgress,
       cognitive: cognitiveProgress,
       memoryItems: memoryAvailable
         ? memoryItems.map(it => ({
@@ -726,6 +750,19 @@ export async function getMathLadderProgress(type, history) {
       minCompletion: MATH_LADDER_MASTERY_DEFAULTS.minCompletion,
     },
   };
+}
+
+/**
+ * Resolve the current progressive difficulty for every numeric-knob math ladder
+ * (`doubling-chain`, `serial-subtraction`, `estimation`) from history.
+ */
+export async function getMathLaddersProgress(history) {
+  const postHistory = history ?? await loadPostHistory();
+  const out = {};
+  for (const type of MATH_LADDER_TYPES) {
+    out[type] = await getMathLadderProgress(type, postHistory);
+  }
+  return out;
 }
 
 /**

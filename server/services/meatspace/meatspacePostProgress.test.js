@@ -27,7 +27,7 @@ vi.mock('../settings.js', () => ({
   getSettings: () => Promise.resolve(settingsState),
 }));
 
-import { getPostProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
+import { getPostProgress, getMasteredSkills, getMathLaddersProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -229,6 +229,118 @@ describe('getPostProgress bucketing', () => {
     }];
     const p = await getPostProgress({ days: 90 });
     expect(p.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 0, difficulty: 2 });
+  });
+
+  it('exposes mathLadders in mastery for doubling-chain, serial-subtraction, and estimation', async () => {
+    const mathLadderTask = (type, config, accuracy = 0.95) => ({
+      module: 'mental-math',
+      type,
+      config,
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      totalCount: 6,
+    });
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 95,
+      tasks: [
+        mathLadderTask('doubling-chain', { level: 0, steps: 6 }),
+        mathLadderTask('doubling-chain', { level: 0, steps: 6 }),
+        mathLadderTask('doubling-chain', { level: 0, steps: 6 }),
+        mathLadderTask('serial-subtraction', { level: 0, steps: 6 }),
+        mathLadderTask('estimation', { level: 0, tolerancePct: 15 }),
+      ],
+    }];
+    const p = await getPostProgress({ days: 90 });
+    expect(Object.keys(p.mastery.mathLadders)).toEqual(['doubling-chain', 'serial-subtraction', 'estimation']);
+    expect(p.mastery.mathLadders['doubling-chain']).toMatchObject({
+      type: 'doubling-chain',
+      level: 1,
+      floorLevel: 0,
+      label: expect.any(String),
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+    });
+    expect(p.mastery.mathLadders['doubling-chain'].levels[0]).toMatchObject({
+      level: 0,
+      samples: 3,
+      mastered: true,
+    });
+    expect(p.mastery.mathLadders['serial-subtraction']).toMatchObject({
+      type: 'serial-subtraction',
+      level: 0,
+      floorLevel: 0,
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+    });
+    expect(p.mastery.mathLadders.estimation).toMatchObject({
+      type: 'estimation',
+      level: 0,
+      floorLevel: 0,
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+    });
+  });
+
+  it('enrolls mastered math-ladder rungs strictly below current level in getMasteredSkills and keeps floorLevel intact on failed review', async () => {
+    const task = (type, config, accuracy = 0.95) => ({
+      module: 'mental-math',
+      type,
+      config,
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      totalCount: 6,
+    });
+    state.sessions = [
+      {
+        date: daysAgo(5),
+        durationMs: 60000,
+        score: 95,
+        tasks: [
+          task('doubling-chain', { level: 0, steps: 4 }, 1),
+          task('doubling-chain', { level: 0, steps: 4 }, 1),
+          task('doubling-chain', { level: 0, steps: 4 }, 1),
+          task('doubling-chain', { level: 1, steps: 6 }, 0.95),
+          task('estimation', { level: 0, tolerancePct: 20 }, 0.95),
+          task('estimation', { level: 0, tolerancePct: 20 }, 0.95),
+          task('estimation', { level: 0, tolerancePct: 20 }, 0.95),
+        ],
+      },
+    ];
+    const skills = await getMasteredSkills();
+    expect(skills).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        skillId: 'math:doubling-chain:L0',
+        kind: 'math-ladder',
+        drillType: 'doubling-chain',
+        module: 'mental-math',
+        level: 0,
+        config: { steps: 4 },
+      }),
+      expect.objectContaining({
+        skillId: 'math:estimation:L0',
+        kind: 'math-ladder',
+        drillType: 'estimation',
+        module: 'mental-math',
+        level: 0,
+        config: { tolerancePct: 20 },
+      }),
+    ]));
+    // Current (unmastered) rung L1 must not be emitted.
+    expect(skills.some(s => s.skillId === 'math:doubling-chain:L1')).toBe(false);
+
+    // A failed lower-rung maintenance review must not demote floorLevel or current level.
+    state.sessions.push({
+      date: todayStr(),
+      durationMs: 30000,
+      score: 40,
+      tasks: [
+        task('doubling-chain', { level: 0, steps: 4, review: true, reviewSkillId: 'math:doubling-chain:L0' }, 0.4),
+      ],
+    });
+    const ladders = await getMathLaddersProgress();
+    expect(ladders['doubling-chain'].floorLevel).toBe(1);
+    expect(ladders['doubling-chain'].level).toBe(1);
   });
 });
 

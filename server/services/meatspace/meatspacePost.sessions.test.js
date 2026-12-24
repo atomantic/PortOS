@@ -177,10 +177,13 @@ describe('getSessionSkillContext', () => {
     expect(getSessionSkillContext(session).reviewResults).toEqual([{ skillId: 'multiplication:L1', passed: false }]);
   });
 
-  it('collects practiced skill ids from normal (non-review) progressive and memory tasks', () => {
+  it('collects practiced skill ids from normal (non-review) progressive, math-ladder, and memory tasks', () => {
     const session = { tasks: [
       { type: 'multiplication', config: { level: 2 }, questions: [{ answered: 1, correct: true }] },
       { type: 'powers', config: { level: 1 }, questions: [{ answered: 81, correct: true }] },
+      { type: 'doubling-chain', config: { level: 1, steps: 6 }, accuracy: 0.95, questions: [] },
+      { type: 'serial-subtraction', config: { steps: 5 }, accuracy: 0.95, questions: [] },
+      { type: 'estimation', config: { level: 2, tolerancePct: 14 }, accuracy: 0.95, questions: [] },
       { type: 'n-back', config: { level: 1 }, accuracy: 0.9, questions: [] },
       { type: 'task-switching', config: { level: 2 }, accuracy: 0.9, questions: [] },
       { type: 'go-no-go', config: { level: 1 }, accuracy: 0.9, questions: [] },
@@ -191,7 +194,31 @@ describe('getSessionSkillContext', () => {
     expect(reviewResults).toEqual([]);
     expect(practicedSkillIds.sort()).toEqual([
       'cognitive:flanker:L3', 'cognitive:go-no-go:L1', 'cognitive:n-back:L1', 'cognitive:task-switching:L2',
+      'math:doubling-chain:L1', 'math:estimation:L2', 'math:serial-subtraction:L0',
       'memory:song-1:verse-1', 'memory:song-1:verse-2', 'multiplication:L2', 'powers:L1',
+    ]);
+  });
+
+  it('records math-ladder maintenance review results without adding to practicedSkillIds', () => {
+    const session = { tasks: [
+      {
+        type: 'doubling-chain',
+        config: { level: 0, steps: 6, review: true, reviewSkillId: 'math:doubling-chain:L0' },
+        accuracy: 1,
+        completion: 1,
+      },
+      {
+        type: 'estimation',
+        config: { level: 1, tolerancePct: 10, review: true, reviewSkillId: 'math:estimation:L1' },
+        accuracy: 0.5,
+        completion: 1,
+      },
+    ] };
+    const { practicedSkillIds, reviewResults } = getSessionSkillContext(session);
+    expect(practicedSkillIds).toEqual([]);
+    expect(reviewResults).toEqual([
+      { skillId: 'math:doubling-chain:L0', passed: true },
+      { skillId: 'math:estimation:L1', passed: false },
     ]);
   });
 
@@ -280,6 +307,83 @@ describe('getSessionSkillContext', () => {
       return Promise.resolve(defaultValue);
     });
 
+    expect(await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'))).toEqual([]);
+  });
+
+  it('regenerates due math-ladder reviews using entry.config or mathLadderLevelConfig fallback and respects disabled drills', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-review-schedule')) return Promise.resolve({
+        skills: {
+          'math:doubling-chain:L0': {
+            skillId: 'math:doubling-chain:L0',
+            kind: 'math-ladder',
+            label: 'doubling-chain 4 steps',
+            drillType: 'doubling-chain',
+            level: 0,
+            config: { steps: 4 },
+            nextReviewAt: '2020-01-01T00:00:00.000Z',
+            status: 'fresh',
+          },
+          'math:estimation:L1': {
+            skillId: 'math:estimation:L1',
+            kind: 'math-ladder',
+            label: 'estimation ±17% tolerance',
+            drillType: 'estimation',
+            level: 1,
+            // No stored config — should fall back to mathLadderLevelConfig('estimation', 1).
+            nextReviewAt: '2020-01-02T00:00:00.000Z',
+            status: 'needs-refresh',
+          },
+        },
+      });
+      if (p.includes('post-config')) return Promise.resolve({
+        mentalMath: { drillTypes: { 'doubling-chain': { enabled: true }, estimation: { enabled: true } } },
+      });
+      return Promise.resolve(defaultValue);
+    });
+
+    const reps = await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'), 5);
+    expect(reps).toHaveLength(2);
+    expect(reps[0]).toMatchObject({
+      skillId: 'math:doubling-chain:L0',
+      module: 'mental-math',
+      type: 'doubling-chain',
+      state: 'due',
+      config: { steps: 4, level: 0, review: true, reviewSkillId: 'math:doubling-chain:L0' },
+    });
+    expect(reps[1]).toMatchObject({
+      skillId: 'math:estimation:L1',
+      module: 'mental-math',
+      type: 'estimation',
+      state: 'needs-refresh',
+      config: { tolerancePct: 17, level: 1, review: true, reviewSkillId: 'math:estimation:L1' },
+    });
+    expect(generateDrill(reps[0].type, reps[0].config).questions).toHaveLength(4);
+    expect(generateDrill(reps[1].type, reps[1].config).config.tolerancePct).toBe(17);
+
+    // Disabled drill must be filtered out.
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-review-schedule')) return Promise.resolve({
+        skills: {
+          'math:doubling-chain:L0': {
+            skillId: 'math:doubling-chain:L0',
+            kind: 'math-ladder',
+            label: 'doubling-chain 6 steps',
+            drillType: 'doubling-chain',
+            level: 0,
+            config: { steps: 6 },
+            nextReviewAt: '2020-01-01T00:00:00.000Z',
+            status: 'fresh',
+          },
+        },
+      });
+      if (p.includes('post-config')) return Promise.resolve({
+        mentalMath: { drillTypes: { 'doubling-chain': { enabled: false } } },
+      });
+      return Promise.resolve(defaultValue);
+    });
     expect(await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'))).toEqual([]);
   });
 });
