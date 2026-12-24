@@ -66,13 +66,13 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
   });
 
   it('synthesizes with the fixed default model, previews the diff, and adopts through the caller', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'ollama', providerName: 'Ollama', model: 'qwen', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'ollama', providerName: 'Ollama', model: 'qwen', effort: 'high' }));
     apiMocks.synthesizeMoodBoardStyle.mockResolvedValue(synthesis);
     const onAdopt = vi.fn().mockResolvedValue(true);
 
     renderPanel({ onAdopt });
     fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
-    expect(await screen.findByRole('button', { name: /Default model: Ollama · qwen/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Ollama · qwen · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
     await waitFor(() => expect(screen.getByText('Style guide preview')).toBeInTheDocument());
 
@@ -82,6 +82,7 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
       locked: { influencesAvoid: true },
       providerId: 'ollama',
       model: 'qwen',
+      effort: 'high',
     }, { silent: true });
     expect(screen.getByText('+ ink wash')).toBeInTheDocument();
 

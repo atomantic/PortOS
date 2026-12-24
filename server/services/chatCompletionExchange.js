@@ -9,7 +9,8 @@
  * toolkit-less callers use this exchange directly without a run store.
  *
  * The request body is exactly `{ model, messages, temperature, max_tokens }`, plus OpenRouter's
- * `provider` routing object when the endpoint is OpenRouter and one is configured.
+ * `provider` routing object when the endpoint is OpenRouter and one is configured, and the thinking
+ * level when the caller asked for an `effort` and the model takes one.
  * The streaming executor adds `stream` and provider-level sampling defaults and
  * reports no token counts; none of that may change under a caller that already
  * depends on this shape, so the two request shapes stay distinct.
@@ -29,7 +30,8 @@ import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { buildOllamaNativeChatBody, ollamaNativeChatUrl } from '../lib/aiToolkit/internal/ollamaNativeChat.js';
 import { contextWindowRejection } from '../lib/aiToolkit/providerStatus.js';
 import { withServedContextWindows } from './promptRunner/localBudget.js';
-import { openRouterBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
+import { openRouterBodyFragment, thinkLevelBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
+import { requestThinkLevel } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { sendWithCredentialSession } from '../lib/aiToolkit/internal/preHeaderRetry.js';
 
@@ -57,19 +59,20 @@ export async function completionContextRefusal(provider, model, prompt) {
  * Where the completion goes, what it carries, and how its reply reads as the
  * OpenAI shape the classifier below expects.
  */
-function completionWire(provider, model, prompt, { temperature, max_tokens }) {
+function completionWire(provider, model, prompt, { temperature, max_tokens, effort }) {
   const nativeUrl = ollamaNativeChatUrl(provider);
+  const thinkLevel = requestThinkLevel(provider, model, effort);
   if (!nativeUrl) {
     return {
       url: `${provider.endpoint}/chat/completions`,
-      body: { model, messages: [{ role: 'user', content: prompt }], temperature, max_tokens, ...openRouterBodyFragment(provider, model) },
+      body: { model, messages: [{ role: 'user', content: prompt }], temperature, max_tokens, ...openRouterBodyFragment(provider, model), ...thinkLevelBodyFragment(provider, thinkLevel) },
       read: (data) => data,
     };
   }
   return {
     url: nativeUrl,
     body: {
-      ...buildOllamaNativeChatBody({ model, messageContent: prompt, provider, generation: { temperature }, maxTokens: max_tokens }),
+      ...buildOllamaNativeChatBody({ model, messageContent: prompt, provider, generation: { temperature, ...(thinkLevel ? { think: thinkLevel } : {}) }, maxTokens: max_tokens }),
       stream: false,
     },
     // Native replies carry `message` and the counts at top level; a body
@@ -112,8 +115,8 @@ function hasReasoning(message, usage) {
  *   `usage` is the caller-facing projection; `reportedUsage` is the same counts
  *   as usage-ledger fields.
  */
-async function requestChatCompletion(provider, model, prompt, { temperature, max_tokens, timeout, signal }) {
-  const wire = completionWire(provider, model, prompt, { temperature, max_tokens });
+async function requestChatCompletion(provider, model, prompt, { temperature, max_tokens, effort, timeout, signal }) {
+  const wire = completionWire(provider, model, prompt, { temperature, max_tokens, effort });
   const headers = { 'Content-Type': 'application/json' };
   if (provider.apiKey) {
     // Never send the API key to an arbitrary/metadata host (SSRF / key
@@ -232,8 +235,8 @@ async function requestChatCompletion(provider, model, prompt, { temperature, max
  * @returns {Promise<object>} the reply `requestChatCompletion` gave, plus
  *   `model` (the id the answering request used) and `retried`.
  */
-export async function runChatCompletion({ provider, model, prompt, temperature, maxTokens, timeout, signal, recover }) {
-  const opts = { temperature, max_tokens: maxTokens, timeout, signal };
+export async function runChatCompletion({ provider, model, prompt, temperature, maxTokens, effort, timeout, signal, recover }) {
+  const opts = { temperature, max_tokens: maxTokens, effort, timeout, signal };
   const first = await requestChatCompletion(provider, model, prompt, opts);
   if (!first.error || typeof recover !== 'function' || signal?.aborted) return { ...first, model, retried: false };
   const retryModel = await recover(first, { signal });

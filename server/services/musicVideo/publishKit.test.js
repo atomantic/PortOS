@@ -907,8 +907,8 @@ describe('publishing kit copy (#9281)', () => {
     expect(deps.runner.runPromptThroughProvider).not.toHaveBeenCalled();
     expect(preview.prompt).toContain('n'.repeat(8000));
     expect(preview.promptAdditions.map((a) => a.label)).toEqual(expect.arrayContaining(['Lyrics', 'Lyrics shortened to 4000 characters', 'Chapters', 'Links']));
-    await kit.draftPublishKitCopy(id, input, deps);
-    expect(deps.runner.runPromptThroughProvider.mock.calls[0][0].prompt).toBe(preview.prompt);
+    await kit.draftPublishKitCopy(id, { ...input, effort: 'high' }, deps);
+    expect(deps.runner.runPromptThroughProvider.mock.calls[0][0]).toMatchObject({ prompt: preview.prompt, effort: 'high' });
     await expect(kit.previewPublishKitCopy(id, { notes: 'n'.repeat(8001) }, deps)).rejects.toMatchObject({ status: 422 });
   });
 

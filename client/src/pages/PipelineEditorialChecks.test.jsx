@@ -76,7 +76,7 @@ describe('PipelineEditorialChecks default model', () => {
     fireEvent.click(pinnedBtn);
     await waitFor(() => expect(api.startEditorialChecksRun).toHaveBeenCalledWith(
       'ser-1',
-      { providerId: 'api-1', model: 'editor-model' },
+      { providerId: 'api-1', model: 'editor-model', effort: 'high' },
       { silent: true },
     ));
   });

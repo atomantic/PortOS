@@ -525,6 +525,7 @@ export const importerClassifySchema = z.object({
   // coerces to undefined so runStagedLLM falls back to the stage/provider
   // default model.
   modelOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  effortOverride: z.preprocess(emptyToUndefined, z.enum(EFFORT_LEVELS).optional()),
 }).strict();
 
 export const importerAnalyzeSchema = z.object({
@@ -539,6 +540,7 @@ export const importerAnalyzeSchema = z.object({
   // coerces to undefined so runStagedLLM falls back to the stage/provider
   // default model.
   modelOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  effortOverride: z.preprocess(emptyToUndefined, z.enum(EFFORT_LEVELS).optional()),
   targetIssueCount: z.number().int().min(1).max(50).optional(),
 }).strict();
 
@@ -554,6 +556,7 @@ export const importerRetryIssuesSchema = z.object({
   arcSummary: z.string().max(8000).optional(),
   providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
   modelOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  effortOverride: z.preprocess(emptyToUndefined, z.enum(EFFORT_LEVELS).optional()),
   targetIssueCount: z.number().int().min(1).max(50).optional(),
 }).strict();
 

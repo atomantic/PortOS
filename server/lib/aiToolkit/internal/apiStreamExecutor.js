@@ -2,9 +2,9 @@
 import { evaluateSecretEndpoint } from '../endpointGuard.js';
 import { existsSync } from 'fs';
 import { join, extname, basename, isAbsolute } from 'path';
-import { apiGenerationOptions, openRouterBodyFragment } from './generationOptions.js';
+import { apiGenerationOptions, openRouterBodyFragment, thinkLevelBodyFragment } from './generationOptions.js';
 import { buildOllamaNativeChatBody, ollamaNativeChatUrl, ollamaNativeFrameToChunk } from './ollamaNativeChat.js';
-import { isOllamaBackedProvider, ollamaThinkLevel, withModelNumCtx } from './ollamaBacked.js';
+import { requestThinkLevel, withModelNumCtx } from './ollamaBacked.js';
 import { describeTransportError, fetchWithPreHeaderRetry, isReplaySafeLocalRequest, sendWithCredentialSession } from './preHeaderRetry.js';
 import { DEFAULT_API_RUN_TIMEOUT_MS, apiRunAbsoluteTimeoutMs } from './runTimeouts.js';
 import { requestProviderStream } from './streamTransport.js';
@@ -202,10 +202,8 @@ export function createApiStreamExecutor({
     const nativeOllamaUrl = ollamaNativeChatUrl(windowProvider);
     // An effort the model takes as an Ollama thinking level replaces the
     // provider's boolean `thinking` for this run.
-    const thinkLevel = isOllamaBackedProvider(provider) || provider?.mtplxBacked === true ? ollamaThinkLevel(requestModel, effort) : null;
-    // MTPLX has no native `think` field: Inkling takes its level as a chat-template kwarg.
-    const mtplxEffort = provider?.mtplxBacked === true && thinkLevel;
-    const generation = { ...apiGenerationOptions(provider), ...(thinkLevel && !mtplxEffort ? { think: thinkLevel } : {}) };
+    const thinkLevel = requestThinkLevel(provider, requestModel, effort);
+    const generation = { ...apiGenerationOptions(provider), ...(thinkLevel ? { think: thinkLevel } : {}) };
     const requestBody = nativeOllamaUrl
       ? buildOllamaNativeChatBody({ model: requestModel, messageContent, provider: windowProvider, generation, maxTokens, responseFormat })
       : {
@@ -215,8 +213,7 @@ export function createApiStreamExecutor({
           ...(responseFormat ? { response_format: responseFormat } : {}),
           ...apiGenerationOptions(provider),
           ...openRouterBodyFragment(provider, requestModel),
-          ...(mtplxEffort ? { chat_template_kwargs: { ...apiGenerationOptions(provider).chat_template_kwargs, reasoning_effort: thinkLevel } } : {}),
-          ...(thinkLevel ? { reasoning_effort: thinkLevel } : {}),
+          ...thinkLevelBodyFragment(provider, thinkLevel),
           ...(Number.isInteger(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
         };
     // A host credential pool (#17384) may rotate this request onto another key

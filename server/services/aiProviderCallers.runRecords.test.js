@@ -185,9 +185,10 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
     vi.stubGlobal('fetch', vi.fn(async () => reply('[{"title":"Example phase","description":"d","targetDate":"2098-01-01","order":0}]')));
     const { generateGoalPhases } = await import('./identity/goals.js');
 
-    await generateGoalPhases('g1');
+    await generateGoalPhases('g1', { effort: 'high' });
 
     await expectTrackedRuns({ source: 'goal-phases' });
+    expect((await records())[0].effort).toBe('high');
   });
 
   it('taste-questionnaire: section summary', async () => {
@@ -215,7 +216,7 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
       id: 'example-cli', name: 'Example CLI', type: 'cli', enabled: true, defaultModel: 'example-model', models: ['example-model'],
       command: process.execPath, args: ['-e', `process.stdin.resume().on('end', () => { ${script} })`, '--'],
     });
-    const run = async (action) => (await import('./autobiography.js'))[action]('story-1');
+    const run = async (action, selection) => (await import('./autobiography.js'))[action]('story-1', selection);
     const storedText = async () => {
       const entries = await readdir(runsDir, { recursive: true, withFileTypes: true });
       return (await Promise.all(entries.filter((e) => e.isFile()).map((e) => readFile(join(e.parentPath, e.name), 'utf8')))).join('\n');
@@ -235,6 +236,17 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
       expect(body.temperature).toBeGreaterThan(0);
       await expectTrackedRuns({ source });
       expect(await storedText()).not.toMatch(/lighthouse|curiosity/);
+    });
+
+    it.each(actions)('%s sends the picked effort, else the one saved on the provider', async (action, _source, answer) => {
+      shared.provider = { ...defaultProvider, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'gpt-oss:20b', models: ['gpt-oss:20b'], effort: 'low' };
+      vi.stubGlobal('fetch', vi.fn(async () => reply(answer)));
+
+      await run(action, { effort: 'high' });
+      await run(action);
+
+      expect(globalThis.fetch.mock.calls.map(([, { body }]) => JSON.parse(body).reasoning_effort)).toEqual(['high', 'low']);
+      expect((await records()).map((record) => record.effort).sort()).toEqual(['high', 'low']);
     });
 
     it.each(actions)('%s on a command-line provider', async (action, source, answer, result) => {

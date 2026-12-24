@@ -144,6 +144,22 @@ describe('POST /api/runs — model execution', () => {
     expect(run.provider.defaultModel).toBe('provider-default');
   });
 
+  it.each([
+    ['api', ({ executeApiRun }) => executeApiRun.mock.calls[0][0].effort],
+    ['cli', ({ executeCliRun }) => executeCliRun.mock.calls[0][0].provider.effort],
+    ['tui', ({ executeTuiRun }) => executeTuiRun.mock.calls[0][0].provider.effort],
+  ])('%s: runs with the requested effort, and with the saved one when none is named', async (providerType, sent) => {
+    const { app, runnerService } = makeApp(runData({ providerType, defaultModel: 'provider-default' }));
+    await post(app, { effort: 'high' });
+    expect(runnerService.createRun.mock.calls[0][0].effort).toBe('high');
+    expect(sent(runnerService)).toBe('high');
+
+    vi.clearAllMocks();
+    await post(app);
+    expect(runnerService.createRun.mock.calls[0][0]).not.toHaveProperty('effort');
+    expect(sent(runnerService)).toBeUndefined();
+  });
+
   describe('(b) fallback swap with a configured fallbackModel runs that pinned model', () => {
     const PINNED = 'fallback-pinned-model';
 

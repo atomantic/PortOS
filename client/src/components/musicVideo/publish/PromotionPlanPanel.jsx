@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { CalendarClock, Sparkles } from '../../icons';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { getMusicVideoPromotionPlan, planMusicVideoPromotion, previewMusicVideoPromotionPlan } from '../../../services/apiMusicVideo.js';
 import { formatWeekdayTime } from '../../../lib/formatters.js';
@@ -45,8 +46,7 @@ function PromotionPlanBody({ project }) {
     if (planning || !projectId || state !== 'ready') return;
     setPlanning(true);
     planMusicVideoPromotion(projectId, {
-      ...(selection.providerId ? { providerId: selection.providerId } : {}),
-      ...(selection.model ? { model: selection.model } : {}),
+      ...pickedSelection(selection),
       ...planInput,
     })
       .then((res) => { if (res?.created) setSteps(res.created); })

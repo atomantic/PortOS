@@ -357,7 +357,7 @@ const normalizeDerivedParts = (rawParts) =>
  * set; default is every derivable harmony part. Throws 400 if the song has no
  * base score to derive from.
  */
-export async function deriveRoundParts({ song, partIds, providerId, model } = {}) {
+export async function deriveRoundParts({ song, partIds, providerId, model, effort } = {}) {
   if (!song || typeof song !== 'object') {
     throw new ServerError('A song is required to derive parts', { status: 400, code: 'VALIDATION_ERROR' });
   }
@@ -377,7 +377,7 @@ export async function deriveRoundParts({ song, partIds, providerId, model } = {}
 
   const { sentPrompt: prompt, promptAdditions } = buildDerivePrompt({ song, parts });
   const { text: raw, model: ranModel } = await runPromptThroughProvider({
-    provider, model: selectedModel, prompt, source: 'song-derive-parts',
+    provider, model: selectedModel, effort, prompt, source: 'song-derive-parts',
   });
 
   const parsed = parseOrThrow(raw, isDerivedPartsShape, 'part derivation');

@@ -89,14 +89,11 @@ export const exportDigitalTwin = (format, documentIds = null, includeDisabled = 
 // polish is an explicit provider call that rewrites the draft into first-person.
 export const getAvatarBio = (length = 'persona', options = {}) =>
   request(`/digital-twin/avatar-bio?length=${encodeURIComponent(length)}`, options);
-export const polishAvatarBio = (providerId, model, length = 'persona', options = {}) =>
+// `body` is { length, providerId, model, effort }.
+export const polishAvatarBio = (body, options = {}) =>
   request('/digital-twin/avatar-bio/polish', {
     method: 'POST',
-    body: JSON.stringify({
-      ...(providerId ? { providerId } : {}),
-      ...(model ? { model } : {}),
-      length,
-    }),
+    body: JSON.stringify(body),
     ...options
   });
 
@@ -296,36 +293,32 @@ export const deleteAutobiographyStory = (id, options = {}) => request(`/digital-
   method: 'DELETE',
   ...options
 });
-// `selection` is { providerId, model } from defaultModelSelection(); empty fields fall back to the active provider.
-const autobiographyModelBody = ({ providerId, model } = {}) => JSON.stringify({ providerId: providerId || undefined, model: model || undefined });
-export const generateAutobiographyFollowUps = (storyId, selection, options = {}) =>
+// `selection` holds the picked { providerId, model, effort }; an absent field falls back to the active provider's own.
+export const generateAutobiographyFollowUps = (storyId, selection = {}, options = {}) =>
   request(`/digital-twin/autobiography/stories/${encodeURIComponent(storyId)}/follow-ups`, {
     method: 'POST',
-    body: autobiographyModelBody(selection),
+    body: JSON.stringify(selection),
     ...options
   });
-export const weaveAutobiographyNarrative = (storyId, selection, options = {}) =>
+export const weaveAutobiographyNarrative = (storyId, selection = {}, options = {}) =>
   request(`/digital-twin/autobiography/stories/${encodeURIComponent(storyId)}/weave`, {
     method: 'POST',
-    body: autobiographyModelBody(selection),
+    body: JSON.stringify(selection),
     ...options
   });
-export const evaluateAutobiographyStory = (storyId, selection, options = {}) =>
+export const evaluateAutobiographyStory = (storyId, selection = {}, options = {}) =>
   request(`/digital-twin/autobiography/stories/${encodeURIComponent(storyId)}/evaluate`, {
     method: 'POST',
-    body: autobiographyModelBody(selection),
+    body: JSON.stringify(selection),
     ...options
   });
 
 // Digital Twin - Assessment Analyzer
-export const analyzeAssessment = (content, providerId, model, options = {}) =>
+// `body` is { content, providerId, model, effort }.
+export const analyzeAssessment = (body, options = {}) =>
   request('/digital-twin/interview/analyze', {
     method: 'POST',
-    body: JSON.stringify({
-      content,
-      ...(providerId ? { providerId } : {}),
-      ...(model ? { model } : {}),
-    }),
+    body: JSON.stringify(body),
     ...options
   });
 

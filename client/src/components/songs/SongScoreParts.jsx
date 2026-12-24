@@ -24,6 +24,7 @@ import ScoreSheet from './ScoreSheet.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 import { deriveRoundParts } from '../../services/apiRounds.js';
 import { HARMONY_PARTS, harmonyPartLabel, harmonyPartOrder } from '../../lib/songCraft';
 import { scoreHasMusic } from '../../lib/scoreNotation';
@@ -64,8 +65,7 @@ export default function SongScoreParts({ songId, baseScore = '', baseDirty = fal
   const derive = async () => {
     setDeriving(true);
     const data = await deriveRoundParts(songId, {
-      ...(selection.providerId ? { providerId: selection.providerId } : {}),
-      ...(selection.model ? { model: selection.model } : {}),
+      ...pickedSelection(selection),
     }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not derive harmony parts'); return null; });
     setDeriving(false);

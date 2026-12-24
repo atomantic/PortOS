@@ -55,12 +55,12 @@ describe('AvatarBioTab draft load failure', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const { unmount } = renderTab();
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Refine with AI/i }));
     await screen.findByText('Refined bio');
-    expect(polishAvatarBio).toHaveBeenCalledWith('llm', 'model-a', 'persona', { silent: true });
+    expect(polishAvatarBio).toHaveBeenCalledWith({ length: 'persona', providerId: 'llm', model: 'model-a', effort: 'high' }, { silent: true });
     unmount();
 
     polishAvatarBio.mockClear();
@@ -69,7 +69,7 @@ describe('AvatarBioTab draft load failure', () => {
     expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Refine with AI/i }));
     await screen.findByText('Refined bio');
-    expect(polishAvatarBio).toHaveBeenCalledWith(undefined, undefined, 'persona', { silent: true });
+    expect(polishAvatarBio).toHaveBeenCalledWith({ length: 'persona' }, { silent: true });
   });
 
   it('shows the context chip only when the polish response reports truncation', async () => {

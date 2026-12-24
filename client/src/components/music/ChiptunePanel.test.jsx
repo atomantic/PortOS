@@ -122,7 +122,7 @@ describe('ChiptunePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /revise score/i }));
     await waitFor(() => expect(generateTrackChiptune).toHaveBeenCalledWith(
       'track-1',
-      expect.objectContaining({ providerId: 'anthropic', model: 'claude' }),
+      expect.objectContaining({ providerId: 'anthropic', model: 'claude', effort: 'high' }),
       { silent: true },
     ));
     unmount();

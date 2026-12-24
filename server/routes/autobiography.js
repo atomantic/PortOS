@@ -164,7 +164,7 @@ router.delete('/stories/:id', asyncHandler(async (req, res) => {
  */
 router.post('/stories/:id/evaluate', asyncHandler(async (req, res) => {
   const validated = validateRequest(evaluateStorySchema, req.body);
-  const result = await autobiographyService.evaluateStory(req.params.id, validated.providerId, validated.model);
+  const result = await autobiographyService.evaluateStory(req.params.id, validated);
   if (result.error) {
     throw new ServerError(result.error, { status: 400, code: 'EVALUATION_ERROR' });
   }
@@ -181,7 +181,7 @@ router.post('/stories/:id/evaluate', asyncHandler(async (req, res) => {
  */
 router.post('/stories/:id/follow-ups', asyncHandler(async (req, res) => {
   const validated = validateRequest(generateFollowUpsSchema, req.body);
-  const result = await autobiographyService.generateFollowUps(req.params.id, validated.providerId, validated.model);
+  const result = await autobiographyService.generateFollowUps(req.params.id, validated);
   if (result.error) {
     throw new ServerError(result.error, { status: 400, code: 'FOLLOW_UP_ERROR' });
   }
@@ -194,7 +194,7 @@ router.post('/stories/:id/follow-ups', asyncHandler(async (req, res) => {
  */
 router.post('/stories/:id/weave', asyncHandler(async (req, res) => {
   const validated = validateRequest(weaveNarrativeSchema, req.body);
-  const result = await autobiographyService.weaveChainNarrative(req.params.id, validated.providerId, validated.model);
+  const result = await autobiographyService.weaveChainNarrative(req.params.id, validated);
   if (result.error) {
     throw new ServerError(result.error, { status: 400, code: 'WEAVE_ERROR' });
   }

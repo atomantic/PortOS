@@ -1,7 +1,7 @@
 // Validates manuscript editing, text analysis, and perspective rewrite requests.
 
 import { z } from '../schema/index.js';
-import { providerOverrideShape } from '../arcValidation.js';
+import { effortOverrideSchema, providerOverrideShape } from '../arcValidation.js';
 import { STAGE_OUTPUT_MAX } from './pipelineIssueConfig.js';
 import { MANUSCRIPT_STAGE_IDS } from './pipelineStages.js';
 import { DISMISS_REASONS, MANUSCRIPT_TYPES, REVIEW_RUN_MODES } from './pipelineSeriesConfig.js';
@@ -12,11 +12,12 @@ import { DISMISS_REASONS, MANUSCRIPT_TYPES, REVIEW_RUN_MODES } from './pipelineS
 // (accepted/dismissed untouched). See seedReviewFromFindings.
 export const manuscriptCompletenessSchema = z.object({
   ...providerOverrideShape,
+  effortOverride: effortOverrideSchema,
   mode: z.enum(REVIEW_RUN_MODES).optional(),
 });
 
 // Manuscript editor — review comment operations.
-export const manuscriptFixGenerateSchema = z.object(providerOverrideShape);
+export const manuscriptFixGenerateSchema = z.object({ ...providerOverrideShape, effortOverride: effortOverrideSchema });
 
 const manuscriptFixEditSchema = z.object({
   issueNumber: z.number().int().nullable().optional(),
@@ -69,6 +70,7 @@ export const manuscriptReformatSchema = z.object({
   stageId: z.enum(MANUSCRIPT_TYPES),
   content: z.string().max(STAGE_OUTPUT_MAX),
   ...providerOverrideShape,
+  effortOverride: effortOverrideSchema,
 });
 
 // Full series manuscript in a chosen format (prose / teleplay / comic script).

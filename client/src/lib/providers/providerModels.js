@@ -185,6 +185,13 @@ export const startingModelFor = (provider) => {
   return (options.includes(provider?.defaultModel) ? provider.defaultModel : options[0]) ?? '';
 };
 
+/** The fields of a selection a request names: only the picked ones, so the server chooses the rest. CLIENT-ONLY. */
+export const pickedSelection = ({ providerId, model, effort }) => ({
+  ...(providerId ? { providerId } : {}),
+  ...(model ? { model } : {}),
+  ...(effort ? { effort } : {}),
+});
+
 /** The `{ providerId, model }` a page holds until the user picks one: the first provider, or null when there is none. CLIENT-ONLY. */
 export const startingSelection = (providers) =>
   (providers?.[0] ? { providerId: providers[0].id, model: startingModelFor(providers[0]) } : null);

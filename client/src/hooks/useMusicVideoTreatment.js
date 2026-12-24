@@ -104,14 +104,13 @@ export default function useMusicVideoTreatment({ project, onProjectPatch, replac
     'Failed to save the treatment',
   );
 
-  const compile = ({ useAi, providerId, model }) => {
+  const compile = ({ useAi, ...selection }) => {
     setCompiling(true);
     return enqueue(
       (id, baseRevision) => compileMusicVideoTreatment(id, {
         baseRevision,
         useAi,
-        ...(providerId ? { providerId } : {}),
-        ...(model ? { model } : {}),
+        ...selection,
       }, { silent: true }).then(({ treatment, aiUsed, aiSkippedReason }) => {
         adopt(id, treatment);
         if (id === projectRef.current) setPreview(null);

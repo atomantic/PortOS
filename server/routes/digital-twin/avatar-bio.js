@@ -30,8 +30,8 @@ router.get('/avatar-bio', asyncHandler(async (req, res) => {
  * AI provider (explicit user action).
  */
 router.post('/avatar-bio/polish', asyncHandler(async (req, res) => {
-  const { providerId, model, length } = validateRequest(avatarBioPolishInputSchema, req.body);
-  const result = await digitalTwinService.polishAvatarBio({ providerId, model, length });
+  const data = validateRequest(avatarBioPolishInputSchema, req.body);
+  const result = await digitalTwinService.polishAvatarBio(data);
   res.json(result);
 }));
 

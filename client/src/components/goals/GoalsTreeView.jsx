@@ -28,6 +28,7 @@ import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DE
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { graphMotionSettings } from '../graph3d/GraphScene';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
@@ -373,10 +374,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
     }
   };
 
-  const handleOrganize = () => requestOrganize({
-    ...(selection.providerId ? { providerId: selection.providerId } : {}),
-    ...(selection.model ? { model: selection.model } : {}),
-  });
+  const handleOrganize = () => requestOrganize(pickedSelection(selection));
 
   return (
     <div className="@container/goals h-full flex relative" onKeyDown={handleEscape}>

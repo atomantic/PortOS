@@ -230,6 +230,7 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
       providerId: body.providerId,
       provider,
       model: body.model,
+      effort: body.effort,
       signal,
     })) {
       if (signal.aborted) break;

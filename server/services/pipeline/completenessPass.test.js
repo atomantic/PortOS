@@ -135,14 +135,15 @@ describe('arcPlanner — manuscript completeness + derive-from-manuscript', () =
   it('analyzeManuscriptCompleteness passes withEdits into the prompt ctx and shapes replace', async () => {
     const s = await setupSeries();
     await issuesSvc.createIssue({ seriesId: s.id, title: 'One', arcPosition: 1, stages: { prose: { output: 'The hero walked in. She left.', status: 'ready' } } });
-    stageRunnerSpy = vi.fn(async (template, ctx) => {
+    stageRunnerSpy = vi.fn(async (template, ctx, options) => {
+      expect(options.effortOverride).toBe('high');
       expect(ctx.withEdits).toBe(true);
       return {
         content: { issues: [{ severity: 'high', category: 'arc-gap', issueNumber: 1, anchorQuote: 'She left.', problem: 'abrupt', suggestion: 'add a beat', replace: 'She left, but paused.' }] },
         runId: 'rc', providerId: 'p', model: 'm',
       };
     });
-    const out = await planner.analyzeManuscriptCompleteness(s.id, { withEdits: true });
+    const out = await planner.analyzeManuscriptCompleteness(s.id, { withEdits: true, effortOverride: 'high' });
     expect(out.issues[0].replace).toBe('She left, but paused.');
     expect(out.issues[0].sourceContentHash).toMatch(/^[a-f0-9]{64}$/);
   });

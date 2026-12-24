@@ -39,6 +39,7 @@ import useUserTimezone from '../../hooks/useUserTimezone.js';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
 import { MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 
 // Module-level so useListResource sees a stable fetcher. silent: the pickers
 // render their own inline error + Retry, so the default toast would duplicate it.
@@ -55,7 +56,7 @@ const fetchSubcalendars = async () => {
 };
 
 export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) {
-  const selection = defaultModelSelection(useDefaultModel());
+  const selection = pickedSelection(defaultModelSelection(useDefaultModel()));
   const [savedGoal, setSavedGoal] = useState(null);
   // The mutation response leads until a tree read reaches the same revision.
   // Keep tree-only readings (velocity, feasibility, etc.) until they are recomputed.

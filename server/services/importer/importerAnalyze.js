@@ -76,9 +76,10 @@ const buildTypeFlags = (contentType) => ({
 // FRESH object each call so the parallel canon + arc invocations can't leak
 // bookkeeping state across each other, and keeps the source tag + extended
 // timeout in lock-step across analyze and retry-issues.
-const analyzeLlmOpts = (providerOverride, modelOverride) => ({
+const analyzeLlmOpts = ({ providerOverride, modelOverride, effortOverride }) => ({
   providerOverride,
   modelOverride,
+  effortOverride,
   source: 'importer-analyze',
   returnsJson: true,
   timeoutOverride: ANALYZE_STAGE_TIMEOUT_MS,
@@ -282,7 +283,7 @@ const LOCAL_CLASSIFIER_REASONING = 'Answered by the local decision classifier; n
  *            through to the chat model.
  * The source head reaches the engine and nothing else: it is never logged.
  */
-export async function classifyImportContent({ source, providerOverride, modelOverride } = {}) {
+export async function classifyImportContent({ source, providerOverride, modelOverride, effortOverride } = {}) {
   assertSourceWithinLimit(source);
   const sourceHead = source.slice(0, CLASSIFY_SOURCE_HEAD_CHARS);
   const mode = await resolveOwnTextMode(CONTENT_TYPE_DECISION_ID);
@@ -306,6 +307,7 @@ export async function classifyImportContent({ source, providerOverride, modelOve
   const run = await runStagedLLM('importer-classify', { sourceHead }, {
     providerOverride,
     modelOverride,
+    effortOverride,
     source: 'importer-classify',
     returnsJson: true,
   });
@@ -364,6 +366,7 @@ export async function analyzeImport({
   source,
   providerOverride,
   modelOverride,
+  effortOverride,
   targetIssueCount,
 } = {}) {
   if (!isStr(universeName) || !universeName.trim()) {
@@ -409,7 +412,7 @@ export async function analyzeImport({
   // option). `analyzeLlmOpts` returns a FRESH object each call so a future
   // runner that adds bookkeeping can't leak state across our parallel
   // canon + arc invocations.
-  const buildLlmOpts = () => analyzeLlmOpts(providerOverride, modelOverride);
+  const buildLlmOpts = () => analyzeLlmOpts({ providerOverride, modelOverride, effortOverride });
 
   // Live stage progress (see ANALYZE_STAGES). `runId` lets the client ignore
   // stragglers from a prior run. Emitting is best-effort UI sugar — never let
@@ -627,6 +630,7 @@ export async function retryIssueSplit({
   targetIssueCount,
   providerOverride,
   modelOverride,
+  effortOverride,
 } = {}) {
   assertSourceWithinLimit(source);
   if (!IMPORTER_CONTENT_TYPES.includes(contentType)) {
@@ -644,7 +648,7 @@ export async function retryIssueSplit({
     arcSummary: isStr(arcSummary) && arcSummary.trim() ? arcSummary : `${promptSeriesName} — ${contentType}`,
     targetIssueCount,
     userRequestedCount,
-    llmOpts: analyzeLlmOpts(providerOverride, modelOverride),
+    llmOpts: analyzeLlmOpts({ providerOverride, modelOverride, effortOverride }),
   });
   return { issueProposals: result.issues, method: result.method, runId: result.runId };
 }

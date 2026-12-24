@@ -1261,7 +1261,7 @@ describe('Autobiography - model pick and window refusal', () => {
     setupMocks(makeStoriesData({ stories: [story('short')] }), makeConfigData());
     mockCallProviderAISimple.mockResolvedValue({ text });
 
-    await run('s1', 'pick', 'picked-model');
+    await run('s1', { providerId: 'pick', model: 'picked-model' });
 
     expect(mockGetProviderById).toHaveBeenCalledWith('pick');
     expect(mockCallProviderAISimple.mock.calls[0][0]).toMatchObject({ id: 'pick' });
