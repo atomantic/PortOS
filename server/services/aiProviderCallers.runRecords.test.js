@@ -203,16 +203,60 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
     expect(content.split(CREATIVE_LATITUDE_HEADING)).toHaveLength(2);
   });
 
-  it('autobiography: story evaluation', async () => {
-    await seedJson(join(PATHS.digitalTwin, 'autobiography', 'stories.json'), {
-      version: 1, usedPrompts: [], stories: [{ id: 'story-1', promptText: 'An example question?', content: 'An example story.' }],
+  describe('autobiography: each action runs on the default model of any type', () => {
+    const STORY = 'A lighthouse kept by a borrowed cat';
+    const actions = [
+      ['generateFollowUps', 'autobiography-follow-ups', '["Whose cat?","Which lighthouse?","Why borrowed?"]', { followUps: ['Whose cat?', 'Which lighthouse?', 'Why borrowed?'] }],
+      ['weaveChainNarrative', 'autobiography-weave', 'I kept a lighthouse once.', { narrative: 'I kept a lighthouse once.' }],
+      ['evaluateStory', 'autobiography-evaluate', '{"moves":{"curiosity":{"score":3}}}', { evaluation: expect.objectContaining({ overallScore: expect.any(Number) }) }],
+    ];
+    // A command-line provider whose program is a local script that reads the prompt, so no model is called.
+    const cli = (script) => ({
+      id: 'example-cli', name: 'Example CLI', type: 'cli', enabled: true, defaultModel: 'example-model', models: ['example-model'],
+      command: process.execPath, args: ['-e', `process.stdin.resume().on('end', () => { ${script} })`, '--'],
     });
-    vi.stubGlobal('fetch', vi.fn(async () => reply('{}')));
-    const { evaluateStory } = await import('./autobiography.js');
+    const run = async (action) => (await import('./autobiography.js'))[action]('story-1');
+    const storedText = async () => {
+      const entries = await readdir(runsDir, { recursive: true, withFileTypes: true });
+      return (await Promise.all(entries.filter((e) => e.isFile()).map((e) => readFile(join(e.parentPath, e.name), 'utf8')))).join('\n');
+    };
 
-    await evaluateStory('story-1');
+    beforeEach(() => seedJson(join(PATHS.digitalTwin, 'autobiography', 'stories.json'), {
+      version: 1, usedPrompts: [], stories: [{ id: 'story-1', promptText: 'An example question?', content: STORY, themeLabel: 'Childhood' }],
+    }));
 
-    await expectTrackedRuns({ source: 'autobiography-evaluate' });
+    it.each(actions)('%s on an API provider', async (action, source, answer, result) => {
+      vi.stubGlobal('fetch', vi.fn(async () => reply(answer)));
+
+      expect(await run(action)).toMatchObject(result);
+
+      const body = JSON.parse(globalThis.fetch.mock.calls[0][1].body);
+      expect(body.messages[0].content).toContain(STORY);
+      expect(body.temperature).toBeGreaterThan(0);
+      await expectTrackedRuns({ source });
+      expect(await storedText()).not.toMatch(/lighthouse|curiosity/);
+    });
+
+    it.each(actions)('%s on a command-line provider', async (action, source, answer, result) => {
+      shared.provider = cli(`process.stdout.write(${JSON.stringify(answer)})`);
+
+      expect(await run(action)).toMatchObject(result);
+
+      expect(await records()).toMatchObject([{ source, providerId: 'example-cli', success: true }]);
+      expect(await storedText()).not.toMatch(/lighthouse|curiosity/);
+    });
+
+    it.each(actions)('%s names the command-line provider that failed and tries no other', async (action) => {
+      shared.provider = { ...cli('process.stderr.write("lighthouse"); process.exit(1)'), fallbackProvider: 'example-api' };
+      shared.moreProviders = [defaultProvider];
+      vi.stubGlobal('fetch', vi.fn(async () => reply('{}')));
+
+      expect((await run(action)).error).toMatch(/^Example CLI failed: /);
+
+      expect(await records()).toMatchObject([{ providerId: 'example-cli', success: false }]);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(await storedText()).not.toMatch(/lighthouse/);
+    });
   });
 
   it('jiraReports: narrative status summary', async () => {

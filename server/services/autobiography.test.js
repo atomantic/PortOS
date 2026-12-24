@@ -1112,7 +1112,7 @@ describe('Autobiography - evaluateStory', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     writeFile.mockImplementation(async () => {});
-    mockGetActiveProvider.mockResolvedValue({ id: 'p1', defaultModel: 'm1' });
+    mockGetActiveProvider.mockResolvedValue({ id: 'p1', type: 'api', defaultModel: 'm1' });
     mockCallProviderAISimple.mockResolvedValue({ text: wellFormedAnswer });
   });
 
@@ -1249,8 +1249,8 @@ describe('Autobiography - model pick and window refusal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     writeFile.mockImplementation(async () => {});
-    mockGetProviderById.mockResolvedValue({ id: 'pick', defaultModel: 'default-model' });
-    mockGetActiveProvider.mockResolvedValue({ id: 'active', defaultModel: 'default-model' });
+    mockGetProviderById.mockResolvedValue({ id: 'pick', type: 'api', defaultModel: 'default-model' });
+    mockGetActiveProvider.mockResolvedValue({ id: 'active', type: 'api', defaultModel: 'default-model' });
   });
 
   it.each([
@@ -1275,7 +1275,7 @@ describe('Autobiography - model pick and window refusal', () => {
     ['evaluateStory', evaluateStory]
   ])('%s refuses a story over the model window with its character count', async (_name, run) => {
     const content = 'x'.repeat(50_000);
-    mockGetActiveProvider.mockResolvedValue({ id: 'small', defaultModel: 'm', contextWindow: 4_096 });
+    mockGetActiveProvider.mockResolvedValue({ id: 'small', type: 'api', defaultModel: 'm', contextWindow: 4_096 });
     setupMocks(makeStoriesData({ stories: [story(content)] }), makeConfigData());
 
     const failure = await run('s1').catch((e) => e);
@@ -1355,7 +1355,7 @@ describe('Autobiography - recently shown prompts', () => {
 describe('Autobiography - result stamps', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetActiveProvider.mockResolvedValue({ id: 'p1', defaultModel: 'm1' });
+    mockGetActiveProvider.mockResolvedValue({ id: 'p1', type: 'api', defaultModel: 'm1' });
   });
 
   it('dates follow-ups from before the run, so an edit made mid-run is newer', async () => {
