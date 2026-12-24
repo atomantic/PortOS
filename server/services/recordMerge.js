@@ -390,8 +390,9 @@ const requireResolved = (conflicts) => {
 
 /**
  * Merge two duplicate universes. `dryRun` returns a preview without writing.
- * On execute: writes the unioned survivor, re-points the loser's child series
- * + media collection, then tombstones the loser.
+ * On execute: writes the unioned survivor, re-points the loser's child series,
+ * media collection and catalog links, then tombstones the loser. A loser whose
+ * deletion would be refused is refused before the first write.
  */
 export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { dryRun = false, fieldOverrides = {} } = {}) {
   if (!survivorId || !loserId || survivorId === loserId) {
@@ -414,6 +415,10 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
     return { survivorId, loserId, preview: { ...survivor, ...record }, conflicts, autoResolved, unionSummary, cascade };
   }
   requireResolved(conflicts);
+
+  // Whatever would refuse the loser's deletion refuses here, while nothing is written yet.
+  const { moveUniversePrimitives } = await import('./catalog/catalogPrimitives.js');
+  await moveUniversePrimitives(loserId, survivorId, { rehearse: true });
 
   // 1. Write the unioned survivor (mutator form bypasses the literal-patch
   //    imageRef / reference-sheet preservation guards — our union already has
@@ -460,7 +465,8 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
     });
   }
 
-  // 4. Tombstone the loser (children re-pointed → guard passes).
+  // 4. Move the catalog links, then tombstone the loser (children re-pointed → guard passes).
+  await moveUniversePrimitives(loserId, survivorId);
   await deleteUniverse(loserId);
 
   console.log(`🧬 mergeUniverses: folded ${loserId} into ${survivorId} (${cascade.seriesToRepoint.length} series re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
