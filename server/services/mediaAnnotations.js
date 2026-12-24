@@ -36,6 +36,22 @@ function emitLocalChange(key) {
   }
 }
 
+// Told of every like or dislike of a media item, given or taken back here or on another machine of the user:
+// `{ key, rating, note, before, at }`, with a null `rating` for one taken back and the rating of the same author before.
+const ratingListeners = new Set();
+export function onMediaRating(fn) {
+  ratingListeners.add(fn);
+  return () => ratingListeners.delete(fn);
+}
+function emitRating(key, before, after, at) {
+  const [was, rating] = [before?.rating ?? null, after?.rating ?? null];
+  if (was === rating && (!rating || before.note === after.note)) return;
+  for (const fn of ratingListeners) {
+    Promise.resolve(fn({ key, rating, note: after?.note ?? '', before: was, at }))
+      .catch((err) => console.error(`❌ The rating of ${key} was saved but did not reach the idea it belongs to: ${err.message}`));
+  }
+}
+
 const isValidIsoTimestamp = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 
 function sanitizeAuthorEntry(raw) {
@@ -196,6 +212,7 @@ export async function mergePeerAnnotations(payload) {
       ? payload.annotations : {};
     const all = await readAnnotations();
     const changed = [];
+    const ratings = [];
     const clampUpdatedAtTo = Date.now();
     for (const [key, rawEntry] of Object.entries(incoming)) {
     if (!isValidKey(key)) continue;
@@ -225,16 +242,19 @@ export async function mergePeerAnnotations(payload) {
         delete all[key].authors[peerInstanceId];
         if (Object.keys(all[key].authors).length === 0) delete all[key];
         changed.push(key);
+        ratings.push([key, prior, null, incomingUpdatedAt]);
       }
       continue;
     }
     if (!all[key]) all[key] = { authors: {} };
     all[key].authors[peerInstanceId] = sane;
     changed.push(key);
+    ratings.push([key, prior, sane, incomingUpdatedAt]);
     }
     if (changed.length > 0) {
       await atomicWrite(STATE_PATH, { annotations: all });
     }
+    for (const rating of ratings) emitRating(...rating);
     const projections = new Map();
     for (const key of changed) {
       projections.set(key, projectForLocal(all[key]?.authors, localInstanceId));
@@ -302,7 +322,8 @@ function applyLocalPatch(all, key, patch, flags, { localInstanceId, authorName, 
   else all[key] = { authors: nextAuthors };
 }
 
-export async function setAnnotation(key, patch) {
+/** `quiet` leaves out `onMediaRating`, for a rating that already is one of the item's sketch. */
+export async function setAnnotation(key, patch, { quiet = false } = {}) {
   if (!isValidKey(key)) throw codedError(`Invalid key: ${key}`, ERR_VALIDATION);
   const flags = validatePatch(patch);
 
@@ -317,9 +338,11 @@ export async function setAnnotation(key, patch) {
     }
 
     const next = { ...all };
-    applyLocalPatch(next, key, patch, flags, { localInstanceId, authorName, now: new Date().toISOString() });
+    const now = new Date().toISOString();
+    applyLocalPatch(next, key, patch, flags, { localInstanceId, authorName, now });
     await atomicWrite(STATE_PATH, { annotations: next });
     emitLocalChange(key);
+    if (!quiet) emitRating(key, all[key]?.authors[localInstanceId], next[key]?.authors[localInstanceId], now);
 
     return projectForLocal(next[key]?.authors, localInstanceId);
   });
@@ -366,6 +389,7 @@ export async function setAnnotationsBulk(keys, patch) {
     }
     await atomicWrite(STATE_PATH, { annotations: next });
     emitLocalChange(uniqueKeys);
+    for (const key of uniqueKeys) emitRating(key, all[key]?.authors[localInstanceId], next[key]?.authors[localInstanceId], ctx.now);
 
     const entries = {};
     for (const key of uniqueKeys) {

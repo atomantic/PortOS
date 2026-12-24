@@ -128,6 +128,28 @@ describe('mediaAnnotations service (multi-author)', () => {
     expect(all['image:c.png']).toBeUndefined();
   });
 
+  it('tells of each like or dislike given or taken back, here or on another machine, and of no other change', async () => {
+    const heard = [];
+    const stop = svc.onMediaRating((change) => { heard.push(change); });
+    const peer = (entry, minute) => svc.mergePeerAnnotations({ instanceId: 'peer-1', authorName: 'Sam', annotations: {
+      'image:a.png': { starred: false, note: '', ...entry, updatedAt: `2026-01-01T00:0${minute}:00.000Z` },
+    } });
+    await peer({ starred: true }, 1);
+    await peer({ starred: true, rating: 'good', note: 'More fog' }, 2);
+    await peer({ rating: 'good', note: 'More fog' }, 3);
+    await peer({}, 4);
+    await svc.setAnnotation('image:a.png', { starred: true });
+    await svc.setAnnotation('image:a.png', { rating: 'bad' });
+    await svc.setAnnotation('image:a.png', { rating: 'good' }, { quiet: true });
+    await svc.setAnnotationsBulk(['image:a.png', 'image:b.png'], { rating: null });
+    stop();
+    expect(heard.map(({ key, rating, note, before }) => [key, rating, note, before])).toEqual([
+      ['image:a.png', 'good', 'More fog', null], ['image:a.png', null, '', 'good'],
+      ['image:a.png', 'bad', '', null], ['image:a.png', null, '', 'good'],
+    ]);
+    expect(heard[0].at).toBe('2026-01-01T00:02:00.000Z');
+  });
+
   it('setAnnotation preserves peer authors when local entry is pruned', async () => {
     fileStore.set(STATE_PATH, {
       annotations: {
