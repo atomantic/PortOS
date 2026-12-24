@@ -12,7 +12,7 @@ import { tasteSectionAppearance } from './tasteSectionAppearance';
 
 export default function TasteReviewView({
   section, reviewResponses, loadingReview, reviewError, onBack, onRetry,
-  providersResource, selectedProvider, onSaveAnswer,
+  providersResource, selectedProvider, onSaveAnswer, onAnswerChanged,
   generatingSummary, onGenerateSummary, resetting, confirmingReset,
   onRequestReset, onConfirmReset, onCancelReset, exitConfirm, ref,
 }) {
@@ -53,7 +53,7 @@ export default function TasteReviewView({
       ) : (
         <div className="space-y-4">
           {reviewResponses.map((r) => (
-            <TasteReviewAnswer key={r.questionId} response={r} onSave={onSaveAnswer} />
+            <TasteReviewAnswer key={r.questionId} response={r} onSave={onSaveAnswer} onChanged={onAnswerChanged} />
           ))}
 
           {section?.summary && (

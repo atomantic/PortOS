@@ -108,7 +108,13 @@ export default function TasteTab({ onRefresh }) {
   else if (activeSection) view = loadingQuestion || loadingPersonalized ? 'loading' : currentQuestion?.questionId ?? 'done';
   const viewRef = useSwapFocus(view);
 
-  const draft = useDraftExit(!!activeSection && !submitting && answer.trim() !== '');
+  // The questions whose answer has an open, changed edit in the review.
+  const [changedAnswers, setChangedAnswers] = useState([]);
+  const handleAnswerChanged = useCallback((questionId, changed) => {
+    setChangedAnswers(prev => changed ? [...prev, questionId] : prev.filter(id => id !== questionId));
+  }, []);
+
+  const draft = useDraftExit(changedAnswers.length > 0 || (!!activeSection && !submitting && answer.trim() !== ''));
 
   const loadProfile = useCallback(async () => {
     setProfileError(null);
@@ -348,8 +354,10 @@ export default function TasteTab({ onRefresh }) {
         reviewResponses={reviewResponses}
         loadingReview={loadingReview}
         reviewError={reviewError}
-        onBack={exitReview}
+        // A typed answer to the session's question is still there after Back; an open edit is not.
+        onBack={() => changedAnswers.length > 0 ? draft.leave(exitReview) : exitReview()}
         onSaveAnswer={saveReviewAnswer}
+        onAnswerChanged={handleAnswerChanged}
         onRetry={() => handleReviewSection(reviewSection)}
         providersResource={providersResource}
         selectedProvider={selectedProvider}

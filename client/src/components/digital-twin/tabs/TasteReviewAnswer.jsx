@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import BrailleSpinner from '../../BrailleSpinner';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
@@ -7,7 +7,7 @@ import TasteContextSources from './TasteContextSources';
 // The server's limit (`tasteAnswerInputSchema`).
 const ANSWER_LIMIT = 10000;
 
-export default function TasteReviewAnswer({ response: r, onSave }) {
+export default function TasteReviewAnswer({ response: r, onSave, onChanged }) {
   const questionId = useId();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -15,6 +15,13 @@ export default function TasteReviewAnswer({ response: r, onSave }) {
   const [error, setError] = useState(null);
   // The editor focuses itself; this returns the keyboard to Edit when it closes.
   const editRef = useSwapFocus(editing);
+
+  const changed = editing && !saving && draft.trim() !== r.answer.trim();
+  useEffect(() => {
+    if (!changed) return undefined;
+    onChanged(r.questionId, true);
+    return () => onChanged(r.questionId, false);
+  }, [changed, onChanged, r.questionId]);
 
   const startEditing = () => {
     setDraft(r.answer);

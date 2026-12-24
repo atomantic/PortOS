@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinEnrichQuestion: vi.fn(),
@@ -302,4 +302,54 @@ describe('NextActionBanner keyboard focus', () => {
     await press('Skip');
     expect(await screen.findByRole('button', { name: /Generate a follow-up question/ })).toHaveFocus();
   });
+});
+
+it('asks before Skip, Full enrichment or a link drops a typed answer, and not after a submit', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinEnrichQuestion.mockImplementation(async (category, _provider, _model, skipped = []) => ({
+    questionId: `q${skipped.length}`, question: `Question ${skipped.length}?`, questionIndex: skipped.length,
+  }));
+  submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/digital-twin/overview']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/digital-twin/overview" element={<NextActionBanner gaps={GAPS} status={{}} traits={{ openness: 0.5 }} />} />
+        <Route path="*" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const answer = () => screen.findByLabelText('Your answer');
+  const skip = () => screen.getByRole('button', { name: 'Skip' });
+  await user.type(await answer(), 'A lake.');
+  for (const control of [skip(), screen.getByRole('button', { name: /Full enrichment/ }), screen.getByRole('link', { name: 'Leave' })]) {
+    await user.click(control);
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(await answer()).toHaveValue('A lake.');
+  }
+  expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
+
+  await user.click(skip());
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  await screen.findByText('Question 1?');
+  await user.type(await answer(), 'A river.');
+  await user.click(screen.getByRole('button', { name: /Submit/ }));
+  await waitFor(() => expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(3));
+  expect(await answer()).toHaveValue('');
+  await user.click(screen.getByRole('button', { name: /Full enrichment/ }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
+});
+
+it('lets the user leave after the answer to a generated question was discarded', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue(null);
+  getDigitalTwinEnrichQuestion.mockResolvedValue({ questionId: 'g1', question: 'A generated follow-up?', isGenerated: true });
+  const user = userEvent.setup();
+  renderBanner({ gaps: [GAPS[0]] });
+  await user.type(await screen.findByLabelText('Your answer'), 'A lake.');
+  await user.click(screen.getByRole('button', { name: 'Skip' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  await user.click(await screen.findByRole('button', { name: /Generate a follow-up question/ }));
+  expect(await screen.findByLabelText('Your answer')).toHaveValue('');
 });
