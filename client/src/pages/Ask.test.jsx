@@ -378,13 +378,24 @@ describe('Ask', () => {
     expect(sidebar).toHaveClass('hidden', 'md:block');
     unmount();
 
-    listAskConversations.mockRejectedValueOnce(new Error('Storage unavailable'));
+    listAskConversations
+      .mockRejectedValueOnce(new Error('Storage unavailable'))
+      .mockResolvedValueOnce({
+        conversations: [{ id, title: 'Recovered reflection', mode: 'ask', turnCount: 1 }],
+      });
     showAsk();
 
     const errorAlert = await screen.findByRole('alert');
     expect(errorAlert).toHaveTextContent('Storage unavailable');
+    expect(screen.getByText('Conversations (load failed)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conversations/ })).not.toBeInTheDocument();
     const errorSidebar = document.getElementById('ask-conversations-sidebar');
     expect(errorSidebar).toHaveClass('block', 'md:block');
     expect(errorSidebar).not.toHaveClass('hidden');
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const recoveredToggle = await screen.findByRole('button', { name: /Conversations \(1\)/ });
+    expect(recoveredToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('ask-conversations-sidebar')).toHaveClass('hidden', 'md:block');
   });
 });

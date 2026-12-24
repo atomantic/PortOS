@@ -882,27 +882,30 @@ export default function Ask() {
     >
       {showMobileSidebarToggle && (
         <div className="md:hidden shrink-0 border-b border-port-border bg-port-card px-3 py-1.5 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setMobileSidebarOpen((open) => !open)}
-            aria-expanded={mobileSidebarOpen || listState === 'error'}
-            aria-controls="ask-conversations-sidebar"
-            className="min-h-[44px] flex-1 inline-flex items-center justify-between gap-2 px-2 py-1 rounded-md text-xs font-medium text-port-text hover:bg-port-border/40 transition-colors"
-          >
-            <span className="inline-flex items-center gap-1.5 truncate">
-              <MessageCircle size={14} className="text-port-accent shrink-0" />
-              <span>
-                {listState === 'error'
-                  ? 'Conversations (load failed)'
-                  : `Conversations (${conversations.length})`}
+          {listState === 'error' ? (
+            <div className="min-h-[44px] flex-1 inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-port-text truncate">
+              <MessageCircle size={14} className="text-port-accent shrink-0" aria-hidden="true" />
+              <span className="truncate">Conversations (load failed)</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen((open) => !open)}
+              aria-expanded={mobileSidebarOpen}
+              aria-controls="ask-conversations-sidebar"
+              className="min-h-[44px] flex-1 inline-flex items-center justify-between gap-2 px-2 py-1 rounded-md text-xs font-medium text-port-text hover:bg-port-border/40 transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <MessageCircle size={14} className="text-port-accent shrink-0" aria-hidden="true" />
+                <span>Conversations ({conversations.length})</span>
               </span>
-            </span>
-            <ChevronDown
-              size={14}
-              aria-hidden="true"
-              className={`shrink-0 text-port-text-muted transition-transform ${(mobileSidebarOpen || listState === 'error') ? 'rotate-180' : ''}`}
-            />
-          </button>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`shrink-0 text-port-text-muted transition-transform ${mobileSidebarOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          )}
           {conversationId && (
             <button
               type="button"
