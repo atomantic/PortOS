@@ -130,7 +130,7 @@ export default function MediaHistory() {
   const filtersAndToolsId = useId();
   const [selected, setSelected] = useState([]); // video ids
   const [compareMode, setCompareMode] = useState(false);
-  const [compareKeys, setCompareKeys] = useState([]); // media keys, in pick order
+  const [comparePickedItems, setComparePickedItems] = useState([]); // picked media items, in pick order
   const [comparing, setComparing] = useState(false);
   const [stitching, setStitching] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
@@ -160,7 +160,8 @@ export default function MediaHistory() {
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
   // This page lists visible items only, so a hidden one leaves the list; a new
   // image copy cannot match a video-size filter.
-  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes });
+  const dropComparePick = useCallback((item) => setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key)), []);
+  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes, onRemoved: dropComparePick });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
@@ -169,18 +170,19 @@ export default function MediaHistory() {
     if (collectionId && event?.id === collectionId) refresh();
   }, { reconcile: rereadCollections });
 
-  const toggleCompareKey = useCallback((key) => {
-    setCompareKeys((keys) => keys.includes(key) ? keys.filter((x) => x !== key) : [...keys, key]);
+  const toggleComparePick = useCallback((item) => {
+    setComparePickedItems((picks) => picks.some((pick) => pick.key === item.key) ? picks.filter((pick) => pick.key !== item.key) : [...picks, item]);
   }, []);
   const exitCompare = useCallback(() => {
     setCompareMode(false);
-    setCompareKeys([]);
+    setComparePickedItems([]);
     setComparing(false);
   }, []);
-  // Resolve picks to the rows still on screen: a deleted or filtered-out pick drops out of the pair.
+  // A pick stays in the pair when search or a filter takes its row off screen: the kept item stands in for it.
+  // Deletion removes it (dropComparePick); hiding does not.
   const comparePicks = useMemo(
-    () => compareKeys.map((key) => items.find((it) => it.key === key)).filter(Boolean),
-    [compareKeys, items],
+    () => comparePickedItems.map((pick) => items.find((it) => it.key === pick.key) ?? pick),
+    [comparePickedItems, items],
   );
   const comparePair = comparablePair(comparePicks);
 
@@ -489,7 +491,7 @@ export default function MediaHistory() {
                 : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
             }`}
           >
-            <Columns className="w-3.5 h-3.5" /> {compareMode ? `Cancel Compare (${compareKeys.length})` : 'Select to compare'}
+            <Columns className="w-3.5 h-3.5" /> {compareMode ? `Cancel Compare (${comparePicks.length})` : 'Select to compare'}
           </button>
             </>
           )}
@@ -636,10 +638,10 @@ export default function MediaHistory() {
               const inStitch = stitchMode && it.kind === 'video';
               const inVerify = verifyMode && it.kind === 'image';
               const order = inStitch ? selected.indexOf(it.id) : inVerify ? selectedVerify.indexOf(it.filename)
-                : compareMode ? compareKeys.indexOf(it.key) : -1;
+                : compareMode ? comparePicks.findIndex((pick) => pick.key === it.key) : -1;
               return {
                 onClick: inStitch ? () => toggleSelect(it.id) : inVerify ? () => toggleSelectVerify(it.filename)
-                  : compareMode ? () => toggleCompareKey(it.key) : undefined,
+                  : compareMode ? () => toggleComparePick(it) : undefined,
                 selected: order !== -1,
                 selectionLabel: order !== -1 ? order + 1 : null,
                 disabled: (stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image'),
