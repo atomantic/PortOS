@@ -15,7 +15,7 @@ import { startVideoFromStoryboard } from '../../services/apiStoryboards.js';
 import { storyboardVideoPlan } from '../../../../server/lib/storyboard/storyboardVideo.js';
 import { ASPECT_RATIOS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
 import { GEMINI_OMNI_WEB_MODEL } from '../../../../server/lib/geminiWebVideo.js';
-import { productionFormatIssue } from '../../../../server/lib/video/videoFormats.js';
+import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import StoryboardVideoShots from './StoryboardVideoShots.jsx';
 import { listUniverseNames } from '../../services/apiUniverseBuilder.js';
 import { listPipelineSeriesNames } from '../../services/apiPipeline.js';
@@ -75,7 +75,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
   const select = (key, label, choices, loadFailure = null) => <><label htmlFor={`video-draft-${key}`} className="block text-sm">{label}<select id={`video-draft-${key}`} className={fieldClass} value={form[key] || ''} onChange={e => change(key, e.target.value)}>{choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>{loadFailure}</>;
   const exactTarget = plan ? plan.totalSeconds : Math.min(Number(form.max), Math.max(Number(form.min), project?.targetDurationSeconds ?? Number(form.max)));
   const overLimit = isTextOverLimit(form.userStory, STORY_LIMIT) || isTextOverLimit(form.styleSpec, STYLE_LIMIT);
-  const formatIssue = form.aspectRatio && productionFormatIssue({ ...project, aspectRatio: form.aspectRatio }, { mode: form.videoMode, modelId: form.backendModelId });
+  const formatIssue = videoFormatIssue(form.videoMode, form.aspectRatio);
   const save = async () => {
     if (overLimit) return;
     if (!form.name?.trim()) { setTab('brief'); toast.error('Name is required'); return; }
