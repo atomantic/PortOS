@@ -45,6 +45,7 @@ import {
   addDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const PROGRESS = 'digital-twin:test-progress';
 const passed = (model) => ({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed' }], model });
@@ -441,4 +442,16 @@ describe('TestTab adding generated tests to the suite (#26128)', () => {
     expect(screen.getByRole('button', { name: 'Add all' })).toBeDisabled();
     expect(screen.queryByText(/No tests yet/)).toBeNull();
   });
+});
+
+it('moves keyboard focus from Add to suite to the text that takes its place', async () => {
+  const draft = (testName) => ({ testName, category: 'values', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' });
+  generateDigitalTwinTests.mockResolvedValue({ tests: [draft('First'), draft('Second')] });
+  addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 2 }]);
+  const user = userEvent.setup();
+  render(<MemoryRouter><TestTab onRefresh={vi.fn()} /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'alpha' }));
+  await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
+  await pressControl(user, await screen.findByRole('button', { name: 'Add to suite: First' }));
+  expect(await screen.findByText('In the suite as test 2')).toHaveFocus();
 });

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ vi.mock('../../ui/Toast');
 vi.mock('../../../hooks/useChartColors.js', () => ({ default: () => ({}) }));
 
 import PersonalityTab from './PersonalityTab.jsx';
+import { pressControl } from '../../../test/pressControl.js';
 
 const RUN = { runId: 'run-1', providerId: 'p1', model: 'model-a', timestamp: '2026-01-01T00:00:00.000Z' };
 
@@ -51,4 +53,15 @@ describe('PersonalityTab Past Runs delete confirmation', () => {
     expect(api.deleteModelPersonalityResult).toHaveBeenCalledTimes(1);
     expect(api.deleteModelPersonalityResult).toHaveBeenCalledWith('run-1');
   });
+});
+
+it('moves keyboard focus to the list of past runs after a delete', async () => {
+  api.getModelPersonalityHistory.mockResolvedValue([RUN, { ...RUN, runId: 'run-2', model: 'model-b' }]);
+  api.deleteModelPersonalityResult.mockResolvedValue({});
+  const user = userEvent.setup();
+  render(<MemoryRouter><PersonalityTab /></MemoryRouter>);
+  await pressControl(user, await screen.findByRole('button', { name: /^Delete model-a/ }));
+  await pressControl(user, screen.getByRole('button', { name: 'Delete Run' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Delete model-a/ })).toBeNull());
+  expect(screen.getByRole('group', { name: 'Past runs' })).toHaveFocus();
 });

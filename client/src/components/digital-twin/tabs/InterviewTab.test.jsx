@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -24,6 +25,7 @@ vi.mock('../../ui/Toast');
 
 import { analyzeAssessment, getDigitalTwinEnrichProgress, getDigitalTwinGaps, saveDigitalTwinImport } from '../../../services/apiDigitalTwin.js';
 import InterviewTab from './InterviewTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 const renderTab = () => render(<MemoryRouter><InterviewTab /></MemoryRouter>);
 
@@ -179,4 +181,24 @@ describe('InterviewTab suggested replacements', () => {
     await waitFor(() => expect(screen.queryByText('# New')).toBeNull());
     expect(saveDigitalTwinImport).toHaveBeenLastCalledWith('interview', { ...doc, replaces: true }, { silent: true });
   });
+});
+
+it('moves keyboard focus to the suggested documents after a save, and to the results after the last one', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+  getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  saveDigitalTwinImport.mockResolvedValue({ document: {} });
+  const doc = (title) => ({ filename: `${title}.md`, title, content: `# ${title}` });
+  analyzeAssessment.mockResolvedValue({ analysisResult: { suggestedDocuments: [doc('First'), doc('Second')] }, gaps: [] });
+  const user = userEvent.setup();
+  renderTab();
+  fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+  await pressControl(user, (await screen.findAllByRole('button', { name: 'Save' }))[0]);
+  await waitFor(() => expect(screen.queryByText('# First')).toBeNull());
+  expect(screen.getByRole('group', { name: 'Suggested documents' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByText('# Second')).toBeNull());
+  expect(screen.getByRole('group', { name: 'Analysis results' })).toHaveFocus();
 });

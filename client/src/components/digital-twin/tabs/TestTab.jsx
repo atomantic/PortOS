@@ -22,6 +22,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { uuidv4 } from '../../../lib/uuid';
 
 import ValuesAlignmentPanel from './ValuesAlignmentPanel';
@@ -275,7 +276,10 @@ export default function TestTab({ onRefresh }) {
     setGeneratedTests(prev => prev.map(test => (
       chosen.includes(test) ? { ...test, suiteTestId: added[chosen.indexOf(test)]?.testId } : test
     )));
+    setLastAdded(added[0]?.testId);
   }, { errorMessage: 'Could not add to the suite' });
+  const [lastAdded, setLastAdded] = useState(null);
+  const addedRef = useSwapFocus(lastAdded);
   const unsavedTests = generatedTests.filter(test => !test.suiteTestId);
   const atModelLimit = selectedProviders.length >= MAX_MODELS_PER_TEST_RUN;
 
@@ -524,7 +528,7 @@ export default function TestTab({ onRefresh }) {
                 )}
                 <div className="mt-3 flex justify-end">
                   {test.suiteTestId ? (
-                    <span className="flex items-center gap-1 text-sm text-port-success">
+                    <span ref={test.suiteTestId === lastAdded ? addedRef : undefined} className="flex items-center gap-1 text-sm text-port-success">
                       <CheckCircle className="w-4 h-4" aria-hidden="true" /> In the suite as test {test.suiteTestId}
                     </span>
                   ) : (

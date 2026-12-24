@@ -32,6 +32,7 @@ import { modelOrProviderDefault, providerModelOptions } from '../../../lib/provi
 import ProviderModelSelector from '../../ProviderModelSelector';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 // Pure helpers are exported for unit tests (PersonalityTab.test.jsx).
 
@@ -191,6 +192,8 @@ export default function PersonalityTab() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  // Confirming closes the question at once, and the row goes when the server has deleted the run.
+  const historyRef = useSwapFocus(`${deletingId} ${history.length}`);
   const loading = historyLoading || providersResource.state === 'loading';
 
   // Run configuration
@@ -420,6 +423,7 @@ export default function PersonalityTab() {
       {/* Run controls */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
         <button
+          ref={history.length === 0 ? historyRef : undefined}
           onClick={() => {
                 if (selectedProviders.length) runTest();
                 else toast.error('Select at least one provider/model');
@@ -619,7 +623,7 @@ export default function PersonalityTab() {
       {/* History */}
       {historyError && <ListLoadError what="run history (retry to see past runs)" onRetry={loadData} />}
       {history.length > 0 && (
-        <div className="bg-port-card rounded-lg border border-port-border p-4">
+        <div ref={historyRef} role="group" aria-label="Past runs" className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-1">
             <h2 className="font-semibold text-white flex items-center gap-2">
               <History size={18} />

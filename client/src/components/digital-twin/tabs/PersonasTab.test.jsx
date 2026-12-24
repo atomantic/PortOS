@@ -6,6 +6,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinPersonas: vi.fn(),
   getActiveDigitalTwinPersona: vi.fn(),
   setActiveDigitalTwinPersona: vi.fn(),
+  deleteDigitalTwinPersona: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../../../services/socket', async () => {
@@ -19,7 +20,9 @@ import {
   getDigitalTwinPersonas,
   getActiveDigitalTwinPersona,
   setActiveDigitalTwinPersona,
+  deleteDigitalTwinPersona,
 } from '../../../services/apiDigitalTwin.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const PERSONA = { id: 'persona-1', name: 'Example Persona', instructions: 'Be brief.' };
 
@@ -77,5 +80,46 @@ describe('PersonasTab change events', () => {
     await act(async () => { socket.emit('digital-twin:changed', {}); });
 
     expect(await screen.findByText('Synced Persona')).toBeInTheDocument();
+  });
+});
+
+describe('PersonasTab keyboard focus', () => {
+  const button = (name, index = 0) => screen.getAllByRole('button', { name })[index];
+
+  it('opens Edit on the name and returns to the same Edit button', async () => {
+    const user = userEvent.setup();
+    render(<PersonasTab />);
+    await screen.findByText('Example Persona');
+    await pressControl(user, button(/^Edit persona/));
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    await pressControl(user, button('Cancel'));
+    expect(button(/^Edit persona/)).toHaveFocus();
+  });
+
+  it('returns to Delete after Cancel, keeps the question after a failure and goes to the list after a delete', async () => {
+    getDigitalTwinPersonas.mockResolvedValue([PERSONA, { ...PERSONA, id: 'persona-2', name: 'Second Persona' }]);
+    const user = userEvent.setup();
+    render(<PersonasTab />);
+    await screen.findByText('Example Persona');
+    await pressControl(user, button(/^Delete persona/));
+    await pressControl(user, button('Cancel'));
+    expect(button(/^Delete persona/)).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    deleteDigitalTwinPersona.mockRejectedValueOnce(new Error('offline'));
+    await pressControl(user, button('Delete'));
+    expect(button('Delete')).toHaveFocus();
+    deleteDigitalTwinPersona.mockResolvedValueOnce({});
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText('Example Persona')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Personas' })).toHaveFocus();
+  });
+
+  it('leaves focus alone after a mouse click', async () => {
+    const user = userEvent.setup();
+    render(<PersonasTab />);
+    await screen.findByText('Example Persona');
+    await user.click(button(/^Edit persona/));
+    expect(screen.getByLabelText('Name')).not.toHaveFocus();
   });
 });

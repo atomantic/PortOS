@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -38,6 +39,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import OverviewTab from './OverviewTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 const STATUS = { documentCount: 2, healthScore: 50, enabledDocuments: 2, documentsByCategory: {} };
 const renderTab = () => render(
@@ -350,4 +352,14 @@ describe('OverviewTab first run', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Create Your Digital Twin' })).toBeInTheDocument();
   });
+});
+
+it('returns keyboard focus to the Settings button after Save', async () => {
+  updateDigitalTwinSettings.mockResolvedValue({});
+  const user = userEvent.setup();
+  renderTab();
+  await pressControl(user, await screen.findByRole('button', { name: 'Settings' }));
+  await pressControl(user, screen.getByRole('button', { name: 'Save Settings' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
 });

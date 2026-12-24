@@ -5,6 +5,7 @@ import { Pin, PinOff, ThumbsDown, ThumbsUp, Trash2 } from '../../icons';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import useAsyncAction from '../../../hooks/useAsyncAction';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { formatDateShort } from '../../../lib/formatters';
 
 export const MEMORY_DOMAINS = [
@@ -89,13 +90,14 @@ export function TasteEntryRow({ entry, open, onToggle, onSave, onDelete }) {
   const { Icon, label, tone } = KINDS[entry.kind] || KINDS.like;
   const panelId = useId();
   const deleteRef = useRef(null);
+  const toggleRef = useSwapFocus(open);
   const [confirming, setConfirming] = useState(false);
   const [pin, pinning] = useAsyncAction(() => onSave({ pinned: !entry.pinned }));
   const [remove, removing] = useAsyncAction(onDelete);
 
   return (
     <li className="border-b border-port-border/50 last:border-0">
-      <button type="button" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={onToggle}
+      <button ref={toggleRef} type="button" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={onToggle}
         className="flex min-h-[44px] w-full items-start gap-3 py-2.5 text-left text-sm text-port-text hover:text-port-accent">
         <Icon size={15} className={`mt-0.5 shrink-0 ${tone}`} aria-label={label} />
         <span className="min-w-0 flex-1 break-words leading-relaxed">{entry.text}</span>

@@ -15,6 +15,7 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import TwinProviderPicker from './TwinProviderPicker.jsx';
 import RunAgainAlert from './RunAgainAlert';
 
@@ -46,6 +47,8 @@ export default function ListEnrichment({
   const [items, setItems] = useState(() => [mkItem()]);
   const [loadingItems, setLoadingItems] = useState(true);
   const [itemsError, setItemsError] = useState(null);
+  const [removedIndex, setRemovedIndex] = useState(0);
+  const afterRemoveRef = useSwapFocus(items.length);
 
   // Analysis state
   const [analyzing, setAnalyzing] = useState(false);
@@ -95,6 +98,7 @@ export default function ListEnrichment({
   const removeItem = (index) => {
     if (items.length > 1) {
       setItems(items.filter((_, i) => i !== index));
+      setRemovedIndex(Math.min(index, items.length - 2));
     }
   };
 
@@ -222,6 +226,7 @@ export default function ListEnrichment({
             >
               {items.length > 1 && (
                 <button
+                  ref={index === removedIndex ? afterRemoveRef : undefined}
                   onClick={() => removeItem(index)}
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 text-gray-500 hover:text-red-400 opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   title="Remove" aria-label="Remove"
@@ -236,6 +241,7 @@ export default function ListEnrichment({
                   labelClassName="text-xs text-gray-500 uppercase tracking-wider mb-1 block"
                 >
                   <input
+                    ref={items.length === 1 ? afterRemoveRef : undefined}
                     type="text"
                     value={item.title}
                     onChange={(e) => updateItem(index, 'title', e.target.value)}

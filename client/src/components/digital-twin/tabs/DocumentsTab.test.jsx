@@ -26,6 +26,7 @@ import {
   deleteDigitalTwinDocument,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import { pressControl } from '../../../test/pressControl.js';
 
 const Where = () => <div data-testid="where">{useLocation().search}</div>;
 const renderTab = (onRefresh = vi.fn(), entry = '/digital-twin/documents') => render(<MemoryRouter initialEntries={[entry]}><DocumentsTab onRefresh={onRefresh} /><Where /></MemoryRouter>);
@@ -313,5 +314,37 @@ describe('DocumentsTab document stored with an unknown category', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: /^(Yes|Confirm|Delete)$/ }));
     expect(deleteDigitalTwinDocument).toHaveBeenCalledWith('doc-1');
+  });
+});
+
+describe('DocumentsTab keyboard focus', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue(DOC);
+  });
+
+  it('goes to the text after Save and after Discard changes', async () => {
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    const editor = await screen.findByLabelText('Soul document');
+    await user.type(editor, ' edited');
+    updateDigitalTwinDocument.mockResolvedValueOnce({ ...DOC, content: 'original edited' });
+    await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+    expect(editor).toHaveFocus();
+    await user.type(editor, '!');
+    await pressControl(user, screen.getByRole('button', { name: 'Discard changes' }));
+    expect(editor).toHaveFocus();
+  });
+
+  it('goes to Back to list when a document opens on a narrow window, and back to the document', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const user = userEvent.setup();
+    renderTab();
+    await pressControl(user, await screen.findByRole('button', { name: /Core Values/ }));
+    expect(await screen.findByRole('button', { name: 'Back to list' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: /Core Values/ })).toHaveFocus();
+    vi.unstubAllGlobals();
   });
 });

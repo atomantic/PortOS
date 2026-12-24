@@ -4,6 +4,7 @@ import { Link } from '../../../lib/router/index.js';
 import { Target, Plus, Check, Clock, AlertTriangle, Activity, ChevronRight } from '../../icons';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import {
   getGoals,
   getLongevity,
@@ -99,6 +100,10 @@ export default function GoalsTab({ onRefresh }) {
     }
   };
 
+  const hasBirthDate = !!goalsData?.birthDate;
+  const showBirthDateForm = !goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate);
+  const birthDateButtonRef = useSwapFocus(showBirthDateForm);
+
   if (loading) {
     return <StackedCardsSkeleton label="Loading goals" cards={2} />;
   }
@@ -109,7 +114,6 @@ export default function GoalsTab({ onRefresh }) {
 
   const activeGoals = goalsData?.goals?.filter(g => g.status === 'active') || [];
   const completedGoals = goalsData?.goals?.filter(g => g.status === 'completed') || [];
-  const hasBirthDate = !!goalsData?.birthDate;
   const hasLongevity = !!longevity?.derivedAt;
   const timeHorizons = longevity?.timeHorizons;
 
@@ -134,6 +138,7 @@ export default function GoalsTab({ onRefresh }) {
             )}
             {hasBirthDate && (
               <button
+                ref={birthDateButtonRef}
                 type="button"
                 onClick={() => setShowBirthDate(!showBirthDate)}
                 aria-expanded={showBirthDate}
@@ -146,7 +151,7 @@ export default function GoalsTab({ onRefresh }) {
           </div>
         </div>
 
-        {!goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate) && (
+        {showBirthDateForm && (
           <div id="goals-birth-date-form" className="flex flex-wrap gap-2 mb-3">
             <input
               type="date"

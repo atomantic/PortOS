@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FileText, Save, RefreshCw } from '../icons';
 import { saveDigitalTwinImport } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // The documents left after `saved` was written: a second suggestion under the
 // same filename now replaces it.
@@ -24,6 +25,7 @@ const withKeys = (documents) => {
 // `onChange` receives an updater for the parent's document list.
 export default function SuggestedDocuments({ source, documents, onChange }) {
   const [saving, setSaving] = useState(false);
+  const listRef = useSwapFocus(documents.length);
 
   const handleSave = async (doc) => {
     setSaving(true);
@@ -43,7 +45,7 @@ export default function SuggestedDocuments({ source, documents, onChange }) {
   };
 
   return (
-    <div className="space-y-3">
+    <div ref={listRef} role="group" aria-label="Suggested documents" className="space-y-3">
       {withKeys(documents).map(({ doc, key }) => {
         const Icon = doc.replaces ? RefreshCw : Save;
         return (
