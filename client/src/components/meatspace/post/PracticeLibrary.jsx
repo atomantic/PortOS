@@ -126,7 +126,7 @@ export default function PracticeLibrary({ config, onBack }) {
                 </div>
               </div>
               {group.to && (
-                <Link to={group.to} className="flex items-center gap-1 text-xs text-port-accent hover:underline shrink-0">
+                <Link to={group.to} className="flex items-center gap-1 text-xs text-port-accent hover:underline shrink-0 pointer-coarse:min-h-11">
                   Open {group.label} <ArrowRight size={12} />
                 </Link>
               )}

@@ -113,7 +113,7 @@ export default function MemoryRecordCard({
                 <h2 className="font-medium text-white">
                   <button
                     onClick={() => navigate(`${basePath}/ideas/${encodeURIComponent(record.id)}${search}`)}
-                    className="text-left hover:text-port-accent"
+                    className="text-left hover:text-port-accent pointer-coarse:min-h-11"
                     aria-label={`Read ${record.title || 'idea'}`}
                   >
                     {record.title}

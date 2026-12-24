@@ -84,7 +84,7 @@ export default function LinkQuickAddForm({ onCreated }) {
         aria-expanded={Boolean(showDetails)}
         type="button"
         onClick={() => setShowDetails((v) => !v)}
-        className="mt-2 flex items-center gap-1 text-xs text-gray-400 hover:text-white transition-colors"
+        className="mt-2 flex items-center gap-1 text-xs text-gray-400 hover:text-white transition-colors pointer-coarse:min-h-11"
       >
         {showDetails ? <ChevronUp aria-hidden="true" size={12} /> : <ChevronDown aria-hidden="true" size={12} />}
         {showDetails ? 'Hide link details' : 'Add title, note & tags (optional)'}

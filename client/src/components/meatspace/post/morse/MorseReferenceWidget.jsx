@@ -149,7 +149,7 @@ export function KeyPad({ keying }) {
         <div className="text-xs font-medium text-gray-400 uppercase tracking-wide">Practice Key</div>
         <button
           onClick={keying.clear}
-          className="flex items-center gap-1 text-[11px] text-gray-500 hover:text-port-error transition-colors"
+          className="flex items-center gap-1 text-[11px] text-gray-500 hover:text-port-error transition-colors pointer-coarse:min-h-11 pointer-coarse:px-2"
         >
           <Eraser size={11} /> Clear
         </button>

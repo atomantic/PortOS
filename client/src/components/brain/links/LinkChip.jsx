@@ -35,7 +35,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, reorderContr
       )}
       <LinkLabel
         {...(hasSafeUrl ? { href: link.url, target: '_blank', rel: 'noopener noreferrer', draggable: false } : {})}
-        className="flex items-center gap-1.5 min-w-0 flex-1 text-sm text-gray-200 hover:text-white"
+        className="flex items-center gap-1.5 min-w-0 flex-1 text-sm text-gray-200 hover:text-white pointer-coarse:min-h-11"
         title={link.url}
       >
         {favicon && !iconFailed ? (

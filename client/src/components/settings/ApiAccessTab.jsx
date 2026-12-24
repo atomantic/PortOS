@@ -163,7 +163,7 @@ export function ApiAccessTab() {
           password while leaving the rest open. Only read/synthesis endpoints are public;
           config and control endpoints always require the password.
         </p>
-        <Link to="/api-reference/catalog" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">
+        <Link to="/api-reference/catalog" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline pointer-coarse:min-h-11">
           Browse all APIs <ExternalLink size={11} />
         </Link>
       </div>
@@ -391,7 +391,7 @@ export function ApiAccessTab() {
           <button
             type="button"
             onClick={loadSpec}
-            className="inline-flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-xs rounded-lg"
+            className="inline-flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-xs rounded-lg pointer-coarse:min-h-11"
           >
             <RefreshCw size={12} /> Refresh
           </button>
@@ -400,7 +400,7 @@ export function ApiAccessTab() {
           Machine-readable description of every exposed API. Served at{' '}
           <code className="text-port-accent">/api/api-docs/openapi.json</code>.
         </p>
-        <Link to="/api-reference/rest" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline">
+        <Link to="/api-reference/rest" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11">
           Open rendered reference <ExternalLink size={11} />
         </Link>
         {spec ? (
