@@ -20,6 +20,7 @@ import {
   resolveFableLoomProtagonistPresence,
   validateAudioOccupancy,
 } from './fableLoomPlayback.js';
+import { resolveSceneClips } from './fableLoomClips.js';
 import { characterIdentityPackReadiness } from '../story/storyBible.js';
 import { isNonBlankStr } from '../textUtils.js';
 
@@ -476,8 +477,7 @@ function evaluateNodeVoiceContinuity({
 }
 
 function evaluateHoldLoopAudio({ node, assets, push }) {
-  if (!Array.isArray(assets.holdLoopVideoHistoryIds)) return;
-  for (const holdId of assets.holdLoopVideoHistoryIds) {
+  for (const holdId of resolveSceneClips(node).holds) {
     const occ = assets.audioOccupancy?.[holdId];
     if (!occ) continue;
     const validated = validateAudioOccupancy(occ);

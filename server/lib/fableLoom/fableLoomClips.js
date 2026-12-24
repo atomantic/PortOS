@@ -11,7 +11,7 @@
  */
 
 /** A cut moves on by itself and an ending has nowhere to go. Every other scene waits for a choice. */
-const sceneTakesChoice = (node) => !node?.isEnding && node?.playbackMode !== 'cut';
+export const sceneTakesChoice = (node) => !node?.isEnding && node?.playbackMode !== 'cut';
 
 /**
  * `{ entry, holds, exits }`: the main clip, the loops played while the viewer decides, and the clip
