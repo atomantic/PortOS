@@ -263,8 +263,6 @@ export async function claimProgrammaticCron(taskType, now, { hasActiveTask } = {
   });
 }
 
-export const claimMusicVideoAutopilotCron = (now, options) => claimProgrammaticCron('music-video-autopilot', now, options);
-
 /** Consume one clock slot before probing GitHub, even if there is no eligible work. */
 export async function claimIssueBatchCron(appId, now, { hasActiveTask } = {}) {
   const taskType = 'claim-issue';

@@ -1792,7 +1792,6 @@ describe('shown times match what the queue path dispatches', () => {
   it.each([
     ['no app takes it', 'do-release', { enabled: false }],
     ['its only app is on demand', 'do-release', { enabled: true, interval: 'on-demand' }],
-    ['it is an app-less handler', 'universe-bible-images', { enabled: false }],
     ['it is a shipped drain no app takes', 'branch-reconcile', { enabled: false }],
   ])('reports no automatic run on the card when %s', async (_name, type, override) => {
     useApps(['app-1'], override, type)

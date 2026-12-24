@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { PROGRAMMATIC_SCHEDULED_TASK_TYPES } from '../../lib/taskTargetScope.js';
 
 const f = vi.hoisted(() => ({
   tasks: [], prepare: null,
@@ -453,8 +454,43 @@ describe('"Run after" outside the queue pass', () => {
 
     await tick('01T08:00');
 
-    expect(emitLog.mock.calls.filter(([, message]) => message.startsWith('quality-audit-batch:')))
-      .toEqual([['info', 'quality-audit-batch: Choose a provider and model']]);
+    await vi.waitFor(() => expect(emitLog.mock.calls.filter(([, message]) => message.startsWith('quality-audit-batch:')))
+      .toEqual([['info', 'quality-audit-batch: Choose a provider and model']]));
+  });
+
+  // Goes through the registered list, so a new programmatic type without a clock run fails here.
+  it.each(PROGRAMMATIC_SCHEDULED_TASK_TYPES)('starts %s once at its clock time with its saved settings', async taskType => {
+    const { taskMetadata } = taskSchedule.DEFAULT_TASK_INTERVALS[taskType];
+    install({ [taskType]: { ...daily(8), taskMetadata, providerId: 'example-provider', model: 'example-model', effort: 'low' } });
+    at('01T07:30');
+    expect((await taskSchedule.getScheduleStatus()).tasks[taskType].status.nextRunAt).toBe('2026-06-01T08:00:00.000Z');
+    expect((await taskSchedule.getUpcomingTasks()).map(row => row.taskType)).toEqual([taskType]);
+    runScheduledHandler.mockClear();
+
+    await Promise.all([tick('01T08:00'), tick('01T08:00')]);
+    await tick('01T08:00');
+
+    expect(runScheduledHandler).toHaveBeenCalledExactlyOnceWith({
+      taskType, params: taskMetadata,
+      job: { providerId: 'example-provider', model: 'example-model', effort: 'low', executionOptions: undefined },
+    });
+    expect(f.tasks).toEqual([]);
+  });
+
+  it('starts no programmatic task that has no clock time', async () => {
+    install(Object.fromEntries(PROGRAMMATIC_SCHEDULED_TASK_TYPES.map(type => [type, { type: 'on-demand', enabled: true }])));
+    runScheduledHandler.mockClear();
+    await tick('01T08:00');
+    expect(runScheduledHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not hold the scheduler while a programmatic run works', async () => {
+    install({ 'universe-bible-describe': daily(8), 'feature-ideas': { ...daily(8), runAfter: [] } }, {}, ['feature-ideas']);
+    let finishRun;
+    runScheduledHandler.mockReturnValueOnce(new Promise(resolve => { finishRun = resolve; }));
+    await tick('01T08:00');
+    expect(active()).toEqual(['feature-ideas']);
+    finishRun({ dispatched: true, summary: 'Described 1 bible entry' });
   });
 
   it('claims a claim-issue batch slot only once the dependency has finished', async () => {

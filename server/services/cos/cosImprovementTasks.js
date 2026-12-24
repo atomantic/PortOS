@@ -15,7 +15,7 @@ import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
-import { isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
+import { isProgrammaticScheduledTaskType, isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
 import { onDemandRequestMetadata } from '../../lib/scheduledStepOrigin.js';
 import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
@@ -136,6 +136,17 @@ export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, 
   return { existingTaskTypes, appsWithPendingImprovement, blockedTaskTypes, appsWithBlockedImprovement };
 }
 
+/**
+ * Run one claimed handler. The scheduler does not wait for it: a run can take an
+ * hour, and the next clock check is only armed once the current one ends.
+ */
+async function runClaimedHandler(taskType, { taskMetadata, providerId, model, effort, executionOptions }) {
+  const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
+  const outcome = await runScheduledHandler({ taskType, params: taskMetadata, job: { providerId, model, effort, executionOptions } });
+  // A skipped run has already used its clock slot, so its reason must be visible.
+  emitLog('info', `${taskType}: ${outcome.summary || outcome.reason}`);
+}
+
 export async function queueDueInstallWideImprovementTasks({
   dueTasks,
   now = Date.now(),
@@ -154,27 +165,11 @@ export async function queueDueInstallWideImprovementTasks({
   // The schedule views read the same predicate, so they cannot promise a run
   // without an app that this lane would not make.
   const runnable = dueTasks.filter(({ taskType }) => isQueuedWithoutApp(taskType));
-  const autopilot = 'music-video-autopilot';
-  if (runnable.some(({ taskType, reason }) => taskType === autopilot && reason === TASK_READINESS_REASON.CRON_DUE)) {
-    const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
-    const config = await taskSchedule.claimMusicVideoAutopilotCron(now, { hasActiveTask });
-    if (config) {
-      // This programmatic task never becomes a CoS task or uses an agent slot.
-      const outcome = await runScheduledHandler({ taskType: autopilot, params: config.taskMetadata });
-      emitLog(outcome.dispatched ? 'info' : 'debug', `${autopilot}: ${outcome.summary || outcome.reason}`);
-    }
-  }
-
-  const qualityBatch = 'quality-audit-batch';
-  if (runnable.some(({ taskType, reason }) => taskType === qualityBatch && reason === TASK_READINESS_REASON.CRON_DUE)) {
-    const config = await taskSchedule.claimProgrammaticCron(qualityBatch, now, { hasActiveTask });
-    if (config) {
-      const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
-      const outcome = await runScheduledHandler({ taskType: qualityBatch, params: config.taskMetadata,
-        job: { providerId: config.providerId, model: config.model, effort: config.effort, executionOptions: config.executionOptions } });
-      // A skipped run has already used its clock slot, so its reason must be visible.
-      emitLog('info', `${qualityBatch}: ${outcome.summary || outcome.reason}`);
-    }
+  // PortOS runs these itself: no CoS task and no agent slot.
+  for (const { taskType, reason } of runnable) {
+    if (!isProgrammaticScheduledTaskType(taskType) || reason !== TASK_READINESS_REASON.CRON_DUE) continue;
+    const config = await taskSchedule.claimProgrammaticCron(taskType, now, { hasActiveTask });
+    if (config) runClaimedHandler(taskType, config).catch(err => console.error(`❌ ${taskType} could not run: ${err.message}`));
   }
 
   let queued = 0;
