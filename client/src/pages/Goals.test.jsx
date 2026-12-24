@@ -161,3 +161,13 @@ describe('Goals tree read', () => {
     expect(getGoalsTree).toHaveBeenCalledTimes(2);
   });
 });
+
+it.each([
+  [['active', undefined, 'completed', 'abandoned'], '2 active of 4 goals'],
+  [['active'], '1 active goal'],
+])('counts the active goals beside the title for %j', async (statuses, text) => {
+  const flat = statuses.map((status, i) => ({ ...parent, id: `g-${i}`, status }));
+  getGoalsTree.mockReset().mockResolvedValueOnce({ roots: flat, flat });
+  render(<MemoryRouter initialEntries={['/goals/list']}><Routes><Route path="/goals/:tab/:goalId?" element={<Goals />} /></Routes></MemoryRouter>);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+});
