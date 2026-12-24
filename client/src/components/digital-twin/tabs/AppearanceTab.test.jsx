@@ -80,6 +80,19 @@ describe('AppearanceTab saving the identity document (#26622)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The model response could not be parsed');
   });
 
+  it('asks before the photo and the unsaved document go, and not after the document is saved', async () => {
+    await analyzed();
+    const user = userEvent.setup();
+    const remove = () => user.click(screen.getByRole('button', { name: 'Remove photo' }));
+    await remove();
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByLabelText('Identity document')).toHaveValue('# Example');
+    await user.click(screen.getByRole('button', { name: 'Save as identity document' }));
+    await screen.findByRole('button', { name: 'Saved' });
+    await remove();
+    expect(screen.queryByLabelText('Identity document')).toBeNull();
+  });
+
   it('says that the document exists and offers Replace', async () => {
     await analyzed({ replaces: true });
     expect(screen.getByText(NOTICE)).toBeInTheDocument();

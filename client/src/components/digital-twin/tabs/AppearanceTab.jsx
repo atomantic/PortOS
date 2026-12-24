@@ -12,6 +12,8 @@ import { analyzeIdentityImage, saveIdentityImageDocument } from '../../../servic
 import toast from '../../ui/Toast';
 import VisionProviderPicker from '../../universe/VisionProviderPicker';
 import FilePickerButton from '../../ui/FilePickerButton';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../../lib/fileUpload';
 
@@ -41,6 +43,7 @@ export default function AppearanceTab({ onRefresh }) {
   const [docDraft, setDocDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const draft = useDraftExit(docDraft.trim() !== '' && !saved && !saving);
 
   const handleFile = (file) => {
     if (!file) return;
@@ -120,6 +123,13 @@ export default function AppearanceTab({ onRefresh }) {
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
+      <UnsavedChangesConfirm
+        guard={draft.exit}
+        question="Discard the identity document that you did not save?"
+        cancelText="Keep it"
+        label="Discard the unsaved identity document"
+        onDiscard={draft.discard}
+      />
       {/* Inputs */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
         <div className="flex items-start gap-3 mb-4">
@@ -168,7 +178,7 @@ export default function AppearanceTab({ onRefresh }) {
                 <button
                   ref={photoRef}
                   type="button"
-                  onClick={clearImage}
+                  onClick={() => draft.leave(clearImage)}
                   disabled={analyzing}
                   aria-label="Remove photo"
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 bg-port-bg/90 border border-port-border rounded-full text-gray-300 hover:text-white disabled:opacity-50"
@@ -181,7 +191,7 @@ export default function AppearanceTab({ onRefresh }) {
 
           <div className="flex justify-end">
             <button
-              onClick={handleAnalyze}
+              onClick={() => draft.leave(handleAnalyze)}
               disabled={analyzing || !imageDataUrl || !vision?.providerId || !vision.model || vision.loading}
               className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
             >
