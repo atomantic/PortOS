@@ -288,7 +288,8 @@ export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projec
  * Save the scene's beats (#25622; the Animator writes them) when they parse and play: every actor and
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
- * grows to hold them (one second after the last beat ends), never shrinks.
+ * grows to hold them (one second after the last beat ends), never shrinks; with a soundtrack
+ * its length is fixed, and beats that end after it are refused.
  * Returns `{ saved, changed, findings, end, revision }`; nothing is written when any finding
  * is an error, or when `signal` (a stopped run) aborted while the write waited its turn. With
  * `expectedRevision` (the world.json an agent's answer was made from) nothing is written when the
@@ -312,12 +313,17 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = 
   const next = { ...data, beats: parsed.data };
   const plan = planBeats(next);
   if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings: plan.findings, end: plan.end, revision: null };
+  const { requireFilmProject, patchFilmProject } = await film();
+  const { timeline, audio } = (await requireFilmProject(project.scene.filmId)).film ?? {};
+  // A soundtrack sets the timeline's length, so the beats have to fit it.
+  if (audio?.filename && plan.end > timeline.durationSec) {
+    return { saved: false, changed: false, end: plan.end, revision: null, findings: [{ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
+      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(timeline.durationSec.toFixed(2))} s).` }] };
+  }
   signal?.throwIfAborted();
   const revision = await writeWorldData(owner, next);
-  const { requireFilmProject, patchFilmProject } = await film();
-  const timeline = (await requireFilmProject(project.scene.filmId)).film?.timeline;
   const needed = Math.ceil(plan.end + 1);
-  if (timeline && needed > timeline.durationSec) {
+  if (timeline && !audio?.filename && needed > timeline.durationSec) {
     await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
   }
   return { saved: true, changed: false, findings: plan.findings, end: plan.end, revision };
