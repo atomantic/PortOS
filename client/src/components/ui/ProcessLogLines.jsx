@@ -1,5 +1,6 @@
 // Displays process log entries and stream status with logs, status, onRetry, and showTimestamps.
 
+import { memo } from 'react';
 import { entryKey } from '../../lib/entryKey';
 import { formatTimeOfDaySeconds } from '../../lib/formatters';
 
@@ -33,6 +34,20 @@ function UnavailableNotice({ detail, onRetry }) {
   );
 }
 
+// The rows and the list are memoized: a flush adds a few lines to up to 2000, and a page around the log renders on every CPU sample.
+const LogLine = memo(function LogLine({ log, showTimestamps, timestampGap }) {
+  return (
+    <div className={`py-0.5 whitespace-pre-wrap break-all ${log.type === 'stderr' ? 'text-port-error' : 'text-gray-300'}`}>
+      {showTimestamps && (
+        <span className={`text-gray-600 ${timestampGap}`}>
+          {formatTimeOfDaySeconds(log.timestamp)}
+        </span>
+      )}
+      {log.line}
+    </div>
+  );
+});
+
 /**
  * Renders a PM2 process's log lines (the body of a log pane).
  *
@@ -52,7 +67,7 @@ function UnavailableNotice({ detail, onRetry }) {
  * @param {boolean} [props.showTimestamps=false] Prefix each line with its local time.
  * @param {string} [props.timestampGap='mr-2'] Spacing after the timestamp.
  */
-export default function ProcessLogLines({ logs, status, statusDetail, onRetry, showTimestamps = false, timestampGap = 'mr-2' }) {
+export default memo(function ProcessLogLines({ logs, status, statusDetail, onRetry, showTimestamps = false, timestampGap = 'mr-2' }) {
   const unavailable = isUnavailable(status);
   if (logs.length === 0) {
     if (unavailable) return <UnavailableNotice detail={statusDetail} onRetry={onRetry} />;
@@ -64,19 +79,9 @@ export default function ProcessLogLines({ logs, status, statusDetail, onRetry, s
   }
 
   const rows = logs.map(log => (
-    <div
-      key={entryKey(log)}
-      className={`py-0.5 whitespace-pre-wrap break-all ${log.type === 'stderr' ? 'text-port-error' : 'text-gray-300'}`}
-    >
-      {showTimestamps && (
-        <span className={`text-gray-600 ${timestampGap}`}>
-          {formatTimeOfDaySeconds(log.timestamp)}
-        </span>
-      )}
-      {log.line}
-    </div>
+    <LogLine key={entryKey(log)} log={log} showTimestamps={showTimestamps} timestampGap={timestampGap} />
   ));
   return unavailable
     ? <>{rows}<UnavailableNotice detail={statusDetail} onRetry={onRetry} /></>
     : rows;
-}
+});
