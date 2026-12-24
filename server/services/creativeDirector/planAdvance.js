@@ -463,12 +463,15 @@ async function runPlanStep(project, step) {
   // unhandled rejection.
   const targetAbility = project.directive?.constraints?.targetAbility;
   const budgetCap = project.directive?.constraints?.budgetCap;
+  // The commission form's Episodes number, enforced by the server so the planner can't widen it.
+  const episodeCount = targetAbility === 'series' ? project.directive.constraints.generation?.episodeCount : null;
   const dispatch = await loadLateBoundService('creativeToolRegistry')
     .then(({ dispatchCreativeTool }) => dispatchCreativeTool(resolvedStep.toolName, resolvedStep.args, {
       projectId,
       ...(project.workspace === 'video' ? { videoStepId: step.stepId } : {}),
       ...(targetAbility ? { targetAbility } : {}),
       ...(budgetCap != null ? { budgetCap } : {}),
+      ...(episodeCount ? { episodeCount } : {}),
     }))
     .catch((err) => ({ ok: false, threw: true, error: err.message }));
   return settlePlanStepDispatch(projectId, resolvedStep, run?.runId, dispatch);
