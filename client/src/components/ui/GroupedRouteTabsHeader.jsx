@@ -150,10 +150,17 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
   const navRef = useRef(null);
   const pickedTab = useRef(null);
 
+  // Close the menu in the render that changes the tab. An effect would also run after
+  // the first render and undo a click that came before it.
+  const [shownTab, setShownTab] = useState(activeTab);
+  if (shownTab !== activeTab) {
+    setShownTab(activeTab);
+    setOpenGroup(null);
+  }
+
   // Picking a tab from a menu removes both the menu and its button, because that
   // group moves into the row. Keep the keyboard user's place on the picked tab.
   useEffect(() => {
-    setOpenGroup(null);
     if (pickedTab.current === activeTab && document.activeElement === document.body) {
       navRef.current?.querySelector('a[aria-current="page"]')?.focus();
     }
