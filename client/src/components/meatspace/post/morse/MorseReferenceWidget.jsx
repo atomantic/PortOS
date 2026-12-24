@@ -39,9 +39,9 @@ function TreeNodeLabel({ x, depth, node, currentPath }) {
         fontSize={11}
         fontWeight={matched ? 700 : 400}
         className={`font-mono ${
-          matched ? 'fill-white' :
+          matched ? 'fill-port-on-accent' :
           onPath ? 'fill-port-accent' :
-          display ? 'fill-gray-300' : 'fill-gray-700'
+          display ? 'fill-port-text' : 'fill-port-text-muted'
         }`}
       >
         {label}

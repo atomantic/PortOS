@@ -170,7 +170,7 @@ export default function MonthView({ accounts }) {
                             style={eventChipStyle(evColor, theme?.mode)}
                           >
                             {!event.isAllDay && (
-                              <span className="text-gray-500 mr-1">
+                              <span className="mr-1">
                                 {new Date(event.startTime).toDateString() === dayStr
                                   ? formatTimeOfDay(event.startTime) : 'Continues'}
                               </span>

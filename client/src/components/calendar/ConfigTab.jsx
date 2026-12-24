@@ -442,9 +442,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                       {subcals.map(sc => (
                         <div
                           key={sc.calendarId}
-                          className={`flex flex-wrap items-center justify-between gap-2 py-1.5 px-2 rounded ${
-                            sc.dormant ? 'opacity-50' : ''
-                          }`}
+                          className="flex flex-wrap items-center justify-between gap-2 py-1.5 px-2 rounded"
                         >
                           <div className="flex items-center gap-2 min-w-0 flex-1">
                             <SubcalendarColor

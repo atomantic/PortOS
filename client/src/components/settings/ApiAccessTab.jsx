@@ -36,7 +36,7 @@ const exampleCurl = (card, baseUrl) => {
 };
 
 const Toggle = ({ id, checked, onChange, label, hint, disabled }) => (
-  <div className={`flex items-start gap-3 ${disabled ? 'opacity-50' : ''}`}>
+  <div className="flex items-start gap-3">
     <input
       id={id}
       aria-label={label}
@@ -44,10 +44,10 @@ const Toggle = ({ id, checked, onChange, label, hint, disabled }) => (
       checked={checked}
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
-      className="w-4 h-4 mt-0.5 shrink-0"
+      className="w-4 h-4 mt-0.5 shrink-0 disabled:opacity-50"
     />
     <label htmlFor={id} className={`flex flex-col min-w-0 flex-1 ${disabled ? '' : 'cursor-pointer'}`}>
-      <span className="text-sm text-white">{label}</span>
+      <span className={`text-sm ${disabled ? 'text-port-text-muted' : 'text-port-text'}`}>{label}</span>
       {hint && <span className="text-xs text-gray-500">{hint}</span>}
     </label>
   </div>

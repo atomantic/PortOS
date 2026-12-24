@@ -232,7 +232,7 @@ export default function ReviewTab({ accounts = [] }) {
                     isConfirmed
                       ? 'bg-port-success/5 border-port-success/30'
                       : isSkipped
-                        ? 'bg-gray-900/50 border-gray-700 opacity-60'
+                        ? 'bg-port-bg border-port-border'
                         : 'bg-port-card border-port-border'
                   }`}
                 >
