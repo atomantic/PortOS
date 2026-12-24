@@ -8,7 +8,6 @@
  * disk (data/image-to-3d/<id>/model.glb) and is referenced by path.
  */
 
-import { randomUUID } from 'node:crypto';
 import { query } from '../../lib/db.js';
 import { createJsonRowStore, rowToModel } from '../modelStore.js';
 import { failedAttemptPatch, isPublishedOnDisk } from './lastGoodResult.js';
@@ -34,7 +33,7 @@ export async function listGeneratingModelSummaries() {
 export async function createModel(input) {
   const now = new Date().toISOString();
   const model = {
-    id: `image3d-${randomUUID()}`,
+    id: input.id,
     schemaVersion: 1,
     name: input.name,
     target: input.target,

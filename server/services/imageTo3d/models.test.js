@@ -80,6 +80,7 @@ import { isTrellis2Installed, runTrellis2Generate } from './trellis2.js';
 import { claimHeavyLocalJob, heavyJobClaimEvents } from '../../lib/heavyJobClaim.js';
 import { prepareSourceImage } from './sourceKeying.js';
 import { prepareLocalMemory } from '../localMemory.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 import * as store from './db.js';
 import { isPublishedOnDisk } from './lastGoodResult.js';
 import { drainActivityNotesForTests } from '../systemActivityNotify.js';
@@ -150,6 +151,14 @@ describe('image-to-3D model orchestration', () => {
   it('rejects an unknown target', async () => {
     await expect(createModel({ name: 'Beacon', filename: 'example.png', target: 'nope' }))
       .rejects.toMatchObject({ status: 400, code: 'UNKNOWN_TARGET' });
+  });
+
+  it('writes no draft for a request that an update refuses', async () => {
+    store.createModel.mockResolvedValue(draftRecord());
+    const admit = vi.spyOn(maintenance, 'admit').mockImplementation(() => { throw Object.assign(new Error('held'), { status: 503 }); });
+    await expect(createModel({ name: 'Beacon', filename: 'example.png' })).rejects.toMatchObject({ status: 503 });
+    expect(store.createModel).not.toHaveBeenCalled();
+    admit.mockRestore();
   });
 
   it('rejects a duplicate generate while already generating', async () => {
