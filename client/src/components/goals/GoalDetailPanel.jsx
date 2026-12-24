@@ -5,6 +5,7 @@ import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import AddToThreadButton from '../threads/AddToThreadButton';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../hooks/useDraftExit.js';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
@@ -53,6 +54,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   const s = useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh });
   const { goal } = s;
   const editGuard = useUnsavedChangesGuard(s.isEditDirty && !s.saving);
+  const workDraft = useDraftExit(s.hasUnsavedWork);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const editRef = useSwapFocus(s.editing);
@@ -137,6 +139,14 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
         question="Discard your unsaved goal edits?"
         label="Discard unsaved goal edits"
         onDiscard={() => { s.setEditing(false); editGuard.proceed(); }}
+      />
+
+      <UnsavedChangesConfirm
+        guard={workDraft.exit}
+        question="Discard the proposed plan or progress note that you did not save?"
+        cancelText="Keep it"
+        label="Discard unsaved goal work"
+        onDiscard={workDraft.discard}
       />
 
       {s.editing ? (

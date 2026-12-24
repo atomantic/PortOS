@@ -340,6 +340,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     if (timeBlocksLeft) {
       toast.warning(`Goal deleted. ${plural(timeBlocksLeft, 'time block')} ${timeBlocksLeft === 1 ? 'stays' : 'stay'} in Google Calendar because it is not connected.`);
     }
+    // Nothing is left to save them for.
+    setProposedPhases(null);
+    setProposedDecomposition(null);
+    resetProgressForm();
     onClose();
     onRefresh();
   };
@@ -566,11 +570,12 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     return ids;
   };
 
+  const hasUnsavedWork = Boolean(proposedPhases?.length || proposedDecomposition?.length || progressForm.note.trim());
   const isEditDirty = editing && (JSON.stringify(form) !== editSnapshot.current || tagInput.trim() !== '');
 
   return {
     goal,
-    editing, setEditing, saving, isEditDirty,
+    editing, setEditing, saving, isEditDirty, hasUnsavedWork,
     form, setForm,
     tagInput, setTagInput,
     newMilestone, setNewMilestone,
