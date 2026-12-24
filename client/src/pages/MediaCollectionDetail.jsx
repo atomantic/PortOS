@@ -238,7 +238,7 @@ function MediaCollectionDetailContent() {
 
   // Per-card trash deletes the underlying file (matches MediaHistory). To
   // unfile an item from a single collection without deleting it, the user
-  // either un-checks the current collection via the folder+ menu, or selects
+  // either un-checks the current collection via **Add to collection**, or selects
   // it in select-mode and uses the bulk "Remove" action.
   const isRemoteImage = useCallback(item => item.kind === 'image' && locationByKey.get(item.key)?.location === 'remote', [locationByKey]);
   const actions = useMediaLibraryActions({
@@ -497,7 +497,7 @@ function MediaCollectionDetailContent() {
         <div className="text-gray-500 text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">
           {isUnsorted
             ? 'Nothing unsorted — every image and video is in at least one collection.'
-            : 'This collection is empty. Use the folder icon on any image/video card to add items here.'}
+            : 'This collection is empty. In the Library, open the ··· menu of an image or video and choose Add to collection.'}
         </div>
       ) : (
         <MediaLibraryGrid
