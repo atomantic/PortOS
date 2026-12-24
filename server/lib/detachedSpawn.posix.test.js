@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { readFile, stat, writeFile } from 'fs/promises';
-import { basename, join } from 'path';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { execFile } from './childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { killProcessTree } from './bufferedSpawn.js';
 import { spawnDetached, reapDetached, reapAndCleanDetachedDirs, reattachDetached, isDetachedRunning } from './detachedSpawn.js';
 import { collect, createDetachedControlDirs, onClose, waitUntil } from '../test/detachedSpawnFixtures.js';

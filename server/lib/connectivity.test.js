@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import net from 'net';
+import net from 'node:net';
 import { isMachineOnline, isPortReachable } from './connectivity.js';
 
 // Spin up a real loopback TCP server so the "connects" path is exercised

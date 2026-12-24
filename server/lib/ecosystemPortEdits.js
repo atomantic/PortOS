@@ -7,7 +7,7 @@
  * opaque spreads and partial batches, while discovery falls back to a lenient pass over the same AST.
  */
 import { createRequire } from 'node:module';
-import { homedir, userInfo } from 'os';
+import { homedir, userInfo } from 'node:os';
 
 const require = createRequire(import.meta.url);
 

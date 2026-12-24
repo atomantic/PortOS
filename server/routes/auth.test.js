@@ -1,8 +1,8 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { basename, join } from 'path';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
@@ -536,7 +536,7 @@ describe('password-free risk status', () => {
     const app = await buildApp();
     writeFileSync(join(tempRoot, 'settings.json'), '{corrupt');
     expect((await request(app).get('/api/auth/password-risk')).status).toBe(503);
-    const { readFileSync } = await import('fs');
+    const { readFileSync } = await import('node:fs');
     expect(readFileSync(join(tempRoot, 'settings.json'), 'utf8')).toBe('{corrupt');
   });
 });

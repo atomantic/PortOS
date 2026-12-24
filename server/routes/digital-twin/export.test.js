@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Readable, Writable } from 'stream';
+import { Readable, Writable } from 'node:stream';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';

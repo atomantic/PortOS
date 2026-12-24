@@ -23,10 +23,10 @@
  * spawn a process.
  */
 
-import os from 'os';
-import { writeFileSync, unlinkSync } from 'fs';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import os from 'node:os';
+import { writeFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { argvHasFlag, hasModelFlag, commandBasename, GROK_CONFIGURED_DEFAULT } from './provider/providerModels.js';
 
 const NOOP_CLEANUP = () => {};

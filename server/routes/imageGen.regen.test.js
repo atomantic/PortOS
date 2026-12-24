@@ -10,8 +10,8 @@ import {
   mediaJobQueue,
   app,
 } from './fixtures/imageGen.testFixtures.js';
-import { join as pathJoin } from 'path';
-import { tmpdir } from 'os';
+import { join as pathJoin } from 'node:path';
+import { tmpdir } from 'node:os';
 import { request } from '../lib/testHelper.js';
 
 vi.mock('../lib/pythonSetup.js', async (importOriginal) => ({

@@ -13,9 +13,9 @@
  * directly rather than left to a timing threshold.
  */
 import { describe, it, expect, beforeEach, onTestFinished, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const probe = vi.hoisted(() => ({ calls: 0 }));
 

@@ -4,7 +4,7 @@
  * When a step is locked we snapshot a hash of its *upstream inputs* (the whitelisted universe/series fields its content derived from); if they later change (the user unlocked and revised an earlier step) the locked downstream step is "stale" and must be re-reviewed before the wizard advances (content is never destroyed; only the lock's trust). The comparison is computed on read in the route handler, never persisted: the stored `upstreamHash` is frozen at lock time, the current hash recomputed from live records on each fetch.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 // Canonical sorted-key projection so key-order churn (or a re-serialized record) doesn't change the hash; mirrors `contentHashForRecord` in conflictJournal.js.
 function canonical(value) {

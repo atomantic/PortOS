@@ -1,5 +1,5 @@
-import { access } from 'fs/promises';
-import { join } from 'path';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';

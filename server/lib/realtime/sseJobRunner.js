@@ -14,7 +14,7 @@
  *   5. the job is scheduled to close.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { CANCEL_ALREADY_TERMINAL } from '../cancelResponse.js';
 import { ServerError } from '../errorHandler.js';
 import { broadcastSse, attachSseClient, closeJobAfterDelay } from '../sseUtils.js';

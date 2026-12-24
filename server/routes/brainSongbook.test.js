@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, readFileSync, readdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';

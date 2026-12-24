@@ -78,8 +78,8 @@ const app = express();
 app.use('/api/media/collections', router);
 app.use(errorMiddleware);
 const { PATHS } = await import('../lib/fileUtils.js');
-const { mkdir, writeFile } = await import('fs/promises');
-const { join } = await import('path');
+const { mkdir, writeFile } = await import('node:fs/promises');
+const { join } = await import('node:path');
 const candidates = join(PATHS.sprites, 'hero', 'reference', 'candidates');
 await mkdir(candidates, { recursive: true });
 await writeFile(join(candidates, 'walk-east-candidate-01.generation.json'), JSON.stringify({

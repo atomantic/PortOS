@@ -2,8 +2,8 @@
  * Windows command resolution and batch argument escaping shared by host CLI
  * launches and provider catalog probes.
  */
-import { existsSync, readFileSync } from 'fs';
-import { join, dirname, isAbsolute, delimiter } from 'path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, dirname, isAbsolute, delimiter } from 'node:path';
 
 // Prefer native executables to batch shims; ignore npm's POSIX extensionless stubs.
 const WIN_EXECUTABLE_EXTS = ['.exe', '.cmd', '.bat', '.com'];

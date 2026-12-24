@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { join as joinPath } from 'path';
+import { join as joinPath } from 'node:path';
 import express from '../lib/http/index.js';
-import { Readable } from 'stream';
+import { Readable } from 'node:stream';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   createReadStream: vi.fn()
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   stat: vi.fn()
 }));
 
@@ -24,8 +24,8 @@ vi.mock('../services/imageTo3d/db.js', () => ({
   listModels: vi.fn(),
 }));
 
-import { createReadStream } from 'fs';
-import { stat } from 'fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { pathExists } from '../lib/fileUtils.js';
 import { getModel, listModels } from '../services/imageTo3d/db.js';
 import avatarRoutes from './avatar.js';

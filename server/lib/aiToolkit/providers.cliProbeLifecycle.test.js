@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it as vitestIt, vi } from 'vitest';
-import { chmod, mkdtemp, rm, writeFile, readFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { chmod, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createProviderService } from './providers.js';
 import { ownTestBodies } from '../mockPathsDataRoot.js';
 import { readTestProcesses, testProcessSettlement } from '../../../scripts/lib/testOwnedProcesses.js';

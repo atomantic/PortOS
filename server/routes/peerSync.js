@@ -24,8 +24,8 @@
 
 import { isFederatableCosArchive } from '../lib/cos/cosFederationPolicy.js';
 import { Router } from '../lib/http/index.js';
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { validateRequest } from '../lib/validateRequest.js';

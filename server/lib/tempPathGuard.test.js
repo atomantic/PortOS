@@ -15,10 +15,10 @@
  * suite never writes outside the OS temp dir, and never near a real checkout.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile, readFile, readdir, realpath, symlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, sep } from 'path';
+import { mkdtemp, rm, writeFile, readFile, readdir, realpath, symlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 import { isTempPath, assertTempPath } from './tempPathGuard.js';
 import { execGit } from './execGit.js';
 import {

@@ -17,8 +17,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../internal/antigravity.js';
 import { CODEX_SHIPPED_MODELS } from '../internal/codexShippedModels.js';
 import {

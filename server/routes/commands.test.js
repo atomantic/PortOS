@@ -1,7 +1,7 @@
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { EventEmitter } from 'events';
-import { join, resolve } from 'path';
+import { EventEmitter } from 'node:events';
+import { join, resolve } from 'node:path';
 import express from '../lib/http/index.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from '../lib/testHelper.js';
@@ -39,7 +39,7 @@ vi.mock('../services/pm2.js', () => ({
   clearJlistCache: vi.fn(),
 }));
 
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -73,7 +73,7 @@ import { authGate } from '../services/authGate.js';
 import { broadcastToCommandSubscribers } from '../services/socketIo.js';
 import { logAction } from '../services/history.js';
 import { isAuthEnabled } from '../services/auth.js';
-import { existsSync, realpathSync, statSync } from 'fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import commandsRoutes from './commands.js';
 
 const WORKSPACE_PATH = join(homedir(), 'command-workspace');

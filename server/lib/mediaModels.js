@@ -71,8 +71,8 @@
 
 import { atomicWrite } from './fileCore.js';
 import { createFileWriteQueue } from './fileWriteQueue.js';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'fs';
-import { join, dirname, resolve } from 'path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS, expandHome } from './paths.js';
 import { isPlainObject } from './objects.js';

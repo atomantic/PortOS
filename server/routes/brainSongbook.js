@@ -19,8 +19,8 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { join, resolve } from 'path';
-import { createHash } from 'crypto';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

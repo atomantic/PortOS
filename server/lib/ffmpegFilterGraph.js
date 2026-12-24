@@ -6,8 +6,8 @@
  * before ffmpeg 7), since Linux and Windows cap argument length. Used by the music video render and
  * excerpt encodes and the HTML composition encoder.
  */
-import { writeFile } from 'fs/promises';
-import { promisify } from 'util';
+import { writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
 import { safeChildProcessOptions } from './processEnv.js';
 

@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { chmod, mkdtemp, readFile, rm, writeFile, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
+import { chmod, mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execGit } from './execGit.js';
 import { absorbCompilerTimeoutHold, releaseWindowsGitSupervisorForTests } from './windowsGitProcess.js';
 import {

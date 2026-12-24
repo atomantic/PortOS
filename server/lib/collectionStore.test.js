@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, symlinkSync, utimesSync, renameSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, symlinkSync, utimesSync, renameSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createCollectionStore, verifyCollectionVersions } from './collectionStore.js';
 import * as fileUtils from './fileUtils.js';
 import * as fileRevisionCache from './fileRevisionCache.js';

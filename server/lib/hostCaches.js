@@ -6,7 +6,7 @@
  * delete at another folder. `busy` matches one full command line of a process that may be using the cache.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 
 const HOST_CACHES = [
   {

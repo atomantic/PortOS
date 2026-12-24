@@ -13,7 +13,7 @@ const spawnMock = vi.fn();
 // A bare replacement makes the whole suite fail to import with "No X export is
 // defined on the mock", which looks like 39 broken assertions rather than one
 // missing export.
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...await importOriginal(),
   stat: (...args) => statMock(...args),
   readFile: (...args) => readFileMock(...args),
@@ -407,9 +407,9 @@ describe.skipIf(process.platform === 'win32')('cloud-root detection beyond a lit
   // "Desktop & Documents Folders" sync is on, so a path string can say nothing
   // about iCloud while the file is very much in it. Real dirs + a real symlink
   // here: `fs.realpathSync` is not mocked in this suite (only `fs/promises` is).
-  const { mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync } = require('fs');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
+  const { mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
 
   let root, cloudDir, linkDir;
 
@@ -702,9 +702,9 @@ describe('brctl failure backoff', () => {
 
 describe('readIfMaterialized prefixBytes', () => {
   it('keeps prefix and full reads distinct in the shared flight', async () => {
-    const { mkdtempSync, writeFileSync, rmSync } = await import('fs');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
     const dir = mkdtempSync(join(tmpdir(), 'icloud-prefix-'));
     const file = join(dir, 'a.md');
     writeFileSync(file, 'abcdefghij'.repeat(100));

@@ -13,10 +13,10 @@ import {
   probeFirstAudioStream,
 } from './videoGen.test.fixture.js';
 import { describe, it, expect, vi } from 'vitest';
-import { join, resolve } from 'path';
+import { join, resolve } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { DEFAULT_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from '../lib/video/videoContinuity.js';
-import { copyFile } from 'fs/promises';
+import { copyFile } from 'node:fs/promises';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';

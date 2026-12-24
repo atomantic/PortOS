@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // The real execFile carries util.promisify.custom, so promisify() resolves to
 // `{ stdout, stderr }`; the double mirrors that.
 const mocks = vi.hoisted(() => ({ execFile: vi.fn() }));
 vi.mock('./childProcess.js', async () => {
-  const { promisify } = await import('util');
+  const { promisify } = await import('node:util');
   return { execFile: Object.assign(() => {}, { [promisify.custom]: mocks.execFile }) };
 });
 

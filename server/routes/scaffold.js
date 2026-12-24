@@ -1,11 +1,11 @@
 import { Router } from '../lib/http/index.js';
-import { writeFile, readdir, stat, rm } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, dirname, resolve, sep } from 'path';
+import { writeFile, readdir, stat, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, dirname, resolve, sep } from 'node:path';
 import { exec } from '../lib/childProcess.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
-import { promisify } from 'util';
-import { platform } from 'os';
+import { promisify } from 'node:util';
+import { platform } from 'node:os';
 import { createApp, notifyAppsChanged } from '../services/apps.js';
 import { allocatePorts } from '../services/ports.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

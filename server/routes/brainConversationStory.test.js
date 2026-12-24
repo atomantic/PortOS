@@ -1,8 +1,8 @@
 // An imported conversation, from the ChatGPT export file to the Writers Room draft, on real
 // stores in a temp data root. All text here is invented.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity } from '../lib/mockPathsDataRoot.js';

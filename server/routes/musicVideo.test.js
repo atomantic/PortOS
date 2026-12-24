@@ -4,11 +4,11 @@ import { request } from '../lib/testHelper.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { invalidateProjectCards } from '../services/musicVideo/projects/projectCardCache.js';
 import { captureMusicVideoEvidence } from '../lib/musicVideo/musicVideoDependencies.js';
-import { mkdtemp, open, rename, rm, symlink, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { request as httpRequest } from 'http';
-import { Readable } from 'stream';
+import { mkdtemp, open, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { request as httpRequest } from 'node:http';
+import { Readable } from 'node:stream';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 
 vi.mock('../services/musicVideo/sharingCopy.js', () => ({ getSharingCopy: vi.fn(), prepareSharingCopy: vi.fn(), sharingCopyDownload: vi.fn() }));

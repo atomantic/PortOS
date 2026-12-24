@@ -6,7 +6,7 @@
  * `detectMediaManifest` (names bytes ffmpeg would open as an HLS/DASH/IMF/concat/SDP manifest that
  * pulls in other files) with `id3v2TagLength`, and filename sanitization.
  */
-import { basename, extname } from 'path';
+import { basename, extname } from 'node:path';
 
 /**
  * MIME types that could execute scripts when served inline — force

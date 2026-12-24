@@ -3,9 +3,9 @@
  * for a shot is the last frame the cut shows of the previous shot's default video take.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

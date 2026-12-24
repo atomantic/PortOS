@@ -1,5 +1,5 @@
-import { join, resolve } from 'path';
-import { homedir } from 'os';
+import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { describe, it, expect, vi, beforeEach, } from 'vitest';
 import express from '../lib/http/index.js';
 import { ServerError } from '../lib/http/serverError.js';
@@ -52,7 +52,7 @@ vi.mock('../services/cos/cosAgentLifecycle.js', () => ({
 }));
 
 // Mock file metadata and symlink resolution while exercising the real allowlist.
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -62,7 +62,7 @@ vi.mock('fs', async (importOriginal) => {
   };
 });
 
-import { existsSync, statSync, realpathSync } from 'fs';
+import { existsSync, statSync, realpathSync } from 'node:fs';
 import * as cosAgentLifecycleService from '../services/cos/cosAgentLifecycle.js';
 import * as gitStatusService from '../services/git/status.js';
 import * as gitSyncService from '../services/git/sync.js';

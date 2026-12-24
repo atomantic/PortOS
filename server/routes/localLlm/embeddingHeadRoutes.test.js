@@ -4,8 +4,8 @@
  * contains, so a corpus can be made learnable, unlearnable or deliberately confusing toward a guarded option.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';

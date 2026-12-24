@@ -25,7 +25,7 @@
  * queries and writes the file.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { z } from './schema/index.js';
 
 export const JEV_CORPUS_SCHEMA_VERSION = 1;

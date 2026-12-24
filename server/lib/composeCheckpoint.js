@@ -1,9 +1,9 @@
 /** Inspect local Compose projects and verify the safetensors files required to serve a checkpoint. */
 
-import { constants } from 'fs';
-import { access, lstat, readFile, stat } from 'fs/promises';
-import { homedir } from 'os';
-import { join } from 'path';
+import { constants } from 'node:fs';
+import { access, lstat, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { isSafeHfRepoRelativePath, verifySafetensorsStructure } from './hfCache.js';
 

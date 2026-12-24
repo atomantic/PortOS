@@ -11,8 +11,8 @@
  * SGLang gets detect + record only, never placement (no provisioner), so an unanswerable host still gets a refusal pointing at the doc.
  */
 
-import { readdir } from 'fs/promises';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { completeSafetensorsCheckpoint, findComposeFile, isDirectory, resolveHubMainSnapshot, resolveUserHome } from './composeCheckpoint.js';
 import {

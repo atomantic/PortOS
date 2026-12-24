@@ -1,9 +1,9 @@
 /** Resolve the requested provider and publish the initial run artifacts. */
 import { resolveExecutionOptions, executionOptionsError } from './executionOptions.js';
 import { atomicWrite } from '../../fileCore.js';
-import { randomUUID } from 'crypto';
-import { mkdir } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const DEFAULT_OUTPUT_RESERVE_TOKENS = 8000;
 const CHARS_PER_TOKEN = 4;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import os from 'os';
+import os from 'node:os';
 import { checkHealth } from '../lib/db.js';
 import { getMemoryStats } from '../lib/memoryStats.js';
 import express from '../lib/http/index.js';
@@ -13,7 +13,7 @@ import { getSelf } from '../services/instanceIdentity.js';
 import { isAuthEnabled } from '../services/auth.js';
 import { checkGhHealth } from '../services/github/github.js';
 import { getSettingsWithStatus, updateSettingsWith } from '../services/settings.js';
-import { opendir, stat, statfs } from 'fs/promises';
+import { opendir, stat, statfs } from 'node:fs/promises';
 import { PATHS } from '../lib/paths.js';
 import { buildIdentityResponse, systemHealthResponse } from '../lib/apiContracts/responseSchemas.js';
 import { getVaults } from '../services/obsidian.js';
@@ -31,7 +31,7 @@ vi.mock('../services/pm2.js', () => ({
 // Health assertions must not inherit the developer machine's disk or memory
 // pressure. In particular, a nearly-full volume can legitimately make every
 // otherwise-unrelated route case critical, masking the behavior under test.
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   opendir: vi.fn(),
   stat: vi.fn(async path => ({ dev: path === '/' ? 1 : 2 })),

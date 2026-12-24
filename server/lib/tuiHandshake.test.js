@@ -63,8 +63,8 @@ import {
 } from './tuiReadyTracker.js';
 import { detectImmediateFallbackSignal } from './aiToolkit/errorDetection.js';
 import { CODEX_CONFIGURED_DEFAULT } from './provider/providerModels.js';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 describe('TUI paste markers', () => {
   it('countPasteMarkers matches Claude Code paste markers', () => {

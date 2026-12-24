@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { globSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
-import { relative } from 'path';
+import { globSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { relative } from 'node:path';
 import { PATHS } from './paths.js';
 
 const SERVER_ROOT = join(import.meta.dirname, '..');

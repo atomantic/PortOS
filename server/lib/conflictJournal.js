@@ -25,8 +25,8 @@
  * PEER_SUBSCRIBABLE_KINDS / snapshot categories / sanitizeStateForWire.
  */
 
-import { join } from 'path';
-import { randomUUID, createHash } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID, createHash } from 'node:crypto';
 import { PATHS, atomicWrite, readJSONFileStrict, ensureDir } from './fileUtils.js';
 import { createCollectionStore } from './collectionStore.js';
 import { canonicalStringify, isPlainObject } from './objects.js';

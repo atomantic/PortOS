@@ -1,9 +1,9 @@
 import { avatarModelQuerySchema } from '../lib/voice/voiceValidation.js';
 import { Router } from '../lib/http/index.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { createReadStream } from 'fs';
-import { stat } from 'fs/promises';
-import { join } from 'path';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS, pathExists } from '../lib/fileUtils.js';
 import {
   AVATAR_VARIANT_PATTERN,

@@ -1,8 +1,8 @@
-import { createHash } from 'crypto';
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { Readable } from 'stream';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   DOWNLOAD_HEADROOM_BYTES,

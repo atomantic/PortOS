@@ -6,9 +6,9 @@
  * proxy) opens on an irregular schedule that a tone follows N frames later.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, chmodSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findFfmpeg, runFfmpegProcess, probeFrameCount, audioFingerprint } from './ffmpeg.js';
 import { _planLipsyncShift as planLipsyncShift, alignLipsyncLead, LIPSYNC_MAX_LEAD_FRAMES } from './lipsyncAlign.js';
 

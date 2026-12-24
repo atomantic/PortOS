@@ -5,7 +5,7 @@
  * `localReviewBridgeRequest` preserves claim-review isolation even if its redundant `toolFree` flag is cleared.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from './fileUtils.js';
 
 // `server/scripts/run-local-code-review.mjs`: same reviewers and `timeoutMs` forwarding as `POST /api/code-review/local`, but no HTTP and so no instance-password gate.

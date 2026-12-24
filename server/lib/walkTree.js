@@ -1,6 +1,6 @@
 /** List a directory tree's entries without descending through child symlinks. */
 import { readdirSync } from 'node:fs';
-import { readdir } from 'fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const treeEntryPath = entry => join(entry.parentPath, entry.name);

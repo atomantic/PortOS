@@ -19,7 +19,7 @@
  * `services/pipeline/seasons.js` (CRUD + child-issue reassignment on delete).
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { sanitizeCoverLike } from '../renderSlot.js';
 import { ARC_LIMITS, SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS, TICKING_CLOCK_KINDS } from './storyArcLimits.js';
 import { isStr, trimTo, trimToClause } from '../textUtils.js';

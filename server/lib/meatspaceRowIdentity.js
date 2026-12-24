@@ -17,7 +17,7 @@
  * on-disk id: changing it would key every peer's rows differently.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { canonicalStringify, isPlainObject } from './objects.js';
 import { parseTsMs } from './lwwTimestamp.js';
 

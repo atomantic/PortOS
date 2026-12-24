@@ -28,7 +28,7 @@ import { selectPersistentMindContextEvents, renderPersistentMindContextEvent } f
  */
 
 import { z } from '../schema/index.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { isNonBlankStr } from '../textUtils.js';
 
 export const PERSISTENT_MIND_JOURNAL_KINDS = Object.freeze([

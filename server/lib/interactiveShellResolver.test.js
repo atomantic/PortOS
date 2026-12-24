@@ -259,7 +259,7 @@ describe('resolveInteractiveShell memoization', () => {
     // A hard-coded missing /bin/zsh was the bug; if we return that absolute
     // path it must actually exist on this host.
     if (after === '/bin/zsh') {
-      const { existsSync } = await import('fs');
+      const { existsSync } = await import('node:fs');
       expect(existsSync('/bin/zsh')).toBe(true);
     }
   });

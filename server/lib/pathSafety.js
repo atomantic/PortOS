@@ -1,8 +1,8 @@
 /** Filename validation, containment checks, and approved image-asset resolution. */
-import { statSync } from 'fs';
-import { lstat, realpath } from 'fs/promises';
-import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep as PATH_SEP } from 'path';
-import { platform } from 'os';
+import { statSync } from 'node:fs';
+import { lstat, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep as PATH_SEP } from 'node:path';
+import { platform } from 'node:os';
 import { ServerError } from './errorHandler.js';
 import { PATHS } from './paths.js';
 import { escapeRegExp } from './textUtils.js';

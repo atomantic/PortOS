@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync } from 'fs';
-import { writeFileSync, rmSync, existsSync, utimesSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync } from 'node:fs';
+import { writeFileSync, rmSync, existsSync, utimesSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 let fixtureIndexPath = null;
 let fixtureDistDir = null;
 
-vi.mock('fs', async () => {
-  const actual = await vi.importActual('fs');
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual('node:fs');
   const redirect = (path) => {
     if (String(path) === INDEX_PATH) return fixtureIndexPath;
     if (String(path) === DIST_DIR) return fixtureDistDir;

@@ -5,9 +5,9 @@
  * `isWorktreeRoot()` lets boot migrations skip a CoS worktree, whose checkout lacks the gitignored `data/` tree,
  * instead of crashing (#1947).
  */
-import { existsSync } from 'fs';
-import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'path';
-import { fileURLToPath } from 'url';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Env var a real launch sets to pin the install root (see ecosystem.config.cjs). */
 export const DATA_ROOT_ENV = 'PORTOS_DATA_ROOT';

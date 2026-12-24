@@ -1,7 +1,7 @@
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { join, resolve } from 'path';
-import { existsSync, realpathSync, statSync } from 'fs';
+import { join, resolve } from 'node:path';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 
@@ -17,7 +17,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   PATHS: { data: '/mock/data' }
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   readdir: vi.fn().mockResolvedValue([]),
   rm: vi.fn().mockResolvedValue(undefined),
@@ -27,7 +27,7 @@ vi.mock('fs/promises', () => ({
 const WORKSPACE = join(homedir(), 'example-workspace');
 
 // Parent dir exists; target dir does not (so a valid request proceeds).
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn((p) => p === WORKSPACE),
   statSync: vi.fn(() => ({ isDirectory: () => true })),
   realpathSync: vi.fn((p) => p)
@@ -59,7 +59,7 @@ vi.mock('../lib/runCliBounded.js', () => ({
 
 import scaffoldRoutes from './scaffold.js';
 import { ensureDir } from '../lib/fileUtils.js';
-import { writeFile, readdir, rm } from 'fs/promises';
+import { writeFile, readdir, rm } from 'node:fs/promises';
 import { exec } from '../lib/childProcess.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { createApp } from '../services/apps.js';

@@ -4,7 +4,7 @@ import { executionOptionsSchema } from './internal/executionOptionsValidation.js
 import { LOCAL_RUNTIME_MARKER_KEYS } from './internal/localRuntimeMarkers.js';
 import { z } from './internal/schema/index.js';
 import { MAX_MODEL_ACCESS_PATTERNS, MAX_MODEL_ACCESS_PATTERN_LENGTH, MODEL_ACCESS_MODES } from './internal/modelAccess.js';
-import { basename, extname } from 'path';
+import { basename, extname } from 'node:path';
 import { EFFORT_LEVELS } from '../provider/providerEffortLevels.js';
 import { MAX_TIMEOUT, MIN_TIMEOUT } from './constants.js';
 import { MAX_PROVIDER_REF_LENGTH, PRESET_ID_RE, PRESET_ONLY_MESSAGE, parseProviderRef } from '../provider/providerRef.js';

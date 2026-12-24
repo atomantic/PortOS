@@ -1,7 +1,7 @@
 /** Execute API runs and stream provider responses through terminal settlement. */
 import { evaluateSecretEndpoint } from '../endpointGuard.js';
-import { existsSync } from 'fs';
-import { join, extname, basename, isAbsolute } from 'path';
+import { existsSync } from 'node:fs';
+import { join, extname, basename, isAbsolute } from 'node:path';
 import { apiGenerationOptions, openRouterBodyFragment } from './generationOptions.js';
 import { buildOllamaNativeChatBody, ollamaNativeChatUrl, ollamaNativeFrameToChunk } from './ollamaNativeChat.js';
 import { isOllamaBackedProvider, ollamaThinkLevel, withModelNumCtx } from './ollamaBacked.js';
@@ -10,7 +10,7 @@ import { DEFAULT_API_RUN_TIMEOUT_MS, apiRunAbsoluteTimeoutMs } from './runTimeou
 import { requestProviderStream } from './streamTransport.js';
 import { createRunLifecycle } from './runLifecycle.js';
 import { createRunFinalizer } from './runFinalizer.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { USAGE_STREAM_OPTIONS, normalizeUsage, noteUsageOptionRejection, parseStreamFrame, usageOptionSupported } from '../../openAiChatStream.js';
 import { normalizeChatCompletionUsage, reportedUsageFields } from '../../chatCompletionUsage.js';
 import { runOwnership } from './runOwnership.js';

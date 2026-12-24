@@ -1,7 +1,7 @@
 import { importBodySchema, whatsappImportBodySchema, dayQuerySchema, timelineSearchQuerySchema, eraseQuerySchema, gmailImportSchema } from '../lib/timelineValidation.js';
 import { Router } from '../lib/http/index.js';
 import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

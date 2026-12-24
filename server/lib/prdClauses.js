@@ -33,7 +33,7 @@
 // Direct `crypto`, not `sha256Text` from `fileCore.js`: that module's closure
 // reaches `fs` and `child_process`, and this file advertises itself as a pure
 // leaf on the request path (`server/lib/importScoping.test.js`).
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { kebabCase, truncateOnBoundary, clampToCharLimit } from './textUtils.js';
 import { stripMarkdownEmphasis } from './markdownText.js';
 

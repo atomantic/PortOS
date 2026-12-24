@@ -4,9 +4,9 @@
  * The Homebrew `mtplx` is a few-line shell wrapper that lazily bootstraps a version-keyed Python venv on first invocation (`VENV="${MTPLX_BREW_VENV:-/opt/homebrew/var/mtplx/venv-<version>}"`; `[ ! -x "$VENV/bin/mtplx" ]` → `python -m venv` + `pip install`), a multi-hundred-MB network install (fastapi, huggingface_hub, numpy/scipy, the MLX stack) that `brew upgrade mtplx` re-arms (the path carries the version). So ANY invocation on a fresh version (a status poll's `mtplx models --json`, a PM2 start judged on an eight-second window) is really a package download budgeted as free and local, reported as a timed-out cache read or crashed daemon. This reads rather than executes: parse the wrapper's `VENV=`, honour `$MTPLX_BREW_VENV` as `${MTPLX_BREW_VENV:-…}` does, test `<venv>/bin/mtplx` for executability (byte-for-byte the wrapper's guard, so they can't disagree). **Anything not a recognisable wrapper reports READY** (a pip install puts the console script on PATH, a future formula may drop the shim, an unreadable script isn't evidence of a missing runtime; "not ready" would block a working install over a parse failure). Rejected: a persisted "PortOS warmed it" flag (stale after `brew upgrade` as the venv path changes, and absent for an `mtplx` installed outside PortOS).
  */
 
-import { constants } from 'fs';
-import { access, readdir, readFile, realpath, stat } from 'fs/promises';
-import { dirname, isAbsolute, join } from 'path';
+import { constants } from 'node:fs';
+import { access, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join } from 'node:path';
 import { PATHS } from './paths.js';
 import { findCommandOnPath } from './processEnv.js';
 

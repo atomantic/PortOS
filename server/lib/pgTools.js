@@ -8,9 +8,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { mkdtemp, readdir, rm, writeFile } from 'fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { getCACertificates } from 'node:tls';
-import { join } from 'path';
+import { join } from 'node:path';
 import { execFileAsync } from './fileUtils.js';
 import { scrubHomePath } from './homePath.js';
 

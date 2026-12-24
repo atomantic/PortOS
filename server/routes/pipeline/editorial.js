@@ -3,7 +3,7 @@
  * per-issue and series-wide (batch with SSE progress).
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

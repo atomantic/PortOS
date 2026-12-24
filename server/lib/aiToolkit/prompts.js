@@ -1,8 +1,8 @@
 /** Create the AI Toolkit prompt service for reading and editing stages, variables, and prompt templates. */
 
-import { readFile, stat, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, stat, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { atomicWrite } from '../fileCore.js';
 
 export function createPromptsService(config = {}) {

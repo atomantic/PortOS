@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { telegramSdkFixture, whatsappSdkFixture } from '../test/helpers/bridgeSdkFixtures.js';
 import { DatabaseSync } from 'node:sqlite';
 import express from '../lib/http/index.js';
@@ -45,7 +45,7 @@ vi.mock('../services/settings.js', async () => ({
       slack: { apps: JSON.stringify([{ name: 'default', clientId: '100.200', clientSecret: SLACK_CLIENT_SECRET }]) },
     },
   })),
-  settingsEvents: new (await import('events')).EventEmitter(),
+  settingsEvents: new (await import('node:events')).EventEmitter(),
 }));
 vi.mock('../services/auth.js', async () => {
   const { extractToken, extractTokens } = await import('../../lib/portosAuthCore.js');

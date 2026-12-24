@@ -3,11 +3,11 @@ vi.mock('./databaseWriterRegistry.js', () => ({ reserveDatabaseWriter: () => ({
   assertLaunchAllowed() {}, launched() {}, completed() {},
 }) }));
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { spawn as nativeSpawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from './childProcess.js';
 import { pinPlatform } from './testHelper.js';

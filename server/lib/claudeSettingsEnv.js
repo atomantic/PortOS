@@ -4,10 +4,10 @@
  * Carries the user's Bedrock/provider config (CLAUDE_CODE_USE_BEDROCK,
  * AWS_PROFILE, etc.) into spawned agents even when PM2 started without it.
  */
-import { join } from 'path';
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { homedir } from 'os';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 
 let _claudeSettingsEnvCache = null;
 let _claudeSettingsEnvCacheTime = 0;

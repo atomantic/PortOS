@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as fileUtils from './fileUtils.js';
 import { parseEnvContents, readPortosEnvValue, upsertPortosEnvLine } from './portosEnv.js';
 import { __setVaultEnvPathForTests, decryptValue, encryptValue, ensureVaultKey } from './vaultCrypto.js';

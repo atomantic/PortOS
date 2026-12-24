@@ -58,8 +58,8 @@ export const MARKER_CATEGORIES = {
  * section dividers the old literal carried (// === LONGEVITY ===, etc.) are
  * dropped — each marker already self-identifies via its `category` field.
  */
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const __dir = import.meta.dirname;
 export const CURATED_MARKERS = JSON.parse(

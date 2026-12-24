@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { writeFile, mkdtemp, rm, stat, utimes } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { writeFile, mkdtemp, rm, stat, utimes } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   __analyzeBeatGridPcm,
   decodeAudioToPcm,

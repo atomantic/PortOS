@@ -10,8 +10,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { rm, readFile, writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
+import { rm, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 let tmpRoot;
 

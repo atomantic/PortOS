@@ -5,7 +5,7 @@
  * the same for hosted-provider jobs (any kind) and drops transient and refusal outcomes;
  * `createVideoDiagnosticTail` retains bounded stdout/stderr diagnostics without grouping bare exit codes.
  */
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { scrubSecretTokens } from '../secretText.js';
 
 const MAX_TAIL_BYTES = 8192;

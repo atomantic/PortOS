@@ -272,8 +272,8 @@ describe('DO_BETTER_SCOPE_COVERAGE', () => {
   // Reads the bundled submodule when it is initialized. This parses the current
   // scope table rather than the retired `For <lens>:` checklist format.
   it('covers every scope the bundled do:better command declares', async () => {
-    const { existsSync, readFileSync } = await import('fs');
-    const { join } = await import('path');
+    const { existsSync, readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
     const { PATHS } = await import('./paths.js');
     // Anchored on PATHS.slashdo rather than a relative URL: a missing file here
     // SKIPS outside CI, so a path that silently goes stale disables the guard

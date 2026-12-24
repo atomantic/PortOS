@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../../lib/http/index.js';
-import { tmpdir } from 'os';
+import { tmpdir } from 'node:os';
 import { request } from '../../lib/testHelper.js';
 import xcodeRoutes from './xcode.js';
 

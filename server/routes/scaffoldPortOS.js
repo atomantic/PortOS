@@ -1,5 +1,5 @@
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { atomicWrite, ensureDir, ensureDirs } from '../lib/fileUtils.js';
 import { writeAgentInstructions } from '../lib/agent/agentInstructionsFile.js';

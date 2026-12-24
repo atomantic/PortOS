@@ -69,9 +69,9 @@
  * `obsidian.createNote` together.
  */
 
-import { open, readFile, stat } from 'fs/promises';
-import { realpathSync } from 'fs';
-import { dirname } from 'path';
+import { open, readFile, stat } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { spawn } from './childProcess.js';
 import { bufferedSpawn } from './bufferedSpawn.js';
 import { createSingleFlight } from './singleFlight.js';

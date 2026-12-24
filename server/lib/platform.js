@@ -4,7 +4,7 @@
  */
 
 import { exec, execSync } from './childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { isBrowserUnsafePort } from './browserUnsafePorts.js';
 
 // Keep promisification lazy so pure platform consumers can be imported from

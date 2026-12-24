@@ -27,8 +27,8 @@
  *      `execvp(3) failed.: No such file or directory`).
  */
 
-import { existsSync, readdirSync } from 'fs';
-import { win32 } from 'path';
+import { existsSync, readdirSync } from 'node:fs';
+import { win32 } from 'node:path';
 import { findCommandOnPath, windowsPowerShell51Path } from './processEnv.js';
 import { ENV_SETTING_STEPS } from './ui/copyGlossary.js';
 

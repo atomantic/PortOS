@@ -401,11 +401,11 @@ vi.mock('../lib/fileUtils.js', () => ({
   }),
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   access: vi.fn(async () => {}),
   stat: vi.fn(async () => { throw Object.assign(new Error('not found'), { code: 'ENOENT' }); }),
   unlink: fsMock.unlink,

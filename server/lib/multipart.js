@@ -16,11 +16,11 @@
  *                       set are silently skipped.
  */
 
-import { createWriteStream } from 'fs';
-import { unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { createWriteStream } from 'node:fs';
+import { unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { watchBodyIdle } from './http/bodyIdleTimeout.js';
 import { drainRefusedBody } from './http/refusedBodyDrain.js';
 

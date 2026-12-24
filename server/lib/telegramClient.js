@@ -3,10 +3,10 @@
  * fetch-based polling loop replacing node-telegram-bot-api
  */
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { readResponseJson } from './readResponseJson.js';
-import { readFile } from 'fs/promises';
-import { basename, join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { sleep } from './fileCore.js';
 
 const BASE_URL = 'https://api.telegram.org/bot';

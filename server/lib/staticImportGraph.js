@@ -11,8 +11,8 @@
  * `import`/`export`.
  */
 
-import { readdirSync, readFileSync, existsSync } from 'fs';
-import { dirname, join, relative, resolve, sep } from 'path';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const isAsciiWordChar = (code) => (
   (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || code === 95

@@ -4,7 +4,7 @@
  * Used by the LoRA service to tell a Klein-4B LoRA (transformer hidden dim 3072) from Klein-9B (4096) so the picker hides weights diffusers would reject with a tensor-shape mismatch (which `scripts/ml/lora_utils.py` swallows into a silent base render). Civitai's `baseModel` also distinguishes them, but self-trained/hand-dropped LoRAs have no sidecar; the file header is the only ground truth. Layout: bytes[0..8) = little-endian u64 header length N, then bytes[8..8+N) = UTF-8 JSON (tensor name → { dtype, shape, data_offsets }, plus optional `__metadata__`). Only that header is read, never the tensor payload.
  */
 
-import { open } from 'fs/promises';
+import { open } from 'node:fs/promises';
 
 // Sanity bound: a real header is a few KB to low-MB; anything past this is a corrupt length we refuse to allocate for.
 const MAX_HEADER_BYTES = 100 * 1024 * 1024; // 100 MB

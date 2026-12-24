@@ -51,8 +51,8 @@
 // the supervisor records the exit status — exactly as if the original handle
 // had never gone away (#1332).
 
-import { open, readFile, writeFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { open, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { spawn } from './childProcess.js';
 import { DEFAULT_POLL_MS, GROUP_KILL_MARKER, createDetachedHandle, createLogTailer } from './detachedReattach.js';
 import { quoteWindowsArg, snapshotProcesses } from './processSnapshot.js';

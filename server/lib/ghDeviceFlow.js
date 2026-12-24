@@ -7,7 +7,7 @@
  * disabled and the code + URL travel to the UI as a retained `device-code` frame. Frames: `device-code`
  * {code,url} → `complete` | `error` {error} | `canceled`. One gh auth flow per host at a time, across registries.
  */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { spawn } from './childProcess.js';
 import { CANCEL_ALREADY_TERMINAL } from './cancelResponse.js';
 import { ServerError } from './errorHandler.js';

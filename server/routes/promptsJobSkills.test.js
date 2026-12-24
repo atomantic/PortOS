@@ -20,7 +20,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
 }));
 
 const rmCalls = vi.hoisted(() => ({ rm: vi.fn(async () => {}) }));
-vi.mock('fs/promises', async (importOriginal) => ({ ...await importOriginal(), rm: rmCalls.rm }));
+vi.mock('node:fs/promises', async (importOriginal) => ({ ...await importOriginal(), rm: rmCalls.rm }));
 
 vi.mock('../services/autonomousJobs.js', async () => {
   const templates = await vi.importActual('../services/autonomousJobs/skillTemplates.js');

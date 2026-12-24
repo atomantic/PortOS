@@ -11,8 +11,8 @@
  * `_VOLUME_PDF_`) without forcing this module to know which path called it.
  */
 
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { PATHS, assertSafeFilename } from './fileUtils.js';
 import { ServerError } from './errorHandler.js';
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { rmSync } from 'fs';
-import { dirname } from 'path';
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -9,9 +9,9 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // helper. Temp dir created inside the (hoisted) factory to avoid a TDZ.
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
   const root = mkdtempSync(join(tmpdir(), 'portos-attachments-'));
   return { ...actual, PATHS: { ...actual.PATHS, cosAttachments: join(root, 'attachments') } };
 });

@@ -3,8 +3,8 @@
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { sanitizeContinuation } from '../lib/video/videoContinuationProvenance.js';
 import { Router } from '../lib/http/index.js';
-import { basename } from 'path';
-import { randomUUID } from 'crypto';
+import { basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import { optionalUploadFields } from '../lib/multipart.js';

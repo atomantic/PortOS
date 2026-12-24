@@ -8,8 +8,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 let readCount = 0;
 let diskContent = '';
 
-vi.mock('fs', () => ({ existsSync: () => true }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs', () => ({ existsSync: () => true }));
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async () => { readCount += 1; return diskContent; }),
   rename: vi.fn(async () => {}),
 }));
@@ -63,7 +63,7 @@ describe('loadProviders — TTL cache + in-flight coalescing', () => {
   });
 
   it('shares an in-flight reload after the cache expires', async () => {
-    const { readFile } = await import('fs/promises');
+    const { readFile } = await import('node:fs/promises');
     const svc = createProviderService({ dataDir: '/x', providersFile: 'p.json', providersCacheTtlMs: 0 });
     await svc.getAllProviders();
     diskContent = seed({ a: cli('a'), b: cli('b') }, 'a');

@@ -10,9 +10,9 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdtempSync, rmSync, existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';

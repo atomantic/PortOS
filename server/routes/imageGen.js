@@ -50,7 +50,7 @@ import { itemKey } from '../lib/mediaItemKey.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import * as characterService from '../services/character.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { getSettings } from '../services/settings.js';
 import { deleteImageHostedCopy } from '../services/hostedRenderRemoteDelete.js';
 import {

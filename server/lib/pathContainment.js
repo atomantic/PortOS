@@ -5,9 +5,9 @@
  * `pathSafety.js` keeps its own STRICT `isPathInsideDir` (the root is not "inside" itself, as file containment wants); separate declarations so this leaf stays unreachable from that module's consumers (only one case-folding expression is shared).
  */
 
-import { realpathSync } from 'fs';
-import { platform } from 'os';
-import { basename, dirname, join, resolve as resolvePath, sep as PATH_SEP } from 'path';
+import { realpathSync } from 'node:fs';
+import { platform } from 'node:os';
+import { basename, dirname, join, resolve as resolvePath, sep as PATH_SEP } from 'node:path';
 
 const CASE_INSENSITIVE_FS = platform() === 'win32' || platform() === 'darwin';
 

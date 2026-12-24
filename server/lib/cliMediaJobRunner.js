@@ -14,8 +14,8 @@
  * cancels from reaching that job: from then on the exited child's output is committed.
  */
 
-import { open, stat } from 'fs/promises';
-import { isAbsolute, resolve, sep } from 'path';
+import { open, stat } from 'node:fs/promises';
+import { isAbsolute, resolve, sep } from 'node:path';
 import { killProcessTree, prepareCliSpawn } from './bufferedSpawn.js';
 import { spawn } from './childProcess.js';
 import { rmGuarded, sleep } from './fileUtils.js';

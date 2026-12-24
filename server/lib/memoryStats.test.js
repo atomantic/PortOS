@@ -1,16 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import os from 'os';
+import os from 'node:os';
 
 vi.mock('./childProcess.js', () => ({
   exec: vi.fn()
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn()
 }));
 
 const { exec } = await import('./childProcess.js');
-const { readFile } = await import('fs/promises');
+const { readFile } = await import('node:fs/promises');
 const { getMemoryStats, _resetMemoryStatsCache } = await import('./memoryStats.js');
 
 const mockExec = (stdout) => {

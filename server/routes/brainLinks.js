@@ -6,7 +6,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import * as brainStorage from '../services/brain/brainStorage.js';
 import * as brainLinks from '../services/brain/brainLinks.js';
 import { openFolderInSystemExplorer } from '../lib/openFolder.js';

@@ -1,5 +1,5 @@
 import { Router } from '../lib/http/index.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { PATHS, pathExists } from '../lib/fileUtils.js';

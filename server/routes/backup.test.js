@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
 import { get } from 'node:http';
-import { PassThrough } from 'stream';
+import { PassThrough } from 'node:stream';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 

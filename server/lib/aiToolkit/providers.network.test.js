@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createServer } from 'http';
-import { chmod, mkdtemp, rm, stat, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { createServer } from 'node:http';
+import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { createProviderService } from './providers.js';
 import { withCodexShippedModels } from './internal/codexShippedModels.js';
 

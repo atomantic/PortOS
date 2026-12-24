@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import * as fsPromises from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import * as fsPromises from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pinPlatform } from './testHelper.js';
 import { copyFileGuarded, parseFilesystemStats } from './fileCore.js';
 
 // Lets a test force `copyFile` to throw a Windows lock errno, which cannot be
 // provoked portably; delegates to the real implementation by default.
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, copyFile: vi.fn((...args) => actual.copyFile(...args)) };
 });
@@ -59,7 +59,7 @@ describe('copyFileGuarded Windows lock retry', () => {
   let restorePlatform = () => {};
   afterEach(async () => {
     restorePlatform();
-    const real = await vi.importActual('fs/promises');
+    const real = await vi.importActual('node:fs/promises');
     fsPromises.copyFile.mockReset();
     fsPromises.copyFile.mockImplementation((...args) => real.copyFile(...args));
   });

@@ -5,12 +5,12 @@
  * guard suites, and cross-platform helpers (`posixPath`, `resolveTestPython`, `pinPlatform`).
  */
 
-import { createServer } from 'http';
+import { createServer } from 'node:http';
 import { execFileSync } from './childProcess.js';
-import { homedir } from 'os';
-import { existsSync, readdirSync, readFileSync } from 'fs';
-import { join, relative } from 'path';
-import { fileURLToPath } from 'url';
+import { homedir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** The `server/` root — the scan root for the source-guard helpers below. */
 export const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));

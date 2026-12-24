@@ -8,8 +8,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { existsSync, readdirSync, rmSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
@@ -22,7 +22,7 @@ const posters = vi.hoisted(() => ({ made: 0 }));
 vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
   ...(await importOriginal()),
   generateThumbnail: vi.fn(async (_video, jobId, { outDir } = {}) => {
-    const { mkdirSync, writeFileSync } = await import('fs');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
     const dir = outDir ?? join(ROOT(), 'video-thumbnails');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${jobId}.jpg`), POSTER);
@@ -38,7 +38,7 @@ const printed = [];
 const isolation = vi.hoisted(() => ({ support: { platform: 'darwin', seatbeltAvailable: true, bubblewrapAvailable: false, hostResolverSockets: [] } }));
 vi.mock('../services/htmlComposition/ownedBrowser.js', () => ({ readPreviewIsolationSupport: async () => isolation.support }));
 vi.mock('../services/htmlComposition/browser.js', async () => {
-  const { readFile } = await import('fs/promises');
+  const { readFile } = await import('node:fs/promises');
   return {
     openComposition: vi.fn(async (directory, options) => {
       const job = { html: await readFile(join(ROOT(), directory, 'index.html'), 'utf8'), options, calls: [], closed: false };

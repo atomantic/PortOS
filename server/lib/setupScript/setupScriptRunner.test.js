@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { pinPlatform } from '../testHelper.js';
 
 // Mock the collaborators so the behavior under test is observable without

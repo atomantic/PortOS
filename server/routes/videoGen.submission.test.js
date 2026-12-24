@@ -12,7 +12,7 @@ import {
 } from './videoGen.test.fixture.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { request } from '../lib/testHelper.js';
-import { copyFile, unlink } from 'fs/promises';
+import { copyFile, unlink } from 'node:fs/promises';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { prepareRemoteMediaJob } from '../services/federatedMedia/remoteSubmission.js';
@@ -762,7 +762,7 @@ describe('videoGen routes', () => {
     });
 
     it('refuses a LoRA the local render would refuse', async () => {
-      const { existsSync } = await import('fs');
+      const { existsSync } = await import('node:fs');
       vi.mocked(existsSync).mockReturnValueOnce(false);
       const r = await request(app).post('/api/video-gen/prompt-preview').send({ prompt: 'a fox', loraFilenames: ['missing-example.safetensors'] });
       expect(r.status).toBe(400);

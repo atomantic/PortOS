@@ -23,8 +23,8 @@
  * measured or verified leaves the render exactly as the model wrote it.
  */
 
-import { existsSync } from 'fs';
-import { unlink } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import {
   findFfmpeg, runFfmpegProcess, probeFrameCount, probeVideoStreamInfo, hasAudioStream,
   installEncodedVideo, bt709TagFilter, H264_ENCODE_ARGS, BT709_CONTAINER_ARGS, FFMPEG_SCAN_TIMEOUT_MS,

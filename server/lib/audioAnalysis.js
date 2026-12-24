@@ -1,6 +1,6 @@
 /** Offline song analysis for beat grids, sections, harmonic evidence and waveform envelopes. */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import {
   ANALYSIS_SAMPLE_RATE,
   MAX_ANALYSIS_SEC,

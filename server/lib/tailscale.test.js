@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { pinPlatform } from './testHelper.js';
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn()
 }));
 
@@ -9,7 +9,7 @@ vi.mock('./childProcess.js', () => ({
   execFile: vi.fn()
 }));
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { execFile } from './childProcess.js';
 import {
   findTailscale,

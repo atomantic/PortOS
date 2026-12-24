@@ -13,9 +13,9 @@ vi.mock('../../services/apps.js', () => ({
 }));
 
 import * as appsService from '../../services/apps.js';
-import { mkdtempSync, realpathSync, writeFileSync, mkdirSync, rmSync, utimesSync, symlinkSync, unlinkSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, realpathSync, writeFileSync, mkdirSync, rmSync, utimesSync, symlinkSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 async function requestBinary(app, path) {
   const server = await startLoopbackServer(app);

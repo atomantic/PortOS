@@ -1,6 +1,6 @@
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { Router } from '../lib/http/index.js';
-import os from 'os';
+import os from 'node:os';
 
 import { getSelf } from '../services/instanceIdentity.js';
 

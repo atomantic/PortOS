@@ -4,8 +4,8 @@
  * Music Video ("Continue from previous") and Film ("Start from previous shot") share this half; each
  * decides which clip and time, and what to do with the picture.
  */
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { findFfmpeg, runFfmpegProcess } from '../ffmpeg.js';

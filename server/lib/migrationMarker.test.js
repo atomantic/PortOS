@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from './mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'migration-marker-test-'));
@@ -86,7 +86,7 @@ describe('migrationMarker', () => {
       await writeMarker('atomic.migrated.json', { ok: true });
       expect(existsSync(markerFile('atomic.migrated.json'))).toBe(true);
       // atomicWrite renames its temp file into place — none should linger.
-      const { readdirSync } = await import('fs');
+      const { readdirSync } = await import('node:fs');
       const leftovers = readdirSync(TEST_DATA_ROOT).filter((f) => f.includes('.tmp'));
       expect(leftovers).toEqual([]);
     });

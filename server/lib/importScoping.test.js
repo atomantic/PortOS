@@ -22,8 +22,8 @@
  */
 
 import { beforeAll, describe, it, expect } from 'vitest';
-import { existsSync, readdirSync } from 'fs';
-import { dirname, join, posix, relative, sep } from 'path';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname, join, posix, relative, sep } from 'node:path';
 import { staticImportClosure as walkImportClosure, staticImportSpecifiersFromSource } from './staticImportGraph.js';
 import { guardCorpus, readText, trackedFiles } from '../../scripts/lib/guardCorpus.js';
 import {

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rm } from 'fs/promises';
-import { join } from 'path';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';

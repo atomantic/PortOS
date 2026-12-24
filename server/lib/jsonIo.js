@@ -6,8 +6,8 @@
  * `load()` is strict (#4115) so a corrupt file rejects instead of being overwritten by the next
  * `mutate`.
  */
-import { open, readFile, readdir, stat } from 'fs/promises';
-import { basename, dirname } from 'path';
+import { open, readFile, readdir, stat } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 import { appendFileGuarded, atomicWrite, ensureDir, sleep } from './fileCore.js';
 import { codedError } from './codedError.js';
 import { createFileWriteQueue } from './fileWriteQueue.js';

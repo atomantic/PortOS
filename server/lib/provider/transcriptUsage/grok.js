@@ -1,7 +1,7 @@
 /** Parse Grok session updates and chat history for usage accounting. */
 
-import { createReadStream } from 'fs';
-import { createInterface } from 'readline';
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { GROK_LONG_CONTEXT_PROMPT_TOKENS } from '../../modelPricing.js';
 import { emptySpeed, emptyTotals, inWindow, num, parseJsonLines, totalTranscriptTokens, UNKNOWN_MODEL } from './core.js';
 

@@ -1,5 +1,5 @@
 import { Router } from '../lib/http/index.js';
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

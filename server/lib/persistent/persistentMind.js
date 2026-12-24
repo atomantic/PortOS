@@ -15,7 +15,7 @@
  * rules without depending on module-level process state.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { PERSISTENT_MIND_ID } from './persistentMindTrajectory.js';
 import { MAX_SCREENSHOT_BYTES } from '../uploadLimits.js';
 import { sanitizeFilename } from '../mimeTypes.js';

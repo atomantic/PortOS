@@ -9,11 +9,11 @@
  * entrypoint written last. Missing required references fail dispatch rather than silently removing
  * workflow gates.
  */
-import { createHash } from 'crypto';
-import { join } from 'path';
-import { homedir } from 'os';
-import { readdir, readFile } from 'fs/promises';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { readdir, readFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atomicWrite } from './fileCore.js';
 import { tryReadFile } from './jsonIo.js';
 import { PATHS } from './paths.js';

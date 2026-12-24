@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 const spawnMock = vi.fn();
 vi.mock('./childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }));

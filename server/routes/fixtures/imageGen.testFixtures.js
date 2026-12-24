@@ -29,7 +29,7 @@ import imageGenRoutes from '../imageGen.js';
 import * as fileUtils from '../../lib/fileUtils.js';
 import * as regen from '../../services/imageGen/regen.js';
 import * as mediaSketches from '../../services/mediaSketches.js';
-import { access, mkdir, mkdtemp, writeFile, rm } from 'fs/promises';
+import { access, mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { getImageModels } from '../../lib/mediaModels.js';
 import { downloadHfRepo } from '../../services/hfDownload.js';
 

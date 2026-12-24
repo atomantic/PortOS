@@ -1,9 +1,9 @@
 /** Follow detached control-directory logs through process exit and reconstruct handles for surviving jobs. */
 
-import { EventEmitter } from 'events';
-import { constants as osConstants } from 'os';
-import { join } from 'path';
-import { open, readFile, rm, stat } from 'fs/promises';
+import { EventEmitter } from 'node:events';
+import { constants as osConstants } from 'node:os';
+import { join } from 'node:path';
+import { open, readFile, rm, stat } from 'node:fs/promises';
 import { killProcessTree } from './bufferedSpawn.js';
 import { isPidPossiblyAlive } from './processLiveness.js';
 

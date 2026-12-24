@@ -15,9 +15,9 @@
  */
 
 import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync } from 'fs';
-import { tmpdir } from 'os';
-import { isAbsolute, join, relative, sep } from 'path';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { appendFileGuarded, atomicWrite, copyFileGuarded, createWriteStreamGuarded, ensureDir, renameGuarded, rmGuarded, unlinkGuarded, writeFileGuarded } from './fileCore.js';
 import { appendJSONLine } from './jsonIo.js';
 import { createCollectionStore } from './collectionStore.js';

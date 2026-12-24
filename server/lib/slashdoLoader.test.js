@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const { fixtureRoot } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
   return { fixtureRoot: mkdtempSync(join(tmpdir(), 'slashdo-loader-')) };
 });
 vi.mock('./paths.js', async importOriginal => {

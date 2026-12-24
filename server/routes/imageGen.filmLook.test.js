@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import sharp from 'sharp';
-import { mkdtemp, rm, writeFile, readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -29,8 +29,8 @@ vi.mock('../lib/fileUtils.js', async () => {
 const browser = vi.hoisted(() => ({ opened: [], commands: [], screenshot: null, closed: 0, closeError: null }));
 vi.mock('../services/htmlComposition/browser.js', () => ({
   openComposition: vi.fn(async (directory, options) => {
-    const { readFile: read } = await import('fs/promises');
-    const { join: j } = await import('path');
+    const { readFile: read } = await import('node:fs/promises');
+    const { join: j } = await import('node:path');
     browser.opened.push({ directory, options, page: await read(j(sandbox, directory, 'index.html'), 'utf8') });
     return {
       evaluate: vi.fn(async () => true),
@@ -64,7 +64,7 @@ const png = (r, g, b) => sharp({ create: { width: 64, height: 48, channels: 3, b
 
 beforeAll(async () => {
   sandbox = await mkdtemp(join(tmpdir(), 'portos-film-look-'));
-  await (await import('fs/promises')).mkdir(join(sandbox, 'images'), { recursive: true });
+  await (await import('node:fs/promises')).mkdir(join(sandbox, 'images'), { recursive: true });
   ({ default: imageGenRoutes } = await import('./imageGen.js'));
 });
 afterAll(async () => { await rm(sandbox, { recursive: true, force: true }); });

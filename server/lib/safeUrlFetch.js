@@ -23,7 +23,7 @@
  * block-all-private posture while gaining the connect-time IP pin.
  */
 
-import dns from 'dns/promises';
+import dns from 'node:dns/promises';
 import { ServerError } from './errorHandler.js';
 import { awaitWithAbort } from './abortTimeout.js';
 import { pinnedHttpRequest } from './pinnedHttpRequest.js';

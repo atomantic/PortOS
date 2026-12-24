@@ -15,9 +15,9 @@
  * back to `'dev'` and the socket emission is a no-op match.
  */
 
-import { existsSync, readFileSync, statSync } from 'fs';
-import { createHash } from 'crypto';
-import { join } from 'path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
 const __dirname = import.meta.dirname;
 const INDEX_PATH = join(__dirname, '..', '..', 'client', 'dist', 'index.html');

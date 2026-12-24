@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { homedir } from 'os';
-import { join } from 'path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { MODEL_ROOT_KINDS, modelRootForBackend, modelRootPath, resolveModelRoots } from './modelRoots.js';
 import { MODEL_INVENTORY_BACKENDS, MODEL_STORE_BACKENDS } from './modelInventory.js';
 import { FASTVIDEO_MLX_CHECKPOINT_DIR } from '../services/videoGen/runtimes.js';

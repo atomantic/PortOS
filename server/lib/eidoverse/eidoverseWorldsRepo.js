@@ -4,7 +4,7 @@
  * A leaf so `services/instanceFeatures.js` and `services/dataManager.js` can resolve the
  * configured source and checkout paths without pulling in the `services/eidoverse/eidoverse.js` install graph.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../errorHandler.js';
 import { PATHS } from '../fileUtils.js';
 import { parseGitHubUrl } from '../repoUrl.js';

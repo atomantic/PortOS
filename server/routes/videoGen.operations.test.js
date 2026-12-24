@@ -12,7 +12,7 @@ import {
 } from './videoGen.test.fixture.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { request } from '../lib/testHelper.js';
-import { stat } from 'fs/promises';
+import { stat } from 'node:fs/promises';
 import { invalidateSetupCheck } from '../services/imageGen/setup.js';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaRemoteDelete from '../services/mediaRemoteDelete.js';

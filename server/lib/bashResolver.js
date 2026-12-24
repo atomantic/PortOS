@@ -12,8 +12,8 @@
  * Self-contained: no imports out to other PortOS modules.
  */
 
-import { existsSync } from 'fs';
-import { join, dirname } from 'path';
+import { existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { execFileSync } from './childProcess.js';
 
 const IS_WIN32 = process.platform === 'win32';

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { IMAGE_GEN_MODES, VIDEO_GEN_MODES } from './generationModes.js';
 import { CREATIVE_MEDIA_SCHEMA_VERSIONS, RENDER_PIN_SENDER_VERSIONS } from './schemaVersions/creativeMedia.js';

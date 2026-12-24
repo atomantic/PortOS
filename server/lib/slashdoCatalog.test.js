@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readdir } from 'fs/promises';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   SLASHDO_APP_TYPES,
   SLASHDO_COMMAND_NAMES,

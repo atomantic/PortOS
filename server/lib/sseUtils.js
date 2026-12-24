@@ -8,7 +8,7 @@
 // analysis, editorial checks) that all share an identical in-memory `runs` map +
 // fire-and-forget coordinator shape.
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { SSE_HEADERS } from './sseHeaders.js';
 
 // Filters Python child noise (HF/torch/bitsandbytes/xformers warnings, deprecation

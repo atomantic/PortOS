@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createProviderService } from './providers.js';
 import { CODEX_SHIPPED_MODELS } from './internal/codexShippedModels.js';
 
@@ -35,7 +35,7 @@ describe('Codex provider auto-migration', () => {
     };
 
     const readProvidersFile = async () => {
-      const { readFile } = await import('fs/promises');
+      const { readFile } = await import('node:fs/promises');
       const raw = await readFile(join(TEST_DATA_DIR, 'providers.json'), 'utf-8');
       return JSON.parse(raw);
     };

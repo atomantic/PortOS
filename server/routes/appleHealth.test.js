@@ -9,8 +9,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
-import { readdir } from 'fs/promises';
-import { tmpdir } from 'os';
+import { readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createZip } from '../lib/zipWriter.js';

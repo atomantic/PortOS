@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
 import {
   ggufStructureFindings, trailingDataFindings, repoFileFindings, tokenizerConfigTemplates, summarizeScan, byteEntropy,
 } from './modelScanFiles.js';

@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { ChildProcess } from 'child_process';
+import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ChildProcess } from 'node:child_process';
 import { IS_WIN32 } from './runner.testFixtures.js';
 
 const { providerRequest } = vi.hoisted(() => ({ providerRequest: vi.fn() }));
@@ -18,12 +18,12 @@ const externalChild = () =>
   Object.assign(Object.create(ChildProcess.prototype), { kill: vi.fn(), killed: false });
 
 // Passthrough, so the run-list tests can count metadata.json reads.
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, readFile: vi.fn(actual.readFile) };
 });
 
-const fsPromises = await import('fs/promises');
+const fsPromises = await import('node:fs/promises');
 
 const { atomicWrite } = await import('../fileCore.js');
 

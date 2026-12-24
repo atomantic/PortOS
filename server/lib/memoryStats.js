@@ -2,10 +2,10 @@
  * macOS-correct memory accounting (handles "Pages free" quirk).
  */
 
-import os from 'os';
+import os from 'node:os';
 import { exec } from './childProcess.js';
-import { promisify } from 'util';
-import { readFile } from 'fs/promises';
+import { promisify } from 'node:util';
+import { readFile } from 'node:fs/promises';
 
 const execAsync = promisify(exec);
 

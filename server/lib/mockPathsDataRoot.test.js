@@ -1,9 +1,9 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { posixPath } from './testHelper.js';
 
-import { existsSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, sep } from 'path';
+import { existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { createTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync, mockPathsDataRoot, ownTestBodies, ownFixtureWork } from './mockPathsDataRoot.js';
 

@@ -15,7 +15,7 @@ import { posixPath } from './testHelper.js';
 
 // Mock readdir (keg enumeration) and execFileAsync (version probe) so discovery
 // runs against a controlled filesystem/version map instead of the host.
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, readdir: vi.fn(async () => []) };
 });
@@ -24,7 +24,7 @@ vi.mock('./fileUtils.js', async (importOriginal) => {
   return { ...actual, execFileAsync: vi.fn(async () => ({ stdout: '' })) };
 });
 
-import { readdir } from 'fs/promises';
+import { readdir } from 'node:fs/promises';
 import { execFileAsync } from './fileUtils.js';
 import {
   withPgToolEnv,

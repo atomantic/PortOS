@@ -15,8 +15,8 @@
  * (`lib/modelInventory.js`), or null when another module already inventories it.
  */
 
-import { homedir } from 'os';
-import { join } from 'path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { getHfCacheRoot } from './hfCache.js';
 import { PATHS } from './paths.js';
 import { slotstreamCacheDir } from './slotstreamModels.js';

@@ -1,7 +1,7 @@
 /** Run FFmpeg child processes and safely install the files they encode. */
 
-import { randomUUID } from 'crypto';
-import { unlink, rename } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { unlink, rename } from 'node:fs/promises';
 import { spawn } from '../childProcess.js';
 import { safeUnder } from '../pathContainment.js';
 import { safeChildProcessOptions } from '../processEnv.js';

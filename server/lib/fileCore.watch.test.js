@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, watch } from 'fs';
+import { existsSync, watch } from 'node:fs';
 import { watchForFile } from './fileCore.js';
 
-vi.mock('fs', async (importOriginal) => ({
+vi.mock('node:fs', async (importOriginal) => ({
   ...await importOriginal(),
   existsSync: vi.fn(),
   watch: vi.fn(),

@@ -3,7 +3,7 @@
  * revision string, so a periodic scan re-parses only files that changed.
  */
 
-import { stat } from 'fs/promises';
+import { stat } from 'node:fs/promises';
 
 /** `dev:ino:size:mtimeMs` from a `stat` result the caller already holds, or null for none. */
 export function revisionFromStat(info) {

@@ -1,7 +1,7 @@
 /** Read OS process tables and match detached jobs to their expected command lines. */
 
-import { basename } from 'path';
-import { promisify } from 'util';
+import { basename } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
 import { safeChildProcessOptions } from './processEnv.js';
 

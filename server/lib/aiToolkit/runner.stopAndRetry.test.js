@@ -1,14 +1,14 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, readFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const { providerRequest } = vi.hoisted(() => ({ providerRequest: vi.fn() }));
 
 vi.mock('./internal/streamTransport.js', () => ({ requestProviderStream: providerRequest }));
 
 // Passthrough, so the run-list tests can count metadata.json reads.
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, readFile: vi.fn(actual.readFile) };
 });

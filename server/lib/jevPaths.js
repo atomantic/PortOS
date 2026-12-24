@@ -6,7 +6,7 @@
  * `data/jev/` layout, so change both together.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from './paths.js';
 
 /** The one directory every jev artifact lives under. */

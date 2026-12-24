@@ -12,7 +12,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { withoutPaths } from '../lib/objects.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';

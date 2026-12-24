@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createRequire } from 'module';
-import { readFileSync } from 'fs';
-import path from 'path';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const ecosystemPath = path.resolve(import.meta.dirname, '..', '..', 'ecosystem.config.cjs');

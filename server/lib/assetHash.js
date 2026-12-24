@@ -3,9 +3,9 @@
  * `stripImageSidecarLocalFields` for cross-machine sidecar comparison and peer sync.
  */
 
-import { stat } from 'fs/promises';
-import { basename, join } from 'path';
-import { createHash } from 'crypto';
+import { stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { atomicWrite, readJSONFile, sha256File, PATHS } from './fileUtils.js';
 import { isPlainObject, canonicalStringify, POLLUTING_KEYS } from './objects.js';
 import { compareNewerWins } from './lwwTimestamp.js';

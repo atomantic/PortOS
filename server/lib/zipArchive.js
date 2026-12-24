@@ -18,7 +18,7 @@
  *   const problem = unsafeZipEntryName(entries[0].name); // null when the name is a plain relative path
  */
 
-import { inflateRawSync } from 'zlib';
+import { inflateRawSync } from 'node:zlib';
 import { crc32 } from './zipWriter.js';
 
 const EOCD_SIG = 0x06054b50;

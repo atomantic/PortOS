@@ -5,9 +5,9 @@
  * temp data root; the peer is a loopback HTTP server and `task:ready` is the sink.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { createHash } from 'crypto';
-import { join } from 'path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 

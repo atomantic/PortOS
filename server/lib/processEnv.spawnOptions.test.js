@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { basename, dirname } from 'path';
+import { basename, dirname } from 'node:path';
 
 const childProcessMocks = vi.hoisted(() => ({
   execFile: vi.fn(),
   execFileSync: vi.fn(),
 }));
 
-vi.mock('child_process', () => childProcessMocks);
+vi.mock('node:child_process', () => childProcessMocks);
 
 import { safeChildProcessOptions, whichFirst, whichFirstSync } from './processEnv.js';
 

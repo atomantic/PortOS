@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   MINIMAX_H3_HOST_RESERVE_GB,
   MINIMAX_H3_MEMORY_PROFILES,

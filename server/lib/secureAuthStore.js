@@ -5,7 +5,7 @@
  * it on existing directories. Secure files use an explicit mode before
  * the temporary inode is written or renamed into place.
  */
-import { mkdir, chmod, lstat } from 'fs/promises';
+import { mkdir, chmod, lstat } from 'node:fs/promises';
 import { atomicWrite } from './fileCore.js';
 import { isVitestRunner } from './runtimeEnv.js';
 

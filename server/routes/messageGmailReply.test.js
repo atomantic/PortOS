@@ -1,6 +1,6 @@
 import { beforeEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 
 // Exercise HTTP creation/approval/send through the real store, sender and Gmail

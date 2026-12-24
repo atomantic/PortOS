@@ -18,7 +18,7 @@
  *    `null` is logged, never a generation failure; callers gate on `ok === false`, never `!ok`.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { createBoundedStateMap } from '../boundedStateMap.js';
 
 // Per-channel stdev (8-bit levels) under which a channel counts as flat. Half a level is below what an

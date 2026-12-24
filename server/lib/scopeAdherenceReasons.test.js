@@ -62,7 +62,7 @@ describe('scope-adherence failure labels', () => {
     // The client re-exports this leaf. A single import added here (a settings
     // read, a path helper) would drag `node:` built-ins into the bundle, and
     // the failure would surface as a Vite build error, not a test.
-    const { readFile } = await import('fs/promises');
+    const { readFile } = await import('node:fs/promises');
     const source = await readFile(new URL('./scopeAdherenceReasons.js', import.meta.url), 'utf8');
     expect(source).not.toMatch(/^\s*import\s/m);
   });

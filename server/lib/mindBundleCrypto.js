@@ -40,8 +40,8 @@
  * install happens to recognize.
  */
 
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'crypto';
-import { promisify } from 'util';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import {
   MIND_BUNDLE_CONTAINER_VERSION,
   MIND_BUNDLE_KDF,

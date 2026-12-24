@@ -3,7 +3,7 @@
  *
  * Pure; the vision call lives in services/musicVideo/cast. Model output is untrusted: only plan keys are accepted.
  */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { castSetsInspectionInputs, currentCastSetsInspection } from './musicVideoCastSetsInspection.js';
 
 export const MAX_LOOKALIKE_FACES = 12;

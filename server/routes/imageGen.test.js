@@ -16,8 +16,8 @@ import {
   getSettings,
   app,
 } from './fixtures/imageGen.testFixtures.js';
-import { basename, join as pathJoin } from 'path';
-import { tmpdir } from 'os';
+import { basename, join as pathJoin } from 'node:path';
+import { tmpdir } from 'node:os';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { repoToDirName } from '../lib/hfCache.js';

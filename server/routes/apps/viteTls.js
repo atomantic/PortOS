@@ -8,8 +8,8 @@
 
 import { Router } from '../../lib/http/index.js';
 import { viteHostCheckQuerySchema } from '../../lib/queryValidation.js';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
 import { usesAppLifecycle } from '../../services/appProcessTypes.js';

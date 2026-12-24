@@ -1,6 +1,6 @@
 /** Vivix live avatar studio: player setup, session start/close, voices, performance audio and recording saves. */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { uploadFields } from '../../lib/multipart.js';

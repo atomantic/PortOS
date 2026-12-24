@@ -3,8 +3,8 @@
  *
  * Helpers that `git init`, `git config` or `rm -rf` a directory are safe only under `os.tmpdir()`, but an `undefined`, empty or relative path doesn't fail: `child_process.spawn` substitutes `process.cwd()`, so a fixture's `git init --bare` / `git config user.email test@test` landed on the developer's checkout (corrupting a live `.git/config`: `core.bare = true`, commits attributed to `test <test@test>`). These turn that silent fallback into a loud throw; three properties carry the guarantee: - The target is judged by its CANONICAL path (a symlink in the temp dir pointing at a real checkout is where the filesystem would operate). - `..` is refused outright, not modeled (`path.resolve` collapses it lexically, wrong once a symlinked ancestor is involved). - The target must be a STRICT descendant of the temp dir (`destroyGitSandbox(tmpdir())` would delete the whole system temp directory).
  */
-import { tmpdir } from 'os';
-import { isAbsolute, resolve, sep } from 'path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, resolve, sep } from 'node:path';
 import { canonicalizePath } from './pathContainment.js';
 
 function tempRoots() {

@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
-import { rmSync, readFileSync, readdirSync, existsSync } from 'fs';
-import { dirname, join } from 'path';
+import { rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -38,9 +38,9 @@ const peerHeaders = {
 // to avoid a TDZ on an outer const.
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: j } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: j } = await import('node:path');
   const root = mkdtempSync(j(tmpdir(), 'portos-shell-image-'));
   return { ...actual, PATHS: { ...actual.PATHS, screenshots: j(root, 'screenshots') } };
 });

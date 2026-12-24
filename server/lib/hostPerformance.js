@@ -5,8 +5,8 @@
  * platform cannot supply is `null`, never "normal".
  */
 
-import os from 'os';
-import { readFile } from 'fs/promises';
+import os from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { runCliBounded } from './runCliBounded.js';
 
 // 15 minutes with this many runnable tasks per core means everything on the host is waiting.
