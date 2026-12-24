@@ -543,6 +543,15 @@ describe('MediaCollections', () => {
     await waitFor(() => expect(screen.getByTestId('pathname')).toHaveTextContent('/media/collections/joined'));
   });
 
+  it('ticks a collection by its name while selecting, instead of opening it and losing the selection', async () => {
+    const user = userEvent.setup();
+    renderPage('/media/collections?empty=1');
+    await user.click(await screen.findByRole('button', { name: 'Select collections' }));
+    await user.click(screen.getByText('Alpha'));
+    expect(screen.getByRole('checkbox', { name: 'Select Alpha' })).toBeChecked();
+    expect(screen.queryByRole('link', { name: 'Alpha' })).toBeNull();
+  });
+
   it('keeps the keyboard at the selection form and back at Select collections (#25938)', async () => {
     const user = userEvent.setup();
     renderPage('/media/collections?empty=1');
@@ -562,7 +571,7 @@ describe('MediaCollections', () => {
     await user.click(await screen.findByRole('button', { name: 'Select collections' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Alpha' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Beta' }));
-    await user.click(screen.getByLabelText('Keep the original collections'));
+    await user.click(screen.getByLabelText('Keep originals'));
     await typeSettled(user, screen.getByLabelText('Joined collection name'), 'Alpha');
     await user.click(screen.getByRole('button', { name: 'Join collections' }));
     expect(joinMediaCollections).toHaveBeenCalledWith({ name: 'Alpha', collectionIds: ['col-1', 'col-2'], keepOriginals: true }, { silent: true });
