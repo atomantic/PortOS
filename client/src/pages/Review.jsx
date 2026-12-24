@@ -225,8 +225,8 @@ export default function Review() {
     }
   }, item => item.id);
 
-  const handleQueueResolve = (item, operation, input = {}) => runQueueOperation(item, () =>
-    resolveReviewQueueItem(item.id, operation ? { operation, ...input } : {}));
+  const handleQueueResolve = (item, operation) => runQueueOperation(item, () =>
+    resolveReviewQueueItem(item.id, operation ? { operation } : {}));
 
   const handleQueueTriage = (item, operation, input = {}) => runQueueOperation(item, () =>
     triageReviewQueueItem(item.id, { operation, ...input }));
@@ -329,7 +329,6 @@ export default function Review() {
                         onResolve={handleQueueResolve}
                         onPromoteAsk={handleQueuePromoteAsk}
                         onTriage={handleQueueTriage}
-                        onFeedbackSaved={fetchQueue}
                         onGitHubUpdated={handleGitHubUpdated}
                         onNodeUpdate={runNodeUpdate}
                         nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}

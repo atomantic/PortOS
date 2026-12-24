@@ -5,7 +5,7 @@ import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/inde
 import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useErrorNotifications } from './useErrorNotifications';
-import { useAgentFeedbackToast } from './useAgentFeedbackToast';
+import { useAgentCompletionToast } from './useAgentCompletionToast';
 import { useOnDemandTaskToast } from './useOnDemandTaskToast';
 import { useSharingNotifications } from './useSharingNotifications';
 import { useAIStatusNotifications } from './useAIStatusNotifications';
@@ -118,8 +118,8 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   // Toast when an auto-merge bucket overwrites a local record
   useSharingNotifications();
 
-  // Subscribe to agent completion feedback toasts
-  useAgentFeedbackToast();
+  // Subscribe to agent completion toasts
+  useAgentCompletionToast();
 
   // Toast when a user-triggered on-demand task run found no actionable work
   useOnDemandTaskToast();

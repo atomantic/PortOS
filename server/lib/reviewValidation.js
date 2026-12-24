@@ -31,16 +31,7 @@ export const updateItemSchema = z.object({
 
 export const resolveQueueSchema = z.object({
   id: z.string().min(1).max(500),
-  operation: z.enum(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate', ...QUESTION_OPERATION_IDS]).optional(),
-  rating: z.enum(['positive', 'negative', 'neutral']).optional(),
-  comment: z.string().max(5000).optional(),
-}).superRefine((value, context) => {
-  if (value.operation === 'rate' && !value.rating) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['rating'], message: 'rating is required for the rate operation' });
-  }
-  if (value.operation !== 'rate' && (value.rating !== undefined || value.comment !== undefined)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['operation'], message: 'rating and comment are only valid for the rate operation' });
-  }
+  operation: z.enum(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', ...QUESTION_OPERATION_IDS]).optional(),
 });
 
 export const deliverySchema = z.object({ id: z.string().min(1).max(500) });

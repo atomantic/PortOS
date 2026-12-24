@@ -50,7 +50,6 @@ export const ACTION_KINDS = Object.freeze({
   'brain-question': 'brain.question',
   todo: 'review.todo',
   history: 'review.history',
-  feedback: 'cos.feedback',
   github: 'github.notification',
   product: 'product.recommendation',
   updates: 'software.update',
@@ -404,58 +403,6 @@ const PRODUCERS = [
         ...(priority ? { meta: { priority } } : {})
       };
     }
-  },
-  {
-    source: 'feedback',
-    label: 'CoS run feedback',
-    drillTo: '/cos/agents?feedback=needs-feedback',
-    views: ['today', 'all', 'history'],
-    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT, ctx = {}) {
-      const { getPendingAgentFeedback } = await import('./cos/cosAgentFeedback.js');
-      const pending = await getPendingAgentFeedback({ includeUnavailable: ctx.view === 'history' });
-      const items = [
-        ...(Array.isArray(pending?.agents) ? pending.agents : []),
-        ...(ctx.view === 'history' && Array.isArray(pending?.unavailable) ? pending.unavailable : []),
-      ];
-      return { items: items.slice(0, limit), truncated: items.length > limit };
-    },
-    map(agent) {
-      const unavailable = agent.availability === 'unavailable';
-      const description = agent.metadata?.taskDescription;
-      return {
-        id: `feedback:${agent.id || agent.agentId}`,
-        title: unavailable ? 'Completed CoS run unavailable for feedback' : 'Rate completed CoS run',
-        summary: unavailable
-          ? 'The source run is no longer available to rate; the action is retained as history.'
-          : (typeof description === 'string' && description.trim()
-            ? description.trim().slice(0, 200)
-            : 'Completed manual CoS run'),
-        timestamp: agent.completedAt || null,
-        severity: 'normal',
-        required: !unavailable,
-        isRecommendation: false,
-        sourceRef: agent.id || agent.agentId,
-        ...(!unavailable
-          ? { drillTo: `/cos/agents/${encodeURIComponent(agent.id || agent.agentId)}?feedback=needs-feedback` }
-          : {}),
-        availability: unavailable ? 'unavailable' : 'available',
-        available: !unavailable,
-        ...(unavailable
-          ? {
-            meta: { unavailableReason: agent.unavailableReason || 'unavailable' },
-            nextAction: 'Unavailable',
-            operations: [],
-          }
-          : {
-            operations: [{
-              id: 'rate',
-              label: 'Rate',
-              available: true,
-              input: { type: 'rating', required: true, options: ['positive', 'negative', 'neutral'] },
-            }],
-          }),
-      };
-    },
   },
   {
     source: 'drafts',

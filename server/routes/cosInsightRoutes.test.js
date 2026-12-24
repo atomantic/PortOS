@@ -13,9 +13,6 @@ vi.mock('../services/cos/cosHealthMonitor.js', () => ({
   runHealthCheck: vi.fn(),
   getHealthStatus: vi.fn()
 }));
-vi.mock('../services/cos/cosAgentFeedback.js', () => ({
-  getPendingAgentFeedbackCount: vi.fn()
-}));
 vi.mock('../services/cos/cosReports.js', () => ({
   getTodayActivity: vi.fn(),
   getRecentTasks: vi.fn()
@@ -65,7 +62,6 @@ import { detectIdleLeftoverBranches, peekIdleLeftoverBranches, __resetLeftoverBr
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAllTasks } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
-import { getPendingAgentFeedbackCount } from '../services/cos/cosAgentFeedback.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
 import * as goalProgress from '../services/goalProgress.js';
@@ -95,7 +91,6 @@ describe('CoS Insight Routes', () => {
     getActiveApps.mockResolvedValue([{ id: PORTOS_APP_ID, repoPath: '/example/repo' }]);
     getActiveAgentIds.mockReturnValue([]);
     gatherBranchState.mockResolvedValue([]);
-    getPendingAgentFeedbackCount.mockResolvedValue(0);
     // clearAllMocks keeps implementations, so a per-test override would leak
     // into later tests — restore the default empty notification list here.
     notifications.getNotifications.mockResolvedValue([]);
@@ -366,7 +361,6 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [{ id: 't1', description: 'Task' }], blocked: [] } },
         cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
       });
-      getPendingAgentFeedbackCount.mockResolvedValue(2);
 
       const response = await request(app).get('/api/cos/actionable-insights');
 
@@ -378,11 +372,8 @@ describe('CoS Insight Routes', () => {
         action: { label: 'Approve' },
         tasks: [{ id: 'a1', description: 'Approve me' }],
       });
-      expect(response.body.insights).toContainEqual(expect.objectContaining({
-        type: 'agent-feedback',
-        count: 2,
-        action: { label: 'Review runs', route: '/cos/agents?feedback=needs-feedback' }
-      }));
+      // Finished runs are never listed as waiting for a rating.
+      expect(response.body.insights.map((insight) => insight.type)).not.toContain('agent-feedback');
     });
 
     it('surfaces leftover idle branches as a Run Now insight card', async () => {
@@ -390,7 +381,6 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [], blocked: [] } },
         cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
       });
-      getPendingAgentFeedbackCount.mockResolvedValue(0);
       peekIdleLeftoverBranches.mockReturnValueOnce([{
         appId: 'app-acme', appName: 'Acme', leftoverCount: 3, states: { NEEDS_PR: 3 },
         branches: ['claim/one'], lastUserReconcileAt: null, agentsIdle: true,
@@ -422,7 +412,6 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [], blocked: [] } },
         cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
       });
-      getPendingAgentFeedbackCount.mockResolvedValue(0);
       peekIdleLeftoverBranches.mockReturnValueOnce([
         { appId: 'app-acme', appName: 'Acme', leftoverCount: 4, states: { NEEDS_PR: 4 }, branches: [], lastUserReconcileAt: null, agentsIdle: true },
         { appId: 'app-beta', appName: 'Beta', leftoverCount: 1, states: { WIP: 1 }, branches: [], lastUserReconcileAt: '2026-08-28T10:00:00.000Z', agentsIdle: true },
@@ -441,7 +430,6 @@ describe('CoS Insight Routes', () => {
     // muted `medium` priority as a memory warning.
     it('raises the health insight to critical for an error-type issue', async () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
-      getPendingAgentFeedbackCount.mockResolvedValue(0);
       getHealthStatus.mockResolvedValue({
         issues: [
           { type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' },
@@ -464,7 +452,6 @@ describe('CoS Insight Routes', () => {
 
     it('keeps a warning-only health check at medium priority', async () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
-      getPendingAgentFeedbackCount.mockResolvedValue(0);
       getHealthStatus.mockResolvedValue({
         issues: [{ type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' }]
       });
@@ -481,16 +468,14 @@ describe('CoS Insight Routes', () => {
 
     // The priority sort used `priorityOrder[p] || 5`, and `critical` ranks 0 —
     // so `0 || 5` demoted the single most urgent insight below every other
-    // priority. It sorted LAST and, once six insights were open, fell off the
-    // `slice(0, 5)` entirely. Only reachable now that a health issue can
+    // priority and it sorted LAST. Only reachable now that a health issue can
     // actually be `critical`.
-    it('sorts a critical insight first and keeps it within the top-5 slice', async () => {
+    it('sorts a critical insight first', async () => {
       getAllTasks.mockResolvedValue({
         user: { grouped: { pending: [], blocked: [{ id: 'b1', description: 'Blocked task' }] } },
         cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
       });
       peekIdleLeftoverBranches.mockReturnValueOnce([{ appId: 'app-acme', appName: 'Acme', leftoverCount: 1 }]);
-      getPendingAgentFeedbackCount.mockResolvedValue(2);
       notifications.getNotifications.mockResolvedValue([{ type: 'briefing_ready' }]);
       getHealthStatus.mockResolvedValue({
         issues: [{ type: 'error', category: 'processes', message: 'example-app failed to auto-restart' }]
@@ -499,10 +484,9 @@ describe('CoS Insight Routes', () => {
       const response = await request(app).get('/api/cos/actionable-insights');
 
       expect(response.status).toBe(200);
-      // Six insights were built, so a demoted critical would have been sliced off.
-      expect(response.body.totalCount).toBe(6);
+      expect(response.body.totalCount).toBe(5);
       expect(response.body.insights[0]).toMatchObject({ type: 'health', priority: 'critical' });
-      expect(response.body.insights.map(i => i.priority)).toEqual(['critical', 'high', 'high', 'medium', 'medium']);
+      expect(response.body.insights.map(i => i.priority)).toEqual(['critical', 'high', 'high', 'medium', 'low']);
     });
 
     it('keeps health observation failure visible when parallel calls fail', async () => {

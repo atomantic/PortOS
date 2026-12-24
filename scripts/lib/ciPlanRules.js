@@ -145,7 +145,8 @@ export const getAlwaysRunTests = (trackedFiles) => trackedFiles
 // selection used to fail closed into every plan whatever the diff touched (#16798).
 // The planner now selects them when a diff touches a TOOLING_OWNER_RE path, and
 // `planTestMemo` keeps one from the related walk only when a changed source reaches
-// its closure or inputs. Full plans and every push to main still run all of them.
+// its closure or inputs. That rule covers every `scripts/` suite, listed here or not,
+// unless a changed source is a tooling owner. Full plans and every push to main still run all of them.
 // Before adding a file, audit its real-tree reads: each must sit under
 // TOOLING_OWNER_RE or inside the test's module closure. A test that asserts over
 // other tracked files stays out (runCiTestsClientFixture.test.js is that half of
