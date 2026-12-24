@@ -22,6 +22,7 @@ import { resolveContinuitySources } from './fableLoomGraph.js';
 import { liveAnswersOff } from './fableLoomParticipation.js';
 import {
   liveCharacterId,
+  onscreenProtagonistRefusesAnswers,
   resolveFableLoomProtagonistPresence,
   selectLiveVoice,
   validateAudioOccupancy,
@@ -54,6 +55,7 @@ export const CONTINUITY_CODES = Object.freeze({
   HOLD_LOOP_HAS_BLOCKING_EFFECTS: 'HOLD_LOOP_HAS_BLOCKING_EFFECTS',
   HOLD_LOOP_HAS_CLIPPING: 'HOLD_LOOP_HAS_CLIPPING',
   PROTAGONIST_ONSCREEN_INTERACTION: 'PROTAGONIST_ONSCREEN_INTERACTION',
+  ONSCREEN_PROTAGONIST_REFUSES_ANSWERS: 'ONSCREEN_PROTAGONIST_REFUSES_ANSWERS',
   INTERACTION_ON_ENDING_OR_CUT: 'INTERACTION_ON_ENDING_OR_CUT',
   DISCONNECTED_INTERACTION_CHANNEL: 'DISCONNECTED_INTERACTION_CHANNEL',
   UNREACHABLE_SCENE_CONTINUITY: 'UNREACHABLE_SCENE_CONTINUITY',
@@ -467,7 +469,18 @@ function evaluateHoldLoopAudio({ node, interaction, assets, push }) {
 }
 
 function evaluateLiveInteractionSafety({ node, loom, interaction, push }) {
-  if (!interaction.enabled) return;
+  if (!interaction.enabled) {
+    if (!onscreenProtagonistRefusesAnswers(loom, node)) return;
+    push({
+      category: 'playback',
+      severity: 'warning',
+      code: CONTINUITY_CODES.ONSCREEN_PROTAGONIST_REFUSES_ANSWERS,
+      message: `Scene "${node.title || node.id}" shows the protagonist, so hosted play and the exported player accept only the choice buttons there.`,
+      remediation: 'Set the visual protagonist presence (protagonistPresence) to off-screen to accept typed and spoken answers.',
+      nodeId: node.id,
+    });
+    return;
+  }
   if (interaction.protagonistPresence === 'onscreen') {
     push({
       category: 'playback',

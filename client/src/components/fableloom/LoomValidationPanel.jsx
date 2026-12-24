@@ -78,7 +78,7 @@ export default function LoomValidationPanel({
           // The render record of a clip holds its prompts, which the check does not read.
           const { visualConditioningByAsset: _prompts, ...clips } = node.playbackAssets || {};
           return [
-            node.id, Boolean(node.isEnding), node.playbackMode || 'decision', node.audienceConnection,
+            node.id, Boolean(node.isEnding), node.playbackMode || 'decision', node.audienceConnection, node.protagonistPresence,
             node.interactionWindow, clips, node.videoHistoryId,
             (node.transitions || []).map((transition) => [transition.targetNodeId, transition.intent]),
           ];
