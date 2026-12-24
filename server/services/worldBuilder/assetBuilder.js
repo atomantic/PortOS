@@ -36,24 +36,34 @@ const RENDER_VIEWS = ['front', 'right', 'back', 'left', 'three-quarter'];
 const needsWork = (review) => review.verdict === 'needs-work' && review.findings.some((f) => f.severity !== 'minor');
 
 /** The concept's item, its world and the images the modeler sees: every view, then its passing map candidates. */
-export const modelerContext = async (catalogId, project) => ({
-  ...await conceptContext(catalogId, { mapsPerType: MODELER_MAPS_PER_TYPE, skipFailed: true }), project,
+export const modelerContext = async (catalogId, project, { needsViews = true } = {}) => ({
+  ...await conceptContext(catalogId, { mapsPerType: MODELER_MAPS_PER_TYPE, skipFailed: true, needsViews }), project,
 });
 
-/** What a change starts from: the person's words, the published model, the views, and pictures of the model as it is. */
-export async function changeContext(project, catalogId, change) {
-  const [base, model] = await Promise.all([modelerContext(catalogId, project), publishedModel(project, catalogId, 'Make the model before changing it.')]);
-  const renders = await readRenders(model.blenderModelId, model.publishedBuildId, 'the model before the change');
+/**
+ * What work on a finished model starts from: the published model (`missing` says what to do without one),
+ * its views if it has any, and pictures of it as it is, named `asItIs`.
+ */
+export async function revisionContext(project, catalogId, { missing, asItIs }) {
+  const [base, model] = await Promise.all([modelerContext(catalogId, project, { needsViews: false }), publishedModel(project, catalogId, missing)]);
+  const renders = await readRenders(model.blenderModelId, model.publishedBuildId, asItIs);
   // The maps were for the shape, which is built.
-  return { ...base, ...model, change, images: [...base.images.filter((image) => !image.type), ...renders] };
+  return { ...base, ...model, images: [...base.images.filter((image) => !image.type), ...renders] };
 }
+
+/** What a change starts from: the model, and the person's words. */
+export const changeContext = async (project, catalogId, change) => ({
+  ...await revisionContext(project, catalogId, { missing: 'Make the model before changing it.', asItIs: 'the model before the change' }), change,
+});
 
 /** The images of one request: the run's own, then renders of the last build when a reviewer sent it back. */
 export const workImages = (context, previous) => [...context.images, ...(previous?.renders || [])];
 export const imageLines = (images) => images.map(({ label, mediaKey }, index) => `${index + 1}. ${label}${mediaKey ? ` [${mediaKey}]` : ''}`);
 
+// Without this an agent that has a shell spends minutes trying to start Blender and to save the file itself.
+export const ANSWER_ONLY = 'You have no Blender and cannot write files here, so do not try either: work the model out and answer. PortOS saves your script, builds it, checks it and sends you the errors and pictures of the result.';
 const CONTRACT = [
-  'Write src/model.py for a PortOS Blender model. PortOS runs it in Blender, measures it, exports model.glb and re-imports it to check it.',
+  'Write model.py for a PortOS Blender model. PortOS runs it in Blender, measures it, exports model.glb and re-imports it to check it.',
   'Contract:',
   '- def describe(ctx) -> dict: {"title", "sizeMeters": {"x", "y", "z"}, "triangleBudget", "parts": [{"id", "label", "parent"?}]}.',
   '- def build(ctx) -> None: one mesh object per declared part, named exactly by its id, parented as describe says (set matrix_parent_inverse to the parent\'s inverted world matrix).',
@@ -72,7 +82,7 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
     `You are the modeler for a 3D world. ${change ? 'Change this Blender model the way the person asks.' : 'Build this subject as a Blender model.'}`,
     ...worldLines(context.project),
     ...subjectLines(context),
-    `Views with an image: ${REFERENCE_SLOTS.filter((slot) => context.views[slot]).map((slot) => REFERENCE_SLOT_LABELS[slot]).join(', ')}.`,
+    `Views with an image: ${REFERENCE_SLOTS.filter((slot) => context.views[slot]).map((slot) => REFERENCE_SLOT_LABELS[slot]).join(', ') || 'none'}.`,
     ...sheetLines(context),
     'Attached images, in order:',
     ...imageLines(workImages(context, previous)),
@@ -101,7 +111,7 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
       'Errors from its build report:', ...previous.findings.map((f) => `- ${f.code}: ${f.message}`),
       'Previous model.py:', '```python', previous.modelPy.trim(), '```', 'Fix every error and keep what was right.');
   }
-  lines.push('', 'Answer with the whole model.py in one ```python fence, then a ```json fence:',
+  lines.push('', ANSWER_ONLY, 'Answer with the whole model.py in one ```python fence, then a ```json fence:',
     '{"mapsUsed":{"front":{"depth":"<file of the candidate you used, or null>","normals":"…","mask":"…"},"side":{…},"back":{…},"sheet":{…}},"notes":"<one or two sentences on what you chose and why>"}');
   return lines.filter((line) => line !== '').join('\n');
 }
@@ -160,9 +170,9 @@ export async function waitForBlenderBuild(modelId, buildId, signal) {
 }
 
 /** The pictures PortOS has of one build, as images for a prompt. */
-async function readRenders(modelId, buildId, what) {
+export async function readRenders(modelId, buildId, what, views = RENDER_VIEWS) {
   const { resolveBlenderModelReviewFile } = await import('../blenderModels/review.js');
-  const renders = await Promise.all(RENDER_VIEWS.map(async (view) => {
+  const renders = await Promise.all(views.map(async (view) => {
     const file = await resolveBlenderModelReviewFile(modelId, buildId, `${view}-textured.png`).catch(() => null);
     return file ? { label: `${what} from the ${view}`, path: file.absolute } : null;
   }));

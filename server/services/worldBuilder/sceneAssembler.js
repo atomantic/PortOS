@@ -18,10 +18,12 @@ import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { MAX_ASSEMBLE_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
+import { readRenders } from './assetBuilder.js';
+import { placeMap } from './placeMap.js';
 import { conceptContext, worldLines } from './reviewLoop.js';
 import { applyWorldLayout, readWorldScene, sceneStills, sceneStillsAt } from './sceneAssembly.js';
 
-// Assets whose front view is attached, so the agent sees which way each faces.
+// Assets shown from the front, so the agent sees what each is and which way it faces.
 const MAX_ASSET_IMAGES = 8;
 const DESCRIPTION_CHARS = 400;
 
@@ -35,11 +37,21 @@ export async function sceneItems(data) {
   return items;
 }
 
+/** What `read(modelId, buildId)` gives for the model an asset's item has now, or null without one. */
+async function ofModel(project, asset, read) {
+  const id = project.concepts.find((c) => c.catalogId === asset.catalogId)?.blenderModelId;
+  if (!id) return null;
+  const { requireBlenderModel } = await import('../blenderModels/models.js');
+  const buildId = (await requireBlenderModel(id).catch(() => null))?.publishedBuildId;
+  return buildId ? read(id, buildId) : null;
+}
+
 /**
  * What the assembler works from: the world, the scene's data, each asset's
  * description, and the images in order: the environment's views and depth
- * map, then each asset's front view. `revision` is the world.json the layout is made from,
- * `brief` what the person asked for, if anything.
+ * map, the map of a place outdoors, then each asset from the front (its view, or a picture of
+ * its model). `revision` is the world.json the layout is made from, `brief` what the person
+ * asked for, if anything.
  */
 export async function assemblerContext(projectId, brief) {
   const { project, owner, data, revision } = await readWorldScene(projectId);
@@ -53,12 +65,17 @@ export async function assemblerContext(projectId, brief) {
       images.push({ label: `environment ${image.label}`, mediaKey: image.mediaKey, path: image.path });
     }
   }
-  for (const asset of data.assets.filter((a) => a.slug !== data.room.shell).slice(0, MAX_ASSET_IMAGES)) {
+  const shell = data.assets.find((a) => a.slug === data.room.shell);
+  // From above, a room is its ceiling.
+  const map = shell && data.room.outdoors !== false ? await ofModel(project, shell, (id, buildId) => placeMap(id, buildId, shell.sizeMeters)) : null;
+  if (map) images.push(map);
+  for (const asset of data.assets.filter((a) => a !== shell).slice(0, MAX_ASSET_IMAGES)) {
     const front = viewImages(await listMediaForIngredient(asset.catalogId).catch(() => [])).front;
     const path = front ? resolveImageInputPath(front.mediaKey) : null;
     if (path) images.push({ label: `${asset.slug} front view`, mediaKey: front.mediaKey, path });
+    else images.push(...await ofModel(project, asset, (id, buildId) => readRenders(id, buildId, `${asset.slug}, its model`, ['front'])) || []);
   }
-  return { project, owner, data, revision, items, images, brief };
+  return { project, owner, data, revision, items, images, map: Boolean(map), brief };
 }
 
 const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
@@ -128,6 +145,7 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
       'First decide whether the scene is outdoors, and answer "outdoors". true: it is in the open air, such as a beach, a street or a forest. The walls and ceiling then give way to sky and land out to the horizon, Z = 0 is the ground right there, a Z below 0 puts something partly into the ground or water, and nothing has to stay inside the room. false: it is a room.',
     ] : []),
     ...(room.outdoors ? ARRANGE_OUTDOORS : ARRANGE_ROOM),
+    ...(context.map ? ['Read where its water, open ground, rocks and plants are off the map, and take every position from it.'] : []),
     'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = 0 for a standing spot, the surface height for an item spot), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
     `You may also set the wide camera's height and field of view so the shot shows the ${room.outdoors ? 'place' : 'room'} as the environment's front view does.`,
     ...(plainWalls ? [

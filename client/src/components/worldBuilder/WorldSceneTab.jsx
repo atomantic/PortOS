@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Box, Clapperboard, Download, LayoutGrid, Mountain, RefreshCw, Send } from '../icons';
+import { Box, Clapperboard, Download, LayoutGrid, Mountain, RefreshCw, Send, Square } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { plural } from '../../lib/formatters';
-import { LIGHT_MOODS, isSceneBusy, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
-import { addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, setWorldSceneOutdoors, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
+import { LIGHT_MOODS, isSceneBusy, runRoleProblem, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
+import { addNewWorldSceneModels, cancelWorldRun, createWorldScene, refreshWorldSceneStarter, setWorldSceneOutdoors, startWorldRun, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
+import RoleProblem from './RoleProblem';
 import { SceneAsk, SceneRunStatus, SceneSection } from './SceneParts';
 import { useWorldScene } from './useWorldScene.js';
 
@@ -52,6 +53,9 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
   const added = scene?.dataValid ? items.filter((c) => c.item?.model && !assets.some((a) => a.catalogId === c.catalogId)).map((c) => c.item.name) : [];
   const removed = assets.filter((a) => a.inWorld === false).map((a) => a.name);
   const moving = assets.filter((a) => a.actions?.length);
+  // Cast whose model has no movement: a new model that has some waits above, under Use the new model.
+  const still = assets.filter((a) => a.type === 'character' && !a.actions?.length)
+    .flatMap((a) => items.find((c) => c.catalogId === a.catalogId && c.item?.model && !c.rigActions?.length) || []);
   // The examples in the empty fields speak of this scene's own items.
   const placeable = assets.filter((a) => a.slug !== scene.room?.shell);
   const walker = placeable.find((a) => a.type === 'character' && a.actions?.includes('walk'));
@@ -152,9 +156,10 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
           ))}</ol>
         )}
         <p className="text-sm text-port-text-muted">
-          {moving.length ? moving.map((a) => `${a.name} can ${list(a.actions)}.`).join(' ')
-            : <>Nothing in the scene can move yet. Open <Link to={worldProjectPath(project.id, 'assets')} className="text-port-accent hover:underline">Assets</Link>, choose More on an item, then Make it move.</>}
+          {moving.length ? moving.map((a) => `${a.name} can ${list(a.actions)}.`).join(' ') : 'Nothing in the scene can move yet.'}
+          {!moving.length && !still.length && <>{' '}Open <Link to={worldProjectPath(project.id, 'assets')} className="text-port-accent hover:underline">Assets</Link>, choose More on an item, then Make it move.</>}
         </p>
+        {still.length > 0 && <CastMovement project={project} cast={still} onSaved={onSaved} />}
         <SceneAsk {...ask} {...action} kind="animate" icon={Clapperboard} label={beats.length ? 'What should change?' : 'What should happen?'}
           example={walker && other ? `${walker.name} waits a moment, then goes to ${other.name}.` : 'She walks to the desk, sits down and opens the book.'} button="Animate" />
       </SceneSection>
@@ -167,6 +172,37 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
 
       <ShareScene project={project} filmId={filmId} sceneReady={scene?.dataValid === true} />
       {scene?.room && <Measurements scene={scene} />}
+    </div>
+  );
+}
+
+/** Movement for cast that has none, one member at a time: PortOS adds joints and actions to the model, and the scene takes it in. */
+function CastMovement({ project, cast, onSaved }) {
+  const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not do that' });
+  const problem = runRoleProblem(project, 'rig');
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-port-text-muted">PortOS can add joints to a model and actions such as walk, sit or talk. That takes some minutes.</p>
+      <ul className="flex flex-wrap gap-x-6 gap-y-2" aria-label="Cast that cannot move yet">{cast.map(({ catalogId, item }) => {
+        const failed = !item.path.activeId && (project.runs || []).findLast((run) => run.kind === 'rig' && run.target?.catalogId === catalogId);
+        return (
+          <li key={catalogId} className="flex min-w-0 flex-wrap items-center gap-2">
+            {item.path.activeId ? <>
+              <span role="status">{item.name}: {item.path.status}</span>
+              <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => act(() => cancelWorldRun(project.id, item.path.activeId, { silent: true }))}>
+                <Square size={12} aria-hidden="true" /> Stop
+              </button>
+            </> : (
+              <button type="button" className="port-btn port-btn-secondary" disabled={busy || !project.tool?.ready || Boolean(problem)}
+                onClick={() => act(() => startWorldRun(project.id, { kind: 'rig', target: { type: 'concept', catalogId } }, { silent: true }))}>
+                Make {item.name} move
+              </button>
+            )}
+            {failed?.status === 'failed' && <span className="min-w-0 break-words text-xs text-port-error">{failed.error}</span>}
+          </li>
+        );
+      })}</ul>
+      <RoleProblem projectId={project.id} reason={problem} />
     </div>
   );
 }

@@ -55,9 +55,9 @@ function More({ project, subject, busy, act, blocked }) {
           <button type="button" className="port-btn port-btn-secondary" disabled={locked || blocked || (!item.imageKey && !item.description)}
             onClick={() => start('prepare', { rebuild: true })}>Make a new model</button>
           {subject.type !== 'place' && <>
-            <button type="button" className="port-btn port-btn-secondary" disabled={locked || !project.tool.ready || Boolean(rigProblem) || !item.views.length}
+            <button type="button" className="port-btn port-btn-secondary" disabled={locked || !project.tool.ready || Boolean(rigProblem)}
               onClick={() => start('rig')}>Make it move</button>
-            {(!item.views.length || rigProblem) && <p className="text-port-warning">{rigProblem || 'Add a view first to show how it moves.'}</p>}
+            {rigProblem && <p className="text-port-warning">{rigProblem}</p>}
           </>}
           {subject.rigActions?.length > 0 && <p>Actions: {subject.rigActions.join(', ')}</p>}
         </div>

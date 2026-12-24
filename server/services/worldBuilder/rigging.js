@@ -17,29 +17,21 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { changeFindings, findingsBrief, rigFindings } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { imageLines, modelerContext, workImages } from './assetBuilder.js';
+import { ANSWER_ONLY, imageLines, revisionContext, workImages } from './assetBuilder.js';
 import { MOTION_CONTRACT, motionLines } from './motionContract.js';
-import { publishedModel } from './publishedModel.js';
 import { subjectLines } from './reviewLoop.js';
 
 /** Concept types a rig run takes; an environment is the scene's shell and does not move. */
 export const RIGGABLE_TYPES = Object.freeze(['character', 'object']);
 
-/** What a rig run starts from: the concept's views, its published Blender model and that model's declared size. Refuses an environment. */
+/** What a rig run starts from: the concept's published Blender model, its declared size, and what it looks like. Refuses an environment. */
 export async function rigContext(project, catalogId) {
   const { type } = project.concepts.find((c) => c.catalogId === catalogId) || {};
   if (!RIGGABLE_TYPES.includes(type)) {
     throw new ServerError('An environment is the scene\'s shell and is not rigged. Rig its cast and objects.', { status: 400, code: 'WORLD_RIG_TYPE' });
   }
-  const [base, model] = await Promise.all([modelerContext(catalogId, project), publishedModel(project, catalogId, 'Make the model before adding movement.')]);
-  return {
-    ...base,
-    ...model,
-    // The rigger works from the views; the maps were for the shape, which is built.
-    images: base.images.filter((image) => !image.type),
-    type,
-    size: model.report?.describe?.sizeMeters ?? null,
-  };
+  const context = await revisionContext(project, catalogId, { missing: 'Make the model before adding movement.', asItIs: 'the model now' });
+  return { ...context, type, size: context.report?.describe?.sizeMeters ?? null };
 }
 
 /** The rigger prompt; a retry adds the previous script and its build errors or review findings. */
@@ -68,7 +60,7 @@ export function buildRiggerPrompt(context, { previous = null } = {}) {
       'Errors from its build:', ...previous.findings.map((f) => `- ${f.code}: ${f.message}`),
       'Your rigged model.py:', '```python', previous.modelPy.trim(), '```', 'Fix every error and keep what was right.');
   }
-  lines.push('', 'Answer with the whole model.py in one ```python fence, then a ```json fence:',
+  lines.push('', ANSWER_ONLY, 'Answer with the whole model.py in one ```python fence, then a ```json fence:',
     `{${context.type === 'character' ? '"hands":true|false,' : ''}"notes":"<one or two sentences on the joints and actions you gave it>"}`);
   return lines.filter((line) => line !== '').join('\n');
 }
