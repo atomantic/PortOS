@@ -295,7 +295,7 @@ stays visible.
 ## Related
 
 - [GOALS.md](./GOALS.md) — mission and strategic direction
-- [docs/GOALS_OPERATIONAL.md](./docs/GOALS_OPERATIONAL.md) — runtime operating principles the CoS agent reads
+- [docs/GOALS_OPERATIONAL.md](./docs/GOALS_OPERATIONAL.md) — operational goals and working principles
 - [AGENTS.md](./AGENTS.md) — the security, privacy and distribution rules every agent working here must follow
 - [docs/decisions/](./docs/decisions/README.md) — ADRs, including every federation carve-out
 - [docs/features/persistent-mind-continuous-play.md](./docs/features/persistent-mind-continuous-play.md) — the explore/invent playbook

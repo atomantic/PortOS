@@ -526,7 +526,7 @@ export default function MemoryTab({ apps = [] }) {
                   )}
                   {embeddingStatus?.available && (
                     <p className="text-sm">
-                      Memories are automatically extracted when agents complete tasks successfully.
+                      Memories come from Brain records and the Persistent Mind.
                     </p>
                   )}
                 </div>

@@ -372,8 +372,7 @@ export const updateCosTaskInterval = (taskType, settings, options = {}) => {
   });
 };
 
-// Manual maintenance runs — the Schedule tab's "Run maintenance now" (server:
-// services/maintenanceRun.js).
+// Maintenance runs — the app Quality tab (server: services/maintenanceRun.js).
 export const getMaintenanceRuns = (options) => request('/cos/schedule/maintenance-runs', options);
 export const startMaintenanceRun = ({ appId, providerId, model, effort = null, mode = 'file-issues', prCompletion, claimBetweenAudits = true, claimHandler, taskTypes, explicitCheck, auditDepth, executionOptions }, options = {}) => request('/cos/schedule/maintenance-runs', {
   method: 'POST',

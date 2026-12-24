@@ -9,7 +9,8 @@ Schedule → Claim issue**. In the global task settings:
    parallel, then turn on **Overlap scheduled batches**. Keep the shipped
    claim-issue prompt. A custom claim prompt uses ordinary scheduling even if
    overlap was saved.
-3. Check **CoS Settings** for the overall and per-project agent limits.
+3. Check **Chief of Staff → Config** for the overall and per-project agent limits
+   (**Concurrent agents** and **Agents per project**).
    Each scheduled tick launches at most one overlapping `claim-issue` swarm
    agent, using one CoS agent slot, as long as global and per-project capacity
    allows.

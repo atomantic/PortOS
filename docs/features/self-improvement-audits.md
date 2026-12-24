@@ -45,8 +45,9 @@ matter most to each installation or managed app.
 Security, privacy and data-integrity audits keep full coverage regardless of
 tier.
 
-For PortOS itself, open **Settings → Features → Audit priority**, or search
-for **audit priority** or **feature priorities** in ⌘K. PortOS learns from
+For PortOS itself, open **Dev Tools → System Resources → Overview** and expand
+**Audit priority** at the bottom, or search for **audit priority** or
+**feature priorities** in ⌘K. PortOS learns from
 distinct days with focused visits during the past 90 days, giving recent
 activity more weight. It defaults unpinned areas to P1 until it has 14 distinct
 active days across the install, with inactive, disabled optional features

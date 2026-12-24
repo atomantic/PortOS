@@ -133,7 +133,7 @@ export const RETIRED_FEATURES = Object.freeze([
     id: 'quota-burn',
     label: 'Quota Burn',
     retiredIn: 'v10.0.0',
-    description: 'The saved plan, run history and quota records of the removed Quota Burn page. Maintenance runs on the Schedule page replace it.',
+    description: 'The saved plan, run history and quota records of the removed Quota Burn page. Quality audit batch on the Schedule page and each app\'s Quality tab run audits. The claim-issue task does issue work.',
     dataDirs: Object.freeze([
       'cos/quota-burn.json', 'cos/quota-burn-runs.json', 'cos/quota-burn-pending.json',
       'cos/quota-burn-dispatches.json', 'cos/quota-burn-completions.json', 'cos/quota-burn-denials.json',
