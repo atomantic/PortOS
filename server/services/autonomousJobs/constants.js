@@ -59,8 +59,6 @@ export const JOB_ADDITIVE_FIELDS = [
  * This allowlist keeps those files editable through the job skill routes.
  */
 export const LEGACY_JOB_SKILL_OVERRIDES = {
-  'job-daily-briefing': 'daily-briefing',
   'job-github-repo-maintenance': 'github-repo-maintenance',
-  'job-brain-review': 'brain-review',
   'job-datadog-error-monitor': 'datadog-error-monitor'
 }

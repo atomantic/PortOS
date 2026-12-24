@@ -14,8 +14,6 @@ vi.mock('../settings.js', () => ({
 
 vi.mock('./cosState.js', () => ({
   loadState: vi.fn(async () => mock.state),
-  ensureDirectories: vi.fn(async () => {}),
-  REPORTS_DIR: '/tmp/reports',
   isDaemonRunning: () => mock.daemonRunning
 }));
 

@@ -46,7 +46,6 @@ export const STATE_FILE = join(PATHS.cos, 'state.json');
 // only add a way for the two to disagree. Migration 339 removes the sidecar.
 export const CONFIG_FILE = join(PATHS.cos, 'config.json');
 export const AGENTS_DIR = join(PATHS.cos, 'agents');
-export const REPORTS_DIR = PATHS.reports;
 export const SCRIPTS_DIR = PATHS.scripts;
 export const ROOT_DIR = PATHS.root;
 
@@ -172,7 +171,7 @@ export const DEFAULT_STATE = {
 };
 
 export async function ensureDirectories() {
-  await ensureDirs([PATHS.data, PATHS.cos, AGENTS_DIR, REPORTS_DIR, SCRIPTS_DIR]);
+  await ensureDirs([PATHS.data, PATHS.cos, AGENTS_DIR, SCRIPTS_DIR]);
 }
 
 /**

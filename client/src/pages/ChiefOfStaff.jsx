@@ -39,7 +39,6 @@ const TAB_LOADERS = {
   learning: () => import('../components/cos/tabs/LearningTab'),
   memory: () => import('../components/cos/tabs/MemoryTab'),
   config: () => import('../components/cos/tabs/ConfigTab'),
-  briefing: () => import('../components/cos/tabs/BriefingTab'),
 };
 
 // The landing view: every panel reuses the tabs' own cards and the page's
@@ -63,7 +62,7 @@ const RunEventsTab = lazyWithReload(TAB_LOADERS['run-events']);
 const MindTab = lazyWithReload(TAB_LOADERS.mind);
 // Collection views and editors load only on their selected tab.
 // Every other tab is loaded only when selected so the common queue view does
-// not pay for charts, memory graphs, briefing readers, or configuration forms.
+// not pay for charts, memory graphs, or configuration forms.
 const JobsTab = lazyWithReload(TAB_LOADERS.jobs);
 const ScheduleTab = lazyWithReload(TAB_LOADERS.schedule);
 const WorkflowTab = lazyWithReload(TAB_LOADERS.workflow);
@@ -71,7 +70,6 @@ const DigestTab = lazyWithReload(TAB_LOADERS.digest);
 const LearningTab = lazyWithReload(TAB_LOADERS.learning);
 const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
 const ConfigTab = lazyWithReload(TAB_LOADERS.config);
-const BriefingTab = lazyWithReload(TAB_LOADERS.briefing);
 
 function TabLoadFallback({ label }) {
   return <PageSkeleton header="none" label={`Loading ${label}`} cards={3} sidebar={false} />;
@@ -231,11 +229,6 @@ export default function ChiefOfStaff() {
           {activeTab === 'dashboard' && (
             <Suspense fallback={<TabLoadFallback label="dashboard" />}>
               <DashboardTab cos={cos} />
-            </Suspense>
-          )}
-          {activeTab === 'briefing' && (
-            <Suspense fallback={<TabLoadFallback label="briefing" />}>
-              <BriefingTab />
             </Suspense>
           )}
           {activeTab === 'tasks' && (

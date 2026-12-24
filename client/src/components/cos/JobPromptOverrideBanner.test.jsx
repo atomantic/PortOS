@@ -14,19 +14,19 @@ describe('JobPromptOverrideBanner', () => {
     const { rerender } = render(<MemoryRouter><JobPromptOverrideBanner job={{ ...baseJob, promptOverride: false }} /></MemoryRouter>);
     expect(screen.queryByText(/runs the markdown override/)).toBeNull();
 
-    rerender(<MemoryRouter><JobPromptOverrideBanner job={{ ...baseJob, promptOverride: true, promptOverrideSkill: 'daily-briefing' }} /></MemoryRouter>);
+    rerender(<MemoryRouter><JobPromptOverrideBanner job={{ ...baseJob, promptOverride: true, promptOverrideSkill: 'datadog-error-monitor' }} /></MemoryRouter>);
     expect(screen.getByText(/This job runs the markdown override, not the prompt below/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Open the override/ }).getAttribute('href')).toBe('/prompts/job-skills?skill=daily-briefing');
+    expect(screen.getByRole('link', { name: /Open the override/ }).getAttribute('href')).toBe('/prompts/job-skills?skill=datadog-error-monitor');
   });
 
   it('says an unusable override is ignored and the job prompt runs', () => {
-    render(<MemoryRouter><JobPromptOverrideBanner job={{ ...baseJob, promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'daily-briefing' }} /></MemoryRouter>);
+    render(<MemoryRouter><JobPromptOverrideBanner job={{ ...baseJob, promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'datadog-error-monitor' }} /></MemoryRouter>);
     expect(screen.getByText(/has no "## Prompt Template" section, so it is being ignored/)).toBeTruthy();
     expect(screen.queryByText(/runs the markdown override/)).toBeNull();
   });
 
   it('shows the prompt that actually runs in the job details', () => {
-    const job = { ...baseJob, promptOverride: true, promptOverrideSkill: 'daily-briefing', effectivePrompt: 'override prompt text' };
+    const job = { ...baseJob, promptOverride: true, promptOverrideSkill: 'datadog-error-monitor', effectivePrompt: 'override prompt text' };
     render(<MemoryRouter><JobDetailsPanel job={job} recordLabel="J" providers={[]} onDelete={() => {}} deleteConfirmation={deleteConfirmation} /></MemoryRouter>);
     expect(screen.getByText('override prompt text')).toBeTruthy();
     expect(screen.queryByText('own prompt')).toBeNull();

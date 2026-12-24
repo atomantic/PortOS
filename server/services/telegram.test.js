@@ -72,7 +72,6 @@ vi.mock('./notifications.js', () => ({
     TASK_APPROVAL: 'task_approval',
     CODE_REVIEW: 'code_review',
     HEALTH_ISSUE: 'health_issue',
-    BRIEFING_READY: 'briefing_ready',
     AUTOBIOGRAPHY_PROMPT: 'autobiography_prompt',
     PLAN_QUESTION: 'plan_question',
     DAILY_POST_REMINDER: 'daily_post_reminder',
@@ -328,7 +327,7 @@ describe('telegram service', () => {
     it('uploads each validated deliverable to the authorized chat before the text (#17398)', async () => {
       const attachment = { path: '/mock/data/images/d.png', filename: 'd.png', method: 'sendPhoto', field: 'photo', caption: null, size: 3, rawTokens: [] };
       dl.attachments = [attachment];
-      await forward({ type: 'briefing_ready', title: 'Daily Briefing Ready', description: 'ready', priority: 'low' });
+      await forward({ type: 'creative_commission', title: 'Commission ready', description: 'ready', priority: 'low' });
       await vi.waitFor(() => expect(h.sendMedia).toHaveBeenCalled());
       expect(h.sendMedia).toHaveBeenCalledWith('42', attachment);
       expect(h.sendMedia.mock.invocationCallOrder[0]).toBeLessThan(h.sendMessage.mock.invocationCallOrder[0]);

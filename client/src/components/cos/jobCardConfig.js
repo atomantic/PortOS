@@ -14,12 +14,6 @@ export const isAgentJobType = (type) => type !== 'shell' && type !== 'script';
 export const isOnDemandSchedule = (job) =>
   !job?.cronExpression && !job?.cronSchedule && job?.interval === ON_DEMAND_INTERVAL;
 
-export const BRIEFING_CONFIG_OPTIONS = [
-  { key: 'dailyJoke', label: 'Daily Joke', desc: 'Include a short joke to start the day' },
-  { key: 'dailyQuote', label: 'Daily Quote', desc: 'Include an inspirational quote related to focus areas' },
-  { key: 'dailyImage', label: 'Daily Image', desc: 'Generate an image via Stable Diffusion (requires image gen API)' }
-];
-
 export function normalizeJobPayload(formData, { usesProvider = false } = {}) {
   const payload = { ...formData };
   if (isAgentJobType(payload.type)) {

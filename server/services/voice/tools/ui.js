@@ -32,7 +32,7 @@ export const UI_TOOLS = [
     description:
       'Navigate the UI to a page. Use for "take me to X" / "open X" / "go to X" — including the Daily Log when the user just wants to VIEW it without writing. ' +
       'For a named Music Video Studio project, pass its title as `musicVideoProject`. This opens the editing workspace directly. Pass page="music video projects" for the project library. ' +
-      'Pass `page` as a short name the user would say: tasks, agents, briefing, calendar, goals, brain, meatspace, memory, messages, settings, shell, instances, wiki, character, health, body, alcohol, daily log, journal, etc. ' +
+      'Pass `page` as a short name the user would say: tasks, agents, calendar, goals, brain, meatspace, memory, messages, settings, shell, instances, wiki, character, health, body, alcohol, daily log, journal, etc. ' +
       'Server resolves fuzzy — "chief of staff tasks", "cos tasks", "task page" all map to tasks. If no match, the error lists valid names. ' +
       'Only prefer daily_log_open over this tool when the user clearly wants to write/dictate ("start", "new", "entry", "make", "dictate"); plain "open my daily log" or "go to the daily log" should use ui_navigate.',
     parameters: {
@@ -144,7 +144,7 @@ export const UI_TOOLS = [
       // protocol-relative and the client would leave the origin.
       if (!target && typeof path === 'string' && /^\/(?![/\\])/.test(path)) target = path;
       if (!target) {
-        const suggestions = ['tasks', 'agents', 'briefing', 'calendar', 'goals', 'brain', 'meatspace', 'messages', 'settings', 'shell', 'instances'];
+        const suggestions = ['tasks', 'agents', 'calendar', 'goals', 'brain', 'meatspace', 'messages', 'settings', 'shell', 'instances'];
         return {
           ok: false,
           error: `Unknown page "${page || path || ''}"`,

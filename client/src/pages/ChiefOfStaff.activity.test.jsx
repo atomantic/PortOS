@@ -925,7 +925,7 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
   const taskList = (description) => ({ user: { tasks: [{ id: 'task-1', description, status: 'pending', metadata: {} }] }, cos: { tasks: [] } });
   function NavProbe() {
     const navigate = useNavigate();
-    return ['briefing', 'config', 'tasks'].map(id => (
+    return ['digest', 'config', 'tasks'].map(id => (
       <button key={id} type="button" onClick={() => navigate(`/cos/${id}`)}>{`go ${id}`}</button>
     ));
   }
@@ -939,7 +939,7 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
   const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
 
   it('keeps the recovered queue when a slower slice read from before a reconnect settles last', async () => {
-    renderWithProbe('briefing');
+    renderWithProbe('digest');
     await waitForPageShell();
     let releaseSlice;
     api.getCosTasks.mockReturnValueOnce(new Promise(resolve => { releaseSlice = () => resolve(taskList('STALE slice read')); }));
@@ -967,7 +967,7 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
 
   it('derives avatar state from the newer agent slice when an older shell refresh settles last', async () => {
     api.getCosStatus.mockResolvedValue({ running: true, config, stats: {} });
-    renderWithProbe('briefing');
+    renderWithProbe('digest');
     await waitForPageShell();
     expect(screen.getAllByText('Thinking').length).toBeGreaterThan(0);
 
@@ -985,7 +985,7 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
 
   it('keeps the Coding state from a spawn event when an older shell read finishes its ancillary reads later', async () => {
     api.getCosStatus.mockResolvedValue({ running: true, config, stats: {} });
-    renderWithProbe('briefing');
+    renderWithProbe('digest');
     await waitForPageShell();
     expect(screen.getAllByText('Thinking').length).toBeGreaterThan(0);
 
@@ -1086,7 +1086,7 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
     await settle();
     expect(screen.getAllByText('Reviewing').length).toBeGreaterThan(0);
 
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'go briefing' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'go digest' })); });
     await settle();
     expect(screen.queryByText('Reviewing')).toBeNull();
     expect(screen.getAllByText('Thinking').length).toBeGreaterThan(0);
@@ -1094,7 +1094,7 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
 
   it('does not let an older shell status read put back a stopped daemon a newer read reported running', async () => {
     api.getCosStatus.mockResolvedValue({ running: false, config, stats: {} });
-    renderWithProbe('briefing');
+    renderWithProbe('digest');
     await waitForPageShell();
 
     let releaseOld;

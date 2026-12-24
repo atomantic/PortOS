@@ -236,7 +236,7 @@ export async function getGoals(options) {
   // Urgency is only *persisted* when a goal is written or a birth date is set, so the
   // stored value is as old as that write — and it ranks off `timeHorizons.yearsRemaining`,
   // which drifts every day. Re-derive it here against today's horizons so every consumer
-  // of getGoals — jobGates, goalCheckIn, telegram — sees a current number (#4122).
+  // of getGoals, such as telegram, sees a current number (#4122).
   // Left alone when the horizons can't be recomputed: an install with no birth date keeps
   // whatever it had rather than having its urgencies silently blanked.
   const { longevity, birth, dropped } = await loadLongevityFor(data);

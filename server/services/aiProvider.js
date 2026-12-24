@@ -1,6 +1,6 @@
 /**
  * Shared AI provider utilities for LLM calls.
- * Used by insightsService, identity, goalCheckIn, taste-questionnaire, etc.
+ * Used by insightsService, identity, taste-questionnaire, etc.
  */
 
 import { EXECUTION_OPTIONS_ERROR, resolveExecutionOptions, executionOptionsError } from '../lib/executionOptions.js';
