@@ -232,7 +232,11 @@ async function nameRatedResults(commission) {
     const words = trimToClause(premise, RATED_RESULT_MAX);
     return words ? [[deterministicFeedbackId(runId), words], [deterministicFeedbackId(id), words]] : [];
   }));
-  const feedback = (commission.feedback ?? []).map((entry) => ({ ...entry, about: about.get(entry.id) }));
+  // A run that made one thing has one verdict: a reaction from while it was made and one to the finished work are one, the last.
+  const madeBy = Map.groupBy(sketches, ({ run_id: runId }) => runId);
+  const feedback = (commission.feedback ?? [])
+    .filter(({ runId }, index, all) => !runId || madeBy.get(runId)?.length !== 1 || index === all.findLastIndex((other) => other.runId === runId))
+    .map((entry) => ({ ...entry, about: about.get(entry.id) }));
   const stored = new Set(feedback.map(({ id }) => id));
   const remarks = sketches
     .map(({ id, rating, note, rated_at: at }) => ({ id: deterministicFeedbackId(id), rating, note, at }))
