@@ -639,6 +639,85 @@ describe('MediaLightbox shortcuts after ordinary use', () => {
   });
 });
 
+describe('MediaLightbox Space key', () => {
+  let play;
+  let pause;
+  beforeEach(() => {
+    let paused = true;
+    // The test DOM has no player.
+    play = HTMLMediaElement.prototype.play = vi.fn(() => { paused = false; return Promise.resolve(); });
+    pause = HTMLMediaElement.prototype.pause = vi.fn(() => { paused = true; });
+    Object.defineProperty(HTMLMediaElement.prototype, 'paused', { configurable: true, get: () => paused });
+  });
+  afterEach(() => {
+    for (const name of ['play', 'pause', 'paused']) delete HTMLMediaElement.prototype[name];
+  });
+
+  const items = [0, 1, 2].map((n) => ({ ...videoItem, key: `video:${n}`, id: `${n}`, prompt: `clip ${n}` }));
+  function Host({ list = items }) {
+    const [index, setIndex] = useState(null);
+    return <>
+      <button type="button" onClick={() => setIndex(0)}>Open first</button>
+      {index !== null && <MediaLightbox item={list[index]} onClose={() => setIndex(null)} onPromptChange={vi.fn()} onAnnotationChange={vi.fn()}
+        hasPrevious={index > 0} hasNext={index < list.length - 1} onPrevious={() => setIndex(index - 1)} onNext={() => setIndex(index + 1)} />}
+    </>;
+  }
+  // Keys go to the element that has the focus. userEvent presses a focused button on Space, as the browser does.
+  const openViewer = async (props) => {
+    const user = userEvent.setup();
+    render(<Host {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Open first' }));
+    return user;
+  };
+  const shown = () => screen.getByLabelText('Prompt').value;
+  const expectToggles = async (user, clip) => {
+    pause.mockClear();
+    play.mockClear();
+    await user.keyboard(' ');
+    expect([pause.mock.calls.length, play.mock.calls.length, shown()]).toEqual([1, 0, clip]);
+    await user.keyboard(' ');
+    expect([pause.mock.calls.length, play.mock.calls.length, shown()]).toEqual([1, 1, clip]);
+  };
+
+  it('pauses and plays the video after opening, after the arrow keys and after a click on Next or Previous', async () => {
+    const user = await openViewer();
+    await expectToggles(user, 'clip 0');
+    await user.keyboard('{ArrowRight}');
+    await expectToggles(user, 'clip 1');
+    await user.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
+    await expectToggles(user, 'clip 2');
+    await user.click(screen.getAllByRole('button', { name: 'Previous media' })[0]);
+    await expectToggles(user, 'clip 1');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Open first' })).toHaveFocus();
+  });
+
+  it('presses a control reached by Tab, and leaves the native controls and the text fields alone', async () => {
+    const user = await openViewer();
+    await user.tab();
+    expect(screen.getAllByRole('button', { name: 'Next media' })[0]).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(shown()).toBe('clip 2');
+    pause.mockClear();
+    videoEl().tabIndex = 0;
+    videoEl().focus();
+    await user.keyboard(' ');
+    expect(pause).not.toHaveBeenCalled();
+    for (const name of ['Note', 'Prompt']) {
+      await user.type(screen.getByRole('textbox', { name }), ' x');
+      expect(screen.getByRole('textbox', { name }).value).toMatch(/ x$/);
+    }
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on a picture', async () => {
+    const user = await openViewer({ list: [imageItem, { ...imageItem, key: 'image:b.png', filename: 'b.png', prompt: 'another' }] });
+    await user.keyboard(' ');
+    expect(shown()).toBe(imageItem.prompt);
+  });
+});
+
 it('shows the star in full screen, where S and a click both change it, and only where the host has stars', () => {
   function Host() {
     const [annotation, setAnnotation] = useState(null);
