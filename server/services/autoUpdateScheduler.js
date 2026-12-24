@@ -36,6 +36,7 @@
  */
 
 import { emitToOperatorsOn } from './socketIo.js';
+import { onSystemActivity, SYSTEM_ACTIVITY_COALESCE_MS } from './systemActivityNotify.js';
 import { join, resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { execGit } from '../lib/execGit.js';
@@ -54,6 +55,7 @@ import { crossesMajorVersion } from '../lib/versionUtils.js';
 /** How often the scheduler looks for an idle window once it is armed. */
 const AUTO_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const RECONCILE_RETRY_MS = 30 * 60 * 1000;
+const ACTIVITY_RECHECK_MIN_INTERVAL_MS = 1000;
 
 // The Socket.IO server, captured at boot so the scheduler's run emits the same
 // `portos:update:*` / `app:update:*` frames a click would — a user watching the
@@ -66,6 +68,18 @@ let statusTimer = null;
 let configSignature = null;
 let repoWatcher = null;
 let watcherStart = null;
+
+// Activity-driven recheck state: only armed when a tick stood down solely
+// because work was running. Coalesces bursts and checks at most once per
+// second, verifying idle before running a full tick (so busy bursts never
+// trigger git fetch or GitHub calls).
+let activeTick = null;
+let unsubscribeActivity = null;
+let activityTimer = null;
+let activityCheckInFlight = false;
+let activityRecheckPending = false;
+let lastActivityCheckAt = 0;
+let watchGeneration = 0;
 
 function invalidateStatus() {
   if (!ioRef || statusTimer) return;
@@ -311,6 +325,73 @@ async function queueRepairIfDue(read, config, runtime, now) {
   }
 }
 
+function runningActivityBlockers(processing) {
+  const blockers = processing?.activity?.blockers;
+  if (!Array.isArray(blockers)) return null;
+  return blockers.filter(b => !['agents-queued', 'mind-queued'].includes(b.kind) && !String(b.kind ?? '').startsWith('media-queued:'));
+}
+
+function disarmIdleWatch() {
+  watchGeneration += 1;
+  unsubscribeActivity?.();
+  unsubscribeActivity = null;
+  if (activityTimer) {
+    clearTimeout(activityTimer);
+    activityTimer = null;
+  }
+  activityRecheckPending = false;
+}
+
+function scheduleActivityCheck() {
+  if (!unsubscribeActivity || activityTimer) return;
+  if (activityCheckInFlight || activeTick) {
+    activityRecheckPending = true;
+    return;
+  }
+  const sinceLast = Date.now() - lastActivityCheckAt;
+  const delay = Math.max(SYSTEM_ACTIVITY_COALESCE_MS, ACTIVITY_RECHECK_MIN_INTERVAL_MS - sinceLast);
+  activityTimer = setTimeout(() => {
+    activityTimer = null;
+    void runActivityCheck();
+  }, delay);
+  activityTimer.unref?.();
+}
+
+function armIdleWatch() {
+  if (!unsubscribeActivity) {
+    unsubscribeActivity = onSystemActivity(scheduleActivityCheck);
+  }
+  if (activityRecheckPending) {
+    activityRecheckPending = false;
+    scheduleActivityCheck();
+  }
+}
+
+async function runActivityCheck() {
+  if (!unsubscribeActivity || activityCheckInFlight) return;
+  if (activeTick) {
+    activityRecheckPending = true;
+    return;
+  }
+  activityCheckInFlight = true;
+  lastActivityCheckAt = Date.now();
+  try {
+    const processing = await getSystemActivity().catch(() => null);
+    if (!unsubscribeActivity) return;
+    const blockers = runningActivityBlockers(processing);
+    if (!blockers || blockers.length) return;
+    await runAutoUpdateTick();
+  } catch (err) {
+    console.error(`❌ Auto-update activity check failed: ${err.message}`);
+  } finally {
+    activityCheckInFlight = false;
+    if (unsubscribeActivity && activityRecheckPending) {
+      activityRecheckPending = false;
+      scheduleActivityCheck();
+    }
+  }
+}
+
 /**
  * The tail both paths share: idle gate, checkout preparation, launch and record.
  *
@@ -327,8 +408,8 @@ async function runIdleGatedLaunch({ config, detail, prepare, launch }) {
   // under the update lock — this gate is broader (renders, queued work), not a
   // replacement for it.
   const processing = await getSystemActivity().catch(() => null);
-  if (!processing) return standDown('activity-unknown', 'could not read the activity snapshot');
-  const blockers = processing.activity.blockers.filter(b => !['agents-queued', 'mind-queued'].includes(b.kind) && !String(b.kind ?? '').startsWith('media-queued:'));
+  const blockers = runningActivityBlockers(processing);
+  if (!blockers) return standDown('activity-unknown', 'could not read the activity snapshot');
   if (blockers.length) {
     return standDown('busy', describeActivityBlockers(blockers));
   }
@@ -413,15 +494,7 @@ async function tryCooldownLocalReconcile({ config, runtime, lastUpdateResult, no
   });
 }
 
-/**
- * One scheduler tick. Exported for the suite and for a "run the check now"
- * caller; it performs at most one update and never throws.
- *
- * @param {object} [options]
- * @param {object} [options.io] - overrides the captured Socket.IO server.
- * @returns {Promise<{ran: boolean, reason?: string, detail?: string|null, channel?: string}>}
- */
-export async function runAutoUpdateTick({ io = ioRef } = {}) {
+async function runAutoUpdateTickOnce({ io = ioRef } = {}) {
   const settings = await getSettings().catch(() => null);
   const config = resolveAutoUpdateConfig(settings?.autoUpdate);
   if (!config.enabled) return { ran: false, reason: 'disabled' };
@@ -496,6 +569,34 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
 }
 
 /**
+ * One scheduler tick. Exported for the suite and for a "run the check now"
+ * caller; it performs at most one update and never throws.
+ *
+ * @param {object} [options]
+ * @param {object} [options.io] - overrides the captured Socket.IO server.
+ * @returns {Promise<{ran: boolean, reason?: string, detail?: string|null, channel?: string}>}
+ */
+export async function runAutoUpdateTick({ io = ioRef } = {}) {
+  if (activeTick) return activeTick;
+  const gen = watchGeneration;
+  const run = runAutoUpdateTickOnce({ io })
+    .then((result) => {
+      if (activeTick === run) activeTick = null;
+      if (result.reason === 'busy') {
+        if (gen === watchGeneration) armIdleWatch();
+      } else {
+        disarmIdleWatch();
+      }
+      return result;
+    }, (err) => {
+      if (activeTick === run) activeTick = null;
+      throw err;
+    });
+  activeTick = run;
+  return run;
+}
+
+/**
  * Dispatch the channel's action — the SAME service call its button makes.
  * Nothing about the update lifecycle belongs here.
  */
@@ -521,13 +622,17 @@ const scheduler = createSettingsGatedScheduler({
       configSignature = nextConfigSignature;
       invalidateStatus();
     }
+    if (!config.enabled) disarmIdleWatch();
     // The tick reads the channel and minimum interval live.
     return config.enabled ? { intervalMs: AUTO_UPDATE_POLL_INTERVAL_MS } : null;
   },
   run: () => runAutoUpdateTick().catch(err => {
     console.error(`❌ Auto-update tick failed: ${err.message}`);
   }),
-  onDisabled: () => console.log('🕒 Automatic updates: off'),
+  onDisabled: () => {
+    disarmIdleWatch();
+    console.log('🕒 Automatic updates: off');
+  },
   onRegistered: (_, settings) => {
     const { channel, minIntervalHours } = resolveAutoUpdateConfig(settings?.autoUpdate);
     console.log(`🕒 Automatic updates: on (${channel} channel, ${minIntervalHours}h minimum interval)`);
@@ -563,6 +668,10 @@ export function __resetAutoUpdateSchedulerForTests() {
   repoWatcher?.close();
   repoWatcher = null;
   watcherStart = null;
+  disarmIdleWatch();
+  activeTick = null;
+  activityCheckInFlight = false;
+  lastActivityCheckAt = 0;
   scheduler.stop();
   lastLoggedSkip = null;
   ioRef = null;
