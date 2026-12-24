@@ -67,6 +67,10 @@ export const GENERATION_KEY_DEFS = Object.freeze({
   videoModelId: { type: 'id', max: COMMISSION_RENDER_MODEL_MAX, default: null },
 });
 
+// The longest clip the Creative Director may choose on a hosted backend, which bills it or takes it from a quota.
+// A longer one needs a length the user set.
+export const HOSTED_CHOSEN_SECONDS_MAX = 10;
+
 // Fallback for an absent or invalid stored value: `legacyAbsent` when present, else
 // `default`. Store-side coercion and client projections of a REAL record must use
 // this, never `.default`, so the two readings can't drift apart.

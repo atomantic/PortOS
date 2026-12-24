@@ -377,7 +377,7 @@ export default function CreativeLibrary({ libraryId }) {
                 const active = storyParam?.kind === item.kind && storyParam?.id === item.id;
                 return (
                   <button key={storyKey(item)} type="button" aria-pressed={active} onClick={() => updateParams({ story: storyKey(item) })} className={chipClass(active)}>
-                    <KindIcon size={12} aria-hidden="true" /> {item.name} <span className="tabular-nums opacity-70">{formatCount(item.count)}</span>
+                    <KindIcon size={12} aria-hidden="true" /> {item.name} <span className="tabular-nums">{formatCount(item.count)}</span>
                   </button>
                 );
               })}

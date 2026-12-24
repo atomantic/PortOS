@@ -4,9 +4,10 @@
  * ISO-8601 week identity — the single source of the `YYYY-Www` week id. `getWeekId(date)` keys on the
  * ISO week-numbering **year** (the calendar year of that week's Thursday), not `date.getFullYear()`,
  * so one ISO week is never split across two ids and two weeks never collide on one. Also
- * `isoWeekParts`, `getIsoWeekNumber`, `getIsoWeekYear`, `parseWeekId` (null on garbage),
- * `weekStartFromWeekId` (local-midnight Monday of that id; null on garbage), and
- * `isoWeeksInYear(year)` (52, or 53 in a leap-week year). Shared by weekly digest filenames.
+ * `getWeekIdForDay` (the same for a `YYYY-MM-DD` day), `isoWeekParts`, `getIsoWeekNumber`,
+ * `getIsoWeekYear`, `parseWeekId` (null on garbage), `weekDatesFromWeekId` (that id's Monday
+ * and Sunday as `YYYY-MM-DD`; null when there is no such week), and `isoWeeksInYear(year)`
+ * (52, or 53 in a leap-week year). Shared by weekly digest filenames.
  *
  * `2025-12-29` (Mon) and `2026-01-01` (Thu) are both `2026-W01`. Dates are read
  * through their LOCAL calendar components (a task completed at 23:00 local
@@ -60,6 +61,15 @@ export function getWeekId(date = new Date()) {
 }
 
 /**
+ * Week id of a `YYYY-MM-DD` calendar day.
+ * @param {string} day
+ * @returns {string}
+ */
+export function getWeekIdForDay(day) {
+  return getWeekId(new Date(`${day}T12:00:00`));
+}
+
+/**
  * Parse a `YYYY-Www` week id into `{ year, week }`; null for anything else (never NaN).
  * @param {string} weekId
  * @returns {{ year: number, week: number } | null}
@@ -75,24 +85,21 @@ export function parseWeekId(weekId) {
 }
 
 /**
- * Local-midnight Monday of the ISO week identified by `weekId`.
- * Inverse of `getWeekId`; null for the garbage `parseWeekId` rejects.
- * Arithmetic runs in UTC so a DST spring-forward cannot skip the Monday; the
- * result is rebuilt from the UTC Y-M-D parts as a local midnight.
+ * Monday and Sunday of the ISO week `weekId` names, as `YYYY-MM-DD` calendar dates.
+ * Inverse of `getWeekIdForDay`; null for an id that names no week, including week 53 of
+ * a year that has 52.
  *
  * @param {string} weekId
- * @returns {Date | null}
+ * @returns {{ weekStart: string, weekEnd: string } | null}
  */
-export function weekStartFromWeekId(weekId) {
+export function weekDatesFromWeekId(weekId) {
   const parsed = parseWeekId(weekId);
-  if (!parsed) return null;
-  // Jan 4 is always in ISO week 1 of `year`. Its Thursday is the week-1 anchor.
-  const week1Thursday = new Date(Date.UTC(parsed.year, 0, 4));
-  const isoDay = week1Thursday.getUTCDay() || 7;
-  week1Thursday.setUTCDate(week1Thursday.getUTCDate() + 4 - isoDay);
-  const monday = new Date(week1Thursday);
-  monday.setUTCDate(week1Thursday.getUTCDate() - 3 + (parsed.week - 1) * 7);
-  return new Date(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate());
+  if (!parsed || parsed.week > isoWeeksInYear(parsed.year)) return null;
+  // Jan 4 is always in ISO week 1 of its year.
+  const monday = isoWeekThursday(new Date(parsed.year, 0, 4));
+  monday.setUTCDate(monday.getUTCDate() - 3 + (parsed.week - 1) * 7);
+  const sunday = new Date(monday.getTime() + 6 * MS_PER_DAY);
+  return { weekStart: monday.toISOString().slice(0, 10), weekEnd: sunday.toISOString().slice(0, 10) };
 }
 
 /**

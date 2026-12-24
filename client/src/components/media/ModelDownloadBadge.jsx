@@ -1,4 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
+import InlineStatus from '../ui/InlineStatus.jsx';
 // Inline "Available · 7.8 GB" / "Download (~8 GB)" badge for the image and
 // video gen model pickers. Drops below the model <select> so the user can
 // see — before hitting Render — whether their pick still needs a multi-GB
@@ -19,7 +20,7 @@ import ProgressBar from '../ui/ProgressBar.jsx';
 //                   offering Download here would hijack the lane the queued
 //                   pull is politely waiting for.
 
-import { AlertTriangle, CheckCircle, Clock, Download, Loader2, Wrench } from '../icons';
+import { AlertTriangle, CheckCircle, Clock, Download, Wrench } from '../icons';
 import { formatBytes } from '../../lib/formatters.js';
 
 const STAGE_LABELS = {
@@ -73,40 +74,35 @@ export default function ModelDownloadBadge({
         : formatBytes(frame.downloaded))
       : '';
     return (
-      <div role="status" className="mt-1 flex items-center gap-2 text-[11px]">
-        <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-port-accent" />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-2 text-port-accent">
-            <span className="truncate">
-              {stage}
-              {showPct ? ` ${pct}%` : ''}
-            </span>
-            {onCancel && (
-              <button
-                type="button"
-                onClick={onCancel}
-                className="text-gray-400 hover:text-white shrink-0"
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-          {fileLine && (
-            <div className="text-[10px] text-gray-500 truncate" title={fileLine}>{fileLine}</div>
-          )}
-          {byteLine && (
-            <div className="text-[10px] text-gray-500 truncate" title={byteLine}>{byteLine}</div>
-          )}
-          {showPct && (
-            <ProgressBar
-              percent={pct}
-              label={`${status.repo || status.id || "Model"} download progress`}
-              valueText={`${pct}%`}
-              track="border"
-              className="mt-0.5"
-            />
+      <div className="mt-1 min-w-0 text-[11px]">
+        <div className="flex items-center gap-2 text-port-accent">
+          <InlineStatus>{stage}</InlineStatus>
+          <span className="mr-auto">{showPct ? `${pct}%` : ''}</span>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="text-gray-400 hover:text-white shrink-0"
+            >
+              Cancel
+            </button>
           )}
         </div>
+        {fileLine && (
+          <div className="text-[10px] text-gray-500 truncate" title={fileLine}>{fileLine}</div>
+        )}
+        {byteLine && (
+          <div className="text-[10px] text-gray-500 truncate" title={byteLine}>{byteLine}</div>
+        )}
+        {showPct && (
+          <ProgressBar
+            percent={pct}
+            label={`${status.repo || status.id || "Model"} download progress`}
+            valueText={`${pct}%`}
+            track="border"
+            className="mt-0.5"
+          />
+        )}
       </div>
     );
   }

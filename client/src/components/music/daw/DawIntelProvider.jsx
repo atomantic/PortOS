@@ -142,6 +142,7 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
     const { bpm, timeSignature } = sessionRef.current;
     const report = await checkTrackMix(trackId, renderQuery, { bpm, beats: timeSignature[0] * (4 / timeSignature[1]) }, quiet);
     setData((current) => ({ ...current, mixCheck: { key, report } }));
+    toast.success('Mix checked');
   }, { errorMessage: 'Could not check the mix' });
 
   const split = useSseJobSlot({
@@ -161,7 +162,11 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
     startRequest: () => transcribeTrackMidi(trackId, { model, ...(renderId && { renderId }) }, quiet),
     eventsUrl: trackMidiEventsUrl,
     cancelRequest: cancelTrackMidiTranscription,
-    onComplete: (frame) => { if (frame.midiTranscription) patchData({ midi: frame.midiTranscription }); },
+    onComplete: (frame) => {
+      if (!frame.midiTranscription) return;
+      patchData({ midi: frame.midiTranscription });
+      toast.success('MIDI transcription ready');
+    },
   });
 
   const align = useSseJobSlot({

@@ -139,8 +139,5 @@ export const maintenanceRunStartSchema = z.object({
   executionOptions: executionOptionsSchema.optional(),
 }).strict();
 
-// Re-route one maintenance stage: only the run's execution choices change.
-export const maintenanceStepUpdateSchema = maintenanceRunStartSchema.pick({ providerId: true, model: true, effort: true, executionOptions: true });
-
 export const maintenanceRunArchiveSchema = z.object({ appId: z.string().min(1), archived: z.boolean() }).strict();
 

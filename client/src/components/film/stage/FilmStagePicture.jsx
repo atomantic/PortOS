@@ -1,5 +1,6 @@
 // Keep the next take mounted across the cut and hold the outgoing picture until its replacement has a frame.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { releaseMediaLevel, setMediaLevel } from '../../../lib/mediaLevel.js';
 
 export default function FilmStagePicture({
   shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
@@ -43,8 +44,14 @@ export default function FilmStagePicture({
     return () => { if (current.video && !el.paused) el.pause(); };
   }, [current, videoRef, start, ready, failed]);
   useLayoutEffect(() => {
-    if (videoRef.current) videoRef.current.volume = clipVolume;
+    if (videoRef.current) setMediaLevel(videoRef.current, clipVolume);
   }, [videoRef, clipVolume, current]);
+
+  // Each cut can mount another clip, so one that leaves lets go of its audio node.
+  useLayoutEffect(() => {
+    const el = videoRef.current;
+    return () => { if (el) releaseMediaLevel(el); };
+  }, [videoRef, current]);
 
   const pictures = [current];
   const hold = playing && shown && shown.key !== current.key && shown.end === shot.startSec;

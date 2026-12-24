@@ -28,9 +28,9 @@ const deps = {
   getSettings: async () => (await import('../settings.js')).getSettings(),
   enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
   isJobLive: async (jobId) => (await import('../mediaJobQueue/index.js')).isMediaJobLive(jobId),
-  imageParams: (settings, route, common) => queueableImageParams(settings, route, common, {
+  imageParams: async (settings, route, common) => (await queueableImageParams(settings, route, common, {
     what: 'board notes', code: 'MOOD_BOARD_RENDER_UNAVAILABLE',
-  }),
+  })).params,
   emit: (payload) => import('../socketIo.js')
     .then(({ emitToOperators }) => emitToOperators('mood-board:item-render', payload))
     .catch((err) => console.error(`❌ mood-board item-render emit failed: ${err.message}`)),

@@ -58,13 +58,6 @@ The Persistent Mind is separately opt-in. Its decision journal stores typed, sou
 
 **Chief of Staff → Schedule → Run maintenance now** walks a sequence of audits against one app, with the provider, model and effort you pick. Each step starts when the one before it finishes. A run can file issues or fix what it finds, and its `claim-issue` steps repeat until the app has no claimable issue left. A run starts only when you start it. It skips the schedule's own on/off switches, but the master Improve switch still applies.
 
-Two actions have no button. Use [`scripts/portos-api.js`](../AGENT_API_KEY.md):
-
-- Resume a stopped run: `node scripts/portos-api.js post /api/cos/schedule/maintenance-runs/<run-id>/resume '{}'`
-- Change the provider, model or effort of a step that has not started: `node scripts/portos-api.js patch /api/cos/schedule/maintenance-runs/<run-id>/steps/<step-id> '{"providerId":"example-cli","model":"example-model"}'`
-
-`get /api/cos/schedule/maintenance-runs` lists the runs with their step ids.
-
 ### Disk space and performance
 
 Each health check reads the free space on the volume that holds the home directory. Below
@@ -77,7 +70,7 @@ tasks per core over 15 minutes. High memory use alone is not reported.
   together by the button. With **Clear caches automatically** on, CoS clears them itself when
   space is low. That setting is off by default, needs the CoS domain set to Execute, and runs
   at most every six hours.
-- **Items that need a decision** (shut-down iOS simulators, simulator runtimes the selected
+- Items under **Needs your decision** (shut-down iOS simulators, simulator runtimes the selected
   Xcode does not use, and models of 1 GB or more) are never cleared automatically.
 
 The cache list is fixed in `server/lib/hostCaches.js`. A cache is skipped while its tool may be

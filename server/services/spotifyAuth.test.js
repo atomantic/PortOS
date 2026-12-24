@@ -12,6 +12,7 @@ const mocks = {
   rm: vi.fn(async () => {}),
   rmdir: vi.fn(async () => {}),
   eraseEvents: vi.fn(async () => ({ deleted: 1 })),
+  aggregateTwinEvidence: vi.fn(async () => ({})),
 };
 
 vi.mock('../lib/fileCore.js', () => ({
@@ -38,6 +39,7 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
 }));
 
 vi.mock('./humanActivity.js', () => ({ eraseEvents: (...args) => mocks.eraseEvents(...args) }));
+vi.mock('./twinEnrichment.js', () => ({ aggregateTwinEvidence: (...args) => mocks.aggregateTwinEvidence(...args) }));
 
 vi.mock('../lib/peer/peerSelfHost.js', () => ({
   getSelfHost: (...args) => mocks.getSelfHost(...args),
@@ -63,8 +65,11 @@ describe('clearAuth', () => {
     expect(mocks.eraseEvents.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ source: 'spotify', allowResync: false }]));
   });
 
-  it('retains the grant for retry if timeline erasure fails', async () => {
-    mocks.eraseEvents.mockRejectedValueOnce(new Error('Storage unavailable'));
+  it.each([
+    ['timeline erasure', mocks.eraseEvents],
+    ['the taste evidence refresh', mocks.aggregateTwinEvidence],
+  ])('retains the grant for retry if %s fails', async (_step, step) => {
+    step.mockRejectedValueOnce(new Error('Storage unavailable'));
     await expect(clearAuth()).rejects.toThrow('Storage unavailable');
     expect(mocks.rm).not.toHaveBeenCalledWith('/tmp/spotify/tokens.json', { force: true });
     await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });

@@ -36,6 +36,9 @@ import {
   isMemoryItemDue,
   isMemorySpotCheckDue,
   scheduleSpotCheckAt,
+  scheduleNextSpotCheckAt,
+  summarizeDelayedRecall,
+  SPOT_CHECK_MAX_INTERVAL_DAYS,
   defaultSchedule,
   DEFAULT_EASE,
   ELEMENTS_SONG,
@@ -422,6 +425,202 @@ describe('generateMemoryDrill', () => {
       readJSONFile.mockResolvedValue(THREE_ITEMS);
       const drill = await generateMemoryDrill({ mode: 'sequence', count: 1 });
       expect(drill.memoryItemId).toBe('elements-song');
+    });
+
+    it('honors dueOnly guard by skipping non-due items and disabled memory configs', async () => {
+      const now = new Date('2026-07-01T00:00:00.000Z');
+      readJSONFile.mockResolvedValue({
+        items: [
+          { ...ELEMENTS_SONG, schedule: { ease: 2.5, intervalDays: 5, nextReview: '2026-07-10T00:00:00.000Z', lastReviewed: '2026-06-30T00:00:00.000Z' } },
+          {
+            id: 'due-item', title: 'Due', type: 'text', builtin: false,
+            mastery: { overallPct: 50, chunks: {}, elements: {} },
+            schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-06-30T00:00:00.000Z', lastReviewed: '2026-06-29T00:00:00.000Z' },
+            content: { lines: [{ text: 'Line A' }, { text: 'Line B' }], chunks: [] },
+          },
+        ],
+      });
+
+      const dueDrill = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true } },
+        now,
+      );
+      expect(dueDrill.memoryItemId).toBe('due-item');
+
+      // Disabling the only due item returns null under dueOnly.
+      const disabledItem = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true, items: { 'due-item': { enabled: false } } } },
+        now,
+      );
+      expect(disabledItem).toBeNull();
+
+      // Removing memory from sessionModules or disabling memory returns null under dueOnly.
+      const omittedModule = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, dueOnly: true },
+        { sessionModules: ['mental-math'], memory: { enabled: true } },
+        now,
+      );
+      expect(omittedModule).toBeNull();
+
+      // Explicit memoryItemId under dueOnly still enforces due/enabled/mode checks:
+      // a non-due explicit ID is replaced by an eligible due item for that mode.
+      const replacedNonDue = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, memoryItemId: 'elements-song', dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true } },
+        now,
+      );
+      expect(replacedNonDue.memoryItemId).toBe('due-item');
+
+      // Mode compatibility: element-flash requires elements-song, which is not due,
+      // so dueOnly returns null instead of falling back to due-item or non-due elements-song.
+      const incompatibleDue = await generateMemoryDrill(
+        { mode: 'element-flash', count: 1, memoryItemId: 'elements-song', dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true } },
+        now,
+      );
+      expect(incompatibleDue).toBeNull();
+
+      // A deleted explicit ID with no other due item returns null (never falls back to non-due).
+      const deletedNoReplacement = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, memoryItemId: 'deleted-id', dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true, items: { 'due-item': { enabled: false } } } },
+        now,
+      );
+      expect(deletedNoReplacement).toBeNull();
+
+      // Explicit practice outside composition (no dueOnly) keeps its bypass behavior.
+      const explicitNonDue = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, memoryItemId: 'elements-song' },
+        { sessionModules: ['mental-math'], memory: { enabled: false } },
+        now,
+      );
+      expect(explicitNonDue.memoryItemId).toBe('elements-song');
+    });
+  });
+
+  describe('mastery-weighted selection and 20% maintenance share', () => {
+    it('selects low-mastery chunks ahead of mastered chunks in fill-blank and mixes 20% maintenance', async () => {
+      const item = {
+        id: 'weighted-poem',
+        title: 'Weighted Poem',
+        type: 'poem',
+        builtin: false,
+        content: {
+          lines: [
+            { text: 'Mastered alpha line one' },
+            { text: 'Mastered alpha line two' },
+            { text: 'Mastered beta line one' },
+            { text: 'Mastered beta line two' },
+            { text: 'Weak gamma line one' },
+            { text: 'Weak gamma line two' },
+            { text: 'Unseen delta line one' },
+            { text: 'Unseen delta line two' },
+          ],
+          chunks: [
+            { id: 'c-mastered-1', label: 'M1', lineRange: [0, 1] },
+            { id: 'c-mastered-2', label: 'M2', lineRange: [2, 3] },
+            { id: 'c-weak', label: 'W', lineRange: [4, 5] },
+            { id: 'c-unseen', label: 'U', lineRange: [6, 7] },
+          ],
+        },
+        mastery: {
+          overallPct: 50,
+          chunks: {
+            'c-mastered-1': { correct: 5, attempts: 5, recent: [1, 1, 1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z', lastPracticed: '2026-06-01T00:00:00.000Z' },
+            'c-mastered-2': { correct: 5, attempts: 5, recent: [1, 1, 1, 1, 1], masteredAt: '2026-06-15T00:00:00.000Z', lastPracticed: '2026-06-15T00:00:00.000Z' },
+            'c-weak': { correct: 1, attempts: 4, recent: [0, 0, 1, 0] },
+          },
+          elements: {},
+        },
+      };
+      readJSONFile.mockResolvedValue({ items: [item] });
+
+      // Count 5: 4 unmastered (80%) + 1 mastered maintenance (20%).
+      const drill = await generateMemoryDrill({ mode: 'fill-blank', count: 5, memoryItemId: 'weighted-poem' });
+      expect(drill.questions).toHaveLength(5);
+      const masteredCount = drill.questions.filter(q => q.chunkId.startsWith('c-mastered')).length;
+      const unmasteredCount = drill.questions.filter(q => !q.chunkId.startsWith('c-mastered')).length;
+      expect(unmasteredCount).toBe(4);
+      expect(masteredCount).toBe(1);
+
+      // Count 2: prioritizes lowest-accuracy unmastered (c-unseen at 0% ahead of c-weak at 25%).
+      const small = await generateMemoryDrill({ mode: 'fill-blank', count: 2, memoryItemId: 'weighted-poem' });
+      expect(small.questions.every(q => q.chunkId === 'c-unseen')).toBe(true);
+    });
+
+    it('selects low-mastery chunks ahead of mastered chunks in sequence recall and mixes 20% maintenance', async () => {
+      const item = {
+        id: 'weighted-seq',
+        title: 'Weighted Seq',
+        type: 'poem',
+        builtin: false,
+        content: {
+          lines: [
+            { text: 'M1 start' },
+            { text: 'M1 next' },
+            { text: 'M2 start' },
+            { text: 'M2 next' },
+            { text: 'Weak start' },
+            { text: 'Weak next' },
+            { text: 'Unseen start' },
+            { text: 'Unseen next' },
+            { text: 'Unseen end' },
+          ],
+          chunks: [
+            { id: 'c-mastered-1', label: 'M1', lineRange: [0, 1] },
+            { id: 'c-mastered-2', label: 'M2', lineRange: [2, 3] },
+            { id: 'c-weak', label: 'W', lineRange: [4, 5] },
+            { id: 'c-unseen', label: 'U', lineRange: [6, 8] },
+          ],
+        },
+        mastery: {
+          overallPct: 50,
+          chunks: {
+            'c-mastered-1': { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z', lastPracticed: '2026-06-01T00:00:00.000Z' },
+            'c-mastered-2': { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-10T00:00:00.000Z', lastPracticed: '2026-06-10T00:00:00.000Z' },
+            'c-weak': { correct: 1, attempts: 2, recent: [1, 0] },
+          },
+          elements: {},
+        },
+      };
+      readJSONFile.mockResolvedValue({ items: [item] });
+
+      const drill = await generateMemoryDrill({ mode: 'sequence', count: 5, memoryItemId: 'weighted-seq' });
+      expect(drill.questions).toHaveLength(5);
+      const masteredCount = drill.questions.filter(q => q.chunkId.startsWith('c-mastered')).length;
+      const unmasteredCount = drill.questions.filter(q => !q.chunkId.startsWith('c-mastered')).length;
+      expect(unmasteredCount).toBe(4);
+      expect(masteredCount).toBe(1);
+    });
+
+    it('selects unmastered and lowest-accuracy elements ahead of mastered elements in element-flash with 20% maintenance', async () => {
+      const allSymbols = Object.keys(ELEMENTS_SONG.content.elementMap);
+      const unmasteredSymbols = new Set(['H', 'He', 'Li', 'Be']);
+      const elements = {};
+      for (const sym of allSymbols) {
+        if (!unmasteredSymbols.has(sym)) {
+          elements[sym] = { correct: 5, attempts: 5, recent: [1, 1, 1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z' };
+        }
+      }
+      elements.Li = { correct: 1, attempts: 2, recent: [1, 0] };
+      elements.Be = { correct: 1, attempts: 2, recent: [1, 0] };
+
+      readJSONFile.mockResolvedValue({
+        items: [{ ...ELEMENTS_SONG, mastery: { overallPct: 96, chunks: {}, elements } }],
+      });
+
+      const drill = await generateMemoryDrill({ mode: 'element-flash', count: 5, memoryItemId: 'elements-song' });
+      expect(drill.questions).toHaveLength(5);
+      const pickedUnmastered = drill.questions.filter(q => unmasteredSymbols.has(q.element));
+      const pickedMastered = drill.questions.filter(q => !unmasteredSymbols.has(q.element));
+      expect(pickedUnmastered).toHaveLength(4);
+      expect(pickedMastered).toHaveLength(1);
+
+      // Count 2 picks the 0%-accuracy elements (H, He) ahead of 50%-accuracy (Li, Be) and mastered.
+      const small = await generateMemoryDrill({ mode: 'element-flash', count: 2, memoryItemId: 'elements-song' });
+      expect(new Set(small.questions.map(q => q.element))).toEqual(new Set(['H', 'He']));
     });
   });
 });
@@ -1086,17 +1285,18 @@ describe('durable memory mastery', () => {
     expect(isMemoryItemDue({ mastery: result.mastery, schedule: result.schedule }, now)).toBe(false);
   });
 
-  it('makes a passed spot check permanent and never due again', async () => {
-    const now = new Date('2026-08-01T00:00:00.000Z');
+  it('schedules a recurring future spot check expanding up to 180 days on each pass', async () => {
+    const firstDue = new Date('2026-08-01T00:00:00.000Z');
     vi.useFakeTimers();
-    vi.setSystemTime(now);
+    vi.setSystemTime(firstDue);
     try {
       const item = masteredCustomItem({
         status: 'attested',
         attestedAt: '2026-07-01T00:00:00.000Z',
-        spotCheckAt: now.toISOString(),
+        spotCheckAt: firstDue.toISOString(),
         spotCheckCompletedAt: null,
       });
+      item.schedule = { ease: 2.5, intervalDays: 31, nextReview: firstDue.toISOString(), lastReviewed: null };
       item.mastery.chunks['verse-1'] = { correct: 0, attempts: 0, masteredAt: '2026-07-01T00:00:00.000Z', masterySource: 'attested' };
       readJSONFile.mockResolvedValueOnce({ items: [item] }).mockResolvedValueOnce({ entries: [] });
 
@@ -1104,8 +1304,137 @@ describe('durable memory mastery', () => {
         mode: 'sequence', chunkId: 'verse-1', results: [{ correct: true }], totalMs: 100,
       });
       expect(result.mastery.retention.status).toBe('mastered');
-      expect(result.mastery.retention.spotCheckCompletedAt).toBe(now.toISOString());
-      expect(isMemoryItemDue({ mastery: result.mastery, schedule: result.schedule }, new Date('2099-01-01T00:00:00.000Z'))).toBe(false);
+      expect(result.mastery.retention.spotCheckCompletedAt).toBe(firstDue.toISOString());
+      expect(Date.parse(result.mastery.retention.spotCheckAt)).toBeGreaterThan(firstDue.getTime());
+      expect(result.schedule.intervalDays).toBe(62);
+      // Not due right after passing, but becomes due again when the next audit date arrives.
+      expect(isMemorySpotCheckDue({ mastery: result.mastery, schedule: result.schedule }, firstDue)).toBe(false);
+      expect(isMemoryItemDue({ mastery: result.mastery, schedule: result.schedule }, new Date(result.mastery.retention.spotCheckAt))).toBe(true);
+      expect(isMemorySpotCheckDue({ mastery: result.mastery, schedule: result.schedule }, new Date(result.mastery.retention.spotCheckAt))).toBe(true);
+
+      // Subsequent passes expand interval up to the 180-day cap.
+      const secondDue = new Date(result.mastery.retention.spotCheckAt);
+      const thirdAt = scheduleNextSpotCheckAt({ mastery: result.mastery, schedule: result.schedule }, secondDue);
+      expect(Math.round((Date.parse(thirdAt) - secondDue.getTime()) / (24 * 60 * 60 * 1000))).toBe(124);
+
+      const fourthAt = scheduleNextSpotCheckAt(
+        { mastery: result.mastery, schedule: { ...result.schedule, intervalDays: 124 } },
+        new Date(thirdAt),
+      );
+      expect(Math.round((Date.parse(fourthAt) - Date.parse(thirdAt)) / (24 * 60 * 60 * 1000))).toBe(SPOT_CHECK_MAX_INTERVAL_DAYS);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('brings previously verified legacy items (spotCheckAt <= spotCheckCompletedAt) into the recurring spot-check cycle while preserving completed evidence', async () => {
+    const completedAt = new Date('2026-06-01T00:00:00.000Z');
+    const legacyVerified = masteredCustomItem({
+      status: 'mastered',
+      masteredAt: '2026-05-01T00:00:00.000Z',
+      spotCheckAt: '2026-06-01T00:00:00.000Z',
+      spotCheckCompletedAt: completedAt.toISOString(),
+    });
+    legacyVerified.schedule = { ease: 2.5, intervalDays: 31, nextReview: '2026-06-01T00:00:00.000Z', lastReviewed: completedAt.toISOString() };
+
+    // Not due immediately after completion, nor before the derived 62-day audit date.
+    expect(isMemorySpotCheckDue(legacyVerified, completedAt)).toBe(false);
+    expect(isMemorySpotCheckDue(legacyVerified, new Date('2026-08-01T00:00:00.000Z'))).toBe(false);
+    // Completed evidence stays untouched.
+    expect(legacyVerified.mastery.retention.spotCheckCompletedAt).toBe(completedAt.toISOString());
+
+    // Becomes due 62 days after spotCheckCompletedAt (2x the prior 31-day interval).
+    const derivedDueDate = new Date('2026-08-02T00:00:00.000Z');
+    expect(isMemorySpotCheckDue(legacyVerified, derivedDueDate)).toBe(true);
+    expect(isMemoryItemDue(legacyVerified, derivedDueDate)).toBe(true);
+
+    // Passing the derived recurring audit advances spotCheckAt by 124 days and updates spotCheckCompletedAt.
+    vi.useFakeTimers();
+    vi.setSystemTime(derivedDueDate);
+    try {
+      readJSONFile.mockResolvedValueOnce({ items: [legacyVerified] }).mockResolvedValueOnce({ entries: [] });
+      const result = await submitPractice('custom-durable', {
+        mode: 'sequence', chunkId: 'verse-1', results: [{ correct: true }], totalMs: 100,
+      });
+      expect(result.mastery.retention.spotCheckCompletedAt).toBe(derivedDueDate.toISOString());
+      expect(result.schedule.intervalDays).toBe(124);
+      expect(isMemorySpotCheckDue({ mastery: result.mastery, schedule: result.schedule }, derivedDueDate)).toBe(false);
+      expect(isMemorySpotCheckDue({ mastery: result.mastery, schedule: result.schedule }, new Date(result.mastery.retention.spotCheckAt))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('records delayed-recall checks on due mastered chunks/elements after 24 hours during active learning', async () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const day2 = new Date('2026-07-03T00:00:00.000Z');
+    const learningItem = {
+      ...ELEMENTS_SONG,
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-07-02T00:00:00.000Z', lastReviewed: day0 },
+      mastery: {
+        overallPct: 2,
+        chunks: {},
+        elements: {
+          H: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: day0, masterySource: 'verified' },
+          He: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: day0, masterySource: 'verified' },
+          Li: { correct: 1, attempts: 2, recent: [1, 0] },
+        },
+        retention: { status: 'learning' },
+      },
+    };
+    readJSONFile.mockResolvedValueOnce({ items: [learningItem] });
+
+    await applySessionToMemoryItems([{
+      type: 'memory-element-flash',
+      memoryItemId: 'elements-song',
+      questions: [
+        { element: 'H', correct: true },
+        { element: 'He', correct: false },
+        { element: 'Li', correct: true }, // unmastered — excluded from delayed recall
+        { element: 'H', correct: true, retry: true }, // retry — excluded
+      ],
+    }], day2);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    expect(written.mastery.recallChecks).toHaveLength(1);
+    expect(written.mastery.recallChecks[0]).toEqual({ at: day2.toISOString(), correct: 1, total: 2 });
+    expect(summarizeDelayedRecall([written], day2)).toEqual({ reviews: 1, recallPct: 50 });
+
+    // Reviewing again within 24 hours must not record another delayed-recall check.
+    vi.clearAllMocks();
+    const twoHoursLater = new Date('2026-07-03T02:00:00.000Z');
+    written.schedule.nextReview = twoHoursLater.toISOString();
+    readJSONFile.mockResolvedValueOnce({ items: [written] });
+    await applySessionToMemoryItems([{
+      type: 'memory-element-flash',
+      memoryItemId: 'elements-song',
+      questions: [{ element: 'H', correct: true }],
+    }], twoHoursLater);
+    const writtenAfterRetry = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    expect(writtenAfterRetry.mastery.recallChecks).toHaveLength(1);
+  });
+
+  it('records delayed-recall checks for mastered chunks via submitPractice after 24 hours', async () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const day3 = new Date('2026-07-04T00:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(day3);
+    try {
+      const item = masteredCustomItem({ status: 'learning' });
+      item.content.chunks.push({ id: 'verse-2', label: 'Verse 2', lineRange: [0, 0] });
+      item.schedule = { ease: 2.5, intervalDays: 1, nextReview: '2026-07-02T00:00:00.000Z', lastReviewed: day0 };
+      item.mastery.chunks['verse-1'] = {
+        correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified',
+      };
+      readJSONFile.mockResolvedValueOnce({ items: [item] }).mockResolvedValueOnce({ entries: [] });
+
+      const result = await submitPractice('custom-durable', {
+        mode: 'fill-blank',
+        chunkId: 'verse-1',
+        results: [{ correct: true }, { correct: true }],
+        totalMs: 1000,
+      });
+      expect(summarizeDelayedRecall([{ mastery: result.mastery }], day3)).toEqual({ reviews: 1, recallPct: 100 });
     } finally {
       vi.useRealTimers();
     }

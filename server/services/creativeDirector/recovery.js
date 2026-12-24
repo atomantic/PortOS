@@ -14,6 +14,7 @@
 import { listProjects, updateScene, updatePlanStep, updateProject } from './local.js';
 import { listJobs, cancelJob } from '../mediaJobQueue/index.js';
 import { inflightRuns, ownedLiveJobs, retireRuns } from './stopProject.js';
+import { finishedJobResult } from './finishedJobResult.js';
 import { failedJobHold, findSceneRenderJob, interruptedScenePatch, isMeteredBackend } from './sceneRetryPolicy.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { PROJECT_RUNNING_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
@@ -59,12 +60,12 @@ async function recoverPaidScene(project, scene) {
 }
 
 /** The same rule for a plan step: its media job is found by owner and start time. */
-function interruptedPlanStepPatch(step, jobs, projectId) {
+async function interruptedPlanStepPatch(step, jobs, projectId) {
   const startedAt = Date.parse(step.startedAt ?? '') || 0;
   const job = jobs.find((j) => j.owner === `creative-director:${projectId}` && isMeteredBackend(j.params?.mode)
     && startedAt > 0 && (Date.parse(j.queuedAt ?? '') || 0) >= startedAt);
   if (!job || job.status === 'queued') return { status: 'pending' };
-  if (job.status === 'completed') return { status: 'done', result: { jobId: job.id } };
+  if (job.status === 'completed') return { status: 'done', result: await finishedJobResult(job) };
   const hold = failedJobHold({ job, subject: 'This step', error: job.error || 'PortOS restarted while it was running' });
   return hold ? { status: 'blocked', result: { jobId: job.id, jobStatus: job.status, reason: hold.reason } } : { status: 'pending' };
 }
@@ -75,7 +76,7 @@ async function recoverLegacyProject(project, { recoveryStartedAt, completedAt, a
   const planSteps = Array.isArray(project.plan?.steps) ? project.plan.steps : [];
   const stuckPlanSteps = planSteps.filter((s) => s.status === 'running');
   for (const step of stuckPlanSteps) {
-    await updatePlanStep(project.id, step.stepId, interruptedPlanStepPatch(step, listJobs(), project.id))
+    await updatePlanStep(project.id, step.stepId, await interruptedPlanStepPatch(step, listJobs(), project.id))
       .catch((e) => console.log(`⚠️ CD recovery: reset plan step ${step.stepId} of ${project.id} failed: ${e.message}`));
   }
   if (stuckPlanSteps.length) {

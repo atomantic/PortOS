@@ -9,6 +9,7 @@ import { copyToClipboard } from '../../../lib/clipboard.js';
 import { filmDefaultTake } from '../../../lib/filmScript.js';
 import { STUDY_LIMIT, studyExcerpt, studyRequest } from '../../../../../server/lib/film/study/filmSceneStudy.js';
 import StudyFrames, { control } from './StudyFrames.jsx';
+import { JobStage } from '../../ui/JobProgress.jsx';
 
 const btn = 'port-btn port-btn-secondary text-xs';
 const muted = 'text-xs text-port-text-muted';
@@ -133,7 +134,7 @@ export default function FilmSceneStudy({ shots, shotId, draftId, worldStyle, dev
       <GalleryVideoPicker open={picking} onClose={() => setPicking(false)} allowUpload uploadToGallery
         onSelect={item => { setPicking(false); open({ file: item.filename, title, links }); }} />
     </div>
-    {source?.jobId && <p role="status" className={muted}>{job.error || job.statusMsg || job.status} · {source.jobId}</p>}
+    {source?.jobId && <p className={muted}><JobStage icon={null} label={`${job.error || job.statusMsg || job.status} · ${source.jobId}`} /></p>}
     {review && source?.frames?.length > 0 && <button className={btn} onClick={() => { setRefs(source.frames); setReview(false); }}>
       Use saved frames as references ({source.frames.length})
     </button>}
