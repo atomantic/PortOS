@@ -1,6 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Eye, FlaskConical, Play, Terminal, Trash2, Wrench } from '../icons';
+import { entryKey } from '../../lib/entryKey';
 import { formatDurationMs } from '../../lib/formatters';
 import useStickToBottom from '../../hooks/useStickToBottom';
 import BrailleSpinner from '../BrailleSpinner';
@@ -208,10 +209,8 @@ export default function CapabilityTestDrawer({
             </div>
             {showLive && (
               <div ref={liveRef} data-scroll-restore="off" className="bg-port-bg p-3 max-h-72 overflow-y-auto">
-                {liveLines.map((line, i) => (
-                  // Lines are append-only and never reordered, so the index is a
-                  // stable key here; the model's own text has no id to key on.
-                  <div key={i} className="text-[11px] font-mono text-gray-400 whitespace-pre-wrap leading-relaxed">{line}</div>
+                {liveLines.map(line => (
+                  <div key={entryKey(line)} className="text-[11px] font-mono text-gray-400 whitespace-pre-wrap leading-relaxed">{line.text}</div>
                 ))}
               </div>
             )}
@@ -255,7 +254,7 @@ export default function CapabilityTestDrawer({
                   ? <BrailleSpinner text="Loading the transcript" />
                   : (
                     <pre className="text-[11px] font-mono text-gray-400 whitespace-pre-wrap break-all leading-relaxed">
-                      {result.transcript?.trim() || liveLines.join('\n') || 'No agent transcript for this test.'}
+                      {result.transcript?.trim() || liveLines.map(line => line.text).join('\n') || 'No agent transcript for this test.'}
                     </pre>
                   )}
               </div>
