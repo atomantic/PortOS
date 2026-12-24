@@ -17,7 +17,7 @@
  * while anything is selected and on touch, where there is no hover.
  */
 
-import { Link } from '../../lib/router/index.js';
+import { Link, useLocation } from '../../lib/router/index.js';
 import { Check, Sparkles, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import CatalogImageAction from './CatalogImageAction';
@@ -48,6 +48,9 @@ export default function CatalogCard({
   onConfirmDelete,
 }) {
   const name = it.name || '(untitled)';
+  // Back on the record returns to this list with its filters, also from a record that opens in Casting.
+  const { pathname, search } = useLocation();
+  const to = `${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${pathname}${search}` })}`;
   const [cover, onCover] = useCardCover(it);
   const isPicture = !!cover || !!libraryForType(it.type);
   const role = typeof it.payload?.role === 'string' ? it.payload.role : '';
@@ -104,7 +107,7 @@ export default function CatalogCard({
         />
       )}
       {isPicture ? <>
-        <Link to={ingredientPath(it)} className="block flex-1 min-w-0">
+        <Link to={to} className="block flex-1 min-w-0">
           <CardCover src={cover} alt={name} />
           <span className="flex flex-col gap-0.5 px-2.5 py-2 min-w-0">
             <span className="text-sm text-port-text font-medium truncate">{name}</span>
@@ -118,7 +121,7 @@ export default function CatalogCard({
           <CatalogImageAction ingredient={it} getType={getType} onCover={onCover} />
         </div>}
       </> : <>
-        <Link to={ingredientPath(it)} className="flex gap-3 p-3 pb-1 pr-10">
+        <Link to={to} className="flex gap-3 p-3 pb-1 pr-10">
           <span className="w-[72px] h-[72px] shrink-0 rounded-md bg-port-bg flex items-center justify-center">
             <Sparkles size={18} className="text-port-text-muted" aria-hidden="true" />
           </span>

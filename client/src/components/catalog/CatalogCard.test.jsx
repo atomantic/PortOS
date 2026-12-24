@@ -6,7 +6,7 @@ import CatalogCard from './CatalogCard';
 vi.mock('./CatalogImageAction', () => ({ default: ({ ingredient }) => <button type="button">Generate image for {ingredient.name}</button> }));
 
 const getType = () => null;
-const renderCard = (ingredient, props = {}) => render(<MemoryRouter><ul>
+const renderCard = (ingredient, props = {}) => render(<MemoryRouter initialEntries={['/catalog?type=idea&q=rain']}><ul>
   <CatalogCard ingredient={{ id: 'example-1', name: 'Example Hero', type: 'character', payload: {}, ...ingredient }}
     getType={getType} selected={false} armed={false} onToggleSelect={() => {}} onArm={() => {}} onCancelArm={() => {}} onConfirmDelete={() => {}} {...props} />
 </ul></MemoryRouter>);
@@ -21,6 +21,12 @@ describe('CatalogCard', () => {
   it.each([['character'], ['idea']])('offers image generation on a %s with no picture', (type) => {
     renderCard({ type });
     expect(screen.getByRole('button', { name: 'Generate image for Example Hero' })).toBeInTheDocument();
+  });
+
+  it('takes the list and its filters along, so Back on the record returns to them', () => {
+    renderCard({ type: 'idea' });
+    const { search } = new URL(screen.getByRole('link').href);
+    expect(new URLSearchParams(search).get('returnTo')).toBe('/catalog?type=idea&q=rain');
   });
 
   it('says nothing about ownership for a record in no universe', () => {
