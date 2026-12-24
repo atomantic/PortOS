@@ -1,6 +1,6 @@
-# POST (Power On Self Test)
+# Brain Training (POST, Power On Self Test)
 
-Open **POST → Launcher** to practice mental math, memory, wordplay, verbal agility, ideation and cognitive drills. A **Full** session runs the enabled drills. A **Quick** session samples one from each enabled domain. Morse practice is training-only.
+Open **Brain Training → Launcher** to practice mental math, memory, wordplay, verbal agility, ideation and cognitive drills. A **Full** session runs the enabled drills. A **Quick** session samples one from each enabled domain. Morse practice is training-only.
 
 ## Choose a session
 
@@ -14,7 +14,7 @@ Adaptive math difficulty is opt-in. Preview its changes before enabling it. Whil
 
 ## Learn
 
-Open **POST → Learn** to learn new facts from your own cards. Paste a list or choose a text file with one card per line: the prompt, then `|` and the answer. `::` and two tab-separated columns also work. A third part such as `#008080` shows that color with the prompt. A deck holds up to 500 cards.
+Open **Brain Training → Learn** to learn new facts from your own cards. Paste a list or choose a text file with one card per line: the prompt, then `|` and the answer. `::` and two tab-separated columns also work. A third part such as `#008080` shows that color with the prompt. A deck holds up to 500 cards.
 
 **Starter decks** cover color names, intervals and chord qualities, and key signatures. **Add** installs one deck. None is installed for you.
 

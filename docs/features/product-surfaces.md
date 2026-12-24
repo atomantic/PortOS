@@ -125,9 +125,9 @@ health and biomarkers and can export a clinician summary.
 - [Brain](./brain-system.md), [Digital Twin](./digital-twin.md), and [Privacy Center](./privacy-center.md)
 - [Goals](../GOALS_OPERATIONAL.md) and [machine-local privacy records](../decisions/2026-08-08-privacy-records-machine-local.md)
 
-## 5. Cognitive Training (POST — Power On Self Test)
+## 5. Brain Training (POST, Power On Self Test)
 
-Open **POST** for daily drills or build a custom plan. The drill library
+Open **Brain Training** for daily drills or build a custom plan. The drill library
 covers memory, mental math, Morse code, rhetoric, wordplay, and executive
 control. Use Progress to review accuracy, speed, and session history.
 See the [POST guide](./post.md).
