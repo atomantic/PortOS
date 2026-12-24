@@ -277,7 +277,10 @@ async function recopyModel(project, owner, previous, slug) {
   const copy = (await listFilmModels(owner)).models.find((m) => m.slug === slug);
   if (copy && modelId && copy.sourceId !== modelId) await addFilmModel(owner, { kind: 'blender-model', id: modelId, slug, replace: true });
   else await updateFilmModel(owner, slug);
-  if (previous) await writeWorldData(owner, await worldData(project, await copyModels(owner, await builtConcepts(project), previous.assets), previous));
+  if (!previous) return;
+  // An item the scene does not have yet joins only when the person adds it (`addNewWorldSceneModels`).
+  const built = (await builtConcepts(project)).filter(({ concept }) => previous.assets.some((a) => a.catalogId === concept.catalogId));
+  await writeWorldData(owner, await worldData(project, await copyModels(owner, built, previous.assets), previous));
 }
 
 /** Re-copy one asset whose model was published again. */
