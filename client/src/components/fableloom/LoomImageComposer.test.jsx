@@ -53,3 +53,15 @@ it('shows a canon refusal and keeps Render disabled', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Canon-locked render cannot preserve the declared scene');
   expect(screen.getByRole('button', { name: 'Render', exact: true })).toBeDisabled();
 });
+
+it('starts from the prose of a scene without an image prompt, and does not save it as one', async () => {
+  vi.useFakeTimers();
+  previewImagePrompt.mockResolvedValue({ sentPrompt: 'A lantern sways.' });
+  const onRender = vi.fn(async () => ({ jobId: 'example-job' }));
+  render(<LoomImageComposer loom={{ id: 'example-loom' }} episode={{ id: 'example-episode' }}
+    node={{ id: 'example-scene', imagePrompt: '', prose: 'A lantern sways.' }} onRender={onRender} onClose={vi.fn()} />);
+  expect(screen.getByLabelText('Scene image prompt')).toHaveValue('A lantern sways.');
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Render', exact: true })));
+  expect(onRender).toHaveBeenCalledWith(expect.objectContaining({ imagePrompt: '' }), expect.objectContaining({ prompt: 'A lantern sways.' }));
+});

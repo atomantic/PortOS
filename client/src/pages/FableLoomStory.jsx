@@ -357,11 +357,6 @@ export default function FableLoomStory({ view = 'graph' }) {
   const submitSceneImage = useCallback(async (targetNode, imageRequest) => {
     const targetLoomId = loom.id;
     const setJob = scopeMediaJob(targetLoomId);
-    const prompt = (targetNode?.imagePrompt || '').trim();
-    if (!prompt) {
-      toast.error('Write an image prompt first');
-      return null;
-    }
     if (mediaWorkflowBlocked) {
       toast.error(mediaReadiness.reason);
       return null;

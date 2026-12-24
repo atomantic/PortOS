@@ -10,13 +10,15 @@ import { fieldClass, labelClass } from './fieldStyles';
 export default function LoomImageComposer({
   loom, episode, node, universe, series, onRender, onClose, disabled = false, disabledReason = '',
 }) {
-  const [prompt, setPrompt] = useState(node.imagePrompt || '');
+  const [prompt, setPrompt] = useState(node.imagePrompt || node.prose || '');
   const request = buildFableLoomImageRequest({ loom, episodeId: episode.id, node: { ...node, imagePrompt: prompt } });
   const preview = useModelInputPreview(previewImagePrompt, request, {
     revision: JSON.stringify([loom, episode, universe, series]),
   });
   const [render, rendering] = useAsyncAction(async () => {
-    const result = await onRender({ ...node, imagePrompt: prompt }, request);
+    // Unchanged prose stays prose: a copy saved as the image prompt would miss its later edits.
+    const imagePrompt = !node.imagePrompt && prompt === node.prose ? node.imagePrompt : prompt;
+    const result = await onRender({ ...node, imagePrompt }, request);
     if (result) onClose();
   });
   return (

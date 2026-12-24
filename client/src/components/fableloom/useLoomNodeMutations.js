@@ -184,17 +184,17 @@ export default function useLoomNodeMutations({
   }, { errorMessage: 'Branching failed' });
 
   const runGenerateImage = async () => {
-    const prompt = form.imagePrompt.trim();
-    if (!prompt) {
-      toast.error('Write an image prompt first');
+    const imagePrompt = form.imagePrompt.trim();
+    if (!imagePrompt && !form.prose.trim()) {
+      toast.error('Write the scene first');
       return;
     }
     // Persist the prompt if the blur hasn't already, then queue the render
     // with the fableLoom destination tag — the server-side completion hook
     // files the finished image onto this node even if the page unmounts
     // mid-render.
-    await saveField('imagePrompt', prompt);
-    await onGenerateImage?.({ ...node, imagePrompt: prompt });
+    await saveField('imagePrompt', imagePrompt);
+    await onGenerateImage?.({ ...node, prose: form.prose, imagePrompt });
   };
 
   const runGenerateVideo = async () => {

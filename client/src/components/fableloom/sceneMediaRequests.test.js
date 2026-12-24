@@ -128,6 +128,14 @@ describe('FableLoom scene media request composition', () => {
     })).toMatchObject({ backend: 'grok' });
   });
 
+  it('makes the image of a scene without an image prompt from its prose, as an episode batch does', () => {
+    const node = { id: 'node-1', imagePrompt: '', prose: 'A lantern sways in the fog.', isEnding: true, transitions: [] };
+    const [planned] = buildEpisodeProductionPlan({ loom, episode: { id: 'ep-1', startNodeId: 'node-1', nodes: [node] } }).plannedAssets;
+    const { prompt, promptAdditions } = buildFableLoomImageRequest({ loom, episodeId: 'ep-1', node });
+    expect({ prompt, promptAdditions }).toEqual({ prompt: planned.prompt, promptAdditions: planned.promptAdditions });
+    expect(prompt).toContain('A lantern sways in the fog.');
+  });
+
   // A batch used to leave out the style notes and the camera direction (#26262).
   it('sends the same text and additions for a scene as an episode batch', () => {
     const node = {
