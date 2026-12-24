@@ -34,7 +34,7 @@ const markUnsettled = (jobId) => {
   maintenance.markResourceUnsettled('media', jobId);
 };
 
-const CHECK_AGAIN = 'Retry in the Render Queue checks this render again and does not pay for a new one';
+export const CHECK_AGAIN = 'Retry in the Render Queue checks this render again and does not pay for a new one';
 
 const defaultFailure = (provider) => (err) => ({
   reason: `${provider} video generation failed: ${err?.message || err}`,

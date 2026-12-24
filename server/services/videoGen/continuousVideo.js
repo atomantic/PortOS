@@ -34,6 +34,8 @@ import { compileScriptToClips } from '../../lib/scriptVideoCompiler.js';
 import { lintClips } from '../../lib/video/videoPromptLinter.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoGenEvents } from './events.js';
+import { CHECK_AGAIN } from './hostedJobRunner.js';
+import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { extractLastFrame } from './frameExtraction.js';
 import { getHistoryItem } from './history.js';
 import { stitchVideos } from './stitchVideos.js';
@@ -582,6 +584,12 @@ export async function generateContinuousVideoEpisode({
 
       let outcome = await runOneClip(clip, conditioning).catch((err) => ({ error: err.message, aborted: isAbortError(err) }));
       if (signal.aborted || outcome.aborted) return await settleCanceled();
+      // The provider may have billed this clip: another render of it needs a click. It has no Render Queue row to retry.
+      if (backend !== 'local' && isUncertainRenderError(outcome.error)) {
+        const reason = outcome.error.replace(`. ${CHECK_AGAIN}`, '');
+        const finished = clipIds.length ? ' The finished clips are in Media History.' : '';
+        return await settleError('generation', `Clip ${i + 1} of ${clips.length} may be billed, but it did not arrive: ${reason}.${finished}`, { failedClipIndex: i });
+      }
       if (outcome.error && wantsContinuation && continuation?.effectiveStrategy !== 'window') {
         console.log(`⚠️ Continuous video [${outerJobId.slice(0, 8)}] clip ${i + 1}/${clips.length} continuation failed (${outcome.error}) — re-establishing fresh`);
         outcome = await runOneClip(clip, {}).catch((err) => ({ error: err.message, aborted: isAbortError(err) }));

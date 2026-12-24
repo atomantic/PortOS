@@ -48,6 +48,7 @@ const { extractLastFrame } = await import('./frameExtraction.js');
 const { getHistoryItem } = await import('./history.js');
 const { stitchVideos } = await import('./stitchVideos.js');
 const { videoGenEvents } = await import('./events.js');
+const { CHECK_AGAIN } = await import('./hostedJobRunner.js');
 const { listActiveRenders } = await import('../renderActivity.js');
 const {
   generateContinuousVideoEpisode,
@@ -190,6 +191,32 @@ describe('generateContinuousVideoEpisode', () => {
     const retryParams = enqueueJob.mock.calls[2][0].params;
     expect(retryParams.sourceImagePath).toBeNull();
     expect(result.clipIds).toHaveLength(2);
+  });
+
+  describe('a hosted clip that fails after the clip before it', () => {
+    const renderWithFailedSecondClip = (error) => {
+      succeedOn(falGenerate);
+      falGenerate.mockImplementationOnce(succeedOnce).mockImplementationOnce(({ jobId }) => {
+        queueMicrotask(() => videoGenEvents.emit('failed', { generationId: jobId, error }));
+        return Promise.resolve({ jobId });
+      });
+      return generateContinuousVideoEpisode({ scenes, bible, framings: [null, 'medium shot'], backend: 'fal' });
+    };
+
+    it('ends the episode without a second paid request when the clip may be billed', async () => {
+      const reason = 'fal.ai video generation failed: download failed: HTTP 403. This render may be billed: look for request-1 in your fal.ai account before you render it again';
+      const result = await renderWithFailedSecondClip(`${reason}. ${CHECK_AGAIN}`);
+      expect(falGenerate).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ ok: false, stage: 'generation', failedClipIndex: 1 });
+      expect(result.error).toBe(`Clip 2 of 2 may be billed, but it did not arrive: ${reason}. The finished clips are in Media History.`);
+    });
+
+    it('renders the clip again without the link when the provider reported it as failed', async () => {
+      const result = await renderWithFailedSecondClip('fal.ai video generation failed: invalid image');
+      expect(result.ok).toBe(true);
+      expect(falGenerate).toHaveBeenCalledTimes(3);
+      expect(falGenerate.mock.calls[2][0].sourceImagePath).toBeNull();
+    });
   });
 
   it('aborts the episode when a fresh clip fails outright', async () => {
