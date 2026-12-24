@@ -7,7 +7,7 @@ import { useRef } from 'react';
 import { Search, X } from '../icons';
 import { formatCount } from '../../lib/formatters';
 
-export default function SearchField({ label, value, onChange, placeholder = 'Search…', results = null, className = '' }) {
+export default function SearchField({ label, value, onChange, placeholder = 'Search…', results, className = '' }) {
   const inputRef = useRef(null);
   const found = results === 0 ? 'No results' : `${formatCount(results)} ${results === 1 ? 'result' : 'results'}`;
 
@@ -38,7 +38,7 @@ export default function SearchField({ label, value, onChange, placeholder = 'Sea
           <X size={14} aria-hidden="true" />
         </button>
       ) : null}
-      <span role="status" className="sr-only">{value && results !== null ? found : ''}</span>
+      {results !== undefined && <span role="status" className="sr-only">{value && results !== null ? found : ''}</span>}
     </div>
   );
 }
