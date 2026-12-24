@@ -85,18 +85,29 @@ export function productionTag(run, asset) {
 }
 
 /**
- * The images and clips of an episode that a queued or running media job already makes, as
- * `Map(asset id → job id)`. The queue outlives a restart and the batch records do not, and scene buttons
- * use the same queue, so this is the only full list of what must not be queued again. A job that is being
- * canceled makes nothing. `listJobs` would also list jobs a restart cut off, which never end.
+ * The queued and running media jobs that make an image or clip of an episode, from batches and scene
+ * buttons alike. A job that is being canceled makes nothing. `listJobs` would also list jobs a restart cut
+ * off, which never end.
  */
-export const liveProductionJobs = ({ loomId, episodeId }) => new Map(listQueueJobs({ limit: 0 })
+const liveEpisodeJobs = ({ loomId, episodeId }) => listQueueJobs({ limit: 0 })
   .filter(({ kind, status, cancelRequested, params }) => ['image', 'video'].includes(kind)
     && ['queued', 'running'].includes(status) && !cancelRequested
-    && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId)
+    && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId);
+
+/**
+ * What those jobs make, as `Map(asset id → job id)`. The queue outlives a restart and the batch records do
+ * not, so this is the only full list of what must not be queued again.
+ */
+export const liveProductionJobs = (target) => new Map(liveEpisodeJobs(target)
   .map(({ id, kind, params: { fableLoom: tag } }) => [
     productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' }), id,
   ]));
+
+/** The same jobs for the story page. Only a batch names a `role`; a scene button's job has null. */
+export const listEpisodeMediaJobs = (loomId, episodeId) => liveEpisodeJobs({ loomId, episodeId })
+  .map(({ id, kind, status, params: { fableLoom: tag } }) => ({
+    jobId: id, nodeId: tag.nodeId, kind, role: tag.role || null, status,
+  }));
 
 /** Resolves once every finished render is on its scene, so a story read next has them all. */
 export const finishedRendersSaved = () => Promise.all([fableLoomSceneImagesAttached(), fableLoomSceneVideosAttached()]);

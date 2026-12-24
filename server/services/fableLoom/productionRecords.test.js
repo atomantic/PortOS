@@ -40,6 +40,7 @@ Object.assign(PATHS, { data: dir, images: dir });
 const records = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const production = await import('./production.js');
+const { listEpisodeMediaJobs } = await import('./productionConditioning.js');
 const { preflightFableLoomExport } = await import('./exports.js');
 const { initFableLoomSceneImageHook } = await import('../fableLoomSceneImageHook.js');
 const { initFableLoomSceneVideoHook } = await import('../fableLoomSceneVideoHook.js');
@@ -281,6 +282,23 @@ describe('fableLoom production batches on real stories', () => {
         .toEqual(['cave entry', 'gate entry', 'gate exit enter', 'road entry']);
     });
   });
+});
+
+it('lists the renders an episode waits for, from batches and scene buttons', async () => {
+  const loomId = await twoScenes();
+  await start(loomId, { assetTypes: ['image'], nodeIds: ['gate'] });
+  await queued('gate image');
+  const button = (extra, episodeId = 'ep-1') => ({
+    id: `button-${queue.jobs.length}`, kind: 'video', status: 'running', params: { fableLoom: { loomId, episodeId, nodeId: 'road' } }, ...extra,
+  });
+  queue.jobs.push(button());
+  queue.jobs.push(button({ cancelRequested: true }));
+  queue.jobs.push(button({ status: 'completed' }));
+  queue.jobs.push(button({}, 'ep-2'));
+  expect(listEpisodeMediaJobs(loomId, 'ep-1')).toEqual([
+    { jobId: 'job-1', nodeId: 'gate', kind: 'image', role: 'image', status: 'queued' },
+    { jobId: 'button-1', nodeId: 'road', kind: 'video', role: null, status: 'running' },
+  ]);
 });
 
 describe('the render records an export reads', () => {

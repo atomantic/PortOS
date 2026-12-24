@@ -76,6 +76,7 @@ import {
   cancelFalVideoAutomation,
   getFalVideoAutomation,
   listActiveFalVideoAutomations,
+  listEpisodeMediaJobs,
   getEpisodeProductionBatch,
   getLatestEpisodeProductionBatch,
   getLoom,
@@ -328,6 +329,11 @@ router.post('/:id/episodes/:episodeId/nodes/:nodeId/fal-video/:jobId/cancel', as
 // Reload recovery: lets the client reattach to renders the server still runs.
 router.get('/:id/episodes/:episodeId/fal-video', asyncHandler(async (req, res) => {
   res.json(listActiveFalVideoAutomations(req.params.id, req.params.episodeId));
+}));
+
+// The same for renders in the shared media queue, from scene buttons and batches.
+router.get('/:id/episodes/:episodeId/media-jobs', asyncHandler(async (req, res) => {
+  res.json(listEpisodeMediaJobs(req.params.id, req.params.episodeId));
 }));
 
 // --- Transitions ------------------------------------------------------------

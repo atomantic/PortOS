@@ -105,6 +105,9 @@ export const getLoomFalVideo = (id, episodeId, nodeId, jobId, options = {}) =>
 export const listLoomFalVideos = (id, episodeId, options = {}) =>
   request(episodePath(id, episodeId, '/fal-video'), options);
 
+export const listLoomMediaJobs = (id, episodeId, options = {}) =>
+  request(episodePath(id, episodeId, '/media-jobs'), options);
+
 export const cancelLoomFalVideo = (id, episodeId, nodeId, jobId, options = {}) =>
   request(nodePath(id, episodeId, nodeId, `/fal-video/${encodeURIComponent(jobId)}/cancel`), {
     method: 'POST', ...options,
