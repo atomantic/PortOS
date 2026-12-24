@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { pressControl } from '../../test/pressControl.js';
 import userEvent from '@testing-library/user-event';
 import { calculateDigitalTwinConfidence } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
@@ -118,6 +119,19 @@ describe('ConfidenceGauge calculations (#26667)', () => {
     expect(screen.getByRole('meter', { name: 'Digital Twin overall confidence' })).toHaveAttribute('aria-valuenow', '72');
     expect(onRecalculate).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('gives the keyboard back to Ask a model after Run again, whether it works or fails', async () => {
+    const user = userEvent.setup();
+    calculateDigitalTwinConfidence.mockResolvedValue({ error: 'Provider timeout.' });
+    renderGauge();
+    await pressControl(user, screen.getByRole('button', { name: 'Ask a model' }));
+    for (const reply of [{ error: 'Still down.' }, { confidence }]) {
+      const again = await screen.findByRole('button', { name: 'Run again' });
+      calculateDigitalTwinConfidence.mockResolvedValue(reply);
+      await pressControl(user, again);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Ask a model' })).toHaveFocus());
+    }
   });
 
   it('says whether the scores are the local estimate or a model\'s', () => {

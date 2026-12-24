@@ -66,6 +66,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const [contradictions, setContradictions] = useState(null);
   // A failed check reports here and leaves the last findings on screen.
   const [contradictionsError, setContradictionsError] = useState(null);
+  const checkRef = useSwapFocus(Boolean(contradictionsError));
   const [checkingContradictions, setCheckingContradictions] = useState(false);
   const providerList = useProviderList();
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
@@ -541,6 +542,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           )}
 
           <button
+            ref={checkRef}
             onClick={checkContradictions}
             disabled={checkingContradictions}
             className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"

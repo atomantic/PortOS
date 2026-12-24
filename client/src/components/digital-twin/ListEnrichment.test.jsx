@@ -190,8 +190,9 @@ describe('ListEnrichment failed analysis', () => {
     expect(screen.getByDisplayValue('Example Book')).toBeInTheDocument();
     expect(screen.getByText('Example document body')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await pressControl(userEvent.setup(), screen.getByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Analyze & Generate/i })).toHaveFocus());
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(analyzeEnrichmentList).toHaveBeenCalledTimes(3);
   });
 });

@@ -60,6 +60,7 @@ export default function ImportTab() {
   const [analyzing, setAnalyzing] = useState(false);
   // { message, fromBrowser }: the failed action that "Run again" repeats.
   const [importError, setImportError] = useState(null);
+  const actionRef = useSwapFocus(Boolean(importError));
   const [analysisResult, setAnalysisResult] = useState(null);
   // Change Source goes back to this source's button, Start Over to the whole list.
   const [lastSourceId, setLastSourceId] = useState(null);
@@ -137,7 +138,10 @@ export default function ImportTab() {
     setOpeningSpotifyBrowser(false);
   };
 
+  const needsSignIn = spotifyBrowserState?.status === 'auth-required';
+
   const handleImportSpotifyBrowser = async () => {
+    if (needsSignIn) return;
     if (!selectedProvider) {
       toast.error('Choose an analysis provider first');
       return;
@@ -289,10 +293,13 @@ export default function ImportTab() {
                       {openingSpotifyBrowser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe2 className="w-4 h-4" />}
                       {openingSpotifyBrowser ? 'Opening Spotify...' : 'Open Spotify in PortOS'}
                     </button>
+                    {/* aria-disabled: a press can end in "sign in first", and `disabled` would drop the keyboard focus. */}
                     <button
+                      ref={importingSpotifyBrowser ? actionRef : undefined}
                       type="button"
                       onClick={handleImportSpotifyBrowser}
-                      disabled={importingSpotifyBrowser || !selectedProvider || spotifyBrowserState?.status === 'auth-required'}
+                      disabled={importingSpotifyBrowser || !selectedProvider}
+                      aria-disabled={needsSignIn || undefined}
                       className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40"
                       title={!selectedProvider ? 'Choose an analysis provider first' : undefined}
                     >
@@ -368,6 +375,7 @@ export default function ImportTab() {
 
           {/* Analyze Button */}
           <button
+            ref={importingSpotifyBrowser ? undefined : actionRef}
             onClick={handleAnalyze}
             disabled={!fileContent || analyzing}
             className="port-btn port-btn-primary w-full flex gap-2 px-6 py-3"

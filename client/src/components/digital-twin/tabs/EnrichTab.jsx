@@ -136,6 +136,7 @@ export default function EnrichTab({ onRefresh }) {
   const [analyzingWriting, setAnalyzingWriting] = useState(false);
   const [writingAnalysis, setWritingAnalysis] = useState(null);
   const [writingError, setWritingError] = useState(null);
+  const analyzeRef = useSwapFocus(Boolean(writingError));
   const providerList = useProviderList();
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
   // Until the user picks one, default to the first enabled provider.
@@ -762,6 +763,7 @@ export default function EnrichTab({ onRefresh }) {
               </button>
 
               <button
+                ref={analyzeRef}
                 onClick={analyzeWriting}
                 disabled={analyzingWriting}
                 className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"

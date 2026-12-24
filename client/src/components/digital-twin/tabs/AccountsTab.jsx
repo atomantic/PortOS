@@ -119,7 +119,7 @@ const SYNC_EVENT = 'digital-twin:changed';
 
 export default function AccountsTab() {
   const accountsResource = useListResource(fetchAccounts, { retainOnRetry: true });
-  const platformsResource = useListResource(fetchPlatforms);
+  const platformsResource = useListResource(fetchPlatforms, { retainOnRetry: true });
   const orgLinksResource = useListResource(fetchOrgLinks, { retainOnRetry: true });
   const { items: accounts, setItems: setAccounts, retry: retryAccounts } = accountsResource;
   const { items: platforms, retry: retryPlatforms } = platformsResource;
@@ -324,6 +324,9 @@ export default function AccountsTab() {
 
       {accountsResource.state === 'error' && (
         <ListLoadError what="social accounts" error={accountsResource.error} onRetry={retryAccounts} />
+      )}
+      {platformsResource.state === 'error' && (
+        <ListLoadError what="social platforms" error={platformsResource.error} onRetry={retryPlatforms} />
       )}
       {orgLinksResource.state === 'error' && (
         <ListLoadError what="org registry links" error={orgLinksResource.error} onRetry={retryOrgLinks} />

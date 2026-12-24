@@ -219,6 +219,32 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
+  it('counts every arrow press while a save runs, and saves the last weight', async () => {
+    const answers = [];
+    updateDigitalTwinDocument.mockImplementation((_id, { weight }) => new Promise((resolve, reject) => {
+      answers.push({ save: () => resolve({ ...DOC, weight }), fail: () => reject(new Error('offline')) });
+    }));
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    const slider = await screen.findByLabelText('Document weight');
+    const press = (value) => {
+      fireEvent.change(slider, { target: { value } });
+      fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    };
+    act(() => slider.focus());
+    for (const value of [6, 7, 8, 9, 10]) press(value);
+    expect(slider).toHaveFocus();
+    expect(slider).toBeEnabled();
+    await act(async () => answers[0].save());
+    expect(slider).toHaveValue('10');
+    await act(async () => answers[1].save());
+    expect(updateDigitalTwinDocument.mock.calls.map(([, { weight }]) => weight)).toEqual([6, 10]);
+    expect(slider).toHaveValue('10');
+
+    press(9);
+    await act(async () => answers[2].fail());
+    expect(slider).toHaveValue('10');
+  });
+
   it('does not leak an unhandled rejection when a toggle fails', async () => {
     updateDigitalTwinDocument.mockRejectedValueOnce(new Error('nope'));
     const user = userEvent.setup();

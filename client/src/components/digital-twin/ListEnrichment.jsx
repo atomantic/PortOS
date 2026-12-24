@@ -55,6 +55,7 @@ export default function ListEnrichment({
   const [analysis, setAnalysis] = useState(null);
   // A failed analysis reports here and leaves the previous one, with its edits, on screen.
   const [analysisError, setAnalysisError] = useState(null);
+  const analyzeRef = useSwapFocus(Boolean(analysisError));
 
   // Document editing state
   const [editingDocument, setEditingDocument] = useState(false);
@@ -292,6 +293,7 @@ export default function ListEnrichment({
           )}
 
           <button
+            ref={analyzeRef}
             onClick={analyzeList}
             disabled={analyzing || getValidItems().length === 0}
             className="port-btn port-btn-primary min-h-[48px] flex gap-2 sm:self-end px-6 py-3"
