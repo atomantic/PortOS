@@ -22,7 +22,6 @@ on:
         default: ordinary
         options:
           - ordinary
-          - cold-smoke
           - cold-full
   workflow_call:
     inputs:
@@ -36,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.ref }}${{ github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing) && format(':{0}', inputs.browser_timing) || '' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full' && ':cold-full' || '' }}
   # A newer PR push supersedes the run in flight. On main the run in flight
   # finishes and only the newest waiting push runs next (GitHub cancels a
   # pending run when a newer one queues, and its tree contains the older
@@ -47,7 +46,7 @@ concurrency:
   # pending run a merge to main dropped before it started, so the enforced
   # guard budget, native jobs, cache seeding and Full CI Gate silently lapsed
   # for 12 hours.
-  # Cold timing dispatches use one group per profile so they can run together.
+  # A cold timing dispatch has its own group too, so it never waits for a push.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -167,7 +166,7 @@ jobs:
       # planner's, so a miss, a missing tool or an error keeps every shard.
       - name: Decide the browser shard pre-filter
         id: browser-prefilter
-        if: fromJSON(steps.plan.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
+        if: fromJSON(steps.plan.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full')
         run: echo "run=true" >> "$GITHUB_OUTPUT"
 
       # The memo key carries the Node version; the browser job runs 26.x.
@@ -210,8 +209,8 @@ jobs:
           CI_PLAN: ${{ steps.plan.outputs.plan }}
           CI_BROWSER_SHARDS: ${{ steps.plan.outputs.browser_shards }}
           CI_BROWSER_SHARD_COUNT: ${{ steps.plan.outputs.browser_shard_count }}
-          # The browser job's own profile and test-step keyed environment.
-          PORTOS_BROWSER_TEST_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke' && 'smoke') || (github.event_name == 'pull_request' && !fromJSON(steps.plan.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full') }}
+          # The browser job's own profile and keyed environment.
+          PORTOS_BROWSER_TEST_PROFILE: full
           PORTOS_CI_BROWSER_OWNER: browser
           PORTOS_REQUIRE_BROWSER_SUITES: '1'
           PORTOS_TEST_QUIET: 1
@@ -813,17 +812,16 @@ jobs:
 
   browser:
     # Owns the registered browser suites; the Linux unit job excludes that
-    # exact registry. Scheduled, release and ordinary manual runs use the
-    # complete profile; a cold-smoke timing run uses the smoke profile. No
-    # Postgres: the suites run on the file backend under NODE_ENV=test.
+    # exact registry. No Postgres: the suites run on the file backend under
+    # NODE_ENV=test.
     name: Browser suites (${{ matrix.shard }}/${{ needs.impact.outputs.browser_shard_count }})
     needs: impact
     if: fromJSON(needs.impact.outputs.plan).native
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      PORTOS_BROWSER_TEST_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke' && 'smoke') || (github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full') }}
-      PORTOS_TEST_MEMO: ${{ github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing) && 'off' || '' }}
+      PORTOS_BROWSER_TEST_PROFILE: full
+      PORTOS_TEST_MEMO: ${{ github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full' && 'off' || '' }}
     strategy:
       # Keep every shard's evidence if another fails; CI Gate requires all.
       fail-fast: false
@@ -838,8 +836,6 @@ jobs:
 
       - uses: ./.github/actions/setup-server
 
-      # Smoke runs prefer the single merged memo published after trusted full
-      # runs so every smoke shard gets all full-run browser records in one call.
       - name: Restore the test memo
         if: env.PORTOS_TEST_MEMO != 'off'
         id: test-memo
@@ -847,7 +843,6 @@ jobs:
         with:
           suite: browser
           partition: browser-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}
-          prefer-merged: ${{ env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' }}
 
       # Plan before installing ffmpeg/client deps so shards 100% covered by the
       # memo skip both. Uses the same env keys as the test step below.
@@ -1418,10 +1413,9 @@ jobs:
     # costs one comparison instead of a second fan-in.
     name: Full CI Gate
     # Only the complete tier runs the browser, native and container jobs, so
-    # only it can supply the release-reuse marker. A manual cold smoke run
-    # omits browser fidelity and cannot certify full coverage.
+    # only it can supply the release-reuse marker.
     # `!cancelled()` for the same reason as `gate` above.
-    if: ${{ !cancelled() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke') }}
+    if: ${{ !cancelled() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).native }}
     needs: [impact, server, client, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1460,10 +1454,10 @@ jobs:
 
   publish-merged-memo-server:
     # Trusted default-branch non-PR runs merge each sharded suite's caches once
-    # so scoped PR and browser smoke jobs restore a single merged entry instead
-    # of 5-8 sequential shard restores. Outside CI Gate so it never adds merge
-    # latency, and split per suite so server/client do not wait on browser or
-    # allocate runners when skipped (e.g. .quality.json snapshot pushes).
+    # so scoped PR jobs and the browser shard pre-filter restore a single merged
+    # entry instead of 5-8 sequential shard restores. Outside CI Gate so it never
+    # adds merge latency, and split per suite so server/client do not wait on
+    # browser or allocate runners when skipped (e.g. .quality.json snapshot pushes).
     name: Publish merged test memo (server)
     needs: [impact, server]
     if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.server.result == 'success' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
@@ -1512,11 +1506,11 @@ jobs:
           shards: ${{ needs.impact.outputs.client_shards }}
 
   publish-merged-memo-browser:
-    # Also skipped on cold-smoke / cold-full dispatches where browser runs with
+    # Also skipped on a cold-full dispatch, where the browser job runs with
     # PORTOS_TEST_MEMO=off and writes no shard caches to merge.
     name: Publish merged test memo (browser)
     needs: [impact, browser]
-    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

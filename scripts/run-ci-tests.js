@@ -9,7 +9,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
 import { browserShardSlice, isClientBrowserSuite } from './lib/browserSuites.js';
 import { EXPECT_FFMPEG_ENV, isFfmpegSuite } from './lib/ffmpegSuites.js';
-import { browserProfileAcceptedVerdicts, browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
+import { browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 import {
   clearVitestDependencies, createToolVersionResolver, currentCommit, findVitestDependenciesFile,
   memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies, recordTestMemo, seedVitestDependencies, sliceTestCandidates, writeSelectionFile,
@@ -181,7 +181,7 @@ function parseLauncherInput(cliArgs, env) {
   const shard = emptySelectionMessage === null ? parseShard(shardName) : null;
   const label = mode === 'files' ? 'selected tests' : shard ? `full suite shard ${shardName}` : 'full suite';
   return { scope, workspace, script, mode, repoFiles, checkTools, checkRemaining, browserJob,
-    beforeAudioSetup, preplannedPath, profile, shard, shardName, label, deadline,
+    beforeAudioSetup, preplannedPath, shard, shardName, label, deadline,
     enforceGuardBudget, timingsFile, expectFfmpeg, emptySelectionMessage };
 }
 
@@ -199,7 +199,7 @@ function readPreplannedRun(path, selection, toolVersion) {
 }
 
 function planLauncherMemo({
-  scope, mode, repoFiles, shard, profile, browserJob, preplannedPath, checkRemaining, beforeAudioSetup,
+  scope, mode, repoFiles, shard, browserJob, preplannedPath, checkRemaining, beforeAudioSetup,
 }, { memoDir, readOnlyMemo, inspectOnly = null }) {
   // PRs may reuse parsed facts within a job. Only trusted runs may update
   // the memo directory that Actions restores and publishes across jobs.
@@ -207,12 +207,11 @@ function planLauncherMemo({
     ? join(process.env.RUNNER_TEMP, 'portos-facts-cache') : null;
   const factsDir = [scratchFacts, ...memoDirs(memoDir)].filter(Boolean);
   const caseFilter = browserProfileArgs();
-  const acceptVerdictsFrom = profile !== undefined ? browserProfileAcceptedVerdicts(profile) : [];
   const toolVersion = createToolVersionResolver({ verifyAudioPair: browserJob });
   const analysisOptions = { scope, repoRoot, memoDir, caseFilter, toolVersion,
     ...(browserJob ? { requireToolVersions: true, freshToolVersion: createToolVersionResolver({ verifyAudioPair: true }) } : {}) };
   const selection = { scope, mode, repoFiles, repoRoot, shard,
-    ...(browserJob ? { shardSlice: (files, shard) => browserShardSlice(files, shard, profile) } : {}) };
+    ...(browserJob ? { shardSlice: browserShardSlice } : {}) };
   let plan;
   const recheck = browserJob && checkRemaining && !beforeAudioSetup;
   if (preplannedPath && (!checkRemaining || recheck)) {
@@ -226,14 +225,14 @@ function planLauncherMemo({
   if (!plan) {
     const beforeToolSetup = beforeAudioSetup || scope === 'db' && checkRemaining;
     const provisionableTool = beforeToolSetup && hasMemoEntries(memoDir) ? 'ffmpeg' : undefined;
-    plan = planTestMemo({ ...analysisOptions, ...selection, acceptVerdictsFrom,
+    plan = planTestMemo({ ...analysisOptions, ...selection,
       planBeforeClientSetup: browserJob && checkRemaining,
       provisionableTool, factsCache: memoDir ? loadFactsCache(factsDir, scope) : null,
       inspectOnly });
     if (memoDir) {
       console.log(memoSummaryLine(plan));
       if (process.env.PORTOS_TEST_MEMO_VERBOSE === '1') {
-        for (const { test, via, from } of plan.skipped) console.log(`🧠   skipped ${test} (${via} key${from ? `, ${from} verdict` : ''})`);
+        for (const { test, via } of plan.skipped) console.log(`🧠   skipped ${test} (${via} key)`);
       }
     }
     if (preplannedPath && beforeToolSetup && (plan.unsettled > 0

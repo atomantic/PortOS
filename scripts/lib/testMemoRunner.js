@@ -64,14 +64,14 @@ const neverMemoized = (test, repoRoot, alwaysRun) => {
 };
 
 function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, arch, nodeVersion, toolVersion, freshToolVersion = toolVersion,
-  requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter = [], acceptVerdictsFrom, listFiles = listRepositoryFiles, factsCache }) {
+  requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter = [], listFiles = listRepositoryFiles, factsCache }) {
   const fs = createDiskFs(repoRoot, nodeFs, nodePath, {
     collectionFixtureSources: () => {
       try { return collectionFixtureSources(repoRoot); } catch { return null; }
     },
   });
   const options = { fs, workspaceRel: workspaceOf(scope), env, platform, arch, nodeVersion, toolVersion, requireToolVersions,
-    planBeforeClientSetup, planBeforeServerSetup, caseFilter, acceptVerdictsFrom, listFiles: () => listFiles(repoRoot), factsCache };
+    planBeforeClientSetup, planBeforeServerSetup, caseFilter, listFiles: () => listFiles(repoRoot), factsCache };
   // Built on first use: a plan whose candidates are all unmemoizable never pays for the base closure.
   let primary = null;
   const analyze = (test, recorded, served = null) => {
@@ -137,21 +137,19 @@ export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, e
  * @param {string[]} options.repoFiles planner-selected test files (repo-relative)
  * @param {string|string[]|null} options.memoDir null when the memo is off; several directories read in order (`testMemoStore.js`)
  * @param {object|null} [options.factsCache] parsed file facts from earlier runs (`factsCache.js`); loaded from the store by default
- * @param {Array<{label: string, env: object, caseFilter: string[]}>} [options.acceptVerdictsFrom]
- *   settings whose green entry may also skip a file here (`createTestMemoAnalyzer`)
  * @param {string} [options.provisionableTool] tool that setup can change, for counting misses that may still become hits
  * @param {string[]|null} [options.inspectOnly] preflight subset to inspect after determining the complete shard ownership
- * @returns {{ slice: string[], run: string[], skipped: Array<{test: string, via: 'recorded'|'floor', from?: string}>,
+ * @returns {{ slice: string[], run: string[], skipped: Array<{test: string, via: 'recorded'|'floor'}>,
  *   unsettled: number, unmemoizable: Set<string>, analyze: (test: string, recorded: string[]) => object, verdicts: Map }}
  */
-export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
+export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
   const { owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
   // Preflight callers may inspect a subset, but only after ownership is computed from the full inventory.
   const slice = inspectOnly === null ? owned : owned.filter((test) => inspectOnly.includes(test));
   const alwaysRun = new Set(getAlwaysRunTests());
   const unmemoizable = new Set(memoDir ? slice.filter((test) => neverMemoized(test, repoRoot, alwaysRun)) : []);
   const analysis = createMemoRunAnalysis({ scope, repoRoot, env, platform, arch, nodeVersion, toolVersion, freshToolVersion,
-    requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter, acceptVerdictsFrom, listFiles, factsCache });
+    requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter, listFiles, factsCache });
   const { analyze } = analysis;
 
   // With the memo off a plan is just its list: the analysis of a whole workspace (~10s)
@@ -170,15 +168,7 @@ export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard 
   const run = [];
   let unsettled = 0;
   let unanalyzed = 0;
-  // This run's own entry first, then one written under settings whose verdict
-  // also proves this run's cases (`acceptVerdictsFrom`); `from` names those.
-  const hit = (test, verdict) => {
-    if (!verdict?.memoizable) return null;
-    const meta = { test, workspace: scope };
-    if (readEntry(memoDir, verdict.key, meta)) return {};
-    const accepted = verdict.acceptedKeys.find(({ key }) => readEntry(memoDir, key, meta));
-    return accepted ? { from: accepted.label } : null;
-  };
+  const hit = (verdict, test) => verdict?.memoizable && readEntry(memoDir, verdict.key, { test, workspace: scope });
   for (const test of slice) {
     const info = verdicts.get(test);
     if (unmemoizable.has(test)) unanalyzed += 1;
@@ -186,10 +176,8 @@ export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard 
     // first read (`analyzeTest`), so a recorded hit never pays for it. Every
     // file that runs has had its floor read here, before Vitest starts, which
     // `recordTestMemo`'s changed-during-the-run check relies on.
-    const recorded = memoDir && info ? hit(test, info.recorded) : null;
-    if (recorded) { skipped.push({ test, via: 'recorded', ...recorded }); continue; }
-    const floor = memoDir && info ? hit(test, info.floor) : null;
-    if (floor) { skipped.push({ test, via: 'floor', ...floor }); continue; }
+    const via = info && ['recorded', 'floor'].find((kind) => hit(info[kind], test));
+    if (via) { skipped.push({ test, via }); continue; }
     run.push(test);
     if (provisionableTool && memoDir && info && [info.recorded, info.floor].some(verdict =>
       verdict?.tools?.has(provisionableTool) && !verdict.unavailableTools?.some(tool => tool !== provisionableTool))) {

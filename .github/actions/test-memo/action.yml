@@ -18,7 +18,7 @@ inputs:
     description: >-
       When 'true', prefer the single merged memo published by trusted runs
       (`test-memo-<os>-<arch>-<suite>-merged-`) before falling back to the
-      per-partition or suite prefix. Used by scoped PR and browser smoke jobs.
+      per-partition or suite prefix. Used by scoped PR jobs.
     required: false
     default: 'false'
 
@@ -34,8 +34,8 @@ runs:
     # modules, fixtures, package versions, Node/platform, gating env — is
     # byte-identical to one a trusted green run verified. Pull requests only
     # read. Pushes to main and the scheduled, dispatched and called full runs
-    # save, so the cache holds nothing a PR branch wrote. Scoped PR and smoke
-    # jobs prefer the single merged memo published after trusted full runs,
+    # save, so the cache holds nothing a PR branch wrote. Scoped PR jobs
+    # prefer the single merged memo published after trusted full runs,
     # falling back to the partition or suite lineage if no merged entry exists
     # yet. OS and architecture are in every key, so a platform reads only its
     # own verdicts. Per-test content keys still decide reuse; unmatched files

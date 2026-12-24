@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BROWSER_SUITES, HARDWARE_BROWSER_SUITES } from '../../../../scripts/lib/browserSuites.js';
-import { BROWSER_FIDELITY_ONLY_FILES, BROWSER_FIDELITY_TESTS, localPerformanceTagViolations } from '../../../../scripts/lib/browserTestProfiles.js';
+import { BROWSER_FIDELITY_ONLY_FILES, BROWSER_FIDELITY_TESTS } from '../../../../scripts/lib/browserTestProfiles.js';
 import { readText, REPO_ROOT as root, workingTreeFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const isBrowserSuite = (file, source) => !file.endsWith('.db.test.js')
@@ -50,13 +50,5 @@ describe('cross-workspace browser suite registry', () => {
     expect(documentSource).toContain("('propagates a deadline through a pending seek and waits for owned Chrome cleanup',");
     expect(generationSource).toContain("('generates and exports a Three.js scene with visible authored content',");
     expect(generationSource).toContain("('renders a generated 3-second card/still/clip document with the selected performance in-point',");
-  });
-
-  // Smoke reuses a full-profile memo verdict (browserProfileAcceptedVerdicts),
-  // which is sound only while every case full skips is one smoke skips too.
-  it('tags every [local-performance] case [fidelity] too, so smoke runs a subset of full', () => {
-    const sources = Object.fromEntries(BROWSER_SUITES.map(file => [file, readText(join(root, file))]));
-    expect(Object.values(sources).some(source => source.includes('[local-performance]'))).toBe(true);
-    expect(localPerformanceTagViolations(sources)).toEqual([]);
   });
 });
