@@ -1,112 +1,84 @@
-# Release v9.0.0 - Worlds in Motion
+# Release v10.0.0 - From Sketch to Scene
 
-Released: 2026-12-23
+Released: 2026-12-24
 
 ## ⚠️ Before you update
 
-- **Legacy API compatibility is retired.** Ten endpoints used by browser builds older than v2.141 now return 404, and eye exam lookups require the record's ID instead of its position in a list. Reload old browser tabs and update integrations that call the retired endpoints. No feature or stored user data is removed by this change.
-- **CoS Learning's failure predictor is retired.** Tier recommendations use measured routing outcomes and recent failures, and the old prediction-quality field and failure-signal fallbacks are gone. The stored prediction window is ignored and removed on the next save.
-- **CoS goal-fidelity completion review is retired.** Finished runs no longer receive this advisory diff-versus-task review, the Code Reviewers follow-up settings and Investigate findings button are removed, and its saved settings and unresolved holds are cleared. Previously recorded results still display; no data directory or database table is removed.
-- To keep the retired behavior, fork PortOS, stay on v8.3.0, and use **Update from Fork As-Is**.
+- **Check your Chief of Staff schedules.** The confidence gate is gone. Set **Require approval** on any task type that should still wait for approval. Previously held tasks remain held. The Development Watchdog no longer starts issue claims, so give the app's claim-issue task its own schedule if the watchdog was its only starter.
+- **Replace retired jobs you depended on.** Daily Briefing, Brain Review, Goal Check-in, Brain Processing, Project Review, Self-Diagnostics, PortOS Claim Workflow Audit, Brain Parity Sweep and the built-in Jira jobs are removed at startup. Recreate a needed job as a custom System Task using its v9.0.0 prompt. Edited GitHub and DataDog repo-maintenance prompts are copied into their jobs. The Weekly Digest moves to its own page.
+- **Review where work goes.** PR and Issue Watcher schedules are removed, with existing merge queue and approval records carried forward. Outside issue activity stays in the inbox. For Quota Burn work, use **Chief of Staff → Schedule → Run maintenance now**. That run starts on demand.
+- **Review retired features and data.** Layered Intelligence, the Agent Skills library, GSD planning pages, the old setup guide, the Daily Driver card, and the post-run repository audit are removed. Existing GSD planning files in managed repositories stay in place. Where applicable, saved briefings, job skill files, proposal history, Quota Burn history, Agent Skills files and Daily Driver data stay available for deletion under **Data Manager → Retired feature data**.
+- **Find feedback and creative work in their new homes.** Completed agent runs keep their optional thumbs and comments. Review Hub no longer requests a rating for each run or creative draft. Use **Creative Commissions → Ideas** for creative drafts. Existing commission renders stay in their histories. The old pending agent-rating data stays under Retired feature data.
+- **Review Brain and Taste changes.** Brain questions replace digests and weekly reviews. Stored digests and reviews stay in Retired feature data, and their memory copies are archived. Agent transcripts no longer produce memory suggestions. Existing memory items and pending approvals stay on the Memory tab. The Taste tab replaces older taste summaries, themes and identity ratings. Stored taste themes and Digital Twin rating data remain until removed through Data Manager.
+- **Review creative settings.** An enabled quiet-wake image switch becomes creative play once a day. Existing Daily Synth Sketch commissions become one-tune sketch sets with their schedules, notes and run history. Music Video replaces **Finished outside PortOS** with the current final render or **Complete**.
+- **Update scripts and integrations.** Large library lists now return card rows by default. Request `view=full` for full records, and page through gallery and Brain memory results. File restores now stage a restart and report their result afterward. Retired CoS, Brain, Creative Commissions, Digital Twin, onboarding and Music Video operations, along with changed metrics fields, are listed with their replacements in the linked changes below.
+- **Review FableLoom integrations.** Production renders from current canon. Existing stills, clips and render records carry over. The unused voice-drift finding codes and scene metadata are retired. Stories still load and sync.
+- To keep a retired feature, fork PortOS, stay on v9.0.0, and use **Update from Fork As-Is**.
 
 ## Highlights
 
-- Create worlds from a linked universe and mood board, have a concept agent propose new cast, objects and environments, then develop matching views and checked surface maps with your chosen image models.
-- Direct live and recorded avatars with Vivix, and use the shared Shot Studio to audition, retime and refine Film and Music Video takes.
-- Record a DAW visualizer with animated Chimera vocalists, check a mix for loudness and stereo balance, and render long Synth lanes directly on the server.
-- Track learning, daily practice and feedback in PortOS Metrics, with optional aggregate reporting to Stitch.
-- Start with a Daily Focus dashboard and follow a progressive onboarding checklist, with improved keyboard navigation and controls across the app.
+- Browse one Ideas feed for Creative Commissions, the Persistent Mind and Brain sketches, then rate them or develop them into projects.
+- Take a World Builder project from approved concepts to an assembled Blender scene with rigged characters and props, action beats, lighting and camera direction.
+- Edit films and music videos with named cuts, shot comparisons, timeline undo and direct placement of outside stills and clips.
 
 ## Added
 
-### World Builder and Catalog
+### Creative projects and media
 
-- Create searchable World Builder projects with style copied from a linked universe and mood board and a workspace for the stages of production.
-- Assign agents, models and reasoning effort to concept, modeler, assembler, rigger, animator, director, reviewer and editor roles.
-- Preview the concept agent's exact request, generate proposals with descriptions and real-world dimensions, and save selected proposals to Casting, Objects or Environments.
-- Review a concept's images and surface maps, queue improvements from structured findings, and revisit or stop runs from the run history.
-- Have the modeler agent build an approved concept into a Blender model from its views and passing maps, repair build errors and save the resulting GLB to the catalog.
-- Use the Catalog's 3D tab to designate front, side and back views, generate matching views, record dimensions, create candidate depth, normal and cutout maps, and view uploaded GLB models.
-- Choose an image-editing backend for maps or generate depth locally with Depth Anything V2; inspect alignment and encoding checks and see candidates or models made from outdated views.
-- Offer every configured edit-capable backend and model in Edit image, with the composed request available before submission.
+- Run sketch sets from catalog references or a queue of your own notes, retry unfinished renders from the feed, and develop a sketch into a mood board, track, Catalog idea, Film or Music Video.
+- Let the Persistent Mind use an eligible quiet wake for a sketch, an idea connection or a taste question, with a daily limit and local media permission.
+- Record choices from creative drafts, music takes, films, sprites, stories, HTML pages and animations in the editable Taste memory.
+- Build and review all approved World Builder concepts, reuse models across worlds, and export a directed scene with its set, lighting, cameras and motion.
+- Save and restore named Music Video cuts, and remove a span of the song and its edit together.
+- Compare Film versions and play only changed shots, merge or remove shots from the timeline, and group renders by project.
+- Undo timeline edits and insert stills or clips after the selection while staying in the editor after a render.
+- Import and export MIDI in the DAW Synth lane editor, use reference audio and Composer there, and set clip trims, Synth ranges and loop points more directly.
+- Keep alternate takes on one track with a rating and note for each take.
+- Suggest reusable House Rules from repeated take rejection reasons, and include enabled rules in Film and Music Video prompts.
+- Make depth and normal maps from the image menu, and find unused images and clips before deleting them.
 
-### Film, Music Video and animation
+### Daily work and administration
 
-- Render Vivix W1.2 reference-guided clips in Video Gen, Film and Music Video, with render cost estimates.
-- Use Vivix A1 audio-driven lip-sync takes in Video Gen and Music Video.
-- Open Vivix Avatar Studio to direct a live avatar session and record takes; check live model availability and credit balances in Video Gen and Avatar Studio.
-- Use a shared Shot Studio drawer and docked shot controls to audition visual takes, move the source window at the playhead, adjust speed, reverse playback and control clip sound and holds.
-- Queue a new still or clip take for one Film shot with a preview of its renderer, prompt and price.
-- Request a review of Film and Music Video projects from a review or act agent.
-- Transfer rehearsal movement to a character using identity stills through Runway Creative, and track Runway credits in project render spending.
-- Choose Draft or Final Vivix cutaway sizes and configure how many render jobs may run in parallel.
-- Record continuity warnings when a prop's state stops being accounted for in the middle of a scene.
-
-### Music, learning and insights
-
-- Open the DAW Visualizer to watch Chimera vocalists articulate their parts and record the animation together with the master audio.
-- Apply gated reverb independently to Synth parts.
-- Check a DAW take for loudness, peaks, stereo correlation, frequency balance and changes across bars.
-- Bounce full-length declarative Synth lanes from the server, including sessions that have no browser-compiled score.
-- Read aggregate POST engagement, retention, mastery, domain trends and creative feedback in the PortOS Metrics Insights tab.
-- Optionally sign in to Stitch, choose a workspace and send a rolling aggregate-only metrics report manually or daily.
-- Practice user-authored prompt and answer cards at expanding intervals and track delayed recall.
-- Measure the daily POST prompt funnel and feedback verdicts on self-improving output.
-- Edit and delete Tribe touchpoints, add a date and note, and recalculate last contact.
-
-### System and productivity
-
-- Choose a primary model tier directly on Code Reviewers and delete saved GitHub secrets from PortOS.
-- Use an inline dashboard onboarding checklist, the Daily Focus default layout, and improved grouped navigation and tab loading states.
-- Reorder items with single-pointer controls and pan buttons, with larger compact button targets and clearer form error feedback.
-- Explain failed CI runs from the developer tools and search the operator script and feature catalogs with synonyms and page or area names.
+- Continue the most recent project from the dashboard and collapse sidebar groups around the areas you use.
+- Answer a daily Brain question, search imported conversation text, and open a story or production from a saved idea.
+- Start short POST drills in one tap, practice your own material, and revisit due cards with spaced recall checks.
+- Review captured items, goal dates and activity since a goal's last check-in.
+- Sign in to GitHub, switch accounts and install supported tools from Settings.
+- Choose merge-first claim review where available, and deliver an eligible claim swarm as one combined PR.
 
 ## Changed
 
-- Redesign the Code Animation Productions index and film workspace around creating a named film and completing its starter workspace, Blender setup and shot sync.
-- Navigate between timeline shots without automatically opening Shot Studio, and load the Film editor and 3D stage on demand.
-- Preserve played source frames, timing, sound cues and review staleness across Film retiming, shot splits, take replacement and timeline exports.
-- Use the shipped economical Gemini Helium tier for unpinned Agy image renders, falling back to the cheapest offered tier if unavailable; expose current model choices and clear retired image-model pins on update.
-- Simplify CoS tier advice around successful measured outcomes, preserve the user-selected model evidence, and make task times and dependency state reflect actual eligible runs.
-- Continue perpetual drains when checkout cleanup settles, and respect per-app cadence, run windows, dependencies and on-demand schedules.
-- Reduce repeated provider and status probes, batch media operations and peer sync, and improve responsiveness of CoS live output, Brain threads, memory graphs, universe graphs and calendar sorting.
-- Group sync conflicts by record with recovery of authored fields and clear notices about deleted records and restored settings.
-- Improve GitHub Inbox status and automation rules, per-repository secret selection, and the handling of stale Git and reference repository information.
-- Page Messages across the mailbox, support approved-draft withdrawal and deletion, and collapse sent drafts.
-- Use the synced MortalLoom birth date for goal horizons, Age, death clock, longevity and calendar calculations.
-- Improve control contrast, focus restoration, Escape dismissal, accessible status announcements, page titles and isolated error recovery across routed pages and widgets.
-- Authenticate the local CoS runner with a shared credential and resolve executable commands from trusted paths; existing custom provider configurations can be repaired in provider settings.
-- Require a machine-local grant to run a peer's tasks and keep unverified peer announcements separate from trusted instances.
-- Restrict managed-app editor commands to supported choices and make provider endpoint probes reject disallowed destinations and redirects.
-- Expand hosted CI coverage for media tools, platform-sensitive jobs and full release validation, and improve test timing reports and release retry handling.
-- Let test-quality audits follow each repository's documented testing strategy.
+- Simplify Film and Music Video headers, move project actions into menus, and measure manual Music Video progress from completed work.
+- Keep a Film soundtrack aligned with shot timing and allow clip volume up to 400%.
+- Show Mood Boards as a wall of complete images, and open character and place catalogs on their portraits.
+- Install deferred feature runtimes from their own controls and explain when a World Builder role's provider cannot perform the assigned step.
+- Install the tagged commit for release-channel updates, use the newest CI-passing commit for automatic main-channel updates, and recheck when running work ends.
+- Stage file restores for the next server start and show their outcome after restart.
+- Use compact list rows and bounded gallery and memory pages to reduce large library reads.
 
 ## Fixed
 
-- Make Grok image and video renders work with the unified CLI's tool aliases, preserve its no-tool posture for review and authoring runs, and explain missing media tools.
-- Resolve outdated Agy model pins and present actionable provider and Runway rejection messages.
-- Preserve film and music-video playback, reverse and speed through edits, previews, export, and review frame sampling.
-- Reopen the untouched Synth demo instead of creating another copy, flag missing ducking source tracks and correct timecode rounding.
-- Keep new artifact titles and kinds in Music Video version history and subscribe peers to imported projects.
-- Restore authored Film, Music Video, Creative Director and Writers Room data from sync conflicts without overwriting current running state or newer making-of work.
-- Preserve explicit cleared values, unsaved edits and current selections through refreshed data in Tribe, Digital Twin, MeatSpace and other forms.
-- Resolve wikilinks by title, alias and filename across the browser, graph and backlinks.
-- Keep Ask answers, goals, Tribe and calendar evidence connected, disclose failed or excluded reads and remove deleted records from retained conversations.
-- Remove deleted autobiography stories and stale follow-up prompts from recalled context, and disclose outdated evaluations after story edits.
-- Preserve opt-out case history when message accounts are deleted, remove deleted voice profile audit snapshots, and keep personal record content out of operational logs.
-- Display failed reads distinctly across Ask, Browser downloads, Jira reports, Stacker News, GSD, GitHub and managed-app status, with visible retry and actionable errors.
-- Resolve overlapping repository and task ownership safely, report failed Git operations accurately and recover held checkout cleanup without discarding unmerged work.
-- Clear completed Brain catch-up state and keep running agents and completed run details visible in app task histories.
-- Hang up stopped terminals and isolate test-runner data and database writes from live installation data.
-- Preserve valid model and provider choices, display unavailable assignments, and report quota-burn skips without burying actual burns.
-- Fix numeric inputs that rewrite a partially typed value, upload labels, and stale daily briefing and job status displays.
+- Keep unsaved text, lyrics, clips and direction changes when an AI response, render, refresh or save finishes in the background.
+- Preserve manually placed cuts, transitions, audio cues, source links and storyboard rows through timing edits, new versions, exports and undo.
+- Keep World Builder edits and approved model sources through interrupted or failed builds, and check scene reviews against current renders.
+- Show failed media jobs with actionable status, preserve provider and seed information for remixes, and cancel external renders at their source.
+- Omit filming locations from shared media and project bundles, and offer replacement for older shared files that include them.
+- Keep older unread reminders visible across windows, clear completed reminders, and restore focus after phone and keyboard interactions.
+- Correct calendar time, sleep and health totals, timed practice, and progress for material that has yet to be practiced.
 
 ## Removed
 
-- Retired the standalone legacy universe list, CoS Learning read, Mind memory update, review queue list/count/complete/dismiss/bulk-status, calendar discovery and Google sync API endpoints and eye exam position lookup used by old clients.
-- Retired the CoS Learning failure predictor and its saved prediction window; tier advice now uses observed outcomes.
-- Retired CoS goal-fidelity review on agent completion, its follow-up settings and investigation control; existing review results remain visible and obsolete holds are released.
+- **CoS jobs and job skills.** Retire the unused Self-Diagnostics, PortOS Claim Workflow Audit, Brain Parity Sweep and Jira jobs, the user-action-review and media-render-research task types, the Brain Parity schedule, the single-job lookup and the markdown Job Skills editor. [Job changes](https://github.com/atomantic/PortOS/pull/26457)
+- **Briefing and legacy schedules.** Retire Daily Briefing, Brain Review, Goal Check-in, Brain Processing and Project Review, along with Briefing pages, alerts and old job configuration fields. [System Task changes](https://github.com/atomantic/PortOS/commit/1102775804)
+- **Chief of Staff optional loops.** Remove Layered Intelligence and its proposal metric, Quota Burn and its quota-window scheduler, and the PR and Issue Watcher schedules. [Layered Intelligence](https://github.com/atomantic/PortOS/pull/26229), [Quota Burn](https://github.com/atomantic/PortOS/pull/26216), [Watcher schedules](https://github.com/atomantic/PortOS/pull/26225)
+- **Chief of Staff audit and advice.** Remove the per-run repository audit and manual cleanup recheck, the confidence gate and Learning recommendations, and the Development Watchdog's automatic claim dispatch. [Repository audit](https://github.com/atomantic/PortOS/commit/c136e58f9f), [Learning](https://github.com/atomantic/PortOS/pull/25884), [Development Watchdog](https://github.com/atomantic/PortOS/commit/e2872a11be)
+- **Agent feedback and memory automation.** Remove completion-rating prompts, pending rating actions and rating-based metrics, along with transcript memory extraction and its assignment, approval and notification controls. [Agent ratings](https://github.com/atomantic/PortOS/pull/26066), [Memory extraction](https://github.com/atomantic/PortOS/pull/26219)
+- **Retired pages and cards.** Remove the Getting Started setup guide, Daily Driver card, GSD planning pages, and Agent Skills library and curator. [Setup guide](https://github.com/atomantic/PortOS/commit/4647528a61), [Daily Driver](https://github.com/atomantic/PortOS/commit/6989a8fa92), [GSD](https://github.com/atomantic/PortOS/pull/26000), [Agent Skills](https://github.com/atomantic/PortOS/pull/26105)
+- **Brain and Taste views.** Remove Brain digests and weekly reviews, the old unified Taste write-ups and Taste & Identity Insights tab, and Digital Twin identity ratings and recalculation. [Brain reviews](https://github.com/atomantic/PortOS/commit/76b24352a3), [Taste write-ups](https://github.com/atomantic/PortOS/commit/2d0c93fa09), [Identity ratings](https://github.com/atomantic/PortOS/pull/25969)
+- **Creative review and legacy modes.** Remove per-draft Review Hub ratings and old Brain Workbench operations, the quiet-wake local-image switch, the Daily Synth Sketch type, and the Music Video finished-outside flag. [Ideas](https://github.com/atomantic/PortOS/commit/ef6dc22418), [Creative play](https://github.com/atomantic/PortOS/commit/a9410107e6), [Synth Sketch](https://github.com/atomantic/PortOS/commit/d871b86255), [Music Video progress](https://github.com/atomantic/PortOS/pull/26018)
+- **FableLoom compatibility.** Remove Repeat exact inputs from production plans and the unused voice-drift comparison and scene field. [Production mode](https://github.com/atomantic/PortOS/commit/26bf3c5844), [Voice drift](https://github.com/atomantic/PortOS/commit/ddff3df8d8)
+- **API compatibility.** Remove the maintenance-run resume and step-edit operations, replace default full-record lists and unpaged gallery and memory responses, and replace the immediate file-restore response with staged status. [Maintenance routes](https://github.com/atomantic/PortOS/commit/51086d605d), [List responses](https://github.com/atomantic/PortOS/commit/1b098d47f4), [File restore](https://github.com/atomantic/PortOS/commit/9f9fe2cb30)
 
 ## Full Changelog
 
-**Full Diff**: https://github.com/atomantic/PortOS/compare/v8.3.0...v9.0.0
+[Full Diff](https://github.com/atomantic/PortOS/compare/v9.0.0...v10.0.0)
