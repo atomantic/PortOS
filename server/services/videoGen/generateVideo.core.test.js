@@ -1534,8 +1534,12 @@ describe('resident video batches', () => {
       stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(),
     });
     vi.mocked(spawnDetached).mockResolvedValueOnce(proc);
-    vi.mocked(atomicWrite).mockClear();
     const jobId = randomUUID();
+    // The history spy and rows are shared by the whole file, and renders left
+    // finalizing by earlier tests can write at any time. Read only this batch.
+    const savedRows = () => (vi.mocked(atomicWrite).mock.calls
+      .findLast(([path]) => path.endsWith('video-history.json'))?.[1] ?? [])
+      .filter((item) => item.batchId === jobId);
     const batch = planVideoBatch({ jobId, batchSize: 2, seed: 0 });
     const completed = vi.fn();
     const failed = vi.fn();
@@ -1561,7 +1565,7 @@ describe('resident video batches', () => {
         expect(proc.kill).not.toHaveBeenCalled();
       }
     }
-    await vi.waitFor(() => expect(atomicWrite).toHaveBeenCalledTimes(outputs));
+    await vi.waitFor(() => expect(savedRows()).toHaveLength(outputs));
     expect(job.status).toBe('running');
     expect(completed).not.toHaveBeenCalled();
     proc.exitCode = exitCode;
@@ -1569,8 +1573,8 @@ describe('resident video batches', () => {
     proc.emit('close', exitCode, signal);
     await vi.waitFor(() => expect(complete ? completed : failed).toHaveBeenCalledTimes(1));
     expect(complete ? failed : completed).not.toHaveBeenCalled();
-    const saved = vi.mocked(atomicWrite).mock.calls.at(-1)?.[1] || [];
-    expect(saved.filter((item) => item.batchId === jobId)).toHaveLength(outputs);
+    const saved = savedRows();
+    expect(saved).toHaveLength(outputs);
     if (outputs) {
       expect(saved[0].seed).toBe(outputs - 1);
       expect(saved[0].id).toMatch(/^[a-f0-9-]{36}$/);
