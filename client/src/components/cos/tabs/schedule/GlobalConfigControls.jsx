@@ -157,19 +157,20 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
         )}
       </div>
 
-      <TaskOverrides label="Schedule & execution options"
+      {/* PortOS runs a programmatic task itself, on its clock time or on Run Now: no drain and no agent. A drain saved before stays visible, to be turned off. */}
+      {(!config.programmatic || config.perpetual) && <TaskOverrides label="Schedule & execution options"
         activeCount={countOverrides('perpetual', 'autoStart', 'recheckCron')}>
         <TaskPerpetualFields config={scheduleConfig} edit={edit} />
-      </TaskOverrides>
+      </TaskOverrides>}
 
       {ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType) && (
         <IssueFilterSection taskType={taskType} config={config}
           activeCount={countMetadata('issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes')} onMetadataChange={writeMetadataField} />
       )}
 
-      <SwarmAndAgentOptionsSection taskType={taskType} config={config}
+      {!config.programmatic && <SwarmAndAgentOptionsSection taskType={taskType} config={config}
         activeCount={countMetadata(...dispatchFields, ...agentFields, 'stallNudge', 'parallelClaimBatches', ...(config.fileIssuesCapable ? ['fileIssues'] : []))}
-        onMetadataChange={writeMetadataField} editMetadata={editMetadata} />
+        onMetadataChange={writeMetadataField} editMetadata={editMetadata} />}
 
       <ReviewerPolicySection taskType={taskType} config={config} editMetadata={editMetadata} />
 
@@ -211,11 +212,11 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
           activeApps={activeApps}
         />
 
-        <TaskDataInputs
+        {!config.programmatic && <TaskDataInputs
           catalog={dataInputCatalog}
           value={config.dataInputs || []}
           onChange={(dataInputs) => runUpdate({ dataInputs })}
-        />
+        />}
 
         {allTaskTypes?.length > 1 && (
           <>
