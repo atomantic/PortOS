@@ -328,6 +328,7 @@ describe('DocumentsTab keyboard focus', () => {
     const user = userEvent.setup();
     renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
     const editor = await screen.findByLabelText('Soul document');
+    expect(screen.getByRole('button', { name: /Core Values/ })).toHaveAttribute('aria-current', 'true');
     await user.type(editor, ' edited');
     updateDigitalTwinDocument.mockResolvedValueOnce({ ...DOC, content: 'original edited' });
     await pressControl(user, screen.getByRole('button', { name: 'Save' }));

@@ -229,7 +229,7 @@ export default function ListEnrichment({
                   ref={index === removedIndex ? afterRemoveRef : undefined}
                   onClick={() => removeItem(index)}
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 text-gray-500 hover:text-red-400 opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                  title="Remove" aria-label="Remove"
+                  title="Remove" aria-label={`Remove ${config?.itemLabel} ${index + 1}${item.title ? `: ${item.title}` : ''}`}
                 >
                   <X size={16} />
                 </button>
@@ -326,19 +326,21 @@ export default function ListEnrichment({
           {/* Item Analysis (collapsible) */}
           {analysis.itemAnalysis?.length > 0 && (
             <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={showItemAnalysis}
-                aria-controls="item-analysis-panel"
-                onClick={() => setShowItemAnalysis(!showItemAnalysis)}
-                className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-              >
-                <h3 className="font-medium text-white flex items-center gap-2">
-                  <Eye size={18} />
-                  Item-by-Item Analysis
-                </h3>
-                {showItemAnalysis ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-              </button>
+              <h3 className="font-medium text-white">
+                <button
+                  type="button"
+                  aria-expanded={showItemAnalysis}
+                  aria-controls="item-analysis-panel"
+                  onClick={() => setShowItemAnalysis(!showItemAnalysis)}
+                  className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Eye size={18} />
+                    Item-by-Item Analysis
+                  </span>
+                  {showItemAnalysis ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              </h3>
 
               {showItemAnalysis && (
                 <div id="item-analysis-panel" className="p-4 pt-0 space-y-3">
@@ -356,19 +358,21 @@ export default function ListEnrichment({
           {/* Patterns */}
           {analysis.patterns?.length > 0 && (
             <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={showPatterns}
-                aria-controls="patterns-panel"
-                onClick={() => setShowPatterns(!showPatterns)}
-                className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-              >
-                <h3 className="font-medium text-white flex items-center gap-2">
-                  <Sparkles size={18} />
-                  Patterns Detected
-                </h3>
-                {showPatterns ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-              </button>
+              <h3 className="font-medium text-white">
+                <button
+                  type="button"
+                  aria-expanded={showPatterns}
+                  aria-controls="patterns-panel"
+                  onClick={() => setShowPatterns(!showPatterns)}
+                  className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Sparkles size={18} />
+                    Patterns Detected
+                  </span>
+                  {showPatterns ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              </h3>
 
               {showPatterns && (
                 <div id="patterns-panel" className="p-4 pt-0">
@@ -388,19 +392,21 @@ export default function ListEnrichment({
           {/* Personality Insights */}
           {analysis.personalityInsights && (
             <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={showInsights}
-                aria-controls="insights-panel"
-                onClick={() => setShowInsights(!showInsights)}
-                className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-              >
-                <h3 className="font-medium text-white flex items-center gap-2">
-                  <Sparkles size={18} />
-                  Personality Insights
-                </h3>
-                {showInsights ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-              </button>
+              <h3 className="font-medium text-white">
+                <button
+                  type="button"
+                  aria-expanded={showInsights}
+                  aria-controls="insights-panel"
+                  onClick={() => setShowInsights(!showInsights)}
+                  className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Sparkles size={18} />
+                    Personality Insights
+                  </span>
+                  {showInsights ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              </h3>
 
               {showInsights && (
                 <div id="insights-panel" className="p-4 pt-0 space-y-3">

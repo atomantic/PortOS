@@ -29,17 +29,30 @@ const SECTION_CONFIG = {
   goals: { label: 'Goals', icon: Target, color: 'amber' }
 };
 
-const STATUS_COLORS = {
-  active: { dot: 'bg-port-success', text: 'text-port-success' },
-  pending: { dot: 'bg-port-warning', text: 'text-port-warning' },
-  unavailable: { dot: 'bg-gray-500', text: 'text-gray-500' }
+const SECTION_STATUS = {
+  active: { label: 'Active', done: true },
+  pending: { label: 'Pending', dot: 'bg-port-warning' },
+  unavailable: { label: 'Unavailable', dot: 'bg-port-text-muted' }
 };
 
 // Section status from getTasteProfile; any other status has not been started.
-const TASTE_STATUS_DOTS = {
-  completed: 'bg-port-success',
-  in_progress: 'bg-port-warning'
+const TASTE_STATUS = {
+  completed: { label: 'Completed', done: true },
+  in_progress: { label: 'In progress', dot: 'bg-port-warning' }
 };
+const TASTE_NOT_STARTED = { label: 'Not started', dot: 'bg-port-text-muted' };
+
+// A check, not only a color, tells a finished section from the others.
+function StatusMark({ status }) {
+  return (
+    <>
+      {status.done
+        ? <CheckCircle className="w-3 h-3 shrink-0 text-port-success" aria-hidden="true" />
+        : <span className={`w-2 h-2 shrink-0 rounded-full ${status.dot}`} aria-hidden="true" />}
+      <span className="sr-only">{status.label}</span>
+    </>
+  );
+}
 
 const GOAL_CATEGORY_ICONS = {
   creative: Lightbulb,
@@ -209,7 +222,6 @@ export default function IdentityTab({ onRefresh }) {
             const section = sections[key];
             const config = SECTION_CONFIG[key];
             const status = section?.status || 'unavailable';
-            const colors = STATUS_COLORS[status];
             const Icon = config.icon;
             return (
               <div
@@ -218,7 +230,7 @@ export default function IdentityTab({ onRefresh }) {
               >
                 <Icon className="w-3 h-3 text-gray-400" />
                 <span className="text-gray-300">{config.label}</span>
-                <div className={`w-2 h-2 rounded-full ${colors.dot}`} />
+                <StatusMark status={SECTION_STATUS[status]} />
               </div>
             );
           })}
@@ -461,7 +473,7 @@ export default function IdentityTab({ onRefresh }) {
                       className="flex items-center gap-1 text-xs"
                       title={`${section.label}: ${section.progress.coreAnswered}/${section.progress.coreTotal}`}
                     >
-                      <div className={`w-2 h-2 rounded-full ${TASTE_STATUS_DOTS[section.status] ?? 'bg-port-text-muted'}`} />
+                      <StatusMark status={TASTE_STATUS[section.status] ?? TASTE_NOT_STARTED} />
                       <span className="text-gray-400">{section.label}</span>
                     </div>
                   ))}

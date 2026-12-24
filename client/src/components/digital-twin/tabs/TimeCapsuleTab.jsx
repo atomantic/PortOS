@@ -156,6 +156,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 setCompareIds([]);
                 setCompareResult(null);
               }}
+              aria-pressed={compareMode}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg border text-sm transition-colors ${
                 compareMode
                   ? 'border-port-accent text-port-accent bg-port-accent/10'
@@ -169,6 +170,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
           <button
             ref={newButtonRef}
             onClick={() => setShowForm(!showForm)}
+            aria-expanded={showForm}
             className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           >
             <Plus size={16} />
@@ -378,6 +380,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                             isViewing ? 'text-port-accent bg-port-accent/10' : 'text-gray-400 hover:text-white hover:bg-port-border'
                           }`}
                           title={isViewing ? 'Close details' : 'View details'}
+                          aria-label={`${isViewing ? 'Close' : 'View'} details of ${snap.label}`}
                         >
                           {viewLoading && viewingSnapshot === null ? (
                             <BrailleSpinner />
@@ -399,7 +402,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                           <button
                             onClick={() => setConfirmDelete(snap.id)}
                             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-red-400 rounded-lg hover:bg-port-border transition-colors"
-                            title="Delete snapshot" aria-label="Delete snapshot"
+                            title="Delete snapshot" aria-label={`Delete snapshot ${snap.label}`}
                           >
                             <Trash2 size={16} />
                           </button>

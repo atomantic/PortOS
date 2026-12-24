@@ -83,7 +83,7 @@ export default function TasteMemory({ onChanged }) {
     <section aria-labelledby="taste-memory-heading" className="rounded-lg border border-port-border bg-port-card p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-2xl">
-          <h3 ref={questions.length === 0 ? questionsRef : undefined} id="taste-memory-heading" className="text-base font-semibold text-port-text">What you like and avoid</h3>
+          <h2 ref={questions.length === 0 ? questionsRef : undefined} id="taste-memory-heading" className="text-base font-semibold text-port-text">What you like and avoid</h2>
           <p className="mt-1 text-sm text-port-text-muted">PortOS reads this before it makes an image, a video, a song or a story for you.</p>
         </div>
         {data && (
@@ -120,7 +120,7 @@ export default function TasteMemory({ onChanged }) {
             <div ref={entriesRef} role="group" aria-label="Likes and things to avoid" className="mt-6 gap-x-10 lg:columns-2">
               {groups.map((group) => (
                 <div key={group.id} className="mb-6 min-w-0 break-inside-avoid">
-                  <h4 className="border-b border-port-border pb-2 text-sm font-medium text-port-text-muted">{group.label}</h4>
+                  <h3 className="border-b border-port-border pb-2 text-sm font-medium text-port-text-muted">{group.label}</h3>
                   <ul>
                     {group.entries.map((entry) => (
                       <TasteEntryRow key={entry.id} entry={entry} open={openId === entry.id}

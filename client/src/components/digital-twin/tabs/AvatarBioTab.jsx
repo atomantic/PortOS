@@ -34,7 +34,7 @@ const SECTION_META = [
   { key: 'whatIKnow', title: 'What I Know', icon: BookOpen, accent: 'text-emerald-400' }
 ];
 
-function CopyButton({ getText, label = 'Copy', disabled = false }) {
+function CopyButton({ getText, label = 'Copy', ariaLabel, disabled = false }) {
   const [copied, copy] = useCopied();
   // The success toast is what announces the copy, so no separate live region.
   const onCopy = () => copy(getText(), true, 'Copied to clipboard');
@@ -44,6 +44,7 @@ function CopyButton({ getText, label = 'Copy', disabled = false }) {
       disabled={disabled}
       className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs text-gray-400 hover:text-white rounded-md border border-port-border hover:border-gray-500 transition-colors disabled:cursor-not-allowed"
       title={label}
+      aria-label={ariaLabel}
     >
       {copied ? <Check size={14} className="text-port-success" /> : <Copy size={14} />}
       {copied ? 'Copied' : label}
@@ -149,6 +150,7 @@ export default function AvatarBioTab() {
             <button
               key={id}
               onClick={() => setLength(id)}
+              aria-pressed={length === id}
               title={hint}
               className={`px-3 py-1.5 min-h-[36px] rounded-md text-sm border transition-colors ${
                 length === id
@@ -211,7 +213,7 @@ export default function AvatarBioTab() {
                 <h4 className={`flex items-center gap-2 text-sm font-semibold ${accent}`}>
                   <Icon size={16} /> {title}
                 </h4>
-                <CopyButton getText={() => bio.sections[key]} disabled={loading} />
+                <CopyButton ariaLabel={`Copy ${title}`} getText={() => bio.sections[key]} disabled={loading} />
               </div>
               <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">
                 {bio.sections[key]}

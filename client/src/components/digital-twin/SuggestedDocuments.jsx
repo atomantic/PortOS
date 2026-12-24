@@ -62,6 +62,7 @@ export default function SuggestedDocuments({ source, documents, onChange }) {
                 type="button"
                 onClick={() => handleSave(doc)}
                 disabled={saving}
+                aria-label={`${doc.replaces ? 'Replace' : 'Save'} ${doc.title || doc.filename}`}
                 className="port-btn port-btn-tint flex gap-1"
               >
                 <Icon className="w-4 h-4" />

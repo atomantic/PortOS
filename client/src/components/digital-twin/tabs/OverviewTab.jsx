@@ -486,6 +486,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                       </div>
                       {section.enrichmentCategory && (
                         <button
+                          aria-label={`Add via Enrich: ${section.label}`}
                           onClick={() => navigate(`/digital-twin/enrich?category=${section.enrichmentCategory}`)}
                           className="flex items-center gap-1 text-sm text-port-accent hover:text-white"
                         >

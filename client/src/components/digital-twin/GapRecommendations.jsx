@@ -92,7 +92,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-white font-medium">{dimensionLabel}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${urgency.color} bg-black/20`}>
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${urgency.color}`}>
                       {urgency.text}
                     </span>
                   </div>
@@ -101,6 +101,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                   </div>
                 </div>
                 <button
+                  aria-label={`Enrich ${dimensionLabel}`}
                   onClick={() => navigate(enrichGapPath(gap))}
                   className="flex items-center gap-1 text-sm text-port-accent hover:text-white transition-colors"
                 >

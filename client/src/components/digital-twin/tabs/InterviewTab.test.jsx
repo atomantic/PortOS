@@ -163,7 +163,7 @@ describe('InterviewTab suggested replacements', () => {
     expect(await screen.findByText('# Revised values')).toBeInTheDocument();
     expect(saveDigitalTwinImport).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Replace/ }));
     await waitFor(() => expect(screen.queryByText('# Revised values')).toBeNull());
     expect(saveDigitalTwinImport).toHaveBeenCalledWith('interview', doc, { silent: true });
   });
@@ -176,8 +176,8 @@ describe('InterviewTab suggested replacements', () => {
     fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Save/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Replace/ }));
     await waitFor(() => expect(screen.queryByText('# New')).toBeNull());
     expect(saveDigitalTwinImport).toHaveBeenLastCalledWith('interview', { ...doc, replaces: true }, { silent: true });
   });
@@ -195,10 +195,10 @@ it('moves keyboard focus to the suggested documents after a save, and to the res
   renderTab();
   fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
   fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
-  await pressControl(user, (await screen.findAllByRole('button', { name: 'Save' }))[0]);
+  await pressControl(user, (await screen.findAllByRole('button', { name: /^Save/ }))[0]);
   await waitFor(() => expect(screen.queryByText('# First')).toBeNull());
   expect(screen.getByRole('group', { name: 'Suggested documents' })).toHaveFocus();
-  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  await pressControl(user, screen.getByRole('button', { name: /^Save/ }));
   await waitFor(() => expect(screen.queryByText('# Second')).toBeNull());
   expect(screen.getByRole('group', { name: 'Analysis results' })).toHaveFocus();
 });

@@ -41,7 +41,7 @@ describe('TasteMemory', () => {
   it('groups entries by domain and edits one in place, with its evidence only while open', async () => {
     updateTasteEntry.mockImplementation(async (id, patch) => entry(id, { ...patch, source: 'owner' }));
     await show({ entries: [entry('a'), entry('b', { domain: 'music', kind: 'dislike' }), entry('c', { domain: 'from-a-newer-version' })] });
-    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Everything', 'Images', 'Music']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Everything', 'Images', 'Music']);
     expect(screen.queryByRole('link', { name: 'Choice a' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: /Entry a/ }));

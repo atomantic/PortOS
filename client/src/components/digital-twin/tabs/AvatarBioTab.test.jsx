@@ -114,4 +114,6 @@ it('keeps focus on the chosen length and the old draft uncopyable until the new 
   expect(screen.getByRole('button', { name: 'Blurb' })).toHaveFocus();
   await pressControl(user, screen.getByRole('button', { name: 'Persona' }));
   expect(screen.getByRole('button', { name: 'Persona' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Persona' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Blurb' })).toHaveAttribute('aria-pressed', 'false');
 });

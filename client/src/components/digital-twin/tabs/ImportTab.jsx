@@ -200,11 +200,10 @@ export default function ImportTab() {
             const colorClass = SOURCE_COLORS[source.id] || 'text-gray-400 bg-gray-500/20';
 
             return (
-              <button
+              // The card is a div so its heading keeps its role; the button's ::after stretches over the card.
+              <div
                 key={source.id}
-                ref={source.id === lastSourceId ? stepRef : undefined}
-                onClick={() => { setSelectedSource(source); setLastSourceId(source.id); }}
-                className="p-6 bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors text-left"
+                className="relative p-6 bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-port-accent"
               >
                 <div className="flex items-start gap-4">
                   <div className={`p-3 rounded-lg ${colorClass}`}>
@@ -212,7 +211,16 @@ export default function ImportTab() {
                   </div>
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-white">{source.name}</h3>
+                      <h3 className="font-semibold text-white">
+                        <button
+                          ref={source.id === lastSourceId ? stepRef : undefined}
+                          type="button"
+                          onClick={() => { setSelectedSource(source); setLastSourceId(source.id); }}
+                          className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-lg"
+                        >
+                          {source.name}
+                        </button>
+                      </h3>
                       <span className="text-xs text-gray-500 bg-port-bg px-2 py-1 rounded">
                         {source.format}
                       </span>
@@ -220,7 +228,7 @@ export default function ImportTab() {
                     <p className="text-sm text-gray-400 mt-1">{source.description}</p>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

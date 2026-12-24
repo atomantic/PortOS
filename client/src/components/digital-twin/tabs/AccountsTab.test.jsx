@@ -154,7 +154,7 @@ describe('AccountsTab', () => {
     await screen.findByText('Social Accounts');
 
     // Click edit on the first account (which has legacy ingestionEnabled: true)
-    const editButtons = screen.getAllByRole('button', { name: 'Edit' });
+    const editButtons = screen.getAllByRole('button', { name: /^Edit/ });
     await user.click(editButtons[0]);
 
     // Verify edit form header and absence of ingestion switch
@@ -285,6 +285,8 @@ describe('AccountsTab keyboard focus', () => {
 
     await pressControl(user, button(/^Edit/, 1));
     expect(platform()).toHaveFocus();
+    expect(button('X (Twitter)')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('GitHub')).toHaveAttribute('aria-pressed', 'false');
     updateSocialAccount.mockRejectedValueOnce(new Error('offline'));
     await pressControl(user, button('Update'));
     expect(button('Update')).toHaveFocus();
