@@ -82,7 +82,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
   };
   const shellReads = [
     '/api/music-video/names',
-    '/api/notifications?limit=50&includeCount=true',
+    '/api/notifications?unreadOnly=true&limit=200&includeCount=true',
     '/api/pipeline/series/names',
     '/api/review/queue?view=today',
     '/api/universe-builder/names',
