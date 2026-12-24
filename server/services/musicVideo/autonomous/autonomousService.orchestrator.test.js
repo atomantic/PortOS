@@ -281,6 +281,24 @@ describe('orchestrated mode (brief.orchestrator)', () => {
       expect(runOf()).toMatchObject({ status: 'needs-human', errorCode: 'PRODUCTION_PARKED' });
     });
 
+    it('resumes for a clip that may be billed only while its job can still be collected', async () => {
+      await pilotFixture();
+      store.get('mv-auto').scenes[0].videoHistoryId = null;
+      store.get('mv-auto').productionRuns[0].steps = [{ key: 'clip:mvs-a:base:1', kind: 'clip', sceneId: 'mvs-a', revisionId: null, status: 'failed', jobId: 'job-1',
+        error: 'Runway did not finish within 1800s; last status error: Runway status check failed: HTTP 503. This render may be billed: look for task-1 in your Runway account before you render it again' }];
+      const queue = await doubles.mediaQueue();
+      doubles.mediaQueue.mockResolvedValue({ ...queue, getJob: () => ({ id: 'job-1', status: 'failed', remoteRequest: {} }) });
+      await blocked();
+      expect(doubles.resumeProduction).toHaveBeenCalledOnce();
+      expect(runOf().status).toBe('running');
+
+      doubles.resumeProduction.mockClear();
+      doubles.mediaQueue.mockResolvedValue(queue);
+      await blocked();
+      expect(doubles.resumeProduction).not.toHaveBeenCalled();
+      expect(runOf()).toMatchObject({ status: 'needs-human', errorCode: 'PRODUCTION_PARKED' });
+    });
+
     // Uniquely catches a pre-composed-default footage run parking on its draft render instead of composing its shots.
     it('composes a legacy footage project whose draft review stopped for want of a document', async () => {
       await pilotFixture();

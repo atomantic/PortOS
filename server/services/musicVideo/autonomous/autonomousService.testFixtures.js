@@ -120,6 +120,8 @@ beforeEach(() => {
     analyzeSong: stub('analyze', async () => ({})),
     designCoverArt: vi.fn(async () => ({})),
     startProduction: stub('production', async () => ({ run: { id: 'mvpr-1' } })),
+    // The media queue holds no job unless a test adds one.
+    mediaQueue: vi.fn(async () => ({ getJob: () => null, canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest) })),
     resumeProduction: stub('resume-production', async () => ({})),
     stopProduction: stub('stop-production', async () => ({})),
     cancelProduction: stub('cancel-production', async () => ({})),

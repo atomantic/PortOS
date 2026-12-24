@@ -142,7 +142,8 @@ async function takeSteps(projectId, runId) {
       await prepareProductionReview(projectId);
       return halt(projectId, runId, { status: 'blocked', reason: 'Production review needs human approval of the current visual guide and lyric-timed storyboard.', code: 'MUSIC_VIDEO_APPROVAL_REQUIRED' });
     }
-    const step = nextProductionStep(project, run, { jobs: await liveJobs(), processId: PROCESS_ID, missingClipTakes });
+    const { canCheckAgain } = await deps.queue();
+    const step = nextProductionStep(project, run, { jobs: await liveJobs(), processId: PROCESS_ID, missingClipTakes, canCheckAgain });
     if (!readiness.proof.approved && run.pilot?.scenes?.length
       && run.pilot.scenes.every(pilot => currentPilotPass(project, pilot)) && step.type === 'dispatch') {
       if (productionProofNeedsRender(project, readiness.basis.proof)) {
