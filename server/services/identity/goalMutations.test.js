@@ -172,6 +172,15 @@ describe('shared goal document writers', () => {
     expect(await goals.deleteMilestone('missing', 'm2')).toBeNull();
   });
 
+  it('changes one task of a milestone and keeps its state', async () => {
+    const task = { id: 't1', title: 'Mesure', priority: 'low', estimateMinutes: 30, status: 'done', completedAt: '2026-01-01T00:00:00.000Z' };
+    h.document.goals[0].milestones = [{ id: 'm1', title: 'Prepare', completedAt: null, tasks: [task, { id: 't2', title: 'Cut' }] }];
+    await goals.updateMilestoneTask('example', 'm1', 't1', { title: 'Measure', estimateMinutes: null });
+    expect(h.document.goals[0].milestones[0].tasks).toEqual([{ ...task, title: 'Measure', estimateMinutes: null }, { id: 't2', title: 'Cut' }]);
+    expect(await goals.updateMilestoneTask('example', 'm1', 'missing', { title: 'Gone' })).toBeNull();
+    expect(await goals.updateMilestoneTask('example', 'missing', 't1', { title: 'Gone' })).toBeNull();
+  });
+
   it('returns null when updating or deleting a todo under an unknown goal', async () => {
     expect(await todos.updateTodo('missing', 'todo-1', { title: 'No goal' })).toBeNull();
     expect(await todos.deleteTodo('missing', 'todo-1')).toBeNull();

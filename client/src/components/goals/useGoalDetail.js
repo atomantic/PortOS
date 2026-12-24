@@ -16,6 +16,7 @@ import {
   decomposeGoal,
   acceptGoalDecomposition,
   completeMilestoneTask,
+  updateMilestoneTask,
   checkInGoal,
   scheduleGoalTimeBlocks,
   removeGoalSchedule,
@@ -386,6 +387,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     runGoalUpdate(`edit-milestone:${milestoneId}`, () => updateGoalMilestone(goal.id, milestoneId, data))
   );
 
+  const handleUpdateMilestoneTask = (milestoneId, taskId, data) => (
+    runGoalUpdate(`edit-task:${taskId}`, () => updateMilestoneTask(goal.id, milestoneId, taskId, data))
+  );
+
   const handleDeleteMilestone = async (milestoneId) => {
     setResultStatus('');
     let left = 0;
@@ -595,7 +600,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,
     handleCheckIn, handleSchedule, handleRemoveSchedule, handleReschedule,
     handleDelete, handleSetStatus,
-    handleAddMilestone, handleUpdateMilestone, handleDeleteMilestone, handleCompleteMilestone,
+    handleAddMilestone, handleUpdateMilestone, handleUpdateMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
     handleLinkActivity, handleAddProgress, resetProgressForm, handleDeleteProgress,
     handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
     handleProgressChange, handleAddTodo, handleToggleTodo, handleUpdateTodo, handleDeleteTodo,
