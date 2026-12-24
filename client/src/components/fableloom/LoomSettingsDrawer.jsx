@@ -187,8 +187,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
 
   const saveProtagonist = (changes) => patch(changes);
 
-  const chooseProtagonist = (event) => {
-    const nextId = event.target.value;
+  const chooseProtagonist = (nextId) => {
     const nextCharacter = universeCharacters.find((character) => character.id === nextId);
     const nextWardrobe = protagonistWardrobeId && nextCharacter?.wardrobes?.some((wardrobe) => wardrobe.id === protagonistWardrobeId)
       ? protagonistWardrobeId
@@ -351,6 +350,16 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
               Set the one Universe character and wardrobe that anchor every on-screen protagonist beat. Scene editors can mark a beat off-screen when the audience is speaking with the protagonist on another device.
             </p>
           </div>
+          {protagonistCharacterId && !protagonist && (
+            <button
+              type="button"
+              className="port-btn port-btn-secondary min-h-11"
+              disabled={saving || reformatting}
+              onClick={() => chooseProtagonist('')}
+            >
+              Clear protagonist
+            </button>
+          )}
           {!universe ? (
             <div className="rounded border border-port-warning/40 bg-port-warning/5 p-3 text-xs text-port-warning">
               Link a Universe before binding a canonical protagonist, character sheets, or wardrobe references.
@@ -368,7 +377,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
                   aria-label="Canonical protagonist"
                   value={protagonistCharacterId}
                   disabled={saving || reformatting}
-                  onChange={chooseProtagonist}
+                  onChange={(event) => chooseProtagonist(event.target.value)}
                 >
                   <option value="">Choose a Universe character</option>
                   {protagonistCharacterId && !protagonist && (

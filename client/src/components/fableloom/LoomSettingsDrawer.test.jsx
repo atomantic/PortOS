@@ -254,6 +254,23 @@ describe('LoomSettingsDrawer character continuity', () => {
   });
 });
 
+describe('LoomSettingsDrawer protagonist that is not found', () => {
+  const loom = { ...makeLoom([]), protagonistCharacterId: 'char-gone', protagonistWardrobeId: 'coat', protagonistWardrobeLocked: true };
+
+  it.each([
+    ['the story lost its Universe', null],
+    ['the character was deleted', { id: 'universe-1', characters: [{ id: 'char-1', name: 'Aria' }] }],
+  ])('can be cleared when %s', async (_label, universe) => {
+    updateLoom.mockResolvedValue({ ...loom, protagonistCharacterId: null });
+    await renderDrawer(loom, { universe });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Clear protagonist' }));
+    expect(updateLoom).toHaveBeenCalledWith('loom-1', {
+      protagonistCharacterId: null, protagonistWardrobeId: null, protagonistWardrobeLocked: false,
+    }, { silent: true });
+    expect(screen.queryByRole('button', { name: 'Clear protagonist' })).toBeNull();
+  });
+});
+
 describe('LoomSettingsDrawer identity pack', () => {
   const asset = (role, imageRef) => ({ role, imageRef, approved: true });
   const complete = ['neutral', 'profile', 'full-body'].map((role) => asset(role, `${role}.png`));
