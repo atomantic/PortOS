@@ -1039,6 +1039,8 @@ export default function FilmWorkspace({
           prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
         panelRequest={panelRequest}
+        // A phone opens on the picture; a script link, or a draft with no timed shots, opens on the script.
+        initialMobilePanel={reading || !ready ? 'script' : 'stage'}
         onLayoutChange={onDockLayoutChange}
         panels={panels}
         ariaLabel="Film editor workspace"

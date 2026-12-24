@@ -51,7 +51,7 @@ export const planWith = (overrides = {}) => ({
 });
 
 export const DEFAULT_OPTIONS = {
-  base: null, full: false, skipLint: false, planOnly: false, help: false, guardsOnly: false,
+  base: null, tests: false, full: false, skipLint: false, planOnly: false, help: false, guardsOnly: false,
   skipDb: false, skipBrowser: false, skipBuild: false, skipSmoke: false,
 };
 

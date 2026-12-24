@@ -5,6 +5,7 @@ import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';
 import { usePrevious } from '../../hooks/usePrevious.js';
 import { useInstallStream } from '../../hooks/useInstallStream.js';
+import { entryKey } from '../../lib/entryKey';
 import useMounted from '../../hooks/useMounted.js';
 import useBaselineDraft from '../../hooks/useBaselineDraft.js';
 import QueueInstallInvestigationButton from '../install/QueueInstallInvestigationButton';
@@ -91,7 +92,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
     done: installDone,
     error: installError,
     streamStarted: installStarted,
-    logsEndRef,
+    logsRef,
   } = useInstallStream(installUrl, {
     maxLogLines: 200,
     method: 'POST',
@@ -281,14 +282,15 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
               )}
               {(installing || installLog.length > 0) && (
                 <pre
+                  ref={logsRef}
+                  data-scroll-restore="off"
                   className="mt-3 max-h-48 overflow-y-auto text-[11px] font-mono text-port-text-muted bg-port-bg border border-port-border rounded p-2 whitespace-pre-wrap break-all"
                 >
-                  {installLog.map((e, i) => (
-                    <div key={i} className={e.kind === 'error' ? 'text-port-error' : e.kind === 'success' ? 'text-port-success' : ''}>
+                  {installLog.map(e => (
+                    <div key={entryKey(e)} className={e.kind === 'error' ? 'text-port-error' : e.kind === 'success' ? 'text-port-success' : ''}>
                       {e.text}
                     </div>
                   ))}
-                  <div ref={logsEndRef} />
                 </pre>
               )}
               {installError && (

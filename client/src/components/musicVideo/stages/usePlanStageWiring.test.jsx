@@ -6,27 +6,16 @@ import { openDisclosure } from '../../../test/openDisclosure.js';
 import { describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  feedbackCalls,
-  pushSocket,
-  PROJECT_ANALYZED,
-  MV_ROUTES,
-  renderMV,
-  settle,
-  openSettings,
-  closeSettings,
-  openStage,
-  openProject,
-  openCreateForm,
-  LocationProbe,
-  installMusicVideoPageHooks,
-  savedSceneReplies,
-  savedProjectEdits,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, feedbackCalls, pushSocket, PROJECT_ANALYZED, renderMV, settle, openSettings, closeSettings, openStage, openProject,
+  openCreateForm, LocationProbe, installMusicVideoPageHooks, savedSceneReplies, savedProjectEdits, aiPlanButton, autonomousRunRegion, cancelButton,
+  designAndCompositionMediaField, modalDialog, needsAttentionRegion, projectNameField, settingsDialog, stepNeedsRegion, openProjectMenu, projectSettingsItem,
 } from '../../../test/musicVideoPageMocks.jsx';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { getMusicVideoProject, updateMusicVideoScene, listMusicVideoProjects, createMusicVideoProject, planMusicVideoProject, updateMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, separateMusicVideoVocals, alignMusicVideoLyrics, linkMusicVideoCastAndSetsToCatalog, approveMusicVideoCastAndSets } from '../../../services/apiMusicVideo.js';
+import { locator } from '../../../test/locator.js';
+
+const automationBriefRegion = locator('Role', 'region', { name: 'Automation brief' });
+const analyzePlanButton = locator('Role', 'button', { name: /Analyze & plan/ }, automationBriefRegion);
 
 installMusicVideoPageHooks();
 
@@ -35,7 +24,7 @@ describe('MusicVideo autonomous shot planner (#1855)', () => {
     await openProject(PROJECT_NO_CLIP);
     await openStage('produce', false);
     await openDisclosure('Shot timing');
-    const planBtn = await screen.findByRole('button', { name: /AI Plan/i });
+    const planBtn = await aiPlanButton.find();
     expect(planBtn).toHaveProperty('disabled', true);
   });
 
@@ -44,7 +33,7 @@ describe('MusicVideo autonomous shot planner (#1855)', () => {
     planMusicVideoProject.mockResolvedValue({ project: plannedProject, scenesAdded: 1, promptsSeeded: false, promptsSkippedReason: 'no-provider' });
 
     await openProject({ ...PROJECT_ANALYZED, scenes: [] }, 'produce');
-    const planBtn = await screen.findByRole('button', { name: /AI Plan/i });
+    const planBtn = await aiPlanButton.find();
     expect(planBtn).toHaveProperty('disabled', false);
 
     fireEvent.click(planBtn);
@@ -80,15 +69,15 @@ describe('MusicVideo AI Plan on a board that already has scenes (#10144)', () =>
     await openProject(withScenes);
     await openStage('produce', false);
     await openDisclosure('Shot timing');
-    fireEvent.click(await screen.findByRole('button', { name: /AI Plan/i }));
+    fireEvent.click(await aiPlanButton.find());
     fireEvent.click(await screen.findByRole('button', { name: 'Replace…' }));
     expect(await screen.findByRole('button', { name: /Replace 2 shots/ })).toBeTruthy();
     expect(planMusicVideoProject).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    cancelButton.click();
     expect(planMusicVideoProject).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /AI Plan/i }));
+    aiPlanButton.click();
     fireEvent.click(await screen.findByRole('button', { name: 'Replace…' }));
     fireEvent.click(await screen.findByRole('button', { name: /Replace 2 shots/ }));
     await waitFor(() => expect(planMusicVideoProject).toHaveBeenCalledWith(withScenes.id, { seedPrompts: true, mode: 'replace', sectionIndexes: [0] }, { silent: true }));
@@ -119,7 +108,7 @@ describe('MusicVideo autonomous mode setup experience', () => {
 
     // The header's Autopilot button names what the run is doing and opens its panel in Project settings › Autopilot.
     fireEvent.click(screen.getByRole('button', { name: /Autonomous run: writing the lyric draft/i }));
-    const runRegion = await screen.findByRole('region', { name: 'Autonomous run' });
+    const runRegion = await autonomousRunRegion.find();
     expect(runRegion).toBeInTheDocument();
 
     // No lyrics yet: the song fork callout (Project settings › Audio) stays hidden.
@@ -142,7 +131,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     createMusicVideoProject.mockResolvedValue({ ...PROJECT_NO_CLIP, id: 'mv-new', name: 'Auto MV', mode: 'autonomous' });
     renderMV();
     await openCreateForm();
-    fireEvent.change(await screen.findByPlaceholderText('Project name'), { target: { value: 'Auto MV' } });
+    fireEvent.change(await projectNameField.find(), { target: { value: 'Auto MV' } });
     fireEvent.click(screen.getByLabelText(/fal\.ai video/));
     fireEvent.change(screen.getByLabelText('Guidance'), { target: { value: ' one long take ' } });
     fireEvent.change(screen.getByLabelText('Budget cap (USD)'), { target: { value: '40' } });
@@ -169,7 +158,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     planMusicVideoProject.mockResolvedValue({ project: analyzed, scenesAdded: 3, promptsSeeded: true });
     await openProject(project);
     await openSettings('Autopilot');
-    fireEvent.click(screen.getByRole('button', { name: /Analyze & plan/ }));
+    analyzePlanButton.click();
     await waitFor(() => expect(planMusicVideoProject).toHaveBeenCalledWith(project.id, { seedPrompts: true }, { silent: true }));
     expect(analyzeMusicVideoProject).toHaveBeenCalledWith(project.id, { silent: true });
     expect(importMusicVideoTrackLyrics).toHaveBeenCalledWith(project.id, { mode: 'if-empty' }, { silent: true, edit: true });
@@ -185,7 +174,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     linkMusicVideoCastAndSetsToCatalog.mockResolvedValue({ project: directing, stage: directing.castAndSets });
     await openProject(project);
     await openSettings('Autopilot');
-    fireEvent.click(screen.getByRole('button', { name: /Analyze & plan/ }));
+    analyzePlanButton.click();
     // The server directs it procedurally (no image backend for a code-only brief); the run still gates on it.
     await waitFor(() => expect(linkMusicVideoCastAndSetsToCatalog).toHaveBeenCalledWith(project.id, { silent: true }));
     expect(planMusicVideoProject).not.toHaveBeenCalled();
@@ -203,7 +192,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     await openProject(project);
     await openSettings('Autopilot');
 
-    fireEvent.click(screen.getByRole('button', { name: /Analyze & plan/ }));
+    analyzePlanButton.click();
     await waitFor(() => expect(linkMusicVideoCastAndSetsToCatalog).toHaveBeenCalledWith(project.id, { silent: true }));
     await pushSocket('music-video:cast-and-sets', { projectId: project.id, project: reviewing, stage: reviewing.castAndSets });
     closeSettings();
@@ -227,7 +216,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     await openProject(project);
     await openSettings('Autopilot');
 
-    fireEvent.click(screen.getByRole('button', { name: /Analyze & plan/ }));
+    analyzePlanButton.click();
     await waitFor(() => expect(linkMusicVideoCastAndSetsToCatalog).toHaveBeenCalled());
     // Progress pushes don't release the gate; only a checkpoint does.
     await pushSocket('music-video:cast-and-sets', { projectId: project.id, project: { ...directing, castAndSets: { ...directing.castAndSets, status: 'imaging' } } });
@@ -239,12 +228,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 });
 
 describe('MusicVideo stage tabs (#9243)', () => {
-  const renderAt = (path) => render(
-    <MemoryRouter initialEntries={[path]}>
-      <LocationProbe />
-      {MV_ROUTES}
-    </MemoryRouter>,
-  );
+  const renderAt = (path) => renderMV(path, <LocationProbe />);
 
   it('opens Project settings › Autopilot at the checkpoint editor from an attention deep link', async () => {
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP,
@@ -252,7 +236,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     }]);
     renderAt('/music-video/mv-1/setup?mvPanel=autopilot#mv-auto-edit');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await modalDialog.find();
     expect(within(dialog).getByRole('tab', { name: /^Autopilot/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(document.getElementById('mv-auto-edit')).toHaveFocus());
     expect(dialog.contains(document.getElementById('mv-auto-edit'))).toBe(true);
@@ -264,9 +248,9 @@ describe('MusicVideo stage tabs (#9243)', () => {
     }]);
     renderAt('/music-video/mv-1/setup');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
+    expect(needsAttentionRegion.query()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Autonomous run/ }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await modalDialog.find();
     expect(within(dialog).getByRole('tab', { name: /^Autopilot/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(document.getElementById('mv-auto-edit')).toHaveFocus());
   });
@@ -282,7 +266,7 @@ describe('stage checklist and project options', () => {
           staleRows: [{ id: null, sceneId: 'gone-1', startSec: 62.5, endSec: 64.25, action: 'A figure skids across the floor' },
             { id: null, sceneId: 'gone-2', startSec: 70, endSec: 71, action: '' }] }, proof: { approved: false, problems: [] } } };
     await openProject(project, 'board');
-    const checklist = screen.getByRole('region', { name: 'What this step needs' });
+    const checklist = stepNeedsRegion.get();
     expect(checklist).toHaveTextContent('Rows from deleted shots');
     expect(checklist).toHaveTextContent('1:02.50–1:04.25 · A figure skids across the floor');
     expect(checklist).toHaveTextContent('1:10.00–1:11.00');
@@ -297,13 +281,12 @@ describe('stage checklist and project options', () => {
     updateMusicVideoProject.mockImplementation(savedProjectEdits(project));
     await openProject(project, 'setup');
     // The Song step holds only the song; the project options are one header button away.
-    expect(screen.queryByLabelText('Design and composition media')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Project actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Project settings' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
+    expect(designAndCompositionMediaField.query()).toBeNull();
+    projectSettingsItem.click(openProjectMenu());
+    const drawer = await settingsDialog.find();
     expect(within(drawer).getByRole('tab', { name: /^Project/ })).toHaveAttribute('aria-selected', 'true');
-    expect(within(drawer).getByLabelText('Design and composition media')).toHaveValue('code-images-video');
-    fireEvent.change(screen.getByLabelText('Design and composition media'), { target: { value: 'code-only' } });
+    expect(designAndCompositionMediaField.get(within(drawer))).toHaveValue('code-images-video');
+    fireEvent.change(designAndCompositionMediaField.get(), { target: { value: 'code-only' } });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(project.id, { mediaMode: 'code-only' }, expect.objectContaining({ edit: true })));
     fireEvent.click(screen.getByLabelText('Local video gen'));
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(project.id, expect.objectContaining({
@@ -320,13 +303,13 @@ describe('Autopilot collapsed review summary', () => {
       productionReadiness: { basis: {}, art: { approved: true, problems: [] }, storyboard: { approved: false, problems: ['Approve the current lyric-timed storyboard.'] },
         proof: { approved: false, problems: [] } } };
     listMusicVideoProjects.mockResolvedValue([project]);
-    render(<MemoryRouter initialEntries={['/music-video/mv-3/review']}>{MV_ROUTES}</MemoryRouter>);
+    renderMV('/music-video/mv-3/review');
     // Collapsed, the run is the header's Autopilot button: it never repeats the stale error.
     const autopilot = await screen.findByRole('button', { name: /^(Autopilot|Autonomous run)/ });
     expect(autopilot.textContent).not.toContain(error);
     fireEvent.click(autopilot);
-    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
-    const run = within(drawer).getByRole('region', { name: 'Autonomous run' });
+    const drawer = await settingsDialog.find();
+    const run = autonomousRunRegion.get(within(drawer));
     expect(within(run).getByText(`Historical stop reason: ${error}`)).toBeInTheDocument();
     const current = within(run).getByText(/Approve the current lyric-timed storyboard/);
     expect(current.textContent).not.toContain(error);

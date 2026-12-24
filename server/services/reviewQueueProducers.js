@@ -57,6 +57,10 @@ export const ACTION_KINDS = Object.freeze({
   sharing: 'sharing.watch',
 });
 
+// Alerts about someone who waits for the user. They hold a person's name, message and number, and only the user can
+// answer them, so they never become a coding-agent task.
+const PERSON_ALERT_TYPES = new Set(['tribe_unanswered', 'tribe_cadence']);
+
 // generateNonProductAlerts() runs a full system-health sweep (CPU/disk/PM2/goals/usage),
 // so cache it briefly — the Review Hub can be polled, and a stale-by-seconds
 // alert list is fine here (the dedicated health views read it live).
@@ -736,14 +740,15 @@ const PRODUCERS = [
       const drillTo = alert.type === 'system_resource'
         ? '/system-resources/overview'
         : alert.link || '/system-resources/overview';
+      const aboutPerson = PERSON_ALERT_TYPES.has(alert.type);
       return {
         id: `health:${alert.id}`,
-        // Process-crash alerts carry an app-scoped task; every other alert gets
-        // the PortOS-scoped resolve-with-agent task.
-        ...(alert.investigationUnavailable ? {} : { investigation: alert.investigation || buildHealthAlertInvestigation(alert) }),
+        // Process-crash alerts carry an app-scoped task; every other alert that an agent can
+        // resolve gets the PortOS-scoped resolve-with-agent task.
+        ...(aboutPerson || alert.investigationUnavailable ? {} : { investigation: alert.investigation || buildHealthAlertInvestigation(alert) }),
         ...(alert.investigationUnavailable ? { investigationUnavailable: alert.investigationUnavailable } : {}),
         operations: [{ id: 'complete', label: 'Mark resolved', available: true }],
-        nextAction: 'Investigate or mark resolved',
+        nextAction: aboutPerson ? 'Reply or mark resolved' : 'Investigate or mark resolved',
         title: alert.title || `${alert.type || 'System'} alert`,
         summary: (alert.detail || alert.message || '').slice(0, 200),
         timestamp: alert.timestamp || null,

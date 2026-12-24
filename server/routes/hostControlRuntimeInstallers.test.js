@@ -26,8 +26,10 @@ const effects = vi.hoisted(() => ({
   installYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
   updateYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
   startFfmpegInstall: vi.fn(() => ({ started: true })),
+  startGhCliInstall: vi.fn(() => ({ started: true })),
 }));
 vi.mock('../services/ffmpegInstall.js', () => ({ startFfmpegInstall: effects.startFfmpegInstall }));
+vi.mock('../services/ghCliInstall.js', () => ({ startGhCliInstall: effects.startGhCliInstall }));
 vi.mock('../lib/setupScript/setupScriptRunner.js', async (importOriginal) => ({
   ...await importOriginal(), stopSetupScript: vi.fn(), spawnSetupScript: vi.fn(),
 }));
@@ -74,12 +76,14 @@ describe('runtime installers behind the default-deny gate (#16114)', () => {
   it('refuses remote installation on a password-free host', async () => {
     await expectRemoteRefusal(mounts, ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp]);
     await expectRemoteRefusal(mounts, ['post', '/api/update/software/ffmpeg', undefined, effects.startFfmpegInstall]);
+    await expectRemoteRefusal(mounts, ['post', '/api/update/software/gh', undefined, effects.startGhCliInstall]);
   });
 
   it('still runs each installer for a local operator and a delegated agent session', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/image-to-3d/targets/trellis2/install', {}, effects.isInstalled, 200],
       ['post', '/api/update/software/ffmpeg', undefined, effects.startFfmpegInstall, 202],
+      ['post', '/api/update/software/gh', undefined, effects.startGhCliInstall, 202],
       ['post', '/api/midi-runtime/install', {}, effects.isMuscriptorRuntimeReady, 200],
       ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp, 202],
       ['post', '/api/devtools/video-download/yt-dlp/update', {}, effects.updateYtDlp, 202],

@@ -5,6 +5,16 @@ import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import BoardStage from './BoardStage.jsx';
 import { blenderFilmState } from '../../../test/blenderFilmFixture.js';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
+import { locator } from '../../../test/locator.js';
+import { clipPromptField, closeShotButton, modalDialog, nextShotButton, searchReadout, storyboardThumbnails } from '../../../test/musicVideoControls.js';
+
+const needsAttention1Button = locator('Role', 'button', { name: 'Needs attention (1)' });
+const openShot1Part1Button = locator('Role', 'button', { name: 'Open Shot 1 · Part 1' });
+const openShot2Part2Button = locator('Role', 'button', { name: 'Open Shot 2 · Part 2' });
+const shot1Part1Text = locator('Text', 'Shot 1 · Part 1');
+const shot2Part2Text = locator('Text', 'Shot 2 · Part 2');
+const shot2Text = locator('Text', /Shot 2/);
+const undoMergeWithNextButton = locator('Role', 'button', { name: 'Undo merge with next' });
 beforeAll(warmSceneCard, 30000);
 
 vi.mock('../../../services/apiStoryboards.js', async (load) => ({ ...await load(), getStoryboard: vi.fn() }));
@@ -57,9 +67,9 @@ describe('BoardStage scene filter', () => {
     const stale = scene(1, { takes: [{ kind: 'image', assetId: 'f.png', dependencyState: { status: 'stale', reasons: ['Location changed'] } }] });
     renderBoard(board([stale, scene(2), scene(3)]), '/?scenes=stale-frame');
     expect(screen.getByRole('button', { name: 'Frame out of date (1)' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
-    expect(screen.getAllByText('Shot 1 · Part 1').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Shot 2 · Part 2')).toBeNull();
+    expect(needsAttention1Button.get()).toBeTruthy();
+    expect(shot1Part1Text.getAll().length).toBeGreaterThan(0);
+    expect(shot2Part2Text.query()).toBeNull();
     expect(screen.getAllByText('Frame out of date').length).toBeGreaterThan(0);
   });
 
@@ -73,9 +83,9 @@ describe('BoardStage scene filter', () => {
     const unselected = scene(2, { takes: [{ kind: 'image', assetId: 'other.png', characterReferenceState: warning }] });
     renderBoard(board([olderFrame, unselected, olderClip]), '/?scenes=older-character');
     expect(screen.getByRole('button', { name: 'Older character reference (2)' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getAllByText('Shot 1 · Part 1').length).toBeGreaterThan(0);
+    expect(shot1Part1Text.getAll().length).toBeGreaterThan(0);
     expect(screen.getAllByText('Shot 3 · Part 3').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Shot 2 · Part 2')).toBeNull();
+    expect(shot2Part2Text.query()).toBeNull();
     expect(screen.getAllByText('Older character reference').length).toBeGreaterThan(0);
     // Advice, not a stale frame: the frame filter does not count it.
     expect(screen.getByRole('button', { name: 'Frame out of date (0)' })).toBeTruthy();
@@ -83,23 +93,23 @@ describe('BoardStage scene filter', () => {
 
   it('shows chips and counts, and lists only affected scenes from ?scenes=missing', () => {
     renderBoard(board(scenes), '/?scenes=missing');
-    expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
+    expect(needsAttention1Button.get()).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Missing footage (1)' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getAllByText('Shot 2 · Part 2').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Shot 1 · Part 1')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).toHaveAccessibleDescription(/3\.00s · 0:03\.00–0:06\.00 No clip/);
+    expect(shot2Part2Text.getAll().length).toBeGreaterThan(0);
+    expect(shot1Part1Text.query()).toBeNull();
+    expect(openShot2Part2Button.get()).toHaveAccessibleDescription(/3\.00s · 0:03\.00–0:06\.00 No clip/);
   });
 
   it('writes the filter to the URL and removes it for All', () => {
     renderBoard(board(scenes));
-    expect(screen.getByText('Shot 1 · Part 1')).toBeTruthy();
+    expect(shot1Part1Text.get()).toBeTruthy();
     // Each card reads its run time beside where it sits in the song.
     expect(screen.getAllByText('3.00s ·')[0].parentElement.textContent).toBe('3.00s · 0:00.00–0:03.00');
-    fireEvent.click(screen.getByRole('button', { name: 'Needs attention (1)' }));
-    expect(screen.getByTestId('search').textContent).toBe('?scenes=attention');
-    expect(screen.queryByText('Shot 1 · Part 1')).toBeNull();
+    needsAttention1Button.click();
+    expect(searchReadout.get().textContent).toBe('?scenes=attention');
+    expect(shot1Part1Text.query()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'All (3)' }));
-    expect(screen.getByTestId('search').textContent).toBe('');
+    expect(searchReadout.get().textContent).toBe('');
   });
 
   it('j and k step through the listed scenes', async () => {
@@ -121,7 +131,7 @@ describe('BoardStage scene filter', () => {
     const b = board(shuffled, { activeSceneId: 's1', seekToScene: vi.fn() });
     renderBoard(b, '/?scenes=missing');
     expect((await screen.findByRole('button', { name: 'Previous shot' })).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    nextShotButton.click();
     expect(b.seekToScene).toHaveBeenLastCalledWith(expect.objectContaining({ sceneId: 's2' }));
     expect(b.onToggleSceneExpand).toHaveBeenLastCalledWith('s2', true);
   });
@@ -129,12 +139,12 @@ describe('BoardStage scene filter', () => {
   it('the shot header carries the only close button, and stepping and closing work while locked', async () => {
     const b = board([scene(1), scene(2)], { activeSceneId: 's1', seekToScene: vi.fn(), locked: true });
     renderBoard(b);
-    const dialog = screen.getByRole('dialog');
-    expect(await within(dialog).findAllByRole('button', { name: 'Close shot' })).toHaveLength(1);
+    const dialog = modalDialog.get();
+    expect(await closeShotButton.findAll(within(dialog))).toHaveLength(1);
     expect(within(dialog).getByRole('heading', { name: 'Shot 1 · Part 1' })).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Next shot' }));
+    nextShotButton.click(within(dialog));
     expect(b.onToggleSceneExpand).toHaveBeenLastCalledWith('s2', true);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close shot' }));
+    closeShotButton.click(within(dialog));
     expect(b.onToggleSceneExpand).toHaveBeenLastCalledWith('s1', false);
     expect(dialog.querySelector('fieldset').disabled).toBe(true);
   });
@@ -148,8 +158,8 @@ describe('BoardStage thumbnail media badges', () => {
     const b = board(scenes);
     b.project.storyboardId = 'board-1';
     renderBoard(b);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).toHaveAccessibleDescription(/Storyboard changed/));
-    expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).toHaveAccessibleDescription(/Storyboard panel deleted/);
+    await waitFor(() => expect(openShot1Part1Button.get()).toHaveAccessibleDescription(/Storyboard changed/));
+    expect(openShot2Part2Button.get()).toHaveAccessibleDescription(/Storyboard panel deleted/);
   });
 
   it('marks each thumbnail with what its selected media is, plus an end frame', () => {
@@ -159,8 +169,8 @@ describe('BoardStage thumbnail media badges', () => {
       scene(3, { visualLayer: 'code', referenceImageId: null, videoHistoryId: null }),
     ];
     renderBoard(board(scenes, { project: { id: 'p', scenes, composition: { mode: 'composed' } } }));
-    expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).toHaveAccessibleDescription(/Clip$/);
-    expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).toHaveAccessibleDescription(/Image End frame$/);
+    expect(openShot1Part1Button.get()).toHaveAccessibleDescription(/Clip$/);
+    expect(openShot2Part2Button.get()).toHaveAccessibleDescription(/Image End frame$/);
     expect(screen.getByRole('button', { name: 'Open Shot 3 · Part 3' })).toHaveAccessibleDescription(/Code$/);
   });
 });
@@ -192,7 +202,7 @@ describe('BoardStage effects', () => {
       scene(3),
     ];
     renderBoard(board(scenes));
-    expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' }).getAttribute('aria-describedby')).toContain('scene-effects-s1');
+    expect(openShot1Part1Button.get().getAttribute('aria-describedby')).toContain('scene-effects-s1');
     expect(document.getElementById('scene-effects-s1').textContent).toBe('VHS glitchStart: VHS glitch.Film burn+1Mid-shot: Film burn, VHS glitch.DissolveEnd: Dissolve.');
     expect(document.getElementById('scene-effects-s3')).toBeNull();
     const row = (name) => [...screen.getByRole('button', { name }).closest('tr').querySelectorAll('td')].map((td) => td.textContent);
@@ -200,10 +210,10 @@ describe('BoardStage effects', () => {
     expect(row('Show shots with Dissolve')).toEqual(['—', '—', '1', '1']);
     expect(screen.getByRole('button', { name: 'Shutter: not used' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Show shots with Film burn' }));
-    expect(screen.getByTestId('search').textContent).toBe('?effect=film-burn');
-    expect(screen.queryByText('Shot 2 · Part 2')).toBeNull();
+    expect(searchReadout.get().textContent).toBe('?effect=film-burn');
+    expect(shot2Part2Text.query()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Stop showing only shots with Film burn' }));
-    expect(screen.getByText('Shot 2 · Part 2')).toBeTruthy();
+    expect(shot2Part2Text.get()).toBeTruthy();
   });
 });
 
@@ -245,12 +255,12 @@ describe('BoardStage ending', () => {
     // happy-dom paints no canvas; the scene's drawing is covered by StatsOutro.test.jsx.
     const canvas = vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     renderBoard(b, '/?scenes=all');
-    const thumbs = screen.getByLabelText('Storyboard thumbnails').querySelectorAll(':scope > button');
+    const thumbs = storyboardThumbnails.get().querySelectorAll(':scope > button');
     const ending = thumbs[thumbs.length - 2];
     expect(ending.getAttribute('aria-label')).toBe('Open the ending: cutting room floor');
     expect(ending).toHaveAccessibleDescription('Off');
     fireEvent.click(ending);
-    expect(screen.getByTestId('search').textContent).toContain('ending=1');
+    expect(searchReadout.get().textContent).toContain('ending=1');
     const card = screen.getByRole('region', { name: 'Ending: cutting room floor' });
     await waitFor(() => expect(card.textContent).toContain('Left on the floor'));
     expect(card.textContent).toContain('Renders reviewed39');
@@ -258,7 +268,7 @@ describe('BoardStage ending', () => {
     fireEvent.click(screen.getByLabelText(/Off/));
     expect(saveProjectFields).toHaveBeenCalledWith({ statsOutro: { enabled: true, durationSec: 8, title: 'Human Directed', subtitle: 'Human Imagined', hidden: [] } });
     fireEvent.click(screen.getByRole('button', { name: 'Close the ending' }));
-    expect(screen.getByTestId('search').textContent).not.toContain('ending');
+    expect(searchReadout.get().textContent).not.toContain('ending');
     expect(screen.queryByRole('region', { name: 'Ending: cutting room floor' })).toBeNull();
     canvas.mockRestore();
   });
@@ -268,19 +278,19 @@ describe('BoardStage ending', () => {
     const b = board([scene(1)], { editProjectLocal: vi.fn(), saveProjectFields });
     const canvas = vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     renderBoard(b, '/?scenes=all');
-    const thumbs = screen.getByLabelText('Storyboard thumbnails').querySelectorAll(':scope > button');
+    const thumbs = storyboardThumbnails.get().querySelectorAll(':scope > button');
     const credits = thumbs[thumbs.length - 1];
     expect(credits).toHaveAccessibleName('Open the ending: credits');
     expect(credits).toHaveAccessibleDescription('Off');
     fireEvent.click(credits);
-    expect(screen.getByTestId('search').textContent).toContain('ending=credits');
+    expect(searchReadout.get().textContent).toContain('ending=credits');
     const card = screen.getByRole('region', { name: 'Ending: credits' });
     fireEvent.click(within(card).getByLabelText(/Off/));
     await waitFor(() => expect(saveProjectFields).toHaveBeenCalledWith({ creditsOutro: {
       enabled: true, durationSec: 10, layout: 'roll', title: 'Example Song', artist: 'Example Artist', lines: [{ role: 'Directed by', name: 'Example Artist' }], footer: '',
     } }));
     fireEvent.click(screen.getByRole('button', { name: 'Close the credits' }));
-    expect(screen.getByTestId('search').textContent).not.toContain('ending');
+    expect(searchReadout.get().textContent).not.toContain('ending');
     // Refill locks the editor until its lines land, so a newer edit can't be overwritten.
     const { getMusicVideoCreditsPrefill } = await import('../../../services/apiMusicVideo.js');
     let land;
@@ -308,7 +318,6 @@ describe('BoardStage ending', () => {
   });
 });
 
-
 describe('Board pacing beat review', () => {
   it('flags copied prompts on the board and lets the director mark the beat ready beside its prompt', () => {
     const scenes = [scene(1, { beatNeedsReview: true, prompt: 'Walk into the room' })];
@@ -316,7 +325,7 @@ describe('Board pacing beat review', () => {
     const saveScene = vi.fn();
     const b = board(scenes, { editSceneLocal, saveScene });
     const { rerender } = renderBoard(b);
-    expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
+    expect(needsAttention1Button.get()).toBeTruthy();
     rerender(<MemoryRouter><BoardStage board={{ ...b, activeSceneId: 's1' }} /></MemoryRouter>);
     expect(screen.getByText('Needs its own beat — this prompt was copied from the longer shot.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Mark beat ready' }));
@@ -332,9 +341,9 @@ describe('Board pacing beat review', () => {
     ];
     render(<MemoryRouter initialEntries={['/?mapBar=location&mapValue=Mall']}><BoardStage board={board(scenes)} /></MemoryRouter>);
     expect(screen.getByText(/Shot 1/)).toBeInTheDocument();
-    expect(screen.queryByText(/Shot 2/)).not.toBeInTheDocument();
+    expect(shot2Text.query()).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear the map filter' }));
-    expect(screen.getByText(/Shot 2/)).toBeInTheDocument();
+    expect(shot2Text.get()).toBeInTheDocument();
   });
 });
 
@@ -365,7 +374,7 @@ it('marks completed scene cards without hiding attention or the selected shot', 
   expect(within(card).getByText('No clip')).toBeTruthy();
   expect(screen.getByLabelText('Open Shot 2 · Part 2')).not.toHaveClass('border-port-success');
   rerender(<MemoryRouter><BoardStage board={board([{ ...done, shotSheet: { checked: false } }, scene(2)])} /></MemoryRouter>);
-  expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).not.toHaveClass('border-port-success');
+  expect(openShot1Part1Button.get()).not.toHaveClass('border-port-success');
 });
 
 describe('BoardStage board panels', () => {
@@ -391,15 +400,15 @@ describe('BoardStage undo controls', () => {
     withUndo.project = { ...withUndo.project, boardUndo: { count: 2, label: 'merge with next' } };
     const { rerender } = renderBoard(withUndo);
 
-    const boardUndo = screen.getByRole('button', { name: 'Undo merge with next' });
+    const boardUndo = undoMergeWithNextButton.get();
     expect(boardUndo).toHaveTextContent('Undo (2)');
     fireEvent.click(boardUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(1);
 
     rerender(<MemoryRouter><BoardStage board={{ ...withUndo, activeSceneId: 's1' }} /></MemoryRouter>);
-    const dialog = screen.getByRole('dialog');
-    const drawerUndo = within(dialog).getByRole('button', { name: 'Undo merge with next' });
-    expect(screen.getAllByRole('button', { name: 'Undo merge with next' })).toEqual([drawerUndo]);
+    const dialog = modalDialog.get();
+    const drawerUndo = undoMergeWithNextButton.get(within(dialog));
+    expect(undoMergeWithNextButton.getAll()).toEqual([drawerUndo]);
     fireEvent.click(drawerUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(2);
 
@@ -408,7 +417,7 @@ describe('BoardStage undo controls', () => {
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
 
     // Cmd+Z inside an input/textarea keeps native text undo instead of triggering board undo.
-    const input = within(dialog).getByRole('textbox', { name: 'Clip prompt' });
+    const input = clipPromptField.get(within(dialog));
     input.focus();
     fireEvent.keyDown(input, { key: 'z', metaKey: true });
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);

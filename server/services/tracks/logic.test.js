@@ -122,6 +122,21 @@ describe('tracks logic', () => {
       expect(merged.renders[0].sunoSongId).toBe(id);
     });
 
+    it('keeps take ratings and notes an older peer omits, and applies a current peer\'s clears', () => {
+      const rated = { id: 'r-rated', audioFilename: 'rated.mp3', rating: 'up', note: 'keep this', title: 'Take one' };
+      const local = buildTrackRecord({ title: 'Local', renders: [rated] }, { id: 'track-1', now: '2026-06-01T00:00:00.000Z' });
+      const from = (render) => ({ ...local, updatedAt: '2099-01-01T00:00:00.000Z', renders: [render] });
+
+      const older = mergeTrackRecord(local, from({ id: 'r-rated', audioFilename: 'rated.mp3' })).next;
+      expect(older.renders[0]).toMatchObject({ rating: 'up', note: 'keep this', title: 'Take one' });
+
+      const current = mergeTrackRecord(local, from({ ...rated, rating: null, note: '', title: '' })).next;
+      expect(current.renders[0]).toMatchObject({ rating: null, note: '', title: '' });
+
+      // A rating arrives on a fresh peer through the same wire record.
+      expect(mergeTrackRecord(null, from(rated)).next.renders[0]).toMatchObject(rated);
+    });
+
     it('preserves a local concept when an older peer omits the additive field', () => {
       const authored = buildTrackRecord({ title: 'Local', concept: 'A dusk-time pulse' }, { id: 'track-1', now: '2026-06-01T00:00:00.000Z' });
       const remote = { ...authored, title: 'Remote', updatedAt: '2099-01-01T00:00:00.000Z' };

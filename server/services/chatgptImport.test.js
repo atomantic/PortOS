@@ -8,7 +8,7 @@ import { join } from 'path';
 // fresh per-test TMP before chatgptImport.js is (re-)loaded.
 let TMP;
 let createMemoryEntryMock;
-let updateMemoryEntryMock;
+let updateWithMock;
 let queryMock;
 let memoryStore;
 
@@ -38,8 +38,11 @@ describe('chatgptImport service', () => {
         memoryStore.set(id, record);
         return record;
       }),
-      updateMemoryEntry: vi.fn(async (id, data) => {
-        const record = { ...memoryStore.get(id), ...data, id };
+      updateWith: vi.fn(async (_type, id, fn) => {
+        const fresh = memoryStore.get(id);
+        const updates = fresh && await fn({ ...fresh });
+        if (!updates) return null;
+        const record = { ...fresh, ...updates, id };
         memoryStore.set(id, record);
         return record;
       }),
@@ -55,7 +58,7 @@ describe('chatgptImport service', () => {
     readArchivedConversation = mod.readArchivedConversation;
     const storage = await import('./brain/brainStorage.js');
     createMemoryEntryMock = storage.createMemoryEntry;
-    updateMemoryEntryMock = storage.updateMemoryEntry;
+    updateWithMock = storage.updateWith;
     queryMock = storage.query;
   });
 
@@ -298,13 +301,134 @@ describe('chatgptImport service', () => {
       expect(second.results[0].status).toBe('updated');
       expect(second.results[0].memoryId).toBe(memoryId);
       expect(createMemoryEntryMock).toHaveBeenCalledTimes(1);
-      expect(updateMemoryEntryMock).toHaveBeenCalledTimes(1);
-      const updatedContent = updateMemoryEntryMock.mock.calls[0][1].content;
-      expect(updatedContent).toContain('4, revised');
+      expect(updateWithMock).toHaveBeenCalledTimes(1);
+      expect(memoryStore.get(memoryId).content).toContain('4, revised');
 
       // The archive on disk reflects the newer transcript, not the original.
       const archived = await readArchivedConversation('conv-1.json');
       expect(archived.transcript).toContain('4, revised');
+    });
+
+    describe('importing a newer revision of an edited conversation', () => {
+      const NEWER_TIME = 1800000000;
+      const newerConversation = () => {
+        const conv = sampleConversation({ update_time: NEWER_TIME, title: 'Renamed in ChatGPT' });
+          conv.mapping.n3 = {
+          id: 'n3',
+          parent: 'n2',
+          children: [],
+          message: { id: 'm3', author: { role: 'user' }, content: { content_type: 'text', parts: ['And 3+3?'] } }
+        };
+        conv.current_node = 'n3';
+        return conv;
+      };
+      const importFirst = async (conversation = sampleConversation()) => {
+        const { results } = await importConversations(parseExport([conversation]));
+        return memoryStore.get(results[0].memoryId);
+      };
+      const edit = (memory, changes) => memoryStore.set(memory.id, { ...memoryStore.get(memory.id), ...changes });
+      const importNewer = () => importConversations(parseExport([newerConversation()]));
+      const removeArchive = () => rm(join(TMP, 'imports', 'chatgpt', 'conv-1.json'));
+
+      it('keeps the edited title, text and tags, stores the new archive, and is unchanged the second time', async () => {
+        const memory = await importFirst();
+        const mine = { title: 'My title', content: `${memory.content}\n\nMy note.`, tags: [...memory.tags, 'mine'] };
+        edit(memory, mine);
+
+        expect((await importNewer()).results[0].status).toBe('updated');
+        const kept = memoryStore.get(memory.id);
+        expect(kept).toMatchObject({ ...mine, sourceUpdatedAt: new Date(NEWER_TIME * 1000).toISOString() });
+        expect((await readArchivedConversation('conv-1.json')).transcript).toContain('And 3+3?');
+
+        expect(await importNewer()).toMatchObject({ updated: 0, unchanged: 1 });
+        expect(memoryStore.get(memory.id)).toEqual(kept);
+      });
+
+      it('updates the text when only the title was edited', async () => {
+        const memory = await importFirst();
+        edit(memory, { title: 'My title' });
+        await importNewer();
+        expect(memoryStore.get(memory.id).title).toBe('My title');
+        expect(memoryStore.get(memory.id).content).toContain('And 3+3?');
+      });
+
+      // The edit form's textarea turns CRLF into LF when only the title is changed.
+      it('gives an unedited conversation the new title and text, even a long one saved with other line endings', async () => {
+        const long = sampleConversation();
+        long.mapping.n2.message.content.parts = [`4\r\n${'x'.repeat(20000)}`];
+        const memory = await importFirst(long);
+        edit(memory, { content: memory.content.replace(/\r\n/g, '\n') });
+        const newer = newerConversation();
+        newer.mapping.n2.message.content.parts = ['4, revised'];
+        await importConversations(parseExport([newer]));
+        expect(memoryStore.get(memory.id).title).toBe('Renamed in ChatGPT');
+        expect(memoryStore.get(memory.id).content).toContain('4, revised');
+      });
+
+      it('compares with the record as it is at the time of the write', async () => {
+        const memory = await importFirst();
+        // The edit lands after the import has listed the memories.
+        queryMock.mockImplementationOnce(async () => {
+          const listed = [{ ...memory }];
+          edit(memory, { content: 'Written while the import ran.' });
+          return listed;
+        });
+        await importNewer();
+        expect(memoryStore.get(memory.id).content).toBe('Written while the import ran.');
+      });
+
+      it('reports a memory deleted during the import as skipped, and writes nothing', async () => {
+        const memory = await importFirst();
+        queryMock.mockImplementationOnce(async () => {
+          memoryStore.delete(memory.id);
+          return [memory];
+        });
+        const result = await importNewer();
+        expect(result).toMatchObject({ imported: 0, updated: 0, skipped: 1, archived: 0 });
+        expect(result.results[0]).toMatchObject({ status: 'skipped', reason: 'deleted' });
+        expect(memoryStore.size).toBe(0);
+        expect((await readArchivedConversation('conv-1.json')).transcript).not.toContain('And 3+3?');
+      });
+
+      describe('with no archive of the imported revision on this machine', () => {
+        it('updates an unedited text, cut or not, and keeps the title', async () => {
+          for (const answer of ['4', 'x'.repeat(20000)]) {
+            memoryStore.clear();
+            const conv = sampleConversation();
+            conv.mapping.n2.message.content.parts = [answer];
+            const memory = await importFirst(conv);
+            await removeArchive();
+            const newer = newerConversation();
+            newer.mapping.n2.message.content.parts = [answer];
+            await importConversations(parseExport([newer]));
+            expect(memoryStore.get(memory.id).title).toBe('Hello world');
+            expect(memoryStore.get(memory.id).content).toContain('Messages: 3');
+          }
+        });
+
+        it.each([
+          ['on top', (content) => `My note.\n\n${content}`],
+          ['in the middle', (content) => content.replace('2+2', 'two plus two')],
+          ['below', (content) => `${content}\n\nMy note.`],
+        ])('keeps a text edited %s', async (_where, change) => {
+          const memory = await importFirst();
+          await removeArchive();
+          const content = change(memory.content);
+          edit(memory, { content });
+          await importNewer();
+          expect(memoryStore.get(memory.id).content).toBe(content);
+        });
+
+        // Archives do not sync: a peer's newer text arrives while this machine still has the older archive.
+        it('treats an archive of another revision as no archive', async () => {
+          const memory = await importFirst();
+            const content = memory.content.replace(/Updated: .*/, `Updated: ${new Date(1750000000 * 1000).toISOString()}`);
+          edit(memory, { content, sourceUpdatedAt: new Date(1750000000 * 1000).toISOString() });
+          await importNewer();
+          expect(memoryStore.get(memory.id).content).toContain('And 3+3?');
+          expect(memoryStore.get(memory.id).title).toBe('Hello world');
+        });
+      });
     });
   });
 

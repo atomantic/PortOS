@@ -70,7 +70,6 @@ import { assertFootageVideoModelsCapable, loadPoolEnv } from '../production/prod
 import { PRODUCTION_RESUMABLE_STATUSES } from '../production/productionRun.js';
 import {
   AUTONOMOUS_LIVE_STATUSES,
-  AUTONOMOUS_MAINTENANCE_STEP,
   AUTONOMOUS_STAGE_IDS,
   autonomousPool,
   autonomousProductionReviewer,
@@ -83,7 +82,7 @@ import {
   SUNO_LIMITS,
 } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { getProject } from '../projects/projects.js';
-import { isMaintenanceHold, maintenance } from '../../../lib/maintenanceAdmission.js';
+import { maintenance, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 import { isPerformanceScene, performanceCapability } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { applyProjectPatch } from '../projects/projectsLogic.js';
 import { openAttemptRevisionId } from '../production/autoReview.js';
@@ -106,7 +105,7 @@ import {
   park,
   parkReconcileFailure,
   settleChildStop,
-  resumeAfterMaintenance,
+  waitForMaintenance,
   dropMaintenanceWait,
   presentAutonomousRun,
   presentProjectAutonomousRun,
@@ -129,6 +128,7 @@ import {
 } from './autonomousStages.js';
 import {
   produceContinuation,
+  replayProduction,
   finishFromProduction,
   reconcileCastAndSets,
   reconcileFinalRender,
@@ -197,13 +197,8 @@ async function advance(projectId) {
         result = await executor({ project, run, save: (patch) => patchRun(projectId, () => patch) });
       } catch (err) {
         // A hold refused this stage's work: the run keeps its place and runs the stage again after it.
-        if (isMaintenanceHold(err) && maintenance.held()) {
-          let waiting = false;
-          await patchRun(projectId, (r) => {
-            waiting = ownsRunningRun(r, run);
-            return waiting ? stagePatch(r, stage, { status: 'running', error: null, step: AUTONOMOUS_MAINTENANCE_STEP }) : {};
-          });
-          if (waiting) resumeAfterMaintenance(projectId, () => advance(projectId));
+        if (refusedByHold(maintenance, err)) {
+          await waitForMaintenance(projectId, (r) => ownsRunningRun(r, run), () => advance(projectId), { stage });
           return;
         }
         // Recheck ownership inside the failure write, so an already queued stop/cancel wins.
@@ -740,7 +735,7 @@ async function resumeDelegatedProduction(projectId, run, { swapModels = false, l
     await finishFromProduction(projectId, adopt.id);
   } else if (adopt.status === 'awaiting-video' && !stillsApproved) {
     // Only approving the stills goes on to the clips; any other resume reviews them (again).
-    settleStills(projectId, run, adopt.id).catch((err) => parkReconcileFailure(projectId, err, `stills review of ${short(run.id)} failed`));
+    settleStills(projectId, run, adopt.id, replayProduction(projectId, adopt.id)).catch((err) => parkReconcileFailure(projectId, err, `stills review of ${short(run.id)} failed`));
   } else {
     // A footage run started before shots were composed by default renders its drafts from them.
     if (!rendersFromCode(project, run)) await ensureFootageComposition(projectId);

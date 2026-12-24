@@ -28,6 +28,8 @@ vi.mock('../lib/db.js', () => ({
     return { rows };
   }),
 }));
+const forgetSentPrompts = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./digitalTwin/tasteMemory.js', () => ({ forgetSentPrompts }));
 vi.mock('./userTimezone.js', () => ({
   getUserTimezone: vi.fn(async () => 'UTC'),
 }));
@@ -406,6 +408,14 @@ describe('aggregateTwinEvidence — erasure cascade', () => {
     expect(taste.interpretation).toBeUndefined();
     expect(taste.windows.month.listen.total).toBe(0);
     expect(taste.windows.month.watch.total).toBe(1);
+  });
+
+  it('forgets the saved taste prompts only when the erase removed something (#26116)', async () => {
+    await aggregateTwinEvidence({ now: laterNow });
+    await aggregateTwinEvidence({ now: eraseNow, erased: true, deleted: 0 });
+    expect(forgetSentPrompts).not.toHaveBeenCalled();
+    await aggregateTwinEvidence({ now: eraseNow, erased: true, deleted: 3 });
+    expect(forgetSentPrompts).toHaveBeenCalledTimes(1);
   });
 
   it('preserves observedClearedAt and post-erasure interpretation across subsequent normal recomputes', async () => {

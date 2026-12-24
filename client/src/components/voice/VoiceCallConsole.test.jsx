@@ -57,37 +57,35 @@ vi.mock('./AvatarChannelsPanel', () => ({
 
 import VoiceCallConsole from './VoiceCallConsole';
 
-function renderConsole(props = {}) {
-  return render(
-    <MemoryRouter>
-      <VoiceCallConsole
-        stage="idle"
-        history={[]}
-        scrollRef={{ current: null }}
-        interimTranscript=""
-        capturing={false}
-        handsFree={false}
-        canChangeMicMode
-        hotkey="Space"
-        draft=""
-        onDraft={vi.fn()}
-        onSend={vi.fn()}
-        onMic={vi.fn()}
-        onMode={vi.fn()}
-        onInterrupt={vi.fn()}
-        onEnd={vi.fn()}
-        onClear={vi.fn()}
-        voiceLabel="Piper"
-        llmProvider="ollama"
-        llmModel="auto"
-        onLlmSaved={vi.fn()}
-        agentDefaults={{}}
-        images={[]}
-        {...props}
-      />
-    </MemoryRouter>,
-  );
-}
+const consoleWith = (props = {}) => (
+  <MemoryRouter>
+    <VoiceCallConsole
+      stage="idle"
+      history={[]}
+      interimTranscript=""
+      capturing={false}
+      handsFree={false}
+      canChangeMicMode
+      hotkey="Space"
+      draft=""
+      onDraft={vi.fn()}
+      onSend={vi.fn()}
+      onMic={vi.fn()}
+      onMode={vi.fn()}
+      onInterrupt={vi.fn()}
+      onEnd={vi.fn()}
+      onClear={vi.fn()}
+      voiceLabel="Piper"
+      llmProvider="ollama"
+      llmModel="auto"
+      onLlmSaved={vi.fn()}
+      agentDefaults={{}}
+      images={[]}
+      {...props}
+    />
+  </MemoryRouter>
+);
+const renderConsole = (props) => render(consoleWith(props));
 
 describe('VoiceCallConsole', () => {
   beforeEach(() => {
@@ -119,6 +117,28 @@ describe('VoiceCallConsole', () => {
     fireEvent.click(screen.getByRole('button', { name: /Voice brain/ }));
     expect(tab).toHaveAttribute('aria-expanded', 'false');
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('leaves a reader who scrolled back in the log where they are while words arrive, until they send something (#26052)', () => {
+    const history = [{ role: 'user', text: 'first', at: 1 }];
+    const { rerender } = renderConsole({ history });
+    const well = screen.getByRole('log', { name: 'Transmission log' }).parentElement;
+    let height = 900;
+    Object.defineProperty(well, 'clientHeight', { value: 200 });
+    Object.defineProperty(well, 'scrollHeight', { get: () => height });
+    const show = (props) => { height += 20; rerender(consoleWith({ history, ...props })); };
+
+    show({ interimTranscript: 'some' });
+    expect(well.scrollTop).toBe(920);
+    well.scrollTop = 300;
+    fireEvent.scroll(well);
+    show({ interimTranscript: 'some words' });
+    show({ history: [...history, { role: 'assistant', text: 'second', at: 2 }] });
+    expect(well.scrollTop).toBe(300);
+
+    act(() => mocks.handsetProps.onSend());
+    show({ history: [...history, { role: 'user', text: 'mine', at: 3 }] });
+    expect(well.scrollTop).toBe(980);
   });
 
   it('shows server and app stage timings in the Transmission log while the timing toggle is on', () => {

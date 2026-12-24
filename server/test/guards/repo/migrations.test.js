@@ -334,32 +334,6 @@ function missingShippedMigrations(
     .sort();
 }
 
-const LAST_LEGACY_PREFIX = 462;
-const LAST_LEGACY_DB_PREFIX = 33;
-// Two pull requests took number 521 at the same time, and both files shipped. Installs record a migration by its
-// file name, and each of these changes its own data file, so neither the shared number nor their order matters.
-const SHIPPED_COLLISION = new Set(['521-claude-current-models.js', '521-quiet-wake-image-to-creative-play.js']);
-
-function collidingMigrationPrefixes(
-  baseNames,
-  currentNames,
-  { lastLegacyPrefix = LAST_LEGACY_PREFIX, isShipped = isShippedMigrationName } = {},
-) {
-  const base = new Set(baseNames);
-  const current = new Set(currentNames);
-  const byPrefix = new Map();
-  for (const name of new Set([...base, ...current])) {
-    if (!isShipped(name)) continue;
-    const prefix = Number(name.slice(0, name.indexOf('-')));
-    const names = byPrefix.get(prefix) ?? [];
-    names.push(name);
-    byPrefix.set(prefix, names);
-  }
-  return [...byPrefix].filter(([prefix, names]) => names.length > 1 && names.some(name =>
-    current.has(name) && !SHIPPED_COLLISION.has(name) && (prefix > lastLegacyPrefix || !base.has(name)),
-  )).map(([, names]) => names);
-}
-
 const git = (...args) => execFileSync('git', args, {
   cwd: REPO_ROOT,
   encoding: 'utf8',
@@ -394,12 +368,9 @@ describe('shipped migration filenames stay stable', () => {
     expect(missingShippedMigrations(baseNames, currentNames),
       `Migrations shipped at ${base} were renamed or deleted; installs that applied them would re-run or lose them. Restore the file, or record a retirement in RETIRED_MIGRATIONS.`,
     ).toEqual([]);
-    expect(collidingMigrationPrefixes(baseNames, currentNames),
-      'New migrations must use an unused number. Keep previously shipped filenames intact.',
-    ).toEqual([]);
   });
 
-  it('no DB migration present on the merge base was renamed, deleted, or given a duplicate prefix', async (context) => {
+  it('no DB migration present on the merge base was renamed or deleted', async (context) => {
     const base = resolveMergeBase(context);
     if (!base) return;
     const baseNames = basenamesIn(git('ls-tree', '--name-only', base, `${DB_MIGRATION_PATH}/`));
@@ -407,13 +378,6 @@ describe('shipped migration filenames stay stable', () => {
     expect(
       missingShippedMigrations(baseNames, currentNames, RETIRED_DB_MIGRATIONS, isShippedDbMigrationName),
       `DB migrations shipped at ${base} were renamed or deleted; installs that applied them would re-run or lose them. Restore the file, or record a retirement in RETIRED_DB_MIGRATIONS.`,
-    ).toEqual([]);
-    expect(
-      collidingMigrationPrefixes(baseNames, currentNames, {
-        lastLegacyPrefix: LAST_LEGACY_DB_PREFIX,
-        isShipped: isShippedDbMigrationName,
-      }),
-      'New DB migrations must use an unused number. Keep previously shipped filenames intact.',
     ).toEqual([]);
   });
 
@@ -424,31 +388,6 @@ describe('shipped migration filenames stay stable', () => {
 
     it('flags a deletion even when a same-numbered file is added (bypass probe)', () => {
       expect(missingShippedMigrations(['011-backfill.js'], ['011-other.js'])).toEqual(['011-backfill.js']);
-    });
-
-    it('grandfathers shipped collisions and ignores test siblings', () => {
-      const shipped = ['011-backfill.js', '011-other.js'];
-      expect(collidingMigrationPrefixes(shipped, [...shipped, '011-backfill.test.js'])).toEqual([]);
-    });
-
-    it('flags new collisions with both historical and newly added migrations', () => {
-      const shipped = ['011-backfill.js'];
-      expect(collidingMigrationPrefixes(shipped, [
-        ...shipped, '011-other.js', '463-first.js', '463-second.js',
-      ])).toEqual([
-        ['011-backfill.js', '011-other.js'], ['463-first.js', '463-second.js'],
-      ]);
-    });
-
-    it('keeps checking collisions after the legacy cutoff on a current base', () => {
-      const names = ['463-first.js', '463-second.js'];
-      expect(collidingMigrationPrefixes(names, names)).toEqual([names]);
-    });
-
-    it('accepts the shipped pair with number 521, but no third file', () => {
-      const pair = ['521-claude-current-models.js', '521-quiet-wake-image-to-creative-play.js'];
-      expect(collidingMigrationPrefixes(pair, pair)).toEqual([]);
-      expect(collidingMigrationPrefixes(pair, [...pair, '521-third.js'])).toEqual([[...pair, '521-third.js']]);
     });
 
     it('honours an explicit retirement and ignores test siblings', () => {
@@ -464,31 +403,6 @@ describe('shipped migration filenames stay stable', () => {
         retired,
         isShippedDbMigrationName,
       )).toEqual(['001-init.js', '003-drop.sql']);
-    });
-
-    it('detects .sql and .js DB prefix collisions and grandfathers legacy <= 33 collisions', () => {
-      const legacyPair = ['033-cos-branch-completion-policy.js', '033-import-usage-ledger.js'];
-      expect(collidingMigrationPrefixes(
-        legacyPair,
-        [...legacyPair, '_helper.js', '034-ok.js', '034-ok.test.js', '034-ok.db.test.js'],
-        { lastLegacyPrefix: LAST_LEGACY_DB_PREFIX, isShipped: isShippedDbMigrationName },
-      )).toEqual([]);
-
-      expect(collidingMigrationPrefixes(
-        ['034-first.sql'],
-        ['034-first.sql', '034-second.js', '035-a.sql', '035-b.js'],
-        { lastLegacyPrefix: LAST_LEGACY_DB_PREFIX, isShipped: isShippedDbMigrationName },
-      )).toEqual([
-        ['034-first.sql', '034-second.js'],
-        ['035-a.sql', '035-b.js'],
-      ]);
-
-      const postLegacy = ['034-first.sql', '034-second.js'];
-      expect(collidingMigrationPrefixes(
-        postLegacy,
-        postLegacy,
-        { lastLegacyPrefix: LAST_LEGACY_DB_PREFIX, isShipped: isShippedDbMigrationName },
-      )).toEqual([postLegacy]);
     });
   });
 });

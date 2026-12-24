@@ -17,8 +17,9 @@
 import { getSettings } from '../settings.js';
 import { getImageModels } from '../../lib/mediaModels.js';
 import { getSetupCheck } from './setup.js';
-import { isFlux2VenvHealthy, FLUX2_VENV_DEFAULT } from '../../lib/pythonSetup.js';
+import { isFlux2VenvHealthy, FLUX2_KV_PIPELINE_CLASS, FLUX2_VENV_DEFAULT } from '../../lib/pythonSetup.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from './modes.js';
+import { isFlux2 } from '../../lib/runners.js';
 import { IMAGE_RUNTIME, IMAGE_RUNTIME_LABELS, IMAGE_RUNTIME_READINESS, IMAGE_RUNTIME_REMEDY, imageRuntimeFor as imageRuntimeIdFor } from '../../lib/image/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 
@@ -91,7 +92,19 @@ export async function diagnoseLocalRuntime({ modelId: requestedModelId, settings
     // binary, and treating that as ready is how a deck render ended up reporting
     // a bare `Exit code 1`. Memoized in pythonSetup so ordinary status polls do
     // not repeatedly import torch.
-    const healthy = await isFlux2VenvHealthy(model.pipelineClass).then((value) => value).catch(() => null);
+    const [healthy, referenceEditing] = await Promise.all([
+      isFlux2VenvHealthy(model.pipelineClass).then((value) => value).catch(() => null),
+      isFlux2(model) ? isFlux2VenvHealthy(FLUX2_KV_PIPELINE_CLASS).catch(() => null) : null,
+    ]);
+    // Single-image renders work without the reference-editing pipeline, so the
+    // runtime stays ready and only offers the update.
+    if (healthy === true && referenceEditing === false) {
+      return verdict({
+        readiness: READY,
+        reason: `Reference-image editing needs a runtime update (${FLUX2_KV_PIPELINE_CLASS})`,
+        remedy: { kind: IMAGE_RUNTIME_REMEDY.INSTALL_TORCH_VENV, label: 'Update runtime', venvPath: FLUX2_VENV_DEFAULT },
+      });
+    }
     if (healthy === true) return verdict({ readiness: READY });
     if (healthy === false) {
       // Distinguish "no runtime" from "runtime is there but too old for THIS

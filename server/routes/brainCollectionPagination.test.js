@@ -269,11 +269,11 @@ describe('Brain collection pagination (synthetic thousands-record fixtures)', ()
       expect(titles).toContain('Target Query Memory 1433');
     });
 
-    it('preserves legacy unpaginated array response for callers without cursor or search', async () => {
+    it('returns the first page of 50 to callers without cursor, search or limit', async () => {
       const res = await request(app).get('/api/brain/memories');
       expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      expect(res.body).toHaveLength(1500); // Legacy returns all records
+      expect(res.body).toMatchObject({ total: 1500, limit: 50, offset: 0 });
+      expect(res.body.memories).toHaveLength(50);
     });
 
     it('preserves legacy limit/offset envelope for callers passing limit/offset without cursor or search', async () => {

@@ -202,7 +202,8 @@ export const panel = (key) => within(screen.getByRole('tabpanel', { name: PANELS
 
 // The header has no landmark role; its bar is the only one on the page.
 const header = () => within(document.querySelector('.port-studio-bar'));
-export const saveScriptButton = () => header().getByRole('button', { name: 'Save script' });
+// Shown only while there are unsaved changes.
+export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
 export const saveScript = () => fireEvent.click(saveScriptButton());
 export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
@@ -229,6 +230,8 @@ export const fullCutButton = () => header().getByRole('button', { name: 'Prepare
 export const exportButtons = () => header().getAllByRole('button', { name: 'Export timeline (.otio)' });
 export const cutLink = (name) => header().getByRole('link', { name: `Open ${name}` });
 export const staleBadges = () => header().queryAllByText('Stale');
+// One side of the Shot editor's take comparison, 'Left' or 'Right'.
+export const compareSide = (dialog, side) => within(dialog.getByRole('region', { name: `${side} take` }));
 export const screenplay = () => within(screen.getByRole('region', { name: 'Screenplay' }));
 export const shotText = (id = 'pier') => screenplay().getByLabelText(`Shot ${id} text`);
 export const editButton = () => screenplay().getByRole('button', { name: 'Edit shot pier' });

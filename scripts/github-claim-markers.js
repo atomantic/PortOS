@@ -5,11 +5,23 @@ import { CONTRIBUTOR_LABELS, IN_PROGRESS_LABEL } from '../server/lib/dispatchLab
 import { claimIssueNumber } from '../server/lib/issueClaimEvidence.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { readGithubClaimIssueNumbers } from './github-claim-pr-work.js';
+import { retryWithBackoff } from '../server/lib/retryWithBackoff.js';
 
 const execFileAsync = promisify(execFile);
 const run = async (command, args) => (await execFileAsync(command, args, {
   timeout: 30_000, maxBuffer: 10 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
 })).stdout.trim();
+
+// Linked worktrees share one .git/config, so a write can meet another process's config.lock.
+// Only that error is retried; six concurrent claims settle well within the total pause (~2.3 s plus jitter).
+const CONFIG_LOCK_ERROR = /could not lock config file/;
+// `git config --unset` exits 5 when the key is already absent: the goal state, not a failure.
+const CONFIG_KEY_ABSENT_EXIT = 5;
+const retryConfigLock = task => retryWithBackoff(task, {
+  attempts: 6,
+  delayFn: attempt => Math.min(800, 100 * 2 ** attempt) + Math.floor(Math.random() * 100),
+  retryIf: error => CONFIG_LOCK_ERROR.test(error?.stderr ?? ''),
+});
 
 function claimState(raw) {
   const { state, assignees, labels } = JSON.parse(raw);
@@ -30,35 +42,45 @@ const parked = issue => !issue.open || issue.labels.has('blocked') || issue.labe
 async function markClaim(host, repo, issueNumber) {
   const issue = Number(issueNumber);
   if (!/^[\w.-]+$/.test(host || '') || !/^[\w.-]+\/[\w.-]+$/.test(repo || '') ||
-    !/^[1-9]\d*$/.test(issueNumber || '') || !Number.isSafeInteger(issue)) return 'invalid-claim-target';
+    !/^[1-9]\d*$/.test(issueNumber || '') || !Number.isSafeInteger(issue)) return { reason: 'invalid-claim-target' };
 
   const repoSpec = `${host}/${repo}`;
   const branch = `claim/issue-${issueNumber}`;
   const git = (...args) => run('git', args);
   const gh = (...args) => run('gh', args);
+  // Returns null once the key reads back as true, else the command a person can run to set it.
+  const storeKey = async () => {
+    await retryConfigLock(() => git('config', markedKey, 'true')).catch(() => null);
+    return await git('config', '--get', markedKey).catch(() => '') === 'true'
+      ? null : `ownership key not stored; run: git config ${markedKey} true`;
+  };
+  // Returns null once the key is gone, else the command that removes it.
+  const forget = () => retryConfigLock(() => git('config', '--unset', markedKey)).then(() => null, error => (
+    error?.code === CONFIG_KEY_ABSENT_EXIT ? null : `ownership key not removed; run: git config --unset ${markedKey}`));
   const readIssue = () => gh('issue', 'view', issueNumber, '--repo', repoSpec, '--json', 'state,assignees,labels').then(claimState);
   const edit = (...args) => gh('issue', 'edit', issueNumber, '--repo', repoSpec, ...args);
 
-  if (await git('symbolic-ref', '--quiet', '--short', 'HEAD') !== branch) return 'wrong-claim-checkout';
+  if (await git('symbolic-ref', '--quiet', '--short', 'HEAD') !== branch) return { reason: 'wrong-claim-checkout' };
   const me = (await gh('api', '--hostname', host, 'user', '--jq', '.login')).toLowerCase();
-  if (!/^[\w-]+$/.test(me)) return 'forge-account-unavailable';
+  if (!/^[\w-]+$/.test(me)) return { reason: 'forge-account-unavailable' };
 
   // Branch-scoped, so it disappears with the branch: proof that this checkout wrote the markers.
   const markedKey = `branch.${branch}.portosClaimMarked`;
   const soleOwner = state => state.assignees.length === 1 && state.assignees[0] === me;
 
   const before = await readIssue();
+  let keyNote = null;
   const ownMarkers = !parked(before) && before.labels.has(IN_PROGRESS_LABEL) && soleOwner(before) &&
     await git('config', '--get', markedKey).catch(() => '') === 'true';
   if (!ownMarkers) {
     // An existing assignment by the same login may belong to another install.
-    if (parked(before) || before.assignees.length || before.labels.has(IN_PROGRESS_LABEL)) return 'preexisting-claim-or-ineligible';
+    if (parked(before) || before.assignees.length || before.labels.has(IN_PROGRESS_LABEL)) return { reason: 'preexisting-claim-or-ineligible' };
     try {
       await edit('--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL);
     } catch {
-      return 'claim-marker-write-failed';
+      return { reason: 'claim-marker-write-failed' };
     }
-    await git('config', markedKey, 'true').catch(() => null);
+    keyNote = await storeKey();
   }
 
   // Competing work or a readback mismatch means another worker is involved: leave the tracker alone (#23543).
@@ -82,41 +104,42 @@ async function markClaim(host, repo, issueNumber) {
     }
     return { after };
   };
-  const forget = () => git('config', '--unset', markedKey).catch(() => null);
   // Undo our own write, but only while a fresh read still shows this account alone.
   const release = async () => {
-    if (!soleOwner(await readIssue())) return false;
+    if (!soleOwner(await readIssue())) return null;
     await edit('--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL);
-    await forget();
-    return true;
+    return { keyNote: await forget() };
   };
 
   const { after, reason, unread } = await verify()
     .catch(() => ({ reason: 'claim-evidence-unavailable', unread: true }));
-  if (unread && !await release().catch(() => false)) {
-    return `${reason}; claim markers left in place, release unconfirmed`;
+  const freed = unread ? await release().catch(() => null) : null;
+  if (unread && !freed) {
+    return { reason: `${reason}; claim markers left in place, release unconfirmed` };
   }
   if (reason) {
     // Another worker is involved: a later run must not treat their markers as ours.
-    if (!unread) await forget();
-    return reason;
+    const forgotNote = unread ? freed.keyNote : await forget();
+    return { reason: forgotNote ? `${reason}; ${forgotNote}` : reason };
   }
 
   // Invitations are independent of ownership and are retired only after verification.
   for (const label of CONTRIBUTOR_LABELS) {
     if (after.labels.has(label)) await edit('--remove-label', label).catch(() => null);
   }
-  return null;
+  return { reason: null, note: keyNote };
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
   const [host, repo, issueNumber] = process.argv.slice(2);
-  const result = await markClaim(host, repo, issueNumber).catch(() => 'claim-evidence-unavailable');
+  const { reason, note } = await markClaim(host, repo, issueNumber)
+    .catch(() => ({ reason: 'claim-evidence-unavailable' }));
   const target = /^[1-9]\d*$/.test(issueNumber || '') ? ` #${issueNumber}` : '';
-  if (result) {
-    console.log(`yielded candidate${target} (${result})`);
+  if (reason) {
+    console.log(`yielded candidate${target} (${reason})`);
     process.exitCode = 1;
   } else {
-    console.log(`claimed${target}`);
+    // A kept claim whose key could not be stored still exits 0; the note gives the command that sets it.
+    console.log(`claimed${target}${note ? ` (${note})` : ''}`);
   }
 }

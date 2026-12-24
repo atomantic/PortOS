@@ -187,7 +187,7 @@ Use {portosApiUrl} as the base URL for the paths below. Supply the authenticated
 ## Phase 1 — Triage
 
 1. Call GET /api/apps to find the app config for {appName} (match by name or repoPath)
-2. Get the app's JIRA config: jira.instanceId and jira.projectKey
+2. Get the app's JIRA config. Require jira.enabled, jira.instanceId and jira.projectKey; otherwise exit cleanly, because an integration that is turned off keeps its settings
 3. Call GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey to get tickets assigned to me in current sprint
 4. For each ticket, evaluate what needs to be done next:
    a) Needs clarification or better requirements? Create a Review Hub todo via POST /api/review/todo with title "[TICKET-KEY] Needs clarification" and description listing the questions

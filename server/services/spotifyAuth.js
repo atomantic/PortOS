@@ -167,13 +167,17 @@ async function eraseSpotifyAccountData({ allowResync = false } = {}) {
   });
   const { eraseEvents } = await import('./humanActivity.js');
   const { deleted, days } = await eraseEvents({ source: 'spotify', allowResync });
-  if (days?.length) {
-    const { refreshDigestsAfterErase } = await import('./activityDigest.js');
-    await refreshDigestsAfterErase(days);
+  try {
+    if (days?.length) {
+      const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+      await refreshDigestsAfterErase(days);
+    }
+  } finally {
+    // The erasure stamp stops a paired machine's older copy from restoring the taste evidence.
+    // Also after a failed refresh: a retry erases no events, so it would keep the saved prompts.
+    const { aggregateTwinEvidence } = await import('./twinEnrichment.js');
+    await aggregateTwinEvidence({ erased: true, deleted });
   }
-  // The erasure stamp stops a paired machine's older copy from restoring the taste evidence.
-  const { aggregateTwinEvidence } = await import('./twinEnrichment.js');
-  await aggregateTwinEvidence({ erased: true });
   return { deleted };
 }
 

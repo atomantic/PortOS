@@ -49,7 +49,6 @@ const PAYLOAD_FIELDS = [
   ['prReviewerAuthors', ['prReviewerAuthors'], f => f.prReviewerAuthors.split(/[,\s]+/).filter(Boolean)],
   ['trustedIssueAuthors', ['trustedIssueAuthors'], f => f.trustedIssueAuthors.split(/[,\s]+/).filter(Boolean)],
   ['publishQualitySnapshot', ['publishQualitySnapshot'], f => f.publishQualitySnapshot],
-  ['skillDiscovery', ['skillDiscovery'], f => f.skillDiscovery],
   // Empty string clears it, so audits fall back to the repository's docs.
   ['deploymentModel', ['deploymentModel'], f => trim(f.deploymentModel)],
   ['defaultUseWorktree', ['defaultUseWorktree', 'defaultOpenPR'], f => f.defaultUseWorktree],
@@ -58,12 +57,13 @@ const PAYLOAD_FIELDS = [
   ['mergeHandoffMinQueuedRuns', ['mergeHandoffMinQueuedRuns'], f => (trim(f.mergeHandoffMinQueuedRuns) ? Number(trim(f.mergeHandoffMinQueuedRuns)) : null)],
   ['featureOverrides', ['featureOverrides'], f => f.featureOverrides],
   ['featurePriorities', ['featurePriorities'], f => fromPriorityRows(f.featurePriorities)],
-  ['datadog', ['datadogEnabled', 'datadogInstanceId', 'datadogServiceName', 'datadogEnvironment'], f => (f.datadogEnabled ? {
-    enabled: true,
+  // The server replaces the whole object, so the settings are sent while DataDog is off too.
+  ['datadog', ['datadogEnabled', 'datadogInstanceId', 'datadogServiceName', 'datadogEnvironment'], f => ({
+    enabled: f.datadogEnabled,
     instanceId: f.datadogInstanceId || undefined,
     serviceName: f.datadogServiceName || undefined,
     environment: f.datadogEnvironment || undefined
-  } : { enabled: false })],
+  })],
 ];
 
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
