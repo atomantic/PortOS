@@ -5,10 +5,13 @@ import toast from '../components/ui/Toast';
 import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
+import useMediaCollectionList from '../hooks/useMediaCollectionList';
+import useUrlParams from '../hooks/useUrlParams';
 import { useSocketEvent } from '../hooks/useSocketEvent.js';
 import useSingleFlight from '../hooks/useSingleFlight.js';
 import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import { UNSORTED_ID } from '../lib/unsorted';
 import { arrayMove } from '../lib/dnd/sortable.js';
 import { libraryAudioName } from '../lib/formatters';
 import { historySourceDuration, imageLabel, laneKey, segmentName, shortName, timelinePatch, withKeys } from '../lib/videoTimelineModel';
@@ -106,11 +109,17 @@ export function useTimelineProjectData(projectId) {
     },
   });
   const [libraryTab, setLibraryTab] = useState('clips');
+  const [searchParams, updateParams] = useUrlParams();
+  const { collections, state: collectionsState } = useMediaCollectionList();
+  const chosenId = searchParams.get('collection') || '';
+  // A deleted collection falls back to all media.
+  const collectionId = collectionsState === 'ready' && chosenId !== UNSORTED_ID && !collections.some((c) => c.id === chosenId) ? '' : chosenId;
+  const setCollectionId = useCallback((id) => updateParams({ collection: id }, { replace: true }), [updateParams]);
   const clips = useGalleryPage(
-    { kind: 'video', hidden: false, compact: true, excludeTimelineRenders: true, q: clipQuery.trim() },
+    { kind: 'video', hidden: false, compact: true, excludeTimelineRenders: true, q: clipQuery.trim(), collectionId: collectionId || undefined },
     { media: true, enabled: libraryTab === 'clips' },
   );
-  const stills = useGalleryPage({ q: imageQuery }, { enabled: libraryTab === 'stills' });
+  const stills = useGalleryPage({ q: imageQuery, collectionId: collectionId || undefined }, { enabled: libraryTab === 'stills' });
   // Local input draft. Editing the canonical state on every keystroke makes the
   // rename onBlur-vs-canonical comparison always-equal.
   const [nameDraft, setNameDraft] = useState('');
@@ -655,7 +664,7 @@ export function useTimelineProjectData(projectId) {
     isBedMissing,
     bedName,
     library: {
-      libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
+      libraryTab, setLibraryTab, collections, collectionId, setCollectionId, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
       usedClipIds, musicTracks, musicStatus, retryMusic,
       addClip, addStill, addOverlay, addBed,
     },

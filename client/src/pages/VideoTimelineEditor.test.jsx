@@ -77,6 +77,8 @@ const api = vi.hoisted(() => ({
   listClips: vi.fn(),
   listHistory: vi.fn(),
   listMusic: vi.fn(),
+  listImages: vi.fn(),
+  collections: [],
 }));
 
 vi.mock('../services/apiTracks.js', () => ({
@@ -84,7 +86,8 @@ vi.mock('../services/apiTracks.js', () => ({
 }));
 
 vi.mock('../services/apiImageVideo', () => ({
-  listImageGalleryPage: async ({ limit, offset }) => ({ items: api.gallery.slice(offset, offset + limit), total: api.gallery.length, offset, limit }),
+  listImageGalleryPage: (...args) => api.listImages(...args),
+  listMediaCollectionSummaries: async () => api.collections,
   listMediaGalleryPage: (...args) => api.listClips(...args),
   getVideoHistoryByIds: (...args) => api.getVideoHistoryByIds(...args),
   getTimelineProject: (...args) => api.getTimelineProject(...args),
@@ -135,6 +138,8 @@ beforeEach(() => {
     return { items: matches.slice(offset, offset + limit).map(data => ({ kind: 'video', data })), total: matches.length, offset, limit };
   });
   api.getVideoHistoryByIds.mockReset().mockImplementation(async ids => api.history.filter(clip => ids.includes(clip.id)));
+  api.collections = [];
+  api.listImages.mockReset().mockImplementation(async ({ limit, offset }) => ({ items: api.gallery.slice(offset, offset + limit), total: api.gallery.length, offset, limit }));
   api.listMusic.mockReset().mockImplementation(async () => api.music);
   api.getTimelineProject.mockReset().mockImplementation(async () => api.project);
   api.getGalleryImages.mockReset().mockImplementation(async (filenames) => {
@@ -146,12 +151,12 @@ beforeEach(() => {
   api.cancelTimelineRender.mockReset().mockResolvedValue({ ok: true });
 });
 
-const renderEditorRoute = ({ strict = false } = {}) => {
+const renderEditorRoute = ({ strict = false, search = '' } = {}) => {
   const router = createMemoryRouter([
     { path: '/media/timeline/:projectId', element: <VideoTimelineEditor /> },
     { path: '/media/timeline', element: <div>Project index</div> },
     { path: '/media/history', element: <div>Media History</div> },
-  ], { initialEntries: ['/media/timeline/p1'] });
+  ], { initialEntries: [`/media/timeline/p1${search}`] });
   const provider = <RouterProvider router={router} />;
   return { ...render(strict ? <StrictMode>{provider}</StrictMode> : provider), router };
 };
@@ -1422,6 +1427,52 @@ describe('paged Clips library', () => {
     await waitFor(() => expect(api.listClips).toHaveBeenLastCalledWith({ ...filters, q: 'Ocean' }, { silent: true }));
     expect(await library.findByText('Ocean horizon')).toBeInTheDocument();
     expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(1);
+  });
+
+  it('narrows clips and stills to one collection, keeps the choice in the address, and offers all media when it is empty', async () => {
+    api.collections = [{ id: 'col-b', name: 'Second film' }, { id: 'col-a', name: 'First film' }];
+    const view = renderEditorRoute();
+    await awaitPageLoaded('Loading timeline project');
+    const library = within(document.getElementById('timeline-library'));
+    const select = await library.findByRole('combobox', { name: 'Filter by collection' });
+    expect([...select.options].map((option) => option.text)).toEqual(['All media', 'Unsorted', 'First film', 'Second film']);
+    expect(api.listClips.mock.lastCall[0].collectionId).toBeUndefined();
+
+    fireEvent.change(select, { target: { value: 'col-a' } });
+    await waitFor(() => expect(api.listClips).toHaveBeenLastCalledWith(expect.objectContaining({ collectionId: 'col-a', excludeTimelineRenders: true }), { silent: true }));
+    expect(view.router.state.location.search).toBe('?collection=col-a');
+    expect(view.router.state.historyAction).toBe('REPLACE');
+
+    fireEvent.click(library.getByRole('tab', { name: 'Stills' }));
+    await waitFor(() => expect(api.listImages).toHaveBeenLastCalledWith(expect.objectContaining({ collectionId: 'col-a' }), { silent: true }));
+    fireEvent.click(library.getByRole('tab', { name: 'Audio' }));
+    expect(library.queryByRole('combobox', { name: 'Filter by collection' })).toBeNull();
+
+    api.catalog = [];
+    fireEvent.click(library.getByRole('tab', { name: 'Clips' }));
+    expect(await library.findByText('No clips in “First film”.')).toBeInTheDocument();
+    fireEvent.change(library.getByRole('textbox', { name: 'Search clips' }), { target: { value: 'Ocean' } });
+    expect(await library.findByText('No clips match your search in “First film”.')).toBeInTheDocument();
+    api.catalog = null;
+    fireEvent.change(library.getByRole('textbox', { name: 'Search clips' }), { target: { value: '' } });
+    fireEvent.click(library.getByRole('button', { name: 'All media' }));
+    expect(view.router.state.location.search).toBe('');
+    expect(library.getByRole('combobox', { name: 'Filter by collection' })).toHaveFocus();
+    expect(await library.findByText('A dramatic sunrise')).toBeInTheDocument();
+  });
+
+  it('opens on the collection in the address, and on all media when that one was deleted', async () => {
+    api.collections = [{ id: 'col-a', name: 'First film' }];
+    const { unmount } = renderEditorRoute({ search: '?collection=col-a' });
+    await awaitPageLoaded('Loading timeline project');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Filter by collection' })).toHaveValue('col-a'));
+    expect(api.listClips.mock.calls.map(([filters]) => filters.collectionId)).toEqual(['col-a']);
+    unmount();
+
+    renderEditorRoute({ search: '?collection=gone' });
+    await awaitPageLoaded('Loading timeline project');
+    await waitFor(() => expect(api.listClips.mock.lastCall[0].collectionId).toBeUndefined());
+    expect(await screen.findByRole('combobox', { name: 'Filter by collection' })).toHaveValue('');
   });
 
   it('hydrates clip metadata and playback duration independently of the visible page', async () => {
