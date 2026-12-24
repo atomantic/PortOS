@@ -176,6 +176,19 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
   }, 60000);
 
   // Protects both stage placement and selective invalidation through the public plan/render boundary.
+  it('renders a shot again after its clip file was replaced under the same name', async () => {
+    const saved = fixture.clips;
+    const path = join(media, 'replaced.mp4');
+    writeFileSync(path, 'first upload');
+    fixture.clips = [saved[0], saved[1], { ...saved[2], videoPath: path }];
+    try {
+      const before = await planShotSegments(project());
+      writeFileSync(path, 'a second upload');
+      const after = await planShotSegments(project());
+      expect(after.segments.map((s, i) => s.path === before.segments[i].path)).toEqual([true, true, false]);
+    } finally { fixture.clips = saved; }
+  });
+
   it('draws steady cards only in overlapping song look stages, or after a frame hold', async () => {
     const titleCard = { title: 'Song', style: 'mtv', startSec: 0, endSec: 0.75 };
     const input = project({ id: 'steady-title-segments', filmLook: { preset: 'vhs', grain: 0.4 }, titleCard });
@@ -763,6 +776,26 @@ describe('renderSegment after a cancel', () => {
     second.release(true);
     await expect(retry).resolves.toBe(segment.path);
     expect(segmentRendering(segment)).toBe(false);
+  });
+
+  it('goes on for the final render when the shot card that shares it is canceled', async () => {
+    const dir = join(ROOT(), 'cancel-shared');
+    mkdirSync(dir, { recursive: true });
+    const segment = { sceneId: 'scene-shared', startSec: 0, look: { id: 'look' }, ownLook: true, basePath: join(dir, 'base.mp4'), path: join(dir, 'final.mp4') };
+    writeFileSync(segment.basePath, 'base');
+    const plan = { dir, project: { id: 'p' } };
+    const look = deferred();
+    applyFilmLookFinish.mockReset();
+    applyFilmLookFinish.mockReturnValueOnce(look.promise);
+    const card = new AbortController();
+    const canceled = renderSegment(plan, segment, { signal: card.signal });
+    const final = renderSegment(plan, segment);
+    await vi.waitFor(() => expect(applyFilmLookFinish).toHaveBeenCalledOnce());
+    card.abort();
+    await expect(canceled).rejects.toMatchObject({ code: 'CANCELED' });
+    expect(applyFilmLookFinish.mock.calls[0][0].signal.aborted).toBe(false);
+    look.release(true);
+    await expect(final).resolves.toBe(segment.path);
   });
 
   it.skipIf(!hasFfmpeg)('stamps every rendering event of one attempt with the same startedAt', async () => {
