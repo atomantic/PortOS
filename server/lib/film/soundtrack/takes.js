@@ -8,8 +8,8 @@ export const FILM_TAKES_MAX = 24;
 /** Where a take came from. Provider and model live on the take's `generation`. */
 export const FILM_AUDIO_ORIGINS = ['microphone', 'file', 'library', 'generated', 'synth', 'supercollider'];
 
-// Everything that belongs to the audio itself. The rest of a track (role, id, anchor, offset, length, gain, mute) is its place in the mix.
-const TAKE_FIELDS = ['filename', 'label', 'origin', 'durationSec', 'source', 'lines', 'runwayCue', 'generation'];
+// Everything that belongs to the audio itself: Follow shots maps this one file onto the shots. The rest of a track (role, id, anchor, offset, length, gain, mute) is its place in the mix.
+const TAKE_FIELDS = ['filename', 'label', 'origin', 'durationSec', 'source', 'lines', 'runwayCue', 'generation', 'followShots'];
 const LENGTH_SLACK_SEC = 0.05;
 
 const takeOf = (value) => Object.fromEntries(TAKE_FIELDS.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]));
