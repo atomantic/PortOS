@@ -15,6 +15,8 @@ import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 
 // Extra pictures to draw from (a place, a prop, a face) beside the edited image.
 export const QUICK_EDIT_MAX_REFERENCES = 3;
+// Instructions typed but not sent, by item key: Next, Previous and closing the viewer must not drop the text.
+const unsentInstructions = new Map();
 const thumbUrl = (filename) => `/data/images/${encodeURIComponent(filename)}`;
 
 /**
@@ -25,7 +27,11 @@ const thumbUrl = (filename) => `/data/images/${encodeURIComponent(filename)}`;
  * `referenceChoices` are the viewer's other items, offered first.
  */
 export default function QuickImageEdit({ item, onDone, generateParams, referenceChoices = [] }) {
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(() => unsentInstructions.get(item.key) ?? '');
+  const editInstruction = (text) => {
+    setInstruction(text);
+    if (item.key) unsentInstructions.set(item.key, text);
+  };
   // Blank keeps the install's current image render; a choice routes this one edit to that backend/model.
   const [editModel, setEditModel] = useState('');
   const editChoices = useImageEditChoices();
@@ -72,6 +78,7 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
     });
     setBusy(false);
     if (!result) return;
+    unsentInstructions.delete(item.key);
     toast.success(result.mode === IMAGE_GEN_MODE.EXTERNAL ? 'Edit complete' : result.position ? `Edit queued #${result.position}` : 'Edit queued');
     onDone?.(result, { instruction, item });
   };
@@ -84,7 +91,7 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
         data-panel-focus
         rows={2}
         value={instruction}
-        onChange={(e) => setInstruction(e.target.value)}
+        onChange={(e) => editInstruction(e.target.value)}
         onKeyDown={(e) => {
           // Enter sends, Shift+Enter breaks the line; an IME's Enter only commits its text.
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
