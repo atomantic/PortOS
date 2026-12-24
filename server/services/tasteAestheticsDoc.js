@@ -63,10 +63,10 @@ async function restoreAestheticsBytes(targetPath, previousContent) {
 
 export const appendToAestheticsDoc = (...args) => publishAestheticsDoc(() => appendToAestheticsFile(...args));
 
-async function appendToAestheticsFile(sectionId, config, questionText, answer) {
+async function appendToAestheticsFile(config, questionText, answer, blocks) {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
   const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? `${TITLE}\n\n`;
-  const content = insertAnswer(current, config.label, questionText, answer);
+  const content = insertAnswer(current, config.label, questionText, answer, blocks);
   if (content === current) return false;
   await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
   return true;
@@ -75,8 +75,27 @@ async function appendToAestheticsFile(sectionId, config, questionText, answer) {
 /** Index of `heading` standing as a whole line, or -1. */
 const headingIndex = (text, heading) => text.search(new RegExp(`^${escapeRegExp(heading)}[ \t\r]*$`, 'm'));
 
-/** `document` with the block of one answer under its section heading. */
-function insertAnswer(document, label, questionText, answer) {
+/** The `{ question, answer }` of each stored answer in the given `sections` maps. */
+export const answerBlocks = (...sectionMaps) => sectionMaps.flatMap((sections) => Object.entries(sections ?? {}))
+  .flatMap(([sectionId, section]) => (Array.isArray(section?.responses) ? section.responses : [])
+    .filter((response) => typeof response?.answer === 'string' && response.answer)
+    .map((response) => ({ question: resolveQuestionText(sectionId, response), answer: response.answer })));
+
+/**
+ * `text` with each answer of `blocks` under its question heading blanked at the same length, so the
+ * `## ` and `### ` lines of an answer are not read as headings. Indexes hold for `text` too.
+ */
+function maskAnswers(text, blocks) {
+  // Longest first: one answer can be the first lines of another.
+  return [...blocks].sort((a, b) => b.answer.length - a.answer.length).reduce((masked, { question, answer }) => {
+    const body = answer.split(/\r?\n/).map(escapeRegExp).join('\\r?\\n');
+    const block = new RegExp(`(^### ${escapeRegExp(question)}\\r?\\n\\r?\\n)(${body})(?=\\r?$)`, 'gm');
+    return masked.replace(block, (_, heading, found) => heading + '_'.repeat(found.length));
+  }, text);
+}
+
+/** `document` with the block of one answer under its section heading. `blocks` are the stored answers. */
+function insertAnswer(document, label, questionText, answer, blocks) {
   const sectionHeader = `## ${label}`;
   const entryHeading = `### ${questionText}\n\n`;
   const entry = `${entryHeading}${answer}\n\n`;
@@ -84,26 +103,34 @@ function insertAnswer(document, label, questionText, answer) {
   // A last line the user left open would otherwise run into the next heading.
   let content = document.endsWith('\n') ? document : `${document}\n\n`;
 
+  // Headings are looked for in the masked text; the edits are made to `content`.
+  let masked = maskAnswers(content, blocks);
+
   // Add section header if not present
-  if (headingIndex(content, sectionHeader) < 0) {
-    content += `\n${sectionHeader}\n\n`;
+  if (headingIndex(masked, sectionHeader) < 0) {
+    const added = `\n${sectionHeader}\n\n`;
+    content += added;
+    masked += added;
   }
 
-  // Insert after the section header. A retry whose profile row already saved
-  // must not copy the same block again when the body still has it.
-  const headerIdx = headingIndex(content, sectionHeader);
+  // Insert after the section header.
+  const headerIdx = headingIndex(masked, sectionHeader);
   const afterHeader = headerIdx + sectionHeader.length;
-  const nextSection = content.indexOf('\n## ', afterHeader + 1);
-  const sectionEnd = nextSection > -1 ? nextSection : content.length;
-  const sectionBody = content.slice(afterHeader, sectionEnd);
-  if (sectionBody.includes(entry)) return document;
+  const nextSection = masked.indexOf('\n## ', afterHeader);
+  // The end is after the newline, so a block added here keeps the blank line above it.
+  const sectionEnd = nextSection > -1 ? nextSection + 1 : content.length;
 
   // An answer edit replaces the question's existing block instead of stacking
   // a second block for the same question under the section.
-  const existingIdx = sectionBody.indexOf(`\n${entryHeading}`);
+  const existingIdx = masked.slice(afterHeader, sectionEnd).indexOf(`\n${entryHeading}`);
   if (existingIdx > -1) {
     const blockStart = afterHeader + existingIdx + 1;
-    const nextEntry = content.indexOf('\n### ', blockStart + entryHeading.length);
+    // A retry whose profile row already saved leaves the block and what the user wrote below it.
+    // A longer stored answer that starts like this one is still masked here, so it is replaced.
+    const answerEnd = blockStart + entryHeading.length + answer.length;
+    if (content.startsWith(`${entryHeading}${answer}`, blockStart)
+      && [undefined, '\n'].includes(masked[answerEnd])) return document;
+    const nextEntry = masked.indexOf('\n### ', blockStart + entryHeading.length);
     const blockEnd = nextEntry > -1 && nextEntry < sectionEnd ? nextEntry + 1 : sectionEnd;
     return content.slice(0, blockStart) + entry + content.slice(blockEnd);
   }
@@ -114,21 +141,25 @@ function insertAnswer(document, label, questionText, answer) {
  * Add the block of each answer whose question heading its section lacks. Other text stays as it is,
  * and a missing document stays missing: the user may have deleted it.
  */
-export const addMissingAestheticsAnswers = (completedSections) => publishAestheticsDoc(async () => {
+export const addMissingAestheticsAnswers = (completedSections, blocks) => publishAestheticsDoc(async () => {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
   const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? null;
   if (current === null) return UNCHANGED;
   const labels = [...new Set([...Object.keys(TASTE_SECTIONS), ...completedSections.map(([id]) => id)].map(sectionLabel))];
   // A section runs to the next section's heading, because an answer can hold `## ` lines of its own.
   const nextSection = new RegExp(`^(?=## (?:${labels.map(escapeRegExp).join('|')})[ \\t\\r]*$)`, 'm');
+  const sectionParts = (text) => maskAnswers(text, blocks).split(nextSection);
   let content = current;
+  let parts = sectionParts(content);
   for (const [sectionId, { responses }] of completedSections) {
     const label = sectionLabel(sectionId);
     for (const response of responses) {
       const question = resolveQuestionText(sectionId, response);
-      const present = content.split(nextSection).some((part) =>
+      const present = parts.some((part) =>
         headingIndex(part, `## ${label}`) === 0 && headingIndex(part, `### ${question}`) > 0);
-      if (!present) content = insertAnswer(content, label, question, response.answer);
+      if (present) continue;
+      content = insertAnswer(content, label, question, response.answer, blocks);
+      parts = sectionParts(content);
     }
   }
   if (content === current) return UNCHANGED;

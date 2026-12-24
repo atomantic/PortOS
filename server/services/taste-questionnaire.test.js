@@ -956,3 +956,93 @@ describe('answers from two machines in AESTHETICS.md after a sync (#26521)', () 
     expect(existsSync(docPath())).toBe(false);
   });
 });
+
+describe('`##` lines inside a taste answer (#26527)', () => {
+  const twinDir = () => join(tempRoot, 'digital-twin');
+  const docPath = () => join(twinDir(), 'AESTHETICS.md');
+  const readDoc = () => readFile(docPath(), 'utf-8');
+  const LONG = 'Example Film One\n\n## Why it stays\n\nBecause of the ending.\n\n### A detail\n\nThe last shot.';
+  const submit = (taste, answer, questionId = 'movies-core-1') => taste.submitAnswer('movies', questionId, answer);
+
+  beforeEach(async () => {
+    await rm(twinDir(), { recursive: true, force: true });
+    // The meta cache outlives the directory; an earlier test leaves a future tombstone in it.
+    const { cache } = await import('./digitalTwin/digital-twin-meta.js');
+    cache.meta.data = null;
+    cache.meta.timestamp = 0;
+  });
+
+  const block = (taste, questionId, answer) =>
+    `### ${taste.TASTE_SECTIONS.movies.questions.find((q) => q.id === questionId).text}\n\n${answer}\n`;
+
+  it('keeps the answer whole when another is added, and edits remove all of it', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await submit(taste, LONG);
+    await submit(taste, 'Slow and quiet', 'movies-core-2');
+    expect(await readDoc()).toContain(`${block(taste, 'movies-core-1', LONG)}\n${block(taste, 'movies-core-2', 'Slow and quiet')}`);
+
+    // The new answer is the first line of the old one.
+    await submit(taste, 'Example Film One');
+    const body = await readDoc();
+    expect(body).toContain(`${block(taste, 'movies-core-1', 'Example Film One')}\n${block(taste, 'movies-core-2', 'Slow and quiet')}`);
+    expect(body).not.toMatch(/Why it stays|ending|A detail|last shot/);
+  });
+
+  it('keeps a section the user added below the new blocks, and an answer that repeats a section heading', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    const heading = `Example\n## ${taste.TASTE_SECTIONS.movies.label}\n## ${taste.TASTE_SECTIONS.food.label}`;
+    await submit(taste, heading);
+    const added = '## My notes\n\nMy own words.\n';
+    await writeFile(docPath(), `${await readDoc()}${added}`);
+    await submit(taste, 'Slow and quiet', 'movies-core-2');
+    await taste.submitAnswer('food', 'food-core-1', 'Example Dish');
+
+    const body = await readDoc();
+    expect(body).toContain(`${block(taste, 'movies-core-1', heading)}\n${block(taste, 'movies-core-2', 'Slow and quiet')}`);
+    expect(body.indexOf('Slow and quiet')).toBeLessThan(body.indexOf(added));
+    expect(body.indexOf(added)).toBeLessThan(body.indexOf('Example Dish'));
+  });
+
+  it('removes the old text when a failed edit is retried', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await submit(taste, LONG);
+    state.failMetaWrite = true;
+    await expect(submit(taste, 'Example Edited')).rejects.toThrow('injected meta failure');
+    state.failMetaWrite = false;
+    await submit(taste, 'Example Edited');
+
+    const body = await readDoc();
+    expect(body.match(/^### /gm)).toHaveLength(1);
+    expect(body).toContain('Example Edited');
+    expect(body).not.toMatch(/Why it stays|last shot/);
+  });
+
+  it('reads an answer in a document with CRLF line ends', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await submit(taste, LONG);
+    const crlf = (await readDoc()).replaceAll('\n', '\r\n');
+    await writeFile(docPath(), crlf);
+    await submit(taste, 'Slow and quiet', 'movies-core-2');
+
+    expect((await readDoc()).startsWith(crlf)).toBe(true);
+  });
+
+  it('adds a synced block below the whole answer', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    const sync = await import('./digitalTwin/digital-twin-sync.js');
+    await submit(taste, LONG);
+    const peerBody = `${await readDoc()}## My notes\n\nMy own words.\n`;
+    await submit(taste, 'Slow and quiet', 'movies-core-2');
+    const { data } = await sync.getDigitalTwinSnapshot();
+    const peer = structuredClone(data);
+    for (const doc of peer.meta.documents) doc.updatedAt = '2999-01-01T00:00:00.000Z';
+    peer.documents['AESTHETICS.md'] = peerBody;
+
+    await sync.applyDigitalTwinRemote(peer);
+
+    const body = await readDoc();
+    expect(body).toContain(`${block(taste, 'movies-core-1', LONG)}\n${block(taste, 'movies-core-2', 'Slow and quiet')}`);
+    expect(body).toContain('## My notes\n\nMy own words.\n');
+    expect(body.indexOf('Slow and quiet')).toBeLessThan(body.indexOf('## My notes'));
+  });
+});
