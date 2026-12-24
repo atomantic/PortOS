@@ -555,7 +555,7 @@ async function attachLastOutcome(recs) {
     let outcome = null;
     if (run?.status === 'skipped') outcome = { state: 'skipped', reason: run.reason };
     else if (run?.status === 'failed') outcome = { state: 'failed', reason: run.error };
-    else if (run?.status === 'completed') outcome = { state: 'completed', reason: null };
+    else if (run?.status === 'completed') outcome = { state: 'completed', reason: run.reason ?? null };
     else if (project) outcome = { state: project.status, reason: project.failureReason || null };
     return { ...rec, lastOutcome: outcome && { ...outcome, at: run.ranAt } };
   });
@@ -780,6 +780,8 @@ export async function recordCommissionRun(id, runEntry) {
       promptUsed: isStr(runEntry.promptUsed) ? clampRunPrompt(runEntry.promptUsed) : null,
       ...(isStr(runEntry.renderPrompt) ? { renderPrompt: clampRunPrompt(runEntry.renderPrompt) } : {}),
       reason: isStr(runEntry.reason) ? runEntry.reason : null,
+      // What the run went on without.
+      ...(isStr(runEntry.note) ? { note: runEntry.note } : {}),
       error: isStr(runEntry.error) ? runEntry.error : null,
       ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),
       ...(tasteRecipe ? { tasteRecipe } : {}),

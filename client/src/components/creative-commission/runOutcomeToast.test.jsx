@@ -88,6 +88,15 @@ describe('toastRunOutcome', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it('promises renders only while some are being made, and gives the reason of a set that is not whole', () => {
+    toastRunOutcome({ status: 'completed', sketchIds: ['a', 'b'], rendering: true, reason: null }, 'unused');
+    expect(toastMock.success).toHaveBeenLastCalledWith('2 new sketches. Renders finish on their own');
+    toastRunOutcome({ status: 'completed', sketchIds: ['a'], rendering: false, reason: null }, 'unused');
+    expect(toastMock.success).toHaveBeenLastCalledWith('1 new sketch');
+    toastRunOutcome({ status: 'completed', sketchIds: ['a'], rendering: false, reason: 'The commission was paused.' }, 'unused');
+    expect(toastMock.warning).toHaveBeenLastCalledWith('1 new sketch. The commission was paused.');
+  });
+
   it('reports a skip reason and a failure error unchanged', () => {
     toastRunOutcome({ status: 'skipped', reason: 'Nothing to make.' }, 'unused');
     expect(toastMock.error).toHaveBeenCalledWith('Run skipped: Nothing to make.');

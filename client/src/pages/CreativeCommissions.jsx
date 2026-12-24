@@ -83,7 +83,7 @@ function LastOutcome({ commission }) {
   return (
     <>
       <span className={tone}>{label}</span>
-      {outcome.reason && ['skipped', 'failed', 'paused', 'complete'].includes(outcome.state) && <>: <RunReason reason={outcome.reason} /></>}
+      {outcome.reason && ['skipped', 'failed', 'paused', 'complete', 'completed'].includes(outcome.state) && <>: <RunReason reason={outcome.reason} /></>}
       {` · ${timeAgo(outcome.at)}`}
     </>
   );

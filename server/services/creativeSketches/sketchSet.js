@@ -185,7 +185,7 @@ async function writeSet({ commission, charge }) {
   if (counts.clip) await assertClipBackend(settings, commission);
   const writer = await resolveSketchWriter(assignment);
 
-  const [{ resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }, { assertTextFitsKnownWindow }] = await Promise.all([
+  const [{ missingLookNote, resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }, { assertTextFitsKnownWindow }] = await Promise.all([
     import('../creativeCommissions/styleSource.js'), import('../digitalTwin/digital-twin-context.js'), import('../promptRunner.js'), import('../promptRunner/windowCheck.js'),
   ]);
   const [style, twinBriefing, earlier, seeds] = await Promise.all([
@@ -210,6 +210,7 @@ async function writeSet({ commission, charge }) {
     if (stopped()) await cancelSketch(sketch);
     else if (await queueRender({ sketch, commission, settings })) queued += 1;
   }
+  const paused = stopped() && renders.length > 0;
   // The render that was being queued during the stop.
   if (stopped()) await cancelWaitingRenders(commission.id);
   console.log(`🎨 Creative commission ${commission.id} wrote ${sketches.length} sketches, ${queued} render(s) queued`);
@@ -222,11 +223,14 @@ async function writeSet({ commission, charge }) {
   if (note && (queued || sketches.some(({ kind }) => kind === 'text'))) await useNote();
   const nothingQueued = renders.length === sketches.length && !queued;
   return {
-    runId, sketchIds: sketches.map(({ id }) => id), onlyTunes,
-    ...(nothingQueued
-      ? (stopped()
-        ? { status: 'completed', reason: 'The commission was paused before its renders started. You can try each sketch again.' }
-        : { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' })
+    runId, sketchIds: sketches.map(({ id }) => id), onlyTunes, note: missingLookNote(style),
+    // Whether anything is still being made after this answer.
+    rendering: !stopped() && queued + tunes.length > 0,
+    ...(paused
+      ? { status: 'completed', reason: queued
+        ? 'The commission was paused while its renders were being queued. Those that had not started were canceled. You can try each of them again.'
+        : 'The commission was paused before its renders started. You can try each of them again.' }
+      : nothingQueued ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
       : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
     tunes: makeTunes(tunes, writer, stopped).then(made => (note && onlyTunes && made ? useNote() : null))

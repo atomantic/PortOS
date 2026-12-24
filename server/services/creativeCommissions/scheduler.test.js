@@ -397,6 +397,13 @@ describe('runScheduledCommission gates', () => {
     expect(params.styleSpec.endsWith('flat')).toBe(true);
   });
 
+  it('runs on without a universe that was deleted, and records that on the run', async () => {
+    resolveUniverseStyleMock.mockRejectedValueOnce(Object.assign(new Error('Universe not found'), { code: 'NOT_FOUND' }));
+    getCommissionMock.mockResolvedValue(videoCommission({ brief: { intent: 'surreal', constraints: { universeId: 'gone' } } }));
+    await runScheduledCommission('commission-1');
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'started', note: expect.stringMatching(/^The universe of this commission no longer exists/) }));
+  });
+
   it('hands the mood board pinned images to the project as structured style references (#8724)', async () => {
     resolveMoodBoardStyleMock.mockResolvedValueOnce({
       board: { name: 'Example Board', items: [] },
