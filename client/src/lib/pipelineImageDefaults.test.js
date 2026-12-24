@@ -136,6 +136,14 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
     expect(answers(Object.keys(RESOLVERS), settings, null)).toEqual(every(Object.keys(RESOLVERS), expected));
   });
 
+  // The install default itself still names the saved provider, so batch surfaces can refuse it.
+  it('saved codex switched off, with a python path and fal on: the preview and every dispatch take the free backend (#26101)', () => {
+    const settings = { imageGen: {
+      mode: IMAGE_GEN_MODE.CODEX, codex: { enabled: false }, local: { pythonPath: '/opt/example/bin/python3' }, fal: { enabled: true },
+    } };
+    expect(answers(LADDERS, settings, null)).toEqual(every(LADDERS, IMAGE_GEN_MODE.LOCAL));
+  });
+
   // With nothing configured each resolver keeps its own answer (the job builder's is in
   // server/services/imageGen/queueableParams.safety.test.js): the install default and the
   // tagged route say External (an immediate "No SD API URL configured" refusal), while this
