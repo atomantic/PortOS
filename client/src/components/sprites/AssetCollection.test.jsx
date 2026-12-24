@@ -99,6 +99,24 @@ describe('AssetCollection grouping', () => {
     expect(video.muted).toBe(true);
   });
 
+  it('renders a sibling pause toggle on video cards that pauses without opening the inspector', async () => {
+    const pauseMock = vi.fn();
+    HTMLMediaElement.prototype.pause = pauseMock;
+    try {
+      const CLIP = 'grok/walk-east-abc12345/generated/source-video.mp4';
+      render(<AssetCollection recordId="example-walker" assets={[asset(CLIP)]} />);
+      const toggle = screen.getByRole('button', { name: 'Pause preview' });
+      // Ensure no nested <button> inside <button>.
+      expect(toggle.parentElement.closest('button')).toBeNull();
+      await userEvent.click(toggle);
+      expect(pauseMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Copy path')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      delete HTMLMediaElement.prototype.pause;
+    }
+  });
+
   it('keeps an unapproved run\'s strip badged `candidate` (#2938)', () => {
     render(<AssetCollection recordId="example-walker" assets={ASSETS} />);
     const stripGroup = screen.getByRole('heading', { name: /Strips/ }).parentElement;

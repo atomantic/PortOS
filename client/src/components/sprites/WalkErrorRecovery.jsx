@@ -1,3 +1,4 @@
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import { spriteAssetUrl } from './spriteAssets.js';
 
 export default function WalkErrorRecovery({
@@ -12,7 +13,7 @@ export default function WalkErrorRecovery({
           the render isn't a dead end. The raw clip carries its own magenta
           matte (not transparent), so no checkerboard behind it. */}
       {run.status === 'error' && hasSourceClip && (
-        <video
+        <AccessibleVideo
           src={spriteAssetUrl(recordId, run.sourceVideoPath)}
           className="w-full rounded border border-port-border"
           autoPlay

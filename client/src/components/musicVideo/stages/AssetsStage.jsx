@@ -2,6 +2,7 @@ import TakeMediaImage from '../TakeMediaImage.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { Activity, Ban, Bookmark, Check, Film, FolderInput, Image as ImageIcon, Library, Pencil, Search, Star, Trash2, Undo2 } from '../../icons';
+import AccessibleVideo from '../../AccessibleVideo.jsx';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
@@ -261,7 +262,7 @@ export default function AssetsStage({ board }) {
         {picked && (
           <div className="space-y-2 rounded border border-port-border p-2">
             {kind === 'video'
-              ? <video aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
+              ? <AccessibleVideo aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
               : <img src={takeImageUrl(picked)} alt="" className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />}
             <p className="text-[11px] text-port-text-muted">
               {[pickedShot ? `Made for shot ${pickedShot}` : 'On the floor', usedLabel(picked, shotNumbers)].filter(Boolean).join(' · ')}

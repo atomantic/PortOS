@@ -1,5 +1,6 @@
 import { Music, VolumeX } from '../../icons';
 import { useEffect } from 'react';
+import AccessibleVideo from '../../AccessibleVideo.jsx';
 import useShotSongSync from './useShotSongSync.js';
 import useSoloPlayback from '../../../hooks/useSoloPlayback.js';
 import { useLocalStorageBool } from '../../../hooks/useLocalStorageBool.js';
@@ -42,7 +43,7 @@ export default function BlenderShotPlayer({ projectId, shot, playable, audioUrl,
   }
   return (
     <div className="min-w-0 space-y-1.5">
-      <video
+      <AccessibleVideo
         key={sourceKey}
         ref={(node) => { videoRef.current = node; if (videoHandle) videoHandle.current = node; }}
         src={musicVideoBlenderMediaUrl(projectId, playable.render.file)}

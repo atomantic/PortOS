@@ -6,7 +6,9 @@ import ImageVerificationDetails from './ImageVerificationDetails.jsx';
 import { PromptFromMediaModal } from './PromptFromMedia';
 import FilmLookPane, { useFilmLookDraft } from './FilmLookPane.jsx';
 import FilmLookPreview from './FilmLookPreview.jsx';
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import MediaImage from '../MediaImage';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion.js';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useSwipeNav } from './useSwipeNav';
 import { onActivateKeyDown, shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard';
@@ -158,6 +160,7 @@ export default function MediaLightbox({
   // media-engagement index), we fall back to muted playback so the clip still
   // runs and the on-screen controls can unmute it manually.
   // Sound that the user turned off or down stays so for the next videos.
+  const prefersReducedMotion = usePrefersReducedMotion();
   const soundRef = useRef({ muted: false, volume: 1, autoplayBlocked: false });
   useEffect(() => {
     const v = videoRef.current;
@@ -167,12 +170,13 @@ export default function MediaLightbox({
     // undefined some environments return, so the .catch chain is uniform.
     v.muted = sound.muted;
     v.volume = sound.volume;
+    if (prefersReducedMotion) return;
     Promise.resolve(v.play()).catch(() => {
       sound.autoplayBlocked = true;
       v.muted = true;
       Promise.resolve(v.play()).catch(() => {});
     });
-  }, [item?.key, item?.kind]);
+  }, [item?.key, item?.kind, prefersReducedMotion]);
   const keepSound = ({ currentTarget: { muted, volume } }) => {
     const sound = soundRef.current;
     sound.volume = volume;
@@ -349,7 +353,7 @@ export default function MediaLightbox({
                - poster paints the thumbnail immediately so there's no blank box
                  while the clip buffers (and a visible frame even if playback is
                  deferred). previewUrl is the video's thumbnail; omit when absent. */
-            <video aria-label="Media preview video"
+            <AccessibleVideo aria-label="Media preview video"
               ref={videoRef}
               onVolumeChange={keepSound}
               src={item.downloadUrl}

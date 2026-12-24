@@ -1,4 +1,5 @@
 import { Loader2, RotateCcw, Send, Flag, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from '../icons';
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
@@ -444,7 +445,7 @@ function SceneMedia({
   return (
     <>
       {showVideo && (
-        <video
+        <AccessibleVideo
           key={videoId}
           controls
           autoPlay

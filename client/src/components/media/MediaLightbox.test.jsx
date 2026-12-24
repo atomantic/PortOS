@@ -291,6 +291,25 @@ describe('MediaLightbox video element (mobile playback)', () => {
     const video = videoEl();
     expect(video.hasAttribute('poster')).toBe(false);
   });
+
+  it('skips autoplay and imperative play() under prefers-reduced-motion while allowing manual unmuted playback', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+      const video = videoEl();
+      expect(video.hasAttribute('autoplay')).toBe(false);
+      expect(playMock).not.toHaveBeenCalled();
+      expect(video.muted).toBe(false);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });
 
 describe('MediaLightbox overlay portal', () => {

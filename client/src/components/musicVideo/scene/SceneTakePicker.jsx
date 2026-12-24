@@ -1,6 +1,7 @@
 import TakeMediaImage from '../TakeMediaImage.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../../icons';
+import AccessibleVideo from '../../AccessibleVideo.jsx';
 import Modal from '../../ui/Modal.jsx';
 import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
@@ -244,7 +245,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
         {picked && (
           <div className="space-y-2 rounded border border-port-border p-2">
             {kind === 'video'
-              ? <video aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
+              ? <AccessibleVideo aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
               : <img src={takeImageUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
             {!picked.ownFrame && usedLabel(picked, shotNumbers) && <p className="text-[11px] text-port-text-muted">{usedLabel(picked, shotNumbers)}</p>}
             {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}
