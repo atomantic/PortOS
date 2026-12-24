@@ -43,6 +43,7 @@ const uniGroup = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   listUniverseDuplicates.mockResolvedValue({ groups: [uniGroup] });
   listSeriesDuplicates.mockResolvedValue({ series: [], orphans: [], orphanCount: 0 });
@@ -194,6 +195,26 @@ describe('DuplicatesTab', () => {
       { survivorId: 'u-new', loserId: 'u-old', fieldChoices: {}, fieldOverrides: { starterPrompt: 'Hand-tweaked unified' } },
       expect.anything(),
     ));
+  });
+
+  it('names the real-world difference in words', async () => {
+    previewUniverseMerge.mockResolvedValue({ conflicts: [{ field: 'factual', survivorValue: false, loserValue: true }], cascade: {} });
+    render(<DuplicatesTab />);
+    await userEvent.click(await screen.findByRole('button', { name: /Merge…/ }));
+    expect(await screen.findByText('Real-world universe')).toBeInTheDocument();
+    expect(screen.getByTestId('diff')).toHaveTextContent('No|Yes');
+  });
+
+  it('remembers Keep both for these copies, and asks again when another copy appears', async () => {
+    const view = render(<DuplicatesTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep both' }));
+    view.unmount();
+    const again = render(<DuplicatesTab />);
+    expect(await screen.findByText(/No duplicates found/)).toBeInTheDocument();
+    again.unmount();
+    listUniverseDuplicates.mockResolvedValue({ groups: [{ ...uniGroup, records: [...uniGroup.records, { ...uniGroup.records[0], id: 'u-third' }] }] });
+    render(<DuplicatesTab />);
+    expect(await screen.findByText(/3 copies/)).toBeInTheDocument();
   });
 
   it('renames a record inline via the update API', async () => {

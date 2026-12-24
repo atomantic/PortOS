@@ -56,6 +56,7 @@ const renderPage = async () => {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   listUniverseSummaries.mockResolvedValue([
     { id: 'u-new', name: 'Clandestiny', createdAt: '2026-05-22T00:00:00Z', updatedAt: '2026-05-22T00:00:00Z' },
@@ -152,13 +153,17 @@ describe('Universes page — duplicate detection', () => {
     await waitFor(() => expect(screen.queryByText(/duplicate-named/)).not.toBeInTheDocument());
   });
 
-  it('dismisses a group via "Keep both" for the session', async () => {
+  it('dismisses a group via "Keep both", also after the page is opened again', async () => {
     const user = userEvent.setup();
-    await renderPage();
+    const { unmount } = await renderPage();
     await waitFor(() => expect(screen.getByText(/duplicate-named/)).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /Keep both/ }));
     await waitFor(() => expect(screen.queryByText(/duplicate-named/)).not.toBeInTheDocument());
+    unmount();
+    await renderPage();
+    await waitFor(() => expect(listUniverseDuplicates).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/duplicate-named/)).not.toBeInTheDocument();
   });
 });
 

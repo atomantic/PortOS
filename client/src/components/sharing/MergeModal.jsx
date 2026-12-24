@@ -16,8 +16,11 @@ import { pluralize } from '../../lib/textUtils';
 // as-is so InlineDiff can word-diff them; pretty-print everything else.
 const asText = (v) => {
   if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
 };
+
+const FIELD_LABELS = { factual: 'Real-world universe' };
 
 // Only string-vs-string conflicts can be AI-merged. The server enforces the
 // same filter but we use it here too so the per-field "AI" button is only
@@ -107,8 +110,8 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
               return (
                 <div key={c.field} className="border border-port-border rounded p-3 bg-port-bg/40">
                   <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
-                    <span className="text-xs font-medium text-white">{c.field}</span>
-                    <div role="group" aria-label={`Resolution for ${c.field}`} className="flex gap-1 text-[11px]">
+                    <span className="text-xs font-medium text-white">{FIELD_LABELS[c.field] || c.field}</span>
+                    <div role="group" aria-label={`Resolution for ${FIELD_LABELS[c.field] || c.field}`} className="flex gap-1 text-[11px]">
                       <button type="button" aria-pressed={choice === MERGE_CHOICE.SURVIVOR} onClick={() => setChoice(c.field, MERGE_CHOICE.SURVIVOR)} className={`px-2 py-0.5 rounded ${choice === MERGE_CHOICE.SURVIVOR ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400'}`}>Keep survivor</button>
                       <button type="button" aria-pressed={choice === MERGE_CHOICE.LOSER} onClick={() => setChoice(c.field, MERGE_CHOICE.LOSER)} className={`px-2 py-0.5 rounded ${choice === MERGE_CHOICE.LOSER ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400'}`}>Use folded</button>
                       {canAI && typeof overrides[c.field] === 'string' && (

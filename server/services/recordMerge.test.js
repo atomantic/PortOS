@@ -227,6 +227,17 @@ describe('recordMerge — pure union helpers', () => {
     expect(unionSummary).toContainEqual({ field: 'Characters', survivor: 1, merged: 2, added: 1 });
   });
 
+  it.each([[true, undefined], [undefined, true]])('buildUniverseUnion asks which kind of universe stays when only one is real-world (%s, %s)', (kept, folded) => {
+    const base = { name: 'Dup', categories: {}, influences: {}, characters: [], places: [], objects: [] };
+    const survivor = { ...base, ...(kept && { factual: kept }) };
+    const loser = { ...base, ...(folded && { factual: folded }) };
+    expect(merge.buildUniverseUnion(survivor, loser).conflicts).toEqual([{ field: 'factual', survivorValue: !!kept, loserValue: !!folded }]);
+    const chosen = merge.buildUniverseUnion(survivor, loser, { factual: 'loser' });
+    expect(chosen.conflicts).toEqual([]);
+    expect(chosen.record.factual).toBe(!!folded);
+    expect(merge.buildUniverseUnion(survivor, survivor).conflicts).toEqual([]);
+  });
+
   it('buildUniverseUnion fieldOverrides honor empty-string clears', () => {
     const { conflicts, record } = merge.buildUniverseUnion(
       { name: 'Dup', starterPrompt: 'A', categories: {}, influences: {}, characters: [], places: [], objects: [] },
