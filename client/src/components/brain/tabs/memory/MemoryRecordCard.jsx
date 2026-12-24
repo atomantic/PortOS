@@ -206,7 +206,7 @@ export default function MemoryRecordCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <AddToThreadButton
             refItem={{
               kind: THREAD_KINDS[type],
@@ -216,7 +216,7 @@ export default function MemoryRecordCard({
             size="sm"
             ariaLabel={`Add ${record.name || record.title || 'record'} to Brain thread`}
           />
-          {type === 'ideas' && <DevelopAsMenu source={{ kind: 'brain.idea', id: record.id }} />}
+          {type === 'ideas' && <DevelopAsMenu source={{ kind: 'brain.idea', id: record.id }} showLabel triggerClassName="port-btn port-btn-secondary min-h-11 whitespace-nowrap" />}
           {type === 'projects' && (
             <button
               type="button"

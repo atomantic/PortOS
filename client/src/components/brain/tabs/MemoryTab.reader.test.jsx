@@ -72,6 +72,7 @@ describe('Brain memory reader', () => {
     api.getBrainIdeas.mockResolvedValue([{ id: 'idea', title: 'Original idea', oneLiner: 'Insight' }]);
     mount('/brain/ideas', 'ideas');
     await screen.findByRole('button', { name: 'Read Original idea' });
+    expect(screen.getByText('Develop as…')).toBeInTheDocument();
     const changed = socketMock.on.mock.calls.find(([event]) => event === 'brain:changed')[1];
     const calls = api.getBrainIdeas.mock.calls.length;
     await act(async () => changed({ type: 'links', id: 'link' }));
