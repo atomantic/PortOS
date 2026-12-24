@@ -6,6 +6,7 @@
 import { ShieldCheck, Loader2 } from '../icons';
 import ImageVerificationReviewerPicker, { useImageVerificationReviewer } from './ImageVerificationReviewerPicker.jsx';
 import { DEFAULT_VERIFICATION_PROFILE, VERIFICATION_PROFILES } from '../../lib/imageVerificationProfiles';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
 export default function BatchVerificationBar({
   selectedCount = 0,
@@ -20,8 +21,10 @@ export default function BatchVerificationBar({
   onProfileChange,
 }) {
   const picker = useImageVerificationReviewer();
+  const stickyBarRef = useStickyTopOffset();
   return (
     <div
+      ref={stickyBarRef}
       role="region"
       aria-label="Batch verification toolbar"
       className="sticky top-0 z-30 bg-port-card border border-port-accent/50 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md"

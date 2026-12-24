@@ -32,6 +32,7 @@ import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useSwapFocus from '../hooks/useSwapFocus.js';
+import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 
 // Cap for the card title AFTER the auto-creator prefix moves to its badge.
 // Middle-truncating at this length keeps the trailing date/qualifier — the only
@@ -80,6 +81,7 @@ function CardTarget({ collection, selecting, className, children, 'aria-label': 
 }
 
 export default function MediaCollections() {
+  const joinBarRef = useStickyTopOffset();
   // Focus target for the empty state's call to action — the create form sits
   // above the list, so the button has to point back up at it.
   const nameInputRef = useRef(null);
@@ -108,6 +110,10 @@ export default function MediaCollections() {
   // search and sort, but only collections still present in the list can join.
   const selecting = selectedIds !== null;
   const selectionRef = useSwapFocus(selecting);
+  const setJoinFormRef = useCallback((node) => {
+    selectionRef.current = node;
+    joinBarRef(node);
+  }, [selectionRef, joinBarRef]);
   const selected = selecting ? collections?.filter((c) => selectedIds.has(c.id)) ?? [] : [];
   const deleting = deletingId !== null || removedId !== null;
 
@@ -373,7 +379,7 @@ export default function MediaCollections() {
       {/* Stays in view while the grid scrolls, so the button that finishes the selection is always reachable. */}
       {selecting && (
         <form
-          ref={selectionRef}
+          ref={setJoinFormRef}
           aria-label="Join collections"
           aria-describedby="join-collections-help"
           onSubmit={handleJoin}

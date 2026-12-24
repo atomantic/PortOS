@@ -9,11 +9,14 @@
  */
 
 import { Link } from '../../../lib/router/index.js';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
 export default function ManuscriptIssueTabs({ seriesId, sections, activeNumber, openCountByNumber, dirtyNumbers }) {
+  const stickyNavRef = useStickyTopOffset(sections.length > 0);
   if (sections.length === 0) return null;
   return (
     <nav
+      ref={stickyNavRef}
       aria-label="Issues"
       className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto bg-port-bg/95 backdrop-blur py-1 px-1"
     >

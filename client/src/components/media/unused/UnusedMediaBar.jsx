@@ -3,6 +3,7 @@ import { Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import JobProgress from '../../ui/JobProgress.jsx';
 import { formatBytes, formatCount, plural } from '../../../lib/formatters';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
 const GROUPS = [
   { id: 'unused', label: 'All unused', of: ({ replaced, unlinked }) => ({ count: replaced.count + unlinked.count, bytes: replaced.bytes + unlinked.bytes }) },
@@ -15,6 +16,7 @@ export default function UnusedMediaBar({ use, project, onChange, cleanup }) {
   const { summary, error, selected, selecting, progress } = cleanup;
   // The confirm belongs to one selection: picking another file asks again.
   const [confirmingFor, setConfirmingFor] = useState(null);
+  const stickyBarRef = useStickyTopOffset();
   const bytes = [...selected.values()].reduce((sum, size) => sum + size, 0);
   const projects = summary?.projects ?? [];
   const unread = summary?.unread?.[0];
@@ -43,7 +45,7 @@ export default function UnusedMediaBar({ use, project, onChange, cleanup }) {
         {projects.map((row) => <option key={row.id} value={row.id}>{`${row.label}: ${row.title || 'Untitled'} (${formatCount(row.count)})`}</option>)}
       </select>
     </section>
-    <div role="group" aria-label="Delete unused media" className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-2 text-xs">
+    <div ref={stickyBarRef} role="group" aria-label="Delete unused media" className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-2 text-xs">
       {progress ? (
         <JobProgress label="Deleting…" percent={(progress.done / progress.total) * 100} detail={`${formatCount(progress.done)} of ${formatCount(progress.total)}`}
           barLabel="Delete progress" onCancel={cleanup.stopDeleting} cancelLabel="Stop" />

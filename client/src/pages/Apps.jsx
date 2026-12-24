@@ -149,7 +149,7 @@ export default function Apps() {
     return (
       <div className="h-full flex flex-col overflow-hidden">
         <PageHeader title="Apps" />
-        <div className="flex-1 overflow-auto p-4 md:p-6">
+        <div className={`flex-1 overflow-auto p-4 md:p-6 ${operations.length > 0 ? '[--port-sticky-top-offset:8rem] md:[--port-sticky-top-offset:6rem]' : ''}`}>
           {operationBanners}
           <div role="alert" className="mx-auto max-w-2xl rounded-xl border border-port-error/40 bg-port-card p-6">
             <div className="flex items-start gap-3">
@@ -210,7 +210,7 @@ export default function Apps() {
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
+      <div className={`flex-1 min-h-0 overflow-auto p-4 md:p-6 ${operations.length > 0 ? '[--port-sticky-top-offset:8rem] md:[--port-sticky-top-offset:6rem]' : ''}`}>
         {qualityError && !loadError && (
           <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
             <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />

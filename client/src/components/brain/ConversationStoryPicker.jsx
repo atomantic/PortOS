@@ -46,7 +46,7 @@ export default function ConversationStoryPicker({ memoryId, messages, besides, o
 
   return (
     <section aria-label="Choose the story" className="min-h-0 flex-1 flex flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto lg:[--port-sticky-top-offset:8rem]">
         <div className="px-4 py-3 space-y-2 border-b border-port-border lg:sticky lg:top-0 lg:z-10 lg:bg-port-card">
           <h4 className="text-sm font-medium text-port-text">Which messages are the story?</h4>
           <p className="text-xs text-port-text-muted">The draft gets the full text of each one, unchanged and in this order.</p>

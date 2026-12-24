@@ -48,6 +48,7 @@ import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import useUnusedMedia from '../hooks/useUnusedMedia';
+import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 import { plural } from '../lib/formatters';
 import { UNSORTED_ID } from '../lib/unsorted';
 import { getMediaJob } from '../services/apiMediaJobs';
@@ -96,6 +97,8 @@ function announceCleanup({ deleted, elsewhere, skipped, failed, stopped }) {
 }
 
 export default function MediaHistory() {
+  const stitchBarRef = useStickyTopOffset();
+  const compareBarRef = useStickyTopOffset();
   const navigate = useNavigate();
   const [searchParams, updateParams] = useUrlParams();
   const viewParam = searchParams.get('view');
@@ -671,7 +674,7 @@ export default function MediaHistory() {
 
       {/* The selection bars stay in view while the grid scrolls, so the button that finishes a selection is always reachable. */}
       {showTools && stitchMode && (
-        <div className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
+        <div ref={stitchBarRef} className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
           <span role="status">{selected.length < 2 ? `${selected.length} selected. Pick at least two videos to stitch` : `${selected.length} selected`}</span>
           {selected.length >= 2 && (
             <button type="button" className="port-btn port-btn-primary" onClick={handleStitch} disabled={stitching}>
@@ -683,7 +686,7 @@ export default function MediaHistory() {
       )}
 
       {showTools && compareMode && (
-        <div className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
+        <div ref={compareBarRef} className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
           <span role="status">{comparePair ? 'Two selected' : comparePicks.length === 2 ? 'Pick two of the same kind (images or videos) to compare' : 'Pick two images or two videos to compare'}</span>
           {comparePair && <button type="button" className="port-btn port-btn-primary" onClick={() => setComparing(true)}>Compare</button>}
           <button type="button" className="port-btn port-btn-secondary" onClick={() => { compareToggleRef.current?.focus({ preventScroll: true }); exitCompare(); }}>Cancel</button>

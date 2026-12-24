@@ -138,6 +138,11 @@
      Declaring `none` here would silently cancel it for every theme. */
   --port-nav-active-glow: inherit;
   --port-code-glow: none;
+  /* Scroll-padding offsets so browser focus-scrolling (Tab / Shift+Tab) keeps
+     focused controls clear of sticky headers and fixed bottom docks (WCAG 2.2
+     SC 2.4.11, Technique C43). Bound to scroll containers in index.css. */
+  --port-sticky-top-offset: 0px;
+  --port-sticky-bottom-offset: 0px;
 }
 
 /* === Kestrel (CRT boot terminal) — shared by Neon and Dawn === */

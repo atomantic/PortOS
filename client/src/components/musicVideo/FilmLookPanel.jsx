@@ -5,6 +5,7 @@ import FilmLookPreview from '../media/FilmLookPreview.jsx';
 import TemplateEffectsControls from './TemplateEffectsControls.jsx';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';
 import useFilmPlayheadFrame, { usePlayheadScene } from '../../hooks/useFilmPlayheadFrame.js';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { scenePosterSrc } from '../../lib/musicVideoPreview.js';
 
@@ -14,9 +15,10 @@ const dockedPreviewElement = () => (typeof document === 'undefined' ? null : doc
 // a single SVG filter evaluation per change, which a phone can afford where a playing video can't.
 function ShotSample({ shots, sample, src, onPick, look, previewLabel = null }) {
   const selectId = useId();
+  const stickyPreviewRef = useStickyTopOffset(Boolean(src));
   if (!src) return null;
   return (
-    <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
+    <div ref={stickyPreviewRef} className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
       {shots.length > 0 && sample && (
         <div className="flex items-center gap-2 text-xs">
           <label htmlFor={selectId} className="text-port-text-muted">Sample</label>

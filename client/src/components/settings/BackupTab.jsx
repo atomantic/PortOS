@@ -13,6 +13,7 @@ import ToggleSwitch from '../ToggleSwitch';
 import FolderPicker from '../FolderPicker';
 import DraftNumber from '../ui/DraftNumber';
 import { useBackupRun } from '../../hooks/useBackupRun';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 import Banner from '../ui/Banner';
 import BackupExclusionsSection from './BackupExclusionsSection';
 import BackupFileRestoreModal from './BackupFileRestoreModal';
@@ -125,6 +126,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const destPathId = useId();
   const retentionId = useId();
   const exclusionsRef = useRef(null);
+  const stickyBarRef = useStickyTopOffset();
   const [loadFailures, setLoadFailures] = useState({ status: false, exclusions: false });
   const patchLoadFailures = (patch) => setLoadFailures(prev => ({ ...prev, ...patch }));
   // Schedule state is seeded ONLY from the API's resolved values. The server
@@ -650,7 +652,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
 
       {/* Keep saved-state actions before the detail disclosures. The bar remains
           sticky while the longer exclusion and snapshot regions are open. */}
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-port-card/95 sm:backdrop-blur border-y border-port-border">
+      <div ref={stickyBarRef} className="sticky top-0 z-20 flex flex-wrap items-center gap-2 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-port-card/95 sm:backdrop-blur border-y border-port-border">
         <button
           type="button"
           onClick={handleSave}

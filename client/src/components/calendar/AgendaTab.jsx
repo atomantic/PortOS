@@ -15,6 +15,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import SearchField from '../ui/SearchField';
 import useUrlParams from '../../hooks/useUrlParams';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
 
 function formatDayHeader(dateStr) {
@@ -53,6 +54,7 @@ const MAX_PAGE_SIZE = 200; // server cap per request
 const dedupeEvents = list => [...new Map(list.map(event => [`${event.accountId}:${event.id}`, event])).values()];
 
 export default function AgendaTab({ accounts }) {
+  const stickyHeaderRef = useStickyTopOffset();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
@@ -242,9 +244,9 @@ export default function AgendaTab({ accounts }) {
         )
       ) : (
         <div className="space-y-6">
-          {grouped.map((group) => (
+          {grouped.map((group, index) => (
             <div key={group.date}>
-              <h3 className="text-sm font-semibold text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
+              <h3 ref={index === 0 ? stickyHeaderRef : undefined} className="text-sm font-semibold text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
                 {formatDayHeader(group.date)}
               </h3>
               <div className="space-y-1">

@@ -4,6 +4,7 @@ import ShareToButton from '../sharing/ShareToButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import JobProgress from '../ui/JobProgress.jsx';
 import BulkTargetPicker from './BulkTargetPicker';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
 // Without a `collectionId` (Media History) the selection spans searches, so the bar counts it as a whole
 // and offers no Move or Remove.
@@ -16,6 +17,7 @@ export default function CollectionSelectToolbar({
   const moveBtnRef = useRef(null);
   const copyBtnRef = useRef(null);
   const [removalSelection, setRemovalSelection] = useState(null);
+  const stickyBarRef = useStickyTopOffset();
   const hasSource = Boolean(collectionId);
   const togglePicker = (mode) => {
     setRemovalSelection(null);
@@ -23,7 +25,7 @@ export default function CollectionSelectToolbar({
   };
 
   return (
-    <div className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
+    <div ref={stickyBarRef} className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
       <span className="text-xs text-gray-300">
         <span className="text-white font-medium">{selected.size}</span> {hasSource && `of ${items.length} `}selected
       </span>

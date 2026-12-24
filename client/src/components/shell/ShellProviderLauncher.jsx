@@ -148,7 +148,7 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
           role="dialog"
           aria-modal="true"
           aria-label="Launch an AI CLI"
-          className="fixed max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:70dvh] overflow-y-auto overscroll-contain z-[100] bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl"
+          className={`fixed max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:70dvh] overflow-y-auto overscroll-contain z-[100] bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl ${launchable.length >= FILTER_THRESHOLD ? '[--port-sticky-top-offset:3rem]' : ''}`}
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,

@@ -1,4 +1,5 @@
 import { ListPlus, MonitorOff, Sparkles, X } from '../icons';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
 /**
  * Generate / Cancel and "Add to queue", sticky on phones, with the enqueue
@@ -14,6 +15,7 @@ export default function VideoGenPrimaryActions({
   rendersSleepDisplay,
   hostedDisclosure = null,
 }) {
+  const stickyBarRef = useStickyTopOffset();
   const { generating, submitting, handleCancel, progressPct, error, statusMsg } = run;
   const { canEnqueue, generateTitle, queueTitle, optionsHint, effectiveBatchSize } = gates;
   const hostedMeta = hostedDisclosure
@@ -21,6 +23,7 @@ export default function VideoGenPrimaryActions({
     : '';
   return (
     <div
+      ref={stickyBarRef}
       className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-4 py-2 backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
       data-testid="video-primary-actions"
     >
