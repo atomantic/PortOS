@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
 import {
-  createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, updateTrack, updateTrackRender,
+  createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, separateTrackStems, updateTrack, updateTrackRender,
 } from '../../../services/apiTracks.js';
 import { formatDateTime } from '../../../lib/formatters';
 
@@ -25,6 +25,8 @@ vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   createTrack: vi.fn(),
   deleteTrackRender: vi.fn(),
   listTrackStems: vi.fn(),
+  separateTrackStems: vi.fn(),
+  cancelTrackStems: vi.fn(async () => ({})),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../MusicGenPanel', () => ({ default: () => null }));
@@ -45,7 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getTrack.mockResolvedValue(track);
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('DawTrackDetailsPanel track usage', () => {
   it('links each Music Video and game that uses the track', async () => {
@@ -183,6 +185,34 @@ describe('DawTrackDetailsPanel keyboard focus', () => {
     expect(deleteTrackRender).toHaveBeenCalledWith('track-1', 'r1', { silent: true });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('tabpanel')).toHaveFocus();
+  });
+
+  it('moves focus into the merge form and back', async () => {
+    const user = userEvent.setup();
+    renderInTab();
+    (await screen.findByRole('button', { name: 'Merge into another track' })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByLabelText(/Move every take/)).toHaveFocus());
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Merge into another track' })).toHaveFocus();
+  });
+
+  it('swaps Separate stems and Cancel under the keyboard', async () => {
+    const user = userEvent.setup();
+    listTrackStems.mockResolvedValue({ renderId: 'r1', modes: {}, active: [] });
+    separateTrackStems.mockResolvedValue({ jobId: 'job-1' });
+    const streams = [];
+    vi.stubGlobal('EventSource', class { constructor() { streams.push(this); } close() {} });
+    renderInTab();
+    await user.click(await screen.findByRole('button', { name: 'Stems' }));
+    const separate = await screen.findByRole('button', { name: 'Separate stems' });
+    await waitFor(() => expect(separate).toBeEnabled());
+    separate.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    act(() => streams.at(-1).onmessage({ data: JSON.stringify({ type: 'canceled' }) }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Separate stems' })).toHaveFocus());
   });
 
   it('saves two stems in a row and keeps saving the open track', async () => {

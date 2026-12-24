@@ -195,7 +195,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
       {cursor >= 0 && <>
       <div className="flex flex-wrap items-center gap-2">
         <StudioButton off={!cursor} onClick={() => setSelected(phrase ? region[cursor - 1].id : selected - 1)}>Previous note</StudioButton>
-        <span>{cursor + 1} / {total} · {midiNoteName(Math.round(edit.n ?? note.n)) || sound}</span>
+        <span role="status">{cursor + 1} / {total} · {midiNoteName(Math.round(edit.n ?? note.n)) || sound}{edit.remove && ' · deleted'}</span>
         <StudioButton off={cursor + 1 >= total} onClick={() => setSelected(phrase ? region[cursor + 1].id : selected + 1)}>Next note</StudioButton>
       </div>
       <div className="grid grid-cols-2 gap-2">
