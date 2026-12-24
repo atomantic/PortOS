@@ -132,6 +132,12 @@ describe('TaskConfigDrawer tabbed layout', () => {
     expect(screen.getByTestId('global-config')).toBeInTheDocument();
   });
 
+  it('offers no Per-app options for a task that never runs for an app', () => {
+    renderDrawer({ taskType: 'universe-bible-images', config: { type: 'cron', programmatic: true } }, ['/?taskTab=overrides']);
+    expect(screen.queryByRole('tab', { name: /Per-app options/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('override-list')).not.toBeInTheDocument();
+  });
+
   it('hides the Per-app options tab when there are no active apps', () => {
     renderDrawer({ apps: [{ id: 'a', name: 'A', archived: true }] });
     expect(screen.queryByRole('tab', { name: /Per-app options/ })).not.toBeInTheDocument();

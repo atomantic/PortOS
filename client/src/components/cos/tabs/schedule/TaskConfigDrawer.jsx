@@ -61,10 +61,10 @@ export default function TaskConfigDrawer({
   const stages = pipelineStages(config);
   const hasStages = stages.length > 0;
   const activeApps = apps?.filter(app => !app.archived) || [];
-  const hasOverrides = activeApps.length > 0;
+  const hasOverrides = activeApps.length > 0 && !requiresInstallWideTarget(taskType);
 
-  // Tabs are dynamic: a task without a pipeline hides Stage config, and an
-  // install with no active apps hides Per-app options — never an empty tab.
+  // Tabs are dynamic: a task without a pipeline hides Stage config, and a task that
+  // never runs for an app, or an install with no active apps, hides Per-app options.
   const hasVideoSettings = taskType === 'music-video-autopilot';
   const tabs = [
     { id: 'guide', label: 'Setup guide', icon: BookOpen },
@@ -225,7 +225,7 @@ function ScheduleSetupGuide({ taskType, config, hasOverrides, hasStages, hasVide
     : config.model ? `Global model: ${config.model}.${overridesNote}`
     : `No global model pin. Check inherited settings.${overridesNote}`;
   const steps = [
-    { id: 'scope', title: 'Choose where it runs', detail: scope, status: 'todo', statusLabel: 'Scope', tab: hasOverrides && !instanceOnly ? 'overrides' : 'global' },
+    { id: 'scope', title: 'Choose where it runs', detail: scope, status: 'todo', statusLabel: 'Scope', tab: hasOverrides ? 'overrides' : 'global' },
     { id: 'settings', title: 'Review how it runs', detail: model, status: 'todo', statusLabel: 'Configuration', tab: hasStages ? 'stages' : hasVideoSettings ? 'video' : 'global' },
     { id: 'activate', title: 'Review cadence and activation', detail: nextAt && !improvementDisabled ? `${runState} · Global next eligible time: ${formatDateTime(nextAt)} (local)` : runState, status: 'todo', statusLabel: 'Schedule', tab: 'global' },
   ];
