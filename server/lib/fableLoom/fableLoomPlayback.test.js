@@ -342,6 +342,26 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
     ]));
   });
 
+  it('refuses a hold loop with a blocking sound effect only for live conversation, as the continuity review does', () => {
+    const severities = (enabled) => {
+      const node = {
+        id: 'talk', transitions: [],
+        interactionWindow: { enabled, protagonistCharacterId: 'char-1' },
+        playbackAssets: {
+          holdLoopVideoHistoryIds: ['loop'],
+          audioOccupancy: { loop: { effects: [{ startMs: 0, endMs: 500, blocking: true }] } },
+        },
+      };
+      return [
+        ...inspectNodeProductionReadiness(node).findings,
+        ...analyzeEpisodeContinuity({ episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).findings,
+      ].filter(({ code }) => code.endsWith('_HAS_BLOCKING_EFFECTS')).map(({ severity }) => severity);
+    };
+
+    expect(severities(true)).toEqual(['error', 'error']);
+    expect(severities(false)).toEqual(['warning', 'warning']);
+  });
+
   it('refuses live conversation in an automatic cut, as the continuity review does', () => {
     const node = { id: 'cut', playbackMode: 'cut', interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' } };
 
