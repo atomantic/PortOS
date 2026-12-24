@@ -214,6 +214,15 @@ export function memoryPracticeDeepLink(itemId) {
 }
 
 /**
+ * Default runnable POST drill type for a memory item: Elements Song uses
+ * element-flash recall, while all other memory items use sequence recall.
+ * Pure — exported for shared recommendation builders and unit tests.
+ */
+export function memoryDrillType(itemId) {
+  return itemId === ELEMENTS_SONG_ID ? 'memory-element-flash' : 'memory-sequence';
+}
+
+/**
  * The memory item a `kind: 'memory'` review entry belongs to. Prefers the
  * explicit `memoryItemId` field; falls back to parsing the `memory:<itemId>:<chunkId>`
  * skillId, splitting on the LAST colon so an item id containing one still
@@ -346,7 +355,7 @@ export function composePostRecommendations({
       title: `Review "${item.title}"`,
       detail: 'Due for spaced-repetition practice',
       deepLink: memoryPracticeDeepLink(item.id),
-      drillType: 'memory-sequence',
+      drillType: memoryDrillType(item.id),
       memoryItemId: item.id,
     });
   }
