@@ -324,7 +324,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/agents/:id/stats',
   'GET /api/apps/:id/agents',
   'GET /api/cos/jobs',
-  'GET /api/cos/jobs/:id',
   'GET /api/cos/actionable-insights',
   'GET /api/cos/recent-tasks',
   'GET /api/cos/activity/today',

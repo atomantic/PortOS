@@ -70,15 +70,6 @@ router.post('/jobs/incidents/:id/ack', asyncHandler(async (req, res) => {
   res.json({ incident });
 }));
 
-// GET /api/cos/jobs/:id - Get a single job
-router.get('/jobs/:id', asyncHandler(async (req, res) => {
-  const job = await autonomousJobs.getJob(req.params.id);
-  if (!job) {
-    throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json({ ...job, builtIn: isBuiltInJob(job.id), lockedFields: builtInLockedFields(job.id) });
-}));
-
 // POST /api/cos/jobs - Create a new autonomous job
 router.post('/jobs', writeOriginScope, asyncHandler(async (req, res) => {
   const parsedJob = createCosJobSchema.safeParse(req.body);

@@ -91,6 +91,20 @@ describe('CoS Job Routes', () => {
       expect(response.body.dataInputCatalog.map(({ id }) => id)).toContain('project-goals');
     });
 
+    it('reports the structural fields a built-in job locks, and none for a custom job', async () => {
+      autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'job-system-health-check', type: 'shell' }, { id: 'j1', type: 'agent' }]);
+      autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
+      hasGate.mockReturnValue(false);
+      getRegisteredGates.mockReturnValue([]);
+
+      const { jobs: [builtIn, custom] } = (await request(app).get('/api/cos/jobs')).body;
+
+      expect(builtIn.builtIn).toBe(true);
+      expect(builtIn.lockedFields).toEqual(expect.arrayContaining(['type', 'maintenance', 'whenDisabled']));
+      expect(builtIn.lockedFields).not.toContain('appId');
+      expect(custom.lockedFields).toEqual([]);
+    });
+
     it('projects the next run for rich recurrence jobs', async () => {
       const cronSchedule = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };
       autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Biweekly', cronSchedule }]);
@@ -191,37 +205,6 @@ describe('CoS Job Routes', () => {
 
       expect(computeNextJobRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'j1' }), 'America/Los_Angeles');
       expect(response.body.jobs.map(j => j.nextRunAt)).toEqual(['2026-11-09T11:00:00.000Z', null]);
-    });
-  });
-
-  describe('GET /api/cos/jobs/:id', () => {
-    it('should return a single job', async () => {
-      autonomousJobs.getJob.mockResolvedValue({ id: 'j1', name: 'Review' });
-
-      const response = await request(app).get('/api/cos/jobs/j1');
-
-      expect(response.status).toBe(200);
-      expect(autonomousJobs.getJob.mock.calls[0][0]).toBe('j1');
-    });
-
-    it('reports the structural fields a built-in job locks, and none for a custom job', async () => {
-      autonomousJobs.getJob.mockResolvedValueOnce({ id: 'job-system-health-check', type: 'shell' });
-      const builtIn = await request(app).get('/api/cos/jobs/job-system-health-check');
-      expect(builtIn.body.builtIn).toBe(true);
-      expect(builtIn.body.lockedFields).toEqual(expect.arrayContaining(['type', 'maintenance', 'whenDisabled']));
-      expect(builtIn.body.lockedFields).not.toContain('appId');
-
-      autonomousJobs.getJob.mockResolvedValueOnce({ id: 'j1', type: 'agent' });
-      const custom = await request(app).get('/api/cos/jobs/j1');
-      expect(custom.body.lockedFields).toEqual([]);
-    });
-
-    it('should return 404 if job not found', async () => {
-      autonomousJobs.getJob.mockResolvedValue(null);
-
-      const response = await request(app).get('/api/cos/jobs/j999');
-
-      expect(response.status).toBe(404);
     });
   });
 
