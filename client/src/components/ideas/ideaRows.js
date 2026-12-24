@@ -16,6 +16,9 @@ export const waitingText = ({ status, idea_id: ideaId }) => (ideaId ? WAITING_DR
 /** Whether the server can render this unfinished idea again: a picture or clip of a commission that still exists. */
 export const canTryAgain = ({ status, kind, source, source_name: commission }) => status === 'failed' && ['image', 'clip'].includes(kind) && source === 'commission' && !!commission;
 
+/** The status a parked idea comes back to: a failed one can then be tried again. Null for one that was never made. */
+export const statusBeforePark = ({ excerpt, output, media_key: media, failure_reason: reason }) => (excerpt || output || media ? 'ready' : reason ? 'failed' : null);
+
 /** `image:<filename>`, `video:<job id>` or `track:<track id>`, as the render hook stores it. */
 export function mediaRef(key) {
   const at = (key || '').indexOf(':');

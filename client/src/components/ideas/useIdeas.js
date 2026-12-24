@@ -8,6 +8,7 @@ import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { decideSketch, getSketch, listSketches, rateSketch } from '../../services/apiCreativeSketches.js';
 import { showBoardUndoToast } from '../ui/BoardUndoToast';
 import toast from '../ui/Toast';
+import { statusBeforePark } from './ideaRows';
 
 const FIRST_PAGE = 12;
 const NEXT_PAGE = 24;
@@ -90,7 +91,7 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
       react: (sketch, reaction) => change(sketch, { ...reaction, rated_at: reaction.rating ? new Date().toISOString() : sketch.rated_at },
         () => rateSketch(sketch.id, reaction, { silent: true })),
       toggleKeep: (sketch) => (sketch.status === 'kept' ? decide(sketch, 'restore', 'ready') : sketch.status === 'ready' ? decide(sketch, 'keep', 'kept') : null),
-      restore: (sketch) => decide(sketch, 'restore', 'ready'),
+      restore: (sketch) => decide(sketch, 'restore', statusBeforePark(sketch)),
       park: async (sketch, nextId) => {
         if (!await decide(sketch, 'park', 'parked')) return;
         if (latest.current.openId === sketch.id) latest.current.setOpenId(nextId ?? null);
@@ -100,8 +101,8 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
           if (back) put({ ...sketch, rating: back.rating, note: back.note, status: back.status });
           return !!back;
         };
-        // A draft that never got its text has nothing to bring back.
-        showBoardUndoToast('Parked', undo, !!(sketch.excerpt || sketch.media_key));
+        // A draft that waits for its text has nothing to bring back.
+        showBoardUndoToast('Parked', undo, !!statusBeforePark(sketch));
       },
       /** Renders a failed picture or clip again. It is off the page until there is something to see, or a new reason. */
       retry: async (sketch) => {

@@ -194,7 +194,8 @@ const DECISIONS = {
 };
 
 /**
- * Keep, park, restore or revise. `restore` takes a keep or a park back, for a sketch that has something to show.
+ * Keep, park, restore or revise. `restore` takes a keep or a park back, for a sketch that has something to show; one that
+ * failed goes back to `failed`, where it can be tried again.
  * A revision is a new queued version for the nightly run, so only an idea draft has one.
  */
 export async function decideSketch(id, { action, feedback }) {
@@ -203,9 +204,11 @@ export async function decideSketch(id, { action, feedback }) {
     await lock(client);
     const { rows: [sketch] } = await client.query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
     if (!sketch) throw missing();
-    const { from, status } = DECISIONS[action];
+    const { from, status: next } = DECISIONS[action];
+    const empty = !sketch.output && !sketch.media_key;
+    const status = action === 'restore' && empty ? 'failed' : next;
     if (!from.includes(sketch.status) || (action === 'revise' && !sketch.idea_id)
-      || (action === 'restore' && !sketch.output && !sketch.media_key)) throw wrongState();
+      || (action === 'restore' && empty && !sketch.failure_reason)) throw wrongState();
     const { rows: [updated] } = await client.query('UPDATE creative_sketches SET status = $2 WHERE id = $1 RETURNING *', [id, status]);
     if (action !== 'revise') return updated;
     return insertRow(client, instanceId, { kind: sketch.kind, source: sketch.source, ideaId: sketch.idea_id, version: sketch.version + 1,
