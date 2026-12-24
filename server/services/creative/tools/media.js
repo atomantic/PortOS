@@ -209,7 +209,7 @@ async function configureMusicJob(params, ctx, project) {
  * commission; External remains exact and accepts text only. The request's own input images and
  * the project's style references (attached to a local render below) are its input images (#23018).
  */
-export function resolveCommissionImageRoute(settings, params, project) {
+function resolveCommissionImageRoute(settings, params, project) {
   const pin = project?.renderBackend?.image;
   const targetDefaults = renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT);
   if (!pin?.mode && !targetDefaults.imageMode && params.mode !== IMAGE_GEN_MODE.EXTERNAL) return null;
