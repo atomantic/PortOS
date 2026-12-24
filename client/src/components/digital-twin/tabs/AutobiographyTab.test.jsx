@@ -422,3 +422,27 @@ describe('AutobiographyTab keyboard focus', () => {
     expect(button('Weave')).toHaveFocus();
   });
 });
+
+it('keeps the edited text of one story when Edit is pressed on another, until the user drops it', async () => {
+  vi.clearAllMocks();
+  getAutobiographyStats.mockResolvedValue(null);
+  getAutobiographyConfig.mockResolvedValue(null);
+  getAutobiographyThemes.mockResolvedValue([]);
+  getAutobiographySuggestions.mockResolvedValue([]);
+  getAutobiographyStories.mockResolvedValue([STORY, { ...STORY, id: 'story-2', promptText: 'Another question?', content: 'Later on' }]);
+  const user = userEvent.setup();
+  renderTab();
+  await user.click(await screen.findByText('A question?'));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.type(screen.getByLabelText('Edit story'), ' more');
+  await user.click(screen.getByText('Another question?'));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Keep them' }));
+  await user.click(screen.getByText('A question?'));
+  expect(screen.getByLabelText('Edit story')).toHaveValue('Once upon a time more');
+
+  await user.click(screen.getByText('Another question?'));
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(screen.getByLabelText('Edit story')).toHaveValue('Later on');
+});
