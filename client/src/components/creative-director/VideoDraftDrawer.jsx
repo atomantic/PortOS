@@ -14,7 +14,8 @@ import { createCreativeDirectorProject, updateCreativeDirectorProject } from '..
 import { startVideoFromStoryboard } from '../../services/apiStoryboards.js';
 import { storyboardVideoPlan } from '../../../../server/lib/storyboard/storyboardVideo.js';
 import { ASPECT_RATIOS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
-import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../../../../server/lib/geminiWebVideo.js';
+import { GEMINI_OMNI_WEB_MODEL } from '../../../../server/lib/geminiWebVideo.js';
+import { productionFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import StoryboardVideoShots from './StoryboardVideoShots.jsx';
 import { listUniverseNames } from '../../services/apiUniverseBuilder.js';
 import { listPipelineSeriesNames } from '../../services/apiPipeline.js';
@@ -74,6 +75,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
   const select = (key, label, choices, loadFailure = null) => <><label htmlFor={`video-draft-${key}`} className="block text-sm">{label}<select id={`video-draft-${key}`} className={fieldClass} value={form[key] || ''} onChange={e => change(key, e.target.value)}>{choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>{loadFailure}</>;
   const exactTarget = plan ? plan.totalSeconds : Math.min(Number(form.max), Math.max(Number(form.min), project?.targetDurationSeconds ?? Number(form.max)));
   const overLimit = isTextOverLimit(form.userStory, STORY_LIMIT) || isTextOverLimit(form.styleSpec, STYLE_LIMIT);
+  const formatIssue = form.aspectRatio && productionFormatIssue({ ...project, aspectRatio: form.aspectRatio }, { mode: form.videoMode, modelId: form.backendModelId });
   const save = async () => {
     if (overLimit) return;
     if (!form.name?.trim()) { setTab('brief'); toast.error('Name is required'); return; }
@@ -108,13 +110,14 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
       </>}
       {tab === 'production' && <>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{select('aspectRatio', 'Aspect ratio', ['16:9', '9:16', '1:1'].map(x => [x, x]))}{select('quality', 'Quality', ['draft', 'standard', 'high'].map(x => [x, x]))}</div>
+        {formatIssue && <p role="status" className="text-sm text-port-warning">{formatIssue}</p>}
         <h3 className="font-medium">Cognitive models</h3><p className="text-sm text-port-text-muted">Inherit Creative Director defaults. After saving, use Models to select providers and models separately for treatment, production planning, and evaluation.</p>
         <label htmlFor="video-draft-videoMode" className="block text-sm">Media backend<select id="video-draft-videoMode" className={fieldClass} value={form.videoMode || 'local'} onChange={e => { change('videoMode', e.target.value); change('backendModelId', ''); }}>{!VIDEO_RENDER_MODES.includes(form.videoMode) && form.videoMode && <option value={form.videoMode}>{form.videoMode} (saved backend)</option>}{VIDEO_RENDER_MODES.map(mode => <option key={mode} value={mode}>{modeLabel(mode)}</option>)}</select></label>
         {form.videoMode === 'local' ? select('modelId', 'Media model', [['', 'Choose before production'], ...(form.modelId && !models.some(m => m.id === form.modelId) ? [[form.modelId, `${form.modelId} (saved model unavailable)`]] : []), ...models.map(m => [m.id, m.name || m.id])], loadError(modelsRes, 'media models'))
           : form.videoMode === 'fal' ? input('backendModelId', 'fal.ai model (optional)', { placeholder: 'Use configured fal.ai default', maxLength: 64 })
           : form.videoMode === 'runway' ? select('backendModelId', 'Runway model', [['', `${getRunwayVideoModel(RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL).label} (backend default)`], ...(form.backendModelId && !runwayCatalog.videoModels.some((m) => m.id === form.backendModelId) ? [[form.backendModelId, `${form.backendModelId} (saved model unavailable)`]] : []), ...runwayCatalog.videoModels.map(m => [m.id, m.label])])
           : select('backendModelId', 'Media model', [['', form.videoMode === 'reactor' ? 'fast-h3 (backend default)' : 'Backend default'], ...(form.backendModelId ? [[form.backendModelId, `${form.backendModelId} (saved model)`]] : [])])}
-        {form.videoMode === 'gemini' && <p className="text-sm text-port-text-muted">Gemini renders in the PortOS Browser on the Google account signed in there. It renders {GEMINI_WEB_ASPECTS.join(' or ')} only, takes no negative prompt, and returns clips of about {GEMINI_OMNI_WEB_MODEL.clipSeconds} seconds that are trimmed to each shot.{GEMINI_WEB_ASPECTS.includes(form.aspectRatio) ? '' : ` Choose ${GEMINI_WEB_ASPECTS.join(' or ')} above before production.`}</p>}
+        {form.videoMode === 'gemini' && <p className="text-sm text-port-text-muted">Gemini renders in the PortOS Browser on the Google account signed in there. It takes no negative prompt and returns clips of about {GEMINI_OMNI_WEB_MODEL.clipSeconds} seconds that are trimmed to each shot.</p>}
         <p className="text-sm text-port-text-muted">Backend selections are saved without running providers. Cloud renders may incur charges when production is enabled.</p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={Boolean(form.compositionEnabled)} onChange={event => change('compositionEnabled', event.target.checked)} />

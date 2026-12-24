@@ -11,7 +11,8 @@ import { shotClipLength } from '../../lib/video/shotClipLength.js';
 import { getSettings } from '../settings.js';
 import { listVideoModels } from '../videoGen/local.js';
 import { loadHistory as loadVideoHistory } from '../videoGen/history.js';
-import { videoBackendIssue, videoFormatIssue } from '../videoGen/backendPin.js';
+import { videoFormatIssue } from '../../lib/video/videoFormats.js';
+import { videoBackendIssue } from '../videoGen/backendPin.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import {
   asFableLoomRenderPreferences,

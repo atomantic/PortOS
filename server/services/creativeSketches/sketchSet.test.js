@@ -197,6 +197,23 @@ describe('a sketch set', () => {
     expect(f.run.mock.calls[0][0].prompt).not.toContain("## The owner's brief");
   });
 
+  it('spends no text call on clips in a shape their backend does not make', async () => {
+    f.settings = { imageGen: { grok: { enabled: true } }, videoGen: { google: { apiKey: 'example-key' } } };
+    f.reply = items('clip');
+    const make = async (clipMode, aspectRatio) => {
+      const { id } = await createCommission({ ...input({ clip: 1 }, { clipMode }), generation: { aspectRatio } });
+      return runCommissionNow(id);
+    };
+    expect(await make('gemini', '1:1')).toMatchObject({ status: 'failed', error: expect.stringContaining('Gemini renders 16:9 or 9:16 video only, not 1:1') });
+    expect(await make('google', '1:1')).toMatchObject({ status: 'failed', error: expect.stringContaining('Google renders 16:9 or 9:16 video only, not 1:1') });
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.sketches).toEqual([]);
+
+    expect(await make('google', '9:16')).toMatchObject({ status: 'completed' });
+    expect(await make('grok', '1:1')).toMatchObject({ status: 'completed' });
+    expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'grok', width: 512, height: 512 }), {});
+  });
+
   it('spends no text call when a renderer cannot run', async () => {
     f.settings = { imageGen: { mode: 'codex', codex: { enabled: false } } };
     const image = await runSet({ image: 1 }, { imageMode: 'grok' });

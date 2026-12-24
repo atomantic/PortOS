@@ -27,6 +27,7 @@ import { getProviders } from '../../services/apiProviders.js';
 import { Link } from '../../lib/router/index.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
 import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
+import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import CronSchedulePicker from '../CronSchedulePicker';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
@@ -377,6 +378,8 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
   // room for, so they're excluded here rather than squeezed into a bare select.
   const fields = (GENERATION_FIELDS_BY_ABILITY[ability] || GENERATION_FIELDS_BY_ABILITY.video)
     .filter((f) => f.type !== 'backend');
+  // Auto says nothing here: its backend is resolved at each run, which checks the shape itself.
+  const formatIssue = videoFormatIssue(generation.videoMode, generation.aspectRatio, { textOnly: true });
   const abilityLabel = (ABILITY_OPTIONS.find((o) => o.id === ability) || ABILITY_OPTIONS[0]).label;
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
@@ -414,6 +417,7 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
                 />
               )}
               {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
+              {field.key === 'aspectRatio' && formatIssue && <p role="status" className="mt-1 text-xs text-port-warning">{formatIssue}</p>}
               {field.key === 'durationMode' && value === 'auto' && (
                 <p className="text-xs text-gray-500 mt-1">The length fits the brief, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</p>
               )}
