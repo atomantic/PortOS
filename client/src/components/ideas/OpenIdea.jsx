@@ -10,6 +10,7 @@ import { fetchMediaRecord, mergeMediaRecord } from '../media/mediaDetail';
 import { normalizeImage } from '../media/normalize';
 import Modal from '../ui/Modal';
 import IdeaDetails, { IdeaReaction } from './IdeaDetails';
+import IdeaDraftHold from './IdeaDraftHold';
 import TunePlayer from './TunePlayer';
 import { KINDS, ideaPicture, mediaRef, waitingText } from './ideaRows';
 
@@ -92,6 +93,7 @@ function Words({ sketch }) {
       <>
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
         <p role="status" className="text-port-text-muted">{waiting}.</p>
+        {sketch.status === 'queued' && sketch.idea_id && <IdeaDraftHold />}
       </>
     );
   }

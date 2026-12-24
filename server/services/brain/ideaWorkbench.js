@@ -6,6 +6,7 @@ import { applyModelAccess } from '../../lib/aiToolkit/internal/modelAccess.js';
 import { providerListsModel } from '../../lib/modelPinMembership.js';
 import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';
 
+const NIGHTLY_HOUR = 22;
 const NIGHTLY_WINDOW_MINUTES = 15;
 const RECIPE = {
   story: 'Write a one-page story treatment with a logline, an emotional turn, and a concrete ending.',
@@ -77,23 +78,45 @@ export async function queueBrainIdeaDraft(ideaId, input) {
   return queueIdeaDraft(idea, input);
 }
 
+// The nightly check and the page's reason share this gate. Both reads are free of side effects.
+async function brainHold() {
+  const [{ getDomainAutonomyMode }, { getDomainBudgetStatus }] =
+    await Promise.all([import('../cos/cosState.js'), import('../domainUsage.js')]);
+  const mode = await getDomainAutonomyMode('brain');
+  if (mode !== 'execute') return mode;
+  return (await getDomainBudgetStatus('brain')).withinBudget ? null : 'budget';
+}
+
+/** What will hold a queued draft at the next nightly check: 'off', 'dry-run', 'budget' or null. */
+export async function getIdeaDraftHold(now = new Date()) {
+  const hold = await brainHold();
+  if (hold !== 'budget') return hold;
+  const { getUserTimezone } = await import('../userTimezone.js');
+  const { hour, minute } = getLocalParts(now, await getUserTimezone());
+  const wait = hour === NIGHTLY_HOUR && minute < NIGHTLY_WINDOW_MINUTES ? 0
+    : ((NIGHTLY_HOUR - hour) * 60 - minute + 1440) % 1440;
+  // The usage ledger resets at UTC midnight, so a budget used now may be fresh again by the window.
+  const ledgerDay = date => date.toISOString().slice(0, 10);
+  return ledgerDay(new Date(now.getTime() + wait * 60_000)) === ledgerDay(now) ? hold : null;
+}
+
 let running = false;
 export async function checkIdeaWorkbench(now = new Date()) {
   if (running) return;
   const { getUserTimezone } = await import('../userTimezone.js');
   const timezone = await getUserTimezone();
   const { hour, minute } = getLocalParts(now, timezone);
-  if (hour !== 22 || minute >= NIGHTLY_WINDOW_MINUTES || running) return;
+  if (hour !== NIGHTLY_HOUR || minute >= NIGHTLY_WINDOW_MINUTES || running) return;
   running = true;
   try {
-    const [{ maintenance }, { getDomainAutonomyMode }, { getDomainBudgetStatus, recordDomainUsage }, store] =
-      await Promise.all([import('../../lib/maintenanceAdmission.js'), import('../cos/cosState.js'),
-        import('../domainUsage.js'), import('../creativeSketches/store.js')]);
-    if (maintenance.held() || await getDomainAutonomyMode('brain') !== 'execute'
-      || !(await getDomainBudgetStatus('brain')).withinBudget) return;
+    const [{ maintenance }, { recordDomainUsage }, store] = await Promise.all([
+      import('../../lib/maintenanceAdmission.js'), import('../domainUsage.js'), import('../creativeSketches/store.js')]);
+    if (maintenance.held()) return;
     const day = todayInTimezone(timezone, now);
+    // Before the gate: an interrupted draft must not stay "Drafting" while automation is off. No model call.
+    await store.markExpiredDrafts(day);
+    if (await brainHold()) return;
     await maintenance.run('provider', 'Nightly idea draft', async () => {
-      await store.markExpiredDrafts(day);
       const draft = await store.claimNightlyDraft(day);
       if (!draft) return;
       const { providerId, model } = draft.request;

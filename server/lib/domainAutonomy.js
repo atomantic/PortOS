@@ -21,7 +21,7 @@ export const AUTONOMY_DOMAINS = [
   {
     id: 'brain',
     label: 'Brain auto-classify',
-    description: 'Auto-classify captured thoughts and file them.'
+    description: 'Auto-classify captured thoughts and file them, and write queued idea drafts at night.'
   },
   {
     id: 'cos',

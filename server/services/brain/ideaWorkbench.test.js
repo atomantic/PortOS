@@ -19,7 +19,7 @@ vi.mock('./brainStorage.js', () => ({ getIdeaById: f.getIdea }));
 vi.mock('../provider/providers.js', () => ({ getProviderById: async () => f.provider, listSelectableProviders: f.listSelectableProviders }));
 vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: f.run }));
 
-import { assertRevisionFits, buildIdeaDraftPrompt, checkIdeaWorkbench, queueBrainIdeaDraft, withRevisability } from './ideaWorkbench.js';
+import { assertRevisionFits, buildIdeaDraftPrompt, checkIdeaWorkbench, getIdeaDraftHold, queueBrainIdeaDraft, withRevisability } from './ideaWorkbench.js';
 
 const idea = { id: 'idea-1', title: 'Quiet room', oneLiner: 'Only the clocks disagree.', notes: 'A single chair.' };
 const input = { providerId: 'local', model: 'fixture', kind: 'story', direction: 'Hold the opening shot.' };
@@ -58,6 +58,28 @@ describe('nightly idea draft execution', () => {
     await checkIdeaWorkbench(inWindow);
     expect(f.claim).not.toHaveBeenCalled();
     expect(f.run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['off', 'off', true], ['dry-run', 'dry-run', true], ['budget', 'execute', false],
+  ])('reports %s as the reason and still fails an interrupted draft without running one', async (reason, mode, withinBudget) => {
+    f.mode.mockResolvedValue(mode);
+    f.budget.mockResolvedValue({ withinBudget });
+    await expect(getIdeaDraftHold(inWindow)).resolves.toBe(reason);
+    expect(f.expire).not.toHaveBeenCalled();
+    await checkIdeaWorkbench(inWindow);
+    expect(f.expire).toHaveBeenCalledExactlyOnceWith('2026-01-01');
+    expect(f.claim).not.toHaveBeenCalled();
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.usage).not.toHaveBeenCalled();
+  });
+
+  it('reports a used budget only when it has not reset before the next night slot', async () => {
+    f.budget.mockResolvedValue({ withinBudget: false });
+    // 3 p.m. Jan 1 local is still Jan 1 UTC; the 10 p.m. slot is Jan 2 UTC.
+    await expect(getIdeaDraftHold(new Date('2026-01-01T23:00:00Z'))).resolves.toBeNull();
+    // 6 p.m. local is already Jan 2 UTC, the same ledger day as the slot.
+    await expect(getIdeaDraftHold(new Date('2026-01-02T02:00:00Z'))).resolves.toBe('budget');
   });
 
   it('saves the exact one-shot prompt and settles the draft once', async () => {

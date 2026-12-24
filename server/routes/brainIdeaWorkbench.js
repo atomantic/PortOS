@@ -4,7 +4,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { ideaWorkbenchIdeaIdSchema, ideaWorkbenchQueueSchema } from '../lib/ideaWorkbenchValidation.js';
-import { queueBrainIdeaDraft, listIdeaDraftProviders } from '../services/brain/ideaWorkbench.js';
+import { queueBrainIdeaDraft, listIdeaDraftProviders, getIdeaDraftHold } from '../services/brain/ideaWorkbench.js';
 
 const router = Router();
 
@@ -26,6 +26,10 @@ router.use('/workbench', asyncHandler(async (req, _res, next) => {
 router.get('/workbench/providers', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await listIdeaDraftProviders());
+}));
+router.get('/workbench/waiting', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json({ waitingFor: await getIdeaDraftHold() });
 }));
 router.post('/workbench/ideas/:ideaId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
