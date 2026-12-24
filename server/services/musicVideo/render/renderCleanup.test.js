@@ -596,6 +596,13 @@ describe('previous final retention', () => {
     expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'previous', previous: true, reason: null })]);
   });
 
+  it('does not offer to switch back to a final that is waiting for its removal', async () => {
+    const leaving = entry('leaving');
+    await seed([entry('current'), leaving, entry('previous')]);
+    seedPending([leaving]);
+    expect((await renderCleanup.getPreviousFinal('example-project')).id).toBe('previous');
+  });
+
   it('never offers a festival variant render as the previous master, and keeps the variant', async () => {
     state.project = { id: 'example-project', renderHistoryId: 'current', festivalVariants: [{ id: 'variant-1', render: { historyId: 'festival' } }] };
     await seed([entry('festival', { festivalVariantId: 'variant-1' }), entry('current'), entry('previous')]);

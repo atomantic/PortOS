@@ -218,6 +218,8 @@ describe('local-only model isolation', () => {
     { type: 'cli' },
     { splashBacked: false },
     { gatewayBacked: true },
+    { orcarouterBacked: true },
+    { envVars: { EXAMPLE_API_KEY: 'private-test-key' } },
   ])('refuses an ineligible route (%j)', async (overrides) => {
     runPromptThroughProvider.mockClear();
     resolveProviderAndModel.mockResolvedValueOnce({ provider: { ...provider, ...overrides }, selectedModel: request.model });

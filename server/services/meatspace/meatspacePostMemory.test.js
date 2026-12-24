@@ -47,6 +47,8 @@ import {
   computeOverallMastery,
   MASTERY_WINDOW,
 } from './meatspacePostMemory.js';
+import { selectMasteryWeighted } from './meatspacePostMemory/drills.js';
+import { collectDelayedRecallResults } from './meatspacePostMemory/mastery.js';
 
 // =============================================================================
 // ELEMENTS SONG BUILT-IN
@@ -545,9 +547,11 @@ describe('generateMemoryDrill', () => {
       expect(unmasteredCount).toBe(4);
       expect(masteredCount).toBe(1);
 
-      // Count 2: prioritizes lowest-accuracy unmastered (c-unseen at 0% ahead of c-weak at 25%).
+      // Count 2: guarantees 1 lowest-accuracy unmastered (c-unseen at 0%) + 1 oldest mastered (c-mastered-1).
       const small = await generateMemoryDrill({ mode: 'fill-blank', count: 2, memoryItemId: 'weighted-poem' });
-      expect(small.questions.every(q => q.chunkId === 'c-unseen')).toBe(true);
+      expect(small.questions).toHaveLength(2);
+      expect(small.questions.filter(q => q.chunkId === 'c-unseen')).toHaveLength(1);
+      expect(small.questions.filter(q => q.chunkId === 'c-mastered-1')).toHaveLength(1);
     });
 
     it('selects low-mastery chunks ahead of mastered chunks in sequence recall and mixes 20% maintenance', async () => {
@@ -618,9 +622,79 @@ describe('generateMemoryDrill', () => {
       expect(pickedUnmastered).toHaveLength(4);
       expect(pickedMastered).toHaveLength(1);
 
-      // Count 2 picks the 0%-accuracy elements (H, He) ahead of 50%-accuracy (Li, Be) and mastered.
+      // Count 2 guarantees 1 lowest-accuracy unmastered (H or He) + 1 mastered maintenance element.
       const small = await generateMemoryDrill({ mode: 'element-flash', count: 2, memoryItemId: 'elements-song' });
-      expect(new Set(small.questions.map(q => q.element))).toEqual(new Set(['H', 'He']));
+      expect(small.questions).toHaveLength(2);
+      expect(small.questions.filter(q => ['H', 'He'].includes(q.element))).toHaveLength(1);
+      expect(small.questions.filter(q => !unmasteredSymbols.has(q.element))).toHaveLength(1);
+    });
+
+    it('selectMasteryWeighted with count 3 returns 2 unmastered entries and 1 oldest-practiced mastered entry', () => {
+      const stats = {
+        u1: { correct: 0, attempts: 2, recent: [0, 0] },
+        u2: { correct: 1, attempts: 3, recent: [1, 0, 0] },
+        u3: { correct: 1, attempts: 2, recent: [1, 0] },
+        mRecent: { correct: 5, attempts: 5, recent: [1, 1, 1, 1, 1], masteredAt: '2026-06-15T00:00:00.000Z', lastPracticed: '2026-06-20T00:00:00.000Z' },
+        mOldest: { correct: 5, attempts: 5, recent: [1, 1, 1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z', lastPracticed: '2026-06-01T00:00:00.000Z' },
+      };
+      const picked = selectMasteryWeighted(['u1', 'u2', 'u3', 'mRecent', 'mOldest'], 3, id => stats[id]);
+      expect(picked).toHaveLength(3);
+      expect(picked.slice(0, 2)).toEqual(['u1', 'u2']);
+      expect(picked[2]).toBe('mOldest');
+
+      // Count 1 still prioritizes unmastered only.
+      expect(selectMasteryWeighted(['u1', 'u2', 'mOldest'], 1, id => stats[id])).toEqual(['u1']);
+    });
+
+    it('records delayed recall from a 3-question drill on a due partially mastered item after 24 hours', async () => {
+      const now = new Date('2026-06-20T12:00:00.000Z');
+      const item = {
+        id: 'short-run-item',
+        title: 'Short Run Poem',
+        type: 'poem',
+        builtin: false,
+        schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-06-19T00:00:00.000Z', lastReviewed: '2026-06-18T00:00:00.000Z' },
+        content: {
+          lines: [
+            { text: 'Mastered alpha line one' },
+            { text: 'Mastered alpha line two' },
+            { text: 'Weak gamma line one' },
+            { text: 'Weak gamma line two' },
+            { text: 'Unseen delta line one' },
+            { text: 'Unseen delta line two' },
+          ],
+          chunks: [
+            { id: 'c-mastered', label: 'M', lineRange: [0, 1] },
+            { id: 'c-weak', label: 'W', lineRange: [2, 3] },
+            { id: 'c-unseen', label: 'U', lineRange: [4, 5] },
+          ],
+        },
+        mastery: {
+          overallPct: 33,
+          chunks: {
+            'c-mastered': {
+              correct: 5,
+              attempts: 5,
+              recent: [1, 1, 1, 1, 1],
+              masteredAt: '2026-06-10T00:00:00.000Z',
+              lastPracticed: '2026-06-18T00:00:00.000Z',
+            },
+            'c-weak': { correct: 1, attempts: 4, recent: [0, 0, 1, 0] },
+          },
+          elements: {},
+          retention: { status: 'learning' },
+        },
+      };
+      readJSONFile.mockResolvedValue({ items: [item] });
+
+      const drill = await generateMemoryDrill({ mode: 'fill-blank', count: 3, memoryItemId: 'short-run-item' });
+      expect(drill.questions).toHaveLength(3);
+      expect(drill.questions.filter(q => q.chunkId === 'c-mastered')).toHaveLength(1);
+
+      const results = drill.questions.map(q => ({ chunkId: q.chunkId, correct: true }));
+      const delayed = collectDelayedRecallResults(item, results, now);
+      expect(delayed).toHaveLength(1);
+      expect(delayed[0].chunkId).toBe('c-mastered');
     });
   });
 });
