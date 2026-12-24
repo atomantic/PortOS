@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const findOrOpenPage = vi.fn();
 const isAuthPage = vi.fn();
 const evaluateOnPage = vi.fn();
-const listCdpPages = vi.fn();
+const listCdpPages = vi.fn(async () => []);
 vi.mock('./browserService.js', () => ({ findOrOpenPage, isAuthPage, evaluateOnPage, listCdpPages }));
 
 const tryReadFile = vi.fn();

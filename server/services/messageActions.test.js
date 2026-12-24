@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./messageAccounts.js', () => ({ getAccount: mocks.account }));
 vi.mock('./messageSync.js', () => ({ getMessage: mocks.message, removeMessageFromCache: mocks.write }));
 vi.mock('./messagePlaywrightSync.js', () => ({
-  findOrOpenPage: (...args) => mocks.findOrOpenPage(...args),
+  openProviderPage: (_type, url) => mocks.findOrOpenPage(url),
   getPages: (...args) => mocks.getPages(...args),
   isAuthPage: (...args) => mocks.isAuthPage(...args),
   evaluateOnPage: mocks.evaluate,
