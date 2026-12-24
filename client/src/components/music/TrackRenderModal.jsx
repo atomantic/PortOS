@@ -155,7 +155,7 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
           <button
             type="button"
             onClick={() => onSendToVideo(render)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-xs font-medium"
+            className="port-btn port-btn-tint gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
           >
             <Film size={13} /> Audio → Video
           </button>

@@ -490,7 +490,7 @@ export default function LocalLlmPlayground() {
                       type="button"
                       onClick={activeMode === 'chat' ? runChat : runCompare}
                       disabled={activeMode === 'chat' ? !canRunChat : !canCompare}
-                      className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent text-sm font-medium rounded-lg disabled:opacity-50"
+                      className="port-btn port-btn-tint w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg disabled:opacity-50"
                     >
                       {activeMode === 'chat' ? <Send size={15} /> : <Play size={15} />}
                       {activeMode === 'chat' ? 'Run chat' : 'Run comparison'}

@@ -110,7 +110,7 @@ function LocalBranchRow({ branch, actions }) {
               <button
                 onClick={() => handleMerge(branch.name)}
                 disabled={merging === branch.name}
-                className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-accent/20 text-port-accent rounded hover:bg-port-accent/30 disabled:opacity-50 inline-flex items-center gap-1`}
+                className={`port-studio-btn port-btn-tint px-2 py-1 ${touchBtnCls} text-xs rounded disabled:opacity-50 gap-1`}
               >
                 {merging === branch.name ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : null}
                 {merging === branch.name ? 'Merging...' : 'Confirm'}

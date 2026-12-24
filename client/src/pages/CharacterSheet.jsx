@@ -403,7 +403,7 @@ export default function CharacterSheet() {
     return (
       <div className="h-full flex flex-col items-center justify-center text-gray-400 gap-4">
         <p className="text-port-error">{loadError || 'Failed to load character data'}</p>
-        <button onClick={load} className="px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors">
+        <button onClick={load} className="port-btn port-btn-tint px-4 py-2 rounded-lg text-sm">
           Retry
         </button>
       </div>
@@ -680,7 +680,7 @@ export default function CharacterSheet() {
 
             <button
               onClick={handleShortRest}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors"
+              className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium"
             >
               <Moon className="w-4 h-4" /> Short Rest
             </button>

@@ -382,7 +382,7 @@ function AppDetail() {
                 onClick={() => setEditing(true)}
                 aria-label="Edit app"
                 title="Edit app"
-                className="shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors rounded-lg border border-port-border flex items-center justify-center gap-1"
+                className="port-studio-btn port-btn-tint shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 rounded-lg flex items-center justify-center gap-1"
               >
                 <Pencil size={14} />
                 <span className="hidden sm:inline text-xs">Edit</span>
@@ -409,7 +409,7 @@ function AppDetail() {
                   <button
                     key="https"
                     onClick={() => openExternalUrl(https)}
-                    className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors flex items-center gap-1"
+                    className="port-studio-btn port-btn-tint px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border flex items-center gap-1"
                   >
                     <ExternalLink size={14} />
                     <span className="text-xs">Launch (HTTPS)</span>
@@ -508,7 +508,7 @@ function AppDetail() {
                       type="button"
                       onClick={() => handleFixViteHosts('allow-all')}
                       disabled={Boolean(viteFixing)}
-                      className="px-2 py-1 pointer-coarse:min-h-11 bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
+                      className="port-studio-btn port-btn-tint px-2 py-1 pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-50 text-xs"
                     >
                       {viteFixing === 'allow-all' ? 'Allowing…' : 'Allow all hosts (auto)'}
                     </button>

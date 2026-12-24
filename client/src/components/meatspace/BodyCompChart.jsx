@@ -228,7 +228,7 @@ export default function BodyCompChart() {
         <button
           type="submit"
           disabled={saving}
-          className="flex items-center gap-1 px-3 py-1 bg-port-accent/20 text-port-accent rounded text-sm hover:bg-port-accent/30 disabled:opacity-40 pointer-coarse:min-h-11"
+          className="port-studio-btn port-btn-tint flex items-center gap-1 px-3 py-1 rounded text-sm disabled:opacity-40 pointer-coarse:min-h-11"
         >
           <Check size={14} /> {saving ? 'Saving…' : 'Save Entry'}
         </button>

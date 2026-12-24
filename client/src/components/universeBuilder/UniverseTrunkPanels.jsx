@@ -77,7 +77,7 @@ export function TrunkView({
               type="button"
               onClick={onBulkRenderTrunk}
               disabled={!canRender || totalUnderTrunk === 0}
-              className="text-xs px-2 py-1.5 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-30 disabled:cursor-not-allowed text-port-accent rounded flex items-center gap-1 min-h-[32px]"
+              className="port-studio-btn port-btn-tint text-xs px-2 py-1.5 disabled:opacity-30 disabled:cursor-not-allowed rounded flex items-center gap-1 min-h-[32px]"
               title={totalUnderTrunk === 0 ? `No ${trunk.label.toLowerCase()} to render yet` : `Bulk-render all ${trunk.label.toLowerCase()} — ${totalUnderTrunk} prompt${totalUnderTrunk === 1 ? '' : 's'}`}
             >
               <Sparkles size={12} /> Bulk-render all ({totalUnderTrunk})
@@ -207,7 +207,7 @@ export function OtherTab({
             type="button"
             onClick={onAutoSort}
             disabled={autoSorting}
-            className="text-xs px-2 py-1.5 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-50 text-port-accent rounded flex items-center gap-1 min-h-[32px]"
+            className="port-studio-btn port-btn-tint text-xs px-2 py-1.5 disabled:opacity-50 rounded flex items-center gap-1 min-h-[32px]"
             title="Auto-sort with AI — sends every Other-tab bucket to the active LLM and assigns each to characters / places / objects"
           >
             {autoSorting ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}

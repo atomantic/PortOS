@@ -209,13 +209,13 @@ export default function BoardStage({ board }) {
           ))}
           {effectFilter && (
             <button type="button" onClick={() => setEffectFilter(null)} aria-label={`Stop showing only shots with ${shotEffectLabel(effectFilter)}`}
-              className="flex min-h-[44px] items-center gap-1 rounded border border-port-accent bg-port-accent/10 px-2 py-1 text-port-accent pointer-fine:sm:min-h-0">
+              className="port-btn port-btn-tint flex min-h-[44px] items-center gap-1 rounded px-2 py-1 pointer-fine:sm:min-h-0">
               {shotEffectLabel(effectFilter)} <X size={12} aria-hidden="true" />
             </button>
           )}
           {mapFilter && (
             <button type="button" onClick={() => setMapFilter(null)} aria-label="Clear the map filter"
-              className="inline-flex min-h-[44px] items-center gap-1 rounded border border-port-accent bg-port-accent/10 px-2 py-1 text-port-accent pointer-fine:sm:min-h-0">
+              className="port-btn port-btn-tint min-h-[44px] gap-1 rounded px-2 py-1 pointer-fine:sm:min-h-0">
               {SHOT_SHEET_MAP_BARS.find(([id]) => id === mapFilter.bar)[1]}: {mapFilter.value || 'Not set'} <X size={12} aria-hidden="true" />
             </button>
           )}

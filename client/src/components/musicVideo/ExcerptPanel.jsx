@@ -334,7 +334,7 @@ export default function ExcerptPanel({ project, rendering, occupied = rendering,
         )}
         <button type="button" disabled={occupied || !valid}
           onClick={() => render(startSec, endSec, canReframe ? { aspect: aspect === projectAspect ? null : aspect, fade } : undefined)}
-          className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+          className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Film size={13} /> Render excerpt
         </button>
       </div>

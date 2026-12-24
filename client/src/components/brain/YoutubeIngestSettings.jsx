@@ -227,7 +227,7 @@ export default function YoutubeIngestSettings() {
         type="button"
         onClick={handleSave}
         disabled={saving}
-        className="flex items-center gap-2 px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50"
+        className="port-btn port-btn-tint flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50"
       >
         <Save size={14} />
         {saving ? 'Saving…' : 'Save YouTube Settings'}

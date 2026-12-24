@@ -586,7 +586,7 @@ export default function GraphCanvas({
           <button
             type="button"
             onClick={() => onFocus(null)}
-            className="pointer-events-auto px-2.5 py-1 text-[11px] rounded-lg bg-port-accent/20 border border-port-accent/30 text-port-accent"
+            className="port-studio-btn port-btn-tint pointer-events-auto px-2.5 py-1 text-[11px] rounded-lg"
           >
             Focused on {index.byId.get(focusId)?.name || 'node'} · clear
           </button>

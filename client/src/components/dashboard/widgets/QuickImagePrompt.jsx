@@ -226,7 +226,7 @@ export default function QuickImagePrompt() {
           <button
             type="submit"
             disabled={!prompt.trim() || isSubmitting}
-            className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[40px]"
+            className="port-btn port-btn-tint flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm disabled:opacity-50 min-h-[40px]"
             title="Generate with these settings"
           >
             <Sparkles size={14} />

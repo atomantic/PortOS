@@ -173,7 +173,7 @@ function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onActi
               onClick={() => onAction(row)}
               disabled={locked || Boolean(row.busy) || Boolean(busyPrompt)}
               title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
+              className="port-btn port-btn-tint min-h-[36px] gap-1.5 rounded px-3 text-xs disabled:opacity-50"
             >
               {pending === row.id ? <BrailleSpinner /> : CHECKS[row.action.kind] ? <ShieldCheck size={13} /> : <ArrowUpCircle size={13} />}
               {row.action.label}
@@ -459,7 +459,7 @@ export default function SoftwareTab() {
         <div className="ml-auto flex flex-wrap gap-2">
           {safeUpdates.length >= 2 && (
             <button type="button" onClick={runSafeBatch} disabled={locked || refreshing}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50">
+              className="port-btn port-btn-tint min-h-[36px] gap-1.5 rounded px-3 text-xs disabled:opacity-50">
               <ArrowUpCircle size={13} /> Update all safe
             </button>
           )}

@@ -72,7 +72,7 @@ export default function SectionErrorBoundary({
           <div>
             <button
               type="button"
-              className={`inline-flex items-center gap-1.5 bg-port-accent hover:bg-port-accent/80 text-port-on-accent rounded-lg font-medium transition-colors ${isCard ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`}
+              className={`port-btn port-btn-primary gap-1.5 rounded-lg font-medium ${isCard ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`}
               onClick={() => handleSectionRetry(error, resetError)}
             >
               <RefreshCw size={isCard ? 12 : 14} aria-hidden="true" />

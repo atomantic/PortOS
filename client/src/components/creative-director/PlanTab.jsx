@@ -266,7 +266,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
                 key={s.stepId}
                 onClick={() => runStepAction(s.stepId, 'retry')}
                 disabled={!catalog || busyStep === `${s.stepId}:retry`}
-                className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent/30 text-port-accent disabled:opacity-50"
+                className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 rounded text-xs disabled:opacity-50"
               >
                 <RotateCw className="w-3 h-3" /> Resume &ldquo;{s.stepId}&rdquo;
               </button>
@@ -363,7 +363,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
                       <button
                         onClick={() => runStepAction(s.stepId, 'retry')}
                         disabled={busyStep === `${s.stepId}:retry`}
-                        className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent/30 text-port-accent disabled:opacity-50"
+                        className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 rounded text-xs disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3 h-3" /> Approve
                       </button>

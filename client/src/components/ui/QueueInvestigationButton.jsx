@@ -60,7 +60,7 @@ export default function QueueInvestigationButton({ task: { label, ...task }, cla
         : queueResult === 'duplicate'
           ? 'An Agent Ops task for this failure already exists — see Agent Ops'
           : 'Queue a PortOS agent task to investigate this failure'}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors bg-port-accent text-port-on-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:hover:bg-port-accent ${className}`}
+      className={`port-btn port-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 ${className}`}
     >
       {queueResult ? <Check size={14} /> : <Bot size={14} />}
       {queueResult === 'queued'

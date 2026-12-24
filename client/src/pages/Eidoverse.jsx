@@ -397,7 +397,7 @@ export default function Eidoverse() {
             type="button"
             aria-label="World controls"
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-port-accent px-2 sm:px-3 py-1.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+            className="port-btn port-btn-primary min-h-[40px] px-2 sm:px-3 font-semibold"
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
             <span aria-hidden="true" className="sm:hidden">Controls</span>
@@ -480,7 +480,7 @@ export default function Eidoverse() {
             <Orbit className="mx-auto mb-3 h-10 w-10 text-port-accent" aria-hidden="true" />
             <h2 className="text-lg font-semibold text-white">Install Eidoverse Worlds</h2>
             <p className="mt-2 text-sm text-gray-400">Install and enable the managed app from PortOS Features before opening this world.</p>
-            <Link to="/settings/features" className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-black transition-opacity hover:opacity-90">
+            <Link to="/settings/features" className="port-btn port-btn-primary mt-5 min-h-[44px] gap-2 px-4">
               <Settings size={16} aria-hidden="true" />
               Open Features
             </Link>
@@ -493,7 +493,7 @@ export default function Eidoverse() {
           <section className="max-w-lg rounded-xl border border-port-error/50 bg-port-card p-6 text-center" role="alert">
             <h2 className="text-lg font-semibold text-white">Eidoverse Worlds did not load</h2>
             <p className="mt-2 text-sm text-port-error">{error}</p>
-            <button type="button" onClick={prepare} className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-black transition-opacity hover:opacity-90">
+            <button type="button" onClick={prepare} className="port-btn port-btn-primary mt-5 min-h-[44px] gap-2 px-4">
               <RotateCcw size={16} aria-hidden="true" />
               Retry
             </button>

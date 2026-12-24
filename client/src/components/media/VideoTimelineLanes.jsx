@@ -256,7 +256,7 @@ export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
         <button
           type="button"
           onClick={() => onAdd(clip)}
-          className="w-full flex items-center justify-center gap-1 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded"
+          className="port-studio-btn port-btn-tint w-full flex items-center justify-center gap-1 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
         >
           <Plus className="w-3 h-3" /> Add to timeline
         </button>
@@ -281,7 +281,7 @@ export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverl
           <button
             type="button"
             onClick={() => onAddStill(image)}
-            className="flex-1 px-1 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded"
+            className="port-studio-btn port-btn-tint flex-1 px-1 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
           >
             Still
           </button>
@@ -322,7 +322,7 @@ export const AudioRow = memo(function AudioRow({ track, isPlaying, onToggleAudit
       <button
         type="button"
         onClick={() => onAdd(track)}
-        className="px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded shrink-0"
+        className="port-studio-btn port-btn-tint px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded shrink-0"
       >
         Add
       </button>

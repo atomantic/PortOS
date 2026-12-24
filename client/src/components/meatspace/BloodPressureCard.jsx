@@ -149,7 +149,7 @@ export default function BloodPressureCard() {
             <button
               onClick={handleSave}
               disabled={saving || !form.date || parseNum(form.systolic) == null || parseNum(form.diastolic) == null}
-              className="flex items-center gap-1 px-3 py-1 bg-port-accent/20 text-port-accent rounded text-sm hover:bg-port-accent/30 disabled:opacity-40"
+              className="port-studio-btn port-btn-tint flex items-center gap-1 px-3 py-1 rounded text-sm disabled:opacity-40"
             >
               <Check size={14} /> {saving ? 'Saving…' : 'Save Reading'}
             </button>

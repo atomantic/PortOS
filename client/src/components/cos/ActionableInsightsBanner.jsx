@@ -258,7 +258,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
                   <button
                     onClick={() => handleRunReconcile(app)}
                     disabled={reconcileButton(app).disabled}
-                    className="flex items-center gap-1 px-2 py-1 text-xs font-medium bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded transition-colors shrink-0 min-h-[28px] pointer-coarse:min-h-11 pointer-coarse:px-3 disabled:opacity-50"
+                    className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 text-xs font-medium rounded shrink-0 min-h-[28px] pointer-coarse:min-h-11 pointer-coarse:px-3 disabled:opacity-50"
                     title={`Queue branch-reconcile for ${app.appName}`}
                   >
                     <Play size={11} />

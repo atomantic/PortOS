@@ -88,7 +88,7 @@ export default function FlyerPanel({ project, publishKit }) {
       summary={flyer.qrSource === 'none' ? 'QR waiting for the YouTube link' : 'QR ready'} defaultOpen={false}
       actions={(
         <button type="button" onClick={print}
-          className="flex items-center gap-1 rounded bg-port-accent/20 text-port-accent px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+          className="port-btn port-btn-tint flex items-center gap-1 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Printer size={13} /> Print
         </button>
       )}>

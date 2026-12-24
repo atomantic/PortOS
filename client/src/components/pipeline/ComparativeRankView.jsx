@@ -71,7 +71,7 @@ export default function ComparativeRankView({ seriesId, hasContent }) {
             type="button"
             onClick={() => run()}
             disabled={running || !hasContent}
-            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-port-accent/15 border border-port-accent/40 text-port-accent hover:bg-port-accent/25 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="port-btn port-btn-tint gap-1.5 text-xs px-3 py-1.5 rounded disabled:opacity-40 disabled:cursor-not-allowed"
             title={!hasContent ? 'No drafted content to rank yet' : 'Compare every drafted issue head-to-head'}
           >
             {running ? <Loader2 size={13} className="animate-spin" /> : <Trophy size={13} />}

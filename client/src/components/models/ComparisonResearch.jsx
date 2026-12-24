@@ -113,7 +113,7 @@ export default function ComparisonResearch({
       />
       <div className="flex flex-wrap gap-3 items-center">
         <button className="px-4 py-2.5 text-sm rounded-lg border border-port-border disabled:opacity-50" onClick={save} disabled={busy || !valid || (!dirty && saved?.enabled)}>Save research settings</button>
-        <button className="px-4 py-2.5 text-sm rounded-lg bg-port-accent text-port-on-accent disabled:opacity-50" onClick={run} disabled={busy || dirty || !valid || !saved?.enabled || (scope === 'selected' && selectedModels.length === 0)}>Run research now</button>
+        <button className="port-btn port-btn-primary px-4 py-2.5 text-sm rounded-lg disabled:opacity-50" onClick={run} disabled={busy || dirty || !valid || !saved?.enabled || (scope === 'selected' && selectedModels.length === 0)}>Run research now</button>
       </div>
     </div>
     <p className="text-sm">Cadence: {saved?.type === 'cron' ? saved.cronExpression : 'On demand'}. <Link className="text-port-accent-text underline" to="/cos/schedule">Edit cadence, effort, prompt and view status in Agent Ops Schedule</Link>.</p>

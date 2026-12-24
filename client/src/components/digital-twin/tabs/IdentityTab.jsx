@@ -327,7 +327,7 @@ export default function IdentityTab({ onRefresh }) {
               <button
                 onClick={handleDeriveChronotype}
                 disabled={derivingChronotype || sections.genome?.status !== 'active'}
-                className="text-xs px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
               >
                 {derivingChronotype ? 'Deriving...' : 'Derive Chronotype'}
               </button>
@@ -405,7 +405,7 @@ export default function IdentityTab({ onRefresh }) {
               <button
                 onClick={handleDeriveLongevity}
                 disabled={derivingLongevity || sections.genome?.status !== 'active'}
-                className="text-xs px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
               >
                 {derivingLongevity ? 'Deriving...' : 'Derive Longevity'}
               </button>

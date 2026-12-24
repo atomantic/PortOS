@@ -223,7 +223,7 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
               <button
                 type="submit"
                 disabled={saving || fullMemory?.id !== memory.id || !formData.content.trim()}
-                className="flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="port-btn port-btn-tint flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-lg text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Save size={18} />
                 {saving ? 'Saving...' : 'Save Changes'}

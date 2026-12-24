@@ -170,7 +170,7 @@ export default function AutoReviewPanel({ project, startSec, endSec, rangeValid,
             )}
             <button type="button" disabled={busy || rendering || !rangeValid || !limitsValid}
               onClick={() => autoReview.start(startSec, endSec, { maxAttempts: attempts, maxGenerations: generations }, { providerId: selectedProviderId, model: selectedModel })}
-              className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+              className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
               <Play size={12} /> Start auto-review
             </button>
           </div>

@@ -121,7 +121,7 @@ export default function LayaMlxPanel() {
             <input id="laya-margin" type="number" min="0" max="1" step="0.01" value={margin} onChange={edit(setMargin)} disabled={busy} className="w-28 bg-port-bg border border-port-border rounded p-2" />
           </details>
           <button type="button" onClick={score} disabled={busy || !valid || !supported || !status?.ready || status.installing || status.scoring || !!statusError}
-            className="px-3 py-2 rounded bg-port-accent/20 text-port-accent disabled:opacity-50">{busy ? 'Working…' : 'Run'}</button>
+            className="port-btn port-btn-tint px-3 py-2 rounded disabled:opacity-50">{busy ? 'Working…' : 'Run'}</button>
         </div>
         <div className="space-y-3 min-w-0 rounded border border-port-border p-4" role="status">
           <h4 className="font-medium text-white">Result</h4>

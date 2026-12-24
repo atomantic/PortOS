@@ -356,7 +356,7 @@ function PlayInput({ loom, series, playback, turn }) {
           <button
             type="button"
             onClick={restart}
-            className="px-3 py-2 rounded bg-port-accent/15 text-port-accent text-sm"
+            className="port-btn port-btn-tint px-3 py-2 rounded text-sm"
           >
             <RotateCcw size={14} className="inline mr-1" /> Restart
           </button>
@@ -383,7 +383,7 @@ function PlayInput({ loom, series, playback, turn }) {
           <button
             type="button"
             onClick={() => (nextEpisode ? setPlayEpisodeId(nextEpisode.id) : restart())}
-            className="flex items-center gap-1.5 px-3 py-2 rounded bg-port-accent/15 text-port-accent text-sm"
+            className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-2 rounded text-sm"
           >
             <RotateCcw size={14} /> {nextEpisode ? `Next: Episode ${nextEpisode.number || nextEpisodeIndex + 1}` : 'Play again'}
           </button>

@@ -52,7 +52,7 @@ export default function RouteErrorFallback() {
           <button
             type="button"
             onClick={retry}
-            className="flex-1 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-port-on-accent rounded-lg transition-colors"
+            className="port-btn port-btn-primary flex-1 px-4 py-2 rounded-lg"
           >
             Try again
           </button>

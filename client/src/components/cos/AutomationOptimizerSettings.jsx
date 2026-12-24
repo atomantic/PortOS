@@ -148,7 +148,7 @@ export default function AutomationOptimizerSettings() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={runNow} disabled={running} className="inline-flex items-center gap-1.5 rounded-lg border border-port-accent/40 bg-port-accent/15 px-3 py-1.5 text-xs font-medium text-port-accent hover:bg-port-accent/25 disabled:opacity-50 pointer-coarse:min-h-11">
+        <button type="button" onClick={runNow} disabled={running} className="port-btn port-btn-tint gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 pointer-coarse:min-h-11">
           <Play size={13} aria-hidden="true" /> {running ? 'Queuing…' : 'Run optimizer now'}
         </button>
         <Link to="/cos/jobs" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">

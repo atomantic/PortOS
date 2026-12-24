@@ -184,7 +184,7 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
             aria-label={capture ? 'Capture thought' : undefined}
             disabled={overLimit}
             aria-disabled={submitting || overLimit || undefined}
-            className="flex min-h-10 items-center gap-2 rounded-lg border border-port-accent/40 bg-port-accent/15 px-3 py-2 text-sm text-port-accent hover:bg-port-accent/25 aria-disabled:opacity-50 pointer-coarse:min-h-11"
+            className="port-btn port-btn-tint flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm aria-disabled:opacity-50 pointer-coarse:min-h-11"
           >
             {submitting && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {submitting ? 'Running…' : confirmation ? confirmLabel : buttonLabel}

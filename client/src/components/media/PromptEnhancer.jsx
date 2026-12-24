@@ -97,7 +97,7 @@ export default function PromptEnhancer({
             type="button"
             onClick={handleEnhance}
             disabled={disabled || enhancing || !prompt?.trim()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-port-accent/15 border border-port-accent/30 text-port-accent text-xs font-medium hover:bg-port-accent/25 transition-colors disabled:opacity-50 min-h-[32px]"
+            className="port-studio-btn port-btn-tint gap-1 px-2.5 py-1 rounded-lg text-xs font-medium disabled:opacity-50 min-h-[32px]"
             title="Enhance prompt with the default AI model"
           >
             {enhancing ? (

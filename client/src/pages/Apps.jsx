@@ -356,7 +356,7 @@ export default function Apps() {
                           {app.overallStatus === 'online' && primaryLaunchUrl && (
                             <button
                               onClick={() => handleWebLaunch(primaryLaunchUrl)}
-                              className="px-3 py-1.5 min-h-[44px] bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors flex items-center gap-1"
+                              className="port-btn port-btn-tint px-3 py-1.5 min-h-[44px] flex items-center gap-1"
                               aria-label={`Launch ${app.name} UI`}
                             >
                               <ExternalLink size={14} aria-hidden="true" />

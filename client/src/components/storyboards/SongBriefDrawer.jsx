@@ -24,7 +24,7 @@ export default function SongBriefDrawer({ open, board, onClose }) {
             {sections.some((section) => section.estimated) && ` ~ marks a section with panels that have no seconds yet; each counts ${STORYBOARD_DEFAULT_HOLD_SEC} s, as Play holds it.`}
           </p>
           <button type="button" onClick={() => copyToClipboard(storyboardSongBriefText(board), 'Song brief copied')} disabled={!sections.length}
-            className="min-h-[44px] inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 text-sm text-port-text disabled:opacity-40">
+            className="port-btn port-btn-tint min-h-[44px] shrink-0 gap-1.5 rounded-lg px-3 text-sm text-port-text disabled:opacity-40">
             <Copy size={16} aria-hidden="true" /> Copy
           </button>
         </div>

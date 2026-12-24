@@ -586,7 +586,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="px-3 py-1.5 min-h-[40px] rounded-lg bg-port-accent/20 text-port-accent hover:bg-port-accent/30"
+                    className="port-btn port-btn-tint px-3 py-1.5 min-h-[40px] rounded-lg"
                   >
                     Clear search
                   </button>

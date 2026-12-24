@@ -127,7 +127,7 @@ export default function GoalsTab({ onRefresh }) {
               <button
                 onClick={handleDeriveLongevity}
                 disabled={derivingLongevity}
-                className="text-xs px-3 py-1 min-h-[40px] pointer-coarse:min-h-11 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                className="port-btn port-btn-tint text-xs px-3 py-1 min-h-[40px] pointer-coarse:min-h-11 rounded disabled:opacity-50"
               >
                 {derivingLongevity ? 'Deriving...' : 'Re-derive'}
               </button>

@@ -145,7 +145,7 @@ export default function StoryDraftDrawer({ open, onClose, library, typeMeta, uni
         <MusicVideoLlmPicker idPrefix="story-draft" label="Model" value={pick} onChange={changePick}
           emptyProviderOption="Default (active provider)" fallbackName="The active provider" hint={null} />
         <button type="button" onClick={draft} disabled={saving || running || !prompt.trim() || over || !universeId}
-          className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>
+          className={`port-btn port-btn-tint ${actionButton}`}>
           {running ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
           {running ? 'Drafting…' : 'Draft'}
         </button>
@@ -165,7 +165,7 @@ export default function StoryDraftDrawer({ open, onClose, library, typeMeta, uni
               <textarea id="story-draft-content" value={preview.content} rows={6}
                 onChange={(e) => setPreview((p) => ({ ...p, content: e.target.value }))} className={fieldClass} />
             </div>
-            <button type="button" onClick={save} disabled={saving || running || !universeId || !preview.name.trim()} className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>
+            <button type="button" onClick={save} disabled={saving || running || !universeId || !preview.name.trim()} className={`port-btn port-btn-tint ${actionButton}`}>
               {saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
               {story ? `Save to ${story.name}` : `Save to ${library.label}`}
             </button>

@@ -259,7 +259,7 @@ function RestReferenceView({ catalog, catalogError }) {
         </div>
         <div role="group" aria-label="REST API surface" className="flex rounded-lg border border-port-border p-0.5">
           {['internal', 'public'].map((value) => (
-            <button key={value} type="button" aria-pressed={surface === value} onClick={() => setSurface(value)} className={`rounded-md px-3 py-1.5 text-xs ${surface === value ? 'bg-port-accent text-black' : 'text-gray-400 hover:text-white'}`}>
+            <button key={value} type="button" aria-pressed={surface === value} onClick={() => setSurface(value)} className={`rounded-md px-3 py-1.5 text-xs ${surface === value ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white'}`}>
               {value === 'internal' ? 'Internal' : 'Exposed'}
             </button>
           ))}

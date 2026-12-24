@@ -17,7 +17,7 @@ export default function GoogleOAuthSetupSection({ setup, intro, className = '' }
       {!step ? (
         <button
           onClick={startAutoSetup}
-          className="flex w-full items-center justify-center gap-1.5 rounded border border-port-accent/20 bg-port-accent/10 px-3 py-2 text-xs text-port-accent hover:bg-port-accent/20"
+          className="port-btn port-btn-tint flex w-full items-center justify-center gap-1.5 rounded px-3 py-2 text-xs"
         >
           <Monitor size={14} />
           Set up with PortOS Browser

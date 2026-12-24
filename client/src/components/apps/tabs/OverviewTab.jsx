@@ -408,7 +408,7 @@ export default function OverviewTab({ app, onRefresh }) {
         {NON_PM2_TYPES.has(app.type) && (
           <button
             onClick={handleOpenXcode}
-            className="px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded-lg text-xs flex items-center gap-1"
+            className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
             aria-label={`Open ${app.name} in Xcode`}
           >
             <Smartphone size={14} /> Open in Xcode
@@ -447,7 +447,7 @@ export default function OverviewTab({ app, onRefresh }) {
           <button
             onClick={() => handleStandardize()}
             disabled={isOperating}
-            className="px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
+            className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
           >
             <Wrench size={14} className={standardizing ? 'animate-spin' : ''} />
             {standardizing ? 'Standardizing...' : 'Standardize PM2'}

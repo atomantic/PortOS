@@ -195,7 +195,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                   <button
                     key={doc.filename}
                     onClick={() => editor.create(doc.filename)}
-                    className="px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded-lg text-xs flex items-center gap-1"
+                    className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
                   >
                     <Plus size={14} /> Create {doc.filename}
                   </button>

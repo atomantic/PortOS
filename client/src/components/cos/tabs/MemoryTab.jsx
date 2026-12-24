@@ -442,7 +442,7 @@ export default function MemoryTab({ apps = [] }) {
                     <button
                       onClick={() => navigate(`/cos/memory/${encodeURIComponent(memory.id)}`)}
                       disabled={actionInFlight === memory.id}
-                      className="flex-1 sm:flex-none p-3 min-h-[44px] min-w-[44px] flex items-center justify-center bg-port-accent/20 text-port-accent hover:bg-port-accent/30 active:bg-port-accent/40 rounded-lg transition-colors disabled:opacity-50"
+                      className="port-btn port-btn-tint flex-1 sm:flex-none p-3 min-h-[44px] min-w-[44px] flex items-center justify-center active:bg-port-accent/40 rounded-lg disabled:opacity-50"
                       title="Edit before approving"
                       aria-label={`Edit before approving: ${snippet}`}
                     >

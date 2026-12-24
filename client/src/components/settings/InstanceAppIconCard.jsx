@@ -41,7 +41,7 @@ export function InstanceAppIconCard({ value, onChange, onSave, dirty, saving, er
         type="button"
         onClick={onSave}
         disabled={!dirty || saving}
-        className="mt-4 min-h-10 px-4 py-2 text-sm rounded-lg bg-port-accent/20 hover:bg-port-accent/30 text-port-accent disabled:opacity-50"
+        className="port-btn port-btn-tint mt-4 min-h-10 px-4 py-2 text-sm rounded-lg disabled:opacity-50"
       >
         {saving ? 'Saving icon…' : 'Save icon'}
       </button>

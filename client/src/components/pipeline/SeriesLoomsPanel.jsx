@@ -76,7 +76,7 @@ export default function SeriesLoomsPanel({ series }) {
           type="button"
           onClick={() => setShowCreate((shown) => !shown)}
           disabled={creating}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs bg-port-accent/15 border border-port-accent/40 text-port-accent hover:bg-port-accent/25 disabled:opacity-50"
+          className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs disabled:opacity-50"
         >
           {creating
             ? <Loader2 size={12} className="animate-spin" aria-hidden="true" />

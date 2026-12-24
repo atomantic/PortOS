@@ -260,7 +260,7 @@ export default function Uploads() {
           <button
             type="button"
             onClick={fetchUploads}
-            className="px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg transition-colors"
+            className="port-btn port-btn-tint px-3 py-2 rounded-lg"
           >
             Retry upload inventory
           </button>

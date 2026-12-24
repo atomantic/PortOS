@@ -306,7 +306,7 @@ export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
           onKeyDown={preventAccidentalEnter}
           onClick={() => onPromoteAsk(item, target)}
           disabled={disabled}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="port-studio-btn port-btn-tint gap-1 px-2 py-1 rounded-md text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
           title={`Promote the latest answer to ${PROMOTE_TARGET_LABEL[target] || target}`}
         >
           <ArrowRight size={12} />

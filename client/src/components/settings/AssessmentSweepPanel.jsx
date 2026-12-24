@@ -80,7 +80,7 @@ function SweepConsentActions({ onCancel, onConfirm, starting, confirmDisabled })
       <button
         onClick={onConfirm}
         disabled={starting || confirmDisabled}
-        className="flex-1 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-port-on-accent text-sm font-medium rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+        className="port-btn port-btn-primary flex-1 px-4 py-2 text-sm font-medium rounded-lg disabled:opacity-50 flex items-center justify-center gap-2"
       >
         {starting ? <><BrailleSpinner /> Starting…</> : <>Start sweep</>}
       </button>
@@ -452,7 +452,7 @@ export default function AssessmentSweepPanel({
                 : totalTargets === 0 ? 'No models are listable to measure right now'
                   : 'Measure every installed model, one after another'
             }
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent hover:bg-port-accent/80 text-port-on-accent font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11"
+            className="port-btn port-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg font-medium disabled:opacity-50 pointer-coarse:min-h-11"
           >
             <PlayCircle size={13} /> Measure all models
           </button>

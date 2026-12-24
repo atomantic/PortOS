@@ -219,7 +219,7 @@ export default function SongBook() {
           <button
             type="button"
             onClick={() => setParam('tag', '')}
-            className="flex items-center gap-1 px-2 py-1 rounded-full text-xs bg-port-accent/10 text-port-accent border border-port-accent/20 hover:bg-port-accent/20"
+            className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 rounded-full text-xs"
             aria-label={`Clear tag filter ${tagFilter}`}
           >
             #{tagFilter}

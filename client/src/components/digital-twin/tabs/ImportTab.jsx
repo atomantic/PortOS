@@ -274,7 +274,7 @@ export default function ImportTab() {
                       type="button"
                       onClick={handleOpenSpotifyBrowser}
                       disabled={openingSpotifyBrowser}
-                      className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40"
+                      className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40"
                     >
                       {openingSpotifyBrowser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe2 className="w-4 h-4" />}
                       {openingSpotifyBrowser ? 'Opening Spotify...' : 'Open Spotify in PortOS'}

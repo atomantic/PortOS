@@ -92,7 +92,7 @@ export default function StoryboardSyncPanel({ project, board, disabled, onSynced
         <div className="flex flex-wrap items-center gap-2">
           {!plan.inSync && (
             <button type="button" onClick={() => (counts.removed ? setConfirming(true) : write())} disabled={disabled || writing}
-              className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>
+              className={`port-btn port-btn-tint ${actionButton}`}>
               {writing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />} Sync {plural(plan.shots.length, 'shot')}
             </button>
           )}

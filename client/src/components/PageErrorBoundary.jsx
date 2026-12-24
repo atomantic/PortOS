@@ -24,7 +24,7 @@ export default function PageErrorBoundary({ children }) {
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               type="button"
-              className="px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-port-on-accent rounded-lg"
+              className="port-btn port-btn-primary px-4 py-2 rounded-lg"
               onClick={async () => {
                 if (isStaleChunkError(error, { duringRender: true })) {
                   const reloaded = await reloadOnceForStaleChunk({ forceCachePurge: true });

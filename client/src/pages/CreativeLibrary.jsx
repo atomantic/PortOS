@@ -83,7 +83,7 @@ function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
           <button type="button" onClick={onAddExisting} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg border border-port-border text-sm text-gray-200 hover:text-white">
             <UserPlus size={15} aria-hidden="true" /> Add existing
           </button>
-          <button type="button" onClick={onDraft} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-port-accent/20 border border-port-accent/50 text-sm text-port-text">
+          <button type="button" onClick={onDraft} className="port-btn port-btn-tint flex-1 sm:flex-none gap-1.5 px-3 min-h-[40px] rounded-lg text-sm text-port-text">
             <Wand2 size={15} aria-hidden="true" /> New from prompt
           </button>
         </div>
