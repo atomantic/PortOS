@@ -97,7 +97,7 @@ describe('VideoTimelineEditor keyboard clip reordering (#7243)', () => {
 
     // The whole drag is one step.
     await userEvent.setup().keyboard('{Meta>}z{/Meta}');
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => expect(api.saved.at(-1).segments.map((s) => s.assetFile)).toEqual(['first.png', 'second.png']));
   });
 

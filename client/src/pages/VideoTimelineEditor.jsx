@@ -248,10 +248,10 @@ function TimelineProjectEditor({ projectId }) {
                 <button
                   type="button"
                   onClick={() => undoList.undo()}
-                  disabled={undoList.count === 0}
+                  aria-disabled={undoList.count === 0 || undefined}
                   title={undoList.label ? `Undo ${undoList.label} (${modKey}+Z)` : 'Nothing to undo'}
                   aria-label={undoList.label ? `Undo ${undoList.label}` : 'Undo'}
-                  className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50 disabled:opacity-40 disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 >
                   <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> <span className="hidden sm:inline">Undo</span>
                 </button>
