@@ -389,6 +389,7 @@ describe('startAutonomousVideo', () => {
     await service.startAutonomousVideo({ prompt: 'p', tools: ['video:local'] });
     await vi.waitFor(() => expect(doubles.createMoodBoard).toHaveBeenCalledOnce());
     expect(doubles.createMoodBoard.mock.calls[0][1]).toEqual({ renderRoute: null });
+    await service.__testing.settleBackground();
     store.clear();
     doubles.createMoodBoard.mockClear();
     await service.startAutonomousVideo({ prompt: 'p', tools: ['image:fal'], budgetUsd: 5 });
