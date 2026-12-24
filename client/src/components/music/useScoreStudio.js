@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import { formatCount } from '../../lib/formatters';
 import { mixSource } from './studio/studioMix';
-import { composerGuidance } from './studio/composer';
 import toast from '../ui/Toast';
 import { writeTrackWindows } from './studio/trackWindows';
 import { MUSIC_CODE_MAX } from '../../../../server/lib/musicCodeLimits.js';
 
-const NO_DIRECTION = { pass: '', values: {}, locked: [], target: '', scopeLoop: false };
-
-export default function useScoreStudio({ code, language, synthStudio, disabled, guidance, replaceCode, take }) {
+export default function useScoreStudio({ code, language, disabled, replaceCode, take }) {
   const { takeLength, fixedLengthSec, lengthTypedRef, setSavePhase, setRecordedSec, beginRecording,
     saveContextRef, mountedRef, uploadTake, trackId, ensureTrackId, saveBlocked, lang } = take;
   // Bumped when the code changes by something other than typing (blur, an AI
@@ -16,41 +13,10 @@ export default function useScoreStudio({ code, language, synthStudio, disabled, 
   const [scoreRefresh, setScoreRefresh] = useState(0);
   const refreshScore = () => setScoreRefresh((count) => count + 1);
   const [scorePlayback, setScorePlayback] = useState(null);
-  const [direction, setDirection] = useState(NO_DIRECTION);
-  const [loop, setLoop] = useState(null);
-  const [variation, setVariation] = useState(null);
-  const [history, setHistory] = useState([]);
   const [songKey, setSongKey] = useState(0);
-  const reset = ({ clearHistory, typing }) => {
-    setVariation(null);
+  const reset = ({ newSong, typing }) => {
     if (!typing) refreshScore();
-    if (!clearHistory) return;
-    setDirection(NO_DIRECTION);
-    setHistory([]);
-    setLoop(null);
-    setSongKey((key) => key + 1);
-  };
-  const shown = variation?.active ? variation.code : code;
-  const originalError = variation ? variation.originalError : scorePlayback?.error;
-  const scope = variation?.scope ?? { ...direction, range: direction.scopeLoop ? loop : null };
-  const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
-  const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
-  const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
-  const applyStudio = (next) => {
-    if (next.length > MUSIC_CODE_MAX) toast.error(`Studio edits exceed the ${formatCount(MUSIC_CODE_MAX)} character limit.`);
-    else if (next !== code) replaceSong(next);
-  };
-  const replaceSong = (next) => {
-    if (code.trim()) setHistory((prior) => [code, ...prior].slice(0, 12));
-    replaceCode(next);
-  };
-  const audition = (mode, next) => {
-    const alternates = [...(variation?.alternates ?? []), next];
-    setVariation({
-      ...scope, scope, mode, originalError, alternates, index: alternates.length - 1,
-      code: next, original: variation ? variation.original : scorePlayback?.source === code ? scorePlayback.engineScore : null, active: true,
-    });
-    refreshScore();
+    if (newSong) setSongKey((key) => key + 1);
   };
 
   // A score language saves from the page's player, not the compile iframe. The source stored
@@ -111,16 +77,15 @@ export default function useScoreStudio({ code, language, synthStudio, disabled, 
     const track = scoreTrack(name);
     return track?.windows ? writeTrackWindows(code, name, track.windows, next, scorePlayback.score.bars) : null;
   };
-  const canEditWindows = (name) => !disabled && !variation && trackWindowsCode(name, scoreTrack(name)?.windows) !== null;
+  const canEditWindows = (name) => !disabled && trackWindowsCode(name, scoreTrack(name)?.windows) !== null;
   const editWindows = (name, next) => {
     const updated = trackWindowsCode(name, next);
     if (updated === null || updated === code) return;
-    replaceSong(updated);
+    replaceCode(updated);
   };
 
   return {
-    reset, scoreRefresh, refreshScore, scorePlayback, setScorePlayback, direction, setDirection, loop, setLoop,
-    variation, setVariation, history, setHistory, songKey, shown, originalError, constrained, instructions,
-    canRevise, applyStudio, replaceSong, audition, saveScoreTake, laneNames, canEditWindows, editWindows,
+    reset, scoreRefresh, refreshScore, scorePlayback, setScorePlayback, songKey, saveScoreTake, laneNames,
+    canEditWindows, editWindows,
   };
 }

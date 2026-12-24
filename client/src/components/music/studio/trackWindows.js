@@ -33,7 +33,7 @@ export function parseTrackWindows(text) {
   return windows;
 }
 
-export function trimSectionTrailingComments(lines, startLine, endLine) {
+function trimSectionTrailingComments(lines, startLine, endLine) {
   let end = endLine;
   while (end > startLine && /^\s*(?:\/\/.*)?$/.test(lines[end])) end -= 1;
   return end;

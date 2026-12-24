@@ -12,13 +12,13 @@ import SectionEditor from './SectionEditor';
 import StudioRoll from './StudioRoll';
 
 export default function SynthEditors({
-  base, source, failed = false, loop = null, controls, playing, disabled, focusLane, focusPart, onFocusLane, onChange,
+  base, source, failed = false, loop = null, controls, playing, focusLane, focusPart, onFocusLane, onChange,
 }) {
   const [written, setWritten] = useState(null);
   const blocked = source !== base.source && !(failed && source === written);
   const write = (next) => { setWritten(next); onChange(next); };
   const original = base.original ?? base.score;
-  const shared = { source: base.source, disabled, blocked };
+  const shared = { source: base.source, blocked };
   return (
     <>
       <LiveRemix {...shared} loop={loop} score={base.score} controls={controls} playing={playing} onChange={write} />

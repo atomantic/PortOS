@@ -2,18 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import CodePanel from './CodePanel';
 import {
-  writeMusicCode, previewMusicCode, analyzeSynthReference, getSuperColliderStatus, renderSuperCollider,
+  writeMusicCode, previewMusicCode, getSuperColliderStatus, renderSuperCollider,
 } from '../../services/apiMusic.js';
-import { getRuns, getRunOutput } from '../../services/apiRuns.js';
-import { renderTrackCode, listCodeSongs, getTrack } from '../../services/apiTracks.js';
+import { renderTrackCode } from '../../services/apiTracks.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import * as codePalette from './codePalette';
-import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
+import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
   writeMusicCode: vi.fn(),
-  analyzeSynthReference: vi.fn(),
   previewMusicCode: vi.fn(async () => ({ sentPrompt: 'Example prompt', promptAdditions: [] })),
   getSuperColliderStatus: vi.fn(),
   setupSuperCollider: vi.fn(),
@@ -21,22 +19,11 @@ vi.mock('../../services/apiMusic.js', () => ({
   cancelSuperColliderRender: vi.fn(),
   superColliderRenderEventsUrl: (id) => `/events/${id}`,
 }));
-vi.mock('../../services/apiRuns.js', () => ({ getRuns: vi.fn(), getRunOutput: vi.fn() }));
 vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
   trackAudioUrl: (filename) => `/data/music/${filename}`,
   saveSuperColliderTake: vi.fn(),
-  listTrackSummaries: vi.fn(async () => [{ id: 'library-track', title: 'Library harmony', audioFilename: 'harmony.wav' }]),
-  listCodeSongs: vi.fn(async () => ({ items: [], total: 0 })),
-  getTrack: vi.fn(),
-}));
-
-vi.mock('../../hooks/useYoutubeTrackImport.js', () => ({
-  default: ({ onComplete }) => ({
-    active: false,
-    start: () => onComplete({ id: 'imported-track', title: 'Reference sketch' }),
-  }),
 }));
 
 // The real frame documents load Strudel/Tone.js from a CDN; the tests stub
@@ -284,7 +271,7 @@ describe('<CodePanel>', () => {
     const source = 'Pbind(\\dur, 1)';
     const message = 'The AI returned more than 20000 characters of code.';
     writeMusicCode.mockRejectedValueOnce(new Error(message)).mockResolvedValueOnce({ code: source });
-    renderPanel({ initialLanguage: 'supercollider', layout: 'studio' });
+    renderPanel({ initialLanguage: 'supercollider' });
     await screen.findByText('Render preview');
 
     const write = screen.getByRole('button', { name: 'Write the code' });
@@ -309,20 +296,6 @@ describe('<CodePanel>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Download generated source' }));
     expect(downloadBlob).toHaveBeenCalledWith(code, 'generated-track.js', 'text/plain');
     expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
-  });
-
-  it('recovers a completed run from server history after the editor remounts', async () => {
-    const extracted = 'generated source retained on the server';
-    const initial = renderPanel({ layout: 'studio' });
-    initial.unmount();
-    getRuns.mockResolvedValueOnce({ runs: [{ id: 'running' }, { id: 'saved-run', success: true }] });
-    getRunOutput.mockResolvedValueOnce(extracted);
-    renderPanel({ layout: 'studio' });
-    fireEvent.click(screen.getByRole('button', { name: 'Download latest completed music-code run' }));
-    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(extracted, 'latest-music-code-run.txt', 'text/plain'));
-    expect(getRuns).toHaveBeenCalledWith(20, 0, 'music-code', { silent: true });
-    expect(getRunOutput).toHaveBeenCalledWith('saved-run', { silent: true });
-    expect(writeMusicCode).not.toHaveBeenCalled();
   });
 
   it('writes code from the description with the chosen provider, then revises the edited code', async () => {
@@ -650,38 +623,6 @@ describe('<CodePanel>', () => {
     expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
     expect(screen.queryByText(/not a simple stack/)).toBeNull();
   });
-  it('clears frame errors when loading a saved Strudel song and when Undo restores the earlier song', async () => {
-    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
-    const first = 's("bd*4")';
-    listCodeSongs.mockResolvedValueOnce({ items: [
-      { trackId: 'track-a', renderId: 'render-a', title: 'First song', language: 'strudel' },
-    ], total: 2 });
-    getTrack
-      .mockResolvedValueOnce({ id: 'track-a', title: 'First song', renders: [{ id: 'render-a', codeProvenance: { language: 'strudel', source: first } }] });
-    render(<Toaster />);
-    const onSongLoaded = vi.fn();
-    const panel = renderPanel({ layout: 'studio', defaultLanguage: 'strudel', onSongLoaded });
-    vi.spyOn(frame().contentWindow, 'postMessage').mockImplementation(() => {});
-    await act(async () => {});
-    await fromFrame({ type: 'ready' });
-    await fromFrame({ type: 'error', message: 'old song failed' });
-    expect(screen.getByRole('alert')).toHaveTextContent('old song failed');
-    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
-    fireEvent.click(await screen.findByRole('option', { name: /First song/ }));
-    await waitFor(() => expect(screen.getByLabelText('Strudel code')).toHaveValue(first));
-    expect(screen.queryByRole('alert')).toBeNull();
-    await fromFrame({ type: 'error', message: 'loaded song failed' });
-    expect(screen.getByRole('alert')).toHaveTextContent('loaded song failed');
-    await act(async () => {
-      fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
-      await Promise.resolve();
-    });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
-    expect(onSongLoaded).toHaveBeenLastCalledWith(null, 'strudel');
-    await act(async () => { toast.dismiss(); });
-    panel.unmount();
-  });
 });
 
 describe('strudelFrame controller', () => {
@@ -917,7 +858,7 @@ describe('strudelFrame controller', () => {
   });
 
   it('shows a compile warning in the player without blocking the song, and drops it once the song is clean', async () => {
-    renderPanel({ layout: 'studio', initialLanguage: 'synth' });
+    renderPanel({ initialLanguage: 'synth' });
     const iframe = await screen.findByTitle(/PortOS Synth .* compiler/);
     const sent = vi.spyOn(iframe.contentWindow, 'postMessage').mockImplementation(() => {});
     const receive = (data) => act(async () => {
@@ -945,65 +886,6 @@ describe('strudelFrame controller', () => {
 
     await compile('// clean');
     expect(within(player).queryByText(warning)).toBeNull();
-  });
-
-  it('auditions a revision without replacing the draft until acceptance and supports undo', async () => {
-    renderPanel({ layout: 'studio', initialLanguage: 'synth' });
-    const iframe = await screen.findByTitle(/PortOS Synth .* compiler/);
-    const sent = vi.spyOn(iframe.contentWindow, 'postMessage').mockImplementation(() => {});
-    const receive = (data) => act(async () => {
-      window.dispatchEvent(new MessageEvent('message', {
-        data: { source: 'portos-synth-frame', ...data }, source: iframe.contentWindow,
-      }));
-    });
-    await receive({ type: 'ready' });
-    const editor = screen.getByLabelText(/PortOS Synth code/i);
-    const original = SONG_SYNTH_TEMPLATE;
-    const variation = '// variation\n' + original;
-    let requestId = 0;
-    const compiled = async (code) => {
-      const request = await waitFor(() => {
-        const message = sent.mock.calls.findLast(([msg]) =>
-          msg.type === 'compile' && msg.code === code && msg.requestId > requestId)?.[0];
-        expect(message).toBeDefined();
-        return message;
-      });
-      requestId = request.requestId;
-      await receive({ type: 'compiled', requestId, result: {} });
-    };
-    fireEvent.change(editor, { target: { value: original } });
-    fireEvent.blur(editor);
-    await compiled(original);
-    writeMusicCode.mockResolvedValueOnce({ code: variation });
-    fireEvent.click(screen.getByText('Revise code'));
-    const accept = await screen.findByText('Keep variation');
-    expect(accept).toBeDisabled();
-    expect(editor.value).toBe(variation);
-    const draft = () => JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode')).code;
-    expect(draft()).toBe(original);
-    await compiled(variation);
-    expect(accept).toBeEnabled();
-    fireEvent.click(screen.getByText('A · Original'));
-    await compiled(original);
-    expect(editor.value).toBe(original);
-    expect(accept).toBeDisabled();
-    fireEvent.click(screen.getByText('B · Variation'));
-    await compiled(variation);
-    const second = '// second proposal\n' + original;
-    writeMusicCode.mockResolvedValueOnce({ code: second });
-    fireEvent.click(screen.getByText('Another variation'));
-    const pick = await screen.findByLabelText('Choose variation');
-    expect(writeMusicCode.mock.calls.at(-1)[0].current).toBe(original);
-    expect(editor.value).toBe(second);
-    expect(draft()).toBe(original);
-    await compiled(second);
-    fireEvent.change(pick, { target: { value: '0' } });
-    await compiled(variation);
-    expect(editor.value).toBe(variation);
-    fireEvent.click(accept);
-    expect(draft()).toBe(variation);
-    fireEvent.click(screen.getByText(/Undo revision/));
-    expect(draft()).toBe(original);
   });
 
   it('compiles the song without playing when the editor loses focus, so the lanes match the code', async () => {
@@ -1147,81 +1029,6 @@ describe('strudelFrame controller', () => {
     await act(async () => { toast.dismiss(); });
   });
 
-  it('the studio layout picks the language from a menu and loads songs from the track search', async () => {
-    const onSongLoaded = vi.fn();
-    render(<Toaster />);
-    renderPanel({ layout: 'studio', defaultLanguage: 'synth', briefField: <input aria-label="Ask the AI" />, onSongLoaded });
-    // No explanatory copy and no demo buttons: the library holds the demos.
-    expect(screen.queryByText(/network-blocked sandbox/)).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Demo/ })).toBeNull();
-    expect(screen.getByLabelText('Ask the AI')).toBeTruthy();
-    expect(screen.getByLabelText('Code language')).toHaveValue('synth');
-
-    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
-    fireEvent.click(await screen.findByRole('option', { name: /Black Glass/ }));
-    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
-    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Black Glass', trackId: null }, 'synth');
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Search tracks' })).toHaveAttribute('placeholder', 'Black Glass');
-
-    // Undo restores the earlier code and tells the host which song that was.
-    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
-    fireEvent.click(await screen.findByRole('option', { name: /Neon Arcade/ }));
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Neon Arcade', trackId: null }, 'synth');
-    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
-    await waitFor(() => expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song));
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Black Glass', trackId: null }, 'synth');
-
-    fireEvent.change(screen.getByLabelText('Code language'), { target: { value: 'tonejs' } });
-    expect(screen.getByLabelText(/Tone\.js code/i)).toBeTruthy();
-
-    // New track remains in the selected language and clears the saved identity.
-    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
-    fireEvent.click(await screen.findByRole('option', { name: /New track/ }));
-    expect(screen.getByLabelText('Code language')).toHaveValue('tonejs');
-    expect(screen.getByLabelText(/Tone\.js code/i)).toHaveValue('');
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: '', trackId: null }, 'tonejs');
-    await act(async () => { toast.dismiss(); });
-  });
-
-  it('remixes a saved take and restores the earlier draft and its language with Undo', async () => {
-    const oldCode = 's("bd")';
-    const newCode = 'const synth = new Tone.Synth()';
-    const storageKey = 'test-remix-draft';
-    localStorage.setItem(storageKey, JSON.stringify({ trackId: 'studio', language: 'strudel', code: oldCode }));
-    const onSongLoaded = vi.fn();
-    const onRemixLoaded = vi.fn();
-    render(<Toaster />);
-    renderPanel({
-      layout: 'studio', draftKey: 'studio', storageKey, onSongLoaded, onRemixLoaded,
-      remixSong: { title: 'Saved take', trackId: 'track-1', language: 'tonejs', code: newCode },
-    });
-
-    expect(screen.getByLabelText(/Tone\.js code/i)).toHaveValue(newCode);
-    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Saved take', trackId: 'track-1' }, 'tonejs');
-    expect(onRemixLoaded).toHaveBeenCalledWith('tonejs');
-    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
-    await waitFor(() => expect(screen.getByLabelText(/Strudel code/i)).toHaveValue(oldCode));
-    expect(onSongLoaded).toHaveBeenLastCalledWith(null, 'strudel');
-    await act(async () => { toast.dismiss(); });
-  });
-
-  it('opens a song saved from the retired Walzer language in PortOS Synth, on its own track', async () => {
-    const source = 'import { song, sound } from "walzerjs";\nexport default song({ bpm: 100, bars: 2 }, { kick: sound("bd*4") });';
-    listCodeSongs.mockResolvedValueOnce({ items: [{ trackId: 'track-7', renderId: 'render-7', title: 'Old waltz', language: 'walzer' }], total: 1 });
-    getTrack.mockResolvedValueOnce({ id: 'track-7', title: 'Old waltz', renders: [{ id: 'render-7', codeProvenance: { language: 'walzer', source } }] });
-    const onSongLoaded = vi.fn();
-    renderPanel({ layout: 'studio', defaultLanguage: 'strudel', onSongLoaded });
-    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
-    const row = await screen.findByRole('option', { name: /Old waltz/ });
-    expect(row).toHaveTextContent('Walzer (opens in PortOS Synth)');
-    fireEvent.click(row);
-    await waitFor(() => expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Old waltz', trackId: 'track-7', renderId: 'render-7', language: 'synth' }, 'synth'));
-    expect(screen.getByLabelText('Code language')).toHaveValue('synth');
-    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(source);
-    await act(async () => { toast.dismiss(); });
-  });
-
   it.each([8.5, 180.25])('saves an untouched Synth take at its exact %s seconds', async (seconds) => {
     renderTrackCode.mockResolvedValue({ track: { id: 'new-track' }, filename: 'music-x.wav', durationSec: 4 });
     const whole = scoreHarness.score.seconds;
@@ -1341,47 +1148,4 @@ describe('strudelFrame controller', () => {
     expect(writeMusicCode.mock.calls[1][0].compileError).toBeUndefined();
     expect(writeMusicCode.mock.calls[1][0].current).toBeUndefined();
   });
-});
-
-it('expands the Synth workspace without unmounting or clearing the editor', () => {
-  render(<CodePanel layout="studio" initialLanguage="synth" loadDemo />);
-  const editor = screen.getByLabelText(/PortOS Synth code/i);
-  const code = editor.value;
-  fireEvent.click(screen.getByText('Collapse code editor'));
-  expect(editor).not.toBeVisible();
-  fireEvent.click(screen.getByText('Show code editor'));
-  expect(screen.getByLabelText(/PortOS Synth code/i)).toBe(editor);
-  expect(editor).toHaveValue(code);
-  cleanup();
-});
-
-
-it('uses an existing library track as a Synth reference', async () => {
-  analyzeSynthReference.mockResolvedValue({ summary: 'Estimated key: C major.', audioFilename: 'harmony.wav' });
-  renderPanel({ layout: 'studio', initialLanguage: 'synth', description: '' });
-  fireEvent.click(screen.getByRole('button', { name: 'Choose library track' }));
-  fireEvent.click(await screen.findByRole('radio', { name: /Library harmony/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Select track' }));
-  await waitFor(() => expect(screen.getByLabelText('Reference audio playback')).toHaveAttribute('src', '/data/music/harmony.wav'));
-  expect(analyzeSynthReference).toHaveBeenCalledWith('library-track', { silent: true });
-});
-
-it('imports a Synth reference without calling the writer until explicitly requested', async () => {
-  const summary = 'Estimated tempo: 110 BPM; prominent pitch classes A, C, E.';
-  writeMusicCode.mockReset().mockResolvedValue(null);
-  analyzeSynthReference.mockResolvedValue({ summary, audioFilename: 'reference.mp3' });
-  renderPanel({ layout: 'studio', initialLanguage: 'synth', description: '' });
-  const link = screen.getByLabelText('YouTube video link');
-  expect(screen.getByRole('button', { name: 'Import & analyze' })).toBeDisabled();
-  fireEvent.change(link, { target: { value: 'https://youtu.be/testtrack11' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Import & analyze' }));
-  await waitFor(() => expect(screen.getByLabelText('Reference audio playback')).toHaveAttribute('src', '/data/music/reference.mp3'));
-  expect(analyzeSynthReference).toHaveBeenCalledWith('imported-track', { silent: true });
-  expect(writeMusicCode).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Write from reference' }));
-  await waitFor(() => expect(writeMusicCode).toHaveBeenCalledWith(expect.objectContaining({ language: 'synth', audioReference: summary }), { silent: true }));
-  expect(writeMusicCode.mock.calls[0][0]).not.toHaveProperty('description');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Remove reference' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Remove reference' }));
-  expect(screen.getByRole('button', { name: /Write (the code|from scratch)/ })).toBeDisabled();
 });

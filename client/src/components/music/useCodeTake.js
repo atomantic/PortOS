@@ -54,7 +54,6 @@ export default function useCodeTake({ trackId, description, title, onRendered, r
   return {
     takeLength, fixedLengthSec, lengthTypedRef, savePhase, setSavePhase, setRecordedSec, beginRecording,
     saveContextRef, mountedRef, uploadTake, trackId: trackId || createdTrackRef.current, ensureTrackId, lang,
-    clearCreatedTrack: () => { createdTrackRef.current = null; },
     saveBlocked, recordedSec, takeSec,
   };
 }

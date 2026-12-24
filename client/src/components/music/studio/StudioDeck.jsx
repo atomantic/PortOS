@@ -49,7 +49,7 @@ import { studioColor } from './studioCode';
 import { dragTrackWindow } from './trackWindows';
 
 const CARD = 'min-w-0 rounded-lg border border-port-border bg-port-card p-3';
-const STAT_LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
+const STAT_LABEL = 'text-[10px] uppercase tracking-wider text-port-text-muted';
 const SPECTRUM_BANDS = 56;
 const SPECTRUM_ROWS = 22;
 const SPECTRUM_STEP_MS = 60;
@@ -70,7 +70,7 @@ function Stat({ label, name, children }) {
   return (
     <div className="min-w-0">
       <div className={STAT_LABEL}>{label}</div>
-      <div role="group" aria-label={name} className="truncate font-mono text-sm tabular-nums text-gray-200">{children}</div>
+      <div role="group" aria-label={name} className="truncate font-mono text-sm tabular-nums text-port-text">{children}</div>
     </div>
   );
 }
@@ -229,7 +229,7 @@ function Spectrum({ analyser, active }) {
     <div className="flex items-stretch gap-3">
       <div className="min-w-0 flex-1">
         <canvas ref={canvasRef} role="img" aria-label="Live spectrum" className="block h-28 w-full @md:h-36" />
-        <div aria-hidden="true" className="relative mt-1 h-3 font-mono text-[10px] text-gray-500">
+        <div aria-hidden="true" className="relative mt-1 h-3 font-mono text-[10px] text-port-text-muted">
           {FREQ_MARKS.map(([hz, label]) => (
             <span key={hz} className="absolute -translate-x-1/2" style={{ left: `${spectrumPosition(hz, sampleRate) * 100}%` }}>{label}</span>
           ))}
@@ -240,7 +240,7 @@ function Spectrum({ analyser, active }) {
         <div className="relative w-2 flex-1 overflow-hidden rounded-full bg-port-border">
           <span ref={meterRef} className="absolute inset-x-0 bottom-0 rounded-full bg-port-accent" style={{ height: '0%' }} />
         </div>
-        <span ref={dbRef} role="group" aria-label="Output level in decibels" className="font-mono text-[10px] tabular-nums text-gray-400">-∞</span>
+        <span ref={dbRef} role="group" aria-label="Output level in decibels" className="font-mono text-[10px] tabular-nums text-port-text-muted">-∞</span>
       </div>
     </div>
   );
@@ -289,8 +289,6 @@ export default function StudioDeck({
   onEditWindows = null,
   canEditWindows = null,
   onLocate = null,
-  visual = false,
-  onLoop = null,
   compact = false,
   hideLanes = false,
   positionRevision = 0,
@@ -338,8 +336,7 @@ export default function StudioDeck({
   useEffect(() => {
     if (range && !loop) setRange(null);
     controls?.setLoop?.(loop);
-    onLoop?.(loop);
-  }, [controls, loop, range, onLoop]);
+  }, [controls, loop, range]);
   useEffect(() => {
     if (!controls?.setSilent) return;
     const names = preview.lanes.map((lane) => lane.name);
@@ -506,10 +503,10 @@ export default function StudioDeck({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div role="group" aria-label="Elapsed time" className={`font-mono ${compact ? 'text-xl' : 'text-3xl'} leading-none tabular-nums text-white`}>
+            <div role="group" aria-label="Elapsed time" className={`font-mono ${compact ? 'text-xl' : 'text-3xl'} leading-none tabular-nums text-port-text`}>
               {formatTimecode(clock.position)}
             </div>
-            <div role="group" aria-label="Current bar" className="mt-0.5 font-mono text-[11px] tabular-nums text-gray-400">
+            <div role="group" aria-label="Current bar" className="mt-0.5 font-mono text-[11px] tabular-nums text-port-text-muted">
               {preview.timed ? `of ${formatDurationSec(preview.seconds)}` : `Bar ${preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}`}
             </div>
           </div>
@@ -566,7 +563,7 @@ export default function StudioDeck({
                 )))}
               </div>
             </div>
-            <span className="w-9 shrink-0 text-right font-mono text-xs tabular-nums text-gray-300">
+            <span className="w-9 shrink-0 text-right font-mono text-xs tabular-nums text-port-text">
               {Math.round(intensity * 100)}%
             </span>
           </div>
@@ -575,7 +572,7 @@ export default function StudioDeck({
         {error
           ? <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-2 py-1.5 font-mono text-xs text-port-error">{error}</p>
           : (
-            <p className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+            <p className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-port-text-muted">
               {score ? <span role="status" className="rounded border border-port-success/50 px-1.5 py-0.5 uppercase tracking-wider text-port-success">Song compiles</span> : <span />}
               {engineInfo && <span>{engineInfo}</span>}
             </p>
@@ -629,7 +626,7 @@ export default function StudioDeck({
                   <button type="button" className={GHOST_BTN} onClick={() => setSnapshot(controls.mix())}>Capture mix</button>
                   <button type="button" className={GHOST_BTN} disabled={!snapshot} onClick={recall}>Swap mix</button>
                 </>}
-                <span className="text-gray-400">Drag ruler to loop · Mute, solo and loop affect preview only</span>
+                <span className="text-port-text-muted">Drag ruler to loop · Mute, solo and loop affect preview only</span>
               </div>
             )}
             <div className={laneGrid}>
@@ -657,7 +654,7 @@ export default function StudioDeck({
                   <span
                     key={at}
                     aria-hidden="true"
-                    className="absolute top-0 border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-gray-500"
+                    className="absolute top-0 border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-port-text-muted"
                     style={{ left: `${(preview.barTimes ? timeAt(at) / preview.seconds : at / preview.barCount) * 100}%` }}
                   >
                     {preview.timed ? at : at + 1}
@@ -681,10 +678,10 @@ export default function StudioDeck({
                         style={{ backgroundColor: color }}
                       />
                       {onLocate ? (
-                        <button type="button" className="truncate rounded border border-port-border px-1 py-0.5 font-mono text-xs hover:text-port-accent" title={visual ? `Edit ${lane.name}` : `Go to ${lane.name} in code`} onClick={() => onLocate(lane.name)}>{lane.name}</button>
-                      ) : <span className="truncate font-mono text-xs text-gray-200" title={lane.name}>{lane.name}</span>}
+                        <button type="button" className="truncate rounded border border-port-border px-1 py-0.5 font-mono text-xs hover:text-port-accent" title={`Go to ${lane.name} in code`} onClick={() => onLocate(lane.name)}>{lane.name}</button>
+                      ) : <span className="truncate font-mono text-xs text-port-text" title={lane.name}>{lane.name}</span>}
                       {lane.intensity !== null && (
-                        <span className="shrink-0 font-mono text-[10px] text-gray-500" title="Plays from this intensity up">
+                        <span className="shrink-0 font-mono text-[10px] text-port-text-muted" title="Plays from this intensity up">
                           ≥{Math.round(lane.intensity * 100)}
                         </span>
                       )}
@@ -717,7 +714,7 @@ export default function StudioDeck({
                           className="h-5 min-w-0 flex-1"
                           style={{ accentColor: color }}
                         />
-                        <span className="hidden w-7 shrink-0 text-right font-mono text-[10px] tabular-nums text-gray-500 @md:inline">
+                        <span className="hidden w-7 shrink-0 text-right font-mono text-[10px] tabular-nums text-port-text-muted @md:inline">
                           {Math.round(level * 100)}
                         </span>
                       </div>
@@ -752,7 +749,7 @@ export default function StudioDeck({
             })}
           </div>
         ) : (
-          <p className="text-xs text-gray-500">Play the song to see its tracks.</p>
+          <p className="text-xs text-port-text-muted">Play the song to see its tracks.</p>
         )}
       </section>}
 

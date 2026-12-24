@@ -29,7 +29,7 @@ import {
 import { emptyTasteMemory, liveEntries } from '../lib/digitalTwin/tasteMemory.js';
 import { loadMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
 import {
-  addMissingAestheticsAnswers, appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory,
+  addMissingAestheticsAnswers, answerBlocks, appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory,
 } from './tasteAestheticsDoc.js';
 
 // Existing importers read the section catalog from this module.
@@ -118,6 +118,13 @@ async function writeTasteProfile(profile, { touch = true } = {}) {
   profileCache = profile;
 }
 
+// Answers an edit replaced whose document write has not succeeded. AESTHETICS.md can still hold
+// them, and the profile no longer does.
+const unpublishedAnswers = new Map();
+
+/** Every answer AESTHETICS.md can hold: the stored ones of `sectionMaps` and the unpublished ones. */
+const knownAnswerBlocks = (...sectionMaps) => [...answerBlocks(...sectionMaps), ...[...unpublishedAnswers.values()].flat()];
+
 function mutateTasteProfile(fn) {
   return queueProfileWrite(async () => fn(await readProfileForMutation()));
 }
@@ -194,7 +201,10 @@ export function publishMergedTasteDocument({ memories, sections, documentReceive
     // A heading the user removed by hand stays out unless the sync brought a document or changed answers.
     const answersChanged = Object.entries(profile.sections).some(([id, section]) =>
       responsesFingerprint(section?.responses) !== responsesFingerprint(sections[0]?.[id]?.responses));
-    if (documentReceived || answersChanged) await addMissingAestheticsAnswers(sectionsWithResponses(profile));
+    if (documentReceived || answersChanged) {
+      // The document can hold an answer from before the sync, from either machine.
+      await addMissingAestheticsAnswers(sectionsWithResponses(profile), knownAnswerBlocks(profile.sections, ...sections));
+    }
     if (profile.memory) await writeAestheticsMemory(profile.memory, { earlier: memories });
   }));
 }
@@ -361,7 +371,10 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
     // Prevent duplicate answers
     const existing = section.responses.find(r => r.questionId === questionId);
     let stored = existing;
+    const key = `${sectionId}/${questionId}`;
     if (existing) {
+      const replaced = { question: resolveQuestionText(sectionId, existing), answer: existing.answer };
+      unpublishedAnswers.set(key, [...(unpublishedAnswers.get(key) || []), replaced]);
       existing.answer = answer;
       existing.updatedAt = stampAfter([section.resetAt]);
       if (source) existing.source = source;
@@ -388,7 +401,8 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
 
     // Also update the AESTHETICS.md document with the response — inside the
     // boundary, since it is a read-modify-write of its own.
-    await appendToAestheticsDoc(sectionId, config, resolveQuestionText(sectionId, stored), answer);
+    await appendToAestheticsDoc(config, resolveQuestionText(sectionId, stored), answer, knownAnswerBlocks(profile.sections));
+    unpublishedAnswers.delete(key);
 
     return { sectionStatus: section.status, totalResponses: section.responses.length };
   }));

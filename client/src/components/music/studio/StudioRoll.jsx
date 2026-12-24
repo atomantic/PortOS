@@ -183,7 +183,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
         backgroundSize: 100 * score.barSeconds / span + '% 100%, ' + 100 * step / span + '% 100%',
       } : undefined}>
         <legend className="sr-only">Piano roll</legend>
-        {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-gray-400/40" style={place(item)} />)}
+        {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-port-text-muted/40" style={place(item)} />)}
         {events.map((item) => (
           <button key={item.id} type="button" aria-pressed={selected === item.id}
             aria-label={`Note ${item.id + 1} ${midiNoteName(Math.round(item.n)) || item.s} at ${item.t}s`}
@@ -255,7 +255,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
   );
 }
 
-export default function StudioRoll({ score, source, onChange, disabled, blocked = false, controls, playing, performed = score, focusLane, focusPart = 0 }) {
+export default function StudioRoll({ score, source, onChange, blocked = false, controls, playing, performed = score, focusLane, focusPart = 0 }) {
   const [open, setOpen] = useState(!!focusLane);
   const [place, setPlace] = useState({ track: focusLane, layer: focusPart });
   const [next, setNext] = useState(null); // The lane or layer to show as soon as the song has it.
@@ -309,7 +309,7 @@ export default function StudioRoll({ score, source, onChange, disabled, blocked 
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded border border-port-border p-2 text-xs">
       <summary className="cursor-pointer">Piano roll · instrument · automation</summary>
-      <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-2">
+      <fieldset className="mt-2 min-w-0 space-y-2">
         <div className="grid grid-cols-2 gap-2">
           <select aria-label="Edit lane" className={FIELD_CLASS} value={track.name} onChange={(event) => go(event.target.value, 0)}>
             {score.tracks.map((item) => <option key={item.name}>{item.name}</option>)}
