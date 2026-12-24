@@ -14,13 +14,13 @@ import { PORTS } from '../lib/ports.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { scrubEphemeralSecretsDeep } from '../lib/secretText.js';
-import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
+import { isCdpTab, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 import { execPm2, listProcessesStrict } from './pm2.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { getDownloadsStatus } from './browser/downloads.js';
 import {
   browserEvents, effectiveBrowserEndpoints, browserCdpAddress, canUseBrowserCdp, assertBrowserAllowed,
-  withBrowserMutation, loadConfig, getConfig, cdpRequest, listCdpPages, isCdpTab,
+  withBrowserMutation, loadConfig, getConfig, cdpRequest, listCdpPages,
   getCdpVersion, HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
 } from './browser/cdpClient.js';
 

@@ -12,8 +12,7 @@ import { getPages, evaluateOnPage } from './messagePlaywrightSync.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
-import { isCdpTab } from './browser/cdpClient.js';
+import { isCdpTab, matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 
 const TOKEN_VALIDATION_TIMEOUT_MS = 15000;
 

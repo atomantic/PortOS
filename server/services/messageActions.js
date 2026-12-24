@@ -6,8 +6,7 @@ import { getMessage, removeMessageFromCache } from './messageSync.js';
 import { findOrOpenPage, getPages, isAuthPage, evaluateOnPage } from './messagePlaywrightSync.js';
 import { recordCorrection } from './messageTriageRules.js';
 import { UUID_RE, sleep } from '../lib/fileUtils.js';
-import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
-import { isCdpTab } from './browser/cdpClient.js';
+import { isCdpTab, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 
 const PROVIDER_URLS = {
   outlook: 'https://outlook.office.com/mail/',

@@ -6,8 +6,7 @@ import { ensureDir, PATHS, readJSONFileStrict, unreadableStoreError, atomicWrite
 import { isPlainObject } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { messageLogError } from '../lib/messageLogError.js';
-import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
-import { isCdpTab } from './browser/cdpClient.js';
+import { isCdpTab, matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS } from '../lib/messageSelectorDefaults.js';
 import {
   COMPOSE_PROVIDER_LABEL, SUBMIT_EVALUATE_TIMEOUT_MS, SUBMIT_OBSERVE_MS, buildComposePhaseScript, checkAccountIdentity, classifySendOutcome,

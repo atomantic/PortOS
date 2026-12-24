@@ -13,7 +13,7 @@ import { isPrivateAddress } from '../lib/safeUrlFetch.js';
 import { atomicWrite, PATHS, readJSONFile, sleep } from '../lib/fileUtils.js';
 import { analyzeImportedData } from './digitalTwin/digital-twin-import.js';
 import { readSpotifyRecords } from './spotifyImport.js';
-import { isCdpTab } from './browser/cdpClient.js';
+import { isCdpTab } from '../lib/cdpOriginMatch.js';
 import {
   closeCdpPage,
   deleteDownload,
