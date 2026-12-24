@@ -123,7 +123,8 @@ made from.
 
 - **Other takes**: takes of a shot, panel or sheet that now uses another one, and files marked bad. Each card links to
   that place and shows the picture used there now.
-- **In no project**: files that no record names, and that you did not put in a collection of your own.
+- **Never placed**: files that no shot, panel or sheet names, and that you did not put in a collection of your own. Each
+  card links to the project the file was made for, or says that it is in no project.
 
 Takes of a shot with nothing chosen, ★ ingredients, sheets rated good, finished videos and files a queued render reads
 are never listed. **Select all** also leaves out favorites and files rated good. A file is checked again right before it
