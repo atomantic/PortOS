@@ -716,6 +716,8 @@ describe('a maintenance hold that starts while the draft renders (#26150)', () =
   });
   afterEach(async () => {
     endHold();
+    // The journal reports the release after an async read: let a wait a test left behind run here, not in the next test.
+    await vi.waitFor(() => expect(listeners()).toBe(idle), { timeout: 5000 });
     await settleAutoReviewBackground();
     runPromptThroughProvider.mockImplementation(verdict);
   });
@@ -775,7 +777,7 @@ describe('a maintenance hold that starts while the draft renders (#26150)', () =
     musicVideoEvents.on('auto-review', onReview);
     const { projectId } = await heldDraft((id, reviewId) => projects.mutateProjectRecord(id, (current) => ({ project: { ...current,
       autonomousRun: { id: 'mvauto-example', status: 'running', processId: __autonomousProcessId(), stage: 'produce',
-        stages: { produce: { status: 'running', step: 'final-revision' } }, output: { finalAutoReviewId: reviewId } } } })));
+        stages: { produce: { status: 'running', step: 'final-revision' } }, output: { finalAutoReviewId: reviewId, renderJobId: 'render-example', finalReviewedJobId: 'render-example' } } } })));
     musicVideoEvents.off('auto-review', onReview);
     // What the run's listener does with each report, awaited so a parking write has landed.
     for (const event of events) await onAutoReviewEvent(event);

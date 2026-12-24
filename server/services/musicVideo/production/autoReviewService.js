@@ -19,8 +19,9 @@
  * Nothing at boot advances a run, and a run that is not `running` ignores
  * every event — so no provider call is ever made without the director's
  * explicit, limited request. A review that a maintenance hold refuses is given
- * back and asked again when the hold ends; that wait does not survive a restart. Advances for one run are coalesced in-process,
- * so an event arriving mid-step can never start a second review.
+ * back and asked again when the hold ends; that wait does not survive a restart.
+ * Advances for one run are coalesced in-process, so an event arriving mid-step
+ * can never start a second review.
  */
 
 import { isLipSyncScene, selectedPerformanceInstruction } from '../../../lib/musicVideo/musicVideoShotTiming.js';
