@@ -165,7 +165,6 @@ const RAW_NAV_COMMANDS = [
   // route, and a pre-route `/prompts?tab=` link redirects onto it in the page.
   { id: 'nav.settings.prompts', path: '/prompts', label: 'Prompts', section: 'Settings', tabId: 'prompts', navGroup: 'Agents' },
   { id: 'nav.settings.prompts.variables', path: '/prompts/variables', label: 'Prompt Variables', section: 'Settings' },
-  { id: 'nav.settings.prompts.agent-skills', path: '/prompts/agent-skills', label: 'Agent Skills', section: 'Settings' },
   { id: 'nav.settings.prompts.job-skills', path: '/prompts/job-skills', label: 'Job Skills', section: 'Settings' },
   // The AI Providers page is three views over the composed model (#7567, epic
   // #7561): Presets (the stored records, the page's index), Harnesses (the

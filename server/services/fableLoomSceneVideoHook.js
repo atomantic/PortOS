@@ -26,15 +26,17 @@ const hook = createMediaJobImageHook({
       nodeId: tag.nodeId,
       role: tag.role || null,
       transitionId: tag.transitionId || null,
+      replaces: tag.replaces,
     }
     : null),
   serializeKey: ({ loomId }) => loomId,
   // Playback roles and transitions are independent slots; re-renders only
-  // supersede another render of the same slot.
+  // supersede another render of the same slot. A scene-button render has no
+  // role and fills the same slot as a batch's entry clip.
   sceneKey: ({ loomId, episodeId, nodeId, role, transitionId }) =>
-    `${loomId}:${episodeId}:${nodeId}:${role || 'main'}:${transitionId || ''}`,
+    `${loomId}:${episodeId}:${nodeId}:${role || 'entry'}:${transitionId || ''}`,
   describe: ({ loomId, nodeId }) => `${loomId.slice(0, 13)}/${nodeId.slice(0, 13)}`,
-  attach: ({ loomId, episodeId, nodeId, role, transitionId, videoHistoryId, job }) => {
+  attach: ({ loomId, episodeId, nodeId, role, transitionId, replaces, videoHistoryId, job }) => {
     const visualConditioning = job.params?.visualConditioning || null;
     if (!role) {
       return attachNodeVideo(loomId, episodeId, nodeId, {
@@ -46,6 +48,7 @@ const hook = createMediaJobImageHook({
       role,
       videoHistoryId,
       transitionId,
+      replaces,
       ...(visualConditioning ? { visualConditioning } : {}),
     });
   },
@@ -58,6 +61,9 @@ const hook = createMediaJobImageHook({
 export function initFableLoomSceneVideoHook() {
   hook.init();
 }
+
+/** Resolves once every finished clip is on its scene. */
+export const fableLoomSceneVideosAttached = hook.settled;
 
 // Test-only reset so suites that re-init can do so cleanly.
 export const __testing = hook.__testing;

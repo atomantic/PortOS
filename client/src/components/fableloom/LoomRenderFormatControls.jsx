@@ -1,26 +1,18 @@
-import { Cloud, Cpu, Layers, Loader2, Sparkles } from '../icons';
+import { Loader2 } from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ListLoadError from '../ui/ListLoadError';
 import { modelOptions } from './loomModelOptions';
+import useLoomImageBackends from './useLoomImageBackends';
 import useLoomVideoBackends from './useLoomVideoBackends';
 import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
-
-const IMAGE_BACKENDS = [
-  { id: 'auto', label: 'Auto', icon: Layers },
-  { id: 'local', label: 'Local', icon: Cpu },
-  { id: 'codex', label: 'Codex', icon: Cloud },
-  { id: 'grok', label: 'Grok', icon: Cloud },
-  { id: 'agy', label: 'Agy', icon: Sparkles },
-  { id: 'runway', label: 'Runway', icon: Cloud },
-];
-
 
 export default function LoomRenderFormatControls({
   assetScope, image, video, effort, setEffort, renderFormat, saveRenderFormat, savingRenderFormat,
 }) {
   const { mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList } = image;
   const { mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList } = video;
+  const imageBackends = useLoomImageBackends(imageMode);
   const videoBackends = useLoomVideoBackends(videoMode, assetScope === 'all');
   return (
     <div className="rounded bg-port-card border border-port-border p-2.5 space-y-2">
@@ -54,7 +46,7 @@ export default function LoomRenderFormatControls({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] text-port-text-muted w-14">Images</span>
           <BackendChipStrip
-            availableBackends={IMAGE_BACKENDS}
+            availableBackends={imageBackends.backends}
             value={imageMode || 'auto'}
             onChange={(value) => {
               const nextMode = value === 'auto' ? null : value;
@@ -79,6 +71,9 @@ export default function LoomRenderFormatControls({
                 <option key={modelOption.id} value={modelOption.id}>{modelOption.label}</option>
               ))}
             </select>
+          )}
+          {imageBackends.error && (
+            <ListLoadError className="basis-full" what="image providers" error={imageBackends.error} onRetry={imageBackends.retry} />
           )}
           {imageModelList.state === 'error' && (
             <ListLoadError className="basis-full" what="image models" error={imageModelList.error} onRetry={imageModelList.retry} />

@@ -77,7 +77,6 @@ const featureAgentsRoutes = createLazyRouter(() => import('./routes/featureAgent
 const memoryRoutes = createLazyRouter(() => import('./routes/memory.js'));
 const userActionsRoutes = createLazyRouter(() => import('./routes/userActions.js'));
 const featurePrioritiesRoutes = createLazyRouter(() => import('./routes/featurePriorities.js'));
-const skillsRoutes = createLazyRouter(() => import('./routes/skills.js'));
 const apiDocsRoutes = createLazyRouter(() => import('./routes/apiDocs.js'));
 const browserRoutes = createLazyRouter(() => import('./routes/browser.js'));
 const backupRoutes = createLazyRouter(() => import('./routes/backup.js'));
@@ -410,7 +409,6 @@ app.use('/api/memory', memoryRoutes);
 app.use('/api/tribe', tribeRoutes);
 app.use('/api/user-actions', userActionsRoutes);
 app.use('/api/feature-priorities', featurePrioritiesRoutes);
-app.use('/api/skills', skillsRoutes);
 app.use('/api/timeline', timelineRoutes);
 app.use('/api/imessage', imessageRoutes);
 app.use('/api/contacts', contactsRoutes);
