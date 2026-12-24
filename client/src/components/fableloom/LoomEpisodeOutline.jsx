@@ -137,7 +137,7 @@ function BeatOutline({ outline }) {
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-port-accent/15 text-[10px] font-semibold text-port-accent">{index + 1}</span>
             <span className="min-w-0">
               <span className="font-medium">{scene.title || 'Untitled beat'}</span>
-              <span className="block whitespace-pre-wrap text-xs text-port-text-muted">{scene.summary || 'No log-line yet.'}</span>
+              <span className={`block whitespace-pre-wrap text-xs text-port-text-muted ${scene.summary ? '' : 'italic'}`}>{scene.summary || 'No log-line yet.'}</span>
               {scene.protagonistPresence && (
                 <span className="mt-1 block text-[11px] text-port-accent">
                   Protagonist {scene.protagonistPresence === 'offscreen' ? 'off-screen · side-device' : 'on-screen'}
