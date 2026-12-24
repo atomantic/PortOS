@@ -324,12 +324,14 @@ function evaluateSceneVisualCanonBindings(args) {
   evaluateUniverseEntityBindings(args);
 }
 
-/** Adjacent-scene wardrobe change against the scene this one continues from. */
-function evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push }) {
+/** Adjacent-scene wardrobe change against the scene this one continues from, in the outfits that a render uses. */
+function evaluatePredecessorWardrobeContinuity({ node, loom, universe, continuityByNodeId, push }) {
   const predNode = continuityByNodeId.get(node.id).source;
-  const predAppearances = asArray(predNode?.visualCanon?.characterAppearances);
-  const currentAppearances = asArray(visualCanon.characterAppearances);
-  if (!predAppearances.length || !currentAppearances.length) return;
+  if (!node.visualCanon || !predNode?.visualCanon) return;
+  const characterById = new Map(asArray(universe?.characters).map((character) => [character.id, character]));
+  const [predAppearances, currentAppearances] = [predNode, node].map((scene) => resolveSceneCast(
+    asArray(scene.visualCanon.characterAppearances), { node: scene, loom, characterById },
+  ).appearances);
 
   for (const app of currentAppearances) {
     const predApp = predAppearances.find((a) => a.characterId === app.characterId);
@@ -583,7 +585,7 @@ export function analyzeEpisodeContinuity({
         nodeId: node.id,
       });
     }
-    evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push });
+    evaluatePredecessorWardrobeContinuity({ node, loom, universe, continuityByNodeId, push });
     evaluateNodeVoiceContinuity({
       node, loom, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
     });
