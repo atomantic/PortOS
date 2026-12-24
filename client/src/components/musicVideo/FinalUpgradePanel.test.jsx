@@ -51,8 +51,37 @@ it('prices each method with a dry run before the upgrade runs, then reports each
 
   fireEvent.click(screen.getByTestId('final-upgrade-run'));
   await screen.findByTestId('final-upgrade-results');
-  expect(upgradeMusicVideoShots).toHaveBeenLastCalledWith('p1', { method: 'rerender', sceneIds: ['s0'] }, { silent: true });
+  expect(upgradeMusicVideoShots).toHaveBeenCalledWith('p1', { method: 'rerender', sceneIds: ['s0'] }, { silent: true });
   expect(screen.getByTestId('final-upgrade-results').textContent).toContain('Shot 0: final render queued; it lands beside the draft');
+});
+
+// Uniquely catches a button that still offers a shot whose final render was just paid for.
+it('stops offering a shot while its final render runs, and offers it again when that ends', async () => {
+  let rendering = false;
+  upgradeMusicVideoShots.mockImplementation(async (_id, body) => {
+    if (!body.dryRun) { rendering = true; return { results: [{ sceneId: 's0', ok: true, method: 'rerender', jobId: 'j1' }] }; }
+    return rendering ? { method: body.method, totalCostUsd: 0, shots: [{ sceneId: 's0', status: 'rendering' }] } : planFor(body);
+  });
+  const panel = (renderingScenes) => (
+    <FinalUpgradePanel project={{ id: 'p1', videoSettings: { backend: 'fal' }, scenes: [approve(shot(0))] }} shotName={shotName} renderingScenes={renderingScenes} onApprove={vi.fn()} />
+  );
+  const { rerender } = render(panel({}));
+  openPanel();
+  fireEvent.click(screen.getByLabelText(/Re-render at final/));
+  const button = () => screen.getByTestId('final-upgrade-run');
+  await waitFor(() => expect(button().textContent).toBe('Upgrade approved (1) · $1.50'));
+
+  fireEvent.click(button());
+  await waitFor(() => expect(screen.getByTestId('final-upgrade-plan').textContent).toBe('Shot 0: its final render is still running'));
+  expect(button().disabled).toBe(true);
+  expect(screen.getByTestId('final-upgrade-results').textContent).toContain('final render queued');
+
+  rerender(panel({ s0: true }));
+  await waitFor(() => expect(button().textContent).toBe('Upgrade approved (0) · no provider cost'));
+  rendering = false;
+  rerender(panel({}));
+  await waitFor(() => expect(button().textContent).toBe('Upgrade approved (1) · $1.50'));
+  expect(button().disabled).toBe(false);
 });
 
 it('bulk-approves the unticked drafts and clears the ticked ones, never touching a final clip', async () => {
@@ -103,7 +132,7 @@ it('displays the SeedVR2 estimate and tracks the queued upscale', async () => {
   };
   upgradeMusicVideoShots.mockResolvedValueOnce(plan).mockResolvedValueOnce({
     results: [{ sceneId: 's0', method: 'upscale', ok: true, jobId: 'upscale-s0' }],
-  });
+  }).mockResolvedValue(plan);
   const onUpscaleQueued = vi.fn();
   render(<FinalUpgradePanel project={{ id: 'p1', scenes: [approve(shot(0))] }} shotName={shotName} onUpscaleQueued={onUpscaleQueued} />);
   openPanel();
@@ -111,7 +140,7 @@ it('displays the SeedVR2 estimate and tracks the queued upscale', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Upgrade approved (1) · $0.49' }));
   expect(await screen.findByText(/Shot 0: upscale queued/)).toBeInTheDocument();
   expect(onUpscaleQueued).toHaveBeenCalledWith('upscale-s0', 's0');
-  expect(upgradeMusicVideoShots).toHaveBeenLastCalledWith('p1', {
+  expect(upgradeMusicVideoShots).toHaveBeenCalledWith('p1', {
     method: 'upscale', sceneIds: ['s0'], upscaleMethod: 'fal-seedvr2', upscaleTargetResolution: '1440p',
   }, { silent: true });
 });
@@ -132,7 +161,8 @@ it('offers the Real-ESRGAN install in place while blocked and queues once instal
   upgradeMusicVideoShots
     .mockResolvedValueOnce(blocked)
     .mockResolvedValueOnce(ready)
-    .mockResolvedValueOnce({ results: [{ sceneId: 's0', method: 'upscale', ok: true, jobId: 'realesrgan-s0' }] });
+    .mockResolvedValueOnce({ results: [{ sceneId: 's0', method: 'upscale', ok: true, jobId: 'realesrgan-s0' }] })
+    .mockResolvedValue(ready);
   const onUpscaleQueued = vi.fn();
   render(<FinalUpgradePanel project={{ id: 'p1', videoSettings: { upscaleMethod: 'realesrgan' }, scenes: [approve(shot(0))] }} shotName={shotName} onUpscaleQueued={onUpscaleQueued} />);
   openPanel();
