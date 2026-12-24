@@ -5,18 +5,9 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  pushSocket,
-  renderMV,
-  settle,
-  openSettings,
-  closeSettings,
-  openStage,
-  openProject,
-  showFrames,
-  installMusicVideoPageHooks,
-  editResult,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, renderMV, settle, openSettings, closeSettings, openStage, openProject, showFrames, installMusicVideoPageHooks,
+  editResult, closeShotButton, doneCheckbox, dontSendPierButton, draftClipBackendField, frameTakesList, modalDialog, referencesSelectedForTheFramesGroup,
+  renderOnField, renderRegion, restoreButton, startFrameField, startOneFrameLaterButton, storyboardThumbnails, useButton, renderProjectStage,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
@@ -25,17 +16,18 @@ import { approveMusicVideoFinal, rejectUnusedMusicVideoSceneTakes, measureMusicV
 import { generateVideo, getVideoGenModelContext, previewImagePrompt, previewVideoPrompt, } from '../../../services/apiImageVideo.js';
 import { finalApprovalPatch } from '../../../../../server/lib/musicVideo/musicVideoFinalApproval.js';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
+import { locator } from '../../../test/locator.js';
+
+const stillMatchesButton = locator('Role', 'button', { name: 'Still matches' });
+const reject2Button = locator('Role', 'button', { name: 'Reject 2' }, modalDialog);
+const rejectUnused2Button = locator('Role', 'button', { name: 'Reject unused (2)' }, modalDialog);
+const renderButton = locator('Role', 'button', { name: /^Render$/ }, renderRegion);
+const songAudioField = locator('LabelText', 'Song audio', undefined, renderRegion);
 beforeAll(warmSceneCard, 30000);
 
 installMusicVideoPageHooks();
 
-// Stage interaction tests can enter through the real route. This avoids mounting
-// the default step and scanning its DOM for the picker and stage tabs on every run.
-const renderProjectStage = async (project, stage, sceneId) => {
-  listMusicVideoProjects.mockResolvedValue([project]);
-  const path = `/music-video/${project.id}/${stage}${sceneId ? `/scene/${sceneId}` : ''}`;
-  await act(async () => { renderMV(path); });
-};
+const takeItems = () => within(frameTakesList.get()).getAllByRole('listitem');
 
 describe('MusicVideo project video renderer', () => {
   it('lets the server resolve this install default when a synced project has no backend pin', async () => {
@@ -46,10 +38,10 @@ describe('MusicVideo project video renderer', () => {
     });
     await openSettings('Project');
 
-    expect(await screen.findByLabelText('Draft clip backend')).toHaveProperty('value', '');
+    expect(await draftClipBackendField.find()).toHaveProperty('value', '');
     closeSettings();
     await openStage('produce');
-    fireEvent.click(await screen.findByRole('button', { name: /^Render$/ }));
+    fireEvent.click(await renderButton.find());
     await waitFor(() => expect(generateVideo).toHaveBeenCalled());
     expect(generateVideo.mock.calls.at(-1)[0]).not.toHaveProperty('backend');
     expect(generateVideo.mock.calls.at(-1)[0]).not.toHaveProperty('modelId');
@@ -59,7 +51,7 @@ describe('MusicVideo project video renderer', () => {
     await openProject(PROJECT_NO_CLIP);
     await openSettings('Project');
 
-    fireEvent.change(await screen.findByLabelText('Draft clip backend'), {
+    fireEvent.change(await draftClipBackendField.find(), {
       target: { value: '' },
     });
 
@@ -85,7 +77,7 @@ describe('MusicVideo project video renderer', () => {
 
     closeSettings();
     await openStage('produce');
-    fireEvent.click(screen.getByRole('button', { name: /^Render$/ }));
+    renderButton.click();
     await waitFor(() => expect(generateVideo).toHaveBeenCalledWith(expect.objectContaining({
       backend: 'local',
       modelId: 'ltx23_distilled_q4',
@@ -132,7 +124,7 @@ describe('MusicVideo project video renderer', () => {
 
     closeSettings();
     await openStage('produce');
-    fireEvent.click(screen.getByRole('button', { name: /^Render$/ }));
+    renderButton.click();
     await waitFor(() => expect(generateVideo).toHaveBeenCalledWith(expect.objectContaining({
       backend: 'local',
       modelId: 'ltx23_distilled_q4',
@@ -181,7 +173,7 @@ describe('MusicVideo project video renderer', () => {
     await openProject(PROJECT_NO_CLIP);
     await openSettings('Project');
 
-    fireEvent.change(await screen.findByLabelText('Draft clip backend'), {
+    fireEvent.change(await draftClipBackendField.find(), {
       target: { value: 'fal' },
     });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(
@@ -235,8 +227,8 @@ describe('MusicVideo project video renderer', () => {
     generateVideo.mockResolvedValue({ jobId: 'fal-pick-job' });
     await openProject({ ...PROJECT_NO_CLIP, videoSettings: { backend: 'local' } });
     await openStage('produce');
-    const render = within(await screen.findByRole('region', { name: 'Render' }));
-    const pick = render.getByLabelText('Render on');
+    const render = within(await renderRegion.find());
+    const pick = renderOnField.get(render);
     expect(pick.value).toBe('');
     expect(within(pick).getByRole('option', { name: /^fal\.ai · .*Kling/ })).toBeTruthy();
     expect(within(pick).queryByRole('option', { name: /LTX.*fal|fal.*LTX/ })).toBeNull();
@@ -255,10 +247,10 @@ describe('MusicVideo project video renderer', () => {
     localStorage.removeItem('portos.musicVideo.lastRenderOn');
     generateVideo.mockResolvedValue({ jobId: 'grok-pick-job' });
     await openProject({ ...PROJECT_NO_CLIP, videoSettings: { backend: 'local', generationMode: 'suppliedAudio' } }, 'produce');
-    const render = within(await screen.findByRole('region', { name: 'Render' }));
-    fireEvent.change(render.getByLabelText('Render on'), { target: { value: 'grok' } });
-    expect(render.getByLabelText('Song audio')).toBeDisabled();
-    expect(render.getByLabelText('Song audio')).not.toBeChecked();
+    const render = within(await renderRegion.find());
+    fireEvent.change(renderOnField.get(render), { target: { value: 'grok' } });
+    expect(songAudioField.get(render)).toBeDisabled();
+    expect(songAudioField.get(render)).not.toBeChecked();
     await waitFor(() => expect(previewVideoPrompt).toHaveBeenCalledWith(expect.objectContaining({
       backend: 'grok', musicVideo: expect.objectContaining({ songAudio: false }),
     }), { silent: true }));
@@ -274,8 +266,8 @@ describe('MusicVideo project video renderer', () => {
       models: [{ id: 'ltx23_distilled_q4', name: 'LTX-2.3 Distilled Q4', runtime: 'mlx_video' }, { id: 'ltx25_mlx_q8', name: 'LTX-2.5 Q8', runtime: 'ltx25' }] });
     generateVideo.mockResolvedValue({ jobId: 'local-pick-job' });
     await openProject({ ...PROJECT_NO_CLIP, videoSettings: { backend: 'fal' }, scenes: [{ ...PROJECT_NO_CLIP.scenes[0], startSec: 0, endSec: 3 }] }, 'produce');
-    const render = within(await screen.findByRole('region', { name: 'Render' }));
-    fireEvent.change(render.getByLabelText('Render on'), { target: { value: 'local' } });
+    const render = within(await renderRegion.find());
+    fireEvent.change(renderOnField.get(render), { target: { value: 'local' } });
     expect(render.getByLabelText('Model').value).toBe('ltx25_mlx_q8');
     // A 3s shot: the shortest LTX length that covers it (73 frames at 24 fps).
     const length = render.getByLabelText('Clip length');
@@ -306,7 +298,7 @@ describe('MusicVideo project video renderer', () => {
     })));
 
     // Switching model clears the resolution pin — its alphabet is per model.
-    fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
+    closeShotButton.click();
     await openSettings('Project');
     fireEvent.change(await screen.findByLabelText('fal.ai cutaway model'), {
       target: { value: 'fal-ai/kling-video/v3/pro/image-to-video' },
@@ -350,7 +342,7 @@ describe('MusicVideo project video renderer', () => {
       closeSettings();
       await openStage('produce');
       expect(await screen.findByText(/Grok video is cutaway-only/)).toBeTruthy();
-      const generate = await screen.findByRole('button', { name: /^Render$/ });
+      const generate = await renderButton.find();
       expect(generate).toBeDisabled();
       fireEvent.click(generate);
       expect(generateVideo).not.toHaveBeenCalled();
@@ -383,10 +375,10 @@ describe('MusicVideo project video renderer', () => {
         models: [{ id: 'ltx23_distilled_q4', name: 'LTX-2.3 Distilled Q4', runtime: 'ltx2' }] });
       generateVideo.mockResolvedValue({ jobId: 'fal-performance-job' });
       await openProject(performanceProject({ backend: 'local', generationMode: 'suppliedAudio' }), 'produce');
-      const render = within(await screen.findByRole('region', { name: 'Render' }));
-      fireEvent.change(render.getByLabelText('Render on'), { target: { value: 'fal' } });
-      expect(render.getByLabelText('Song audio')).toBeChecked();
-      expect(render.getByLabelText('Song audio')).toBeDisabled();
+      const render = within(await renderRegion.find());
+      fireEvent.change(renderOnField.get(render), { target: { value: 'fal' } });
+      expect(songAudioField.get(render)).toBeChecked();
+      expect(songAudioField.get(render)).toBeDisabled();
       fireEvent.click(await findEnabledByRole('button', { name: /^Render final/ }));
       await waitFor(() => expect(generateVideo).toHaveBeenCalledWith(expect.objectContaining({ backend: 'fal', mode: 'image' })));
       expect(JSON.parse(generateVideo.mock.calls.at(-1)[0].musicVideo)).toMatchObject({ songAudio: false, expectedShot: 'lipsync' });
@@ -402,7 +394,7 @@ describe('MusicVideo project video renderer', () => {
         return { scenes: scenes.filter((scene) => sceneIds.includes(scene.sceneId)), counts: { draft: 1, approved: approved ? 1 : 0, final: 0, missing: 0 }, edit: editResult(scenes, sceneIds) };
       });
       await renderProjectStage(project, 'produce');
-      fireEvent.click(within(await screen.findByLabelText('Storyboard thumbnails')).getByRole('button', { name: /Opening/ }));
+      fireEvent.click(within(await storyboardThumbnails.find()).getByRole('button', { name: /Opening/ }));
       fireEvent.click(await screen.findByLabelText(/Approve for final/));
       await waitFor(() => expect(approveMusicVideoFinal).toHaveBeenCalledWith('mv-1', { sceneIds: ['s1'], approved: true }, { silent: true }));
       await waitFor(() => expect(screen.getByLabelText(/Approve for final/)).toBeChecked());
@@ -464,16 +456,16 @@ describe('MusicVideo project video renderer', () => {
       moveMusicVideoSceneStart.mockResolvedValue({ scene: moved[1], previous: moved[0], edit: editResult(moved) });
       await renderProjectStage({ ...PROJECT_NO_CLIP, scenes: [first, second] }, 'produce', 's2');
 
-      const input = await screen.findByLabelText('Start frame');
+      const input = await startFrameField.find();
       expect(input.value).toBe('240');
       const row = input.closest('div');
       expect(within(row).getByTestId('start-frame-time').textContent).toMatch(/^0:10\.00 · 24 fps · the shot before ends here/);
-      fireEvent.click(within(row).getByRole('button', { name: 'Start one frame later' }));
+      startOneFrameLaterButton.click(within(row));
       await waitFor(() => expect(moveMusicVideoSceneStart).toHaveBeenCalledWith('mv-2', 's2', 10.042, expect.objectContaining({ silent: true })));
-      await waitFor(() => expect(screen.getByLabelText('Start frame').value).toBe('241'));
+      await waitFor(() => expect(startFrameField.get().value).toBe('241'));
       // A typed frame moves it there.
-      fireEvent.change(screen.getByLabelText('Start frame'), { target: { value: '228' } });
-      fireEvent.blur(screen.getByLabelText('Start frame'));
+      fireEvent.change(startFrameField.get(), { target: { value: '228' } });
+      fireEvent.blur(startFrameField.get());
       await waitFor(() => expect(moveMusicVideoSceneStart).toHaveBeenLastCalledWith('mv-2', 's2', 9.5, expect.anything()));
     });
 
@@ -558,12 +550,12 @@ describe('take decisions then shot edits keep the takes as the server holds them
   const openShot = async (name, project = board) => {
     await asThisTab();
     await renderProjectStage(project, 'produce');
-    const thumbnails = within(await screen.findByLabelText('Storyboard thumbnails'));
+    const thumbnails = within(await storyboardThumbnails.find());
     await act(async () => fireEvent.click(thumbnails.getByRole('button', { name })));
   };
   const markDone = async () => {
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Done', exact: true }));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked());
+    doneCheckbox.click();
+    await waitFor(() => expect(doneCheckbox.get()).toBeChecked());
     await settle();
   };
 
@@ -572,8 +564,8 @@ describe('take decisions then shot edits keep the takes as the server holds them
     fakeServer();
     await openShot(/^Open Shot 1/);
     const loaded = reads();
-    fireEvent.click(screen.getByRole('button', { name: 'Reject unused (2)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reject 2' }));
+    rejectUnused2Button.click();
+    reject2Button.click();
     await waitFor(() => expect(unusedControl()).toBeNull());
     await markDone();
     expect(unusedControl()).toBeNull();
@@ -585,8 +577,8 @@ describe('take decisions then shot edits keep the takes as the server holds them
     await openShot(/^Open Shot 1/);
     const loaded = reads();
     await showFrames();
-    const strip = screen.getByRole('list', { name: /Frame takes/ });
-    fireEvent.click(within(within(strip).getAllByRole('listitem')[1]).getByRole('button', { name: /Use/ }));
+    const strip = frameTakesList.get();
+    fireEvent.click(useButton.get(within(within(strip).getAllByRole('listitem')[1])));
     await waitFor(() => expect(selectMusicVideoSceneTake).toHaveBeenCalledWith('mv-2', 's1', 't-b', expect.anything()));
     await settle();
     const prompt = screen.getByLabelText(/^(Clip|Shot) prompt$/);
@@ -595,9 +587,9 @@ describe('take decisions then shot edits keep the takes as the server holds them
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-2', 's1', { prompt: 'waves, at dusk' }, expect.anything()));
     await settle();
     expect(server.record().scenes[0].referenceImageId).toBe('b.png');
-    const items = within(screen.getByRole('list', { name: /Frame takes/ })).getAllByRole('listitem');
-    expect(within(items[1]).queryByRole('button', { name: /Use/ })).toBeNull();
-    expect(within(items[0]).getByRole('button', { name: /Use/ })).toBeTruthy();
+    const items = takeItems();
+    expect(useButton.query(within(items[1]))).toBeNull();
+    expect(useButton.get(within(items[0]))).toBeTruthy();
     expect(reads()).toBe(loaded);
   });
 
@@ -607,14 +599,14 @@ describe('take decisions then shot edits keep the takes as the server holds them
     await openShot(/^Open Shot 2/, project);
     const loaded = reads();
     await showFrames();
-    const items = within(screen.getByRole('list', { name: /Frame takes/ })).getAllByRole('listitem');
+    const items = takeItems();
     fireEvent.click(within(items[1]).getByRole('button', { name: /Reject/ }));
-    await waitFor(() => expect(within(items[1]).getByRole('button', { name: /Restore/ })).toBeTruthy());
+    await waitFor(() => expect(restoreButton.get(within(items[1]))).toBeTruthy());
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Start one frame later' }));
-    await waitFor(() => expect(screen.getByLabelText('Start frame').value).toBe('241'));
+    startOneFrameLaterButton.click();
+    await waitFor(() => expect(startFrameField.get().value).toBe('241'));
     await settle();
-    expect(within(within(screen.getByRole('list', { name: /Frame takes/ })).getAllByRole('listitem')[1]).getByRole('button', { name: /Restore/ })).toBeTruthy();
+    expect(restoreButton.get(within(takeItems()[1]))).toBeTruthy();
     expect(unusedControl()).toBeNull();
     expect(reads()).toBe(loaded);
   });
@@ -626,10 +618,10 @@ describe('take decisions then shot edits keep the takes as the server holds them
     await openShot(/^Open Shot 1/, project);
     const loaded = reads();
     await showFrames();
-    fireEvent.click(screen.getByRole('button', { name: 'Still matches' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Still matches' })).toBeNull());
+    stillMatchesButton.click();
+    await waitFor(() => expect(stillMatchesButton.query()).toBeNull());
     await markDone();
-    expect(screen.queryByRole('button', { name: 'Still matches' })).toBeNull();
+    expect(stillMatchesButton.query()).toBeNull();
     expect(reads()).toBe(loaded);
   });
 
@@ -647,8 +639,8 @@ describe('take decisions then shot edits keep the takes as the server holds them
       sceneIds: ids, scenes: ids.map((id, i) => ({ ...(id === 's1' ? first : second), order: i, startSec: board.scenes[i].startSec, endSec: board.scenes[i].endSec })), project: {}, removed: [] } }));
     await openShot(/^Open Shot 1/, approvedBoard);
     const loaded = reads();
-    fireEvent.click(screen.getByRole('button', { name: 'Reject unused (2)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reject 2' }));
+    rejectUnused2Button.click();
+    reject2Button.click();
     await waitFor(() => expect(unusedControl()).toBeNull());
     fireEvent.click(await findEnabledByRole('button', { name: /Move later/ }));
     await waitFor(() => expect(success).toHaveBeenCalled());
@@ -683,15 +675,15 @@ describe('take decisions then shot edits keep the takes as the server holds them
     let answerDone;
     const saved = updateMusicVideoScene.getMockImplementation();
     updateMusicVideoScene.mockImplementationOnce((...args) => new Promise((resolve) => { answerDone = () => resolve(saved(...args)); }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Done', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reject unused (2)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reject 2' }));
+    doneCheckbox.click();
+    rejectUnused2Button.click();
+    reject2Button.click();
     await act(async () => answerDone());
     await act(async () => answerReject(await rejectUnusedMusicVideoSceneTakes.getMockImplementation()('mv-2', 's1')));
     // The Done reply may predate the rejection, and the rejection's reply was taken after a Done the board never applied.
     await waitFor(() => expect(reads()).toBeGreaterThan(loaded));
     await waitFor(() => expect(unusedControl()).toBeNull());
-    expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
+    expect(doneCheckbox.get()).toBeChecked();
   });
 
   // #16306: the Cast & Sets check re-reads only after an edit that can change it, once, after the reply applied.
@@ -738,8 +730,8 @@ describe('take decisions then shot edits keep the takes as the server holds them
     it('Reject unused shows it is saving, ignores a second press, and with Done sends no cast and sets read', async () => {
       await openCatalogShot();
       const answer = deferredReply(rejectUnusedMusicVideoSceneTakes);
-      fireEvent.click(screen.getByRole('button', { name: 'Reject unused (2)' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Reject 2' }));
+      rejectUnused2Button.click();
+      reject2Button.click();
       const saving = screen.getByRole('button', { name: 'Rejecting 2 unused takes…' });
       expect(saving).toBeDisabled();
       await settle();
@@ -749,7 +741,7 @@ describe('take decisions then shot edits keep the takes as the server holds them
       expect(rejectUnusedMusicVideoSceneTakes).toHaveBeenCalledTimes(1);
       await answer();
       expect(unusedControl()).toBeNull();
-      const done = screen.getByRole('checkbox', { name: 'Done', exact: true });
+      const done = doneCheckbox.get();
       await act(async () => fireEvent.click(done));
       expect(done).toBeChecked();
       await pastSettle();
@@ -760,8 +752,8 @@ describe('take decisions then shot edits keep the takes as the server holds them
       await openCatalogShot();
       await showCatalogFrames();
       const answer = deferredReply(selectMusicVideoSceneTake);
-      const take = () => within(screen.getByRole('list', { name: /Frame takes/ })).getAllByRole('listitem')[1];
-      fireEvent.click(within(take()).getByRole('button', { name: /Use/ }));
+      const take = () => takeItems()[1];
+      fireEvent.click(useButton.get(within(take())));
       expect(within(take()).getByRole('status')).toHaveTextContent('Saving…');
       await answer();
       expect(within(take()).queryByRole('status')).toBeNull();
@@ -786,7 +778,7 @@ describe('take decisions then shot edits keep the takes as the server holds them
     it('a reference pick reads the check once', async () => {
       await openCatalogShot();
       await showCatalogFrames();
-      await act(async () => fireEvent.click(within(screen.getByRole('group', { name: 'References selected for the frames' })).getByRole('button', { name: "Don't send Pier" })));
+      await act(async () => fireEvent.click(dontSendPierButton.get(within(referencesSelectedForTheFramesGroup.get()))));
       expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-2', 's1', { frameReferenceIds: ['r1'] }, expect.anything());
       await pastSettle();
       expect(checkinReads()).toBe(2);

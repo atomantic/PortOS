@@ -5,6 +5,9 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import PrevizStage from './PrevizStage.jsx';
 import * as apiCatalog from '../../../services/apiCatalog.js';
+import { locator } from '../../../test/locator.js';
+
+const buildPrevizFrom1ShotButton = locator('Role', 'button', { name: /Build previz from 1 shot/ });
 
 vi.mock('../../../hooks/useMusicVideoGreyboxPlaces.js', () => ({
   default: () => ({
@@ -64,7 +67,7 @@ async function settleWorldLoads() {
 it('builds a cut per shot from the shot list, then saves who is in shot from the chips', async () => {
   const board = { project, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), seekToScene: vi.fn() };
   const { rerender } = render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: /Build previz from 1 shot/ }));
+  buildPrevizFrom1ShotButton.click();
   await act(async () => {});
   const { previz } = board.saveProjectFields.mock.calls[0][0];
   expect(previz.cuts[0]).toMatchObject({ sceneId: 's1', viewShotId: 'wide', holderSubjectId: 'c-bo', visibleSubjectIds: ['c-ana'] });
@@ -136,7 +139,7 @@ it('shows the build as busy until the save settles, then summarizes it with the 
   let settle;
   const board = { project, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(() => new Promise((resolve) => { settle = resolve; })), seekToScene: vi.fn() };
   const { rerender } = render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: /Build previz from 1 shot/ }));
+  buildPrevizFrom1ShotButton.click();
   const busy = screen.getByRole('button', { name: /Building…/ });
   expect(busy).toBeDisabled();
   expect(busy).toHaveAttribute('aria-busy', 'true');
@@ -151,7 +154,7 @@ it('shows the build as busy until the save settles, then summarizes it with the 
   settle(true);
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Previz: 1 cut added'));
   await waitFor(() => expect(apiCatalog.finishCatalogPrevizBuildJob).toHaveBeenCalledWith('job-1', expect.objectContaining({ ok: true })));
-  await waitFor(() => expect(screen.getByRole('button', { name: /Build previz from 1 shot/ })).not.toBeDisabled());
+  await waitFor(() => expect(buildPrevizFrom1ShotButton.get()).not.toBeDisabled());
   rerender(<MemoryRouter><PrevizStage board={{ ...board, project: { ...project, previz } }} /></MemoryRouter>);
   expect(screen.getByText(/^Built from 1 shot · 1 cut · updated /)).toBeTruthy();
   expect(screen.getByRole('button', { name: /Sync with shots/ })).not.toBeDisabled();
@@ -163,27 +166,31 @@ it.each([
 ])('reports a failed build without a success toast when the save %s', async (_outcome, saveProjectFields) => {
   const board = { project, locked: false, editProjectLocal: vi.fn(), saveProjectFields, seekToScene: vi.fn() };
   render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: /Build previz from 1 shot/ }));
+  buildPrevizFrom1ShotButton.click();
 
   await waitFor(() => expect(apiCatalog.finishCatalogPrevizBuildJob).toHaveBeenCalledExactlyOnceWith('job-1', {
     ok: false,
     error: 'Failed to save previz',
   }));
   expect(toast.success).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: /Build previz from 1 shot/ })).not.toBeDisabled();
+  expect(buildPrevizFrom1ShotButton.get()).not.toBeDisabled();
 });
+
+const cut = (id, placeSubjectId, startSec, sceneId = 's1') => ({ id, sceneId, startSec, endSec: startSec + 2, placeSubjectId, viewShotId: null, holderSubjectId: null, visibleSubjectIds: null, aimSubjectId: null });
+// The project plus a second set, Example Alley, that has no greybox.
+const renderWithAlley = (cuts) => {
+  const alley = { id: 'p-alley', kind: 'place', name: 'Example Alley', ingredientId: 'cat-alley' };
+  const board = {
+    project: { ...project, concept: { subjects: [...project.concept.subjects, alley] }, previz: { cuts, tracks: [] } },
+    locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), seekToScene: vi.fn(),
+  };
+  render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
+  return board;
+};
 
 // Catches cuts on a set with no greybox playing an empty set with nothing on the Previz step saying so.
 it('lists the sets cuts use that have no greybox, with their cut counts and a link to each Greybox panel', () => {
-  const alley = { id: 'p-alley', kind: 'place', name: 'Example Alley', ingredientId: 'cat-alley' };
-  const cut = (id, placeSubjectId, startSec) => ({ id, sceneId: null, startSec, endSec: startSec + 2, placeSubjectId, viewShotId: null, holderSubjectId: null, visibleSubjectIds: null, aimSubjectId: null });
-  const withAlley = {
-    ...project,
-    concept: { subjects: [...project.concept.subjects, alley] },
-    previz: { cuts: [cut('k1', 'p-street', 0), cut('k2', 'p-alley', 2), cut('k3', 'p-alley', 4)], tracks: [] },
-  };
-  const board = { project: withAlley, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), seekToScene: vi.fn() };
-  render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
+  renderWithAlley([cut('k1', 'p-street', 0, null), cut('k2', 'p-alley', 2, null), cut('k3', 'p-alley', 4, null)]);
   const list = screen.getByRole('status', { name: 'Sets without a greybox' });
   const link = within(list).getByRole('link', { name: 'Example Alley' });
   expect(link.getAttribute('href')).toMatch(/\/cat-alley\/greybox$/);
@@ -193,15 +200,7 @@ it('lists the sets cuts use that have no greybox, with their cut counts and a li
 });
 
 it('drafts missing greyboxes from shots with a review step before saving and linking cameras', async () => {
-  const alley = { id: 'p-alley', kind: 'place', name: 'Example Alley', ingredientId: 'cat-alley' };
-  const cut = (id, placeSubjectId, startSec) => ({ id, sceneId: 's1', startSec, endSec: startSec + 2, placeSubjectId, viewShotId: null, holderSubjectId: null, visibleSubjectIds: null, aimSubjectId: null });
-  const withAlley = {
-    ...project,
-    concept: { subjects: [...project.concept.subjects, alley] },
-    previz: { cuts: [cut('k1', 'p-street', 0), cut('k2', 'p-alley', 2)], tracks: [] },
-  };
-  const board = { project: withAlley, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), seekToScene: vi.fn() };
-  render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
+  const board = renderWithAlley([cut('k1', 'p-street', 0), cut('k2', 'p-alley', 2)]);
 
   const draftButton = screen.getByRole('button', { name: /Draft missing greyboxes from shots/ });
   fireEvent.click(draftButton);
@@ -218,15 +217,7 @@ it('drafts missing greyboxes from shots with a review step before saving and lin
 });
 
 it('drafts missing greyboxes in one action when review is unchecked', async () => {
-  const alley = { id: 'p-alley', kind: 'place', name: 'Example Alley', ingredientId: 'cat-alley' };
-  const cut = (id, placeSubjectId, startSec) => ({ id, sceneId: 's1', startSec, endSec: startSec + 2, placeSubjectId, viewShotId: null, holderSubjectId: null, visibleSubjectIds: null, aimSubjectId: null });
-  const withAlley = {
-    ...project,
-    concept: { subjects: [...project.concept.subjects, alley] },
-    previz: { cuts: [cut('k1', 'p-street', 0), cut('k2', 'p-alley', 2)], tracks: [] },
-  };
-  const board = { project: withAlley, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), seekToScene: vi.fn() };
-  render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
+  const board = renderWithAlley([cut('k1', 'p-street', 0), cut('k2', 'p-alley', 2)]);
 
   const reviewCheckbox = screen.getByLabelText('Review each draft before saving');
   fireEvent.click(reviewCheckbox);

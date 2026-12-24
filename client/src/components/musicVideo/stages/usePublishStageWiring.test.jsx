@@ -5,14 +5,10 @@
 import { describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  MV_ROUTES,
-  NavTo,
-  installMusicVideoPageHooks,
+  NavTo, installMusicVideoPageHooks, renderMV, PROJECT_WITH_CLIP,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { listQueueMediaJobs } from '../../../services/apiMediaJobs.js';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { listMusicVideoProjects, getMusicVideoFestivalPacket, getMusicVideoPublishPlatforms, draftMusicVideoPublishCopy, updateMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();
@@ -26,10 +22,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     getMusicVideoPublishPlatforms.mockResolvedValue({ platforms: { youtube: { enabled: true } } });
     draftMusicVideoPublishCopy.mockResolvedValueOnce({ project: second });
     updateMusicVideoPublishCopy.mockResolvedValue({ project: first });
-    render(<MemoryRouter initialEntries={['/music-video/mv-1/publish']}>
-      <NavTo to="/music-video/mv-other/publish" />
-      {MV_ROUTES}
-    </MemoryRouter>);
+    renderMV('/music-video/mv-1/publish', <NavTo to="/music-video/mv-other/publish" />);
     const notes = await screen.findByLabelText(/Making-of notes/);
     await waitFor(() => expect(listQueueMediaJobs).toHaveBeenCalledWith({ kind: 'video-upscale', limit: 10 }));
     expect(notes).toHaveValue('Example first story');

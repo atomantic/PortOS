@@ -3,6 +3,12 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import socket from '../../../services/socket';
 import CleanupStage from './CleanupStage.jsx';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
+import { locator } from '../../../test/locator.js';
+import { alertBox, cancelButton } from '../../../test/musicVideoControls.js';
+
+const olderFinalRendersList = locator('Role', 'list', { name: 'Older final renders' });
+const removeSupersededRendersButton = locator('Role', 'button', { name: 'Remove superseded renders' });
+const supersededSafeToRemoveText = locator('Text', 'Superseded — safe to remove');
 
 vi.mock('../../../services/apiMusicVideo.js', () => ({ getMusicVideoRenderCleanup: vi.fn(), cleanupMusicVideoRenders: vi.fn() }));
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
@@ -35,7 +41,7 @@ describe('production cleanup', () => {
 
   it('removes derived renders while keeping comparisons by default, then offers explicit look purging', async () => {
     render(<CleanupStage board={{ project: { id: 'example-project' } }} />);
-    const cleanup = await screen.findByRole('button', { name: 'Remove superseded renders' });
+    const cleanup = await removeSupersededRendersButton.find();
     const onShot = socket.on.mock.calls.find(([event]) => event === 'music-video:shot-render')[1];
     await act(async () => { onShot({ projectId: 'example-project', state: 'rendering', progress: 0.5 }); });
     expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(1);
@@ -45,8 +51,8 @@ describe('production cleanup', () => {
     confirmRemoval();
     await waitFor(() => expect(cleanupMusicVideoRenders).toHaveBeenCalledWith('example-project', { unusedLooks: false }, { silent: true }));
     await waitFor(() => expect(cleanup).toBeDisabled());
-    await waitFor(() => expect(screen.queryByText('Superseded — safe to remove')).not.toBeInTheDocument());
-    expect(screen.getByRole('list', { name: 'Older final renders' })).toBeInTheDocument();
+    await waitFor(() => expect(supersededSafeToRemoveText.query()).not.toBeInTheDocument());
+    expect(olderFinalRendersList.get()).toBeInTheDocument();
     const purge = screen.getByRole('button', { name: 'Remove superseded renders and unused looks' });
     expect(purge).toBeEnabled();
     fireEvent.click(purge);
@@ -57,10 +63,10 @@ describe('production cleanup', () => {
   it('shows a cleanup refusal without clearing the inventory', async () => {
     cleanupMusicVideoRenders.mockRejectedValue(new Error('Wait for shot renders to finish'));
     render(<CleanupStage board={{ project: { id: 'example-project' } }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove superseded renders' }));
+    fireEvent.click(await removeSupersededRendersButton.find());
     confirmRemoval();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wait for shot renders to finish');
-    expect(screen.getByText('Superseded — safe to remove')).toBeInTheDocument();
+    expect(await alertBox.find()).toHaveTextContent('Wait for shot renders to finish');
+    expect(supersededSafeToRemoveText.get()).toBeInTheDocument();
   });
 
   it('allows recovery when retained upscales are the only pending work', async () => {
@@ -73,33 +79,33 @@ describe('production cleanup', () => {
     fireEvent.click(recover);
     confirmRemoval();
     await waitFor(() => expect(cleanupMusicVideoRenders).toHaveBeenCalledWith('example-project', { unusedLooks: false }, { silent: true }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove superseded renders' })).toBeDisabled());
+    await waitFor(() => expect(removeSupersededRendersButton.get()).toBeDisabled());
   });
 
   it('keeps mutation failures visible when cleanup socket events refresh the inventory', async () => {
     let rejectCleanup;
     cleanupMusicVideoRenders.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectCleanup = reject; }));
     render(<CleanupStage board={{ project: { id: 'example-project' } }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove superseded renders' }));
+    fireEvent.click(await removeSupersededRendersButton.find());
     confirmRemoval();
     const onCleanup = socket.on.mock.calls.find(([event]) => event === 'music-video:render-cleanup')[1];
     await act(async () => { onCleanup({ projectId: 'example-project' }); });
     await act(async () => { rejectCleanup(new Error('Segment removal failed')); });
-    expect(screen.getByRole('alert')).toHaveTextContent('Segment removal failed');
+    expect(alertBox.get()).toHaveTextContent('Segment removal failed');
     await act(async () => { onCleanup({ projectId: 'example-project' }); });
-    expect(screen.getByRole('alert')).toHaveTextContent('Segment removal failed');
+    expect(alertBox.get()).toHaveTextContent('Segment removal failed');
   });
 
   it('drops a cleanup failure after switching to another project', async () => {
     let rejectCleanup;
     cleanupMusicVideoRenders.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectCleanup = reject; }));
     const { rerender } = render(<CleanupStage board={{ project: { id: 'old-project' } }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove superseded renders' }));
+    fireEvent.click(await removeSupersededRendersButton.find());
     confirmRemoval();
     rerender(<CleanupStage board={{ project: { id: 'new-project' } }} />);
-    await screen.findByText('Superseded — safe to remove');
+    await supersededSafeToRemoveText.find();
     await act(async () => { rejectCleanup(new Error('Old project failure')); });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(alertBox.query()).not.toBeInTheDocument();
   });
 
   it('drops a previous project inventory response after switching projects', async () => {
@@ -107,11 +113,11 @@ describe('production cleanup', () => {
     getMusicVideoRenderCleanup.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }));
     const { rerender } = render(<CleanupStage board={{ project: { id: 'old-project' } }} />);
     rerender(<CleanupStage board={{ project: { id: 'new-project' } }} />);
-    await screen.findByText('Superseded — safe to remove');
+    await supersededSafeToRemoveText.find();
     await act(async () => {
       resolveOld({ finals: [{ id: 'wrong', bytes: 100, reason: 'Old project' }], segments: { stale: [], unusedLooks: [] } });
     });
-    expect(screen.getByText('Superseded — safe to remove')).toBeInTheDocument();
+    expect(supersededSafeToRemoveText.get()).toBeInTheDocument();
     expect(screen.queryByText('Kept: Old project')).not.toBeInTheDocument();
   });
 
@@ -120,14 +126,14 @@ describe('production cleanup', () => {
     cleanupMusicVideoRenders.mockReturnValueOnce(new Promise(resolve => { resolveCleanup = resolve; }));
     const board = updatedAt => ({ project: { id: 'example-project', updatedAt } });
     const { rerender } = render(<CleanupStage board={board('1')} />);
-    const cleanup = await screen.findByRole('button', { name: 'Remove superseded renders' });
-    const list = screen.getByRole('list', { name: 'Older final renders' });
+    const cleanup = await removeSupersededRendersButton.find();
+    const list = olderFinalRendersList.get();
     const subscriptions = socket.on.mock.calls.length;
 
     rerender(<CleanupStage board={board('2')} />);
     await waitFor(() => expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('Inspecting render files…')).not.toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Older final renders' })).toBe(list);
+    expect(olderFinalRendersList.get()).toBe(list);
     expect(socket.on).toHaveBeenCalledTimes(subscriptions);
 
     fireEvent.click(cleanup);
@@ -136,24 +142,24 @@ describe('production cleanup', () => {
     expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(2);
     getMusicVideoRenderCleanup.mockReturnValueOnce(new Promise(() => {}));
     await act(async () => { resolveCleanup({ finals: [], segments: { stale: [], unusedLooks: [] } }); });
-    expect(screen.getByRole('button', { name: 'Remove superseded renders' })).toBeDisabled();
+    expect(removeSupersededRendersButton.get()).toBeDisabled();
     expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(3);
   });
 
   it('loads and enables another project while the previous cleanup is still in flight', async () => {
     cleanupMusicVideoRenders.mockReturnValueOnce(new Promise(() => {}));
     const { rerender } = render(<CleanupStage board={{ project: { id: 'old-project' } }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove superseded renders' }));
+    fireEvent.click(await removeSupersededRendersButton.find());
     confirmRemoval();
     rerender(<CleanupStage board={{ project: { id: 'new-project' } }} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove superseded renders' })).toBeEnabled());
+    await waitFor(() => expect(removeSupersededRendersButton.get()).toBeEnabled());
   });
 
   it('removes nothing until the confirm row is accepted, and Cancel backs out', async () => {
     render(<CleanupStage board={{ project: { id: 'example-project' } }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove superseded renders' }));
+    fireEvent.click(await removeSupersededRendersButton.find());
     expect(cleanupMusicVideoRenders).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    cancelButton.click();
     expect(screen.queryByRole('button', { name: /^Remove \d/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove superseded renders and unused looks' }));
     expect(screen.getByRole('button', { name: 'Remove 3 files' })).toBeInTheDocument();
@@ -169,9 +175,9 @@ describe('production cleanup', () => {
     const section = await screen.findByRole('region', { name: 'Previous final' });
     expect(within(section).getByRole('heading', { name: 'Previous final' })).toBeInTheDocument();
     // The ordinary removal counts only the older final.
-    fireEvent.click(screen.getByRole('button', { name: 'Remove superseded renders' }));
+    removeSupersededRendersButton.click();
     expect(screen.getByRole('button', { name: 'Remove 1 file' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    cancelButton.click();
     fireEvent.click(screen.getByRole('button', { name: 'Remove previous final' }));
     expect(cleanupMusicVideoRenders).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove 1 file' }));

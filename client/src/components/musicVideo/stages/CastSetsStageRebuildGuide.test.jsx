@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import CastSetsStage from './CastSetsStage.jsx';
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
+import { locator } from '../../../test/locator.js';
+
+const editDirectionTextButton = locator('Role', 'button', { name: 'Edit direction text' });
 
 vi.mock('../../../hooks/useCatalogCastSetsCheckin.js', () => ({ default: vi.fn() }));
 vi.mock('./useMusicVideoCastingChanges.js', () => ({ default: () => ({ changes: null, loadError: null, retry: () => {} }) }));
@@ -66,13 +69,13 @@ describe('catalog Cast & Sets guide rebuild', () => {
     const stage = board({ project: { id: 'mv-example', castAndSets: { source: 'catalog', status: 'approved', direction }, concept: {} },
       castSets: { busy: false, rebuildCatalogGuide: vi.fn(), editDirectionText } });
     render(<CastSetsStage board={stage} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit direction text' }));
+    editDirectionTextButton.click();
     fireEvent.change(screen.getByLabelText('Look'), { target: { value: 'Clean daylight' } });
     fireEvent.change(screen.getByLabelText(/Protagonist rules/), { target: { value: 'Always wears the scarf\n\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove prop 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save direction text' }));
     expect(editDirectionText).toHaveBeenCalledWith({ look: 'Clean daylight', protagonist: { rules: ['Always wears the scarf'] }, props: [] });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit direction text' })).toBeTruthy());
+    await waitFor(() => expect(editDirectionTextButton.get()).toBeTruthy());
   });
 
   // Uniquely catches a catalog-first check-in hiding the direction text editor when no generated direction exists yet (#15967).
@@ -81,11 +84,11 @@ describe('catalog Cast & Sets guide rebuild', () => {
     const stage = board({ project: { id: 'mv-example', castAndSets: { source: 'catalog', status: 'review' }, concept: {} },
       castSets: { busy: false, rebuildCatalogGuide: vi.fn(), editDirectionText } });
     render(<CastSetsStage board={stage} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit direction text' }));
+    editDirectionTextButton.click();
     const look = 'Night palette: deep blue-black with cyan and pink light.';
     fireEvent.change(screen.getByLabelText('Look'), { target: { value: look } });
     fireEvent.click(screen.getByRole('button', { name: 'Save direction text' }));
     expect(editDirectionText).toHaveBeenCalledWith({ look });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit direction text' })).toBeTruthy());
+    await waitFor(() => expect(editDirectionTextButton.get()).toBeTruthy());
   });
 });

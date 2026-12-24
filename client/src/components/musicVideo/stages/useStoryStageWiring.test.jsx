@@ -5,21 +5,15 @@
 import { describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  PROJECT_ANALYZED,
-  MV_ROUTES,
-  renderMV,
-  settle,
-  selectProject,
-  openStage,
-  openProject,
-  LocationProbe,
-  installMusicVideoPageHooks,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, PROJECT_ANALYZED, renderMV, settle, selectProject, openStage, openProject, LocationProbe, installMusicVideoPageHooks,
+  previewPanel,
 } from '../../../test/musicVideoPageMocks.jsx';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { listMusicVideoProjects, updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
+import { locator } from '../../../test/locator.js';
+
+const conceptInput = locator('LabelText', 'Concept');
+const retrySavingButton = locator('Role', 'button', { name: 'Retry saving' });
 
 installMusicVideoPageHooks();
 
@@ -28,7 +22,7 @@ describe('MusicVideo concept & style editor (#3168)', () => {
     const withConcept = { ...PROJECT_NO_CLIP, concept: { prompt: 'A road trip through neon ruins', style: 'Cyberpunk anime' } };
     await openProject(withConcept, 'story');
 
-    const conceptField = await screen.findByLabelText('Concept');
+    const conceptField = await conceptInput.find();
     const styleField = screen.getByLabelText('Visual style');
     expect(conceptField).toHaveValue('A road trip through neon ruins');
     expect(styleField).toHaveValue('Cyberpunk anime');
@@ -53,7 +47,7 @@ describe('MusicVideo concept & style editor (#3168)', () => {
   it('does not re-PATCH when a field is focused and blurred without an edit', async () => {
     const withConcept = { ...PROJECT_NO_CLIP, concept: { prompt: 'Unchanged', style: 'Unchanged' } };
     await openProject(withConcept, 'story');
-    const conceptField = await screen.findByLabelText('Concept');
+    const conceptField = await conceptInput.find();
     fireEvent.focus(conceptField);
     fireEvent.blur(conceptField);
     await settle();
@@ -72,14 +66,14 @@ describe('MusicVideo concept & style editor (#3168)', () => {
     // Concept and style are creative direction, on the Story step.
     await openStage('story');
 
-    const conceptField = await screen.findByLabelText('Concept');
+    const conceptField = await conceptInput.find();
     fireEvent.change(conceptField, { target: { value: 'A unsaved draft' } });
     // No blur — switch projects while the edit is still pending.
     await selectProject(projectB.id);
     await openStage('story');
 
-    await waitFor(() => expect(screen.getByLabelText('Concept')).toHaveValue('B original'));
-    fireEvent.blur(screen.getByLabelText('Concept'));
+    await waitFor(() => expect(conceptInput.get()).toHaveValue('B original'));
+    fireEvent.blur(conceptInput.get());
     await settle();
     expect(updateMusicVideoProject).not.toHaveBeenCalledWith(
       'mv-3',
@@ -90,7 +84,7 @@ describe('MusicVideo concept & style editor (#3168)', () => {
 
   it('starts empty and enables AI Plan to use them once set', async () => {
     await openProject(PROJECT_ANALYZED, 'story');
-    const conceptField = await screen.findByLabelText('Concept');
+    const conceptField = await conceptInput.find();
     expect(conceptField).toHaveValue('');
 
     fireEvent.change(conceptField, { target: { value: 'Underwater festival' } });
@@ -104,40 +98,35 @@ describe('MusicVideo concept & style editor (#3168)', () => {
 });
 
 describe('MusicVideo stage tabs (#9243)', () => {
-  const renderAt = (path) => render(
-    <MemoryRouter initialEntries={[path]}>
-      <LocationProbe />
-      {MV_ROUTES}
-    </MemoryRouter>,
-  );
+  const renderAt = (path) => renderMV(path, <LocationProbe />);
 
   it('opens Story without a preview and keeps a rough draft across stage navigation', async () => {
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, concept: { prompt: 'Existing direction', style: 'Blue', songStyle: 'Synth' } }]);
     renderAt('/music-video/mv-1/story');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    expect(screen.getByLabelText('Concept')).toHaveValue('Existing direction');
+    expect(conceptInput.get()).toHaveValue('Existing direction');
     expect(screen.getByLabelText('Visual style')).toHaveValue('Blue');
     expect(screen.getByLabelText('Song style')).toHaveValue('Synth');
-    expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
+    expect(previewPanel.query()).toBeNull();
     fireEvent.change(screen.getByLabelText('Story in your own words'), { target: { value: 'A rough story draft' } });
     await openStage('cast-sets');
-    expect(screen.getByLabelText('Concept')).not.toBeVisible();
+    expect(conceptInput.get()).not.toBeVisible();
     await openStage('story');
     expect(screen.getByLabelText('Story in your own words')).toHaveValue('A rough story draft');
-    expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
+    expect(previewPanel.query()).toBeNull();
   });
 
   it('keeps failed direction text visible and offers a retry', async () => {
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, concept: { prompt: 'Original direction' } }]);
     updateMusicVideoProject.mockRejectedValueOnce(new Error('Could not save'));
     renderAt('/music-video/mv-1/story');
-    const concept = await screen.findByLabelText('Concept');
+    const concept = await conceptInput.find();
     fireEvent.change(concept, { target: { value: 'My unsaved direction' } });
     fireEvent.blur(concept);
-    const retry = await screen.findByRole('button', { name: 'Retry saving' });
+    const retry = await retrySavingButton.find();
     expect(concept).toHaveValue('My unsaved direction');
     fireEvent.click(retry);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry saving' })).toBeNull());
+    await waitFor(() => expect(retrySavingButton.query()).toBeNull());
     expect(updateMusicVideoProject).toHaveBeenLastCalledWith('mv-1', { concept: { prompt: 'My unsaved direction' } }, { silent: true });
   });
 
@@ -146,7 +135,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     let rejectFirst;
     updateMusicVideoProject.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }));
     renderAt('/music-video/mv-1/story');
-    const concept = await screen.findByLabelText('Concept');
+    const concept = await conceptInput.find();
     fireEvent.change(concept, { target: { value: 'First edit' } });
     fireEvent.blur(concept);
     await waitFor(() => expect(rejectFirst).toBeTypeOf('function'));
@@ -157,6 +146,6 @@ describe('MusicVideo stage tabs (#9243)', () => {
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledTimes(2));
     expect(updateMusicVideoProject).toHaveBeenLastCalledWith('mv-1', { concept: { prompt: 'Second edit' } }, { silent: true });
     expect(concept).toHaveValue('Second edit');
-    expect(screen.queryByRole('button', { name: 'Retry saving' })).toBeNull();
+    expect(retrySavingButton.query()).toBeNull();
   });
 });
