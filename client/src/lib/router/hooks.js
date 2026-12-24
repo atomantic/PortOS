@@ -62,8 +62,8 @@ const navigateDuringRenderWarning = 'You should call navigate() in a React.useEf
 
 /**
  * `navigate(to, { replace, state, preserveScroll })` for a path, or `navigate(delta)` to move through
- * history. `preserveScroll` keeps the scroll position on a push that stays on the same pathname, for an
- * overlay that opens over the page; other pushes start at the top. `stepBack` closes such an overlay:
+ * history. `preserveScroll` keeps the scroll position and the history state on a push that stays on the
+ * same pathname, for an overlay that opens over the page; other pushes start at the top. `stepBack` closes such an overlay:
  * where the entry before this one is `to`, it goes back there instead of leaving a second copy of the page.
  */
 export function useNavigate() {
