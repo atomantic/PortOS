@@ -74,7 +74,7 @@ export function checkAudioDevice(devices, label, channels) {
     return fact(false, `Set ${label} to ${CALL_AUDIO_DEVICE_RATE} Hz in Audio MIDI Setup (currently ${device.sampleRate || 'unknown'} Hz).`);
   }
   if (Math.max(device.inputChannels, device.outputChannels) < channels) {
-    return fact(false, `${label} reports fewer than ${channels} channels. Press Install call audio to reinstall it.`, 'install-call-audio');
+    return fact(false, `${label} reports fewer than ${channels} channels. The device named ${label} may be a different BlackHole model; check it in Audio MIDI Setup.`);
   }
   return fact(true, `${label} is present at ${CALL_AUDIO_DEVICE_RATE} Hz with ${channels} channels.`);
 }

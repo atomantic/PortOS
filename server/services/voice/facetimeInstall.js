@@ -11,8 +11,8 @@
  * The helper path (`~/.portos/voice/facetime-ax-v2`) is PortOS's own; BlackHole is removed
  * only when PortOS's marker says PortOS installed it.
  */
-import { existsSync, lstatSync, writeFileSync } from 'node:fs';
-import { rename, rm } from 'node:fs/promises';
+import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,8 +30,6 @@ export const FACETIME_SOFTWARE_EVENT = 'software:facetime';
 export const FACETIME_HELPER_NAME = 'facetime-ax-v2';
 const NATIVE_DIR = fileURLToPath(new URL('../../native/facetime-ax/', import.meta.url));
 const HELPER_SOURCES = ['identityMatcher.swift', 'main.swift'].map((name) => join(NATIVE_DIR, name));
-const BLACKHOLE_CASKS = ['blackhole-2ch', 'blackhole-16ch'];
-const BLACKHOLE_DRIVERS = ['BlackHole2ch.driver', 'BlackHole16ch.driver'].map((name) => `/Library/Audio/Plug-Ins/HAL/${name}`);
 const COMPILE_TIMEOUT_MS = 10 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
 // Long enough to walk to the Mac and approve the macOS password dialog.
@@ -86,6 +84,9 @@ export async function installFaceTimeHelper({ onProgress = () => {}, home = voic
     await bufferedSpawn('/usr/bin/xcode-select', ['--install'], { timeoutMs: PROBE_TIMEOUT_MS, shell: false });
     return { success: false, code: 'COMMAND_LINE_TOOLS_INSTALLING', error: 'macOS opened the Command Line Tools installer. Finish it, then press Install helper.' };
   }
+  // A Mac that never set up Voice has no ~/.portos/voice yet. A symlinked home is someone else's folder.
+  await mkdir(home, { recursive: true });
+  if (lstatSync(home).isSymbolicLink()) return { success: false, error: `${home} is a link, so PortOS will not write the FaceTime helper there.` };
   const output = facetimeHelperFile(home);
   const staged = `${output}.${randomUUID()}.tmp`;
   try {
@@ -99,43 +100,82 @@ export async function installFaceTimeHelper({ onProgress = () => {}, home = voic
   return { success: true, note: `installed. Grant ${FACETIME_HELPER_NAME} Accessibility access in System Settings › Privacy & Security › Accessibility` };
 }
 
-/** Download BlackHole with the user's Homebrew, then install its packages through the macOS admin dialog. */
-export async function installCallAudio({ onProgress = () => {}, home = voiceHome(), env = softwareInstallerEnv(), brew = findBrew(env) } = {}) {
+/** Each BlackHole device: its Homebrew cask and the system driver bundle its package installs. */
+const BLACKHOLE_DEVICES = Object.freeze([
+  { cask: 'blackhole-2ch', driver: '/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver' },
+  { cask: 'blackhole-16ch', driver: '/Library/Audio/Plug-Ins/HAL/BlackHole16ch.driver' },
+]);
+const KNOWN_DRIVERS = new Set(BLACKHOLE_DEVICES.map(({ driver }) => driver));
+
+// AppleScript string expressions over argv: every path is `quoted form of item N of argv`.
+const argvItems = (count) => Array.from({ length: count }, (_, i) => `quoted form of item ${i + 1} of argv`);
+const installScript = (count) => argvItems(count).map((pkg) => `"/usr/sbin/installer -pkg " & ${pkg} & " -target /"`).join(' & " && " & ');
+const removeScript = (count) => `"/bin/rm -rf " & ${argvItems(count).join(' & " " & ')} & " && /bin/launchctl kickstart -k system/com.apple.audio.coreaudiod"`;
+
+/** The drivers PortOS's marker proves it installed: known paths only, never the marker's mere existence. */
+export function ownedBlackHoleDrivers(home = voiceHome()) {
+  const marker = blackHoleMarkerFile(home);
+  if (!isFile(marker)) return [];
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(marker, 'utf8'));
+  } catch {
+    return [];
+  }
+  return Array.isArray(recorded?.drivers) ? [...new Set(recorded.drivers.filter((driver) => KNOWN_DRIVERS.has(driver)))] : [];
+}
+
+const writeOwnedDrivers = (home, drivers) => {
+  if (!drivers.length) return rm(blackHoleMarkerFile(home), { force: true });
+  writeFileSync(blackHoleMarkerFile(home), `${JSON.stringify({ drivers, updatedAt: new Date().toISOString() })}\n`);
+  return null;
+};
+
+/**
+ * Install only the BlackHole devices that are missing: download them with the user's Homebrew, install their
+ * packages through the macOS admin dialog, and record each device that is present afterwards as PortOS's.
+ * A device someone else installed is never touched or claimed.
+ */
+export async function installCallAudio({
+  onProgress = () => {}, home = voiceHome(), env = softwareInstallerEnv(), brew = findBrew(env), exists = existsSync, admin = runAsAdmin,
+} = {}) {
+  const missing = BLACKHOLE_DEVICES.filter(({ driver }) => !exists(driver));
+  if (!missing.length) return { success: true, note: 'is already installed' };
   if (!brew) return { success: false, error: 'PortOS downloads BlackHole with Homebrew, which is not installed. Install Homebrew from https://brew.sh first.' };
-  const fetched = await stream(brew, ['fetch', '--cask', ...BLACKHOLE_CASKS], onProgress, { timeoutMs: DOWNLOAD_TIMEOUT_MS, env });
+  const casks = missing.map(({ cask }) => cask);
+  const fetched = await stream(brew, ['fetch', '--cask', ...casks], onProgress, { timeoutMs: DOWNLOAD_TIMEOUT_MS, env });
   if (!fetched.success) return { success: false, error: `Homebrew could not download BlackHole: ${fetched.error}` };
   const packages = [];
-  for (const cask of BLACKHOLE_CASKS) {
+  for (const cask of casks) {
     const cache = await bufferedSpawn(brew, ['--cache', '--cask', cask], { timeoutMs: PROBE_TIMEOUT_MS, shell: false, env });
     const pkg = cache.success ? cache.stdout.trim() : '';
     if (!pkg.endsWith('.pkg') || !isFile(pkg)) return { success: false, error: `Homebrew did not leave a ${cask} installer package.` };
     packages.push(pkg);
   }
-  const installed = await runAsAdmin(
-    '"/usr/sbin/installer -pkg " & quoted form of item 1 of argv & " -target / && /usr/sbin/installer -pkg " & quoted form of item 2 of argv & " -target /"',
-    packages, onProgress,
-  );
+  const installed = await admin(installScript(packages.length), packages, onProgress);
+  // Record every device this run added, even when a later package failed.
+  const added = missing.filter(({ driver }) => exists(driver)).map(({ driver }) => driver);
+  await writeOwnedDrivers(home, [...new Set([...ownedBlackHoleDrivers(home), ...added])]);
   if (!installed.success) return installed;
-  writeFileSync(blackHoleMarkerFile(home), `${JSON.stringify({ casks: BLACKHOLE_CASKS, installedAt: new Date().toISOString() })}\n`);
+  if (added.length < missing.length) return { success: false, error: 'The BlackHole installer finished, but a device is still missing.' };
   return { success: true, note: 'installed. In FaceTime, set output to BlackHole 16ch and microphone to BlackHole 2ch' };
 }
 
-/** Remove the helper, and BlackHole only when PortOS's marker says PortOS installed it. */
+/** Remove the helper, and only the BlackHole devices PortOS's marker proves it installed. */
 export async function uninstallFaceTimeSoftware({ onProgress = () => {}, home = voiceHome(), admin = runAsAdmin } = {}) {
   const removed = [];
   if (isFile(facetimeHelperFile(home))) {
     await rm(facetimeHelperFile(home), { force: true });
     removed.push('the FaceTime helper');
   }
-  if (isFile(blackHoleMarkerFile(home))) {
-    const result = await admin(
-      '"/bin/rm -rf " & quoted form of item 1 of argv & " " & quoted form of item 2 of argv & " && /bin/launchctl kickstart -k system/com.apple.audio.coreaudiod"',
-      BLACKHOLE_DRIVERS, onProgress,
-    );
+  const owned = ownedBlackHoleDrivers(home);
+  if (owned.length) {
+    // BlackHole ships no uninstaller; its documented removal is deleting the driver and restarting Core Audio.
+    const result = await admin(removeScript(owned.length), owned, onProgress);
     if (!result.success) return { success: false, error: `BlackHole was kept: ${result.error}` };
-    await rm(blackHoleMarkerFile(home), { force: true });
     removed.push('BlackHole');
   }
+  await rm(blackHoleMarkerFile(home), { force: true });
   return { success: true, note: removed.length ? `removed ${removed.join(' and ')}` : 'had nothing PortOS installed' };
 }
 
@@ -170,7 +210,7 @@ function launch({ io, goal, onSettled, kind = goal ? 'facetime-helper-install' :
 
 const needed = async (goal) => (goal
   ? (jobPlatform ?? process.platform) === 'darwin' && !isFile(facetimeHelperFile(home()))
-  : isFile(facetimeHelperFile(home())) || isFile(blackHoleMarkerFile(home())));
+  : isFile(facetimeHelperFile(home())) || ownedBlackHoleDrivers(home()).length > 0);
 
 const driver = createFeatureRuntimeDriver({ label: 'FaceTime Audio software', jobs: facetimeSoftwareJobs, needed, launch });
 
