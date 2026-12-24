@@ -39,7 +39,6 @@ export const CONTINUITY_CODES = Object.freeze({
   CANONICAL_PROTAGONIST_UNRESOLVED: 'CANONICAL_PROTAGONIST_UNRESOLVED',
   CANONICAL_WARDROBE_UNRESOLVED: 'CANONICAL_WARDROBE_UNRESOLVED',
   CANONICAL_IDENTITY_PACK_NOT_READY: 'CANONICAL_IDENTITY_PACK_NOT_READY',
-  PROTAGONIST_BINDING_MISMATCH: 'PROTAGONIST_BINDING_MISMATCH',
   PROTAGONIST_VISUAL_BINDING_WHILE_OFFSCREEN: 'PROTAGONIST_VISUAL_BINDING_WHILE_OFFSCREEN',
   CANONICAL_WARDROBE_DRIFT: 'CANONICAL_WARDROBE_DRIFT',
   AMBIGUOUS_CONVERGENCE: 'AMBIGUOUS_CONVERGENCE',
@@ -63,7 +62,6 @@ export const CONTINUITY_CODES = Object.freeze({
 export const AUTHOR_ONLY_CONTINUITY_CODES = Object.freeze([
   CONTINUITY_CODES.CANONICAL_PROTAGONIST_UNRESOLVED,
   CONTINUITY_CODES.CANONICAL_WARDROBE_UNRESOLVED,
-  CONTINUITY_CODES.PROTAGONIST_BINDING_MISMATCH,
   CONTINUITY_CODES.MISSING_UNIVERSE_CHARACTER,
   CONTINUITY_CODES.MISSING_UNIVERSE_PLACE,
   CONTINUITY_CODES.MISSING_UNIVERSE_OBJECT,
@@ -200,9 +198,9 @@ function evaluateCanonicalAndGraphContinuity({
   });
 }
 
-/** Protagonist-specific visual bindings: off-screen leaks, interaction mismatch, wardrobe drift. */
+/** Protagonist-specific visual bindings: off-screen leaks and wardrobe drift. */
 function evaluateProtagonistVisualBindings({
-  node, cast, canonicalProtagonistId, canonicalWardrobeId, interactionProtagonistId, push,
+  node, cast, canonicalProtagonistId, canonicalWardrobeId, push,
 }) {
   if (cast.offscreenAppearances.length) {
     push({
@@ -212,19 +210,7 @@ function evaluateProtagonistVisualBindings({
       message: `Scene "${node.title || node.id}" is marked off-screen for the protagonist but still declares a protagonist visual binding; the render compiler will omit it.`,
       remediation: 'Remove the protagonist from this scene cast, or mark the beat on-screen if the audience should see them.',
       nodeId: node.id,
-      characterId: interactionProtagonistId || canonicalProtagonistId,
-    });
-  }
-  if (canonicalProtagonistId && interactionProtagonistId
-    && interactionProtagonistId !== canonicalProtagonistId) {
-    push({
-      category: 'playback',
-      severity: 'error',
-      code: CONTINUITY_CODES.PROTAGONIST_BINDING_MISMATCH,
-      message: `Live interaction in scene "${node.title || node.id}" binds protagonist "${interactionProtagonistId}" instead of the loom's canonical protagonist "${canonicalProtagonistId}".`,
-      remediation: 'Use the canonical protagonist selected in Story settings so voice and visual identity stay aligned.',
-      nodeId: node.id,
-      characterId: interactionProtagonistId,
+      characterId: cast.protagonistId,
     });
   }
   // A locked outfit replaces what the scene chose, so only a choice that the picture shows is worth a note.
@@ -568,14 +554,10 @@ export function analyzeEpisodeContinuity({
   for (const node of orderedNodes) {
     const visualCanon = node.visualCanon || {};
     const interaction = node.interactionWindow || {};
-    const interactionProtagonistId = interaction.enabled && isNonBlankStr(interaction.protagonistCharacterId)
-      ? interaction.protagonistCharacterId
-      : null;
 
     if (universe) {
       evaluateSceneVisualCanonBindings({
-        node, loom, universe, visualCanon, canonicalProtagonistId, canonicalWardrobeId,
-        interactionProtagonistId, push,
+        node, loom, universe, visualCanon, canonicalProtagonistId, canonicalWardrobeId, push,
       });
     } else if (node.visualCanon) {
       push({

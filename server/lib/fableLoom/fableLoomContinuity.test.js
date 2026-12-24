@@ -168,34 +168,6 @@ describe('fableLoomContinuity', () => {
     expect(codes).toContain(CONTINUITY_CODES.PROTAGONIST_VISUAL_BINDING_WHILE_OFFSCREEN);
   });
 
-  it('flags live interaction that binds a different protagonist than the loom canon', () => {
-    const review = analyzeEpisodeContinuity({
-      loom: {
-        participationMode: 'helper',
-        protagonistCharacterId: 'char-elena',
-      },
-      episode: {
-        id: 'ep-1',
-        startNodeId: 'node-1',
-        nodes: [{
-          id: 'node-1',
-          title: 'Wrong communicator binding',
-          playbackMode: 'decision',
-          audienceConnection: 'connected',
-          interactionWindow: {
-            enabled: true,
-            protagonistCharacterId: 'char-other',
-            protagonistPresence: 'offscreen',
-          },
-          transitions: [],
-        }],
-      },
-      universe: sampleUniverse,
-    });
-
-    expect(review.findings.map((finding) => finding.code))
-      .toContain(CONTINUITY_CODES.PROTAGONIST_BINDING_MISMATCH);
-  });
   describe('graph, wardrobe, anchor, and interaction continuity', () => {
     const graphUniverse = {
       characters: [{

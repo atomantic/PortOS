@@ -26,7 +26,11 @@ import {
   verifyHostedHostToken,
   verifyHostedToken,
 } from './hostedSession.js';
-import { FABLELOOM_RUNTIME_VERSION } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { protagonistVoiceCharacter } from './hostedSessionUtterance.js';
+import { FABLELOOM_RUNTIME_VERSION, inspectNodeProductionReadiness } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { resolveSceneCast } from '../../lib/fableLoom/fableLoomCast.js';
+import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
+import { buildEpisodeProductionPlan } from '../../lib/fableLoom/fableLoomProduction.js';
 import * as records from './records.js';
 import * as weave from './weave.js';
 import * as networkExposure from '../../lib/networkExposure.js';
@@ -418,6 +422,36 @@ describe('fableLoom hostedSession', () => {
         signal: expect.any(AbortSignal),
         voice: 'character-1',
       });
+    });
+
+    it('lets the protagonist of the story replace the copy in a live scene, for every check and for hosted play', () => {
+      const universe = {
+        id: 'universe-1', characters: [{ id: 'char-elena', name: 'Elena' }, { id: 'char-ben', name: 'Ben', voiceId: 'kokoro:example' }],
+      };
+      const node = {
+        id: 'a', title: 'A', prose: 'A door.', transitions: [], protagonistPresence: 'offscreen',
+        audienceConnection: 'connected', interactionWindow: { enabled: true, protagonistCharacterId: 'char-elena' },
+        visualCanon: { mode: 'draft', characterAppearances: [{ characterId: 'char-elena' }, { characterId: 'char-ben' }] },
+      };
+      const episode = { id: 'ep-1', startNodeId: 'a', nodes: [node] };
+      const check = (loom) => {
+        const input = { loom, universe, episode, voiceProfiles: [], localVoiceProfiles: [] };
+        const { appearances } = resolveSceneCast(node.visualCanon.characterAppearances, {
+          node, loom, characterById: new Map(universe.characters.map((character) => [character.id, character])),
+        });
+        return {
+          ready: inspectNodeProductionReadiness(node, input).ready,
+          blocked: buildEpisodeProductionPlan(input).blockedAssetsCount > 0,
+          reviewed: !analyzeEpisodeContinuity(input).findings.some(({ severity }) => severity === 'error'),
+          speaker: protagonistVoiceCharacter(loom, universe, node).id,
+          pictured: appearances.map(({ characterId }) => characterId),
+        };
+      };
+      expect(check({ protagonistCharacterId: 'char-ben' }))
+        .toEqual({ ready: true, blocked: false, reviewed: true, speaker: 'char-ben', pictured: ['char-elena'] });
+      // Without a protagonist, the character of the scene answers. Elena has no voice, so every check says so.
+      expect(check({ protagonistCharacterId: null }))
+        .toEqual({ ready: false, blocked: true, reviewed: false, speaker: 'char-elena', pictured: ['char-ben'] });
     });
 
     it.each([

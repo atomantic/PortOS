@@ -23,9 +23,10 @@ export default function NodeInteractionFields({
               const nextInteraction = {
                 ...(form.interactionWindow || {}),
                 enabled: e.target.checked,
-                protagonistCharacterId: form.interactionWindow?.protagonistCharacterId
-                  || canonicalProtagonistId
-                  || null,
+                // Only a story without a protagonist chooses the character for each scene.
+                protagonistCharacterId: canonicalProtagonistId
+                  ? null
+                  : form.interactionWindow?.protagonistCharacterId || null,
                 protagonistPresence: form.interactionWindow?.protagonistPresence
                   || scenePresence
                   || 'offscreen',
@@ -39,30 +40,36 @@ export default function NodeInteractionFields({
 
         {form.interactionWindow?.enabled && (
           <div className="space-y-3 pl-5 pt-1 border-l-2 border-port-accent/30 text-xs">
-            <FormField label="Protagonist from Universe Bible" labelClassName={labelClass}>
-              <select
-                className={fieldClass}
-                id="loom-protagonist-character"
-                aria-label="Protagonist character"
-                value={protagonistId}
-                onChange={(e) => {
-                  const next = {
-                    ...form.interactionWindow,
-                    protagonistCharacterId: e.target.value || null,
-                  };
-                  setForm((p) => ({ ...p, interactionWindow: next }));
-                  patchNode({ interactionWindow: next });
-                }}
-              >
-                <option value="">Choose a Universe character</option>
-                {protagonistId && !protagonist && (
-                  <option value={protagonistId}>Missing Universe character ({protagonistId})</option>
-                )}
-                {universeCharacters.map((character) => (
-                  <option key={character.id} value={character.id}>{character.name || character.id}</option>
-                ))}
-              </select>
-            </FormField>
+            {canonicalProtagonistId ? (
+              <p className="text-port-text-muted">
+                {protagonist?.name || 'The protagonist of the story'} answers here. Choose the protagonist in Story settings.
+              </p>
+            ) : (
+              <FormField label="Protagonist from Universe Bible" labelClassName={labelClass}>
+                <select
+                  className={fieldClass}
+                  id="loom-protagonist-character"
+                  aria-label="Protagonist character"
+                  value={protagonistId}
+                  onChange={(e) => {
+                    const next = {
+                      ...form.interactionWindow,
+                      protagonistCharacterId: e.target.value || null,
+                    };
+                    setForm((p) => ({ ...p, interactionWindow: next }));
+                    patchNode({ interactionWindow: next });
+                  }}
+                >
+                  <option value="">Choose a Universe character</option>
+                  {protagonistId && !protagonist && (
+                    <option value={protagonistId}>Missing Universe character ({protagonistId})</option>
+                  )}
+                  {universeCharacters.map((character) => (
+                    <option key={character.id} value={character.id}>{character.name || character.id}</option>
+                  ))}
+                </select>
+              </FormField>
+            )}
 
             {protagonist ? (
               <div className="rounded border border-port-border/70 bg-port-bg/40 p-2 space-y-1.5" role="status">
@@ -101,7 +108,7 @@ export default function NodeInteractionFields({
                   </p>
                 )}
               </div>
-            ) : (
+            ) : !canonicalProtagonistId && (
               <p className="text-[11px] text-port-warning">
                 Select the protagonist from the linked Universe before enabling canon-locked voice or visual production.
               </p>

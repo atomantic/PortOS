@@ -255,13 +255,13 @@ export default function useLoomNodeMutations({
   const setScenePresence = (value, recommendedPresence) => {
     const canonicalProtagonistId = loom.protagonistCharacterId;
     const nextPresence = value || null;
-    const protagonistIds = new Set([canonicalProtagonistId, liveCharacterId(form, loom)].filter(Boolean));
+    const protagonistId = liveCharacterId(form, loom);
     let nextVisualCanon = form.visualCanon;
     if (form.visualCanon && value === 'offscreen') {
       nextVisualCanon = {
         ...form.visualCanon,
         characterAppearances: form.visualCanon.characterAppearances.filter(
-          (appearance) => !protagonistIds.has(appearance.characterId),
+          (appearance) => appearance.characterId !== protagonistId,
         ),
       };
     } else if (form.visualCanon && value === 'onscreen' && canonicalProtagonistId

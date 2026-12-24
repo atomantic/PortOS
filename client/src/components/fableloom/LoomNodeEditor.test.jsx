@@ -636,6 +636,22 @@ describe('LoomNodeEditor scene media', () => {
     expect(screen.getByLabelText('Protagonist presence')).toBeInTheDocument();
   });
 
+  it('stores no character in a live scene of a story that has a protagonist, and drops an old copy', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderCanonicalEditor('offscreen', {}, {
+      nodeFields: { interactionWindow: { enabled: false, protagonistCharacterId: 'char-old', protagonistPresence: 'offscreen' } },
+    });
+
+    await user.click(screen.getByLabelText('Live conversation window (off-screen voice)'));
+
+    expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', {
+      interactionWindow: { enabled: true, protagonistCharacterId: null, protagonistPresence: 'offscreen' },
+    }, { silent: true });
+    expect(screen.getByText('Aria answers here. Choose the protagonist in Story settings.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Protagonist character')).not.toBeInTheDocument();
+  });
+
   // Nothing in Play or in an export used the ducking level (#26267) or the hold rotation (#26705).
   it('offers no ducking or rotation control and keeps the stored values when another setting is saved', async () => {
     const user = userEvent.setup();

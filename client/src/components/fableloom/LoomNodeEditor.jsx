@@ -5,7 +5,7 @@ import LoomSceneMedia from './LoomSceneMedia';
 import LoomReferenceReview from './LoomReferenceReview';
 import { FABLELOOM_CAMERA_MOVEMENTS } from '../../../../server/lib/fableLoom/fableLoomCameraMovements.js';
 import { computeIncomingScenes } from '../../../../server/lib/fableLoom/fableLoomGraph.js';
-import { resolveFableLoomProtagonistPresence } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
+import { liveCharacterId, resolveFableLoomProtagonistPresence } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import useLoomNodeMutations from './useLoomNodeMutations';
 import NodeMetadataFields from './NodeMetadataFields';
 import NodeInteractionFields from './NodeInteractionFields';
@@ -46,8 +46,7 @@ export default function LoomNodeEditor({
   const audienceConnected = !helperMode || form.audienceConnection === 'connected';
   const universeCharacters = Array.isArray(universe?.characters) ? universe.characters : [];
   const canonicalProtagonistId = loom.protagonistCharacterId || '';
-  const interactionProtagonistId = form.interactionWindow?.protagonistCharacterId || '';
-  const protagonistId = interactionProtagonistId || canonicalProtagonistId;
+  const protagonistId = liveCharacterId(form, loom) || '';
   const protagonist = universeCharacters.find((character) => character.id === protagonistId) || null;
   const protagonistAppearance = form.visualCanon?.characterAppearances?.find(
     (appearance) => appearance.characterId === protagonistId,
@@ -66,7 +65,7 @@ export default function LoomNodeEditor({
   }, loom);
   const scenePresence = resolveFableLoomProtagonistPresence(sceneAsEdited, loom);
   const presenceControlVisible = Boolean(
-    canonicalProtagonistId || protagonistId || form.visualCanon?.characterAppearances?.length,
+    protagonistId || form.visualCanon?.characterAppearances?.length,
   );
 
   const updateScenePresence = (value) => setScenePresence(value, recommendedPresence);
