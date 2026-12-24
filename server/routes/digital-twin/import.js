@@ -71,8 +71,8 @@ router.post('/import/save', asyncHandler(async (req, res) => {
   const document = await digitalTwinService.saveImportAsDocument(source, suggestedDoc, {
     createOnly: suggestedDoc.replaces !== true,
   });
-  await refreshEstimate();
   res.json({ document, message: 'Document saved successfully' });
+  await refreshEstimate();
 }));
 
 export default router;

@@ -605,14 +605,10 @@ export async function refreshLocalConfidence() {
  * model or not at all: a `{ error }` never silently becomes the local estimate.
  */
 export async function calculateConfidence(providerId, model) {
+  if (!providerId) return calculateLocalConfidence();
+
   const meta = await loadMeta();
   const currentTraits = meta.traits || {};
-
-  // If no provider specified, do local heuristic calculation on full unbounded content
-  if (!providerId) {
-    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
-  }
-
   const failed = (reason) => ({ error: `${reason} For the local estimate, calculate without a provider.` });
 
   const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
@@ -704,10 +700,11 @@ function addAnswers(dimensions, enrichment) {
 /**
  * Calculate confidence locally without LLM (simpler heuristic-based)
  */
-async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
-  const dimensions = estimateDimensions(twinContent, traits, metaDocuments);
+async function calculateLocalConfidence() {
   let confidence = null;
-  await mutateMeta((latest) => {
+  // Read inside the lock, so of two overlapping estimates the later one has the later documents.
+  await mutateMeta(async (latest) => {
+    const dimensions = estimateDimensions(await getAllTwinContent({ meta: latest }), latest.traits, latest.documents);
     confidence = applyConfidenceDimensions(latest, addAnswers(dimensions, latest.enrichment), null);
   });
   if (!confidence) return { error: 'Local confidence calculation produced no valid dimensions', method: 'local' };

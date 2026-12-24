@@ -45,6 +45,8 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 
 const confidence = async () => (await request(app).get('/twin/confidence')).body.confidence;
 const gaps = async () => (await request(app).get('/twin/gaps')).body.gaps;
+// The estimate is renewed after the response.
+const eventually = (check) => vi.waitFor(async () => check(await confidence()));
 const values = { filename: 'VALUES.md', title: 'Values', category: 'core', content: 'I believe honesty comes first.' };
 const add = async (doc) => (await request(app).post('/twin/documents').send(doc)).body;
 
@@ -53,31 +55,31 @@ it('stores no estimate for an empty twin, then counts each change of a document'
   expect(await confidence()).toBeNull();
 
   const { id } = await add(values);
+  await eventually((stored) => expect(stored.dimensions.values).toBeGreaterThan(0.3));
   const estimated = await confidence();
-  expect(estimated.dimensions.values).toBeGreaterThan(0.3);
   expect((await gaps()).find(({ dimension }) => dimension === 'values').confidence).toBe(estimated.dimensions.values);
 
   await request(app).put(`/twin/documents/${id}`).send({ enabled: false });
-  expect((await confidence()).dimensions.values).toBe(0);
+  await eventually(({ dimensions }) => expect(dimensions.values).toBe(0));
   await request(app).put(`/twin/documents/${id}`).send({ enabled: true });
-  expect((await confidence()).dimensions).toEqual(estimated.dimensions);
+  await eventually(({ dimensions }) => expect(dimensions).toEqual(estimated.dimensions));
   await request(app).delete(`/twin/documents/${id}`);
-  expect((await confidence()).dimensions.values).toBe(0);
+  await eventually(({ dimensions }) => expect(dimensions.values).toBe(0));
 
   await request(app).post('/twin/import/save').send({ source: 'goodreads', suggestedDoc: values });
-  expect((await confidence()).dimensions).toEqual(estimated.dimensions);
+  await eventually(({ dimensions }) => expect(dimensions).toEqual(estimated.dimensions));
   expect(providers.getActiveProvider).not.toHaveBeenCalled();
   expect(providers.getProviderById).not.toHaveBeenCalled();
 });
 
 it('counts a saved list and a saved appearance document', async () => {
   await add({ ...values, category: 'social', filename: 'NOTES.md', title: 'Notes', content: 'Text.' });
-  expect((await confidence()).dimensions).toMatchObject({ openness: 0, identity: 0 });
+  await eventually(({ dimensions }) => expect(dimensions).toMatchObject({ openness: 0, identity: 0 }));
 
   await request(app).post('/twin/enrich/save-list').send({ category: 'favorite_books', content: '# Books\nI explore novel ideas.', items: [{ title: 'Example' }] });
-  expect((await confidence()).dimensions.openness).toBe(0.2);
+  await eventually(({ dimensions }) => expect(dimensions.openness).toBe(0.2));
   await request(app).post('/twin/identity/image/save').send({ content: '# Appearance\nTall.' });
-  expect((await confidence()).dimensions.identity).toBe(0.2);
+  await eventually(({ dimensions }) => expect(dimensions.identity).toBe(0.2));
 });
 
 it('leaves the scores of a model alone', async () => {
@@ -111,7 +113,7 @@ it('asks the questions of a deleted Enrich document again, and keeps the ratings
   expect(enrichment).toMatchObject({ scaleQuestionsAnswered: { 'val-1': 4 }, questionsAnswered: { values: 1, communication: 1 } });
   expect((await getEnrichmentProgress()).categories.values.completed).toBe(false);
   // One rating is left of the four answers.
-  expect((await confidence()).dimensions.values).toBe(0.15);
+  await eventually(({ dimensions }) => expect(dimensions.values).toBe(0.15));
 
   // The next text answer counts beside that rating.
   await processEnrichmentAnswer({ category: 'values', question: first, answer: 'Again' });
