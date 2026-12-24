@@ -41,7 +41,7 @@ describe('publish frame picker', () => {
     expect(video.currentTime).toBeCloseTo(frameTime(1, 30), 6);
     fireEvent.keyDown(video, { key: 'ArrowRight', shiftKey: true });
     expect(video.currentTime).toBeCloseTo(frameTime(31, 30), 6);
-    expect(screen.getByLabelText('Frame').value).toBe('31');
+    expect(screen.getByRole('spinbutton', { name: 'Frame' }).value).toBe('31');
     fireEvent.click(screen.getByRole('button', { name: 'Use this frame' }));
     expect(captureFrame).toHaveBeenCalledWith(frameTime(31, 30), null);
     for (const sources of [coverArtSources(project), thumbnailSources(project)]) {
@@ -76,7 +76,7 @@ describe('publish frame picker', () => {
     const captureFrame = vi.fn();
     await openPicker(project, { captureFrame });
     expect((await screen.findByAltText('Shot still')).getAttribute('src')).toBe('/data/images/still-b.png');
-    expect(screen.queryByLabelText('Frame')).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Frame' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Use this still' }));
     expect(captureFrame).toHaveBeenCalledWith(0, 'scene-b');
   });

@@ -390,7 +390,7 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(engine.current.setBuffer).toHaveBeenCalledWith('verse.wav', expect.anything()));
     expect(globalThis.fetch).toHaveBeenCalledWith('/data/music/verse.wav');
 
-    const bpm = screen.getByLabelText('BPM');
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
     await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true }), { timeout: 2000 });
@@ -401,6 +401,22 @@ describe('<DawStudio>', () => {
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
 
+  it('keeps its place after Enter in a field: Space plays and Tab returns to the field', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
+    await user.clear(bpm);
+    await user.type(bpm, '96{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'BPM' }));
+    await user.keyboard(' ');
+    await waitFor(() => expect(engine.current.start).toHaveBeenCalledOnce());
+    await user.tab();
+    expect(document.activeElement).toBe(bpm);
+    expect(bpm).toHaveValue(96);
+  });
+
   it('asks before leaving a session whose save failed, and leaving sends the edit again', async () => {
     getDawSession.mockResolvedValue(session());
     listDawSessions.mockResolvedValue([]);
@@ -408,7 +424,7 @@ describe('<DawStudio>', () => {
     await act(async () => { renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
-    const bpm = screen.getByLabelText('BPM');
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
     expect(bpm).toHaveValue(96);
@@ -462,7 +478,7 @@ describe('<DawStudio>', () => {
     await act(async () => { view = renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
-    const bpm = screen.getByLabelText('BPM');
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
     expect(bpm).toHaveValue(96);
@@ -496,7 +512,7 @@ describe('<DawStudio>', () => {
     deleteDawSession.mockResolvedValue({});
     renderAt(`/music/daw/${SESSION_ID}`);
 
-    const bpm = await screen.findByLabelText('BPM');
+    const bpm = await screen.findByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '108' } });
     fireEvent.blur(bpm);
 
@@ -606,7 +622,7 @@ describe('<DawStudio>', () => {
 
     const fields = await screen.findByRole('group', { name: 'Bars bass plays in' });
     const set = (label, value) => {
-      const field = within(fields).getByLabelText(label);
+      const field = within(fields).getByRole('spinbutton', { name: label });
       act(() => field.focus());
       fireEvent.change(field, { target: { value } });
       fireEvent.keyDown(field, { key: 'Enter' });
@@ -615,7 +631,7 @@ describe('<DawStudio>', () => {
     set('First bar', '2');
     set('Last bar', '3');
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toContain('.gain(0.4).during("1-3");'), { timeout: 2000 });
-    expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
+    expect(within(fields).getByRole('spinbutton', { name: 'Last bar' })).toHaveValue(3);
   });
 
   it('shows the code of a selected Synth track without taking the keys from the song, and jumps to it on request', async () => {
@@ -711,8 +727,9 @@ describe('<DawStudio>', () => {
     await openSession();
     fireEvent.click(screen.getByRole('button', { name: 'Clip Verse, bar 2' }));
     const set = (label, value) => {
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
-      fireEvent.blur(screen.getByLabelText(label));
+      const field = screen.getByRole('spinbutton', { name: label });
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
     };
     set('Trim start (s)', '1');
     set('Length (s)', '2');
@@ -990,7 +1007,7 @@ describe('<DawStudio>', () => {
     await user.click(within(studio).getByText(/Sections · 4 bars/));
     const sections = within(studio).getByText(/Sections · 4 bars/).closest('details');
     const save = within(studio).getByRole('button', { name: 'Apply arrangement' });
-    const bars = within(studio).getByLabelText('Last bar');
+    const bars = within(studio).getByRole('spinbutton', { name: 'Last bar' });
 
     // The next compile waits for `finish`.
     let finish;

@@ -184,7 +184,7 @@ describe('undo of timeline edits (#26090)', () => {
   const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
   const pressUndo = () => fireEvent.click(undoButton());
   const setField = (name, value) => {
-    const field = screen.getByLabelText(name);
+    const field = screen.getByRole('spinbutton', { name });
     fireEvent.change(field, { target: { value: String(value) } });
     fireEvent.blur(field);
   };
@@ -271,7 +271,7 @@ describe('undo of timeline edits (#26090)', () => {
     await renderEditor();
     select(CLIP);
     setField('Out (s)', 3);
-    const out = screen.getByLabelText('Out (s)');
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
     expect(fireEvent.keyDown(out, { key: 'z', metaKey: true })).toBe(true);
     expect(out).toHaveValue(3);
     // The playhead slider has the focus after a scrub.
@@ -312,7 +312,7 @@ describe('undo of timeline edits (#26090)', () => {
     await announce({ id: 'p1', updatedAt: 'u3' });
     expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
-    expect(screen.getByLabelText('Out (s)')).toHaveValue(3);
+    expect(screen.getByRole('spinbutton', { name: 'Out (s)' })).toHaveValue(3);
     expect(api.updateTimelineProject).toHaveBeenCalledOnce();
   });
 
@@ -423,7 +423,7 @@ describe('Enter in a field', () => {
     await renderEditor();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
-    const out = screen.getByLabelText('Out (s)');
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
     await user.clear(out);
     await user.type(out, '3{Enter}');
     expect(screen.getByRole('button', { name: 'Undo trim of A dramatic sunrise' })).toBeInTheDocument();
@@ -455,7 +455,7 @@ describe('the length of an added song', () => {
   const addSong = async (name) => {
     fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
-    return screen.getByLabelText('Duration (s)').value;
+    return screen.getByRole('spinbutton', { name: 'Duration (s)' }).value;
   };
 
   it('is the song, cut to what is left of the timeline, and 10 s when it is unknown', async () => {
@@ -599,7 +599,7 @@ describe('a clip too short for controls on it', () => {
     position('Clip 2 of 3');
     fireEvent.click(screen.getByRole('button', { name: 'Next clip' }));
     position('Clip 3 of 3');
-    expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Hold (s)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Previous clip' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove from timeline' }));
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
@@ -927,14 +927,14 @@ describe('header layout — mobile overflow regression (#5425)', () => {
     await renderEditor();
     // The header must be able to reflow the right-side buttons at narrow widths
     // without allowing the project-name input to preserve its min-content width.
-    const titleInput = screen.getByRole('textbox', { name: 'Project name' });
-    const titleRow = titleInput.parentElement;
+    const titleField = screen.getByRole('group', { name: 'Project name' });
+    const titleRow = titleField.parentElement;
     const headerDiv = titleRow?.parentElement;
     expect(headerDiv).toHaveClass('flex', 'flex-wrap');
     expect(headerDiv).toContainElement(screen.getByRole('button', { name: 'Hide library' }));
     expect(headerDiv).toContainElement(screen.getByRole('button', { name: 'Render' }));
     expect(titleRow).toHaveClass('flex-1', 'min-w-[120px]');
-    expect(titleInput).toHaveClass('flex-1', 'min-w-0');
+    expect(titleField).toHaveClass('flex-1', 'min-w-0');
   });
 
   it('summary span is hidden on small screens (carries hidden sm:inline)', async () => {

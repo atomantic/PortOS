@@ -14,6 +14,7 @@ import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
 
 /**
  * Numeric input that commits on blur and on Enter. The draft buffer is what lets the user type
@@ -32,7 +33,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
   });
   const hintId = hint ? `${id}-hint` : undefined;
   return (
-    <div className="block text-xs text-gray-400">
+    <div role="group" aria-label={label} className="block text-xs text-gray-400">
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
@@ -43,7 +44,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
         value={draft.value}
         onChange={draft.onChange}
         onBlur={draft.onBlur}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={commitOnEnterToGroup}
         // The hint is described-by rather than nested in the label, or it
         // would be read as part of the field's name on every focus.
         aria-describedby={hintId}
