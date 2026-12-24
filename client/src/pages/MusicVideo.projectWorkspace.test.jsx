@@ -356,9 +356,10 @@ describe('MusicVideo project versions', () => {
     await openProject(PROJECT_WITH_CLIP);
     await openSettings('Project');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Fork as a new project' }));
+    const fork = await screen.findByRole('button', { name: 'Fork as a new project' });
+    await act(async () => { fireEvent.click(fork); });
 
-    await waitFor(() => expect(cloneMusicVideoProject).toHaveBeenCalledWith('mv-1', {}, { silent: true }));
+    expect(cloneMusicVideoProject).toHaveBeenCalledWith('mv-1', {}, { silent: true });
     await screen.findByRole('heading', { level: 2, name: 'Neon Run v2' });
     expect(openProjectMenu().getByRole('menuitem', { name: 'Rename v2' })).toBeTruthy();
   });
