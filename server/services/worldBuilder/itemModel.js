@@ -11,16 +11,18 @@ export async function itemModel(ref, jobs, media, views) {
   const buildId = model?.publishedBuildId;
   if (!buildId) return null;
   const builds = (model.builds || []).filter((b) => b.status === 'complete' && b.publishable);
-  const reviews = builds.length ? await (await import('../blenderModels/review.js')).presentBlenderModelReviews(model) : [];
-  const rendered = reviews.find((r) => r.buildId === buildId);
+  const reviews = builds.length ? await import('../blenderModels/review.js') : null;
+  const rendered = (await reviews?.presentBlenderModelReviews(model))?.find((r) => r.buildId === buildId);
   const job = jobs.findLast((j) => j.blenderModelId === model.id && j.publishedBuildId === buildId);
   const review = job?.attempts?.find((a) => a.buildId === buildId)?.review;
   const saved = ref.publishedBuildId === buildId ? ref.modelMediaKey : job?.modelMediaKey;
   const file = media.find((m) => m.mediaKey === saved);
-  const renders = Object.fromEntries((rendered?.views || []).map((view) => [view,
-    `/api/blender-models/${encodeURIComponent(model.id)}/builds/${encodeURIComponent(buildId)}/review/${encodeURIComponent(view)}-textured.png?v=${encodeURIComponent(rendered.renderedAt)}`]));
+  const picture = (name) => `/api/blender-models/${encodeURIComponent(model.id)}/builds/${encodeURIComponent(buildId)}/review/${encodeURIComponent(name)}?v=${encodeURIComponent(rendered.renderedAt)}`;
   return {
-    id: model.id, buildId, renders, shared: Boolean(ref.modelShared),
+    id: model.id, buildId, shared: Boolean(ref.modelShared),
+    renders: Object.fromEntries((rendered?.views || []).map((view) => [view, picture(`${view}-textured.png`)])),
+    // One picture of everything it can do, a row for each action.
+    movement: rendered?.actions?.length ? { picture: picture(reviews.ACTION_SHEET), actions: rendered.actions } : null,
     needsCopy: !ref.modelShared && ref.pendingCopy?.buildId === buildId,
     stale: !ref.modelShared && isModelStale(file, views),
     checked: Boolean(review?.verdict), findings: review?.findings || [],

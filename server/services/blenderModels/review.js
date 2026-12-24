@@ -1,8 +1,9 @@
 /**
  * Review renders of one build (issue #17877): the fixed views and every saved
  * orbit camera, each textured and clay, under flat light, from the build's saved
- * model.blend. They start after each completed build and on request, never at
- * boot, and only ever add to a build: a failed review leaves the build as it was.
+ * model.blend, and one sheet of its actions, a row each. They start after each
+ * completed build and on request, never at boot, and only ever add to a build: a
+ * failed review leaves the build as it was.
  *
  * Output is regenerable, so it lives in renders/reviews/<buildId>/ (excluded
  * from backups) and its manifest, review.json, is the only record of it. A set
@@ -26,8 +27,14 @@ import {
 
 const IMAGE_SIZE = 1024;
 const SHEET_COLUMNS = 4;
+const MAX_ACTIONS = 8;
+const ACTION_SIZE = 480;
+// How far through an action its pictures are taken. At its start the model stands as the views show it.
+const ACTION_MOMENTS = [0.25, 0.5, 0.75, 1];
+/** The sheet with a row of pictures for each of the model's actions. */
+export const ACTION_SHEET = 'sheet-actions.jpg';
 const IMAGE_NAME = /^[a-z0-9-]{1,64}-(textured|clay)\.png$/;
-const SHEET_NAME = /^sheet-(textured|clay)\.jpg$/;
+const SHEET_NAME = /^sheet-(textured|clay|actions)\.jpg$/;
 // Reserved synchronously before a start awaits, so two requests cannot both start a review.
 const starting = new Set();
 
@@ -56,7 +63,7 @@ export async function presentBlenderModelReviews(model) {
     const review = await readJson(join(reviewDir(model.id, build.id), 'review.json'));
     if (!review?.sizeMeters || !Array.isArray(review.views)) return null;
     return {
-      buildId: build.id, renderedAt: review.renderedAt, sizeMeters: review.sizeMeters, views: review.views.map((view) => view.id), sheets: review.sheets ?? [],
+      buildId: build.id, renderedAt: review.renderedAt, sizeMeters: review.sizeMeters, views: review.views.map((view) => view.id), sheets: review.sheets ?? [], actions: review.actions ?? [],
       outOfDate: build.id !== newest.id, outdatedCameraIds: outdatedCameras(review, model.cameras ?? []),
     };
   }));
@@ -77,23 +84,35 @@ export async function resolveBlenderModelReviewFile(id, buildId, name) {
   return { absolute, type };
 }
 
-// One contact sheet per look, in view order. ffmpeg is optional here: without it the single images still show.
-async function tileSheets({ dir, views, signal, log }) {
+/** The sheet with the actions of one build: `{ absolute, actions }`, their ids from the top row down. Null without one. */
+export async function readActionSheet(id, buildId) {
+  const { actions } = await readJson(join(reviewDir(id, buildId), 'review.json')) ?? {};
+  return actions?.length ? { absolute: (await resolveBlenderModelReviewFile(id, buildId, ACTION_SHEET)).absolute, actions } : null;
+}
+
+// One contact sheet per look, in view order, and one of the actions. ffmpeg is optional here: without it the single images still show.
+async function tileSheets({ dir, views, actions, signal, log }) {
   const sheets = [];
   const { encodeBlenderSheet } = await import('../film/encode.js');
-  for (const look of BLENDER_MODEL_REVIEW_LOOKS) {
-    const output = `sheet-${look}.jpg`;
-    const listFile = join(dir, `sheet-${look}.txt`);
+  const moments = actions.flatMap((_action, row) => ACTION_MOMENTS.map((_t, column) => join(dir, `action-${row}-${column}.png`)));
+  const wanted = [
+    ...BLENDER_MODEL_REVIEW_LOOKS.map((look) => ({ output: `sheet-${look}.jpg`, frames: views.map((view) => join(dir, `${view.id}-${look}.png`)), columns: SHEET_COLUMNS })),
+    ...(moments.length ? [{ output: ACTION_SHEET, frames: moments, columns: ACTION_MOMENTS.length, tileWidth: ACTION_SIZE }] : []),
+  ];
+  for (const { output, ...sheet } of wanted) {
+    const listFile = join(dir, `${output}.txt`);
     try {
-      await encodeBlenderSheet({ frames: views.map((view) => join(dir, `${view.id}-${look}.png`)), columns: SHEET_COLUMNS, listFile, output: join(dir, output), signal });
+      await encodeBlenderSheet({ ...sheet, listFile, output: join(dir, output), signal });
       sheets.push(output);
     } catch (error) {
       signal.throwIfAborted();
-      log.write(`The ${look} contact sheet was not made: ${error.message}`);
+      log.write(`${output} was not made: ${error.message}`);
     } finally {
       await rm(listFile, { force: true });
     }
   }
+  // Only the sheet says which action and moment each of these is.
+  await Promise.all(moments.map((file) => rm(file, { force: true })));
   return sheets;
 }
 
@@ -109,7 +128,7 @@ async function publishSet({ id, buildId, staged }) {
   await rename(staged, dir);
 }
 
-async function runReview({ id, buildId, tool, entry, sizeMeters, views }) {
+async function runReview({ id, buildId, tool, entry, sizeMeters, views, actions }) {
   const { signal } = entry.abort;
   const staged = join(reviewsDir(id), `.staged-${randomUUID()}`);
   let log = null;
@@ -125,7 +144,10 @@ async function runReview({ id, buildId, tool, entry, sizeMeters, views }) {
     let finished = false;
     const result = await runBlenderModelDriver({
       tool,
-      job: { mode: 'review', blend: join(blenderModelBuildDir(id, buildId), 'model.blend'), out: staged, size: IMAGE_SIZE, views, looks: BLENDER_MODEL_REVIEW_LOOKS },
+      job: {
+        mode: 'review', blend: join(blenderModelBuildDir(id, buildId), 'model.blend'), out: staged, size: IMAGE_SIZE, views, looks: BLENDER_MODEL_REVIEW_LOOKS,
+        actions: { ids: actions, moments: ACTION_MOMENTS, size: ACTION_SIZE, view: views.find((view) => view.id === 'three-quarter') },
+      },
       signal,
       onEvent: (event) => {
         if (event.event === 'done') finished = true;
@@ -139,8 +161,11 @@ async function runReview({ id, buildId, tool, entry, sizeMeters, views }) {
       return;
     }
     if (!finished) throw new Error('Blender stopped before every view was rendered');
-    const sheets = await tileSheets({ dir: staged, views, signal, log });
-    const review = { schemaVersion: 1, modelId: id, buildId, renderedAt: new Date().toISOString(), imageSize: IMAGE_SIZE, sizeMeters, looks: BLENDER_MODEL_REVIEW_LOOKS, views, sheets };
+    const sheets = await tileSheets({ dir: staged, views, actions, signal, log });
+    const review = {
+      schemaVersion: 1, modelId: id, buildId, renderedAt: new Date().toISOString(), imageSize: IMAGE_SIZE, sizeMeters, looks: BLENDER_MODEL_REVIEW_LOOKS, views, sheets,
+      actions: sheets.includes(ACTION_SHEET) ? actions : [],
+    };
     await atomicWrite(join(staged, 'review.json'), `${JSON.stringify(review, null, 2)}\n`);
     signal.throwIfAborted();
     await publishSet({ id, buildId, staged });
@@ -171,13 +196,15 @@ export async function startBlenderModelReview(id, buildId, { signal = null } = {
     const model = await store.getModel(id);
     const build = model?.builds?.find((entry) => entry.id === buildId);
     if (!build) throw blenderRefusal('Build not found', 'NOT_FOUND', 404);
-    const sizeMeters = build.status === 'complete' ? (await readBuildReport(id, buildId))?.describe?.sizeMeters : null;
+    const report = build.status === 'complete' ? await readBuildReport(id, buildId) : null;
+    const sizeMeters = report?.describe?.sizeMeters;
     if (!sizeMeters) throw blenderRefusal('Only a completed build with a declared sizeMeters can be rendered for review.', 'BLENDER_MODEL_REVIEW_NOT_READY', 409);
     // The build that started this was canceled (a delete) while the checks above ran.
     if (signal?.aborted) return { job: null };
     const views = reviewViews(sizeMeters, model.cameras ?? []);
-    const entry = registry.create(ownerOf(id), { kind: 'review', buildId, index: 0, total: views.length * BLENDER_MODEL_REVIEW_LOOKS.length });
-    entry.done = trackJob(id, entry.job.id, runReview({ id, buildId, tool, entry, sizeMeters, views }));
+    const actions = (report.checks?.motion?.actions ?? []).filter((action) => !action.error).slice(0, MAX_ACTIONS).map((action) => action.id);
+    const entry = registry.create(ownerOf(id), { kind: 'review', buildId, index: 0, total: views.length * BLENDER_MODEL_REVIEW_LOOKS.length + actions.length * ACTION_MOMENTS.length });
+    entry.done = trackJob(id, entry.job.id, runReview({ id, buildId, tool, entry, sizeMeters, views, actions }));
     return { job: { ...entry.job } };
   } finally {
     starting.delete(id);

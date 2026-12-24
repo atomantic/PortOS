@@ -19,9 +19,10 @@ and re-imports it. A full build whose describe() asks for a bake saves
 `model.blend` and stops there (`saved.deferred`); the server runs the rest.
 
 A job with `"mode": "review"` instead opens a build's saved `model.blend` and
-renders each view it lists, textured and clay, under flat light. The server
-computes the cameras; the model's own cameras, lights, world, compositor and
-render settings do not take part, and nothing is saved back.
+renders each view it lists, textured and clay, under flat light, then each of
+its actions at a few moments. The server computes the cameras; the model's own
+cameras, lights, world, compositor and render settings do not take part, and
+nothing is saved back.
 
 The driver reports facts, not verdicts: the server turns them into the build's
 findings. Facts go to stdout as one JSON object per line, prefixed with
@@ -414,6 +415,47 @@ def aim_camera(camera, lamp, view):
         data.lens = view["lens"]
 
 
+def framed(view, corners):
+    """`view`, centered on these points and only as wide as they reach."""
+    place, reach = Vector(view["location"]), 0.0
+    for axis in (Vector(view["right"]), Vector(view["up"])):
+        along = [axis.dot(corner) for corner in corners]
+        low, high = min(along), max(along)
+        place += axis * ((low + high) / 2 - axis.dot(place))
+        reach = max(reach, high - low)
+    return {**view, "location": place, "orthoScale": reach * 1.08}
+
+
+def review_actions(scene, wanted, shoot):
+    """One picture for each moment of each action, `action-<row>-<column>`, all framed alike."""
+    if not wanted["ids"]:
+        return
+    rig = bpy.data.objects[motion.ARMATURE]
+    data = rig.animation_data
+    strips = {track.name: track.strips[0] for track in data.nla_tracks if track.strips}
+    moments = [("action-%d-%d" % (row, column), strips.get("action:%s" % action_id), t)
+               for row, action_id in enumerate(wanted["ids"]) for column, t in enumerate(wanted["moments"])]
+
+    def pose(strip, t):
+        data.action = None
+        motion.stand(rig)
+        # An action that moves nothing has no strip: its pictures show the model standing.
+        if strip:
+            first, last = strip.action.frame_range
+            motion.play(rig, strip.action, getattr(strip, "action_slot", None), first + (last - first) * t)
+        bpy.context.view_layer.update()
+
+    corners = []
+    for _name, strip, t in moments:
+        pose(strip, t)
+        corners.extend(motion.scene_corners())
+    view = framed(wanted["view"], corners)
+    scene.render.resolution_x = scene.render.resolution_y = wanted["size"]
+    for name, strip, t in moments:
+        pose(strip, t)
+        shoot(name, view, "textured")
+
+
 def review(job):
     started = time.time()
     emit("start", blender=blender_version(), quality=None)
@@ -427,17 +469,26 @@ def review(job):
     scene.camera = camera
     clay = clay_material()
     os.makedirs(job["out"], exist_ok=True)
-    for look in job["looks"]:
+
+    def shoot(name, view, look):
+        aim_camera(camera, lamp, view)
+        path = os.path.join(job["out"], "%s.png" % name)
+        scene.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        if not os.path.isfile(path):
+            raise RuntimeError("%s.png was not written" % name)
+        emit("view", id=name, look=look)
+
+    def wear(look):
         for layer in scene.view_layers:
             layer.material_override = clay if look == "clay" else None
+
+    for look in job["looks"]:
+        wear(look)
         for view in job["views"]:
-            aim_camera(camera, lamp, view)
-            path = os.path.join(job["out"], "%s-%s.png" % (view["id"], look))
-            scene.render.filepath = path
-            bpy.ops.render.render(write_still=True)
-            if not os.path.isfile(path):
-                raise RuntimeError("The %s %s view was not written" % (look, view["id"]))
-            emit("view", id=view["id"], look=look)
+            shoot("%s-%s" % (view["id"], look), view, look)
+    wear("textured")
+    review_actions(scene, job["actions"], shoot)
     emit("done", sec=round(time.time() - started, 3))
 
 

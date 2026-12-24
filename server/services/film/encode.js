@@ -208,7 +208,7 @@ export async function encodeBlenderMotionStrip({ output, signal, ...grid }) {
 }
 
 /** Tile `frames` into a JPEG contact sheet at `output` (`columns` wide). */
-export async function encodeBlenderSheet({ frames, columns, listFile, output, signal }) {
+export async function encodeBlenderSheet({ frames, columns, listFile, output, signal, tileWidth = SHEET_TILE_WIDTH }) {
   const ffmpeg = await requireFfmpeg();
   const rows = Math.ceil(frames.length / columns);
   const concatBody = `${frames.map((frame) => `file '${String(frame).replace(/'/g, "'\\''")}'`).join('\n')}\n`;
@@ -217,7 +217,7 @@ export async function encodeBlenderSheet({ frames, columns, listFile, output, si
   const args = [
     '-hide_banner', '-loglevel', 'error',
     '-f', 'concat', '-safe', '0', '-i', listFile,
-    '-vf', `scale=${SHEET_TILE_WIDTH}:-2:flags=lanczos,${sheetTile(columns, rows)}`,
+    '-vf', `scale=${tileWidth}:-2:flags=lanczos,${sheetTile(columns, rows)}`,
     '-frames:v', '1', '-q:v', '3', '-y', partial,
   ];
   await runBlenderFfmpeg(ffmpeg, args, { signal, what: 'Tiling the contact sheet' }).catch(async (error) => {

@@ -12,7 +12,7 @@ Open **Create → 3D**, then **New Blender model**. A model is a local Python wo
 
 Use **Files** to edit and save `src/model.py` and supporting text. Put binary assets into the workspace on disk. Start with the provided workspace starter to see the expected `describe(ctx)` and `build(ctx)` functions. Declare size in meters, triangle budget and stable part IDs. Build Z-up, front facing −Y, centered on X/Y and resting at Z = 0. Match object names and parenting to the part declaration.
 
-In **Model**, run a build and check its findings and part list. PortOS exports and re-imports the GLB to verify it. Use **Pose** to try declared controls and **Show pose** to inspect an overlap. In **Compare**, choose a reference, saved camera, textured or clay view and optional second build. Saved cameras frame the declared bounds. Re-render when a comparison is stale. Record differences and resolve them against a specific build. An accepted departure records the reason.
+In **Model**, run a build and check its findings and part list. PortOS exports and re-imports the GLB to verify it. Use **Pose** to try declared controls and **Show pose** to inspect an overlap. In **Compare**, choose a reference, saved camera, textured or clay view and optional second build. Saved cameras frame the declared bounds. Re-render when a comparison is stale. A model with actions also gets `sheet-actions.jpg`, a row of pictures for each action. The World Builder shows it to you and to the AI that checks or writes movement. Record differences and resolve them against a specific build. An accepted departure records the reason.
 
 ## Publish and reuse
 

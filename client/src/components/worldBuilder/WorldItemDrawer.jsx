@@ -9,7 +9,7 @@ import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { formatCount, formatDateTime } from '../../lib/formatters';
 import { readFileAsBase64, UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../lib/fileUpload';
-import { pictureUrl, worldProjectPath } from '../../lib/worldBuilder.js';
+import { actionList, actionWords, pictureUrl, worldProjectPath } from '../../lib/worldBuilder.js';
 import { editWorldItem, startWorldRun } from '../../services/apiWorldBuilder.js';
 import { publishBlenderModelBuild } from '../../services/apiBlenderModels.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
@@ -17,7 +17,7 @@ import { ItemLinks, ItemStatus, NextStep } from './WorldItemCard';
 import { SizeFields } from './WorldItemForm';
 import WorldModelChange from './WorldModelChange';
 
-const labels = { front: 'Front', side: 'Side', back: 'Back', sheet: 'Reference sheet', 'three-quarter': 'Three-quarter', right: 'Right', left: 'Left', top: 'Top', bottom: 'Bottom' };
+const labels = { front: 'Front', side: 'Side', back: 'Back', sheet: 'Reference sheet', 'three-quarter': 'Three-quarter', right: 'Right', left: 'Left', top: 'Top', bottom: 'Bottom', movement: 'Movement' };
 
 function ModelPictures({ model, locked, refresh, children }) {
   const [choice, setChoice] = useState(null);
@@ -27,14 +27,20 @@ function ModelPictures({ model, locked, refresh, children }) {
     await refresh();
   });
   const [angle, setAngle] = useState('three-quarter');
-  const views = Object.keys(model.renders);
-  const shown = model.renders[angle] ? angle : views[0];
+  const { renders, movement } = model;
+  const views = [...Object.keys(renders), ...(movement ? ['movement'] : [])];
+  const shown = views.includes(angle) ? angle : views[0];
   return (
     <section className="space-y-3" aria-label="Model">
       {shown ? (
         <div className="grid min-w-0 gap-2 @lg:grid-cols-[minmax(0,1fr)_7rem]">
-          <img src={model.renders[shown]} alt={`Model from the ${labels[shown] || shown}`} className="max-h-[45vh] w-full rounded-xl bg-port-bg object-contain" />
-          <div className="flex flex-wrap content-center gap-1.5 @lg:flex-col">
+          {shown === 'movement' ? <div className="relative min-w-0">
+            <img src={movement.picture} alt={`Model in motion: ${actionList(movement.actions)}`} className="w-full rounded-xl bg-port-bg" />
+            {movement.actions.map((id, row) => <span key={id} aria-hidden="true" style={{ top: `${(row / movement.actions.length) * 100}%` }}
+              className="port-media-overlay-strong absolute left-0 m-1 rounded px-1.5 py-0.5 text-xs first-letter:uppercase">{actionWords(id)}</span>)}
+          </div>
+            : <img src={renders[shown]} alt={`Model from the ${labels[shown] || shown}`} className="max-h-[45vh] w-full rounded-xl bg-port-bg object-contain" />}
+          <div className="flex flex-wrap content-start gap-1.5 @lg:flex-col">
             {views.map((id) => <button key={id} type="button" aria-pressed={shown === id} onClick={() => setAngle(id)}
               className={`port-btn ${shown === id ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>{labels[id] || id}</button>)}
           </div>

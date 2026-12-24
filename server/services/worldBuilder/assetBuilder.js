@@ -169,14 +169,24 @@ export async function waitForBlenderBuild(modelId, buildId, signal) {
   }, signal);
 }
 
-/** The pictures PortOS has of one build, as images for a prompt. */
-export async function readRenders(modelId, buildId, what, views = RENDER_VIEWS) {
+/** The picture PortOS has of one build's `actions`, as an image for a prompt, or null. */
+export async function readMotion(modelId, buildId, what) {
+  const { readActionSheet } = await import('../blenderModels/review.js');
+  const sheet = await readActionSheet(modelId, buildId).catch(() => null);
+  return sheet && {
+    label: `${what} in motion, one row for each action, from the top: ${sheet.actions.join(', ')}. Each row shows it a quarter, half, three quarters and all of the way through`,
+    path: sheet.absolute, actions: sheet.actions,
+  };
+}
+
+/** The pictures PortOS has of one build, as images for a prompt: from `views`, or from every side and in motion. */
+export async function readRenders(modelId, buildId, what, views = null) {
   const { resolveBlenderModelReviewFile } = await import('../blenderModels/review.js');
-  const renders = await Promise.all(views.map(async (view) => {
+  const renders = await Promise.all((views ?? RENDER_VIEWS).map(async (view) => {
     const file = await resolveBlenderModelReviewFile(modelId, buildId, `${view}-textured.png`).catch(() => null);
     return file ? { label: `${what} from the ${view}`, path: file.absolute } : null;
   }));
-  return renders.filter(Boolean);
+  return [...renders, views ? null : await readMotion(modelId, buildId, what)].filter(Boolean);
 }
 
 /**
@@ -201,6 +211,13 @@ export const modelReviewImages = (context, renders) => [
   ...renders,
 ];
 
+// What the reviewer of a model that moves has to know.
+const MOVING = [
+  'This model moves. Only the render in motion shows that: in all the others it stands still. Judge its actions from the render in motion alone.',
+  'Each action should look like what its name says and move the way this body would. A part that comes loose, bends the wrong way or passes through another is major, and so is an action that shows nothing but the model standing, unless its movement is too small to see there.',
+  'Actions move the parts only; the scene moves, turns and lays down the whole model. So walk stays on the spot, and in lie the model stays upright while its parts go limp.',
+].join('\n');
+
 /** The reviewer prompt for `modelReviewImages(context, renders)`. */
 export function buildModelReviewPrompt(context, renders) {
   return [
@@ -211,6 +228,7 @@ export function buildModelReviewPrompt(context, renders) {
     '',
     'The renders use flat light and the model\'s own colours. Judge silhouette, proportions, size, part placement and colours against the references.',
     'A blocker means the model is not recognisably the subject; major means a clearly wrong shape, part or proportion; minor is a detail.',
+    ...(renders.some((render) => render.actions) ? [MOVING] : []),
     ...(context.change ? [`The person asked for this change: ${context.change}`,
       'Judge first whether it was made and the rest kept as it was. Where the change departs from the references, the change is right. If it was not made, that is a blocker.'] : []),
     'Write each summary and suggested fix as a short, plain sentence for the person looking at the model. Report visible differences only. Preserve the subject’s actual anatomy.',

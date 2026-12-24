@@ -18,20 +18,23 @@ import {
 } from '../../lib/worldBuilder/sceneBeats.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { readWorldScene, saveWorldBeats } from './sceneAssembly.js';
-import { ANCHOR_FIELDS, READ_THE_MAP, imageList, sceneItems, sceneLines, scenePlaceMap } from './sceneAssembler.js';
+import { ANCHOR_FIELDS, READ_THE_MAP, assetsInMotion, imageList, sceneItems, sceneLines, scenePlaceMap } from './sceneAssembler.js';
 import { beatLooks, renderLookSheets } from './sceneLooks.js';
 import { runSceneReviewLoop } from './sceneReviewLoop.js';
 
 const fixed = (n) => Number(n.toFixed(2));
 
-/** What the animator works from: the scene as world.json has it, each asset's catalog item, the brief, and the map of a place outdoors when its AI can see (`sees`). */
+/**
+ * What the animator works from: the scene as world.json has it, each asset's catalog item, the brief, and when its
+ * AI can see (`sees`) the map of a place outdoors and a picture of what each asset can do.
+ */
 export async function animatorContext(projectId, brief, { sees = false } = {}) {
   const { project, owner, data, revision } = await readWorldScene(projectId);
   if (!data.assets.some((a) => a.actions?.length)) {
     throw new ServerError('Nothing in the scene can move yet. Make one of its cast move first.', { status: 409, code: 'WORLD_SCENE_NOTHING_MOVES' });
   }
-  const map = sees ? await scenePlaceMap(project, data) : null;
-  return { project, owner, data, revision, items: await sceneItems(data), brief, sees, images: map ? [map] : [] };
+  const [map, inMotion] = sees ? await Promise.all([scenePlaceMap(project, data), assetsInMotion(project, data)]) : [null, []];
+  return { project, owner, data, revision, items: await sceneItems(data), brief, sees, images: [...(map ? [map] : []), ...inMotion], map: Boolean(map) };
 }
 
 const beatLine = (beat) => {
@@ -39,11 +42,12 @@ const beatLine = (beat) => {
   return `Beat ${index + 1} (${fixed(beat.start)} to ${fixed(end)} s): ${JSON.stringify(fields)}`;
 };
 
-function motionLines(data) {
+function motionLines({ data, images }) {
   return [
     ...(data.anchors.length ? [] : ['Without anchors, walks and put-downs have nowhere to go: the scene has to be arranged first.']),
     'What each asset\'s rig can play:',
     ...data.assets.map((a) => `- ${a.slug} (${a.type}): ${a.actions?.length ? a.actions.join(', ') : 'not rigged, so it cannot move'}`),
+    ...(images.some((image) => image.actions) ? ['The images in motion show what each action looks like and the pose it ends in. Choose the actions by what you see there.'] : []),
   ];
 }
 
@@ -57,7 +61,7 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
   return [
     'You are directing the action of a 3D scene in Blender: what the cast and props do over the scene\'s timeline, as a list of beats.',
     ...sceneLines(context),
-    ...motionLines(context.data),
+    ...motionLines(context),
     ...(images.length ? ['', 'The attached images, in order:', imageList(images)] : []),
     '',
     'Beat kinds (times are seconds from the start of the scene; "seconds" is optional and has a default):',
@@ -73,7 +77,7 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
     'Repeat a short action to fill the time. "seconds" is then all the repeats together: "seconds":2,"repeat":5 opens and closes a talking mouth five times in two seconds.',
     'Rules: an actor is a placed character and a prop a placed object, named by slug; use only the actions their rigs list; an actor does one beat at a time, apart from act, and a prop is in one beat at a time, so start each beat after the ones before it end; whoever sits or lies stands before it walks; an actor picks a prop up before it reads or puts it down; go only to anchors that exist or that you add. Leave natural pauses between beats so the action reads.',
     `Where the action needs a place that has no anchor yet, add one in "anchors": ${ANCHOR_FIELDS}. You may move the ones you added yourself by giving them again, but no others.`,
-    ...(context.images.length ? [READ_THE_MAP] : []),
+    ...(context.map ? [READ_THE_MAP] : []),
     ...(current.length ? ['', 'The scene\'s beats now:', ...current.map(beatLine)] : ['', 'The scene has no beats yet.']),
     '',
     `The brief: ${context.brief}`,
