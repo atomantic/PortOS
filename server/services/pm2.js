@@ -546,38 +546,40 @@ function fetchJlist(pm2Home = null, { timeoutMs = JLIST_TIMEOUT_MS } = {}) {
   const cached = jlistCache.get(key);
   if (cached && Date.now() - cached.ts < JLIST_TTL_MS) return Promise.resolve(cached.data);
 
-  const inflight = jlistInflight.get(key);
-  if (inflight) {
-    // An interactive caller with a shorter budget must not inherit a 15s background stall.
-    return timeoutMs < inflight.timeoutMs ? raceWithTimeout(inflight.promise, timeoutMs) : inflight.promise;
+  let promise = jlistInflight.get(key);
+  if (!promise) {
+    // A timed-out read is the usual first symptom of a stalled loop, so it carries
+    // its own busy-versus-starved attribution (#12852).
+    const startedAt = performance.now();
+    const epoch = jlistEpoch;
+    const sample = beginLoadSample();
+    // Defer the read until the single-flight entry exists, even for a sync callback.
+    // Keep the shared native read on JLIST_TIMEOUT_MS so an interactive caller's shorter
+    // wait budget never truncates concurrent or subsequent 15s maintenance callers.
+    promise = Promise.resolve().then(() =>
+      connectAndRun(client => readDaemon(client, 'getMonitorData'), JLIST_TIMEOUT_MS, { existingOnly: true, pm2Home })
+    ).then(list => {
+      if (!Array.isArray(list)) throw new Error('Invalid PM2 process list response');
+      logJlistRecovery(pm2Home);
+      if (epoch === jlistEpoch) jlistCache.set(key, { data: list, ts: Date.now() });
+      return list;
+    }).catch(error => {
+      const attribution = error?.timedOut
+        ? ` wallMs=${roundMs(performance.now() - startedAt)}${formatLoadAttribution(sample.read())}`
+        : '';
+      logJlistFailure(pm2Home, error.message || String(error), attribution);
+      return null;
+    }).finally(() => {
+      sample.end();
+      if (jlistInflight.get(key) === promise) jlistInflight.delete(key);
+    });
+
+    jlistInflight.set(key, promise);
   }
 
-  // A timed-out read is the usual first symptom of a stalled loop, so it carries
-  // its own busy-versus-starved attribution (#12852).
-  const startedAt = performance.now();
-  const epoch = jlistEpoch;
-  const sample = beginLoadSample();
-  // Defer the read until the single-flight entry exists, even for a sync callback.
-  const promise = Promise.resolve().then(() =>
-    connectAndRun(client => readDaemon(client, 'getMonitorData'), timeoutMs, { existingOnly: true, pm2Home })
-  ).then(list => {
-    if (!Array.isArray(list)) throw new Error('Invalid PM2 process list response');
-    logJlistRecovery(pm2Home);
-    if (epoch === jlistEpoch) jlistCache.set(key, { data: list, ts: Date.now() });
-    return list;
-  }).catch(error => {
-    const attribution = error?.timedOut
-      ? ` wallMs=${roundMs(performance.now() - startedAt)}${formatLoadAttribution(sample.read())}`
-      : '';
-    logJlistFailure(pm2Home, error.message || String(error), attribution);
-    return null;
-  }).finally(() => {
-    sample.end();
-    if (jlistInflight.get(key)?.promise === promise) jlistInflight.delete(key);
-  });
-
-  jlistInflight.set(key, { promise, timeoutMs });
-  return promise;
+  return Number.isFinite(timeoutMs) && timeoutMs < JLIST_TIMEOUT_MS
+    ? raceWithTimeout(promise, timeoutMs)
+    : promise;
 }
 
 /**

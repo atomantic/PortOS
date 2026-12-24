@@ -234,6 +234,23 @@ describe('ApiExplorer', () => {
     expect(api.getApiCatalog).toHaveBeenCalledTimes(2);
   });
 
+  it('loads the catalog after switching Catalog -> Events -> Catalog while the initial read is pending', async () => {
+    let resolveCatalog;
+    api.getApiCatalog.mockImplementationOnce(() => new Promise((resolve) => { resolveCatalog = resolve; }));
+
+    renderPage('/api-reference/catalog');
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Event API' }));
+    expect(await screen.findByText('cos:mind:event')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'API Catalog' }));
+    await act(async () => { resolveCatalog(catalog); });
+
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(1);
+  });
+
   it('recovers both internal and exposed REST reference surfaces after load failures', async () => {
     api.getApiCatalog
       .mockRejectedValueOnce(new Error('Internal catalog down'))

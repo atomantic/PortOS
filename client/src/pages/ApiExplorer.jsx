@@ -628,32 +628,40 @@ export default function ApiExplorer() {
   const [catalogRetryCount, setCatalogRetryCount] = useState(0);
   const apiCatalogRequestedRef = useRef(false);
   const catalogRequestIdRef = useRef(0);
+  const isMountedRef = useRef(true);
   const needsCatalog = tab === 'catalog' || tab === 'rest';
+  const needsCatalogRef = useRef(needsCatalog);
+  needsCatalogRef.current = needsCatalog;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!needsCatalog) {
       setApiCatalogError('');
       setApiCatalogRetrying(false);
-      return undefined;
+      return;
     }
-    if (apiCatalogRequestedRef.current) return undefined;
-    let active = true;
+    if (apiCatalogRequestedRef.current) return;
     const requestId = ++catalogRequestIdRef.current;
     apiCatalogRequestedRef.current = true;
     getApiCatalog({ silent: true })
       .then((value) => {
-        if (!active || requestId !== catalogRequestIdRef.current) return;
+        if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
         setApiCatalog(value);
         setApiCatalogError('');
         setApiCatalogRetrying(false);
       })
       .catch((err) => {
         if (requestId === catalogRequestIdRef.current) apiCatalogRequestedRef.current = false;
-        if (!active || requestId !== catalogRequestIdRef.current) return;
-        setApiCatalogError(err?.message || 'Could not load API catalog.');
+        if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
+        if (needsCatalogRef.current) {
+          setApiCatalogError(err?.message || 'Could not load API catalog.');
+        }
         setApiCatalogRetrying(false);
       });
-    return () => { active = false; };
   }, [needsCatalog, catalogRetryCount]);
 
   const retryCatalog = () => {
