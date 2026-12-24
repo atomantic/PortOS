@@ -29,8 +29,8 @@ intent to a transition and moves them through the graph until an ending.
 | `exportVoice.js` | Root-confined reads of one approved voice-reference basename from that profile's source directory. Transcripts, engines and local paths stay out of the package. |
 | `db.js` | PostgreSQL leaf I/O. |
 
-Pure graph analysis (validation, BFS layering, prompt rendering) lives in
-`server/lib/fableLoom/fableLoomGraph.js`. Federation uses the opt-in per-record
+Pure graph analysis (validation, BFS layering) lives in
+`server/lib/fableLoom/fableLoomGraph.js`, and its text for prompts in `fableLoomGraphPrompt.js`. Federation uses the opt-in per-record
 `fableLoom` category, conflict-journal recovery, and scene-media asset manifests.
 
 | `shots.js` | Episode-scoped shot autopilot, reviewable 5–10 second plans, deterministic branch-preserving application and stale-plan protection. |
