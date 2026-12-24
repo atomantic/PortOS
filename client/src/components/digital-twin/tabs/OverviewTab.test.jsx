@@ -81,6 +81,17 @@ describe('OverviewTab settings', () => {
     expect(updateDigitalTwinSettings).toHaveBeenCalledExactlyOnceWith({ maxContextTokens: tokens });
     await waitFor(() => expect(input).not.toBeInTheDocument());
   });
+
+  it('does not send the persona that was active when the panel opened (#26799)', async () => {
+    const tab = (settings) => <MemoryRouter><OverviewTab status={STATUS} settings={settings} onRefresh={() => {}} onSettingsChange={() => {}} /></MemoryRouter>;
+    const settings = { includePrivacyContext: true, maxContextTokens: 4000, activePersonaId: 'persona-one' };
+    const { rerender } = render(tab(settings));
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    rerender(tab({ ...settings, activePersonaId: 'persona-two' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+    expect(updateDigitalTwinSettings).toHaveBeenCalledExactlyOnceWith({ includePrivacyContext: true, maxContextTokens: 4000 });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull());
+  });
 });
 
 describe('OverviewTab failed reads', () => {
