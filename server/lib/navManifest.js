@@ -220,7 +220,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.cos.jobs', path: '/cos/jobs', label: 'System Tasks', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'jobs', navGroup: 'Operations' },
   { id: 'nav.cos.runs', path: '/cos/runs', label: 'Runs', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'runs', navGroup: 'Diagnostics', previousPaths: ['/devtools/runs'] },
   { id: 'nav.cos.run-events', path: '/cos/runs/events', label: 'Run Events', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'run-events', navGroup: 'Diagnostics', previousPaths: ['/cos/run-events'] },
-  { id: 'nav.cos.schedule', path: '/cos/schedule', label: 'Schedule', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'schedule', navGroup: 'Planning' },
+  { id: 'nav.cos.schedule', path: '/cos/schedule', label: 'Schedule', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'schedule', navGroup: 'Planning', previousPaths: ['/devtools/quota-burn', '/devtools/quota-burn/*'], preservePreviousPathSuffix: false },
   // Keep the workflow aliases for the Schedule Timeline. Bare timeline belongs to Media Gen.
   { id: 'nav.cos.workflow', path: '/cos/schedule/timeline', label: 'Timeline', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'workflow', navGroup: 'Planning', previousPaths: ['/cos/workflow'] },
   { id: 'nav.cos.digest', path: '/cos/briefing/digest', label: 'Digest', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'digest', navGroup: 'Planning', previousPaths: ['/cos/digest'] },
@@ -276,7 +276,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools' },
   { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', feature: 'jira', previousPaths: ['/jira'] },
   { id: 'nav.devtools.jira-reports', path: '/devtools/jira/reports', label: 'JIRA Reports', section: 'Dev Tools', feature: 'jira' },
-  { id: 'nav.devtools.quota-burn', path: '/devtools/quota-burn', label: 'Quota Burn', section: 'Models', tabId: 'quota-burn', navGroup: 'Operate' },
   { id: 'nav.shell', path: '/shell', label: 'Shell', section: 'Dev Tools' },
   // ⌘K / voice only — no sidebar row: the view is reached from the Shell page's
   // PortOS | iTerm2 switch (#8114).

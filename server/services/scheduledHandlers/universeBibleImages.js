@@ -6,8 +6,8 @@
  * prompts itself and enqueues them on the media job queue, exactly as the
  * Universe Builder's "Render" button does. The quota a render spends is the
  * CLOUD IMAGE backend's (codex `image_gen`, grok `image_gen`, agy
- * `generate_image`), which is why a Quota Burn step's render backend defaults to
- * the burning family's own mode. Run from CoS → Schedule there is no family to
+ * `generate_image`), which is why the render backend of a step that names a provider
+ * family defaults to that family's own mode. Run from CoS → Schedule there is no family to
  * pin to, so an unset backend falls through to the universe-bible render-target
  * ladder — see `resolveRenderMode`. Both paths go through this one
  * implementation; see `scheduledHandlers/index.js`.
@@ -160,15 +160,13 @@ function dedupeByLabel(rows) {
  *
  * An explicit `params.mode` always wins. Otherwise `family` decides:
  *
- *   - A QUOTA BURN passes one, and a family with no cloud image mode of its own
+ *   - A scheduled step may pass one, and a family with no cloud image mode of its own
  *     (`claude` — it renders no images) must NOT silently fall through to the
- *     install default: the renders would spend a DIFFERENT provider's image quota
- *     while this family's window expires unused and its dispatch cap is charged
- *     for the privilege. Pinning the backend to the burning family is the entire
- *     point, so a family that can't be pinned needs an explicit `params.mode` or
- *     nothing happens.
- *   - An ORDINARY SCHEDULED RUN passes none. There is no window to protect, so
- *     an unset backend behaves like every other render PortOS enqueues.
+ *     install default: the renders would spend a DIFFERENT provider's image quota.
+ *     A family that can't be pinned needs an explicit `params.mode` or nothing
+ *     happens.
+ *   - An ORDINARY SCHEDULED RUN passes none, so an unset backend behaves like
+ *     every other render PortOS enqueues.
  */
 export function resolveRenderMode({ params, family } = {}) {
   if (typeof params?.mode === 'string' && params.mode) return { mode: params.mode };
@@ -201,12 +199,9 @@ export async function countPending({ params, family } = {}) {
 
 /**
  * Enqueue the next batch. The render backend resolves as `params.mode` → the
- * burning family's own image mode (a burn with a family that has one) →
- * whatever the universe-bible render-target ladder decides (an ordinary
- * scheduled run). Pinning to the family by default is the point of a BURN: a
- * `codex` burn should spend CODEX's image quota, not silently fall through to
- * the install default and burn a different provider's — a family with no image
- * mode is refused rather than redirected. See `resolveRenderMode`.
+ * step's own family's image mode → whatever the universe-bible render-target
+ * ladder decides (an ordinary scheduled run). A family with no image mode is
+ * refused rather than redirected to another provider. See `resolveRenderMode`.
  */
 export async function run({ params, job, family, context, force = false } = {}) {
   const { mode, reason } = resolveRenderMode({ params, family });

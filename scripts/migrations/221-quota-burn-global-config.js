@@ -9,7 +9,7 @@
  *   spends belongs to the MACHINE, not to any one repo. Two enabled apps meant
  *   two independent loops racing for the same window budget.
  *
- *   It is now one loop in PortOS (`server/services/quotaBurnRunner.js`) reading
+ *   It became one loop in PortOS (Quota Burn, since removed) reading
  *   one machine-local plan at `data/cos/quota-burn.json`. The work can still
  *   target a managed app — that is now a per-JOB `appId` rather than the app
  *   owning the schedule.
