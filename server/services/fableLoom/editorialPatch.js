@@ -176,11 +176,12 @@ const applySeriesPlanPatch = (currentPlan, raw, explicitClears, episodeIds) => {
   ]) {
     if (!hasOwn(raw, key)) continue;
     let value = raw[key];
-    if ((key === 'plotPoints' || key === 'sideQuests') && Array.isArray(value)) {
+    if (['plotPoints', 'sideQuests', 'interEpisodeVoicemails'].includes(key) && Array.isArray(value)) {
       // The list sets membership and order; a known item keeps the fields it omits.
       const stored = new Map(asArray(currentPlan?.[key]).map((item) => [item.id, item]));
       value = value.map((item) => (isPlainObject(item) ? { ...stored.get(item.id), ...item } : item));
     }
+    if (key === 'nextSeasonTeaser' && isPlainObject(value)) value = { ...currentPlan?.nextSeasonTeaser, ...value };
     if (!seriesPlanFieldValueIsValid(key, value, episodeIds)) {
       throw aiShapeError(`The model returned an invalid value for seriesPlan.${key}`);
     }

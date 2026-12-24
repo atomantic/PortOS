@@ -221,13 +221,14 @@
     ]
   },
   "stages/fableloom-editorial-remediate.md": {
-    "current": "161c74db9f633cd2bbf1344fcda54e66",
+    "current": "988284c8124760a1549e5b59acb566bc",
     "retired": [
       "c0cce5cfe63ec4e94047415bbe83881b",
       "d73329e2341e7bea9935a96043ed045f",
       "75f23d18fdf3b4ca3f329db8c61aec9d",
       "ceb098e99c4201771404853c3483a0b1",
-      "538c30e577d7e1ec15b9f206f2046ca3"
+      "538c30e577d7e1ec15b9f206f2046ca3",
+      "161c74db9f633cd2bbf1344fcda54e66"
     ]
   },
   "stages/fableloom-editorial-self-improve.md": {
