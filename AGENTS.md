@@ -12,7 +12,7 @@ Check [the audit ledger](docs/internal/AUDIT_LEDGER.md) before proposing structu
 
 Run `npm run install:all` to install and initialize submodules. `npm test` runs server then client with CI's worker cap. Use `npm test --prefix server` or `--prefix client` for scoped Vitest runs. Vitest sets `NODE_ENV=test`. Set `PORTOS_TEST_MEMO=off` to bypass [test reuse](docs/internal/TEST_MEMO.md). Distinguish focused runs from full suites.
 
-**Every push needs pregate, also after a rebase.** Where `git config core.hooksPath` prints `.githooks` (set by `npm run setup:hooks`), `git push` runs it: let it finish before opening a PR. Otherwise, or to check early, use `npm run pregate`. Run a focused public-boundary regression and require hosted CI. See [pregate](docs/internal/PREGATE.md) for Windows, full mode, `node scripts/run-shellcheck.js` and suite coverage. `npm run audit:health` audits source, docs and bundles.
+**Every push needs pregate, also after a rebase.** It scans for hidden content and lints the changed files, in seconds. Where `git config core.hooksPath` prints `.githooks` (set by `npm run setup:hooks`), `git push` runs it; otherwise run `npm run pregate`. Run the regression tests you wrote or changed, then push and open the PR. Hosted CI is required and runs the guards and the other tests: don't run suites here to clear a PR. See [pregate](docs/internal/PREGATE.md) for Windows, `--tests`, `--full` and `node scripts/run-shellcheck.js`. `npm run audit:health` audits source, docs and bundles.
 
 Test at the highest practical public boundary. Use unit tests for behavior that is costly to cover there ([test strategy](CONTRIBUTING.md#test-strategy-value-over-assertion-count)).
 
