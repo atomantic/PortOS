@@ -163,6 +163,13 @@ export async function init() {
       .catch(err => console.error(`❌ Starting the tasks that wait for ${data.task.id} failed: ${err.message}`));
   });
 
+  // A run that PortOS did itself is no task, and other tasks can wait for it too.
+  cosEvents.on('schedule:programmatic-finished', ({ taskType }) => {
+    if (!isDaemonRunning() || isHostShuttingDown()) return;
+    queueDependentsOfFinishedTask({ metadata: { analysisType: taskType } })
+      .catch(err => console.error(`❌ Starting the tasks that wait for ${taskType} failed: ${err.message}`));
+  });
+
   // A finished review or merge follow-up can have landed the pull request of the
   // run that opened it, so that run's own cleanup and Codex chat can finish now.
   cosEvents.on('tasks:changed', ({ task, previousStatus } = {}) => {
