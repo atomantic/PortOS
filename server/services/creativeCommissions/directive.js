@@ -137,6 +137,9 @@ export function commissionToCron(schedule) {
  * yields an empty digest (no feedback exists yet), but the fold is implemented
  * now so Phase 2 only needs the rate/annotate surface — not a directive change.
  *
+ * `about` says what the rated result was (`nameRatedResults` in scheduler.js), so a
+ * reaction without a note still tells the planner something.
+ *
  * Distinguishes "no feedback" (returns '') from "feedback with empty notes"
  * (still surfaces the up/down tallies) per the absent-vs-empty rule.
  */
@@ -150,8 +153,9 @@ export function renderFeedbackDigest(feedback, windowSize = 5) {
     const note = typeof f.note === 'string' ? f.note.trim() : '';
     const up = f.rating === 'up' || (typeof f.rating === 'number' && f.rating > 0);
     const down = f.rating === 'down' || (typeof f.rating === 'number' && f.rating < 0);
-    if (up && note) likes.push(clampNote(note));
-    else if (down && note) dislikes.push(clampNote(note));
+    const words = [f.about && `"${f.about}"`, note && clampNote(note)].filter(Boolean).join(': ');
+    if (up && words) likes.push(words);
+    else if (down && words) dislikes.push(words);
     else if (up) likes.push('(liked, no note)');
     else if (down) dislikes.push('(disliked, no note)');
   }
@@ -164,7 +168,8 @@ export function renderFeedbackDigest(feedback, windowSize = 5) {
   // collected oldest→newest, and `clamp` keeps the prefix, so clamping the
   // chronological join would drop the user's LATEST reaction in a long group.
   // Reversing puts the newest notes first, so the truncation sheds the oldest.
-  const STEER = 'Steer toward the likes and away from the dislikes.';
+  const STEER = `Steer toward the likes and away from the dislikes.${recent.some((f) => f?.about)
+    ? ' The quoted texts are earlier results: use what worked in them on a new subject.' : ''}`;
   // Split the budget only across the groups that are actually present — a
   // one-sided window (only likes or only dislikes) gets the WHOLE budget rather
   // than reserving half for an absent group and truncating real feedback.

@@ -155,7 +155,7 @@ export async function listLatestRatings(limit) {
 
 /** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
 export async function listEarlierSketches(commissionId) {
-  const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
+  const { rows } = await query(`SELECT id, run_id, title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
     WHERE instance_id = $1 AND source = 'commission' AND source_id = $2
     ORDER BY created_at DESC, id LIMIT 40`, [await owner(), commissionId]);
   return rows;
