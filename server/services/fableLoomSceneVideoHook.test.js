@@ -64,6 +64,7 @@ describe('fableLoomSceneVideoHook', () => {
       role: 'exit',
       videoHistoryId: 'video-exit',
       transitionId: 'tr-1',
+      replaces: null,
       visualConditioning: { version: 1, status: 'locked' },
     });
   });

@@ -62,9 +62,12 @@ const clipIds = ({ videoHistoryId, playbackAssets }) => [
   ...Object.values(playbackAssets?.exitByTransition || {}),
 ].filter(Boolean);
 
-/** `node` with one production clip in its slot. A clip that no slot plays any more takes its records with it. */
+/**
+ * `node` with one production clip in its slot. A clip that no slot plays any more takes its records with it.
+ * A hold loop goes where `replaces`, the loop it was planned from, is now, or else after the other loops.
+ */
 export function withPlaybackClip(node, {
-  role, videoHistoryId, transitionId = null, audioOccupancy = null, provenance = null, visualConditioning = null,
+  role, videoHistoryId, transitionId = null, replaces = null, audioOccupancy = null, provenance = null, visualConditioning = null,
 }) {
   const current = node.playbackAssets || {};
   const assets = {
@@ -81,7 +84,9 @@ export function withPlaybackClip(node, {
     next.videoHistoryId = videoHistoryId;
     assets.entryVideoHistoryId = videoHistoryId;
   } else if (role === 'hold') {
-    if (!assets.holdLoopVideoHistoryIds.includes(videoHistoryId)) assets.holdLoopVideoHistoryIds.push(videoHistoryId);
+    const holds = assets.holdLoopVideoHistoryIds;
+    if (holds.includes(replaces)) holds[holds.indexOf(replaces)] = videoHistoryId;
+    else if (!holds.includes(videoHistoryId)) holds.push(videoHistoryId);
   } else if (role === 'exit' && transitionId) {
     assets.exitByTransition[transitionId] = videoHistoryId;
   }

@@ -26,6 +26,7 @@ const hook = createMediaJobImageHook({
       nodeId: tag.nodeId,
       role: tag.role || null,
       transitionId: tag.transitionId || null,
+      replaces: tag.replaces || null,
     }
     : null),
   serializeKey: ({ loomId }) => loomId,
@@ -35,7 +36,7 @@ const hook = createMediaJobImageHook({
   sceneKey: ({ loomId, episodeId, nodeId, role, transitionId }) =>
     `${loomId}:${episodeId}:${nodeId}:${role || 'entry'}:${transitionId || ''}`,
   describe: ({ loomId, nodeId }) => `${loomId.slice(0, 13)}/${nodeId.slice(0, 13)}`,
-  attach: ({ loomId, episodeId, nodeId, role, transitionId, videoHistoryId, job }) => {
+  attach: ({ loomId, episodeId, nodeId, role, transitionId, replaces, videoHistoryId, job }) => {
     const visualConditioning = job.params?.visualConditioning || null;
     if (!role) {
       return attachNodeVideo(loomId, episodeId, nodeId, {
@@ -47,6 +48,7 @@ const hook = createMediaJobImageHook({
       role,
       videoHistoryId,
       transitionId,
+      replaces,
       ...(visualConditioning ? { visualConditioning } : {}),
     });
   },
