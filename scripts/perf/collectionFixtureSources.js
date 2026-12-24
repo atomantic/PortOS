@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const SOURCE_ROOTS = ['server', 'lib'];
+// Server modules import script modules, so the copy holds those too.
+const SOURCE_ROOTS = ['server', 'lib', 'scripts'];
+const NOT_COPIED = /^(?:lib\/slashdo$|scripts\/(?:fixtures|ml)\/)|\.test\.jsx?$/;
 const INDEX_ENTRY = /^(\d{6}) ([0-9a-f]{40}|[0-9a-f]{64}) ([0-3])\t([\s\S]+)$/;
 
 function isCollectionFixtureSource(file) {
-  return SOURCE_ROOTS.some(root => file.startsWith(root + '/'))
-    && file !== 'lib/slashdo' && !file.endsWith('.test.js') && !file.endsWith('.test.jsx');
+  return SOURCE_ROOTS.some(root => file.startsWith(root + '/')) && !NOT_COPIED.test(file);
 }
 
 /** Git supplies membership. The fixture copies current working files, including uncommitted edits. */

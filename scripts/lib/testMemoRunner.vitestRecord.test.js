@@ -4,10 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  listRepositoryFiles,
   clearVitestDependencies,
   fileResultsFromReport,
   findVitestDependenciesFile,
@@ -19,13 +17,15 @@ import {
   vitestShardSlice,
 } from './testMemoRunner.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
-import { createFactsCache } from './testMemo/factsCache.js';
 import { createDiskFs } from './testMemo.js';
 import { readMemoRecord } from './testMemoStore.js';
 import { browserTestProfileArgs } from './browserTestProfiles.js';
 import { FILES, TESTS, recordTestMemo, writeRepo } from './testMemoRunner.testFixtures.js';
 
-const repoRootDir = fileURLToPath(new URL('../..', import.meta.url));
+const PROBE = {
+  ...FILES,
+  'server/vitest.probe.config.mjs': "export default { cacheDir: '.cache/vitest', test: { globals: true, include: ['lib/**/*.test.js'], maxWorkers: 1 } };\n",
+};
 
 describe('planTestMemo and recordTestMemo', () => {
   let root;
@@ -37,6 +37,13 @@ describe('planTestMemo and recordTestMemo', () => {
     env: { NODE_ENV: 'test' }, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0', listTests: () => TESTS, ...overrides,
   });
 
+  // Test files in the synthetic repository use globals, because its vitest package is a stub.
+  const vitest = (files, ...args) => spawnSync(process.execPath, [join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs'),
+    'run', ...files.map((rel) => posix.relative('server', rel)), '--config', 'vitest.probe.config.mjs', ...args], {
+    cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
+  });
+
   // The #16424 probe: real Vitest records what each test loaded, the record
   // narrows related selection, and a deliberately broken lazily imported
   // module is still caught by the tests the narrowed plan selects.
@@ -44,29 +51,22 @@ describe('planTestMemo and recordTestMemo', () => {
     // realpath: Vitest reports resolved paths, and macOS tmpdir is a symlink.
     root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-memo-probe-')));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-probe-store-'));
-    const probe = {
-      ...FILES,
+    writeRepo(root, {
+      ...PROBE,
       'server/lib/probeHub.js': "export const load = () => import('./probeLazy.js');\nexport const hub = 1;\n",
       'server/lib/probeLazy.js': 'export const answer = () => 42;\n',
-      // Globals, not `import … from 'vitest'`: the fixture's vitest package is a stub.
       'server/lib/user.test.js': "import { load } from './probeHub.js';\nit('reads the lazy answer', async () => { expect((await load()).answer()).toBe(42); });\n",
       'server/lib/bystander.test.js': "import { hub } from './probeHub.js';\nit('never loads the lazy module', () => { expect(hub).toBe(1); });\n",
-      'server/vitest.probe.config.mjs': "export default { cacheDir: '.cache/vitest', test: { globals: true, include: ['lib/**/*.test.js'], maxWorkers: 1 } };\n",
-    };
-    writeRepo(root, probe);
+    });
     const tests = ['lib/a.test.js', 'lib/b.test.js', 'lib/bystander.test.js', 'lib/c.test.js', 'lib/user.test.js'];
     const user = 'server/lib/user.test.js';
     const bystander = 'server/lib/bystander.test.js';
     const report = join(root, 'report.json');
-    const vitest = (files, extra = []) => spawnSync(process.execPath, [join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs'),
-      'run', ...files.map((rel) => rel.replace(/^server\//, '')), '--config', 'vitest.probe.config.mjs', '--reporter=json', `--outputFile=${report}`, ...extra], {
-      cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
-      env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
-    });
+    const reporting = ['--reporter=json', `--outputFile=${report}`];
 
     // A trusted green full run records both suites (v2 records, with digests).
     const full = plan({ listTests: () => tests, repoFiles: [user, bystander] });
-    const green = vitest(full.run, ['--experimental.recordDependencies']);
+    const green = vitest(full.run, ...reporting, '--experimental.recordDependencies');
     expect(green.status, green.stderr).toBe(0);
     const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
     expect(dependencies?.get(user)).toContain('server/lib/probeLazy.js');
@@ -106,82 +106,72 @@ describe('planTestMemo and recordTestMemo', () => {
       expect(result.slice).toEqual(owned.filter((test) => test === user || test === bystander));
     }
 
-    const red = vitest(narrowed.run);
+    const red = vitest(narrowed.run, ...reporting);
     expect(red.status).toBe(1);
     expect(fileResultsFromReport(report)).toEqual([expect.objectContaining({ file: join(root, user), status: 'failed' })]);
   }, 120000);
 
-  it('keys the backup and bootstrap suites according to whether the migration runner executed', () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-backup-record-')));
-    const server = join(repoRootDir, 'server');
-    const config = join(root, 'probe.mjs');
-    const cacheDir = join(root, 'server/.cache/vitest');
-    const mocked = 'server/services/bootstrap.test.js';
-    const suite = 'server/services/backup.manifestScope.test.js';
-    const reader = 'scripts/lib/fileMigrationRunner.js';
-    // Keep the depfile and transform cache in the fixture while both full suites run.
-    writeFileSync(config, `import server from ${JSON.stringify(pathToFileURL(join(server, 'vitest.config.js')).href)};
-      const { projects, ...test } = server.test;
-      export default { ...server, cacheDir: ${JSON.stringify(cacheDir)}, test: { ...test, fsModuleCachePath: ${JSON.stringify(join(cacheDir, 'modules'))} } };`);
-    const env = { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_PREGATE_MAX_WORKERS: '1' };
-    delete env.PORTOS_TEST_TEMP_ROOT;
-    delete env.VITEST_POOL_ID;
-    delete env.VITEST_WORKER_ID;
-    const result = spawnSync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'),
-      'run', posix.relative('server', suite), posix.relative('server', mocked), '--configLoader', 'native', '--config', config,
-      '--experimental.recordDependencies', '--maxWorkers', '1', '--reporter=dot'], { cwd: server, env, encoding: 'utf8', timeout: 240_000 });
-    expect(result.status, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n')).toBe(0);
-    const bySuite = readVitestDependencies(vitestDependenciesPath(root, 'server'), 'server');
-    expect(bySuite.get(suite)).toContain('scripts/run-migrations.js');
-    expect(bySuite.get(suite)).toContain(reader);
-    expect(bySuite.get(mocked)).toContain('scripts/run-migrations.js');
-    expect(bySuite.get(mocked)).not.toContain(reader);
+  // Vitest records a mocked module, but nothing behind it. So a suite that mocks the
+  // migration entry keeps its key when the runner or a migration behind that entry changes.
+  it('keys a suite on the migration runner and its migrations only when the suite executed them', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-migration-record-')));
+    const entry = 'scripts/run-migrations.js';
+    const runner = 'scripts/lib/fileMigrationRunner.js';
+    const scanner = 'scripts/lib/migrationFiles.js';
+    const executes = 'server/lib/executes.test.js';
+    const mocks = 'server/lib/mocks.test.js';
+    const files = {
+      ...PROBE,
+      [entry]: "export { runMigrations } from './lib/fileMigrationRunner.js';\n",
+      [runner]: [
+        "import { join } from 'node:path';",
+        "import { pathToFileURL } from 'node:url';",
+        "import { scanMigrationFiles } from './migrationFiles.js';",
+        "const DIRECTORY = join(import.meta.dirname, '../migrations');",
+        'export async function runMigrations() {',
+        '  const files = await scanMigrationFiles(DIRECTORY);',
+        '  for (const file of files) {',
+        '    await import(pathToFileURL(join(DIRECTORY, file)).href);',
+        '  }',
+        '  return files.length;',
+        '}',
+        '',
+      ].join('\n'),
+      [scanner]: "import { readdir } from 'node:fs/promises';\nexport const scanMigrationFiles = (directory) => readdir(directory);\n",
+      'scripts/migrations/001-first.js': 'export const up = () => {};\n',
+      [executes]: "import { runMigrations } from '../../scripts/run-migrations.js';\nit('runs', async () => { expect(await runMigrations()).toBe(1); });\n",
+      [mocks]: "import { runMigrations } from '../../scripts/run-migrations.js';\nvi.mock('../../scripts/run-migrations.js', () => ({ runMigrations: () => 'mocked' }));\nit('mocks', () => { expect(runMigrations()).toBe('mocked'); });\n",
+    };
+    writeRepo(root, files);
+    const run = vitest([executes, mocks], '--experimental.recordDependencies');
+    expect(run.status, run.stderr).toBe(0);
+    const records = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
+    expect(records.get(executes)).toEqual(expect.arrayContaining([entry, runner]));
+    expect(records.get(mocks)).toContain(entry);
+    expect(records.get(mocks)).not.toContain(runner);
 
-    const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
-    const tracked = listRepositoryFiles(repoRootDir);
-    // The cases are overlays on one disk snapshot. Read unchanged inputs once
-    // while each analyzer still resolves and validates the overlay's facts.
-    const snapshot = readInput => {
-      const inputs = new Map();
-      return rel => {
-        if (!inputs.has(rel)) inputs.set(rel, readInput(rel));
-        return inputs.get(rel);
-      };
+    const verdicts = (changes = {}) => {
+      writeRepo(root, { ...files, ...changes });
+      const keys = computeTestMemoKeys([executes, mocks], { workspace: 'server', fs: createDiskFs(root, nodeFs, nodePath), records });
+      return [executes, mocks].map((test) => keys.get(test).recorded);
     };
-    const read = snapshot(disk.read);
-    const list = snapshot(disk.list);
-    const kind = snapshot(disk.kind);
-    const factsCache = createFactsCache();
-    const verdicts = (tests, changed, appended = '\n') => {
-      const keys = computeTestMemoKeys(tests, {
-        workspace: 'server', listFiles: () => tracked, records: bySuite, factsCache,
-        fs: {
-          ...disk,
-          read: rel => rel === changed ? Buffer.concat([read(rel), Buffer.from(appended)]) : read(rel),
-          kind,
-          list: rel => [...list(rel)],
-        },
-      });
-      return tests.map(test => keys.get(test).recorded);
-    };
-    const [baseline, mockedBaseline] = verdicts([suite, mocked]);
-    expect(baseline, baseline.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
-    expect(verdicts([suite], 'scripts/doctor.js')[0].key).toBe(baseline.key);
-    const [changed] = verdicts([suite], 'server/services/backup/restore.js');
-    expect(changed.memoizable).toBe(true);
-    expect(changed.key).not.toBe(baseline.key);
-    const [changedReader, mockedChangedReader] = verdicts([suite, mocked], reader);
-    expect(changedReader.key).not.toBe(baseline.key);
-    expect(mockedBaseline, mockedBaseline.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
-    expect(mockedChangedReader.key).toBe(mockedBaseline.key);
+    const baseline = verdicts();
+    for (const verdict of baseline) expect(verdict, verdict.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
+    expect(verdicts({ 'server/lib/a.js': 'export const a = 2;\n' }).map(({ key }) => key)).toEqual(baseline.map(({ key }) => key));
+    for (const changed of [runner, 'scripts/migrations/001-first.js']) {
+      const [executed, mocked] = verdicts({ [changed]: `${files[changed]}\n` });
+      expect(executed.memoizable).toBe(true);
+      expect(executed.key).not.toBe(baseline[0].key);
+      expect(mocked.key).toBe(baseline[1].key);
+    }
 
     // Replacing the scanner itself removes the basename guarantee.
-    const scannerMock = "\nvi.mock('../../scripts/lib/migrationFiles.js', () => ({}));\n";
-    expect(verdicts([suite], suite, scannerMock)[0]).toMatchObject({
+    const [replaced] = verdicts({ [executes]: `${files[executes]}vi.mock('../../${scanner}', () => ({}));\n` });
+    expect(replaced).toMatchObject({
       memoizable: false,
-      reasons: expect.arrayContaining([`${reader}: names a path through scripts/lib/migrationFiles.js, which the test mocks`]),
+      reasons: expect.arrayContaining([`${runner}: names a path through ${scanner}, which the test mocks`]),
     });
-  }, 270_000);
+  }, 120000);
 
   // The cause #16545 found: a browser profile runs under `--testNamePattern`,
   // Vitest calls that run partial and writes no dependency record for a file
@@ -195,10 +185,9 @@ describe('planTestMemo and recordTestMemo', () => {
     const capabilityGated = 'server/lib/capabilityGated.test.js';
     const idle = 'server/lib/idle.test.js';
     writeRepo(root, {
-      ...FILES,
+      ...PROBE,
       'server/lib/onlyFast.js': 'export const fast = 1;\n',
       'server/lib/onlySlow.js': 'export const slow = 1;\n',
-      // Globals, not `import … from 'vitest'`: the fixture's vitest package is a stub.
       [filtered]: [
         "it('fast case', async () => { expect((await import('./onlyFast.js')).fast).toBe(1); });",
         "describe('[fidelity] [local-performance]', () => {",
@@ -210,16 +199,10 @@ describe('planTestMemo and recordTestMemo', () => {
         "it.skipIf(true)('requires a host capability', () => { throw new Error('must be skipped'); });",
       ].join('\n'),
       [idle]: "it('never selected', () => {});\n",
-      'server/vitest.probe.config.mjs': "export default { cacheDir: '.cache/vitest', test: { globals: true, include: ['lib/**/*.test.js'], maxWorkers: 1 } };\n",
     });
     const caseFilter = browserTestProfileArgs(profile);
     const report = join(root, 'report.json');
-    const vitest = (files) => spawnSync(process.execPath, [join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs'),
-      'run', ...files.map((rel) => rel.replace(/^server\//, '')), '--config', 'vitest.probe.config.mjs', '--reporter=json', `--outputFile=${report}`,
-      '--experimental.recordDependencies', ...caseFilter], {
-      cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
-      env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
-    });
+    const runCases = (files) => vitest(files, '--reporter=json', `--outputFile=${report}`, '--experimental.recordDependencies', ...caseFilter);
     const filteredPlan = () => plan({
       listTests: () => ['lib/filtered.test.js', 'lib/capabilityGated.test.js', 'lib/idle.test.js'],
       repoFiles: [filtered, capabilityGated], caseFilter,
@@ -230,7 +213,7 @@ describe('planTestMemo and recordTestMemo', () => {
 
     // Unseeded: Vitest writes the depfile but no record for the file.
     const unseeded = filteredPlan();
-    expect(vitest(unseeded.run).status).toBe(0);
+    expect(runCases(unseeded.run).status).toBe(0);
     expect(findVitestDependenciesFile(root, 'server')).toBe(vitestDependenciesPath(root, 'server'));
     expect(readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server').get(filtered)).toBeUndefined();
 
@@ -238,7 +221,7 @@ describe('planTestMemo and recordTestMemo', () => {
     clearVitestDependencies(root, 'server');
     const seeded = filteredPlan();
     seedVitestDependencies(root, 'server', [...seeded.run, idle]);
-    expect(vitest(seeded.run).status).toBe(0);
+    expect(runCases(seeded.run).status).toBe(0);
     const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
     expect(dependencies.get(filtered)).toEqual(['server/lib/filtered.test.js', 'server/lib/onlyFast.js']);
     expect(dependencies.get(capabilityGated)).toEqual([capabilityGated]);

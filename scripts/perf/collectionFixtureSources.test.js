@@ -52,7 +52,8 @@ it('keys indexed members and their working bytes without taking unrelated or unt
   expect(collectionFixtureSources(root).entries.map(({ file }) => file)).toEqual(['lib/additional.js', SOURCE]);
   put('docs/outside.md', 'outside source');
   put('server/no.test.js', 'excluded test');
-  git('add', '--', 'docs/outside.md', 'server/no.test.js');
+  put('scripts/ml/sidecar.py', 'excluded sidecar');
+  git('add', '--', 'docs/outside.md', 'server/no.test.js', 'scripts/ml/sidecar.py');
   put('server/untracked.js', original);
   expect(verdict().floor.key).toBe(start.floor.key);
   expect(verdict().recorded.key).toBe(start.recorded.key);
@@ -66,9 +67,12 @@ it('keys indexed members and their working bytes without taking unrelated or unt
   git('add', '--', SOURCE);
   expect(verdict().floor.key).toBe(start.floor.key);
 
-  git('add', '--', 'server/untracked.js');
+  put('scripts/lib/shared.js', original);
+  git('add', '--', 'server/untracked.js', 'scripts/lib/shared.js');
+  expect(collectionFixtureSources(root).entries.map(({ file }) => file))
+    .toEqual(['lib/additional.js', 'scripts/lib/shared.js', SOURCE, 'server/untracked.js']);
   expect(verdict().floor.key).not.toBe(start.floor.key);
-  git('rm', '--cached', '--', 'server/untracked.js');
+  git('rm', '--cached', '--', 'server/untracked.js', 'scripts/lib/shared.js');
   expect(verdict().floor.key).toBe(start.floor.key);
   const analyzed = new Map([[SUITE, start]]);
   expect(relatedTests(analyzed, ['docs/outside.md'])).toEqual([]);

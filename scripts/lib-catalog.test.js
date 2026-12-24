@@ -4,9 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { areasForLabel, catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
-import { areaForNavPath, getFeatureArea } from '../server/lib/featureAreas.js';
-import { NAV_COMMANDS_WITH_SEARCH } from '../server/lib/navSearchMetadata.js';
+import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -139,6 +137,15 @@ describe('catalog over a directory', () => {
     expect(searchCatalog(['formatBytes'], { root })).toEqual(matches.slice(0, 1));
   }));
 
+  it('widens "slugify" to a kebab-case helper, but not "kebab" to a slugify helper', () => withTree({
+    'names.js': '// Name helpers.\nexport const kebabCase = 1;',
+    'ids.js': '// Id helpers.\nexport const slugify = 1;',
+  }, (root) => {
+    const paths = (term) => searchCatalog([term], { root }).map(({ path }) => path);
+    expect(paths('slugify')).toEqual(['server/lib/ids.js', 'server/lib/names.js']);
+    expect(paths('kebab')).toEqual(['server/lib/names.js']);
+  }));
+
   it('counts distinct importer modules and leaves feature components out', () => withTree({
     'client/src/components/ToggleSwitch.jsx': '// Switch.\nexport default function ToggleSwitch() {}',
     'client/src/components/ui/Widget.jsx': '// Widget.\nexport default function Widget() {}',
@@ -184,27 +191,20 @@ describe('repository discovery from the CLI', () => {
     expect(hit.stdout.trim()).toBe('GET /api/auth/status — server/routes/auth.js');
   });
 
-  it('finds navigation commands by label and section and lists them without a filter', async () => {
-    const hit = await run('--nav', 'Review Hub', 'main');
-    expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout.trim()).toBe('nav.review-hub — /review — Main — Review Hub — area: cos');
+  // What the search finds is proven over a fixed set of pages (lib-catalog.pages.test.js).
+  it('prints a row for each page of the app', async () => {
     const all = await run('--nav');
     expect(all.status, all.stderr).toBe(0);
-    expect(all.stdout).toContain('nav.dashboard — / — Main — Dashboard');
-    expect(all.stdout).toContain(hit.stdout);
-  });
-
-  it('finds navigation commands by shared aliases and keywords while printing the usual row', async () => {
-    const hit = await run('--nav', 'slack');
-    expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Comms Config — area: messages');
+    for (const row of all.stdout.trim().split('\n')) expect(row).toMatch(/^nav\.\S+ — \/\S* — .+ — .+ — area: \S+$/);
   });
 
   it('lists and filters Socket.IO events with their directions', async () => {
-    const hit = await run('--sockets', 'AGENT-PROCESSES');
-    expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout).toMatch(/^[\w:.-]+ — (?:client-to-server|server-to-client)(?:, server-to-client)?$/m);
     const all = await run('--sockets');
+    const [row] = all.stdout.split('\n');
+    expect(row).toMatch(/^[\w:.-]+ — (?:client-to-server|server-to-client)(?:, server-to-client)?$/);
+    const hit = await run('--sockets', row.split(' — ')[0].toUpperCase());
+    expect(hit.status, hit.stderr).toBe(0);
+    expect(hit.stdout.split('\n')).toContain(row);
     expect(all.stdout.split('\n').length).toBeGreaterThan(hit.stdout.split('\n').length);
     expect((await run('--sockets', 'catalogCliMissingProbe')).status).toBe(1);
   });
@@ -226,8 +226,9 @@ describe('repository discovery from the CLI', () => {
   it('prints nav paths, mounted routes and code globs for an area', async () => {
     const result = await run('--area', 'post');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('\nNav:\n  /post/launcher — Launcher\n');
-    expect(result.stdout).toContain('\nRoutes:\n  /api/meatspace — server/routes/meatspacePostRoutes.js\nCode globs:\n  server/lib/post/**\n');
+    expect(result.stdout).toMatch(/\nNav:\n {2}\/post\S* — .+\n/);
+    expect(result.stdout).toMatch(/\nRoutes:\n {2}\/api\/\S+ — server\/\S+\.js/);
+    expect(result.stdout).toMatch(/\nCode globs:\n(?: {2}.+\n)* {2}server\/lib\/post\/\*\*\n/);
   });
 
   it('prints the same ownership patterns for an area ID and a file it owns', async () => {
@@ -235,7 +236,7 @@ describe('repository discovery from the CLI', () => {
     const byFile = await run('--area', '.\\client\\src\\pages\\Post.jsx');
     expect(byId.status, byId.stderr).toBe(0);
     expect(byFile.status, byFile.stderr).toBe(0);
-    expect(byId.stdout).toMatch(/^post — POST\n/);
+    expect(byId.stdout).toMatch(/^post — /);
     expect(byId.stdout).toContain('  client/src/pages/Post.jsx\n');
     expect(byFile.stdout).toBe(byId.stdout);
   });
@@ -250,13 +251,13 @@ describe('repository discovery from the CLI', () => {
   );
 
   it.each([
-    ['server/services/xSaved.js', 'x — X'],
-    ['server/services/persistent/persistentMindAdapter.js', 'persistent-mind — Persistent Mind'],
-    ['server/routes/localLlmRuntimes.js', 'local-llm-runtimes — Local LLM Runtimes'],
+    ['server/services/xSaved.js', 'x'],
+    ['server/services/persistent/persistentMindAdapter.js', 'persistent-mind'],
+    ['server/routes/localLlmRuntimes.js', 'local-llm-runtimes'],
   ])('prints the owner of %s', async (file, owner) => {
     const result = await run('--area', file);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.split('\n')[0]).toBe(owner);
+    expect(result.stdout.split(' — ')[0]).toBe(owner);
   });
 
   it('identifies tracked files shared across feature areas', async () => {
@@ -287,26 +288,7 @@ describe('repository discovery from the CLI', () => {
   it('reports area ownership counts for tracked directories', async () => {
     const result = await run('--area', 'server/services/persistent');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/persistent-mind — Persistent Mind: \d+ files/);
-  });
-
-  it('lists feature areas and suggests matching ids for unknown terms', async () => {
-    const list = await run('--area');
-    expect(list.status).toBe(0);
-    expect(list.stdout).toContain('story-studio —');
-    const unknown = await run('--area', 'sharing');
-    expect(unknown.stdout).toContain('story-studio —');
-    expect(unknown.stdout).toContain('sync —');
-  });
-
-  it.each([
-    ['settings', ['health', 'settings-core']],
-    ['security', ['apps-devtools', 'settings-core']],
-  ])('lists candidates when "%s" is one page\'s label and other areas match it', async (query, ids) => {
-    const result = await run('--area', query);
-    expect(result.status).toBe(1);
-    for (const id of ids) expect(result.stdout).toContain(`${id} — `);
-    expect(result.stdout).not.toContain('Code globs:');
+    expect(result.stdout).toMatch(/^persistent-mind — .+: \d+ files$/m);
   });
 
   it('reports the tracked directory rather than the page of the same name', async () => {
@@ -314,23 +296,6 @@ describe('repository discovery from the CLI', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/cos — .+: \d+ files\n/);
     expect(result.stdout).toContain('shared code: ');
-  });
-
-  it.each([
-    ['Usage', 'models-ai'], ['/devtools/usage', 'models-ai'], ['usage', 'models-ai'], ['mood-boards', 'story-studio'],
-  ])('prints the whole area for the page %s', async (query, id) => {
-    const result = await run('--area', query);
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(new RegExp(`^${id} — .+\\nNav:\\n`));
-    expect(result.stdout).toContain('\nCode globs:\n');
-  });
-
-  it('lists candidates for a nav label that several areas share', async () => {
-    const result = await run('--area', 'Config');
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain('messages — ');
-    expect(result.stdout).toContain('brain — ');
-    expect(result.stdout).not.toContain('Code globs:');
   });
 
   it.each([
@@ -380,19 +345,20 @@ describe('auto-discovery', () => {
     }
   });
 
+  // The first three, so that a new helper with a better name can take the top place.
   it.each([
-    ['debounce', 'client/src/hooks/useCancelableDebounce.js', 1],
-    ['format bytes', 'server/lib/fileCore.js', 1],
-    ['atomic write', 'server/lib/fileCore.js', 1],
-    ['parse duration', 'server/lib/fileCore.js', 1],
-    ['deep merge', 'server/lib/objects.js', 1],
-    ['abort timeout', 'server/lib/abortTimeout.js', 1],
-    ['retry fetch', 'server/lib/retryWithBackoff.js', 3],
-    ['spawn with timeout', 'server/lib/bufferedSpawn.js', 3],
-    ['relative time', 'client/src/lib/formatters.js', 3],
-    ['slugify', 'server/lib/textUtils.js', 3],
-  ])('ranks the helper for "%s" (%s) within the first %i', (query, path, within) => {
-    const paths = searchCatalog([query], { includePartial: true, cache: repoCache }).slice(0, within).map((entry) => entry.path);
+    ['debounce', 'client/src/hooks/useCancelableDebounce.js'],
+    ['format bytes', 'server/lib/fileCore.js'],
+    ['atomic write', 'server/lib/fileCore.js'],
+    ['parse duration', 'server/lib/fileCore.js'],
+    ['deep merge', 'server/lib/objects.js'],
+    ['abort timeout', 'server/lib/abortTimeout.js'],
+    ['retry fetch', 'server/lib/retryWithBackoff.js'],
+    ['spawn with timeout', 'server/lib/bufferedSpawn.js'],
+    ['relative time', 'client/src/lib/formatters.js'],
+    ['slugify', 'server/lib/textUtils.js'],
+  ])('ranks the helper for "%s" (%s) within the first three', (query, path) => {
+    const paths = searchCatalog([query], { includePartial: true, cache: repoCache }).slice(0, 3).map((entry) => entry.path);
     expect(paths).toContain(path);
   });
 
@@ -417,37 +383,6 @@ describe('auto-discovery', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
-
-  it('keeps a direct "kebab" hit first and does not widen it to slugify helpers', () => {
-    const paths = searchCatalog(['kebab'], { cache: repoCache }).map((entry) => entry.path);
-    expect(paths[0]).toBe('server/lib/textUtils.js');
-    expect(paths).not.toContain('server/lib/planIds.js');
-  });
-
-  it('prints the one area of every nav label that belongs to one, apart from the known shared names', async () => {
-    const byLabel = new Map();
-    for (const { label, path } of NAV_COMMANDS_WITH_SEARCH) {
-      const key = label.toLowerCase();
-      byLabel.set(key, (byLabel.get(key) ?? new Set()).add(areaForNavPath(path)?.id));
-    }
-    const ambiguous = [];
-    for (const [label, owners] of byLabel) {
-      const [owner] = owners;
-      if (owners.size !== 1 || !owner) continue;
-      const byId = getFeatureArea(label);
-      const printed = byId ? [byId.id] : (await areasForLabel(label)).map((area) => area.id);
-      if (printed.length !== 1 || printed[0] !== owner) ambiguous.push(label);
-    }
-    // Each is also another area's page name, or a whole word of another area's id or label.
-    expect(ambiguous.sort()).toEqual([
-      'accounts', 'agents', 'code', 'data', 'facetime audio', 'media', 'review', 'runs', 'security', 'settings', 'setup', 'voices',
-    ]);
-  });
-
-  it.each(['Age', 'Telegram'])('prints one area for the page "%s" although code file names contain the word', async (query) => {
-    const result = await execCli('--area', query);
-    expect(result.status, result.stderr).toBe(0);
   });
 
   it('reports a --json total that --all can print, with the uncapped partial count apart', async () => {

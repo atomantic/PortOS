@@ -26,7 +26,7 @@ export const COLLECTION_FIXTURE_TEST = 'scripts/perf/collectionFixture.db.test.j
 export const COLLECTION_FIXTURE_SOURCE = 'scripts/perf/collectionFixtureSources.js';
 // Only this audited implementation maps the Git process and filesystem probes
 // completely to the source inventory below. A source edit needs an updated proof.
-const COLLECTION_FIXTURE_SOURCE_SHA = 'ad0c4940112339b6f63ef50ae884d5098d8425ed7716f56fd508d42fdb0acf2d';
+const COLLECTION_FIXTURE_SOURCE_SHA = '488d63e69cb1be10ecca1146426293ea70ba5a6ca06e83df0088e97520e58b34';
 export const knownCollectionFixtureSource = a => fileHash(a, COLLECTION_FIXTURE_SOURCE) === COLLECTION_FIXTURE_SOURCE_SHA;
 export const usesCollectionFixtureInventory = (a, testRel, rel) =>
   testRel === COLLECTION_FIXTURE_TEST && rel === COLLECTION_FIXTURE_SOURCE && knownCollectionFixtureSource(a);
