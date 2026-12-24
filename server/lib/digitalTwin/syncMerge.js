@@ -213,14 +213,14 @@ function sinceReset(section, resetAt) {
   if (!compareNewerWins(resetAt, section.resetAt)) return section;
   const responses = (Array.isArray(section.responses) ? section.responses : [])
     .filter((response) => isPlainObject(response) && answeredAfter(response, resetAt));
-  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, skippedFollowUpIds: [] };
+  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, summaryAt: undefined, skippedFollowUpIds: [] };
 }
 
 /**
  * Merge taste profiles. Within each section, responses union by questionId
  * (LWW on updatedAt||answeredAt) so answers given on either machine survive.
  * Skipped follow-up IDs also union. Section status takes the more-complete
- * value; a missing local summary is filled from remote. A section's `resetAt`
+ * value; a missing local summary is filled from remote, with its `summaryAt`. A section's `resetAt`
  * takes the newer of the two, and the side that had not seen it gives up its
  * older answers, status, summary and skips (`sinceReset`). The aesthetic memory
  * joins entry by entry (`mergeTasteMemory`). Top-level
@@ -263,6 +263,9 @@ export function mergeTaste(local, remote) {
 
     const status = pickStatus(localSec.status, remoteSec.status);
     const summary = localSec.summary ?? remoteSec.summary ?? null;
+    // The time goes with its summary. Of two times for one text, the earlier one converges and still flags.
+    const times = [localSec, remoteSec].filter((side) => side.summary === summary && side.summaryAt).map((side) => side.summaryAt);
+    const summaryAt = times.sort()[0];
     const localSkips = Array.isArray(localSec.skippedFollowUpIds) ? localSec.skippedFollowUpIds : [];
     const storedSkips = Array.isArray(ours.skippedFollowUpIds) ? ours.skippedFollowUpIds : [];
     const remoteSkips = Array.isArray(remoteSec.skippedFollowUpIds) ? remoteSec.skippedFollowUpIds : [];
@@ -270,12 +273,13 @@ export function mergeTaste(local, remote) {
     const skipsChanged = skippedFollowUpIds.length !== storedSkips.length ||
       skippedFollowUpIds.some((id, index) => id !== storedSkips[index]);
     // `localSec !== ours` when the peer's reset is news here.
-    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary) {
+    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary || summaryAt !== ours.summaryAt) {
       sections[secId] = {
         ...localSec,
         responses: mergedResponses,
         status,
         summary,
+        ...(summaryAt ? { summaryAt } : {}),
         ...(skippedFollowUpIds.length || storedSkips.length ? { skippedFollowUpIds } : {}),
       };
       changed = true;

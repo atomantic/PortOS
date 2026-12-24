@@ -15,7 +15,7 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { trimContextWithUsage } from '../lib/contextBudget.js';
 import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { isPlainObject } from '../lib/objects.js';
-import { parseTsMs } from '../lib/lwwTimestamp.js';
+import { compareNewerWins, parseTsMs } from '../lib/lwwTimestamp.js';
 // `resolveTextProvider`, not `resolveAPIProvider`: every provider resolved here
 // goes straight to `callProviderAISimple`, which is the one path that can run a
 // ChatGPT-subscription record as a bounded text call. Callers that hand their
@@ -263,7 +263,9 @@ export async function getTasteProfile() {
         followUpsAnswered: answeredFollowUps,
         percentage: totalCoreQuestions > 0 ? Math.round((answeredCore / totalCoreQuestions) * 100) : 0
       },
-      summary: sectionData.summary
+      summary: sectionData.summary,
+      summaryOutdated: Boolean(sectionData.summary && sectionData.summaryAt)
+        && sectionData.responses.some((r) => compareNewerWins(answerStamp(r), sectionData.summaryAt))
     };
   });
 
@@ -371,19 +373,26 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
     // Prevent duplicate answers
     const existing = section.responses.find(r => r.questionId === questionId);
     let stored = existing;
+    // A summary from an older version has no time. It covers the answers stored before this one.
+    if (section.summary && !section.summaryAt) {
+      const latest = Math.max(0, ...section.responses.map((r) => parseTsMs(answerStamp(r)) ?? 0));
+      section.summaryAt = new Date(latest).toISOString();
+    }
+    // The new stamp must sort after the reset, the summary and the answer it replaces.
+    const stamp = stampAfter([section.resetAt, section.summaryAt, existing && answerStamp(existing)]);
     const key = `${sectionId}/${questionId}`;
     if (existing) {
       const replaced = { question: resolveQuestionText(sectionId, existing), answer: existing.answer };
       unpublishedAnswers.set(key, [...(unpublishedAnswers.get(key) || []), replaced]);
       existing.answer = answer;
-      existing.updatedAt = stampAfter([section.resetAt]);
+      existing.updatedAt = stamp;
       if (source) existing.source = source;
       if (generatedQuestion && !existing.generatedQuestion) existing.generatedQuestion = generatedQuestion;
     } else {
       const responseEntry = {
         questionId,
         answer,
-        answeredAt: stampAfter([section.resetAt])
+        answeredAt: stamp
       };
       if (source) responseEntry.source = source;
       if (generatedQuestion) responseEntry.generatedQuestion = generatedQuestion;
@@ -520,6 +529,7 @@ Respond with a concise profile in this exact structure:
     const section = profile.sections[sectionId];
     if (responsesFingerprint(section?.responses) !== fingerprint) throw staleSummaryError(config.label);
     section.summary = summary;
+    section.summaryAt = stampAfter(section.responses.map(answerStamp));
     await writeTasteProfile(profile);
   });
 

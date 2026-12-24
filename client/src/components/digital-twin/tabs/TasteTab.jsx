@@ -271,6 +271,18 @@ export default function TasteTab({ onRefresh }) {
     setLoadingReview(false);
   };
 
+  // Rejects with the server's message, which the editor shows beside the typed text.
+  const saveReviewAnswer = async (questionId, text) => {
+    const request = reviewRequestRef.current;
+    await submitTasteAnswer(reviewSection, questionId, text, {}, { silent: true });
+    toast.success('Response saved');
+    if (reviewRequestRef.current === request) {
+      setReviewResponses(prev => prev.map(r => r.questionId === questionId ? { ...r, answer: text } : r));
+    }
+    await loadProfile();
+    onRefresh?.();
+  };
+
   const handleResetSection = async (sectionId) => {
     // request() owns the failure toast; bail before the success toast so a
     // failed reset doesn't report "Section reset" on top of that error.
@@ -326,6 +338,7 @@ export default function TasteTab({ onRefresh }) {
         loadingReview={loadingReview}
         reviewError={reviewError}
         onBack={exitReview}
+        onSaveAnswer={saveReviewAnswer}
         onRetry={() => handleReviewSection(reviewSection)}
         providersResource={providersResource}
         selectedProvider={selectedProvider}
