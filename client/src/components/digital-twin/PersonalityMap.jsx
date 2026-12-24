@@ -1,5 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
-import { useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { Brain, RefreshCw, AlertCircle } from '../icons';
 import { analyzeDigitalTwinTraits } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
@@ -7,7 +7,7 @@ import TwinProviderPicker from './TwinProviderPicker';
 import { startingSelection } from '../../lib/providers/providerModels.js';
 import TwinContextChip from './TwinContextChip';
 import { formatDateNumeric } from '../../lib/formatters';
-import { rankedValues } from '../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
+import { communicationProfileRows, rankedValues } from '../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
 const BIG_FIVE_LABELS = {
   O: { name: 'Openness', low: 'Practical', high: 'Curious' },
@@ -69,6 +69,8 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
   const hasTraits = TRAIT_ORDER.some((trait) => scoreOf(trait) !== null);
   // An assessment can find values without any Big Five score.
   const values = rankedValues(traits);
+  const communication = communicationProfileRows(traits?.communicationProfile);
+  const communicationId = useId();
 
   const getDimensionConfidence = (trait) => {
     const dimensionMap = {
@@ -332,6 +334,20 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
             )}
           </div>
         </div>
+      )}
+
+      {communication.length > 0 && (
+        <section aria-labelledby={communicationId} className="mt-4 pt-4 border-t border-port-border text-sm">
+          <h3 id={communicationId} className="text-port-text-muted mb-2">Communication profile</h3>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+            {communication.map(([name, value]) => (
+              <Fragment key={name}>
+                <dt className="text-port-text-muted">{name}</dt>
+                <dd className="text-port-text wrap-anywhere">{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </section>
       )}
 
       {showDetails && values.length > 0 && (
