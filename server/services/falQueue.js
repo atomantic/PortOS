@@ -315,6 +315,7 @@ export async function readCompletedFalResult(url, { apiKey, signal, timeoutMs, b
         const detail = !transientRead && !binary ? await falErrorDetail(response) : '';
         const error = new Error(`fal.ai ${what} failed: HTTP ${response.status}${detail ? ` — ${detail}` : ''}`);
         error.transientRead = transientRead;
+        error.resultStatus = response.status;
         error.renderFailed = !binary && response.status === 422;
         throw error;
       }

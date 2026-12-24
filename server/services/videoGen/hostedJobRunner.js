@@ -12,6 +12,7 @@ import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
+import { isResultGone } from '../../lib/provider/remoteResultRead.js';
 import { unsavedResultReason, withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -155,6 +156,11 @@ export function createHostedVideoJobRunner({
      */
     const fail = async (err) => {
       if (abandonRemote) await abandonRemote(entry);
+      // A file can be missing for a moment right after the render ends, so only a later check settles the request.
+      if (entry.continued && isResultGone(err)) {
+        const reason = unsavedResultReason(`${provider} no longer has this clip: ${err.message}`, err, entry, provider);
+        return finishFailure(`${reason}. Retry renders it again at the normal price`);
+      }
       // Reading an existing result failed here, unless the error is the provider's own verdict.
       if (!err?.renderFailed && !err?.noResult) entry.outcomeUnknown = true;
       const { reason, code } = failureReason(err);
@@ -170,7 +176,7 @@ export function createHostedVideoJobRunner({
     const entry = await openEntry(params).catch((err) => {
       throw new ServerError(`${withAccountHint(err.message, request, provider)}. ${CHECK_AGAIN}`, { status: err.status, code: err.code });
     });
-    Object.assign(entry, request, { canCheckAgain: true });
+    Object.assign(entry, request, { canCheckAgain: true, continued: true });
     return start({
       // No render time: the time PortOS was down would spoil the estimates that are made from it.
       meta, renderStartedAtMs: null, logDetail: 'continuing an accepted request',

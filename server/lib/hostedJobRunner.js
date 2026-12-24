@@ -77,7 +77,7 @@ export function createHostedJobRunner({ name, label, events, cancelRemote = null
       const response = await fetchWithTimeout(url, { signal: entry.controller.signal }, remainingMs);
       if (!response.ok) {
         await response.body?.cancel?.().catch(() => {});
-        throw Object.assign(new Error(`${what} download failed: HTTP ${response.status}`), { transientRead: isTransientReadStatus(response.status) });
+        throw Object.assign(new Error(`${what} download failed: HTTP ${response.status}`), { transientRead: isTransientReadStatus(response.status), resultStatus: response.status });
       }
       return Buffer.from(await response.arrayBuffer());
     }, { signal: entry.controller.signal, timeoutMs, label: `${what} download` }),

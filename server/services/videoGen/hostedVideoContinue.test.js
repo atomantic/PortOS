@@ -15,7 +15,7 @@ vi.mock('../../lib/paths.js', async (load) => {
 });
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
   ...await importOriginal(),
-  probeVideoGeometry: async () => ({ durationSec: 5, width: 1280, height: 720 }),
+  probeVideoGeometry: async () => ({ durationSec: 10, width: 1280, height: 720, fps: 24, numFrames: 240 }),
   optimizeForStreaming: async () => {},
   generateThumbnail: async (_path, id) => `${id}.jpg`,
 }));
@@ -98,4 +98,23 @@ it.each(Object.entries(PROVIDERS))('%s collects an accepted render from its save
   expect(submits).toHaveBeenCalledOnce();
   const { renderMs: _ms, renderStartedAt: _start, renderCompletedAt: _end, ...expected } = first;
   expect(await loadHistory()).toEqual([expected]);
+});
+
+// An accepted extension of a 10 s source by 5 s, as the queue saved it.
+const extensionRequest = (id) => ({
+  request: { requestId: 'req-1', statusUrl: 'https://queue.fal.run/req-1/status', responseUrl: 'https://queue.fal.run/req-1', cancelUrl: null },
+  meta: { id, filename: `${id}.mp4`, duration: 5 },
+  finish: { extension: { source: { durationSec: 10, width: 1280, height: 720 }, direction: 'after' } },
+});
+const stubFalResult = () => vi.stubGlobal('fetch', vi.fn(async (url) => (url === CLIP ? new Response('clip') : Response.json(PROVIDERS.fal.read))));
+
+it('fal settles an extension whose file cannot be split, since the file does not change', async () => {
+  stubFalResult();
+  await fal.generateVideo({ jobId: 'unsplit', settings, remoteRequest: extensionRequest('unsplit') });
+  const failed = await vi.waitFor(() => {
+    expect(events.at(-1)).toMatchObject({ type: 'failed', error: expect.stringContaining('Could not identify the generated interval') });
+    return events.at(-1);
+  });
+  expect(failed.error).not.toContain('does not pay for a new one');
+  expect(failed).not.toHaveProperty('remoteRequestOpen');
 });
