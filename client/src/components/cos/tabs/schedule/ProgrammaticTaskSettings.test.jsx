@@ -35,7 +35,7 @@ async function renderCard(taskType, taskMetadata, config = {}) {
   });
   await act(async () => render(<GlobalConfigControls taskType={taskType}
     config={{ type: 'on-demand', enabled: true, programmatic: true, status: {}, taskMetadata, ...config }}
-    onUpdate={onUpdate} onTrigger={() => {}} onDirtyChange={onDirtyChange} providers={[{ id: 'example', name: 'Example', type: 'cli', enabled: true, models: ['example-model'] }]} apps={[]} setUpdating={() => {}} allTaskTypes={[]} />));
+    onUpdate={onUpdate} onTrigger={() => {}} onDirtyChange={onDirtyChange} providers={[{ id: 'example', name: 'Example', type: 'cli', enabled: true, models: ['example-model'] }]} apps={[]} activeProviderId="example" setUpdating={() => {}} allTaskTypes={[]} />));
   return { stored: () => stored, onUpdate, onDirtyChange };
 }
 const choose = (label, value) => act(async () => fireEvent.change(screen.getByLabelText(label), { target: { value } }));
@@ -119,6 +119,7 @@ describe('benchmark settings', () => {
   it('says that nothing runs without a provider, or when the saved brief is gone', async () => {
     await renderCard(type, bag({ taskId: 'story-baseline-v5' }));
     expect(screen.getByText('Choose a provider above. Until then a run does nothing.')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Choose a provider' })).toBeInTheDocument();
     listCodeAnimationTasks.mockResolvedValue({ tasks: BRIEFS.slice(0, 2) });
     await renderCard(type, bag({ taskId: BRIEFS[2].id }), { providerId: 'example' });
     expect(screen.getByText(/The saved brief no longer exists/)).toBeInTheDocument();
