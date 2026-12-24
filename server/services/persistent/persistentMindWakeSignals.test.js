@@ -163,6 +163,14 @@ describe('persistent mind wake signals', () => {
       expect((await wake(root(config))).prompt).toBe(`${everyWake}\n\n# Room to play`);
     });
 
+    it('does not wait for posts the Mind has no grant to act on', async () => {
+      xSaved.listMindSavedPosts.mockResolvedValue({ total: 4, posts: [post] });
+      const { prompt, tools } = await wake(root({ ...playing().config, persistentMindCapabilities: { createTasks: true } }));
+      expect(prompt).toContain('grant is off');
+      expect(prompt).toContain('# Room to play');
+      expect(tools).toEqual(['creative.sketch', 'creative.ask-taste']);
+    });
+
     it('gives no offer when it is held, lacks its grant or cannot be read', async () => {
       play.readCreativePlay.mockResolvedValue({ usedToday: 3, hold: 'day-used' });
       expect(await wake(playing())).toEqual({ prompt: everyWake, tools: [] });
