@@ -123,8 +123,8 @@ async function keepPendingApproval(app, approval, remaining, reason, { patch = {
     await notifyPendingApproval(app, approval, `PortOS stopped polling after ${MAX_PENDING_APPROVAL_TICKS} checks because ${reason}.`);
     // Polling gave up, so this is the last moment anything is watching the PR.
     // Hand it over rather than leave an approved-but-unlandable PR unowned.
-    // `pr` is null only when the forge read itself failed, and there is nothing
-    // to decide from in that case.
+    // `pr` is null when a forge read (the PR or its diff) failed: there is
+    // nothing to decide from, and our own failed read is no reason to hand back.
     await applyPullRequestHandback({
       app, ctx, pr, tracker,
       authorLogin: approval.authorLogin,
@@ -170,11 +170,16 @@ export async function processPendingApprovals(app, ctx) {
       continue;
     }
     const approvedDiff = await readDiff(ctx, pr.number);
-    if (
-      typeof approvedDiff !== 'string'
-      || approvedDiff.length > MAX_DIFF_CHARS
-      || !screenedPullRequestFingerprintMatches(approval.contentFingerprint, pr, approvedDiff)
-    ) {
+    // A failed read says nothing about the content, so it cannot discard the approval.
+    if (approvedDiff === null) {
+      await keepPendingApproval(app, approval, remaining, 'its diff could not be read from GitHub');
+      continue;
+    }
+    if (approvedDiff.length > MAX_DIFF_CHARS) {
+      drops.record(pr.number, 'its diff is larger than the security scan accepts');
+      continue;
+    }
+    if (!screenedPullRequestFingerprintMatches(approval.contentFingerprint, pr, approvedDiff)) {
       // A maintainer can edit the title/body or a contributor can replace the
       // head after the review. An old approval is never enough to merge the
       // new content, so discard the pending action and require a fresh run.

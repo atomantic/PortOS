@@ -286,8 +286,9 @@ describe('resolveAgentProviderAndModel', () => {
     expect(r.selectedModel).toBe('fb-model');
   });
 
-  it('falls back from an unavailable Ultra mapping to an offered Heavy model', async () => {
-    getActiveProvider.mockResolvedValue({ id: 'p1', type: 'cli', models: ['heavy'], ultraModel: 'unavailable', heavyModel: 'heavy' });
+  // The provider's own Ultra pin is valid even when unlisted (#25904); this is an id the record names nowhere.
+  it('falls back from an unavailable Ultra selection to an offered Heavy model', async () => {
+    getActiveProvider.mockResolvedValue({ id: 'p1', type: 'cli', models: ['heavy'], heavyModel: 'heavy' });
     selectModelForTask.mockResolvedValue({ model: 'unavailable', tier: 'ultra', reason: 'user-preference' });
     const result = await resolveAgentProviderAndModel(TASK);
     expect(result.selectedModel).toBe('heavy');
@@ -494,6 +495,50 @@ describe('resolveAgentProviderAndModel', () => {
     const r = await resolveAgentProviderAndModel(TASK);
     expect(r.ok).toBe(true);
     expect(r.selectedModel).toBe('heavy-x');
+  });
+});
+
+// #25904: the shipped `models` list lags behind what the user's own record names.
+describe('a provider\'s own default and tier pins', () => {
+  const provider = { id: 'claude-code', type: 'cli', models: ['model-old'], defaultModel: 'model-new', heavyModel: 'model-heavy' };
+  const logged = () => emitLog.mock.calls.filter(([level, message]) => level === 'warn' || /not listed/.test(message));
+
+  beforeEach(async () => {
+    const actual = await vi.importActual('./agentModelSelection.js');
+    selectModelForTask.mockImplementation(actual.selectModelForTask);
+    selectModelForRole.mockImplementation(actual.selectModelForRole);
+    getActiveProvider.mockResolvedValue(provider);
+  });
+
+  it.each([
+    [{}, 'model-new'],
+    [{ model: 'heavy' }, 'model-heavy'],
+    [{ model: 'model-heavy' }, 'model-heavy'],
+  ])('runs %j on its own model without a warning or a card note', async (metadata, expected) => {
+    expect(await resolveAgentProviderAndModel({ id: 't', metadata })).toMatchObject({ selectedModel: expected, providerNote: null });
+    expect(logged()).toEqual([]);
+  });
+
+  it('keeps a pin across a swap when the fallback names it as its own tier', async () => {
+    const fallback = { ...provider, id: 'claude-code-tui' };
+    isProviderAvailable.mockReturnValue(false);
+    getProviderStatus.mockReturnValue({ message: 'down', reason: 'x' });
+    getAllProviders.mockResolvedValue({ providers: [provider, fallback] });
+    getFallbackProvider.mockResolvedValue({ provider: fallback, model: null, source: 'system' });
+    expect((await resolveAgentProviderAndModel({ id: 't', metadata: { model: 'model-heavy' } })).selectedModel).toBe('model-heavy');
+  });
+
+  it('names the model asked for and the one that ran when a run replaces it', async () => {
+    const fallback = { id: 'other', type: 'cli', models: ['model-other'], defaultModel: 'model-other' };
+    isProviderAvailable.mockReturnValue(false);
+    getProviderStatus.mockReturnValue({ message: 'down', reason: 'x' });
+    getAllProviders.mockResolvedValue({ providers: [provider, fallback] });
+    getFallbackProvider.mockResolvedValue({ provider: fallback, model: null, source: 'provider', droppedModel: 'model-gone' });
+
+    const { providerNote } = await resolveAgentProviderAndModel({ id: 't', metadata: { model: 'model-wanted' } });
+    expect(providerNote).toContain('use model "model-wanted" and used "model-other"');
+    expect(providerNote).toContain('"model-gone" is not offered');
+    expect(logged()).toEqual([]);
   });
 });
 

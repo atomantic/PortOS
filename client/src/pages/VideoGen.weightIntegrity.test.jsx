@@ -55,7 +55,8 @@ describe('VideoGen downloadable asset integrity', () => {
     };
     await renderVideoGenPage();
     expect(await screen.findByText('example/other-model')).toBeVisible();
-    expect(screen.getByText('Downloading… 25%')).toBeVisible();
+    expect(screen.getByText('Downloading…')).toBeVisible();
+    expect(screen.getByText('25%')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
     expect(state.cancel).toHaveBeenCalledOnce();
   });

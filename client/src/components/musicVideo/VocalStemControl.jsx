@@ -59,11 +59,12 @@ export default function VocalStemControl({ project, masterFilename = null, hasAu
       </label>
       {separation && (
         <button type="button" onClick={() => separation.start(project.id)} disabled={busy || !hasAudio || separation.active}
-          title={hasAudio ? SEPARATE_HELP : 'Link a track first'} aria-live="polite"
+          title={hasAudio ? SEPARATE_HELP : 'Link a track first'}
           className="flex items-center gap-1 bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
           <Wand2 size={13} /> {separationLabel}
         </button>
       )}
+      <span role="status" className="sr-only">{separating ? separation.stageLabel || 'Separating vocals…' : ''}</span>
       {separating && separation.jobId && (
         <button type="button" onClick={separation.cancel}
           className="flex items-center gap-1 bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0">

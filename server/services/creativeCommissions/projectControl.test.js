@@ -39,6 +39,9 @@ vi.mock('../creativeDirector/stopProject.js', () => ({
     && (!kinds || kinds.includes(r.kind))),
 }));
 
+const stopSketchSetMock = vi.fn(async () => {});
+vi.mock('../creativeSketches/sketchSet.js', () => ({ stopSketchSet: (...a) => stopSketchSetMock(...a) }));
+
 const advanceMock = vi.fn(async () => {});
 vi.mock('../creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...a) => advanceMock(...a) }));
 // The legacy scene-loop counterpart. A directive-less project (a teaser a plan
@@ -291,6 +294,24 @@ describe('reconcileCommissionProjects', () => {
     expect(result).toEqual({ action: 'stopped' });
     expect(stopProjectMock).toHaveBeenCalledWith('cd-1', expect.objectContaining({ reason: 'Creative commission paused' }));
     expect(retireRunsMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['paused', { enabled: false }, { action: 'update', fields: ['enabled'] }],
+    ['deleted', { deleted: true }, { action: 'delete' }],
+  ])('stops the sketches of a %s commission that has no project', async (_state, over, change) => {
+    readRawMock.mockResolvedValue(commission(over));
+    expect(await reconcileCommissionProjects({ id: 'commission-1', ...change })).toEqual({ action: 'stopped' });
+    expect(stopSketchSetMock).toHaveBeenCalledExactlyOnceWith('commission-1');
+    expect(stopProjectMock).not.toHaveBeenCalled();
+  });
+
+  it('still stops the projects when the sketches cannot be read', async () => {
+    readRawMock.mockResolvedValue(commission({ enabled: false }));
+    listProjectsByCommissionIdMock.mockResolvedValue([project()]);
+    stopSketchSetMock.mockRejectedValueOnce(new Error('database down'));
+    await reconcileCommissionProjects({ id: 'commission-1', action: 'update' });
+    expect(stopProjectMock).toHaveBeenCalledOnce();
   });
 
   it('stops (never restarts) a TOMBSTONED commission reached on a non-delete action', async () => {

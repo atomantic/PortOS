@@ -23,6 +23,7 @@ function ApprovalBox({ id, stage, label, approved, optional = false, waiting = f
     className={`rounded-lg border p-3 focus:outline focus:outline-2 focus:outline-port-accent ${approved || optional || waiting ? 'border-port-border' : 'border-port-accent bg-port-accent/5'}`}>
     {/* An optional check isn't highlighted: it never competes with the step's real next action. */}
     <h4 className="text-sm font-semibold">{HEADINGS[stage]?.[approved ? 'approved' : 'open'] || (approved ? `${label} approved` : optional ? label : `Approve the ${label.toLowerCase()}`)}{optional && !approved && <span className="ml-2 font-normal text-port-text-muted">Optional</span>}</h4>
+    {!optional && <p className="text-xs text-port-text-muted">Needed before an unattended run</p>}
     {children}
   </section>;
 }

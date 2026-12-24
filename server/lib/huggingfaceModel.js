@@ -25,6 +25,7 @@
 
 import { ServerError } from './errorHandler.js';
 import { RUNNER_FAMILIES } from './runners.js';
+import { getNavPageForPath } from './navManifest.js';
 import {
   looksLikeLtxVideo,
   modelClassificationBlob,
@@ -347,7 +348,7 @@ export const classifyHfMediaModel = ({ repo, model, kind, runtime, runner, isWin
   // refuse and point at the bf16 base (which IS addable) or a hand-edit.
   if (resolvedRunner === RUNNER_FAMILIES.FLUX2 && /\bsdnq\b|\bint8\b|\b4bit\b|\bnf4\b|quantiz/.test(blob)) {
     throw new ServerError(
-      `HuggingFace repo "${repo}" is a quantized FLUX.2 package (SDNQ/int8), which can't be added self-service — it needs a separate tokenizer/base-pipeline repo this flow can't derive. Add the unquantized bf16 base repo instead, or edit data/media-models.json to set quantization + the required sibling repos.`,
+      `HuggingFace repo "${repo}" is a quantized FLUX.2 package (SDNQ/int8), which can't be added self-service — it needs a separate tokenizer/base-pipeline repo this flow can't derive. Add the unquantized bf16 base repo instead, or use one of the built-in FLUX.2 models in ${getNavPageForPath('/media/image')?.breadcrumb || 'the image generation page'}.`,
       { status: 422, code: 'HF_FLUX2_QUANTIZED' },
     );
   }

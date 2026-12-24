@@ -13,6 +13,7 @@ import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useChartColors from '../../hooks/useChartColors.js';
 import { formatMonthDay, localDateKey } from '../../lib/formatters.js';
 import { classifyBP, bpLongevityImpact, BP_CATEGORIES } from './bpClassification';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Stage 1 hypertension reference line sits between the warning (elevated) and
 // error (stage 2) tokens — an intentional 3-tier severity escalation with no
@@ -40,6 +41,7 @@ export default function BloodPressureCard() {
     readings: update(Array.isArray(prev?.readings) ? prev.readings : NO_READINGS)
   }));
   const [showForm, setShowForm] = useState(false);
+  const addRef = useSwapFocus(showForm);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [removingDate, setRemovingDate] = useState(null);
@@ -103,6 +105,7 @@ export default function BloodPressureCard() {
         </div>
         {!showForm && (
           <button
+            ref={addRef}
             onClick={openForm}
             className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
           >
@@ -117,6 +120,7 @@ export default function BloodPressureCard() {
             <div>
               <label htmlFor="bp-date" className="text-xs text-gray-500">Date</label>
               <input
+                ref={addRef}
                 id="bp-date" type="date" value={form.date}
                 onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
                 className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"

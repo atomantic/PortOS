@@ -41,7 +41,7 @@ export {
   commissionCollectionNameFor, findCollectionBySeriesId, findCollectionByUniverseId,
   findOrCreateAvatarCollection, findOrCreateCatalogTypeCollection, findOrCreateCollectionByName,
   findOrCreateCommissionCollection, findOrCreateCompositionsCollection, findOrCreateDeckCollection,
-  findOrCreateExternalCollection, findOrCreateFableLoomCollection, findOrCreateMoodBoardCollection,
+  findOrCreateExternalCollection, findOrCreateFableLoomCollection, findOrCreateFilmCollection, findOrCreateMoodBoardCollection,
   findOrCreateMusicVideoCollection, findOrCreateResearchCollection, findOrCreateSeriesCollection, findOrCreateSpriteCollection,
   findOrCreateStoryboardCollection, findOrCreateTimelineCollection, findOrCreateUniverseCollection,
   linkedCollectionId, moodBoardCollectionId, musicVideoCollectionId, musicVideoCollectionNameFor,

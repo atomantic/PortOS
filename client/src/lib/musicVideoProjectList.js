@@ -42,9 +42,11 @@ export function compareMusicVideoProjectsRecentlyTouched(a, b) {
 }
 
 /**
- * Collapse forks under their root project. Returns `[{ rootId, versions }]`
- * ordered by the most recent touch of any version; `versions` is newest
- * version first. A name `query` keeps only matching versions.
+ * Collapse forks under their root project. Returns `[{ rootId, versions }]`.
+ * Groups keep the order their first project arrives in, so the server's `sort`
+ * (and the order of any later page) decides the position; this does not
+ * re-sort. `versions` is newest version number first. A name `query` keeps only
+ * matching versions.
  */
 export function groupMusicVideoProjects(projects, query = '') {
   const needle = String(query || '').trim().toLowerCase();
@@ -55,14 +57,21 @@ export function groupMusicVideoProjects(projects, query = '') {
     if (!groups.has(rootId)) groups.set(rootId, []);
     groups.get(rootId).push(project);
   }
-  return [...groups.entries()]
-    .map(([rootId, versions]) => ({
-      rootId,
-      versions: versions.sort((a, b) => (b.version || 1) - (a.version || 1) || compareMusicVideoProjectsRecentlyTouched(a, b)),
-      touchedAt: Math.max(...versions.map(touched)),
-    }))
-    .sort((a, b) => b.touchedAt - a.touchedAt)
-    .map(({ rootId, versions }) => ({ rootId, versions }));
+  return [...groups.entries()].map(([rootId, versions]) => ({
+    rootId,
+    versions: versions.sort((a, b) => (b.version || 1) - (a.version || 1) || compareMusicVideoProjectsRecentlyTouched(a, b)),
+  }));
+}
+
+/**
+ * Index of the version a card shows: the user's pick when it is still in the group, otherwise the most
+ * recently edited version (the fork that was worked on last, not the highest number).
+ */
+export function shownMusicVideoVersionIndex(versions, pickedId) {
+  const picked = versions.findIndex((v) => v.id === pickedId);
+  if (picked >= 0) return picked;
+  const latest = versions.reduce((best, v) => (!best || compareMusicVideoProjectsRecentlyTouched(v, best) < 0 ? v : best), null);
+  return Math.max(0, versions.indexOf(latest));
 }
 
 /** Use a stable copy number when the human-readable labels still collide. */

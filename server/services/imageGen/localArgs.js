@@ -2,10 +2,13 @@ import { dirname, join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { assertFlux2InputsCompatible } from '../../lib/localImageModelInputs.js';
-import { FLUX2_VENV_DEFAULT, resolveFlux2Python } from '../../lib/pythonSetup.js';
+import { resolveFlux2Python } from '../../lib/pythonSetup.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, usesDiffusersRunner } from '../../lib/runners.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
+import { getNavPageForPath } from '../../lib/navManifest.js';
+
+const imagePage = () => getNavPageForPath('/media/image')?.breadcrumb || 'the image generation page';
 
 const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, steps, guidance, seed, outputPath, loraPaths = [], loraScales = [], stepwiseDir, initImagePath, initImageStrength, referenceImagePaths = [] }) => {
   const modelId = model?.id;
@@ -19,7 +22,7 @@ const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, ste
         : 'IMAGE_GEN_Z_IMAGE_MISCONFIGURED';
   if (!model.repo) {
     throw new ServerError(
-      `${runnerLabel} model "${modelId}" is missing the 'repo' field in data/media-models.json`,
+      `${runnerLabel} model "${modelId}" has no repository, so it can't render. Pick another model in ${imagePage()}.`,
       { status: 500, code: errCode },
     );
   }
@@ -29,7 +32,7 @@ const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, ste
   const torchPython = resolveFlux2Python();
   if (!torchPython) {
     throw new ServerError(
-      `Image-gen torch venv not found. Run \`INSTALL_FLUX2=1 bash scripts/setup-image-video.sh\` to bootstrap it (expected at ${FLUX2_VENV_DEFAULT}). FLUX.2, Z-Image, ERNIE, HiDream, and Qwen share this venv.`,
+      `The image runtime is not installed. Open ${imagePage()}, pick this model and use Install runtime. FLUX.2, Z-Image, ERNIE, HiDream and Qwen share it.`,
       { status: 400, code: 'IMAGE_GEN_FLUX2_NOT_INSTALLED' },
     );
   }
@@ -123,7 +126,7 @@ const flux2RenderArgs = (model, inputs) => {
   });
   if (!model.repo) {
     throw new ServerError(
-      `FLUX.2 model "${modelId}" is missing the 'repo' field in data/media-models.json`,
+      `FLUX.2 model "${modelId}" has no repository, so it can't render. Pick another model in ${imagePage()}.`,
       { status: 500, code: 'IMAGE_GEN_FLUX2_MISCONFIGURED' },
     );
   }
@@ -151,7 +154,7 @@ const flux2RenderArgs = (model, inputs) => {
   const flux2Python = resolveFlux2Python();
   if (!flux2Python) {
     throw new ServerError(
-      `FLUX.2 venv not found. Run \`INSTALL_FLUX2=1 bash scripts/setup-image-video.sh\` to bootstrap it (expected at ${FLUX2_VENV_DEFAULT}).`,
+      `The FLUX.2 runtime is not installed. Open ${imagePage()}, pick this model and use Install runtime.`,
       { status: 400, code: 'IMAGE_GEN_FLUX2_NOT_INSTALLED' },
     );
   }

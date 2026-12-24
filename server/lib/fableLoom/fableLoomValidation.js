@@ -26,7 +26,6 @@ import {
 } from './fableLoomParticipation.js';
 import {
   FABLELOOM_ASSET_TYPES,
-  FABLELOOM_PRODUCTION_MODES,
   FABLELOOM_RENDER_FORMAT_IDS,
 } from './fableLoomProduction.js';
 import {
@@ -482,8 +481,15 @@ export const hostedSpeechDoneSchema = z.object({
   status: z.enum(['ended', 'failed', 'aborted']),
 });
 
+// An older client still names the one mode that is left; it changes nothing.
+const retiredProductionModeSchema = z.literal('current_canon', {
+  error: ({ input }) => (input === 'exact_inputs'
+    ? '"Repeat exact inputs" (exact_inputs) was removed. Leave out the mode to render from the current canon.'
+    : undefined),
+}).optional();
+
 export const productionPlanSchema = z.object({
-  mode: z.enum(FABLELOOM_PRODUCTION_MODES).optional(),
+  mode: retiredProductionModeSchema,
   imageMode: z.enum(QUEUEABLE_IMAGE_MODES).optional(),
   imageModel: z.string().trim().min(1).max(200).optional(),
   videoMode: z.enum(VIDEO_GEN_MODES).optional(),
@@ -492,7 +498,7 @@ export const productionPlanSchema = z.object({
 });
 
 export const productionBatchCreateSchema = z.object({
-  mode: z.enum(FABLELOOM_PRODUCTION_MODES).optional(),
+  mode: retiredProductionModeSchema,
   assetTypes: z.array(z.enum(FABLELOOM_ASSET_TYPES)).max(20).optional(),
   nodeIds: z.array(nodeIdStr).max(LOOM_LIMITS.NODES_MAX).optional(),
   imageMode: z.enum(QUEUEABLE_IMAGE_MODES).optional(),

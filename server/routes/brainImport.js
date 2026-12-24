@@ -23,7 +23,8 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { chatgptArchiveQuerySchema } from '../lib/brainValidation.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { parseExport, stripPreview, importConversations, readArchivedConversation } from '../services/chatgptImport.js';
-import { importChatgptZip } from '../services/chatgptZipImport.js';
+import { importChatgptZip, listStoredAssets, makeAssetResolver } from '../services/chatgptZipImport.js';
+import { whileImporting } from '../services/brain/conversationErasure.js';
 
 const router = Router();
 
@@ -39,12 +40,14 @@ router.post('/chatgpt/preview', asyncHandler(async (req, res) => {
 
 router.post('/chatgpt', asyncHandler(async (req, res) => {
   const { data, tags, skipEmpty } = validateRequest(importSchema, req.body);
-  const parsed = parseExport(data);
-  if (!parsed.ok) {
-    throw new ServerError(parsed.error, { status: 400, code: 'INVALID_CHATGPT_EXPORT' });
-  }
-  console.log(`📥 ChatGPT import start: ${parsed.summary.totalConversations} conversations`);
-  const result = await importConversations(parsed, { tags, skipEmpty });
+  const result = await whileImporting(async () => {
+    const parsed = parseExport(data, { assetResolver: makeAssetResolver(await listStoredAssets()) });
+    if (!parsed.ok) {
+      throw new ServerError(parsed.error, { status: 400, code: 'INVALID_CHATGPT_EXPORT' });
+    }
+    console.log(`📥 ChatGPT import start: ${parsed.summary.totalConversations} conversations`);
+    return importConversations(parsed, { tags, skipEmpty });
+  });
   console.log(`✅ ChatGPT import complete: imported=${result.imported} updated=${result.updated} unchanged=${result.unchanged} skipped=${result.skipped} archived=${result.archived}`);
   res.json(result);
 }));
@@ -70,7 +73,7 @@ router.post('/chatgpt/zip', uploadZip, asyncHandler(async (req, res) => {
   try {
     const options = validateRequest(zipImportBodySchema, req.body ?? {});
     console.log(`📥 ChatGPT ZIP import start: upload (${req.file.size} bytes)`);
-    const result = await importChatgptZip(filePath, options);
+    const result = await whileImporting(() => importChatgptZip(filePath, options));
     if (!result.ok) {
       throw new ServerError(result.error, { status: 400, code: 'INVALID_CHATGPT_EXPORT' });
     }

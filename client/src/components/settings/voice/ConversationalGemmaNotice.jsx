@@ -199,8 +199,8 @@ export default function ConversationalGemmaNotice({
             duration={300}
           />
           {setup?.percent != null && (
-            <p role="status" className="font-mono text-[10px] text-port-text-muted">
-              {setup.phase} · {setup.percent}%
+            <p className="font-mono text-[10px] text-port-text-muted">
+              <span role="status">{setup.phase}</span> · {setup.percent}%
             </p>
           )}
         </div>

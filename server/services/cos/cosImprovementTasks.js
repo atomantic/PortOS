@@ -17,7 +17,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
-import { onDemandRequestMetadata } from '../../lib/quota/quotaBurnOrigin.js';
+import { onDemandRequestMetadata } from '../../lib/scheduledStepOrigin.js';
 import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 import { isImprovementEnabled, loadState } from './cosState.js';

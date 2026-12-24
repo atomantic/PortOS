@@ -341,7 +341,8 @@ it('keeps a stopped run on completed-count even when the stale active step is re
   });
   expect(toastSpy.mock.calls[0][1]).toMatchObject({ label: 'Maintenance · 2/7 · Stopped' });
   render(toastSpy.mock.calls[0][0]());
-  expect(screen.getByRole('status')).toHaveTextContent('Stopped · 2/7 steps');
+  expect(screen.getByRole('status')).toHaveTextContent('Stopped');
+  expect(screen.getByText('Stopped · 2/7 steps')).toBeInTheDocument();
   expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2');
   unmount();
 });

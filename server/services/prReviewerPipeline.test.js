@@ -665,6 +665,52 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(addNotificationOnce).not.toHaveBeenCalled();
   });
 
+  const uncertainScan = () => ({
+    ok: false, code: 'security-model-uncertain', scanKey: 'scan-key-1', reviewedPrs: [],
+    message: 'Security-model compatibility could not be established; automation was withheld.',
+  });
+
+  it('goes on past an uncertain screening, names it once per revision, and never records it as reviewed', async () => {
+    listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13), externalPr(14, HEAD_13));
+    const reports = [report(13, HEAD_13, true)];
+    securityMock.runPrReviewerSecurityScan
+      .mockResolvedValueOnce(uncertainScan())
+      .mockResolvedValueOnce(scanResult({ reports, reviewedPrs: reports, reviewInputs: [reviewInput(13, HEAD_13)] }));
+    const metadata = preflightMetadata();
+    const progress = vi.fn(async () => {});
+    const result = await runPrReviewerSecurityPreflight('pr-reviewer', APP, metadata, null, schedule(), { progress });
+
+    expect(result.skipped).toBe(false);
+    expect(metadata.pipeline).toMatchObject({ sweepPullRequest: 13, sweepContinue: true, currentStage: 1 });
+    expect(metadata.issueWatcher.pullRequests.map((pr) => pr.number)).toEqual([13]);
+    expect(progress).toHaveBeenCalledWith('list-prs', { status: 'done', detail: 'Scoped to pull request #13. Screening uncertain for #12' });
+    expect(addNotificationOnce).toHaveBeenCalledExactlyOnceWith(
+      'referenceId', `pr-review-uncertain:${APP.id}:example/app:12:${HEAD_12}`, expect.objectContaining({
+        title: 'Not reviewed: example/app #12', description: expect.stringContaining('was uncertain'),
+      }));
+    expect(stateMock.persistState).not.toHaveBeenCalled();
+  });
+
+  it('ends a sweep whose last PR is uncertain with that reason, without queueing another', async () => {
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(uncertainScan());
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule()))
+      .resolves.toMatchObject({ skipped: true, reason: 'security-model-uncertain' });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(2);
+    expect(taskScheduleMock.triggerOnDemandTask).not.toHaveBeenCalled();
+    expect(stateMock.persistState).not.toHaveBeenCalled();
+  });
+
+  it('ends a targeted run on an uncertain PR with the reason, and screens no other PR', async () => {
+    listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(uncertainScan());
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), 12, schedule()))
+      .resolves.toMatchObject({ skipped: true, reason: 'security-model-uncertain' });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(1);
+    expect(addNotificationOnce).not.toHaveBeenCalled();
+  });
+
   it('saves a flagged PR, so the next sweep takes the following one', async () => {
     const app = { ...APP, issueWatcherState: {} };
     stateMock.persistState.mockImplementation(async (_appId, patch) => Object.assign(app.issueWatcherState, patch(app.issueWatcherState)));

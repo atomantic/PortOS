@@ -67,7 +67,7 @@ export default function RequiredCiMigrationApproval({ notificationId, onApplied 
         </>
       ) : (
         <p role="status" className="text-port-text-muted">
-          Approval is off for this repository. Add it to <code className="break-all">PORTOS_GITHUB_RULESET_MIGRATION_REPOS</code> in the server environment.
+          Approval is off for this repository. Add it to <code className="break-all">PORTOS_GITHUB_RULESET_MIGRATION_REPOS</code>. It must be exported; see “Change a Server Setting” in <code className="break-all">docs/TROUBLESHOOTING.md</code>.
         </p>
       )}
     </form>

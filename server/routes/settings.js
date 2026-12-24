@@ -350,6 +350,18 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
+// Features whose software PortOS installs and removes itself: turning one on starts its
+// install job, turning it off removes what PortOS installed. Only an explicit on/off acts.
+const SOFTWARE_FEATURE_RECONCILERS = {
+  rigging: async () => (await import('../services/rigging/runtimeInstall.js')).reconcileRiggingRuntime,
+  facetime: async () => (await import('../services/voice/facetimeInstall.js')).reconcileFaceTimeSoftware,
+};
+
+async function reconcileSoftwareOnToggle(featureId, enabled) {
+  const [reconcile, { getIo }] = await Promise.all([SOFTWARE_FEATURE_RECONCILERS[featureId](), import('../services/socketIo.js')]);
+  await reconcile({ io: getIo(), enabled });
+}
+
 // PUT /api/settings/features/:featureId
 // `enabled` is nullable: null clears a grouped feature's override back to
 // "inherit" (see instanceFeatureUpdateSchema and updateInstanceFeature).
@@ -360,6 +372,9 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   if (featureId === 'iterm') await reconcileItermOnToggle();
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
+  }
+  if (SOFTWARE_FEATURE_RECONCILERS[featureId]) {
+    await reconcileSoftwareOnToggle(featureId, result.features.find((feature) => feature.id === featureId)?.enabled === true);
   }
   res.json(result);
 }));
@@ -520,6 +535,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // writes), which keep the `'system'` default in the operator-action ledger (#5594).
   let settingsPatch = initialSettingsPatch;
   let previousItermFeature;
+  let previousSoftwareFeatures = {};
   let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
     // Read inside the queue, against the freshest persisted snapshot — a stale pre-image here could
@@ -535,6 +551,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
       settingsPatch = { [root]: child ? { ...parent, [child]: updated } : updated };
     }
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
+    previousSoftwareFeatures = Object.fromEntries(Object.keys(SOFTWARE_FEATURE_RECONCILERS)
+      .map((id) => [id, current?.instanceFeatures?.[id]?.enabled]));
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
     if (next.codeReview !== undefined) next.codeReview = withoutRetiredSliceKeys('codeReview', next.codeReview);
@@ -560,6 +578,12 @@ const saveSettingsPatch = async (body, slicePatch) => {
   const nextDockerContainmentEnabled = merged?.instanceFeatures?.['docker-containment']?.enabled === true;
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
     await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
+  }
+  // Software features install or remove only on an explicit on/off; a return to
+  // "inherit" leaves the machine alone.
+  for (const featureId of Object.keys(SOFTWARE_FEATURE_RECONCILERS)) {
+    const next = merged?.instanceFeatures?.[featureId]?.enabled;
+    if (typeof next === 'boolean' && next !== previousSoftwareFeatures[featureId]) await reconcileSoftwareOnToggle(featureId, next);
   }
   if (subscriptionCostsPatch !== undefined) {
     const costs = await saveSubscriptionCosts(subscriptionCostsPatch, { actor: 'user' });

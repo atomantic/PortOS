@@ -73,6 +73,11 @@ export const setWritersRoomActiveDraft = (id, draftId, options = {}) => request(
   ...options,
 });
 
+// Film versions: `{ versions }` summaries for the list, and one version's changed shots since `since` (default: its parent).
+export const listFilmVersions = (workId, options = {}) => request(`/writers-room/works/${enc(workId)}/versions`, options);
+export const getFilmVersionChanges = (workId, draftId, options = {}) =>
+  request(`/writers-room/works/${enc(workId)}/versions/${enc(draftId)}/changes`, options);
+
 // Analysis (AI passes — evaluate / format / script)
 export const listWritersRoomAnalyses = (workId, options = {}) =>
   request(`/writers-room/works/${enc(workId)}/analysis`, options);

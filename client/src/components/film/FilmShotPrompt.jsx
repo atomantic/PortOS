@@ -30,7 +30,7 @@ function PromptChips({ chips, note, onToggle }) {
               type="button"
               aria-pressed={!chip.dropped}
               title={chip.text}
-              className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
+              className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'line-through' : ''}`}
               onClick={() => onToggle(chip.id)}
             >
               {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
@@ -380,6 +380,7 @@ export function FilmTakesPromptPanel({
 
       {take?.video && onPatchFinishing && onPreviewFinishing ? (
         <ShotClipTimingBar
+          key={`clip-${shot.sceneId}`}
           idPrefix="film-clip"
           compact
           clipSec={clipSec}

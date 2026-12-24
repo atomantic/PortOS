@@ -33,7 +33,7 @@ import {
   processTaskOutput as processReviewOutput,
 } from './prReviewer/processOutput.js';
 import { persistState, readState } from './prReviewer/state.js';
-import { handlePreflightDisposition, HEAD_SHA_RE, noteUnreadablePullRequest, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
+import { handlePreflightDisposition, HEAD_SHA_RE, notePassedPullRequest, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
 export { buildSecurityScanPipelineOutput } from './prReviewer/scanDisposition.js';
 
 const RETRYABLE_GUARD_FAILURES = new Set(['security-guard-timeout', 'security-guard-process-failed']);
@@ -283,15 +283,17 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFee
  * Scope the run to one target, unless a task already carries its scan. A sweep
  * reviews one PR per run so local reasoning models stay within a fast
  * prompt/output budget and each PR lands independently, without sharing a batch
- * verdict with unrelated PRs. `unreadable` numbers the ones it already passed.
+ * verdict with unrelated PRs. `passed` numbers the ones it already went past.
  */
-async function scopeRunToTarget({ app, metadata, target, hasLater, unreadable, step, security }) {
+async function scopeRunToTarget({ app, metadata, target, hasLater, passed, step, security }) {
   const [{ number }] = target.prs;
   if (!metadata.targetPullRequest) {
     metadata.pipeline = { ...metadata.pipeline, sweepPullRequest: number, sweepContinue: hasLater };
   }
-  const passed = unreadable.length ? `. Could not read #${unreadable.join(', #')}` : '';
-  await step('list-prs', { status: 'done', detail: `Scoped to pull request #${number}${passed}` });
+  const passedNote = [['Could not read', passed.unreadable], ['Screening uncertain for', passed.uncertain]]
+    .map(([label, numbers]) => (numbers.length ? `. ${label} #${numbers.join(', #')}` : ''))
+    .join('');
+  await step('list-prs', { status: 'done', detail: `Scoped to pull request #${number}${passedNote}` });
   await step('in-flight');
   const scanKey = security.securityScanFingerprint(target);
   const active = await findActiveSecurityScanTask(app.id, scanKey);
@@ -359,17 +361,22 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   const security = await import('./prReviewerSecurity.js');
   const selected = await selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security });
   if (selected.skipped) return selected;
-  const unreadable = [];
+  const passed = { unreadable: [], uncertain: [] };
   for (const [index, target] of selected.targets.entries()) {
     const hasLater = index < selected.targets.length - 1;
-    const scoped = await scopeRunToTarget({ app, metadata, target, hasLater, unreadable, step, security });
+    const scoped = await scopeRunToTarget({ app, metadata, target, hasLater, passed, step, security });
     if (scoped.skipped) return scoped;
     const scan = await runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security });
-    if (scan.unreadable && !targetPullRequest) {
-      await noteUnreadablePullRequest({ app, target, scan });
-      unreadable.push(scan.unreadable);
+    // An uncertain verdict is about this request's content, so it says nothing about the next one.
+    // Neither kind is recorded as reviewed: the next run tries it again.
+    const uncertain = scan.code === 'security-model-uncertain';
+    if ((scan.unreadable || uncertain) && !targetPullRequest) {
+      await notePassedPullRequest({ app, target, scan });
+      const [{ number }] = target.prs;
+      passed[uncertain ? 'uncertain' : 'unreadable'].push(number);
       if (hasLater) {
-        emitLog('warn', `${scan.message} Going on with the next one.`, { appId: app.id, analysisType: taskType });
+        const cause = uncertain ? `The security screening of pull request #${number} was uncertain.` : scan.message;
+        emitLog('warn', `${cause} Going on with the next one.`, { appId: app.id, analysisType: taskType });
         continue;
       }
     }
