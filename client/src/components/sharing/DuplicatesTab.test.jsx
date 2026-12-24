@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { retypeSettled } from '../../test/settledInput';
 
 vi.mock('../../services/apiSyncReview.js', () => ({
@@ -84,6 +85,13 @@ describe('DuplicatesTab', () => {
     render(<DuplicatesTab />);
     expect(await screen.findByRole('alert')).toHaveTextContent(`Could not load ${_section} duplicates.`);
     expect(screen.queryByText(/No duplicates found/)).not.toBeInTheDocument();
+  });
+
+  it('sends the user to give a series without a universe one, also beside other duplicates', async () => {
+    listSeriesDuplicates.mockResolvedValue({ series: [], orphanCount: 2 });
+    render(<MemoryRouter><DuplicatesTab /></MemoryRouter>);
+    expect(await screen.findByText(/2 series have no universe, so they cannot be merged/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the series' })).toHaveAttribute('href', '/pipeline');
   });
 
   it('lists a universe duplicate group with both records', async () => {
