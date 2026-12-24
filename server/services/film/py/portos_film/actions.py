@@ -1,8 +1,8 @@
 """Action beats for a World Builder scene (#25622): what the cast does, at any time.
 
 world.json's `beats` say what each actor (a placed cast member) and prop does
-from a time on: walk to an anchor, sit, stand, pick a prop up, place it at an
-anchor, read it, or play one of its own actions. They are played with the
+from a time on: walk to an anchor, sit, lie down, stand up, pick a prop up, place
+it at an anchor, read it, or play one of its own actions. They are played with the
 actions each model's rig declares (`action:<id>` in its GLB, posed 0 to 1).
 
     from portos_film import actions
@@ -22,17 +22,50 @@ WALK_SPEED_MPS = 1.2
 MIN_WALK_SECONDS = 0.25
 # One stride cycle of the rig's walk action, however long the action itself runs.
 WALK_CYCLE_SECONDS = 1.0
-DEFAULT_SECONDS = {"sit": 1.5, "stand": 1.5, "pick_up": 1.2, "place_on": 1.2, "use": 1.0, "act": 1.0, "read": 4.0}
+DEFAULT_SECONDS = {"sit": 1.5, "lie": 2.0, "stand": 1.5, "pick_up": 1.2, "place_on": 1.2, "use": 1.0, "act": 1.0, "read": 4.0}
 DEFAULT_READ_ACTION = "open"
 # How long a read takes to open the prop at its start and close it at its end.
 READ_OPEN_SECONDS = 0.5
 HAND = "hand_right"
 # Someone who changes direction turns over this long, not at once; on arriving, mostly in their last steps.
 TURN_SECONDS = 0.4
+# The ground under something that lies is looked at in this grid, as shares of its size. What rises more steeply there
+# than STEEPEST_RISE (meters per meter) is a stone or a ledge, and this far above it the ground does not matter.
+SAMPLES = (-0.5, -0.25, 0.0, 0.25, 0.5)
+STEEPEST_RISE, OFF_THE_GROUND_M = 0.6, 0.3
+# The sides of itself something can tip over toward: the axis it goes round, and which way.
+TIPS = {"front": ("x", 1.0), "back": ("x", -1.0), "left": ("y", 1.0), "right": ("y", -1.0)}
 
 
 def _clamp(value, low=0.0, high=1.0):
     return max(low, min(high, value))
+
+
+def _ease(p):
+    return p * p * (3.0 - 2.0 * p)
+
+
+def tipped(size, tip):
+    """A box `size` (`{x, y, z}`) that has tipped over as a placement's `tip` says and rests on the ground again: its size
+    then, and `moved(point)`, where a point of it has come to, both times from the middle of the ground it covers.
+
+    Mirrors tippedSize in PortOS (server/lib/worldBuilder/sceneBoxes.js).
+    """
+    axis, way = TIPS[tip["toward"]]
+    turn = way * math.radians(tip["deg"])
+    c, s = math.cos(turn), math.sin(turn)
+    along = "y" if axis == "x" else "x"
+    tall = abs(s) * size[along] + abs(c) * size["z"]
+
+    def moved(point):
+        x, y, z = point[0], point[1], point[2] - size["z"] / 2.0
+        if axis == "x":
+            y, z = y * c - z * s, y * s + z * c
+        else:
+            x, z = x * c + z * s, z * c - x * s
+        return (x, y, z + tall / 2.0)
+
+    return {**size, along: abs(c) * size[along] + abs(s) * size["z"], "z": tall}, moved
 
 
 def _heading_toward(dx, dy, fallback):
@@ -74,7 +107,7 @@ def plan(data):
                 end = beat["start"] + max(MIN_WALK_SECONDS, distance / float(beat.get("speedMps") or WALK_SPEED_MPS))
                 entry["from"], entry["to"] = [x, y], [to[0], to[1]]
                 where[actor] = to
-            elif kind == "sit" and anchor is not None:
+            elif kind in ("sit", "lie", "stand") and anchor is not None:
                 where[actor] = (float(anchor["position"][0]), float(anchor["position"][1]))
         entry["end"] = round(end, 6)
         planned.append(entry)
@@ -100,7 +133,25 @@ def _facing(actor, t):
     since, before = actor["turn"]
     p = _clamp((t - since) / TURN_SECONDS)
     left = (actor["heading"] - before + 180.0) % 360.0 - 180.0
-    return actor["heading"] - left * (1.0 - p * p * (3.0 - 2.0 * p))
+    return actor["heading"] - left * (1.0 - _ease(p))
+
+
+def _height_at(anchor, up):
+    """How high someone at the height `up` is once they are at an anchor: as deep in the water as it lies, and out of it
+    again. A spot up on a shelf is walked up to, not onto, unless they are off the ground already."""
+    z = float(anchor["position"][2])
+    return z if up > 0.0 else min(z, 0.0)
+
+
+def _go(actor, anchor, up, share):
+    """Bring an actor this share of the way to an anchor and to the height `up`."""
+    actor["position"] = [n + (float(to) - n) * share for n, to in zip(actor["position"], anchor["position"])] if anchor else actor["position"]
+    actor["up"] += (up - actor["up"]) * share
+
+
+def _lying(p, sits):
+    """How far someone has lain down and how far they sit (0 to 1) at `p` on the way: they sit down first when their rig can."""
+    return (_ease(max(0.0, 2.0 * p - 1.0)), min(2.0 * p, 2.0 - 2.0 * p)) if sits else (_ease(p), 0.0)
 
 
 def _midpoint(beat):
@@ -110,28 +161,31 @@ def _midpoint(beat):
 def state_at(data, timeline, t):
     """Every actor's place, heading and pose layers, and every prop's place, holder and action values, at `t`.
 
-    An actor is `{"position": [x, y], "heading": deg, "layers": [(action id, 0-1)]}`: layers are posed in order,
-    so the arm's carry stays over the legs' sit. What it is playing of its own lies over them all; once played it
-    lies under them, so its last pose stands until another beat moves the same parts. A prop is
-    `{"heldBy": actor or None, "position": [x, y, z] or None (its placement), "heading": deg or None,
-    "actions": {id: 0-1}}`.
+    An actor is `{"position": [x, y], "up": meters above the ground, "heading": deg, "tip": tip or None,
+    "layers": [(action id, 0-1)]}`: layers are posed in order, so the arm's carry stays over the legs' sit. What it is
+    playing of its own lies over them all; once played it lies under them, so its last pose stands until another beat
+    moves the same parts. Its `tip` is as in a placement, with the `share` of the way it has come while it lies down or
+    gets up. A prop is `{"heldBy": actor or None, "position": [x, y, z] or None (its placement), "heading": deg or None,
+    "tip": tip or None, "actions": {id: 0-1}}`: held upright, and put down the way it lay.
     """
     anchors = {anchor["id"]: anchor for anchor in data.get("anchors") or []}
     actors = {}
     props = {}
     placed = {placement["slug"]: placement for placement in data.get("placements") or []}
+    can = {asset["slug"]: asset.get("actions") or [] for asset in data.get("assets") or []}
 
     def actor_of(slug):
         if slug not in actors:
             placement = placed[slug]
-            actors[slug] = {"position": [float(placement["position"][0]), float(placement["position"][1])],
-                            "heading": float(placement.get("rotationDeg") or 0.0), "turn": None, "seated": 0.0, "reach": None,
-                            "walk": None, "holding": None, "reading": False, "acts": {}}
+            x, y, up = (float(value) for value in placement["position"])
+            actors[slug] = {"position": [x, y], "up": up, "heading": float(placement.get("rotationDeg") or 0.0), "turn": None,
+                            "tip": placement.get("tip"), "tipped": 1.0 if placement.get("tip") else 0.0, "seated": 0.0,
+                            "reach": None, "walk": None, "holding": None, "reading": False, "acts": {}}
         return actors[slug]
 
     def prop_of(slug):
         if slug not in props:
-            props[slug] = {"heldBy": None, "position": None, "heading": None, "actions": {}}
+            props[slug] = {"heldBy": None, "position": None, "heading": None, "tip": (placed.get(slug) or {}).get("tip"), "actions": {}}
         return props[slug]
 
     # Everything a beat moves is in the state from the start, so an earlier frame puts it back.
@@ -163,14 +217,28 @@ def state_at(data, timeline, t):
             if t >= arriving:
                 _turn_to(actor, float(anchor.get("facingDeg") or 0.0), arriving)
             actor["position"] = [start[0] + (to[0] - start[0]) * p, start[1] + (to[1] - start[1]) * p] if running else list(to)
+            _go(actor, None, _height_at(anchor, actor["up"]), p)
+            # Whoever leaned straightens up as they set off.
+            actor["tipped"] *= 1.0 - _ease(_clamp((t - beat["start"]) / TURN_SECONDS))
             actor["walk"] = ((t - beat["start"]) / WALK_CYCLE_SECONDS) % 1.0 if running else None
-        elif kind == "sit":
+        elif kind in ("sit", "lie", "stand"):
+            lay = actor["tipped"] > 0.0
+            up = actor["up"]
             if anchor is not None:
-                actor["position"] = [float(anchor["position"][0]), float(anchor["position"][1])]
                 _turn_to(actor, float(anchor.get("facingDeg") or 0.0), beat["start"])
-            actor["seated"] = p
-        elif kind == "stand":
-            actor["seated"] = 1.0 - p
+                up = float(anchor["position"][2]) if kind == "lie" else _height_at(anchor, up)
+            elif kind == "stand" and lay:
+                # Off the bed or the table they lay on.
+                up = min(up, 0.0)
+            # To a seat they step at once; lying down and getting up take them there.
+            _go(actor, anchor, up, 1.0 if kind == "sit" and not lay else _ease(p))
+            if kind == "sit":
+                actor["seated"], actor["tipped"] = p, actor["tipped"] * (1.0 - _ease(p))
+            elif kind == "lie":
+                actor["tip"] = {"toward": beat.get("toward") or "back", "deg": 90.0}
+                actor["tipped"], actor["seated"] = (_ease(p), 1.0 - p) if actor["seated"] > 0.0 else _lying(p, "sit" in can[beat["actor"]])
+            else:
+                actor["tipped"], actor["seated"] = _lying(1.0 - p, "sit" in can[beat["actor"]]) if lay else (0.0, 1.0 - p)
         elif kind in ("pick_up", "place_on"):
             # Reach out over the first half, back over the second; the prop changes hands at the turn.
             actor["reach"] = (p * 2.0 if p < 0.5 else 2.0 - p * 2.0) if running else None
@@ -201,7 +269,11 @@ def state_at(data, timeline, t):
         elif actor["holding"]:
             layers.append(("carry", 0.0))
         layers += [(action, value) for action, value, playing in acts if playing]
-        out[slug] = {"position": actor["position"], "heading": _facing(actor, t), "layers": layers}
+        tip = {**actor["tip"], "deg": actor["tip"]["deg"] * actor["tipped"], "share": actor["tipped"]} if actor["tipped"] > 0.0 else None
+        out[slug] = {"position": actor["position"], "up": actor["up"], "heading": _facing(actor, t), "tip": tip, "layers": layers}
+    for prop in props.values():
+        if prop["heldBy"]:
+            prop["tip"] = None
     return {"actors": out, "props": props}
 
 
@@ -274,36 +346,105 @@ def _rest(root):
                 bone.scale = (1.0, 1.0, 1.0)
 
 
+def _reach(root):
+    """The box round the meshes under `root`, to the vertex and as they are posed, `(low, high)` in world space; None without any."""
+    import bpy
+    import numpy
+    from mathutils import Vector
+
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    lows, highs = [], []
+    for obj in _descendants(root):
+        posed = obj.evaluated_get(depsgraph) if obj.type == "MESH" else None
+        if posed is None or not len(posed.data.vertices):
+            continue
+        points = numpy.empty(3 * len(posed.data.vertices), dtype=numpy.float32)
+        posed.data.vertices.foreach_get("co", points)
+        matrix = numpy.array(posed.matrix_world)
+        points = points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
+        lows.append(points.min(axis=0))
+        highs.append(points.max(axis=0))
+    return (Vector(numpy.min(lows, axis=0)), Vector(numpy.max(highs, axis=0))) if lows else None
+
+
+def slope(ground, x, y, heading, size):
+    """The even surface nearest to the ground under a box of this size there: how much it rises per meter toward the box's
+    left and toward its back, and how far its middle is over the ground's own. Standard library only."""
+    c, s = math.cos(math.radians(heading)), math.sin(math.radians(heading))
+    here = ground(x, y)
+    left = back = over = 0.0
+    for u in SAMPLES:
+        for v in SAMPLES:
+            px, py = u * size["x"], v * size["y"]
+            most = STEEPEST_RISE * math.hypot(px, py)
+            off = _clamp(ground(x + px * c - py * s, y + px * s + py * c) - here, -most, most)
+            left, back, over = left + off * px, back + off * py, over + off
+    spread = len(SAMPLES) * sum(share * share for share in SAMPLES)
+    return left / (spread * size["x"] ** 2), back / (spread * size["y"] ** 2), max(0.0, over / len(SAMPLES) ** 2)
+
+
+def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False):
+    """Stand a model with the middle of the ground it covers at `spot`, `(x, y, height above the ground there)`, turned
+    to `heading` (degrees about Z).
+
+    `lift` is its root's height above its lowest point when it is upright, `size` its sizeMeters. One that leans or
+    lies (`tip`, as in a placement or a state) rests on whatever of it is lowest then; on the way down or up it is so
+    by its `share`, so nobody jumps at either end. What lies on a slope goes with it, and so does a cast member longer
+    than it is tall; everything else stands straight.
+    """
+    from mathutils import Matrix, Vector
+
+    x, y, up = spot
+    turn = Matrix.Rotation(math.radians(heading), 3, "Z")
+    height = up + (ground(x, y) if ground else 0.0)
+    flat = 1.0 if cast and max(size["x"], size["y"]) > size["z"] else min(1.0, tip["deg"] / 90.0) if tip else 0.0
+    # Up on a bed or in the air, the slope below is none of its business.
+    flat *= _clamp(1.0 - up / OFF_THE_GROUND_M)
+    if ground and flat > 0.0:
+        left, back, over = slope(ground, x, y, heading, tipped(size, tip)[0] if tip else size)
+        height += over * flat
+        turn = turn @ Vector((0.0, 0.0, 1.0)).rotation_difference(Vector((-left * flat, -back * flat, 1.0))).to_matrix()
+    rest = Vector((0.0, 0.0, lift))
+    if tip:
+        axis, way = TIPS[tip["toward"]]
+        fallen = Matrix.Rotation(way * math.radians(tip["deg"]), 3, axis.upper())
+        # Measured before it is turned, so it lies the same whichever way it faces.
+        root.location, root.rotation_euler = (0.0, 0.0, 0.0), fallen.to_euler()
+        low, high = _reach(root) or (Vector(), Vector())
+        rest = rest.lerp(Vector((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, -low.z)), tip.get("share", 1.0))
+    root.location = Vector((x, y, height)) + turn @ rest
+    root.rotation_euler = (turn @ fallen if tip else turn).to_euler()
+
+
 def apply(state, roots, bases, sizes, ground=None):
     """Pose the scene for `state` in Blender.
 
-    `roots` maps a slug to its model's root; `bases` to where the stage stood it, `{"location": (x, y, z),
-    "rotation": degrees about Z, "ground": its root's height above its placement (the grounding)}`; `sizes`
+    `roots` maps a slug to its model's root; `bases` to where the stage stood it, had it been upright, `{"location":
+    (x, y, z), "rotation": degrees about Z, "ground": its root's height above its placement (the grounding)}`; `sizes`
     to its sizeMeters. `ground(x, y)` is how high the ground is there (level at 0 without it): whoever moves
     stays on it. A prop the beats have not moved goes back to its base, so any frame can come first.
     """
     import bpy
     from mathutils import Vector
 
-    def rise(x, y):
-        return ground(x, y) if ground else 0.0
-
     for slug, actor in state["actors"].items():
         root = roots.get(slug)
         if root is None:
             continue
         _rest(root)
-        stood, (x, y) = bases[slug]["location"], actor["position"]
-        root.location = (x, y, stood[2] - rise(stood[0], stood[1]) + rise(x, y))
-        root.rotation_euler = (0.0, 0.0, math.radians(actor["heading"]))
         for action_id, value in actor["layers"]:
             _seek(root, action_id, value)
+        put(root, (*actor["position"], actor["up"]), actor["heading"], bases[slug]["ground"], sizes[slug], actor["tip"], ground, cast=True)
     bpy.context.view_layer.update()
     for slug, prop in state["props"].items():
         root = roots.get(slug)
         if root is None:
             continue
         _rest(root)
+        for action_id, value in prop["actions"].items():
+            _seek(root, action_id, value)
+        lift = bases[slug]["ground"]
         holder = state["actors"].get(prop["heldBy"]) if prop["heldBy"] else None
         hand = _named(roots[prop["heldBy"]], HAND) if holder and roots.get(prop["heldBy"]) else None
         if hand is not None:
@@ -313,12 +454,8 @@ def apply(state, roots, bases, sizes, ground=None):
             root.location = middle - Vector((0.0, 0.0, height / 2.0))
             root.rotation_euler = (0.0, 0.0, math.radians(holder["heading"]))
         elif prop["position"] is not None:
-            x, y, z = prop["position"]
-            root.location = (x, y, z + bases[slug]["ground"] + rise(x, y))
-            root.rotation_euler = (0.0, 0.0, math.radians(prop["heading"] or 0.0))
+            put(root, prop["position"], prop["heading"] or 0.0, lift, sizes[slug], prop["tip"], ground)
         else:
-            root.location = bases[slug]["location"]
-            root.rotation_euler = (0.0, 0.0, math.radians(bases[slug]["rotation"]))
-        for action_id, value in prop["actions"].items():
-            _seek(root, action_id, value)
+            x, y, z = bases[slug]["location"]
+            put(root, (x, y, z - lift - (ground(x, y) if ground else 0.0)), bases[slug]["rotation"], lift, sizes[slug], prop["tip"], ground)
     bpy.context.view_layer.update()

@@ -77,9 +77,9 @@ it('tiles the timeline into Wide, Plan and Hero and frames the room as a pure fu
 
 const SHELL_SCRIPT = `
 import json, sys
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
 from kit import layout
-room = json.loads(sys.argv[2])
+room = json.loads(sys.argv[3])
 print(json.dumps({kind: layout.shell_boxes(room, kind) for kind in ("wide", "plan")}))
 `;
 
@@ -91,7 +91,7 @@ it('builds the plain room as floor, three walls with each door and window cut ou
       { wall: 'left', kind: 'window', offsetM: 0, widthM: 1.2, heightM: 1, sillM: 0.9 },
     ],
   };
-  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SHELL_SCRIPT, WORLD, JSON.stringify(room)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SHELL_SCRIPT, PY, WORLD, JSON.stringify(room)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
   const { wide, plan } = JSON.parse(stdout);
   const names = (boxes) => boxes.map((b) => b.name);
   expect(names(wide)).toContain('Ceiling');
@@ -114,7 +114,7 @@ it('leaves both openings of a transom (a window right above a door) empty', asyn
   // A wider window over part of the door's span on the right wall, to cut slices of different holes.
   const right = [{ wall: 'right', kind: 'door', offsetM: 0, widthM: 0.8, heightM: 2, sillM: 0 }, { wall: 'right', kind: 'window', offsetM: 0.3, widthM: 1, heightM: 0.3, sillM: 2.1 }];
   const room = { ...world.room, openings: [door, transom, ...right] };
-  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SHELL_SCRIPT, WORLD, JSON.stringify(room)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SHELL_SCRIPT, PY, WORLD, JSON.stringify(room)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
   const walls = JSON.parse(stdout).wide.filter((b) => / wall /.test(b.name));
   const span = (b) => {
     const back = b.name.startsWith('Back');

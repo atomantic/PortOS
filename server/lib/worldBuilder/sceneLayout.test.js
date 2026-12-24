@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { autoPlace, checkSceneLayout, placedBox, worldSceneSchema } from './sceneLayout.js';
+import { autoPlace, checkSceneLayout, worldSceneSchema } from './sceneLayout.js';
+import { placedBox } from './sceneBoxes.js';
 
 const room = { widthM: 4, depthM: 3, heightM: 2.5, cameraHeightM: 1.6, fovDeg: 50, shell: null };
 const asset = (slug, x, y, zz, type = 'object') => ({ slug, catalogId: `cat-${slug}`, name: slug, type, sizeMeters: { x, y, z: zz } });
@@ -7,7 +8,7 @@ const desk = asset('desk', 1.2, 0.6, 0.75);
 const lamp = asset('lamp', 0.2, 0.2, 0.5);
 const chair = asset('chair', 0.5, 0.5, 0.9);
 const layout = (placements, extra = {}) => ({ schema: 1, title: 'Room', room, assets: [desk, lamp, chair], placements, anchors: [], ...extra });
-const at = (slug, position, rotationDeg = 0) => ({ slug, position, rotationDeg });
+const at = (slug, position, rotationDeg = 0, tip = undefined) => ({ slug, position, rotationDeg, ...(tip && { tip }) });
 const codes = (data) => checkSceneLayout(data).map((f) => `${f.code}:${f.target}`);
 
 describe('autoPlace', () => {
@@ -104,6 +105,47 @@ describe('checkSceneLayout', () => {
     expect(placedBox(desk, at('desk', [0, 0, 0], 90)).max.map((n) => Number(n.toFixed(3)))).toEqual([0.3, 0.6, 0.75]);
     // Turned a quarter, the desk is 0.6 wide and fits where 1.2 would cross the wall.
     expect(codes(layout([at('desk', [1.65, 0, 0], 90), at('lamp', [0, 0, 0]), at('chair', [-1, 0, 0])]))).toEqual([]);
+  });
+
+  it('takes the room something needs as it lies, leans or stands on its head', () => {
+    const pole = asset('pole', 0.1, 0.2, 2);
+    const size = (toward, deg, rotationDeg = 0) => {
+      const { min, max } = placedBox(pole, at('pole', [0, 0, 0], rotationDeg, { toward, deg }));
+      expect(min[2]).toBe(0);
+      return max.map((n, i) => Number((n - min[i]).toFixed(3)));
+    };
+    expect(size('back', 90)).toEqual([0.1, 2, 0.2]);
+    expect(size('front', 90)).toEqual([0.1, 2, 0.2]);
+    expect(size('left', 90)).toEqual([2, 0.2, 0.1]);
+    expect(size('back', 90, 90)).toEqual([2, 0.1, 0.2]);
+    expect(size('right', 180)).toEqual([0.1, 0.2, 2]);
+    expect(size('right', 30)).toEqual([1.087, 0.2, 1.782]);
+
+    const scene = (...placements) => layout(placements, { assets: [desk, lamp, pole] });
+    const [deskAt, lampAt] = [at('desk', [0, 1, 0]), at('lamp', [-1.5, 0, 0])];
+    // Upright it fits this close to the wall; lying across, it goes through.
+    expect(codes(scene(deskAt, lampAt, at('pole', [1.6, 0, 0])))).toEqual([]);
+    expect(codes(scene(deskAt, lampAt, at('pole', [1.6, 0, 0], 0, { toward: 'left', deg: 90 })))).toEqual(['OUT_OF_ROOM:pole']);
+    // What stands on something lying stands on the side of it that is up.
+    const down = at('pole', [0, -0.5, 0], 90, { toward: 'back', deg: 90 });
+    expect(codes(scene(deskAt, at('lamp', [0.5, -0.5, 0.2]), down))).toEqual([]);
+    expect(codes(scene(deskAt, at('lamp', [0.5, -0.5, 2]), down))).toEqual(['FLOATING:lamp']);
+  });
+
+  it('knows what really passes through each other: a gap between two turned or leaning things is a gap', () => {
+    const [ladder, crate, plank] = [asset('ladder', 0.5, 0.1, 2), asset('crate', 0.6, 0.6, 0.6), asset('plank', 2, 0.2, 0.1)];
+    const between = (...placements) => codes({ ...layout(placements, { assets: [ladder, crate, plank] }), room: { ...room, outdoors: true } });
+    const [away, off] = [at('plank', [9, 0, 0]), at('ladder', [-9, 0, 0])];
+    // It leans back over the crate and clear of it, unless the crate stands right behind its foot.
+    const leaning = at('ladder', [0, -0.5, 0], 0, { toward: 'back', deg: 30 });
+    expect(between(away, leaning, at('crate', [0, 0, 0]))).toEqual([]);
+    expect(between(away, leaning, at('crate', [0, -0.6, 0]))).toEqual(['OVERLAP:ladder+crate']);
+    // Set askew, their outlines overlap from above although they stand apart.
+    expect(between(off, at('plank', [0, 0, 0], 45), at('crate', [0.7, -0.4, 0]))).toEqual([]);
+    expect(between(off, at('plank', [0, 0, 0], 45), at('crate', [0.6, 0.6, 0]))).toEqual(['OVERLAP:plank+crate']);
+    // One fully inside another goes through it all the same.
+    const inside = { ...layout([at('desk', [0, 0, 0]), at('lamp', [0, 0, 0], 30)], { assets: [desk, lamp] }), room: { ...room, outdoors: true } };
+    expect(codes(inside)).toEqual(['OVERLAP:desk+lamp']);
   });
 
   it('checks anchors: inside the room, declared once, on a placed asset', () => {

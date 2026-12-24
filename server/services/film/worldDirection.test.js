@@ -151,9 +151,9 @@ it('finds direction that cannot be shot', () => {
 
 const LIGHT_SCRIPT = `
 import json, sys
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
 from kit import layout
-data = json.loads(sys.argv[2])
+data = json.loads(sys.argv[3])
 out = {}
 for outdoors in (False, True):
     for mood in [None] + list(layout.LIGHTING):
@@ -165,7 +165,7 @@ print(json.dumps(out))
 `;
 
 it('keeps every mood readable: enough light to see by and never so much that white burns out, in a room of any size and in the open air', async () => {
-  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', LIGHT_SCRIPT, WORLD, JSON.stringify(beatScene())], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', LIGHT_SCRIPT, WORLD, PY, JSON.stringify(beatScene())], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
   for (const [name, lit] of Object.entries(JSON.parse(stdout))) {
     const [where, mood, scale] = name.split('/');
     const floor = 30 * scale ** 2;
@@ -275,8 +275,13 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
   const reader = (kind) => ({ kind, subject: 'reader' });
   // A room as small as this one leaves no 2.6 m for a 40 mm lens, whichever way the camera looks.
   const small = { ...scene, beats: [], room: { ...scene.room, widthM: 3, depthM: 3 }, placements: scene.placements.map((p) => (p.slug === 'reader' ? { ...p, position: [0, 0.3, 0], rotationDeg: 180 } : p)) };
+  const laid = (slug, tip) => ({ ...field, placements: field.placements.map((p) => (p.slug === slug ? { ...p, tip } : p)) });
   const cases = {
     open: { data: field, entry: reader('medium') },
+    asleep: { data: laid('reader', { toward: 'back', deg: 90 }), entry: reader('medium') },
+    asleepFace: { data: laid('reader', { toward: 'back', deg: 90 }), entry: reader('close_up') },
+    fallen: { data: laid('chair', { toward: 'left', deg: 90 }), entry: { kind: 'medium', subject: 'chair' } },
+    lyingDown: { data: { ...field, beats: [{ kind: 'lie', actor: 'reader', start: 0.5 }] }, entry: reader('medium') },
     shelf: { data: field, entry: reader('medium'), boxes: [shelf] },
     shelfClose: { data: field, entry: reader('close_up'), boxes: [shelf] },
     turning: { data: { ...field, beats: [{ kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 0 }] }, entry: reader('medium') },
@@ -334,15 +339,28 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
   expect(out.smallLens.kept[0].lens).toBe(out.smallLens.asked[0].lens);
   // Someone who lies down is looked at where their face is now.
   expect(out.lying.kept[0].target.map((n) => n.toFixed(6))).toEqual(['-2.000000', '-1.800000', '0.200000']);
+  // Someone on their back is filmed from beside them and from above, aimed along the body that lies there: the face
+  // is where the head has come to (the reader faces -Y, so it is behind them), and the whole of them is off the ground by their depth.
+  const [body, face] = [out.asleep.kept[0], out.asleepFace.kept[0]];
+  expect(Math.abs(from(body)[0])).toBeGreaterThan(Math.abs(from(body)[1]));
+  expect(from(body)[2]).toBeGreaterThan(0.3);
+  expect(body.target[2]).toBeCloseTo(0.15, 6);
+  expect(face.target[1] - body.target[1]).toBeGreaterThan(0.3);
+  // As they lie down (in a second, looked at eight times) the camera goes up with it, not all at once.
+  const rises = out.lyingDown.kept.map((cam) => (Math.asin(from(cam)[2] / Math.hypot(...from(cam))) * 180) / Math.PI);
+  expect(rises.at(-1) - rises[0]).toBeGreaterThan(15);
+  expect(Math.max(...rises.slice(1).map((rise, i) => Math.abs(rise - rises[i])))).toBeLessThan(7);
+  // A chair on its side is looked at where its middle is now, half its width off the ground.
+  expect(out.fallen.kept[0].target).toEqual([2, 0.5, 0.25]);
   // No shoulder to look over: the wide view, as before.
   expect(out.nobody.view).toBeNull();
 }, PY_TEST_TIMEOUT_MS);
 
 const MOVE_SCRIPT = `
 import json, sys
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
 from kit import layout
-data = json.loads(sys.argv[2])
+data = json.loads(sys.argv[3])
 out = {}
 for kind in ("wide", "plan", "hero"):
     for move in (None, "static", "pull_out"):
@@ -355,7 +373,7 @@ print(json.dumps(out))
 `;
 
 it('honors a directed lens and move on the whole-room framings, and keeps their own drift without one', async () => {
-  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', MOVE_SCRIPT, WORLD, JSON.stringify(beatScene())], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', MOVE_SCRIPT, WORLD, PY, JSON.stringify(beatScene())], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
   const out = JSON.parse(stdout);
   const same = ([a, b]) => JSON.stringify(a.location) === JSON.stringify(b.location);
   const away = ([camera]) => Math.hypot(...camera.location.map((v, i) => v - camera.target[i]));

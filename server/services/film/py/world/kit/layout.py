@@ -11,6 +11,8 @@ import math
 import os
 from types import SimpleNamespace
 
+from portos_film.actions import tipped
+
 SENSOR_MM = 36.0
 WALL_THICK_M = 0.05
 SHOTS = (("wide", "Wide"), ("plan", "Plan"), ("hero", "Hero"))
@@ -97,6 +99,8 @@ FRAMINGS = {"medium": (40.0, 1.3, 25.0), "close_up": (60.0, 0.5, 15.0), "dolly":
 PERSON_M, LONG_SHARE, SMALLEST_M = 1.7, 0.6, 0.25
 # A close-up holds a wide face too: at least this many times what its eyes span.
 EYES_SPAN = 1.2
+# A prop this long fills the frame as FRAMINGS has it; a smaller one is filmed from as much nearer, down to the smallest.
+PROP_M, SMALLEST_PROP_M = 0.6, 0.1
 # Of a large prop the frame holds at least this share of its longest side.
 PROP_SHARE = {"medium": 1.3, "close_up": 0.6, "dolly": 1.5}
 MOVE_SCALE = {"static": (1.0, 1.0), "push_in": (1.15, 0.8), "pull_out": (0.8, 1.15)}
@@ -108,6 +112,8 @@ SEATED_DROP = 0.25
 HELD_REACH_M, HELD_SHARE = 0.3, 0.6
 # A thing is looked at from where someone standing has their eyes, at most this steeply down or up.
 STANDING_EYES_M, STEEPEST_DOWN, STEEPEST_UP = 1.5, 20.0, 15.0
+# Someone tipped farther than this lies: filmed from a little above, and from beside them, not from their feet.
+LYING_DEG = 45.0
 # How far inside the walls and below the ceiling a camera stays, and how far off the ground.
 WALL_MARGIN_M = 0.15
 LOWEST_CAMERA_M = 0.2
@@ -122,6 +128,14 @@ def _size(data, slug):
     return None
 
 
+def _placed(data, slug):
+    """`(asset, placement)`, the asset with the size it has as it stands, leans or lies there; None for what the scene does not have."""
+    asset, placement = _size(data, slug), next((p for p in data.get("placements") or [] if p["slug"] == slug), None)
+    if asset and placement and placement.get("tip"):
+        asset = {**asset, "sizeMeters": tipped(asset["sizeMeters"], placement["tip"])[0]}
+    return asset, placement
+
+
 def stage_area(data):
     """What a shot of the whole scene frames, `{center: (x, y), width, depth, height}`: the room, or in the
     open air the part of it where things stand and happen."""
@@ -132,7 +146,7 @@ def stage_area(data):
     # Each spot as (x, y, radius, top).
     spots = [(a["position"][0], a["position"][1], 0.5, a["position"][2]) for a in data.get("anchors") or []]
     for placement in data.get("placements") or []:
-        asset = _size(data, placement["slug"])
+        asset, _placement = _placed(data, placement["slug"])
         if asset is None or placement["slug"] == room.get("shell"):
             continue
         size, (x, y, z) = asset["sizeMeters"], placement["position"]
@@ -156,9 +170,10 @@ def _spot(asset, face, place):
 
 
 def focus(data, state, slug, face=False, place=None):
-    """`{point: [x, y, z], heading, asset, spot}`: where `slug` is at this moment (`state` from portos_film/actions.state_at,
-    or None), the point on it a camera looks at (`spot` is that point on the asset itself), and the way it faces
-    (degrees, 0 toward -Y). `face` looks a cast member in the eyes, else at the chest."""
+    """`{point: [x, y, z], heading, front, lies, asset, spot}`: where `slug` is at this moment (`state` from portos_film/actions.state_at,
+    or None), the point on it a camera looks at (`spot` is that point on the asset itself), the way it faces (degrees, 0
+    toward -Y), the side it is best seen from and how far a cast member has lain down (0 to 1). `face` looks a cast
+    member in the eyes, else at the chest."""
     place = place or setting(data["room"])
     asset = _size(data, slug)
     placement = next((p for p in data.get("placements") or [] if p["slug"] == slug), None)
@@ -168,10 +183,10 @@ def focus(data, state, slug, face=False, place=None):
     actors = (state or {}).get("actors") or {}
     prop = ((state or {}).get("props") or {}).get(slug)
     x, y, z = placement["position"]
-    heading = float(placement.get("rotationDeg") or 0.0)
+    heading, tip = float(placement.get("rotationDeg") or 0.0), placement.get("tip")
     if slug in actors:
-        (x, y), heading = actors[slug]["position"], actors[slug]["heading"]
-        z -= asset["sizeMeters"]["z"] * SEATED_DROP * _seated(actors[slug])
+        (x, y), heading, tip = actors[slug]["position"], actors[slug]["heading"], actors[slug]["tip"]
+        z = actors[slug]["up"] - asset["sizeMeters"]["z"] * SEATED_DROP * _seated(actors[slug])
     elif prop and prop.get("heldBy") in actors:
         holder, tall = actors[prop["heldBy"]], _size(data, prop["heldBy"])["sizeMeters"]["z"]
         heading = holder["heading"]
@@ -180,11 +195,19 @@ def focus(data, state, slug, face=False, place=None):
         spot = (0.0, 0.0, 0.0)
         point = [x + fx * HELD_REACH_M * tall / PERSON_M, y + fy * HELD_REACH_M * tall / PERSON_M,
                  tall * (HELD_SHARE - SEATED_DROP * _seated(holder)) + place.ground(x, y)]
-        return {"point": point, "heading": heading, "asset": asset, "spot": spot}
+        return {"point": point, "heading": heading, "front": heading, "lies": 0.0, "asset": asset, "spot": spot}
     elif prop and prop.get("position"):
         (x, y, z), heading = prop["position"], prop.get("heading") or 0.0
+    front, lies = heading, 0.0
+    if tip:
+        size, moved = tipped(asset["sizeMeters"], tip)
+        asset, spot, lies = {**asset, "sizeMeters": size}, moved(spot), min(1.0, tip["deg"] / 90.0) if asset["type"] == "character" else 0.0
+        if lies * 90.0 > LYING_DEG and tip["toward"] in ("front", "back"):
+            # From whichever side of them is toward the open front, where the cameras have room.
+            front = min((heading + 90.0, heading - 90.0), key=lambda side: apart(side, 0.0))
     (fx, fy), (sx, sy, sz) = _front(heading), spot
-    return {"point": [x - fy * sx - fx * sy, y + fx * sx - fy * sy, z + sz + place.ground(x, y)], "heading": heading, "asset": asset, "spot": spot}
+    return {"point": [x - fy * sx - fx * sy, y + fx * sx - fy * sy, z + sz + place.ground(x, y)], "heading": heading, "front": front,
+            "lies": lies, "asset": asset, "spot": spot}
 
 
 def _seated(actor):
@@ -197,7 +220,8 @@ def _anchor_focus(data, anchor_id, place):
         return None
     x, y, z = anchor["position"]
     # A standing spot on the floor is looked at chest high; a spot on a surface, at the surface.
-    return {"point": [x, y, (z if z > 0.05 else 1.2) + place.ground(x, y)], "heading": float(anchor.get("facingDeg") or 0.0),
+    facing = float(anchor.get("facingDeg") or 0.0)
+    return {"point": [x, y, (z if z > 0.05 else 1.2) + place.ground(x, y)], "heading": facing, "front": facing, "lies": 0.0,
             "asset": None, "spot": (0.0, 0.0, 0.0)}
 
 
@@ -232,7 +256,7 @@ def held_height(asset, kind, place):
         return fit
     longest = max(asset["sizeMeters"].values())
     if asset["type"] != "character":
-        return max(fit, PROP_SHARE[kind] * longest)
+        return max(fit * min(1.0, max(SMALLEST_PROP_M, longest) / PROP_M), PROP_SHARE[kind] * longest)
     fit *= max(SMALLEST_M, asset["sizeMeters"]["z"], LONG_SHARE * longest) / PERSON_M
     return max(fit, EYES_SPAN * place.faces[asset["slug"]][3]) if kind == "close_up" and asset["slug"] in place.faces else fit
 
@@ -249,12 +273,12 @@ def body_toward(subject, side):
 
 
 def _looking_down(subject, distance, place):
-    """How steeply a camera at this distance looks down (degrees): level at a cast member, and at a thing from where someone standing has their eyes."""
-    if subject["asset"] is not None and subject["asset"]["type"] == "character":
-        return 0.0
+    """How steeply a camera at this distance looks down (degrees): level at a cast member, and from where someone standing has their eyes at
+    a thing or someone who lies."""
+    share = subject["lies"] if subject["asset"] is not None and subject["asset"]["type"] == "character" else 1.0
     x, y, z = subject["point"]
     lift = max(-1.0, min(1.0, (STANDING_EYES_M - (z - place.ground(x, y))) / distance))
-    return max(-STEEPEST_UP, min(STEEPEST_DOWN, math.degrees(math.asin(lift))))
+    return share * max(-STEEPEST_UP, min(STEEPEST_DOWN, math.degrees(math.asin(lift))))
 
 
 def _front(heading):
@@ -312,7 +336,7 @@ def _directed(data, entry, t, aspect, state, clip_end, place):
     else:
         half = held_height(subject["asset"], kind, place) / 2.0 * scale
         distance = half / _tan_half_height(lens, aspect)
-        side = view.get("side", subject["heading"] + FRAMINGS[kind][2])
+        side = view.get("side", subject["front"] + FRAMINGS[kind][2])
         down = _looking_down(subject, distance, place)
         up = math.radians(down + lift)
         away = distance + view.get("body", body_toward(subject, side))
@@ -321,7 +345,7 @@ def _directed(data, entry, t, aspect, state, clip_end, place):
         location = _inside(data["room"], (tx + fx * back * math.cos(up), ty + fy * back * math.cos(up), tz + back * math.sin(up)), place, lowest)
         dx, dy, dz = location[0] - tx, location[1] - ty, location[2] - tz
         stands = max(1e-3, math.hypot(dx, dy, dz))
-        misses = {"turn": abs(apart(math.degrees(math.atan2(dx, -dy)), subject["heading"]) - FRAMINGS[kind][2]),
+        misses = {"turn": abs(apart(math.degrees(math.atan2(dx, -dy)), subject["front"]) - FRAMINGS[kind][2]),
                   "tilt": abs(math.degrees(math.asin(dz / stands)) - down), "larger": max(0.0, away / stands - 1.0)}
         if subject["asset"] is not None and subject["asset"]["type"] == "character":
             # Up against a wall the frame is smaller: it loses the feet, not the head.
@@ -522,8 +546,7 @@ def lights(data, place=None):
     mood = lighting.get("preset")
     world, out = _open_air_lights(data, lighting) if room.get("outdoors") else _room_lights(room, lighting, place)
     for index, lamp in enumerate(lighting.get("practicals") or []):
-        asset = _size(data, lamp["slug"])
-        placement = next((p for p in data.get("placements") or [] if p["slug"] == lamp["slug"]), None)
+        asset, placement = _placed(data, lamp["slug"])
         if asset is None or placement is None:
             continue
         lamp_watts, lamp_temp = LIGHTING[mood]["lamp"]

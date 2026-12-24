@@ -39,10 +39,7 @@ const beatLine = (beat) => {
 
 function motionLines(data) {
   return [
-    'Anchors (id, label, position, the way a figure there faces, the asset it belongs to):',
-    ...(data.anchors.length
-      ? data.anchors.map((a) => `- ${a.id}: ${a.label}, at [${a.position.map(fixed).join(', ')}], facing ${a.facingDeg}${a.slug ? `, on ${a.slug}` : ''}`)
-      : ['- none yet: assemble the scene first, so walks and put-downs have somewhere to go.']),
+    ...(data.anchors.length ? [] : ['Without anchors, walks and put-downs have nowhere to go: the scene has to be arranged first.']),
     'What each asset\'s rig can play:',
     ...data.assets.map((a) => `- ${a.slug} (${a.type}): ${a.actions?.length ? a.actions.join(', ') : 'not rigged, so it cannot move'}`),
   ];
@@ -60,15 +57,16 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
     ...motionLines(context.data),
     '',
     'Beat kinds (times are seconds from the start of the scene; "seconds" is optional and has a default):',
-    `- {"kind":"walk_to","actor","anchor","start","speedMps"?}: the actor walks to the anchor and turns to its facing, at ${WALK_SPEED_MPS} m/s unless speedMps is given, so a walk lasts its distance over its speed (at least ${MIN_WALK_SECONDS} s). Plays walk.`,
-    `- {"kind":"sit","actor","anchor"?,"start","seconds"?}: sits where it stands, or steps to a seat anchor first (${BEAT_DEFAULT_SECONDS.sit} s). Plays sit.`,
-    `- {"kind":"stand","actor","start","seconds"?}: stands up from sitting (${BEAT_DEFAULT_SECONDS.stand} s).`,
+    `- {"kind":"walk_to","actor","anchor","start","speedMps"?}: the actor walks to the anchor and turns to its facing, at ${WALK_SPEED_MPS} m/s unless speedMps is given, so a walk lasts its distance over its speed (at least ${MIN_WALK_SECONDS} s). It goes down into the water to an anchor below 0 and up out of it to one at 0. Plays walk.`,
+    `- {"kind":"sit","actor","anchor"?,"start","seconds"?}: sits where it stands, or steps to a seat anchor first (${BEAT_DEFAULT_SECONDS.sit} s); whoever lies sits up. Plays sit.`,
+    `- {"kind":"lie","actor","anchor"?,"toward"?,"start","seconds"?}: lies down where it is, or on an anchor's surface such as a bed, on its back with its head away from where it faces, or toward "front", "left" or "right" (${BEAT_DEFAULT_SECONDS.lie} s).`,
+    `- {"kind":"stand","actor","anchor"?,"start","seconds"?}: gets up from sitting or lying (${BEAT_DEFAULT_SECONDS.stand} s), where it is or at an anchor, such as one beside the bed.`,
     `- {"kind":"pick_up","actor","prop","start","seconds"?}: reaches for the prop and takes it in its right hand (${BEAT_DEFAULT_SECONDS.pick_up} s). Plays reach, then carry. One prop per actor.`,
     `- {"kind":"place_on","actor","prop","anchor","start","seconds"?}: puts the held prop down at a surface anchor (${BEAT_DEFAULT_SECONDS.place_on} s). Plays reach.`,
     `- {"kind":"read","actor","prop","start","seconds"?,"action"?}: holds the held prop up and plays its action (open unless named) for the beat, closing it at the end (${BEAT_DEFAULT_SECONDS.read} s).`,
     `- {"kind":"use","prop","action","start","seconds"?,"repeat"?,"reverse"?}: a prop plays one of its own actions, backward with reverse (${BEAT_DEFAULT_SECONDS.use} s, times repeat).`,
     `- {"kind":"act","actor","action","start","seconds"?,"repeat"?,"reverse"?}: the actor plays one of its own actions, such as talk, over its other beats (${BEAT_DEFAULT_SECONDS.act} s, times repeat). Repeat a short action like talk to fill the time. The pose an action ends in stays until another beat moves those parts, or until you play it with reverse.`,
-    'Rules: an actor is a placed character and a prop a placed object, named by slug; use only the actions their rigs list; an actor does one beat at a time, apart from act, and a prop is in one beat at a time, so start each beat after the ones before it end; a seated actor stands before it walks; an actor picks a prop up before it reads or puts it down; walk only to anchors that exist. Leave natural pauses between beats so the action reads.',
+    'Rules: an actor is a placed character and a prop a placed object, named by slug; use only the actions their rigs list; an actor does one beat at a time, apart from act, and a prop is in one beat at a time, so start each beat after the ones before it end; whoever sits or lies stands before it walks; an actor picks a prop up before it reads or puts it down; walk only to anchors that exist. Leave natural pauses between beats so the action reads.',
     ...(current.length ? ['', 'The scene\'s beats now:', ...current.map(beatLine)] : ['', 'The scene has no beats yet.']),
     '',
     `The brief: ${context.brief}`,

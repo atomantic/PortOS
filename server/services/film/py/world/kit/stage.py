@@ -207,6 +207,7 @@ def build(ctx, data, kind):
 
     placed = {}
     bases = {}
+    sizes = {asset["slug"]: asset["sizeMeters"] for asset in data.get("assets") or []}
     # Each cast member's face parts, and where they are on the model unturned.
     looks = {asset["slug"]: [] for asset in data.get("assets") or [] if asset["type"] == "character"}
     faces = {}
@@ -231,10 +232,10 @@ def build(ctx, data, kind):
                 low, high = _bounds(root, face)
                 faces[placement["slug"]] = (*((low + high) / 2.0), max(high - low))
         lift = root.location.z
-        root.location = (x, y, lift + z + place.ground(x, y))
-        root.rotation_euler = (0.0, 0.0, math.radians(placement.get("rotationDeg") or 0.0))
+        heading = placement.get("rotationDeg") or 0.0
+        actions.put(root, (x, y, z), heading, lift, sizes.get(placement["slug"]), placement.get("tip"), place.ground, cast=placement["slug"] in looks)
         placed[placement["slug"]] = root
-        bases[placement["slug"]] = {"location": tuple(root.location), "rotation": placement.get("rotationDeg") or 0.0, "ground": lift}
+        bases[placement["slug"]] = {"location": (x, y, z + place.ground(x, y) + lift), "rotation": heading, "ground": lift}
         if placement["slug"] == room.get("shell"):
             parts = list(root.children_recursive)
             ground = land.height_over(parts + ([land.beyond(parts, collection)] if outdoors else []))
@@ -262,8 +263,7 @@ def build(ctx, data, kind):
     bpy.context.view_layer.update()
     place.faces, place.clear = faces, _clear(placed)
     place.seen = lambda slug: None if slug not in placed or looks.get(slug) == [] else _middle(placed[slug], looks.get(slug))
-    return SimpleNamespace(camera=camera, placed=placed, bases=bases, data=data, timeline=actions.plan(data), place=place,
-                           sizes={asset["slug"]: asset["sizeMeters"] for asset in data.get("assets") or []})
+    return SimpleNamespace(camera=camera, placed=placed, bases=bases, data=data, timeline=actions.plan(data), place=place, sizes=sizes)
 
 
 def state(stage, t):
