@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 
 const listFilmCuts = vi.hoisted(() => vi.fn());
 vi.mock('../../services/apiFilm.js', () => ({ createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts }));
-vi.mock('../../lib/router/index.js', () => ({ Link: ({ children }) => <a>{children}</a> }));
+vi.mock('../../lib/router/index.js', () => ({ Link: ({ children }) => <a>{children}</a>, useNavigate: () => vi.fn() }));
 
 const { default: FilmChapters } = await import('./FilmChapters.jsx');
 

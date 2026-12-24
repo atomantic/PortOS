@@ -14,7 +14,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
 import { filmCutName } from '../../lib/video/filmCutNames.js';
-import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
+import { latestTimelineRenders, renderShowsOlderCut } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
@@ -269,7 +269,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   return { project, overlaysPastEnd };
 }
 
-/** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History. */
+/** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History and whether the cut changed since. */
 export async function listFilmCuts(workId) {
   const [{ getWorkWithBody }, { loadHistory }, { listProjects }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
@@ -286,13 +286,17 @@ export async function listFilmCuts(workId) {
       return new Map();
     })
     : new Map();
+  const lastRender = (project) => {
+    const entry = renders.get(project.id);
+    return entry ? { lastRender: { historyId: entry.id, at: entry.createdAt, ...(renderShowsOlderCut(entry, project) ? { olderCut: true } : {}) } } : {};
+  };
   return cuts.map(project => ({
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
-    ...lastRenderOf(renders.get(project.id)),
+    ...lastRender(project),
     ...(reviews.has(renders.get(project.id)?.id) ? { review: reviews.get(renders.get(project.id).id) } : {}),
   }));
 }

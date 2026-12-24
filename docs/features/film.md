@@ -104,6 +104,9 @@ still or take. It only reads and calls no model.
 - Undo goes back 30 script edits. There is no redo, and saving clears the list.
 - In the Video Timeline, Undo goes back 30 edits of the cut, saved ones too.
   **Update cut** in Film, or a save from another tab, clears the list.
+- After **Update cut**, the last MP4 still shows the cut before the update. Film
+  marks it **Open older render** and offers **Render** until the new cut is
+  rendered.
 - A shot you remove, or merge into its neighbor, leaves its looks, blocking and
   render jobs under its old name until you choose **Remove them**. The name is
   not used again.
