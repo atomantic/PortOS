@@ -91,7 +91,7 @@ describe('Blender film render style', () => {
 
   it('does not offer footage generation for mirrored Blender shots', () => {
     const project = blenderFilmProject({ scenes: [{ sceneId: 'scene-s010', order: 0, prompt: 'The stage wakes up.', visualLayer: 'code' }] });
-    const sceneMedia = { genScenes: {}, genVideoScenes: {}, planMissingFrames: vi.fn(() => []), planMissingVideos: vi.fn(() => ({ pending: [] })), renders: null, submittingRenders: 0 };
+    const sceneMedia = { genScenes: {}, genVideoScenes: {}, planMissingFrames: vi.fn(() => []), planMissingVideos: vi.fn(() => ({ pending: [], collectable: [] })), renders: null, submittingRenders: 0 };
     render(<GenerationActions project={project} videoSettings={{ settings: {}, framePinSaving: false, saving: false }} sceneMedia={sceneMedia} />);
     for (const button of screen.getAllByRole('button')) {
       expect(button).toBeDisabled();

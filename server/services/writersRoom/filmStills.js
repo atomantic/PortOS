@@ -234,14 +234,12 @@ export async function queueFilmStills(workId, input) {
   return { draftId: plan.draftId, mode: target.mode, model: target.model, jobs };
 }
 
+const stillExpectation = (shot, { work, active, characters, places }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places })) });
+
 /** This work's stills: see `listFilmShotJobs`. */
-export const listFilmStillJobs = workId => listFilmShotJobs(workId, 'image');
+export const listFilmStillJobs = workId => listFilmShotJobs(workId, 'image', stillExpectation);
 
 export const cancelQueuedFilmStills = workId => cancelQueuedFilmShotJobs(workId, 'image');
 
 /** Re-queue each shot's newest failed still; a shot with any picture now is skipped (see `retryFailedFilmShotJobs`). */
-export const retryFailedFilmStills = (workId, options) => retryFailedFilmShotJobs(
-  workId, 'image', hasUsableFilmPicture,
-  (shot, { work, active, characters, places }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places })) }),
-  options,
-);
+export const retryFailedFilmStills = workId => retryFailedFilmShotJobs(workId, 'image', hasUsableFilmPicture, stillExpectation);

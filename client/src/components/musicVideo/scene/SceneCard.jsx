@@ -23,7 +23,7 @@ import SceneHeaderControls from './SceneHeaderControls.jsx';
 import { ScenePromptField } from './ScenePromptField.jsx';
 import SceneVideoTakesSection from './SceneVideoTakesSection.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
-import { DOWNLOAD_FIELDS, normalizeSceneCardProps } from './sceneCardProps.js';
+import { CHECK_AGAIN_TITLE, DOWNLOAD_FIELDS, normalizeSceneCardProps } from './sceneCardProps.js';
 import { buildSceneRenderPlan } from './sceneCardRenderPlan.js';
 import { shotCardRequestProblem } from './SceneRenderInputs.jsx';
 import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
@@ -70,14 +70,14 @@ function SceneAboveBodyNotices({
   );
 }
 
-function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow, tierChoices, generateVideo, onRetryFrame, onRetryEndFrame }) {
+function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow, tierChoices, generateVideo, onCheckAgain, onRetryFrame, onRetryEndFrame }) {
   if (!failure) return null;
   const isVideo = failure.lane === 'video';
   const isEndFrame = !isVideo && failure.slot === 'end';
   return (
-    <div role="alert" className="mt-1 flex items-start gap-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1 text-xs text-port-error">
+    <div role="alert" className="mt-1 flex flex-wrap items-start gap-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1 text-xs text-port-error">
       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1 break-words">
+      <span className="min-w-0 flex-1 basis-40 break-words">
         {isVideo ? 'Video failed' : isEndFrame ? 'End frame render failed' : 'Frame failed'}: {failure.error}
         <FfmpegSettingsLink error={failure.error} />
         {(failure.mode || failure.model) && <span className="block text-port-text-muted" data-testid="scene-failure-backend">{[failure.mode, failure.model].filter(Boolean).join(' · ')}</span>}
@@ -87,6 +87,12 @@ function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow
           className="inline-flex min-h-[44px] shrink-0 items-center rounded border border-port-error/40 px-2 py-1 font-medium hover:bg-port-error/10 pointer-fine:sm:min-h-0">
           Open job
         </Link>
+      )}
+      {isVideo && onCheckAgain && (
+        <button type="button" onClick={onCheckAgain} title={CHECK_AGAIN_TITLE}
+          className="inline-flex min-h-[44px] shrink-0 items-center rounded border border-port-error/40 px-2 py-1 font-medium hover:bg-port-error/10 pointer-fine:sm:min-h-0">
+          Check again (no new charge)
+        </button>
       )}
       <button type="button"
         onClick={() => {
@@ -420,7 +426,7 @@ export default function SceneCard({
       <SceneFailureBanner
         failure={failure} renderBlocked={renderPlan.renderBlocked} videoRefusal={renderPlan.videoRefusal}
         sourceWindow={sourceWindow} tierChoices={renderPlan.tierChoices}
-        generateVideo={generateVideo} onRetryFrame={retryFrame} onRetryEndFrame={() => actions.onGenerateEndFrame?.(scene)}
+        generateVideo={generateVideo} onCheckAgain={media.hasPaidClip && !media.generatingVideo ? () => actions.onCollectVideo(scene) : null} onRetryFrame={retryFrame} onRetryEndFrame={() => actions.onGenerateEndFrame?.(scene)}
       />
     </div>
   );

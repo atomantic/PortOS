@@ -8,6 +8,8 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // real retry builder. Only the media queue and the project store are stubbed.
 const store = vi.hoisted(() => ({ jobs: new Map(), project: null }));
 const enqueueJob = vi.hoisted(() => vi.fn());
+const submitVideoGenJob = vi.hoisted(() => vi.fn(async () => ({ jobId: 'new-clip', status: 'queued' })));
+vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob }));
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(),
   listJobs: () => [...store.jobs.values()],
@@ -15,6 +17,11 @@ vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   transientRetryHoldUntil: (job) => (job.status === 'queued' && Number.isFinite(job.transientRetryAt) ? job.transientRetryAt : 0),
   getJob: (id) => store.jobs.get(id) || null,
   enqueueJob: (...args) => enqueueJob(...args),
+  checkRemoteRequestAgain: async (id) => {
+    if (!store.jobs.get(id)?.remoteRequest) return null;
+    store.jobs.get(id).status = 'queued';
+    return { jobId: id, position: 1, status: 'queued' };
+  },
   removeArchivedJob: (id) => store.jobs.delete(id),
   // The queue's own contract: cancel the waiting jobs that pass the kind/match filter.
   cancelQueuedJobs: async ({ kind, match } = {}) => {
@@ -30,10 +37,12 @@ vi.mock('../services/musicVideo/projects/projects.js', async (original) => ({
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: router } = await import('./musicVideo/render.js');
+const { default: scenesRouter } = await import('./musicVideoScenes.js');
 const { default: mediaJobsRouter } = await import('./mediaJobs.js');
 const app = express();
 app.use(express.json());
 app.use('/api/music-video', router);
+app.use('/api/music-video', scenesRouter);
 app.use('/api/media-jobs', mediaJobsRouter);
 app.use(errorMiddleware);
 
@@ -52,6 +61,7 @@ beforeEach(() => {
   store.jobs.clear();
   store.project = { id: 'p1', scenes: [{ sceneId: 's1', takes: [] }, { sceneId: 's2', takes: [] }] };
   enqueueJob.mockReset();
+  submitVideoGenJob.mockClear();
   enqueueJob.mockImplementation(async () => ({ jobId: 'new-job', position: 1, status: 'queued' }));
 });
 
@@ -90,6 +100,49 @@ describe('GET /scene-jobs?include=failed', () => {
 
   it('rejects an unknown include value', async () => {
     expect((await request(app).get('/api/music-video/p1/scene-jobs?include=everything')).status).toBe(400);
+  });
+});
+
+describe('a paid clip that never arrived (#26730)', () => {
+  const REQUEST = { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } };
+  const paid = (id, sceneId, params = {}, over = {}) => seed(id, { kind: 'video', ...REQUEST, musicVideo: { sceneId },
+    params: { mode: 'fal', musicVideoAuthoredPrompt: 'a lantern', musicVideoSpanSec: 4, ...params }, ...over });
+  const clip = (sceneId, body) => request(app).post(`/api/music-video/p1/scenes/${sceneId}/clip`).send(body);
+  const BATCH = { collect: 'first', mode: 'image', backend: 'fal', prompt: 'a lantern', sourceImageFile: 'f.png' };
+  beforeEach(() => {
+    const shot = (sceneId, over = {}) => ({ sceneId, prompt: 'a lantern', startSec: 0, endSec: 4, takes: [], ...over });
+    store.project = { id: 'p1', scenes: [shot('s1'), shot('s2', { prompt: 'a storm' }), shot('s3', { endSec: 9 }),
+      shot('s4', { takes: [{ takeId: 't1', kind: 'video', createdAt: '2026-12-01T10:30:00.000Z' }] })] };
+  });
+
+  it('is marked in the failed list only while it is the clip its shot asks for', async () => {
+    paid('same', 's1', {}, { completedAt: '2026-12-01T10:06:00.000Z' });
+    paid('older', 's1');
+    paid('other-text', 's2');
+    paid('other-length', 's3');
+    paid('newer-take', 's4');
+    const { failed } = (await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body;
+    expect(failed.filter((job) => job.collectable).map((job) => job.jobId)).toEqual(['same']);
+  });
+
+  it('is fetched by a batch without a paid request, and a changed shot gets one', async () => {
+    paid('same', 's1');
+    paid('other-text', 's2');
+    expect((await clip('s1', BATCH)).body).toMatchObject({ jobId: 'same', status: 'queued' });
+    expect(submitVideoGenJob).not.toHaveBeenCalled();
+    expect((await clip('s2', BATCH)).body).toMatchObject({ jobId: 'new-clip' });
+    expect(submitVideoGenJob).toHaveBeenCalledOnce();
+  });
+
+  it('is never paid for by a request that only fetches', async () => {
+    const res = await clip('s1', { collect: 'only' });
+    expect([res.status, res.body.code]).toEqual([409, 'CLIP_NOT_COLLECTABLE']);
+    const id = '10000000-0000-4000-8000-000000000000';
+    seed(id, { kind: 'video', params: { mode: 'fal' } });
+    const retry = await request(app).post(`/api/media-jobs/${id}/retry`).send({ collectOnly: true });
+    expect([retry.status, retry.body.code]).toEqual([409, 'CLIP_NOT_COLLECTABLE']);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(submitVideoGenJob).not.toHaveBeenCalled();
   });
 });
 

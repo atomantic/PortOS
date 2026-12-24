@@ -182,6 +182,8 @@ const musicVideoClipTargetSchema = z.object({
 
 export const musicVideoSceneClipRenderSchema = z.object({
   revisionId: z.string().min(1).max(200).optional(),
+  // Fetch the shot's paid clip that never arrived instead of rendering (#26730): `first` renders when there is none, `only` refuses.
+  collect: z.enum(['first', 'only']).optional(),
   // Draft or final clip (#16136): the shot's model renders at the project's tier
   // resolution unless the request names one; the take records the tier.
   tier: z.enum(MUSIC_VIDEO_RENDER_TIERS).optional(),

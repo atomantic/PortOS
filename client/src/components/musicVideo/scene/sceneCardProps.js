@@ -65,6 +65,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     frameProgress: pick(media, 'frameProgress', null),
     videoProgress: pick(media, 'videoProgress', null),
     videoJobs: pick(media, 'videoJobs', null),
+    hasPaidClip: pick(media, 'hasPaidClip', false),
     upscaleJobs: pick(media, 'upscaleJobs', []),
     falEnabled: pick(media, 'falEnabled', false),
     settingsSaving: pick(media, 'settingsSaving'),
@@ -108,6 +109,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     onGenerateFrame: pick(actions, 'onGenerateFrame'),
     onGenerateEndFrame: pick(actions, 'onGenerateEndFrame'),
     onGenerateVideo: pick(actions, 'onGenerateVideo'),
+    onCollectVideo: pick(actions, 'onCollectVideo', null),
     onContinueVideo: pick(actions, 'onContinueVideo'),
     onReloadCastMedia: pick(actions, 'onReloadCastMedia', null),
     onOpenPreview: pick(actions, 'onOpenPreview'),
@@ -134,5 +136,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
 
   return { position: pos, composition: comp, media: med, takes: tk, actions: act };
 }
+
+export const CHECK_AGAIN_TITLE = 'The provider accepted this clip, but it never arrived. Fetch it without paying again.';
 
 export { SECONDARY_BUTTON };

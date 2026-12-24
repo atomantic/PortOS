@@ -10,10 +10,11 @@ vi.mock('../services/socket', () => ({
   },
 }));
 const generateVideo = vi.fn();
+const getMusicVideoSceneJobs = vi.fn(async () => ({ jobs: [] }));
 vi.mock('../services/apiImageVideo.js', () => ({ generateVideo, generateImage: vi.fn() }));
 vi.mock('../services/apiMusicVideo.js', () => ({
   addMusicVideoSceneTake: vi.fn(),
-  getMusicVideoSceneJobs: vi.fn(async () => ({ jobs: [] })),
+  getMusicVideoSceneJobs,
   renderMusicVideoSceneFrame: vi.fn(async () => ({ status: 'queued', jobId: 'frame-job' })),
   renderMusicVideoSceneClip: (_id, _sceneId, body) => generateVideo(body),
 }));
@@ -54,6 +55,24 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     expect(result.current.videoSceneProgress.s0).toEqual({ progress: 0.5 });
     fire('video-gen:completed', { generationId: 'job-0' });
     expect(result.current.genVideoScenes.s0).toBeUndefined();
+  });
+
+  it('fetches the paid clips the server lists and asks it to look for others before it renders (#26730)', async () => {
+    getMusicVideoSceneJobs.mockResolvedValueOnce({ jobs: [], failed: [
+      { jobId: 'paid', lane: 'video', sceneId: 's0', slot: 'clip', status: 'failed', collectable: true },
+      { jobId: 'plain', lane: 'video', sceneId: 's1', slot: 'clip', status: 'failed' },
+    ] });
+    generateVideo.mockImplementation(async (body) => ({ status: 'queued', jobId: `job-${body.prompt ?? 'paid'}` }));
+    const { result } = renderMedia();
+    await flush();
+    const { pending, collectable } = result.current.planMissingVideos();
+    expect(collectable.map((s) => s.sceneId)).toEqual(['s0']);
+    expect(pending.map((s) => s.sceneId)).toEqual(['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']);
+    act(() => { result.current.generateMissingVideos(); });
+    await flush();
+    const bodies = generateVideo.mock.calls.map(([body]) => body);
+    expect(bodies[0]).toEqual({ collect: 'only' });
+    expect(bodies.slice(1).map((body) => [body.prompt, body.collect])).toEqual(pending.map((s) => [s.prompt, 'first']));
   });
 
   it('counts the clip requests still on their way to the queue', async () => {

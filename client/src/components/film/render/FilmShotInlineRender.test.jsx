@@ -19,6 +19,8 @@ vi.mock('../../../services/apiFilm', () => ({
   previewFilmClips: mocks.previewFilmClips,
   queueFilmClips: mocks.queueFilmClips,
 }));
+const collectPaidMediaJob = vi.hoisted(() => vi.fn(async (jobId) => ({ jobId })));
+vi.mock('../../../services/apiMediaJobs.js', () => ({ collectPaidMediaJob }));
 vi.mock('../../../services/apiImageVideo', () => ({
   listVideoModels: mocks.listVideoModels,
 }));
@@ -61,6 +63,16 @@ describe('FilmShotInlineRender', () => {
       skipped: [],
     });
     mocks.queueFilmClips.mockResolvedValue({ jobs: [{ jobId: 'clip-1', shotId: 'shot-18' }] });
+  });
+
+  it('fetches a paid clip that never arrived without opening the form that pays (#26730)', async () => {
+    const add = vi.fn();
+    const failed = new Map([['shot-18', { jobId: 'paid', status: 'failed', error: 'timed out', collectable: true }]]);
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable clipJobs={{ rendering: new Set(), failed, add }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again (no new charge)' }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith([{ jobId: 'paid', shotId: 'shot-18' }]));
+    expect(collectPaidMediaJob).toHaveBeenCalledExactlyOnceWith('paid', { silent: true });
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
   });
 
   it('previews and queues a single-shot still inline without leaving the Shot Studio', async () => {

@@ -8,18 +8,9 @@
 
 import { cancelQueuedJobs, canCheckAgain, getJob, listJobs, removeArchivedJob } from '../mediaJobQueue/index.js';
 import { retryMediaJob } from '../mediaJobRetry/retryMediaJob.js';
-import { isProjectSceneJob, listFailedSceneJobs, sceneJobSlot, sceneJobSlotKeys, sceneSlotKey } from './sceneJobs.js';
+import { hasNewerTake, isProjectSceneJob, listFailedSceneJobs, sceneJobSlotKeys, sceneSlotKey } from './sceneJobs.js';
 
 export const cancelQueuedSceneJobs = (projectId) => cancelQueuedJobs({ match: (job) => isProjectSceneJob(job, projectId) });
-
-const SLOT_TAKE_KIND = { start: 'image', end: 'endImage', clip: 'video', upscale: 'video' };
-
-// A take that landed after the job failed fills the slot already; re-rendering would pay twice for it.
-function hasNewerTake(scene, job, slot) {
-  const failedAt = Date.parse(job.completedAt || job.queuedAt || 0);
-  const kind = SLOT_TAKE_KIND[slot];
-  return (scene?.takes || []).some((take) => take.kind === kind && Date.parse(take.createdAt) > failedAt);
-}
 
 /**
  * Re-queue one failed (not canceled) render of each shot slot through the shared retry: a render that its provider
@@ -48,7 +39,7 @@ export async function retryFailedSceneJobs(project) {
     }
     skipped += older.length;
     const scene = scenes.get(sceneId);
-    if (inFlight.has(key) || !newest || !scene || hasNewerTake(scene, newest, sceneJobSlot(newest))) {
+    if (inFlight.has(key) || !newest || !scene || hasNewerTake(scene, newest)) {
       skipped += 1;
       continue;
     }

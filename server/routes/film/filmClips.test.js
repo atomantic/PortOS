@@ -291,6 +291,38 @@ describe('Film clips batch', () => {
     expect(await retry()).toMatchObject({ retried: 1, skipped: 0, jobs: [{ jobId: 'retry-job', retriedFrom: 'newer' }] });
   });
 
+  it('collects the paid clip of an unchanged shot, prices only the others and pays again for a changed shot (#26730)', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.settings = { videoGen: { fal: { apiKey: 'example-key' } } };
+    const input = { ...snapshot, lane: 'fal', model: 'fal-ai/minimax/hailuo-02/standard/image-to-video' };
+    const full = (await request(app).post(url(workId, '/preview')).send(input)).body;
+    await request(app).post(url(workId)).send(input);
+    const tagOf = (shotId) => state.submit.mock.calls.find(([body]) => body.filmShot.shotId === shotId)[0].filmShot;
+    const accepted = (id, shotId, expected = {}) => videoJob(id, 'failed', workId, snapshot, shotId, {
+      remoteRequest: { request: { requestId: id }, meta: {} },
+      params: { mode: 'fal', prompt: 'a lantern', filmShot: { ...tagOf(shotId), expected: { ...tagOf(shotId).expected, ...expected } } },
+    });
+    state.jobs = [accepted('paid', 'A1'), accepted('old-length', 'A2', { seconds: 9 }),
+      // A later render of the shot that the user canceled does not hide the paid one.
+      videoJob('canceled', 'canceled', workId, snapshot, 'A1')];
+    state.submit.mockClear();
+
+    const list = (await request(app).get(url(workId))).body.failed;
+    expect(list.map(({ jobId, status, collectable }) => [jobId, status, collectable]).sort()).toEqual([['old-length', 'failed', undefined], ['paid', 'failed', true]]);
+    const preview = (await request(app).post(url(workId, '/preview')).send(input)).body;
+    expect(preview.collect).toEqual([{ shotId: 'A1', heading: 'INT. LIGHTHOUSE - NIGHT', direction: 'Wide on the lamp room' }]);
+    expect(preview.shots.map((shot) => shot.shotId)).toEqual(['A2', 'A5']);
+    expect(preview.estimateUsd).toBeCloseTo(full.estimateUsd - full.shots[0].costUsd);
+
+    const queued = (await request(app).post(url(workId)).send(input)).body;
+    expect(queued).toMatchObject({ collected: 1, jobs: [{ jobId: 'paid', shotId: 'A1' }, { shotId: 'A2' }, { shotId: 'A5' }] });
+    expect(state.submit.mock.calls.map(([body]) => body.filmShot.shotId)).toEqual(['A2', 'A5']);
+
+    // The button of a single shot asks for a new clip.
+    const single = (await request(app).post(url(workId, '/preview')).send({ ...input, shotIds: ['A1'] })).body;
+    expect(single).toMatchObject({ count: 1, collect: [] });
+  });
+
   describe('Retry failed after the shot changed (#24979)', () => {
     const expectedJob = (id, workId, snapshot, shotId, expected, draftId = snapshot.draftVersionId) => {
       const job = videoJob(id, 'failed', workId, snapshot, shotId);

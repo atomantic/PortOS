@@ -6,6 +6,7 @@ import { videoHoldSchema } from './videoHolds.js';
 import { laneHoldSchema } from './laneHolds.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { jobLane } from './jobLane.js';
+import { continuesRemoteRequest } from './state.js';
 import { jobOrigin } from './jobOrigin.js';
 import { videoExecutionSchema, videoSegmentExecutionsSchema, videoSegmentReplayReceiptSchema } from './videoExecution.js';
 
@@ -196,6 +197,8 @@ export function sanitizeJob(job) {
     // Busy-provider requeues this job has used (transientRetry.js).
     ...(Number.isSafeInteger(job.transientAttempts) && job.transientAttempts > 0 ? { transientAttempts: job.transientAttempts } : {}),
     error: job.error,
+    // Its provider accepted the render, so Retry fetches it for no new charge.
+    ...(job.status === 'failed' && continuesRemoteRequest(job) ? { canCheckAgain: true } : {}),
     result: safeResult,
     ...(videoExecution.success ? { videoExecution: videoExecution.data } : {}),
     ...(videoExecutions.success ? { videoExecutions: videoExecutions.data } : {}),

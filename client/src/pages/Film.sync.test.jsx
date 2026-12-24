@@ -276,7 +276,7 @@ describe('Film changes made elsewhere', () => {
     open('/film/example/shot/pier', rendering());
     await waitFor(shotList);
     const clip = { shotId: 'cabin', number: 2, heading: 'INT. CABIN - DAY', direction: 'Close.', seconds: 6, clipSec: 6, prompt: 'A door opens.', promptAdditions: [], sentPrompt: 'A door opens.' };
-    const priced = { draftId: SAVED.id, lane: 'fal', model: 'fal-ai/example', count: 1, skipped: [{ shotId: 'pier', reason: 'already has a clip' }], unpriced: 0, estimateUsd: 0.6, shots: [{ ...clip, costUsd: 0.6 }] };
+    const priced = { draftId: SAVED.id, lane: 'fal', model: 'fal-ai/example', count: 1, skipped: [{ shotId: 'pier', reason: 'already has a clip' }], collect: [], unpriced: 0, estimateUsd: 0.6, shots: [{ ...clip, costUsd: 0.6 }] };
     const unpriced = { ...priced, lane: 'grok', model: null, unpriced: 1, estimateUsd: null, shots: [{ ...clip, costUsd: null }] };
     previewFilmClips.mockImplementation(async (_id, input) => (input.lane === 'grok' ? unpriced : priced));
 
@@ -300,7 +300,7 @@ describe('Film changes made elsewhere', () => {
     fireEvent.click(batch.getByRole('checkbox', { name: /without a price estimate/ }));
     expect(queueButton).toBeEnabled();
 
-    queueFilmClips.mockResolvedValueOnce({ draftId: SAVED.id, lane: 'grok', model: null, jobs: [{ jobId: 'clip-job', shotId: 'cabin' }] });
+    queueFilmClips.mockResolvedValueOnce({ draftId: SAVED.id, lane: 'grok', model: null, collected: 0, jobs: [{ jobId: 'clip-job', shotId: 'cabin' }] });
     fireEvent.click(queueButton);
     await waitFor(() => expect(queueFilmClips).toHaveBeenCalledWith('example', expect.objectContaining({ lane: 'grok', acceptUnpriced: true }), { silent: true }));
     await waitFor(() => expect(clipSpinner('cabin')).toBeInTheDocument());

@@ -20,7 +20,7 @@ import { musicVideoCreativeContext } from '../../lib/musicVideo/musicVideoCreati
 import { musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { slotTakeNote } from '../../lib/musicVideo/musicVideoTakeNote.js';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
-import { clipLengthShortfall, falSceneTake, runwaySceneTake, sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
+import { clipLengthShortfall, falSceneTake, runwaySceneTake, sceneRenderShot, shotRequestSpanSec } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { hostedClipBodyFields, hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
@@ -271,8 +271,9 @@ export async function applyMusicVideoSubmissionGuards({ body, params, prepared, 
   if (greybox && !body.sourceImageFile && !params.referenceImagePaths?.some((p) => basename(p) === greybox.reference.imageId)) {
     refuse(409, 'MUSIC_VIDEO_GREYBOX_CHANGED', 'The greybox capture changed while the shot was prepared. Submit again.');
   }
-  // The shot's own text, so a later Resume can tell whether this clip is still the one it asks for.
+  // The shot's own text and length, so a later Resume or batch can tell whether this clip is still the one it asks for.
   params.musicVideoAuthoredPrompt = body.prompt;
+  if (scene) params.musicVideoSpanSec = shotRequestSpanSec(scene, project.scenes);
   const composedAdditions = await composeShotPrompt({ body, params, project, scene, prepared, performance, backend, greybox });
   if (referencePromptPrefix) params.prompt = referencePromptPrefix + params.prompt;
   assertShotTiming({ params, scene, performance, prepared });
@@ -296,23 +297,15 @@ export async function applyMusicVideoSubmissionGuards({ body, params, prepared, 
  * (or the allowance's own code) so a retry never renders footage a fresh submit would refuse.
  */
 export async function assertMusicVideoRetryCurrent(job) {
-  const { musicVideo, shotInstruction, musicVideoDependencies } = job.params;
+  const { musicVideo } = job.params;
   if (musicVideo.coverArt) return;
   const stale = () => refuse(409, 'MUSIC_VIDEO_RETRY_STALE', 'This shot changed since the render failed. Render it again from its card.');
   const { getProject } = await import('./projects/projects.js');
   const project = await getProject(musicVideo.projectId);
   if (!project) return stale();
   if (musicVideo.productionRunId && project.productionRuns?.find((entry) => entry.id === musicVideo.productionRunId)?.status !== 'running') return stale();
-  const isVideo = job.kind === 'video';
   const allowance = musicVideoGenerationAllowance(project);
-  if (isVideo && !allowance.video) refuse(409, 'MUSIC_VIDEO_NO_VIDEO_TOOL', musicVideoNoVideoMessage(allowance, { remedy: true }));
-  const scene = musicVideo.sceneId ? project.scenes?.find((entry) => entry.sceneId === musicVideo.sceneId) : null;
-  if (musicVideo.sceneId && !scene) return stale();
-  if (musicVideoDependencies && musicVideoDependencyChanges(project, musicVideoDependencies).length) return stale();
-  if (!isVideo || !scene) return;
-  const interval = shotInstruction?.songInterval;
-  if ((musicVideo.expectedShot && sceneRenderShot(scene) !== musicVideo.expectedShot)
-    || (musicVideo.storyboardStill && (scene.referenceImageId !== musicVideo.storyboardStill
-      || sceneVisualLayer(scene, { layered: isLayeredComposition(project) }) !== 'footage'))
-    || (interval && (interval.startSec !== scene.startSec || interval.endSec !== scene.endSec))) stale();
+  if (job.kind === 'video' && !allowance.video) refuse(409, 'MUSIC_VIDEO_NO_VIDEO_TOOL', musicVideoNoVideoMessage(allowance, { remedy: true }));
+  const { renderFitsShot } = await import('./collectableClips.js');
+  if (!renderFitsShot(project, job)) stale();
 }

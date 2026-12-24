@@ -482,7 +482,7 @@ export const creativeDirectorPlanSchema = z.object({
 //               flips autonomy, retry re-runs just that step.
 // The user's answer for a scene that waits for a decision (services/creativeDirector/sceneHolds.js).
 export const creativeDirectorSceneActionSchema = z.object({
-  action: z.enum(['render-again', 'skip', 'use-clip']),
+  action: z.enum(['check-again', 'render-again', 'skip', 'use-clip']),
 }).strict();
 
 export const creativeDirectorPlanStepActionSchema = z.object({

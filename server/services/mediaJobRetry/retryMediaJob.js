@@ -11,7 +11,9 @@ import { checkRemoteRequestAgain, enqueueJob, removeArchivedJob } from '../media
 import { isRemoteMediaJob } from '../mediaJobQueue/remoteMediaJob.js';
 import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 
-/** `body` is the validated retry body (`{ params? }`). A Creative Director scene or plan step that waits for the render gets it. */
+export const CLIP_NOT_COLLECTABLE = 'The paid render can no longer be fetched. Render it again.';
+
+/** `body` is the validated retry body (`{ params?, collectOnly? }`); `collectOnly` refuses instead of rendering at a new charge. A Creative Director scene or plan step that waits for the render gets it. */
 export async function retryMediaJob(job, body) {
   const retried = await queueRetry(job, body);
   if (job.owner) {
@@ -32,6 +34,7 @@ async function queueRetry(job, body) {
     const again = await checkRemoteRequestAgain(job.id);
     if (again) return again;
   }
+  if (body.collectOnly) throw new ServerError(CLIP_NOT_COLLECTABLE, { status: 409, code: 'CLIP_NOT_COLLECTABLE' });
   const { keepArchived, ...retry } = await buildRetryJob(job, body);
   if (job.params?.musicVideo?.projectId) {
     const { assertMusicVideoRetryCurrent } = await import('../musicVideo/submissionGuards.js');
