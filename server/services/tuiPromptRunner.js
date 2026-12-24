@@ -103,6 +103,9 @@ const ONE_SHOT_PROMPT_WORK_EVIDENCE_MS = 2500;
  *   hook when the run fails. Pass `false` for a deliberate PROBE of a provider
  *   (the local-model benchmark): its failure is the caller's measurement, which
  *   it reports itself, not a provider incident for the autofixer to escalate.
+ * @param {boolean} [options.persistContent=true] — `false` for a run whose record
+ *   keeps no prompt or answer: the answer file is deleted once it is read, and a
+ *   failure does not quote the screen.
  * @returns {Promise<void>}
  */
 export async function executeTuiRun(options) {
@@ -249,7 +252,7 @@ function watchTuiSession(options, invocation, session) {
     startup.start();
     response.watchDeadline();
     session.onExit((event) => finishTuiExit({
-      runId, state, finish, detectTerminalRequestTimeout: recovery.detectTerminalRequestTimeout,
+      runId, state, finish, persistContent: options.persistContent, detectTerminalRequestTimeout: recovery.detectTerminalRequestTimeout,
       finishWithFallbackSignal: response.finishWithFallbackSignal,
     }, event));
   });

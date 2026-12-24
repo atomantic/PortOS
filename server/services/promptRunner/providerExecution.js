@@ -360,7 +360,7 @@ export async function executeProviderRunOnce({
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
       prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
-      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs, onRunReady, source, reportFailure,
+      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs, onRunReady, source, reportFailure, persistContent,
       apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
   }).finally(settleRun);
@@ -369,7 +369,7 @@ export async function executeProviderRunOnce({
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
   prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, allowFallback,
-  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs = 0, onRunReady, source, reportFailure, apiResponseFormat,
+  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs = 0, onRunReady, source, reportFailure, persistContent, apiResponseFormat,
 }) {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -553,7 +553,7 @@ function dispatchProviderRun({
       // `source` (e.g. 'pipeline-manuscript-completeness') labels the live,
       // interactive view this TUI run surfaces in the Shell page.
       import('../tuiPromptRunner.js')
-        .then(({ executeTuiRun }) => executeTuiRun({ runId, provider: providerForRun, prompt, screenshots, workspacePath: effectiveCwd, onData, onComplete, onReady: onRunReady, timeout: effectiveTimeout, label: source, reportFailure, ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }))
+        .then(({ executeTuiRun }) => executeTuiRun({ runId, provider: providerForRun, prompt, screenshots, workspacePath: effectiveCwd, onData, onComplete, onReady: onRunReady, timeout: effectiveTimeout, label: source, reportFailure, persistContent, ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }))
         .catch(safeReject);
     } else {
       safeReject(new Error(`Unsupported provider type: ${effectiveProvider.type}`));

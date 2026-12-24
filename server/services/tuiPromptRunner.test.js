@@ -1,6 +1,6 @@
 import { SELF_CLEARING_RESUBMIT_INTERVAL_MS, SELF_CLEARING_RESUBMIT_ECHO_MS } from '../test/fixtures/tuiTiming.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
@@ -2031,6 +2031,23 @@ describe('executeTuiRun', () => {
         exitCode: 2,
         error: expect.stringMatching(/TUI exited with code 2.*malformed/),
       }));
+    });
+
+    it.each([[0, null], [2, 'TUI exited with code 2']])('keeps no answer file and quotes no screen text for a private run that exits %i', async (exitCode, error) => {
+      const provider = { id: 'claude', type: 'tui', command: 'echo' };
+      const answerFile = join(runsTmpDirRef.current, 'run-private', 'tui-response.txt');
+      await mkdir(join(runsTmpDirRef.current, 'run-private'));
+      await writeFile(answerFile, 'An answer about a private story');
+      seedResponseFile('run-private', 'An answer about a private story');
+      const promise = executeTuiRun({ runId: 'run-private', provider, prompt: 'a prompt long enough', workspacePath: TEST_WORKSPACE, timeout: 60000, persistContent: false });
+      await flushAsync();
+
+      ptyInstances[0].emitData('a private story on the screen');
+      ptyInstances[0].emitExit({ exitCode });
+
+      await promise;
+      expect(runnerMocks.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({ exitCode, error }));
+      await expect(access(answerFile)).rejects.toMatchObject({ code: 'ENOENT' });
     });
   });
 
