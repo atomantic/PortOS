@@ -188,6 +188,14 @@ describe('buildAvatarBio', () => {
     expect(sections.whatIKnow).toBe('I design footbridges.');
   });
 
+  it('names the tone of the stored profile when SOUL.md states none', async () => {
+    getTraits.mockResolvedValue({ communicationProfile: { preferredTone: 'Dry and direct' } });
+    expect((await buildAvatarBio()).sections.howISpeak).toContain('Tone: Peer collaborator with sharp edges.');
+
+    for (const name of Object.keys(DOCS)) delete DOCS[name];
+    expect((await buildAvatarBio()).sections.howISpeak).toBe('Tone: Dry and direct.');
+  });
+
   it('flags hasVoiceTraits false when no communication profile is stored', async () => {
     const bio = await buildAvatarBio();
     expect(bio.hasVoiceTraits).toBe(false);
