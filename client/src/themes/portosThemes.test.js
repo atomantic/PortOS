@@ -122,32 +122,90 @@ const minimumCardSurface = (theme) => {
   return blendOver(card, floor, bg);
 };
 
+const RGB_STOP_RE = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)(?:\s+[\d.]+(?:%|px|rem|em))?$/;
+const GRADIENT_DIRECTION_RE = /^(?:\d+(?:\.\d+)?(?:deg|rad|grad|turn)|to\s+(?:top|bottom|left|right)(?:\s+(?:top|bottom|left|right))?)$/i;
+
+const splitTopLevelCommas = (value) => {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const ch = value[index];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth < 0) {
+        throw new Error(`Unbalanced parentheses in CSS value: ${value}`);
+      }
+    } else if (ch === ',' && depth === 0) {
+      parts.push(value.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  if (depth !== 0) {
+    throw new Error(`Unbalanced parentheses in CSS value: ${value}`);
+  }
+  parts.push(value.slice(start).trim());
+  return parts;
+};
+
+const parseRgbStop = (stopText, context) => {
+  const match = stopText.match(RGB_STOP_RE);
+  if (!match) {
+    throw new Error(`Unsupported color stop "${stopText}" in ${context}`);
+  }
+  const [, r, g, b, alphaText, pct] = match;
+  const rgb = [Number(r), Number(g), Number(b)];
+  if (!rgb.every((channel) => channel >= 0 && channel <= 255)) {
+    throw new Error(`Out-of-range RGB channel in "${stopText}" for ${context}`);
+  }
+  const alpha = alphaText === undefined
+    ? 1
+    : pct === '%'
+      ? Number(alphaText) / 100
+      : Number(alphaText);
+  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+    throw new Error(`Invalid alpha "${alphaText}${pct ?? ''}" in ${context}`);
+  }
+  return { rgb, alpha };
+};
+
 // Expand `var(--port-*)` references against a theme's colors and tokens, then
-// extract every `rgb(r g b [/ alpha])` color stop (covering both solid fills
-// and multi-stop `linear-gradient(...)` interactive surfaces).
+// strictly parse every `rgb(r g b [/ alpha])` color stop (covering both solid
+// fills and multi-stop `linear-gradient(...)` interactive surfaces). Throws if
+// any `var(...)` is unresolved or any stop uses unsupported syntax so partial
+// matches can never silently pass.
 const resolveCssColorStops = (theme, tokenName) => {
   const raw = theme.tokens[tokenName];
-  expect(raw, `${tokenName} missing in ${theme.id}`).toBeTruthy();
-  let expanded = raw;
-  for (let pass = 0; pass < 4 && expanded.includes('var('); pass += 1) {
-    expanded = expanded.replace(
-      /var\((--port-[a-z0-9-]+)\)/g,
-      (_match, ref) => theme.colors[ref] ?? theme.tokens[ref] ?? '',
-    );
+  if (!raw) {
+    throw new Error(`${tokenName} missing in ${theme.id}`);
   }
-  const stops = [
-    ...expanded.matchAll(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)/g),
-  ].map((match) => {
-    const [, r, g, b, alphaText, pct] = match;
-    const alpha = alphaText === undefined
-      ? 1
-      : pct === '%'
-        ? Number(alphaText) / 100
-        : Number(alphaText);
-    return { rgb: [Number(r), Number(g), Number(b)], alpha };
-  });
-  expect(stops.length, `${tokenName} not parseable in ${theme.id}: ${raw}`).toBeGreaterThan(0);
-  return stops;
+  const context = `${tokenName} for ${theme.id}: ${raw}`;
+  let expanded = raw.trim();
+  for (let pass = 0; pass < 4 && expanded.includes('var('); pass += 1) {
+    expanded = expanded.replace(/var\((--port-[a-z0-9-]+)\)/g, (_match, ref) => {
+      const replacement = theme.colors[ref] ?? theme.tokens[ref];
+      if (replacement === undefined) {
+        throw new Error(`Unresolved CSS variable "${ref}" in ${context}`);
+      }
+      return replacement;
+    });
+  }
+  if (expanded.includes('var(')) {
+    throw new Error(`Unresolved var() expression "${expanded}" in ${context}`);
+  }
+
+  const gradientMatch = expanded.match(/^linear-gradient\(([\s\S]+)\)$/);
+  if (gradientMatch) {
+    const args = splitTopLevelCommas(gradientMatch[1]);
+    const stopArgs = GRADIENT_DIRECTION_RE.test(args[0]) ? args.slice(1) : args;
+    if (stopArgs.length < 2) {
+      throw new Error(`Expected at least 2 color stops in ${context}`);
+    }
+    return stopArgs.map((stopText) => parseRgbStop(stopText, context));
+  }
+
+  return [parseRgbStop(expanded, context)];
 };
 
 // `--port-input-bg` is a raw CSS color (not a bare "R G B" token like the
@@ -304,6 +362,30 @@ describe('shared twelve-theme color contract', () => {
       }
     },
   );
+
+  it('fails loudly if an interactive surface gradient contains unsupported stop syntax or unresolved vars', () => {
+    const mockTheme = (value) => ({
+      id: 'mock-theme',
+      colors: { '--port-accent': '59 130 246' },
+      tokens: { '--port-active-bg': value },
+    });
+    expect(() => resolveCssColorStops(
+      mockTheme('linear-gradient(90deg, rgb(var(--port-accent) / 0.12), #334455)'),
+      '--port-active-bg',
+    )).toThrow(/Unsupported color stop "#334455"/);
+    expect(() => resolveCssColorStops(
+      mockTheme('linear-gradient(90deg, rgb(var(--port-accent) / 0.12), rgba(0, 0, 0, 0.2))'),
+      '--port-active-bg',
+    )).toThrow(/Unsupported color stop "rgba\(0, 0, 0, 0\.2\)"/);
+    expect(() => resolveCssColorStops(
+      mockTheme('linear-gradient(90deg, rgb(var(--port-accent) / 0.12), rgb(var(--port-missing) / 0.1))'),
+      '--port-active-bg',
+    )).toThrow(/Unresolved CSS variable "--port-missing"/);
+    expect(() => resolveCssColorStops(
+      mockTheme('linear-gradient(90deg, rgb(1 2 3 / 0.1)), linear-gradient(90deg, rgb(4 5 6 / 0.1))'),
+      '--port-active-bg',
+    )).toThrow(/Unbalanced parentheses/);
+  });
 });
 
 it('matches legacy foreground utilities at token boundaries, not inside state variants', () => {
