@@ -48,7 +48,10 @@ export function sceneShots(data, durationSec) {
   return DEFAULT_SHOTS.map(([framing, label], i) => ({ index: i, label, framing, start: (durationSec * i) / 3, end: (durationSec * (i + 1)) / 3 }));
 }
 
-const directionText = (data) => (data.direction ? JSON.stringify(data.direction) : 'none yet: the scene is shot Wide, Plan and Hero in three equal parts, in its first plain lights.');
+const LIGHTS_IN_A_ROOM = 'key light (through the window side), fill (from the ceiling) and rim (behind, toward the camera)';
+const LIGHTS_OUTDOORS = 'key light (the sun or moon), fill (the light of the sky) and rim (a light from behind)';
+
+const directionText = (data) => (data.direction ? JSON.stringify(data.direction) : 'none yet: the scene is shot Wide, Plan and Hero in three equal parts, in plain light.');
 
 /** The director prompt. `findings` are the checks the last answer failed; `reviewFindings` what the reviewer saw. */
 export function buildDirectorPrompt(context, { findings = [], reviewFindings = [] } = {}) {
@@ -64,8 +67,8 @@ export function buildDirectorPrompt(context, { findings = [], reviewFindings = [
     `The scene's direction now: ${directionText(data)}`,
     '',
     'The direction is JSON with two optional parts:',
-    `- "shots": a list of {"id","label","start","framing","subject"?,"anchor"?,"over"?,"fovDeg"?,"move"?}. Each shot runs from its start to the next shot's start, the last to the end of the timeline; the first starts at 0 and each starts at least ${MIN_SHOT_SECONDS} s after the one before. id is lowercase letters, digits, "_" or "-". framing is one of ${SHOT_FRAMINGS.join(', ')}: wide, plan (straight down) and hero frame the whole room; medium, close_up (the face), over_shoulder and dolly (tracking beside it) frame a subject (a placed asset's slug, followed as the beats move it) or an anchor. over_shoulder also names "over", the cast member whose shoulder the camera looks past. fovDeg (5-120) sets the lens; move is ${CAMERA_MOVES.join(', ')}. Leave "shots" out to keep the scene's Wide, Plan and Hero shots.`,
-    `- "lighting": {"preset","key"?,"fill"?,"rim"?,"colorTempK"?,"worldStrength"?,"practicals"?}. preset is one of ${LIGHTING_PRESETS.join(', ')}. key, fill and rim (0-4) scale the preset's key light (through the window side), fill (from the ceiling) and rim (behind, toward the camera); colorTempK (1500-12000) colors the key; worldStrength (0-5) is the sky's light; practicals are lamps just above placed assets: [{"slug","watts"?,"colorTempK"?}]. Leave "lighting" out for the scene's first plain lights.`,
+    `- "shots": a list of {"id","label","start","framing","subject"?,"anchor"?,"over"?,"fovDeg"?,"move"?}. Each shot runs from its start to the next shot's start, the last to the end of the timeline; the first starts at 0 and each starts at least ${MIN_SHOT_SECONDS} s after the one before. id is lowercase letters, digits, "_" or "-". framing is one of ${SHOT_FRAMINGS.join(', ')}: wide, plan (straight down) and hero frame the whole scene; medium, close_up (the face), over_shoulder and dolly (tracking beside it) frame a subject (a placed asset's slug, followed as the beats move it) or an anchor. over_shoulder also names "over", the cast member whose shoulder the camera looks past. fovDeg (5-120) sets the lens; move is ${CAMERA_MOVES.join(', ')}. Leave "shots" out to keep the scene's Wide, Plan and Hero shots.`,
+    `- "lighting": {"preset","key"?,"fill"?,"rim"?,"colorTempK"?,"worldStrength"?,"practicals"?}. preset is one of ${LIGHTING_PRESETS.join(', ')}. key, fill and rim (0-4) scale the preset's ${data.room.outdoors ? LIGHTS_OUTDOORS : LIGHTS_IN_A_ROOM}; colorTempK (1500-12000) colors the key; worldStrength (0-5) is how bright the sky is, about 1 as it comes; practicals are lamps just above placed assets: [{"slug","watts"?,"colorTempK"?}]. Leave "lighting" out for plain light.`,
     'Cut on the action: put a shot\'s start where the beats make something worth seeing, and frame the one doing it. Keep what the instruction does not ask to change.',
     '',
     `The instruction: ${context.brief}`,

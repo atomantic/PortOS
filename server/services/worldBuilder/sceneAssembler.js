@@ -67,16 +67,26 @@ const openingText = (o) => `a ${o.kind} in the ${o.wall} wall, ${fixed(o.widthM)
 const plainRoom = (room) => `Plain floor and back, left and right walls; the front (-Y) is open for the camera. ${
   room.openings?.length ? `Openings: ${room.openings.map(openingText).join('; ')}.` : 'No doors or windows yet.'} ${room.ceiling ? 'It has a ceiling.' : 'No ceiling yet.'}`;
 
+/** The place the assets stand in: a room, or outdoors. */
+const placeLines = (room) => (room.outdoors ? [
+  `The scene is outdoors, about ${fixed(room.widthM)} m wide (X) and ${fixed(room.depthM)} m deep (Y), under an open sky: no walls, no ceiling. `
+    + (room.shell ? `The environment model "${room.shell}" is the place itself: it stays at [0, 0, 0], rotation 0, and its land goes on past its edge to the horizon. Its water, rocks, hills and plants are part of it, not assets.`
+      : 'The ground is plain and flat and goes on to the horizon.'),
+  `Wide camera: ${fixed(room.cameraHeightM)} m above the ground, ${fixed(room.fovDeg)} degree field of view, in front of the scene looking toward +Y, back far enough to frame everything placed.`,
+  'Coordinates are meters with Z up, centered on X = Y = 0: X runs from left (-width/2) to right (+width/2), Y from the front, where the camera is (-depth/2), to the back (+depth/2). Z is the height above the ground right there: 0 stands on it, however high the land rises.',
+] : [
+  `Room: ${fixed(room.widthM)} m wide (X), ${fixed(room.depthM)} m deep (Y), ${fixed(room.heightM)} m high (Z). `
+    + (room.shell ? `The environment model "${room.shell}" is the room itself: it stays at [0, 0, 0], rotation 0.` : plainRoom(room)),
+  `Wide camera: ${fixed(room.cameraHeightM)} m high, ${fixed(room.fovDeg)} degree field of view, standing at the open front looking toward +Y.`,
+  'Coordinates are meters with Z up. The floor is Z = 0, centered on X = Y = 0: X runs from the left wall (-width/2) to the right wall (+width/2), Y from the open front (-depth/2) to the back wall (+depth/2).',
+]);
+
 export function sceneLines({ project, data, items }) {
-  const { room } = data;
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
   return [
     ...worldLines(project),
-    `Room: ${fixed(room.widthM)} m wide (X), ${fixed(room.depthM)} m deep (Y), ${fixed(room.heightM)} m high (Z). `
-      + (room.shell ? `The environment model "${room.shell}" is the room itself: it stays at [0, 0, 0], rotation 0.` : plainRoom(room)),
-    `Wide camera: ${fixed(room.cameraHeightM)} m high, ${fixed(room.fovDeg)} degree field of view, standing at the open front looking toward +Y.`,
-    'Coordinates are meters with Z up. The floor is Z = 0, centered on X = Y = 0: X runs from the left wall (-width/2) to the right wall (+width/2), Y from the open front (-depth/2) to the back wall (+depth/2).',
-    'A placement\'s position is the center of the asset\'s footprint at its base. rotationDeg turns it about Z, counterclockwise from above: 0 faces its front toward -Y (the camera), 90 toward +X, 180 toward the back wall, -90 toward -X.',
+    ...placeLines(data.room),
+    'A placement\'s position is the center of the asset\'s footprint at its base. rotationDeg turns it about Z, counterclockwise from above: 0 faces its front toward -Y (the camera), 90 toward +X, 180 toward the back, -90 toward -X.',
     'Assets (slug, name, type, size X by Y by Z when unturned, current placement, description):',
     ...data.assets.map((asset) => {
       const p = placed.get(asset.slug);
@@ -88,31 +98,49 @@ export function sceneLines({ project, data, items }) {
   ];
 }
 
+const ARRANGE_ROOM = [
+  'Arrange the room as the environment images show and as such a place is really used: furniture against walls or where it would stand, facing the way it is used, chairs at their tables, things that sit on furniture resting on top of it, characters standing or sitting where they would be. Keep clear paths to walk.',
+  'Rules: place every asset exactly once; keep each inside the room; each stands on the floor (Z = 0) or exactly on top of another asset (Z = that asset\'s top); no two assets pass through each other.',
+];
+const ARRANGE_OUTDOORS = [
+  'Arrange the assets as the environment images show and as they would really be there: on ground that carries them or in the water they swim in, clear of the place\'s own rocks, hills and plants, facing what they are busy with, near enough to each other to share a picture. Keep clear paths to walk.',
+  'Rules: place every asset exactly once; each stands on the ground (Z = 0) or exactly on top of another asset (Z = that asset\'s top); a Z below 0 puts it partly into the ground or water, and only what flies or hangs has air under it; no two assets pass through each other.',
+];
+
 /**
- * The assembler prompt. `layoutFindings` are the checks the last answer failed;
- * `reviewFindings` are what the reviewer saw in renders of the last saved layout.
+ * The assembler prompt. `layoutFindings` are the checks the last answer failed; `reviewFindings` are what the
+ * reviewer saw in `stills`, the renders of the last saved layout, which are attached after the context's images.
  */
-export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindings = [] } = {}) {
+export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindings = [], stills = [] } = {}) {
+  const { room } = context.data;
+  const images = [...context.images, ...stills.map((still) => ({ label: `your last layout, ${still.label}` }))];
+  // Decided once, by the first arrangement or the person; after that only a brief changes it.
+  const undecided = room.outdoors === undefined;
+  const plainWalls = !room.shell && !room.outdoors;
   return [
-    'You are laying out a 3D scene in Blender: where each asset stands in the room, and the named anchors the animation and camera stages will use.',
+    'You are laying out a 3D scene in Blender: where each asset stands, and the named anchors the animation and camera stages will use.',
     ...sceneLines(context),
     '',
-    context.images.length ? 'The attached images, in order:' : 'No images are attached.',
-    ...(context.images.length ? [imageList(context.images)] : []),
+    images.length ? 'The attached images, in order:' : 'No images are attached.',
+    ...(images.length ? [imageList(images)] : []),
     '',
-    'Arrange the room as the environment images show and as such a place is really used: furniture against walls or where it would stand, facing the way it is used, chairs at their tables, things that sit on furniture resting on top of it, characters standing or sitting where they would be. Keep clear paths to walk.',
-    'Rules: place every asset exactly once; keep each inside the room; each stands on the floor (Z = 0) or exactly on top of another asset (Z = that asset\'s top); no two assets pass through each other.',
-    'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = the floor for a standing spot, the surface height for an item spot), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
-    'You may also set the wide camera\'s height and field of view so the shot shows the room as the environment\'s front view does.',
-    ...(context.data.room.shell ? [] : [
+    ...(undecided ? [
+      'First decide whether the scene is outdoors, and answer "outdoors". true: it is in the open air, such as a beach, a street or a forest. The walls and ceiling then give way to sky and land out to the horizon, Z = 0 is the ground right there, a Z below 0 puts something partly into the ground or water, and nothing has to stay inside the room. false: it is a room.',
+    ] : []),
+    ...(room.outdoors ? ARRANGE_OUTDOORS : ARRANGE_ROOM),
+    'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = 0 for a standing spot, the surface height for an item spot), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
+    `You may also set the wide camera's height and field of view so the shot shows the ${room.outdoors ? 'place' : 'room'} as the environment's front view does.`,
+    ...(plainWalls ? [
       'The room is plain, so you also build its shell as the environment images show: give "openings" for every door and window in the back, left and right walls (wall, kind, offsetM = its center along the wall from the wall\'s center, toward +X on the back wall and toward the back on the side walls, widthM, heightM, sillM = its bottom edge above the floor, 0 for a door), and "ceiling": true when the room has one. Keep the floor in front of each door clear.',
-    ]),
+    ] : []),
     ...(layoutFindings.length ? ['', 'Your last layout failed these checks; fix every one:', ...layoutFindings.map((f) => `- ${f.message}`)] : []),
     ...(reviewFindings.length ? ['', 'A reviewer looked at renders of the last layout and found:', findingsBrief(reviewFindings)] : []),
     ...(context.brief ? ['', `The brief: ${context.brief}`] : []),
     ...(context.brief && context.data.anchors.length ? ['Keep what neither the brief nor a finding asks to change.'] : []),
     '',
-    `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},${context.data.room.shell ? '' : '"openings":[{"wall":"back"|"left"|"right","kind":"door"|"window","offsetM":0,"widthM":0,"heightM":0,"sillM":0}],"ceiling":true,'}"notes":"<one or two sentences on the arrangement>"}. Omit camera${context.data.room.shell ? '' : ', openings or ceiling'} to keep it as it is.`,
+    `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},${undecided || context.brief ? '"outdoors":true|false,' : ''}${
+      plainWalls ? '"openings":[{"wall":"back"|"left"|"right","kind":"door"|"window","offsetM":0,"widthM":0,"heightM":0,"sillM":0}],"ceiling":true,' : ''}"notes":"<one or two sentences on the arrangement>"}. ${
+      `Omit ${['camera', ...(!undecided && context.brief ? ['outdoors'] : []), ...(plainWalls ? ['openings', 'ceiling'] : [])].join(' or ')} to keep it as it is.`}`,
   ].join('\n');
 }
 
@@ -127,7 +155,10 @@ export function buildSceneReviewPrompt(context, references, stills) {
     imageList([...references, ...stills]),
     '',
     `The first ${references.length} image(s) are references: the environment and the assets as designed. The rest are renders of the scene: Wide from the camera, Plan from above, Hero closer in.`,
-    'Check that the arrangement and the room\'s doors, windows and ceiling match the environment images and read as a real, usable place: furniture where it would stand and facing the way it is used, nothing floating, sunk into the floor, through a wall or through another asset, sizes plausible beside each other, and the wide shot framing the room. Name a missing asset as a finding too.',
+    `${context.data.room.outdoors
+      ? 'Check that the arrangement matches the environment images and reads as a real place: assets where they would be, on ground that carries them or in the water they swim in, facing what they are busy with, nothing floating that does not fly or hang, nothing inside a rock, a hill, a plant or another asset, sizes plausible beside each other, and the wide shot framing them all.'
+      : 'Check that the arrangement and the room\'s doors, windows and ceiling match the environment images and read as a real, usable place: furniture where it would stand and facing the way it is used, nothing floating, sunk into the floor, through a wall or through another asset, sizes plausible beside each other, and the wide shot framing the room.'
+    } Name a missing asset as a finding too.`,
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<asset slug, anchor id or camera>","summary":"<what is wrong>","suggestedFix":"<what to move and where>"}]}. Use an empty findings list when the layout is right.',
   ].join('\n');
 }
@@ -186,7 +217,8 @@ const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' |
 /**
  * Lay out the scene, check it, render and review it. `ask(prompt, screenshots)`
  * returns the assembler's parsed answer and `review(prompt, screenshots)` the
- * reviewer's; `record(patch)` keeps progress on the run. Returns the run's result.
+ * reviewer's; `record(patch)` keeps progress on the run. A layout sent back is
+ * asked for again with its renders attached. Returns the run's result.
  *
  * Each answer is saved only onto the world.json it was made from: when the file
  * changed meanwhile (a person's edit, or models added), the agent is asked again
@@ -198,6 +230,7 @@ export async function runSceneAssembly({ projectId, context, ask, review, record
   const attempts = [];
   const reviews = [];
   let reviewFindings = [];
+  let stills = [];
   let saved = false;
   let current = context;
   for (let round = 0; round <= MAX_REVIEW_ROUNDS; round += 1) {
@@ -205,7 +238,7 @@ export async function runSceneAssembly({ projectId, context, ask, review, record
     let savedRevision = null;
     for (let attempt = 1; attempt <= MAX_ASSEMBLE_ATTEMPTS && !savedRevision; attempt += 1) {
       signal.throwIfAborted();
-      const answer = await ask(buildAssemblerPrompt(current, { layoutFindings, reviewFindings }), references.map((image) => image.path));
+      const answer = await ask(buildAssemblerPrompt(current, { layoutFindings, reviewFindings, stills }), [...references, ...stills].map((image) => image.path));
       signal.throwIfAborted();
       const result = await applyWorldLayout(projectId, answer, { expectedRevision: current.revision, signal });
       attempts.push({ round, attempt, saved: result.saved, changed: result.changed, notes: answer.notes || '', findings: result.findings });
@@ -224,7 +257,7 @@ export async function runSceneAssembly({ projectId, context, ask, review, record
     }
     saved = true;
     signal.throwIfAborted();
-    const stills = await render(context.project.scene.filmId, context.owner, signal);
+    stills = await render(context.project.scene.filmId, context.owner, signal);
     current = { ...context, ...(await readWorldScene(projectId)) };
     const unchanged = () => {
       if (current.revision !== savedRevision) {

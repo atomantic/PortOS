@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { checkSceneLayout } from '../server/lib/worldBuilder/sceneLayout.js';
 import { planBeats } from '../server/lib/worldBuilder/sceneBeats.js';
 import {
-  judgeChoreography, judgeDirection, loadRoomFixture, ownSamples, parseRoomAcceptanceArgs, runRoomAcceptance, sampleFrames, sceneData,
+  hillGround, judgeChoreography, judgeDirection, loadRoomFixture, ownSamples, parseRoomAcceptanceArgs, runRoomAcceptance, sampleFrames, sceneData,
 } from './world-builder-room-acceptance.js';
 
 const FPS = 24;
@@ -22,13 +22,14 @@ const BUILDS = {
   book: { sizeMeters: { x: 0.16, y: 0.23, z: 0.029 }, actions: ['open'] },
   desk: { sizeMeters: { x: 1.2, y: 0.6, z: 0.75 }, actions: [] },
   chair: { sizeMeters: { x: 0.45, y: 0.45, z: 0.9 }, actions: [] },
+  hill: { sizeMeters: { x: 14, y: 12, z: 1.6 }, actions: [] },
 };
 // The world starter's three undirected shots over the fixture's 15 s song.
 const SHOTS = [{ id: 's010', start: 0, end: 5 }, { id: 's020', start: 5, end: 10 }, { id: 's030', start: 10, end: 15 }];
 
-async function scene(direction = null) {
+async function scene({ directed = false, outdoors = false } = {}) {
   const fixture = await loadRoomFixture();
-  return { fixture, data: sceneData(fixture.world, BUILDS, direction ? fixture.direction : null) };
+  return { fixture, data: sceneData(fixture.world, BUILDS, { direction: directed ? fixture.direction : null, place: outdoors ? fixture.hill : null }) };
 }
 
 /** A probe sample where the beats put the book: on its anchor, or in the reader's hand. */
@@ -42,7 +43,7 @@ function sample(data, moments, frame, shot) {
   const reader = walk ? [...anchors.get(walk.anchor).slice(0, 2), 0] : [0, -0.5, 0];
   return {
     shot, t, frame, hand, handCenter: hand, pages, pagesInHand: { location: [0, 0.0145, 0], rotationDeg: [90, 0, 0] },
-    roots: { reader: { location: reader, headingDeg: 0 } },
+    roots: { reader: { location: reader, headingDeg: 0 }, desk: { location: [1, 1.2, 0], headingDeg: 0 } },
     camera: { location: [0, -5, 1.6], lens: 31 }, lights: [{ name: 'Ceiling', type: 'AREA', energy: 1680, color: [1, 1, 1] }],
   };
 }
@@ -62,9 +63,10 @@ describe('room-and-book acceptance', () => {
   });
 
   it('lays out a scene PortOS accepts, with the anchors and beats the issue names', async () => {
-    for (const directed of [false, true]) {
-      const { data } = await scene(directed);
+    for (const setup of [{}, { directed: true }, { outdoors: true }]) {
+      const { data } = await scene(setup);
       expect(checkSceneLayout(data).filter((finding) => finding.severity === 'error')).toEqual([]);
+      expect(data.room.outdoors).toBe(setup.outdoors);
       expect(data.anchors.map((anchor) => anchor.id)).toEqual(['bookshelf_front', 'book_slot_1', 'desk_chair', 'desk_surface']);
       expect(planBeats(data).beats.map((beat) => beat.kind)).toEqual(['walk_to', 'pick_up', 'walk_to', 'sit', 'read', 'stand', 'place_on']);
     }
@@ -87,8 +89,8 @@ describe('room-and-book acceptance', () => {
     expect([...own.values()].every((entry) => entry.shot === SHOTS.find((shot) => entry.t >= shot.start && entry.t < shot.end).id)).toBe(true);
     const direct = ownSamples(probe(data, moments, SHOTS.slice(1)), SHOTS, FPS);
     const alone = (samples = direct) => SHOTS.slice(1).map((shot) => ({ shot, samples: new Map([...samples].filter(([, entry]) => entry.shot === shot.id)) }));
-    const failures = (ownMap, aloneList) => judgeChoreography(data, moments, ownMap, aloneList, FPS).filter((check) => !check.ok).map((check) => check.id);
-    const passing = judgeChoreography(data, moments, own, alone(), FPS);
+    const failures = (ownMap, aloneList) => judgeChoreography(data, moments, ownMap, aloneList).filter((check) => !check.ok).map((check) => check.id);
+    const passing = judgeChoreography(data, moments, own, alone());
     expect(passing.filter((check) => !check.ok)).toEqual([]);
     expect(passing.map((check) => check.id)).toEqual(expect.arrayContaining(['cut@120', 'cut@240', 'same-alone@120', 'reader-at-desk_chair']));
 
@@ -111,11 +113,11 @@ describe('room-and-book acceptance', () => {
     turned.set(124, { ...direct.get(124), pagesInHand: { ...direct.get(124).pagesInHand, rotationDeg: [90, 0, 30] } });
     expect(failures(own, alone(turned))).toEqual(['same-alone@124']);
     const facing = new Map(direct);
-    facing.set(124, { ...direct.get(124), roots: { reader: { ...direct.get(124).roots.reader, headingDeg: 90 } } });
+    facing.set(124, { ...direct.get(124), roots: { ...direct.get(124).roots, reader: { ...direct.get(124).roots.reader, headingDeg: 90 } } });
     expect(failures(own, alone(facing))).toEqual(['same-alone@124']);
     // The same heading written another way is the same heading.
     const wrapped = new Map(direct);
-    wrapped.set(124, { ...direct.get(124), roots: { reader: { ...direct.get(124).roots.reader, headingDeg: 360 } } });
+    wrapped.set(124, { ...direct.get(124), roots: { ...direct.get(124).roots, reader: { ...direct.get(124).roots.reader, headingDeg: 360 } } });
     expect(failures(own, alone(wrapped))).toEqual([]);
 
     // A shot that rendered on its own but left no probe evidence, or was never rendered alone, fails.
@@ -130,8 +132,24 @@ describe('room-and-book acceptance', () => {
     expect(stuckFailures).toEqual(expect.arrayContaining([`book-in-hand@${moments.marks.afterPickup}`, `book-on-desk@${moments.marks.last}`]));
   });
 
+  it('wants everyone as high as the hill is where they stand', async () => {
+    const { data } = await scene({ outdoors: true });
+    const moments = sampleFrames(data, SHOTS, FPS);
+    const flat = ownSamples(probe(data, moments), SHOTS, FPS);
+    const failures = (own) => judgeChoreography(data, moments, own, SHOTS.slice(1).map((shot) => ({ shot, samples: own })), { ground: hillGround })
+      .filter((check) => !check.ok).map((check) => check.id);
+    // As if the hill were not there: feet, furniture and the book on it are all in the ground.
+    expect(failures(flat)).toEqual(expect.arrayContaining(['reader-on-the-ground', 'desk-on-the-ground', 'book-on-shelf@0', `book-on-desk@${moments.marks.last}`]));
+    const raised = ([x, y, z]) => [x, y, z + hillGround([x])];
+    const onHill = new Map([...flat].map(([frame, entry]) => [frame, {
+      ...entry, pages: raised(entry.pages), hand: raised(entry.hand), handCenter: raised(entry.handCenter),
+      roots: Object.fromEntries(Object.entries(entry.roots).map(([slug, root]) => [slug, { ...root, location: raised(root.location) }])),
+    }]));
+    expect(failures(onHill)).toEqual([]);
+  });
+
   it('requires the direction to relight and reframe the scene', async () => {
-    const { data, fixture } = await scene(true);
+    const { data, fixture } = await scene({ directed: true });
     const moments = sampleFrames(data, SHOTS, FPS);
     const plain = ownSamples(probe(data, moments), SHOTS, FPS);
     const shots = fixture.direction.shots.map(({ id }) => ({ id }));

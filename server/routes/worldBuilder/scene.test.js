@@ -125,12 +125,14 @@ vi.mock('../../services/film/queue.js', async (original) => ({
       await writeFile(join(dir, 'stills.json'), JSON.stringify(files.map((file) => ({ file }))));
       return { jobs: [{ id: `still-${world.renders}` }] };
     }
+    const { blenderShotHash, hashBlenderSources } = await import('../../services/film/hashing.js');
+    const { files } = await hashBlenderSources(owner);
     for (const shot of SCENE_SHOTS) {
       const dir = join(owner.workspaceDir, 'renders', shot.id, 'stills');
       await mkdir(dir, { recursive: true });
       const file = `t00000000${world.renders}.png`;
       await writeFile(join(dir, file), 'png');
-      await writeFile(join(dir, 'stills.json'), JSON.stringify([{ file }]));
+      await writeFile(join(dir, 'stills.json'), JSON.stringify([{ file, srcHash: blenderShotHash(shot, files) }]));
     }
     return { jobs: [{ id: `still-${world.renders}` }] };
   }),
@@ -423,11 +425,14 @@ describe('World Builder scene', () => {
     expect(prompts[1].prompt).toMatch(/failed these checks[\s\S]*pass through each other|failed these checks[\s\S]*overlap/i);
     expect(prompts[3].prompt).toContain('The desk faces the wall.');
     expect(prompts[3].prompt).toMatch(/writing-desk: .* at \[-1, 1, 0\]/);
-    // The reviewer sees the environment's view, then one still of each shot.
-    expect(prompts[2].screenshots).toEqual([
-      '/example/images/study-front.png',
-      ...SCENE_SHOTS.map((shot) => join(world.root, 'film-1', 'renders', shot.id, 'stills', 't000000001.png')),
-    ]);
+    // The reviewer sees the environment's view, then one still of each shot; so does the Assembler when its layout comes back.
+    for (const { screenshots } of [prompts[2], prompts[3]]) {
+      expect(screenshots).toEqual([
+        '/example/images/study-front.png',
+        ...SCENE_SHOTS.map((shot) => join(world.root, 'film-1', 'renders', shot.id, 'stills', 't000000001.png')),
+      ]);
+    }
+    expect(prompts[3].prompt).toContain('Image 2: your last layout, Wide render');
     const data = await worldJson();
     expect(data.placements).toEqual([desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }]);
     expect(data.anchors.map((a) => a.position)).toEqual([[1, 0.5, 0]]);
@@ -439,7 +444,52 @@ describe('World Builder scene', () => {
     expect(orchestratorState.sceneRuns.size).toBe(0);
     // The Scene tab shows the newest still of each shot.
     expect((await request(app).get(`${BASE}/scene`)).body.renders)
-      .toEqual(SCENE_SHOTS.map((shot) => ({ shotId: shot.id, label: shot.label, path: `${shot.id}/stills/t000000002.png` })));
+      .toEqual(SCENE_SHOTS.map((shot) => ({ shotId: shot.id, label: shot.label, path: `${shot.id}/stills/t000000002.png`, stale: false })));
+  });
+
+  it('is outdoors once the Assembler or the person says so, and then no walls hold the scene in', async () => {
+    await addModel('bmodel-study', 'Study', 'study-v1');
+    project().concepts[0].blenderModelId = 'bmodel-study';
+    await request(app).post(`${BASE}/scene`).send({});
+    const api = { providerId: 'api', model: null, effort: null };
+    project().roles = { assembler: api, reviewer: api };
+    // The lamp stands well past the place's own edge.
+    const placements = [
+      { slug: 'study', position: [0, 0, 0], rotationDeg: 0 }, { slug: 'writing-desk', position: [0, 0, 0], rotationDeg: 0 }, { slug: 'desk-lamp', position: [30, 5, 0], rotationDeg: 0 },
+    ];
+    const answers = [{ placements, anchors: [], outdoors: true }, { verdict: 'pass', findings: [] }];
+    const prompts = [];
+    world.prompt = async ({ prompt }) => { prompts.push(prompt); return { text: JSON.stringify(answers.shift()) }; };
+    await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    await runsSettled();
+    expect(project().runs.at(-1)).toMatchObject({ status: 'complete', attempts: [{ saved: true, findings: [] }] });
+    expect(prompts[0]).toContain('First decide whether the scene is outdoors');
+    expect(prompts[1]).toContain('under an open sky');
+    let scene = (await request(app).get(`${BASE}/scene`)).body;
+    expect(scene.room).toMatchObject({ outdoors: true, shell: 'study' });
+    expect(scene.renders.map((still) => still.stale)).toEqual([false, false, false]);
+    // Decided, so the next arrangement is told rather than asked.
+    const { prompt } = (await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' })).body;
+    expect(prompt).toContain('under an open sky');
+    expect(prompt).not.toContain('First decide');
+
+    // The person turns it back into a room: the lamp is outside its walls now, and the pictures show the scene as it was.
+    scene = (await request(app).patch(`${BASE}/scene/room`).send({ outdoors: false })).body;
+    expect(scene.room.outdoors).toBe(false);
+    expect(scene.findings.map((f) => `${f.code}:${f.target}`)).toEqual(['OUT_OF_ROOM:desk-lamp']);
+    expect(scene.renders.map((still) => still.stale)).toEqual([true, true, true]);
+    expect((await request(app).patch(`${BASE}/scene/room`).send({ widthM: 9 })).status).toBe(400);
+
+    // Another environment is another place: nobody has said yet whether it is outdoors.
+    project().concepts = project().concepts.filter((c) => c.catalogId !== 'study');
+    await request(app).post(`${BASE}/scene/models`).send({});
+    world.items.beach = { id: 'beach', name: 'Beach', type: 'place', payload: {} };
+    await addModel('bmodel-beach', 'Beach', 'beach-v1', { x: 40, y: 30, z: 5 });
+    project().concepts.push(concept('beach', 'place', 'bmodel-beach'));
+    await request(app).post(`${BASE}/scene/models`).send({});
+    const { room } = await worldJson();
+    expect(room).toMatchObject({ shell: 'beach', widthM: 40 });
+    expect(room).not.toHaveProperty('outdoors');
   });
 
   it('refuses to assemble a world with no scene, and keeps the saved layout when every attempt fails', async () => {

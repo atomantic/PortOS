@@ -8,7 +8,7 @@ actions each model's rig declares (`action:<id>` in its GLB, posed 0 to 1).
     from portos_film import actions
     timeline = actions.plan(data)                # once per shot; standard library only
     state = actions.state_at(data, timeline, t)  # where everything is and how it is posed at `t`
-    actions.apply(state, roots, bases, sizes)    # in Blender, every frame
+    actions.apply(state, roots, bases, sizes, ground)    # in Blender, every frame
 
 `plan` mirrors planBeats in PortOS (server/lib/worldBuilder/sceneBeats.js):
 the same durations, order and positions, so the checks PortOS ran describe
@@ -257,22 +257,27 @@ def _rest(root):
                 bone.scale = (1.0, 1.0, 1.0)
 
 
-def apply(state, roots, bases, sizes):
+def apply(state, roots, bases, sizes, ground=None):
     """Pose the scene for `state` in Blender.
 
     `roots` maps a slug to its model's root; `bases` to where the stage stood it, `{"location": (x, y, z),
     "rotation": degrees about Z, "ground": its root's height above its placement (the grounding)}`; `sizes`
-    to its sizeMeters. A prop the beats have not moved goes back to its base, so any frame can come first.
+    to its sizeMeters. `ground(x, y)` is how high the ground is there (level at 0 without it): whoever moves
+    stays on it. A prop the beats have not moved goes back to its base, so any frame can come first.
     """
     import bpy
     from mathutils import Vector
+
+    def rise(x, y):
+        return ground(x, y) if ground else 0.0
 
     for slug, actor in state["actors"].items():
         root = roots.get(slug)
         if root is None:
             continue
         _rest(root)
-        root.location = (actor["position"][0], actor["position"][1], bases[slug]["location"][2])
+        stood, (x, y) = bases[slug]["location"], actor["position"]
+        root.location = (x, y, stood[2] - rise(stood[0], stood[1]) + rise(x, y))
         root.rotation_euler = (0.0, 0.0, math.radians(actor["heading"]))
         for action_id, value in actor["layers"]:
             _seek(root, action_id, value)
@@ -292,7 +297,7 @@ def apply(state, roots, bases, sizes):
             root.rotation_euler = (0.0, 0.0, math.radians(holder["heading"]))
         elif prop["position"] is not None:
             x, y, z = prop["position"]
-            root.location = (x, y, z + bases[slug]["ground"])
+            root.location = (x, y, z + bases[slug]["ground"] + rise(x, y))
             root.rotation_euler = (0.0, 0.0, math.radians(prop["heading"] or 0.0))
         else:
             root.location = bases[slug]["location"]

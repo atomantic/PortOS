@@ -1,16 +1,33 @@
 """The world scene as plain numbers: its shots, cameras and lights. Standard library only.
 
 world.json (see film.py) is the source; every function here is pure, so a
-frame never depends on the one before it.
+frame never depends on the one before it. Heights in world.json are measured
+from the ground; `ground(x, y)` says how high that is, and is level at 0
+unless a place model rises there (kit/land.py finds it in Blender).
 """
 
 import json
 import math
 import os
+from types import SimpleNamespace
 
 SENSOR_MM = 36.0
 WALL_THICK_M = 0.05
 SHOTS = (("wide", "Wide"), ("plan", "Plan"), ("hero", "Hero"))
+# How far the open air goes: the land ends there, and the cameras see a little farther.
+HORIZON_M = 6000.0
+CLIP_START_M = 0.05
+
+
+def level(_x, _y):
+    """The ground where nothing says otherwise."""
+    return 0.0
+
+
+def setting(room, ground=level, top=None, back=None):
+    """What the cameras and lights must know of the place: `ground(x, y)`, how high the floor or land is there, and
+    how far the inside of a room goes up (`top`) and back (`back`), which a room model's own ceiling and wall cut short."""
+    return SimpleNamespace(ground=ground, top=room["heightM"] if top is None else top, back=room["depthM"] / 2.0 if back is None else back)
 
 
 def load(src):
@@ -74,8 +91,11 @@ CHEST, EYES = 0.72, 0.92
 SEATED_DROP = 0.25
 # A held prop is this far in front of the one holding it, at this share of their height.
 HELD_REACH_M, HELD_SHARE = 0.3, 0.6
-# How far inside the walls and below the ceiling a camera stays.
+# How far inside the walls and below the ceiling a camera stays, and how far off the ground.
 WALL_MARGIN_M = 0.15
+LOWEST_CAMERA_M = 0.2
+# The room left around the things in the open air when the whole scene is framed.
+AREA_MARGIN_M = 1.0
 
 
 def _size(data, slug):
@@ -85,7 +105,30 @@ def _size(data, slug):
     return None
 
 
-def focus(data, state, slug, share=CHEST):
+def stage_area(data):
+    """What a shot of the whole scene frames, `{center: (x, y), width, depth, height}`: the room, or in the
+    open air the part of it where things stand and happen."""
+    room = data["room"]
+    whole = {"center": (0.0, 0.0), "width": room["widthM"], "depth": room["depthM"], "height": room["heightM"]}
+    if not room.get("outdoors"):
+        return whole
+    # Each spot as (x, y, radius, top).
+    spots = [(a["position"][0], a["position"][1], 0.5, a["position"][2]) for a in data.get("anchors") or []]
+    for placement in data.get("placements") or []:
+        asset = _size(data, placement["slug"])
+        if asset is None or placement["slug"] == room.get("shell"):
+            continue
+        size, (x, y, z) = asset["sizeMeters"], placement["position"]
+        spots.append((x, y, math.hypot(size["x"], size["y"]) / 2.0, z + size["z"]))
+    if not spots:
+        return whole
+    left, right = min(x - r for x, _y, r, _z in spots), max(x + r for x, _y, r, _z in spots)
+    front, back = min(y - r for _x, y, r, _z in spots), max(y + r for _x, y, r, _z in spots)
+    return {"center": ((left + right) / 2.0, (front + back) / 2.0), "width": right - left + 2.0 * AREA_MARGIN_M,
+            "depth": back - front + 2.0 * AREA_MARGIN_M, "height": max(2.0, 1.2 * max(top for _x, _y, _r, top in spots))}
+
+
+def focus(data, state, slug, share=CHEST, ground=level):
     """`{point: [x, y, z], heading}`: where `slug` is at this moment (`state` from portos_film/actions.state_at,
     or None), the point on it a camera looks at, and the way it faces (degrees, 0 toward -Y)."""
     asset = _size(data, slug)
@@ -98,8 +141,9 @@ def focus(data, state, slug, share=CHEST):
     if slug in actors:
         actor = actors[slug]
         seated = dict(actor.get("layers") or []).get("sit", 0.0)
+        x, y = actor["position"]
         z = height * (share - SEATED_DROP * seated) + placement["position"][2]
-        return {"point": [actor["position"][0], actor["position"][1], z], "heading": actor["heading"]}
+        return {"point": [x, y, z + ground(x, y)], "heading": actor["heading"]}
     prop = props.get(slug)
     if prop and prop.get("heldBy") and prop["heldBy"] in actors:
         holder = actors[prop["heldBy"]]
@@ -107,22 +151,23 @@ def focus(data, state, slug, share=CHEST):
         seated = dict(holder.get("layers") or []).get("sit", 0.0)
         z = (held["sizeMeters"]["z"] if held else 1.6) * (HELD_SHARE - SEATED_DROP * seated)
         fx, fy = _front(holder["heading"])
-        return {"point": [holder["position"][0] + fx * HELD_REACH_M, holder["position"][1] + fy * HELD_REACH_M, z], "heading": holder["heading"]}
+        x, y = holder["position"]
+        return {"point": [x + fx * HELD_REACH_M, y + fy * HELD_REACH_M, z + ground(x, y)], "heading": holder["heading"]}
     if prop and prop.get("position"):
         x, y, z = prop["position"]
-        return {"point": [x, y, z + height / 2.0], "heading": prop.get("heading") or 0.0}
+        return {"point": [x, y, z + height / 2.0 + ground(x, y)], "heading": prop.get("heading") or 0.0}
     x, y, z = placement["position"]
     share = share if asset["type"] == "character" else 0.5
-    return {"point": [x, y, z + height * share], "heading": float(placement.get("rotationDeg") or 0.0)}
+    return {"point": [x, y, z + height * share + ground(x, y)], "heading": float(placement.get("rotationDeg") or 0.0)}
 
 
-def _anchor_focus(data, anchor_id):
+def _anchor_focus(data, anchor_id, ground):
     anchor = next((a for a in data.get("anchors") or [] if a["id"] == anchor_id), None)
     if anchor is None:
         return None
     x, y, z = anchor["position"]
     # A standing spot on the floor is looked at chest high; a spot on a surface, at the surface.
-    return {"point": [x, y, z if z > 0.05 else 1.2], "heading": float(anchor.get("facingDeg") or 0.0)}
+    return {"point": [x, y, (z if z > 0.05 else 1.2) + ground(x, y)], "heading": float(anchor.get("facingDeg") or 0.0)}
 
 
 def _front(heading):
@@ -130,22 +175,24 @@ def _front(heading):
     return (math.sin(h), -math.cos(h))
 
 
-def _inside(room, location):
-    """Keep a camera inside the walls and under the ceiling; the open front (-Y) has no wall."""
-    half_w = room["widthM"] / 2.0 - WALL_MARGIN_M
-    x = max(-half_w, min(half_w, location[0]))
-    y = min(room["depthM"] / 2.0 - WALL_MARGIN_M, location[1])
-    z = max(0.2, min(room["heightM"] - 0.1, location[2]))
-    return (x, y, z)
+def _inside(room, location, place):
+    """Keep a camera off the ground and, in a room, inside the walls and under the ceiling; the open front (-Y) has no wall."""
+    x, y, z = location
+    if not room.get("outdoors"):
+        half_w = room["widthM"] / 2.0 - WALL_MARGIN_M
+        x = max(-half_w, min(half_w, x))
+        y = min(place.back - WALL_MARGIN_M, y)
+        z = min(place.top - 0.1, z)
+    return (x, y, max(place.ground(x, y) + LOWEST_CAMERA_M, z))
 
 
-def _directed(data, entry, t, aspect, state, reach):
+def _directed(data, entry, t, aspect, state, clip_end, place):
     """A subject framing's camera, or None when it has nothing to frame (the shot then shows the wide view)."""
-    room = data["room"]
+    room, ground = data["room"], place.ground
     kind = entry["kind"]
     share = EYES if kind == "close_up" else CHEST
-    subject = focus(data, state, entry["subject"], share) if entry.get("subject") else None
-    subject = subject or (_anchor_focus(data, entry["anchor"]) if entry.get("anchor") else None)
+    subject = focus(data, state, entry["subject"], share, ground) if entry.get("subject") else None
+    subject = subject or (_anchor_focus(data, entry["anchor"], ground) if entry.get("anchor") else None)
     if subject is None:
         return None
     lens, fit, off = FRAMINGS[kind]
@@ -155,7 +202,7 @@ def _directed(data, entry, t, aspect, state, reach):
     scale = begin + (finish - begin) * _ease(_progress(entry, t))
     target = subject["point"]
     if kind == "over_shoulder":
-        over = focus(data, state, entry["over"], EYES) if entry.get("over") else None
+        over = focus(data, state, entry["over"], EYES, ground) if entry.get("over") else None
         if over is None:
             return None
         dx, dy = target[0] - over["point"][0], target[1] - over["point"][1]
@@ -168,27 +215,36 @@ def _directed(data, entry, t, aspect, state, reach):
         # Behind and to the right of the shoulder, a little above the eyes.
         location = (over["point"][0] - ux * back + uy * 0.3, over["point"][1] - uy * back - ux * 0.3, over["point"][2] + 0.1)
     else:
-        sensor_v = SENSOR_MM / aspect if aspect >= 1.0 else SENSOR_MM
-        half_v = math.atan((sensor_v / 2.0) / lens)
-        distance = (fit / 2.0) / math.tan(half_v) * scale
+        distance = (fit / 2.0) / _tan_half_height(lens, aspect) * scale
         fx, fy = _front(subject["heading"] + off)
         location = (target[0] + fx * distance, target[1] + fy * distance, target[2])
-    return {"location": _inside(room, location), "target": tuple(target), "lens": lens, "clipEnd": reach * 10.0}
+    return {"location": _inside(room, location, place), "target": tuple(target), "lens": lens, "clipStart": CLIP_START_M, "clipEnd": clip_end}
 
 
-def camera(data, entry, t, aspect, state=None):
-    """`{location, target, lens, clipEnd}` for the shot `entry` at time `t`.
+def _tan_half_height(lens, aspect):
+    """The tangent of half the frame's vertical field of view."""
+    return (SENSOR_MM / aspect if aspect >= 1.0 else SENSOR_MM) / 2.0 / lens
+
+
+def camera(data, entry, t, aspect, state=None, place=None):
+    """`{location, target, lens, clipStart, clipEnd}` for the shot `entry` at time `t`.
 
     `state` (portos_film/actions.state_at at `t`) is where the beats have the cast and props, so a directed
-    shot follows its subject; without it each asset stands where it was placed.
+    shot follows its subject; without it each asset stands where it was placed. `place` is the `setting`.
     """
     room = data["room"]
-    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
+    place = place or setting(room)
+    ground = place.ground
+    outdoors = bool(room.get("outdoors"))
+    area = stage_area(data)
+    (cx, cy), width, depth, height = area["center"], area["width"], area["depth"], area["height"]
+    base = ground(cx, cy)
     reach = math.sqrt(width * width + depth * depth + height * height)
+    clip_end = HORIZON_M * 1.5 if outdoors else reach * 10.0
     kind = entry["kind"]
     p = _ease(_progress(entry, t))
     if kind in FRAMINGS:
-        directed = _directed(data, entry, t, aspect, state, reach)
+        directed = _directed(data, entry, t, aspect, state, clip_end, place)
         if directed is not None:
             return directed
         kind = "wide"
@@ -197,41 +253,77 @@ def camera(data, entry, t, aspect, state=None):
     chosen = lens_for_fov(entry["fovDeg"], aspect) if entry.get("fovDeg") else None
     begin, finish = MOVE_SCALE.get(move or "static", (1.0, 1.0))
     scale = begin + (finish - begin) * p
+    clip_start = CLIP_START_M
     if kind == "wide":
         eye = room["cameraHeightM"]
         lens = chosen or lens_for_fov(room["fovDeg"], aspect)
         # Stand back from the open front until the room's width fits the field of view.
         half_fov = math.atan((SENSOR_MM / 2.0) / lens)
         back = (width / 2.0) / math.tan(half_fov) if half_fov > 0 else depth
+        if outdoors:
+            # Nothing cuts the top off there, so what stands tall has to fit too.
+            back = max(back, height / 2.0 / _tan_half_height(lens, aspect))
         back = back * (1.0 - 0.08 * p) if move is None else back * scale
-        location = (0.0, -depth / 2.0 - back, eye)
-        target = (0.0, 0.0, eye)
+        location = (cx, cy - depth / 2.0 - back, base + eye)
+        target = (cx, cy, base + (height / 2.0 if outdoors else eye))
     elif kind == "plan":
         lens = chosen or 35.0
         half_fov = math.atan((SENSOR_MM / 2.0) / lens)
         fit = max(width, depth * aspect) / 2.0 / math.tan(half_fov)
-        location = (0.0, -0.001, height + fit * 1.1 * scale)
-        target = (0.0, 0.0, 0.0)
+        location = (cx, cy - 0.001, base + height + fit * 1.1 * scale)
+        target = (cx, cy, base)
+        if not outdoors:
+            # Cut the room open under its ceiling, which a room model can have.
+            clip_start = location[2] - place.top + 0.02
     else:
         lens = chosen or 28.0
         # The hero shot's push: its own (no move), held still, or run forward or back.
         sweep = {"static": 0.0, "push_in": p, "pull_out": 1.0 - p}.get(move, p)
         angle = math.radians(-40.0 + 15.0 * sweep)
         radius = reach * (0.75 - 0.15 * sweep)
-        location = (math.sin(angle) * radius, -math.cos(angle) * radius, min(height * 0.85, 1.0 + 0.6 * height))
-        target = (0.0, 0.0, height * 0.35)
-    return {"location": location, "target": target, "lens": lens, "clipEnd": reach * 10.0}
+        location = (cx + math.sin(angle) * radius, cy - math.cos(angle) * radius, base + min(height * 0.85, 1.0 + 0.6 * height))
+        target = (cx, cy, base + height * 0.35)
+    if outdoors and kind != "plan":
+        # On a slope the camera keeps its height over the ground it stands on.
+        x, y, z = location
+        location = (x, y, max(z, ground(x, y) + (room["cameraHeightM"] if kind == "wide" else LOWEST_CAMERA_M)))
+    return {"location": location, "target": target, "lens": lens, "clipStart": clip_start, "clipEnd": clip_end}
 
 
-# Mood presets: the sky's strength, then (energy, color temperature K) of the key (a sun through the window
-# side), the fill (an area light under the ceiling, energy per square meter of floor) and the rim (an area
-# light behind the room toward the camera), and the default watts and temperature of a lamp on an asset.
+# Mood presets for a room: the sky's strength, then (energy, color temperature K) of the key (a sun through
+# the window side), the fill (an area light under the ceiling, energy per square meter of floor) and the rim
+# (an area light behind the room toward the camera), and the default watts and temperature of a lamp on an
+# asset. White paper reads as white, not burnt out, where about pi watts fall on a square meter: a sun of
+# strength 3, or some 5 W of ceiling light for each square meter of floor (part of it lands on the walls). A
+# mood's lights together stay about there.
+PLAIN = {"world": 0.9, "key": (1.6, None), "fill": (5.5, None), "rim": (0.0, None)}
 LIGHTING = {
-    "daylight": {"world": 0.6, "key": (2.0, 5800.0), "fill": (120.0, 5200.0), "rim": (0.0, 6500.0), "lamp": (40.0, 2700.0)},
-    "warm_desk_lamp": {"world": 0.12, "key": (0.3, 4500.0), "fill": (25.0, 3000.0), "rim": (150.0, 3200.0), "lamp": (80.0, 2600.0)},
-    "dusk": {"world": 0.25, "key": (1.2, 2600.0), "fill": (40.0, 3600.0), "rim": (200.0, 7500.0), "lamp": (50.0, 2700.0)},
-    "noir": {"world": 0.03, "key": (3.0, 6000.0), "fill": (8.0, 5000.0), "rim": (400.0, 6500.0), "lamp": (60.0, 3000.0)},
-    "studio": {"world": 0.4, "key": (3.0, 5600.0), "fill": (60.0, 5600.0), "rim": (300.0, 5600.0), "lamp": (40.0, 3200.0)},
+    "daylight": {"world": 1.0, "key": (2.6, 5800.0), "fill": (4.2, 5400.0), "rim": (0.0, 6500.0), "lamp": (40.0, 2700.0)},
+    "warm_desk_lamp": {"world": 0.6, "key": (0.1, 4500.0), "fill": (0.7, 3000.0), "rim": (10.0, 3200.0), "lamp": (80.0, 2600.0)},
+    "dusk": {"world": 0.8, "key": (1.8, 2600.0), "fill": (1.4, 3600.0), "rim": (18.0, 7500.0), "lamp": (50.0, 2700.0)},
+    "noir": {"world": 0.6, "key": (1.6, 6000.0), "fill": (0.2, 5000.0), "rim": (35.0, 6500.0), "lamp": (60.0, 3000.0)},
+    "studio": {"world": 0.9, "key": (2.0, 5600.0), "fill": (4.0, 5600.0), "rim": (25.0, 5600.0), "lamp": (40.0, 3200.0)},
+}
+# How much of the sky's light a room gets: its walls keep the rest out, which EEVEE does not see by itself.
+SKY_IN_A_ROOM = 0.2
+# The same moods in the open air, where the sky is the fill: its strength, then (energy, color temperature K,
+# degrees above the horizon, degrees round from the front toward +X) of the sun or moon and of the light from behind.
+OPEN_AIR = {
+    None: {"world": 1.0, "key": (3.0, None, 50.0, 40.0), "rim": (0.0, None, 30.0, 200.0)},
+    "daylight": {"world": 1.0, "key": (3.2, 5600.0, 48.0, 40.0), "rim": (0.0, 6500.0, 30.0, 200.0)},
+    "warm_desk_lamp": {"world": 1.0, "key": (0.4, 3000.0, 8.0, 100.0), "rim": (0.2, 6500.0, 25.0, 230.0)},
+    "dusk": {"world": 1.0, "key": (3.0, 2800.0, 14.0, 75.0), "rim": (0.6, 7500.0, 30.0, 220.0)},
+    "noir": {"world": 1.0, "key": (0.9, 9000.0, 35.0, 120.0), "rim": (0.3, 7000.0, 25.0, 215.0)},
+    "studio": {"world": 1.0, "key": (2.4, 5600.0, 45.0, 35.0), "rim": (1.0, 5600.0, 30.0, 200.0)},
+}
+# Each mood's sky, as linear colors at the horizon and straight up. It lights the scene and shows behind it.
+SKY = {
+    None: ((0.72, 0.92, 1.12), (0.11, 0.28, 0.66)),
+    "daylight": ((0.76, 0.94, 1.10), (0.09, 0.25, 0.64)),
+    "warm_desk_lamp": ((0.20, 0.13, 0.16), (0.02, 0.025, 0.07)),
+    "dusk": ((1.25, 0.52, 0.22), (0.13, 0.12, 0.30)),
+    "noir": ((0.035, 0.05, 0.085), (0.005, 0.008, 0.02)),
+    "studio": ((0.80, 0.80, 0.80), (0.40, 0.40, 0.40)),
 }
 
 
@@ -249,46 +341,72 @@ def kelvin_rgb(kelvin):
     return tuple(round(max(0.0, min(255.0, c)) / 255.0, 6) for c in (red, green, blue))
 
 
-def lights(data):
-    """`{"world": strength, "lights": [{name, type, energy, color, location, target, size}]}` for the scene.
+def _light_color(kelvin):
+    return kelvin_rgb(kelvin) if kelvin else (1.0, 1.0, 1.0)
 
-    Without `direction.lighting` these are the scene's first lights, unchanged: a white ceiling area light and a
-    window sun. With it, the preset's key, fill and rim scaled by `key`, `fill` and `rim`, the key at
-    `colorTempK`, the sky at `worldStrength`, and a point lamp just above each practical's asset.
+
+def _sun(name, center, energy, kelvin, height_deg, round_deg):
+    """A sun `height_deg` above the horizon and `round_deg` round from the front (-Y) toward +X."""
+    up, turn = math.radians(height_deg), math.radians(round_deg)
+    x, y = center
+    return {"name": name, "type": "SUN", "energy": energy, "color": _light_color(kelvin), "size": None, "target": (x, y, 0.0),
+            "location": (x + 100.0 * math.cos(up) * math.sin(turn), y - 100.0 * math.cos(up) * math.cos(turn), 100.0 * math.sin(up))}
+
+
+def _room_lights(room, lighting, place):
+    """The room's key through the window side, fill under the ceiling and rim behind it, and the sky's strength."""
+    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
+    floor = place.ground(0.0, 0.0)
+    preset = LIGHTING[lighting["preset"]] if lighting else PLAIN
+    key, fill, rim = ((preset[part][0] * lighting.get(part, 1.0), preset[part][1]) for part in ("key", "fill", "rim"))
+    lights = [{"name": "Key", "type": "SUN", "energy": key[0], "color": _light_color(lighting.get("colorTempK") or key[1]),
+               "location": (width, -depth, height * 2.0), "target": (0.0, 0.0, 0.0), "size": None},
+              {"name": "Fill", "type": "AREA", "energy": fill[0] * width * depth, "color": _light_color(fill[1]),
+               "location": (0.0, 0.0, place.top - 0.05), "target": (0.0, 0.0, 0.0), "size": max(width, depth) * 0.6}]
+    if rim[0] > 0:
+        lights.append({"name": "Rim", "type": "AREA", "energy": rim[0], "color": _light_color(rim[1]), "location": (0.0, place.back - 0.2, floor + (place.top - floor) * 0.8),
+                       "target": (0.0, -depth / 2.0, height * 0.3), "size": width * 0.5})
+    return preset["world"], lights
+
+
+def _open_air_lights(data, lighting):
+    """The sun or moon and the light from behind, and the sky's strength: out there the sky is the fill."""
+    preset = OPEN_AIR[lighting.get("preset")]
+    center = stage_area(data)["center"]
+    lights = []
+    for name, part in (("Key", "key"), ("Rim", "rim")):
+        energy, kelvin, *where = preset[part]
+        energy *= lighting.get(part, 1.0)
+        if energy > 0:
+            lights.append(_sun(name, center, energy, (lighting.get("colorTempK") if part == "key" else None) or kelvin, *where))
+    return preset["world"] * lighting.get("fill", 1.0), lights
+
+
+def lights(data, place=None):
+    """`{"world": strength, "share": 0-1, "sky": (horizon, zenith), "lights": [{name, type, energy, color, location, target, size}]}`:
+    the sky as the camera sees it, how much of it lights the scene, and the lights.
+
+    The mood preset of `direction.lighting`, or plain white light without one: its key, fill and rim scaled by
+    `key`, `fill` and `rim`, the key at `colorTempK`, the sky at `worldStrength`, and a point lamp just above
+    each practical's asset. `place` is the `setting`.
     """
     room = data["room"]
-    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
-    ceiling = {"name": "Ceiling", "type": "AREA", "location": (0.0, 0.0, height - 0.05), "target": (0.0, 0.0, 0.0),
-               "size": max(width, depth) * 0.6}
-    window = {"name": "Window", "type": "SUN", "location": (width, -depth, height * 2.0), "target": (0.0, 0.0, 0.0), "size": None}
-    lighting = (data.get("direction") or {}).get("lighting")
-    if not lighting:
-        white = (1.0, 1.0, 1.0)
-        return {"world": 0.6, "lights": [{**ceiling, "energy": 120.0 * width * depth, "color": white},
-                                          {**window, "energy": 2.0, "color": white}]}
-    preset = LIGHTING[lighting["preset"]]
-    key_energy, key_temp = preset["key"]
-    fill_energy, fill_temp = preset["fill"]
-    rim_energy, rim_temp = preset["rim"]
-    out = [
-        {**window, "name": "Key", "energy": key_energy * lighting.get("key", 1.0), "color": kelvin_rgb(lighting.get("colorTempK") or key_temp)},
-        {**ceiling, "name": "Fill", "energy": fill_energy * width * depth * lighting.get("fill", 1.0), "color": kelvin_rgb(fill_temp)},
-    ]
-    rim = rim_energy * lighting.get("rim", 1.0)
-    if rim > 0:
-        out.append({"name": "Rim", "type": "AREA", "energy": rim, "color": kelvin_rgb(rim_temp), "location": (0.0, depth / 2.0 - 0.2, height * 0.8),
-                    "target": (0.0, -depth / 2.0, height * 0.3), "size": width * 0.5})
-    lamp_watts, lamp_temp = preset["lamp"]
+    place = place or setting(room)
+    lighting = (data.get("direction") or {}).get("lighting") or {}
+    mood = lighting.get("preset")
+    world, out = _open_air_lights(data, lighting) if room.get("outdoors") else _room_lights(room, lighting, place)
     for index, lamp in enumerate(lighting.get("practicals") or []):
         asset = _size(data, lamp["slug"])
         placement = next((p for p in data.get("placements") or [] if p["slug"] == lamp["slug"]), None)
         if asset is None or placement is None:
             continue
+        lamp_watts, lamp_temp = LIGHTING[mood]["lamp"]
         x, y, z = placement["position"]
-        top = (x, y, z + asset["sizeMeters"]["z"] + 0.05)
+        z += place.ground(x, y)
         out.append({"name": "Lamp %d %s" % (index + 1, lamp["slug"]), "type": "POINT", "energy": lamp.get("watts", lamp_watts),
-                    "color": kelvin_rgb(lamp.get("colorTempK") or lamp_temp), "location": top, "target": (x, y, z), "size": 0.05})
-    return {"world": lighting.get("worldStrength", preset["world"]), "lights": out}
+                    "color": kelvin_rgb(lamp.get("colorTempK") or lamp_temp), "location": (x, y, z + asset["sizeMeters"]["z"] + 0.05),
+                    "target": (x, y, z), "size": 0.05})
+    return {"world": lighting.get("worldStrength", world), "share": 1.0 if room.get("outdoors") else SKY_IN_A_ROOM, "sky": SKY[mood], "lights": out}
 
 
 def _wall_frames(room):

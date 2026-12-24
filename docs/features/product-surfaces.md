@@ -85,6 +85,11 @@ pictures and corrects what it can. **Use the suggestions** puts what is left
 into the field for the next try. **Watch and render** opens the film. Share an
 asset pack ZIP (`world-manifest.json` and GLBs), a film bundle or a Music Video.
 
+A scene is a room, or it is **Outdoors**: open sky, and land that carries on the
+edge of the place model out to the horizon. The first arrangement decides from
+your pictures, and you can switch it. In both, everything stands on the floor
+or ground of the place model, however high that is where it stands.
+
 In **Settings**, link a universe or mood board to copy its style and choose how
 to make pictures. Local depth still needs an image service for views and
 normal maps. **Who does the work** shows the AI assigned to each job.
@@ -95,9 +100,10 @@ assignments. If a job has no suitable AI, choose one before starting.
 checks the Blender side against a real Blender in Trusted local mode. Pass
 `--executable` and `--out` (a new directory). Fixture models stand in for the
 agents' work. A reader walks to a bookcase, carries a book to the desk, reads it
-and puts it down, and the scene renders once as laid out and once directed. It
-writes an `evidence.json` verdict that checks the book in the hand across every
-cut, in sequence and with the next shot rendered on its own.
+and puts it down, and the scene renders as laid out, directed, and outdoors on a
+hill. It writes an `evidence.json` verdict that checks the book in the hand
+across every cut, in sequence and with the next shot rendered on its own, and
+that everyone stands on the ground.
 
 The dashboard's **Continue** card opens on the project you worked on last: a
 large picture, its name, and a **Continue** button that returns to the stage,

@@ -2,7 +2,8 @@
 
 `build` makes the whole scene once per shot from world.json; `pose` sets the
 camera for one frame and `act` poses the cast and props for it. A room with an environment model (`room.shell`) uses
-that model instead of the plain floor and walls.
+that model instead of the plain floor and walls; in the open air (`room.outdoors`) there are no walls, and the
+ground goes on to the horizon. Everything stands on the ground where it is, however high that is (kit/land.py).
 
 Each model keeps the size it was built at. The layout checks in PortOS work on
 each asset's declared `sizeMeters` (the catalog's measured size, else the
@@ -11,6 +12,7 @@ stage only grounds each model and centers its footprint on its position.
 """
 
 import math
+from statistics import median
 from types import SimpleNamespace
 
 import bpy
@@ -18,7 +20,7 @@ from mathutils import Matrix, Vector
 
 from portos_film import actions, models
 
-from kit import layout
+from kit import land, layout
 
 WALL_COLOR = (0.78, 0.76, 0.72)
 FLOOR_COLOR = (0.55, 0.5, 0.45)
@@ -89,6 +91,29 @@ def _light(name, kind, energy, location, target, collection, size=None, color=(1
     return made
 
 
+def _sky(strength, share, colors):
+    """The sky as a gradient from the horizon up (below it the horizon goes on), lighting the scene with `share` of what the camera sees."""
+    world = bpy.data.worlds.new("World sky")
+    if world.node_tree is None:
+        world.use_nodes = True
+    nodes, links = world.node_tree.nodes, world.node_tree.links
+    background = nodes.get("Background")
+    toward, height, ramp = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeSeparateXYZ"), nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "EASE"
+    ramp.color_ramp.elements[1].position = 0.7
+    for stop, color in zip(ramp.color_ramp.elements, colors):
+        stop.color = (*color, 1.0)
+    links.new(toward.outputs["Generated"], height.inputs[0])
+    links.new(height.outputs["Z"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], background.inputs["Color"])
+    seen, light = nodes.new("ShaderNodeLightPath"), nodes.new("ShaderNodeMapRange")
+    light.inputs["To Min"].default_value = strength * share
+    light.inputs["To Max"].default_value = strength
+    links.new(seen.outputs["Is Camera Ray"], light.inputs["Value"])
+    links.new(light.outputs["Result"], background.inputs["Strength"])
+    return world
+
+
 def _bounds(root):
     """The world-space box of the meshes under `root`, as `(low, high)`; zero size when it has none."""
     bpy.context.view_layer.update()
@@ -106,28 +131,53 @@ def _bounds(root):
     return low, high
 
 
+def _ends(room, ground):
+    """Where the inside of the room model ends, `(top, back)`: its ceiling and back wall seen from within, each None where it has none.
+
+    Read before anything else stands in the room. Most of several looks must meet something, so a skylight or a
+    window does not open the room, and the middle one counts, so a lamp or a shelf does not close it.
+    """
+    scene, depsgraph = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
+    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
+
+    def meets(origins, direction, axis):
+        looks = [scene.ray_cast(depsgraph, origin, direction, distance=max(depth, height)) for origin in origins]
+        met = [point[axis] for hit, point, *_rest in looks if hit]
+        return median(met) if len(met) * 2 > len(looks) else None
+
+    thirds = (-0.3, 0.0, 0.3)
+    top = meets([(x * width, y * depth, ground(x * width, y * depth) + 1.0) for x in thirds for y in thirds], (0.0, 0.0, 1.0), 2)
+    floor, up = ground(0.0, 0.0), height if top is None else top
+    back = meets([(x * width, 0.0, floor + share * (up - floor)) for x in thirds for share in (0.5, 0.65, 0.8)], (0.0, 1.0, 0.0), 1)
+    return top, back
+
+
+def _contrast(scene):
+    """AgX on its own renders flat; this look is Blender's own next step up. A Blender set up without it keeps its own view."""
+    try:
+        scene.view_settings.view_transform = "AgX"
+        scene.view_settings.look = "AgX - Medium High Contrast"
+    except TypeError as error:
+        print("World view skipped: %s" % error, flush=True)
+
+
 def build(ctx, data, kind):
     """The whole scene for one `kind` of shot: sky, room or shell, lights, each placed asset and an empty per anchor."""
     scene = bpy.context.scene
     collection = scene.collection
     room = data["room"]
-    world = bpy.data.worlds.new("World sky")
-    if world.node_tree is None:
-        world.use_nodes = True
-    lit = layout.lights(data)
-    world.node_tree.nodes.get("Background").inputs["Strength"].default_value = lit["world"]
-    scene.world = world
-
-    if not room.get("shell"):
+    outdoors = bool(room.get("outdoors"))
+    if not room.get("shell") and not outdoors:
         _room(room, kind, collection)
-    # The lights world.json's direction asks for (the scene's first two lights without one).
-    for light in lit["lights"]:
-        _light(light["name"], light["type"], light["energy"], light["location"], light["target"], collection,
-               size=light["size"], color=light["color"])
 
     placed = {}
     bases = {}
-    for placement in data.get("placements") or []:
+    place = layout.setting(room)
+    # The environment model first: the rest stands on it.
+    placements = sorted(data.get("placements") or [], key=lambda placement: placement["slug"] != room.get("shell"))
+    if outdoors and not room.get("shell"):
+        land.beyond([], collection)
+    for placement in placements:
         root, _actions = models.load(ctx, placement["slug"], settle=_rest)
         x, y, z = placement["position"]
         # models.load grounds the model; also center its footprint on the root so the position is the
@@ -137,25 +187,37 @@ def build(ctx, data, kind):
         shift = Matrix.Translation((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, 0.0))
         for child in root.children:
             child.matrix_world = shift @ child.matrix_world
-        root.location = (x, y, root.location.z + z)
+        lift = root.location.z
+        root.location = (x, y, lift + z + place.ground(x, y))
         root.rotation_euler = (0.0, 0.0, math.radians(placement.get("rotationDeg") or 0.0))
         placed[placement["slug"]] = root
-        bases[placement["slug"]] = {"location": tuple(root.location), "rotation": placement.get("rotationDeg") or 0.0,
-                                    "ground": root.location.z - z}
+        bases[placement["slug"]] = {"location": tuple(root.location), "rotation": placement.get("rotationDeg") or 0.0, "ground": lift}
+        if placement["slug"] == room.get("shell"):
+            parts = list(root.children_recursive)
+            ground = land.height_over(parts + ([land.beyond(parts, collection)] if outdoors else []))
+            place = layout.setting(room, ground, *(() if outdoors else _ends(room, ground)))
     for anchor in data.get("anchors") or []:
         marker = bpy.data.objects.new("anchor:%s" % anchor["id"], None)
         marker.empty_display_type = "SINGLE_ARROW"
         marker.empty_display_size = 0.3
-        marker.location = anchor["position"]
+        x, y, z = anchor["position"]
+        marker.location = (x, y, z + place.ground(x, y))
         # The arrow points the way a figure standing here faces (-Y at 0 degrees).
         marker.rotation_euler = (math.radians(-90.0), 0.0, math.radians(anchor.get("facingDeg") or 0.0))
         collection.objects.link(marker)
+
+    _contrast(scene)
+    lit = layout.lights(data, place)
+    scene.world = _sky(lit["world"], lit["share"], lit["sky"])
+    for light in lit["lights"]:
+        _light(light["name"], light["type"], light["energy"], light["location"], light["target"], collection,
+               size=light["size"], color=light["color"])
 
     camera = bpy.data.objects.new("World camera", bpy.data.cameras.new("World camera"))
     collection.objects.link(camera)
     scene.camera = camera
     bpy.context.view_layer.update()
-    return SimpleNamespace(camera=camera, placed=placed, bases=bases, data=data, timeline=actions.plan(data),
+    return SimpleNamespace(camera=camera, placed=placed, bases=bases, data=data, timeline=actions.plan(data), place=place,
                            sizes={asset["slug"]: asset["sizeMeters"] for asset in data.get("assets") or []})
 
 
@@ -167,7 +229,7 @@ def state(stage, t):
 def act(stage, now):
     """Pose the cast and props as `now` (from `state`) has them."""
     if now is not None:
-        actions.apply(now, stage.placed, stage.bases, stage.sizes)
+        actions.apply(now, stage.placed, stage.bases, stage.sizes, stage.place.ground)
 
 
 def pose(stage, cam):
@@ -175,5 +237,5 @@ def pose(stage, cam):
     stage.camera.rotation_euler = (Vector(cam["target"]) - Vector(cam["location"])).to_track_quat("-Z", "Y").to_euler()
     stage.camera.data.lens = cam["lens"]
     stage.camera.data.sensor_width = 36.0
-    stage.camera.data.clip_start = 0.05
+    stage.camera.data.clip_start = cam["clipStart"]
     stage.camera.data.clip_end = cam["clipEnd"]

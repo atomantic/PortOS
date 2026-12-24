@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, editWorldItemSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
-  putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
+  patchWorldSceneRoomSchema, putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -136,6 +136,11 @@ router.post('/projects/:id/scene/models', asyncHandler(async (req, res) => {
 router.post('/projects/:id/scene/models/:slug/update', asyncHandler(async (req, res) => {
   validateRequest(worldSceneActionSchema, req.body ?? {});
   res.json(await (await scene()).updateWorldSceneModel(req.params.id, req.params.slug));
+}));
+
+router.patch('/projects/:id/scene/room', asyncHandler(async (req, res) => {
+  const { outdoors } = validateRequest(patchWorldSceneRoomSchema, req.body ?? {});
+  res.json(await (await scene()).setWorldSceneOutdoors(req.params.id, outdoors));
 }));
 
 // How the scene is shot and lit (#25623); answers `{ saved, findings, scene }`.

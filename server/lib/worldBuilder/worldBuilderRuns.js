@@ -123,8 +123,8 @@ export function parseModelerAnswer(text) {
   return { modelPy: `${modelPy}\n`, mapsUsed: choices.mapsUsed || {}, notes: choices.notes || '', hands: choices.hands !== false };
 }
 
-// The assembler's answer (#25621): where every asset stands, the named anchors and
-// optionally the wide camera and the plain room's doors, windows and ceiling, as world.json takes them. PortOS checks it before saving.
+// The assembler's answer (#25621): where every asset stands, the named anchors and optionally the wide camera, whether
+// the scene is outdoors and the plain room's doors, windows and ceiling, as world.json takes them. PortOS checks it before saving.
 export const MAX_ASSEMBLE_ATTEMPTS = 3;
 export const assemblerResponseSchema = z.object({
   placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
@@ -133,6 +133,7 @@ export const assemblerResponseSchema = z.object({
     cameraHeightM: z.number().finite().min(0).max(1000).optional(),
     fovDeg: z.number().finite().min(1).max(179).optional(),
   }).optional(),
+  outdoors: z.boolean().optional(),
   // The plain room's doors and windows, and its ceiling; given, they replace the room's own.
   openings: z.array(openingSchema).max(MAX_ROOM_OPENINGS).optional(),
   ceiling: z.boolean().optional(),

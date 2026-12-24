@@ -5,8 +5,10 @@
  * world.json is data, not code: the room, each asset with its real-world size,
  * where each asset stands, and the named anchors later stages aim at. The
  * scene film's kit reads it in Blender; PortOS, the Assembler agent and a
- * person edit it. Coordinates are meters, Z up, the room's floor at Z = 0 and
- * centered on X = Y = 0, its open front toward -Y (where the wide camera stands).
+ * person edit it. Coordinates are meters, centered on X = Y = 0, with the open
+ * front toward -Y (where the wide camera stands). Z is the height above the
+ * floor or ground right there: an environment model's floor or land can rise,
+ * and the kit stands everything on it (py/world/kit/land.py).
  * `rotationDeg` turns an asset about Z; 0 keeps the model's own front at -Y.
  */
 import { z } from '../schema/index.js';
@@ -25,6 +27,8 @@ export const GROUND_TOLERANCE_M = 0.02;
 // Overlap below this depth on any axis is contact, not a collision.
 export const OVERLAP_TOLERANCE_M = 0.02;
 const GAP_M = 0.3;
+// In the open air new assets stand together within this many meters of the middle, not at a far edge of the place.
+const TOGETHER_M = 12;
 
 const meters = z.number().finite().positive().max(1000);
 const coordinate = z.number().finite().min(-1000).max(1000);
@@ -70,6 +74,8 @@ export const worldSceneSchema = z.object({
     fovDeg: z.number().finite().min(1).max(179),
     // An environment concept's own model standing in for the procedural walls, when it has one.
     shell: slug.nullable(),
+    // In the open air: sky, and land out to the horizon, in place of walls and a ceiling. Absent until someone decides.
+    outdoors: z.boolean().optional(),
     // The plain room's doors and windows, and whether it has a ceiling (left out of the Plan shot).
     openings: z.array(openingSchema).max(MAX_ROOM_OPENINGS).optional(),
     ceiling: z.boolean().optional(),
@@ -134,20 +140,23 @@ function freeSpot(room, taken, w, d) {
  * Place every asset that has no placement yet, keeping the placements already
  * made. A new asset stands on the floor at the first free spot from the back
  * wall forward, left to right, clear of everything already placed (by its
- * turned footprint). The environment's shell, when it has one, stands at the
- * center. An asset with no room left goes in front of the room, where the
- * layout checks report it. Returns the placements in asset order.
+ * turned footprint); in the open air, near the middle when there is room. The
+ * environment's shell, when it has one, stands at the center. An asset with no
+ * room left goes in front of the room, where the layout checks report it.
+ * Returns the placements in asset order.
  */
 export function autoPlace(room, assets, placements = []) {
   const bySlug = new Map(assets.map((a) => [a.slug, a]));
   const kept = new Map(placements.filter((p) => bySlug.has(p.slug)).map((p) => [p.slug, p]));
   const taken = [...kept.values()].filter((p) => p.slug !== room.shell).map((p) => placedBox(bySlug.get(p.slug), p));
   const round = (n) => Number(n.toFixed(3));
+  const near = room.outdoors ? { widthM: Math.min(room.widthM, TOGETHER_M), depthM: Math.min(room.depthM, TOGETHER_M) } : room;
   return assets.map((asset) => {
     if (kept.has(asset.slug)) return kept.get(asset.slug);
     if (asset.slug === room.shell) return { slug: asset.slug, position: [0, 0, 0], rotationDeg: 0 };
-    const spot = freeSpot(room, taken, asset.sizeMeters.x, asset.sizeMeters.y)
-      || [0, Math.min(-room.depthM / 2, ...taken.map((b) => b.min[1])) - GAP_M - asset.sizeMeters.y / 2];
+    const { x, y } = asset.sizeMeters;
+    const spot = freeSpot(near, taken, x, y) || freeSpot(room, taken, x, y)
+      || [0, Math.min(-room.depthM / 2, ...taken.map((b) => b.min[1])) - GAP_M - y / 2];
     const placement = { slug: asset.slug, position: [round(spot[0]), round(spot[1]), 0], rotationDeg: 0 };
     taken.push(placedBox(asset, placement));
     return placement;
@@ -159,7 +168,8 @@ export function autoPlace(room, assets, placements = []) {
  * (error or warning). Checks every asset is placed once, stands on the floor or
  * on another asset, stays inside the room and does not pass through another
  * asset, that anchors are inside the room and name placed assets, and that
- * the beats (sceneBeats.js) can be played.
+ * the beats (sceneBeats.js) can be played. The open air has no edge, and there
+ * things may be partly in the ground or water, and cast members in the air.
  */
 export function checkSceneLayout(data) {
   const findings = [];
@@ -176,7 +186,7 @@ export function checkSceneLayout(data) {
     if (placement.slug !== room.shell) boxes.push({ asset, box: placedBox(asset, placement) });
     // The environment model is the room: it stands where the walls would, unturned.
     else if (placement.position.some((n) => Math.abs(n) > GROUND_TOLERANCE_M) || placement.rotationDeg % 360 !== 0) {
-      add('error', 'SHELL_MOVED', placement.slug, `${asset.name} is the room itself and must stand at the center, unturned.`);
+      add('error', 'SHELL_MOVED', placement.slug, `${asset.name} is the ${room.outdoors ? 'place' : 'room'} itself and must stand at the center, unturned.`);
     }
   }
   for (const asset of data.assets) {
@@ -185,16 +195,23 @@ export function checkSceneLayout(data) {
   const halfW = room.widthM / 2;
   const halfD = room.depthM / 2;
   for (const { asset, box } of boxes) {
+    const bottom = box.min[2];
+    // Resting on another asset is fine: something under its footprint must end where it begins.
+    const resting = () => boxes.some((other) => other.box !== box && Math.abs(other.box.max[2] - bottom) <= GROUND_TOLERANCE_M
+      && overlapDepth(box, other.box, 0) > 0 && overlapDepth(box, other.box, 1) > 0);
+    if (room.outdoors) {
+      if (box.max[2] <= GROUND_TOLERANCE_M && bottom < -GROUND_TOLERANCE_M) add('error', 'BURIED', asset.slug, `${asset.name} is all under the ground.`);
+      else if (bottom > GROUND_TOLERANCE_M && asset.type !== 'character' && !resting()) {
+        add('warning', 'FLOATING', asset.slug, `${asset.name} is ${bottom.toFixed(2)} m above the ground with nothing under it. That is right only if it flies or hangs.`);
+      }
+      continue;
+    }
     const outside = box.min[0] < -halfW - OVERLAP_TOLERANCE_M || box.max[0] > halfW + OVERLAP_TOLERANCE_M
       || box.min[1] < -halfD - OVERLAP_TOLERANCE_M || box.max[1] > halfD + OVERLAP_TOLERANCE_M || box.max[2] > room.heightM + OVERLAP_TOLERANCE_M;
     if (outside) add('error', 'OUT_OF_ROOM', asset.slug, `${asset.name} reaches outside the room.`);
-    const bottom = box.min[2];
     if (bottom < -GROUND_TOLERANCE_M) add('error', 'BURIED', asset.slug, `${asset.name} sinks ${(-bottom).toFixed(2)} m into the floor.`);
-    else if (bottom > GROUND_TOLERANCE_M) {
-      // Resting on another asset is fine: something under its footprint must end where it begins.
-      const resting = boxes.some((other) => other.box !== box && Math.abs(other.box.max[2] - bottom) <= GROUND_TOLERANCE_M
-        && overlapDepth(box, other.box, 0) > 0 && overlapDepth(box, other.box, 1) > 0);
-      if (!resting) add('error', 'FLOATING', asset.slug, `${asset.name} floats ${bottom.toFixed(2)} m above the floor with nothing under it.`);
+    else if (bottom > GROUND_TOLERANCE_M && !resting()) {
+      add('error', 'FLOATING', asset.slug, `${asset.name} floats ${bottom.toFixed(2)} m above the floor with nothing under it.`);
     }
   }
   for (let i = 0; i < boxes.length; i += 1) {
@@ -211,13 +228,13 @@ export function checkSceneLayout(data) {
     if (anchorIds.has(anchor.id)) add('error', 'ANCHOR_TWICE', anchor.id, `The anchor ${anchor.id} is declared twice.`);
     anchorIds.add(anchor.id);
     const [x, y, zz] = anchor.position;
-    if (Math.abs(x) > halfW || Math.abs(y) > halfD || zz < -GROUND_TOLERANCE_M || zz > room.heightM) {
+    if (!room.outdoors && (Math.abs(x) > halfW || Math.abs(y) > halfD || zz < -GROUND_TOLERANCE_M || zz > room.heightM)) {
       add('error', 'ANCHOR_OUT_OF_ROOM', anchor.id, `The anchor ${anchor.id} is outside the room.`);
     }
     if (anchor.slug && !seen.has(anchor.slug)) add('warning', 'ANCHOR_ASSET_MISSING', anchor.id, `The anchor ${anchor.id} belongs to ${anchor.slug}, which is not placed.`);
   }
   // Doors and windows shape the plain walls only; an environment model brings its own.
-  if (!room.shell) checkOpenings(room, boxes, add);
+  if (!room.shell && !room.outdoors) checkOpenings(room, boxes, add);
   // The beats name assets and anchors, so a layout that moves them away is caught too.
   if (data.beats?.length) findings.push(...planBeats(data).findings);
   findings.push(...checkDirection(data));

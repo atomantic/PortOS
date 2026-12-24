@@ -39,6 +39,14 @@ describe('autoPlace', () => {
     expect(autoPlace({ ...room, shell: 'room' }, [shell, lamp], [at('gone', [0, 0, 0])]))
       .toEqual([at('room', [0, 0, 0]), expect.objectContaining({ slug: 'lamp' })]);
   });
+
+  it('stands new assets together near the middle of an outdoor place, not at its far edge', () => {
+    const beach = asset('beach', 60, 40, 5, 'place');
+    const wide = { ...room, widthM: 60, depthM: 40, shell: 'beach' };
+    const reach = (placed) => Math.max(...placed.filter((p) => p.slug !== 'beach').map((p) => Math.hypot(p.position[0], p.position[1])));
+    expect(reach(autoPlace({ ...wide, outdoors: true }, [beach, desk, chair, lamp]))).toBeLessThan(9);
+    expect(reach(autoPlace(wide, [beach, desk, chair, lamp]))).toBeGreaterThan(30);
+  });
 });
 
 describe('checkSceneLayout', () => {
@@ -78,6 +86,18 @@ describe('checkSceneLayout', () => {
     // An environment model brings its own walls: openings are not checked against it.
     const shelled = withRoom([{ ...door, offsetM: 9 }], [at('desk', [-1, 1, 0]), at('lamp', [1.5, -1, 0]), at('chair', [0, -1, 0]), at('room', [0, 0, 0])]);
     expect(codes({ ...shelled, assets: [...shelled.assets, asset('room', 4, 3, 2.5, 'place')], room: { ...shelled.room, shell: 'room' } })).toEqual([]);
+  });
+
+  it('has no walls outdoors: things may stand anywhere, partly in the ground, and only an object with nothing under it is asked about', () => {
+    const fish = asset('fish', 1, 0.3, 0.4, 'character');
+    const found = (placements, extra = {}, more = {}) => checkSceneLayout({ ...layout(placements, extra), room: { ...room, outdoors: true, ...more } })
+      .map((f) => `${f.severity} ${f.code}:${f.target}`);
+    const far = { id: 'far_rock', label: 'Far rock', position: [50, 0, 0], facingDeg: 0, slug: null };
+    const door = { wall: 'back', kind: 'door', offsetM: 9, widthM: 0.9, heightM: 2.1, sillM: 0 };
+    expect(found([at('desk', [80, -40, -0.3]), at('lamp', [0, 0, 0]), at('chair', [9, 9, 0])], { anchors: [far] }, { openings: [door] })).toEqual([]);
+    expect(found([at('fish', [0, 0, 3])], { assets: [fish] })).toEqual([]);
+    expect(found([at('desk', [0, 0, -2]), at('lamp', [4, 0, 1]), at('chair', [0, 3, 0])])).toEqual(['error BURIED:desk', 'warning FLOATING:lamp']);
+    expect(found([at('desk', [0, 0, 0]), at('lamp', [-0.4, 0, 0.75]), at('chair', [0.2, 0, 0])])).toEqual(['error OVERLAP:desk+chair']);
   });
 
   it('turns an asset\'s footprint with its rotation', () => {
