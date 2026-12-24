@@ -99,6 +99,28 @@ See also [[Tool shed]].
     expect((await stat(inVault(notePath))).mtime).toEqual(longAgo);
   });
 
+  it('reports a conflict when a list edited during its export is then changed in Obsidian', async () => {
+    const list = await lists.createList({ prompt: 'What to pack?', title: 'Trip', category: 'travel', status: 'draft', ideas: ['Map'] });
+    // The edit lands after the export read the lists and before it wrote the note.
+    const store = lists.ideaLoomListStore();
+    const listIds = vi.spyOn(store, 'listIds').mockResolvedValueOnce([list.id]);
+    const { loadOne } = store;
+    const read = vi.spyOn(store, 'loadOne').mockImplementationOnce(async (id) => {
+      const stored = await loadOne(id);
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+      await lists.updateList(id, { ideas: ['Map', 'Tent'] });
+      return stored;
+    });
+    const { details } = await exportToObsidian({ listId: list.id });
+    listIds.mockRestore();
+    read.mockRestore();
+    const note = inVault(details.exported[0].notePath);
+    await writeFile(note, `${await readFile(note, 'utf8')}2. Boots\n`);
+
+    expect(await importFromObsidian()).toMatchObject({ conflicted: 1 });
+    expect((await lists.getList(list.id)).ideas).toEqual(['Map', 'Tent']);
+  });
+
   it('writes a new note with only what PortOS knows', async () => {
     const list = await lists.createList({ prompt: 'What next?', title: 'Next', category: 'work', status: 'draft', ideas: ['Rest'] });
 

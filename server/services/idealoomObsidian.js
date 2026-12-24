@@ -470,7 +470,7 @@ const writeNote = async (vaultId, notePath, content, { allowCreate = true } = {}
  * a list whose note has been deleted in the vault reports `missing` and writes
  * nothing — automatic sync must never resurrect a note the user removed.
  */
-const exportOne = async (vaultId, list, { recreateMissing = false } = {}) => {
+const exportOne = async (vaultId, list, { readAt, recreateMissing = false } = {}) => {
   let content = renderIdeaLoomMarkdown(list);
   const importedPath = list.sync?.notePath;
   const previouslyExchanged = Boolean(importedPath && list.sync?.lastKnownContentHash);
@@ -506,7 +506,8 @@ const exportOne = async (vaultId, list, { recreateMissing = false } = {}) => {
   await ideaLoomLists.updateSyncMetadata(list.id, {
     notePath,
     lastKnownContentHash: hashContent(content),
-    lastExportedAt: new Date().toISOString(),
+    // When the list was read, not when the note was written: an edit saved in between is not in the note.
+    lastExportedAt: readAt,
   });
   return { kind: 'exported', id: list.id, notePath };
 };
@@ -522,6 +523,7 @@ export async function exportToObsidian({ listId, recreateMissing = false } = {})
   const exchange = await configuredExchange();
   if (!exchange.vault) return withReason(exchange.result, exchange.reason);
   const result = newResult();
+  const readAt = new Date().toISOString();
   const lists = await ideaLoomLists.listLists();
   const selected = listId ? lists.filter((list) => list.id === listId) : lists;
   if (listId && !selected.length) {
@@ -531,7 +533,7 @@ export async function exportToObsidian({ listId, recreateMissing = false } = {})
   // Path allocation checks the vault before writing. Keep exports sequential so
   // two lists with the same generated date/title cannot choose the same path.
   for (const list of selected) {
-    const [entry] = await Promise.allSettled([exportOne(exchange.settings.obsidianVaultId, list, { recreateMissing })]);
+    const [entry] = await Promise.allSettled([exportOne(exchange.settings.obsidianVaultId, list, { readAt, recreateMissing })]);
     if (entry.status === 'rejected') addResult(result, 'failed', { id: list.id, reason: entry.reason?.message || 'write failed' });
     else if (entry.value.kind === 'exported') addResult(result, 'exported', entry.value);
     else addResult(result, entry.value.kind, { id: list.id, ...entry.value });
