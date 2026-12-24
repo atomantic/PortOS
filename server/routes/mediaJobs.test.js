@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { naturalUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { validateVideoRetryParams } from '../services/videoGen/prepareParams.js';
 
@@ -99,6 +100,27 @@ describe('mediaJobs routes', () => {
     expect(ordinary.body).toMatchObject({ id: job.id, result: null, error: null, params: {} });
     const delegated = makeApp({ enabled: true, authenticated: true, method: 'session', sessionLabel: 'agent-example' });
     expect((await request(delegated).get(path)).body).toMatchObject({ result: job.result, params: {} });
+  });
+
+  it('leaves the prompt of a taste-based track out of every read for another device (#26473)', async () => {
+    const taste = {
+      id: 'track-taste', kind: 'audio', status: 'queued', position: 2,
+      params: { prompt: 'Likes example-taste by Example Artist', engine: 'example',
+        provenance: { kind: 'creative-commission-music-taste', commissionId: 'commission-example', runId: 'run-example' } },
+    };
+    const plain = { id: 'track-plain', kind: 'audio', status: 'queued', params: { prompt: 'a plain example tune' } };
+    jobStore.set(taste.id, taste);
+    jobStore.set(plain.id, plain);
+    stubs.listQueueJobs.mockReturnValue([taste, plain]);
+    const mount = ['/api/media-jobs', mediaJobsRouter];
+
+    for (const path of ['', '/queue', `/${taste.id}`]) {
+      const { device } = await expectHostDetailsHidden(mount, path, /example-taste|Example Artist/);
+      const rows = [device].flat();
+      expect(rows.find((job) => job.id === taste.id), path).toMatchObject({ status: 'queued', position: 2 });
+      if (rows.length > 1) expect(rows.find((job) => job.id === plain.id).params.prompt).toBe('a plain example tune');
+    }
+    expect(taste.params.prompt).toContain('example-taste');
   });
 
   it('GET /queue sanitizes only the selected rows and preserves the full-list API', async () => {

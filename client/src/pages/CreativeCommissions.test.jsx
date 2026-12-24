@@ -127,6 +127,17 @@ describe('CreativeCommissions failed list read', () => {
   });
 });
 
+describe('CreativeCommissions on a device without host control (#26473)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows why the read was refused, not an empty list', async () => {
+    listCommissions.mockRejectedValue(new Error('Use the PortOS computer or sign in'));
+    await renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use the PortOS computer or sign in');
+    expect(screen.queryByText('No commissions yet')).not.toBeInTheDocument();
+  });
+});
+
 describe('New Commission preset flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();

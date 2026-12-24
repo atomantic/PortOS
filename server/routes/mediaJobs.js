@@ -35,9 +35,14 @@ const { listQuerySchema, refinePromptSchema, queueQuerySchema, cancelQueuedSchem
 const router = Router();
 
 function presentJob(req, job) {
-  if (job.kind !== 'daw-bounce' || requestHasHostControl(req)) return sanitizeJob(job);
+  if (requestHasHostControl(req)) return sanitizeJob(job);
   // Keep queue position visible while protecting private render details.
-  return sanitizeJob({ ...job, result: null, error: null, statusMsg: null });
+  if (job.kind === 'daw-bounce') return sanitizeJob({ ...job, result: null, error: null, statusMsg: null });
+  // A taste-based track prompt quotes Digital Twin taste and listening history (#26473).
+  // Removed before projection, so no field derived from it can bring it back.
+  if (job.params?.provenance?.kind !== 'creative-commission-music-taste') return sanitizeJob(job);
+  const { prompt: _prompt, ...params } = job.params;
+  return sanitizeJob({ ...job, params });
 }
 
 router.get('/', asyncHandler(async (req, res) => {
