@@ -15,7 +15,7 @@ export function ResponsiveContainer({ width = '100%', height = '100%', children 
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
-  return <div ref={ref} style={{ width, height, minWidth: 0 }}><FrameSize.Provider value={size}>{children}</FrameSize.Provider></div>;
+  return <div ref={ref} style={{ width, height, minWidth: 0 }}><FrameSize value={size}>{children}</FrameSize></div>;
 }
 
 export function useFrameSize() { return useContext(FrameSize); }

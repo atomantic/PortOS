@@ -46,6 +46,12 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'findDOMNode(element);',
       'forwardRef(Fn);',
       'React.forwardRef(Fn);',
+      '<MyContext.Provider value={value}>{children}</MyContext.Provider>;',
+      '<MyContext.Provider value={value} />;',
+      '<Contexts.MyContext.Provider value={value}>{children}</Contexts.MyContext.Provider>;',
+      'createElement(MyContext.Provider, { value }, children);',
+      'React.createElement(MyContext.Provider, { value }, children);',
+      'createElement(Contexts.MyContext.Provider, { value });',
       'crypto.randomUUID();',
       'localStorage.getItem("key");',
       'amount.toLocaleString();',
@@ -94,13 +100,19 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'function PlainRef({ ref, ...rest }) { return <div ref={ref} {...rest} />; }',
       '"forwardRef(Fn); React.forwardRef(Fn);";',
       '// forwardRef(Fn); React.forwardRef(Fn);',
+      '<MyContext value={value}>{children}</MyContext>;',
+      'createElement(MyContext, { value }, children);',
+      'React.createElement(MyContext, { value }, children);',
+      '"<MyContext.Provider value={value}>{children}</MyContext.Provider>";',
+      '`createElement(MyContext.Provider, { value }, children)`;',
+      '// <MyContext.Provider value={value} /> createElement(MyContext.Provider, { value })',
     ];
 
     const fixtureDir = join(root, 'src', 'components');
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); crypto.randomUUID(); localStorage.getItem("key");\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key");\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');

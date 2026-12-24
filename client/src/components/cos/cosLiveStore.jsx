@@ -169,9 +169,9 @@ const CosLiveStoreContext = createContext(null);
 
 export function CosLiveStoreProvider({ store, children }) {
   return (
-    <CosLiveStoreContext.Provider value={store}>
+    <CosLiveStoreContext value={store}>
       {children}
-    </CosLiveStoreContext.Provider>
+    </CosLiveStoreContext>
   );
 }
 

@@ -70,10 +70,10 @@ export function CatalogImagePreviewProvider({ children, ingredientId, onQuickEdi
   const activeIngredientId = sequence?.ingredientId || ingredientId;
   const activeOnQuickEditQueued = sequence?.onQuickEditQueued || onQuickEditQueued;
   return (
-    <PreviewContext.Provider value={setPreview}>
-      <SequenceContext.Provider value={setSequence}>
+    <PreviewContext value={setPreview}>
+      <SequenceContext value={setSequence}>
       {children}
-      </SequenceContext.Provider>
+      </SequenceContext>
       <MediaPreview
         preview={preview}
         setPreview={setPreview}
@@ -95,6 +95,6 @@ export function CatalogImagePreviewProvider({ children, ingredientId, onQuickEdi
         quickEditParams={activeIngredientId ? { catalogIngredientId: activeIngredientId, catalogMediaKind: 'reference' } : undefined}
         onQuickEditQueued={activeOnQuickEditQueued}
       />
-    </PreviewContext.Provider>
+    </PreviewContext>
   );
 }

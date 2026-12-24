@@ -798,7 +798,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   );
 
   return createPortal(
-    <FocusTrapParent.Provider value={modalRef}>{overlay}</FocusTrapParent.Provider>,
+    <FocusTrapParent value={modalRef}>{overlay}</FocusTrapParent>,
     document.body,
   );
 }

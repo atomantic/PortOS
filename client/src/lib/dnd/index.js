@@ -58,7 +58,7 @@ export function SortableContext({ items, strategy = rectSortingStrategy, childre
     positions, strategy, rects: items.map(id => view.droppableRects.get(id)),
     from: positions.get(view.active.id), to: positions.get(view.over.id),
   };
-  return createElement(SortGroup.Provider, { value: layout }, children);
+  return createElement(SortGroup, { value: layout }, children);
 }
 
 export function useSortable(options) {

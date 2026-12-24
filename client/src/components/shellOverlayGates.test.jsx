@@ -62,10 +62,10 @@ describe('lazy shell overlay gates (#17007)', () => {
   it('releases palette focus and blocks both open triggers while the password warning is active', async () => {
     const shell = (required) => (
       <MemoryRouter>
-        <PasswordRiskBlocksWelcome.Provider value={required}>
+        <PasswordRiskBlocksWelcome value={required}>
           {required && <PasswordRiskModal accepted={false} />}
           <CmdKSearchGate />
-        </PasswordRiskBlocksWelcome.Provider>
+        </PasswordRiskBlocksWelcome>
       </MemoryRouter>
     );
     const { rerender } = render(shell(false));
