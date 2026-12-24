@@ -1192,4 +1192,48 @@ describe('read-only browser observation', () => {
     expect(reused).toEqual(legitPage);
     expect(probe.mock.calls.some(([url]) => url.includes('/json/new?'))).toBe(false);
   });
+
+  it('findOrOpenPage opens a tab when the site is only an iframe or service worker', async () => {
+    const service = await import('./browserService.js');
+    const openedPage = { id: 'opened', type: 'page', url: 'https://outlook.office.com/mail/' };
+    const listed = [
+      { id: 'frame', type: 'iframe', url: 'https://outlook.office.com/mail/' },
+      { id: 'sw', type: 'service_worker', url: 'https://outlook.office.com/sw.js' },
+    ];
+    probe.mockImplementation(async (url) => {
+      if (url.endsWith('/json/list')) return new Response(JSON.stringify(listed));
+      if (url.includes('/json/new?')) return new Response(JSON.stringify(openedPage));
+      return new Response(JSON.stringify({}));
+    });
+    expect(await service.findOrOpenPage('https://outlook.office.com/mail/')).toEqual(openedPage);
+    expect(probe.mock.calls.some(([url]) => url.includes('/json/new?'))).toBe(true);
+  });
+
+  it('findOrOpenPage returns the real tab when an iframe for the same site is listed first', async () => {
+    const service = await import('./browserService.js');
+    const tab = { id: 'tab', type: 'page', url: 'https://outlook.office.com/mail/inbox' };
+    probe.mockImplementation(async (url) => {
+      if (url.endsWith('/json/list')) return new Response(JSON.stringify([
+        { id: 'frame', type: 'iframe', url: 'https://outlook.office.com/mail/' },
+        tab,
+      ]));
+      return new Response(JSON.stringify({}));
+    });
+    expect(await service.findOrOpenPage('https://outlook.office.com/mail/')).toEqual(tab);
+    expect(probe.mock.calls.some(([url]) => url.includes('/json/new?'))).toBe(false);
+  });
+
+  it('getOpenPages lists tabs only, treating a missing type as a tab', async () => {
+    const service = await import('./browserService.js');
+    pageBody = [
+      { id: 'tab', type: 'page', title: 'Inbox', url: 'https://outlook.office.com/mail/' },
+      { id: 'untyped', title: '', url: 'https://example.com' },
+      { id: 'frame', type: 'iframe', url: 'https://youtube.com/embed/x' },
+      { id: 'sw', type: 'service_worker', url: 'https://youtube.com/sw.js' },
+      { id: 'hidden', type: 'other', url: 'chrome://hidden' },
+    ];
+    expect((await service.getOpenPages()).map(p => p.id)).toEqual(['tab', 'untyped']);
+    expect((await service.getOpenPages()).find(p => p.id === 'untyped').title).toBe('(untitled)');
+    expect((await service.getFullStatus({ strict: true })).pageCount).toBe(2);
+  });
 });

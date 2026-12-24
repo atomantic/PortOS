@@ -146,6 +146,11 @@ export async function cdpRequest(path, options = {}) {
   return fetchWithTimeout(url, rest, timeout || CDP_DEFAULT_TIMEOUT_MS);
 }
 
+// /json/list also returns frames, service workers and browser UI pages. Only
+// entries with type 'page' (or no type) are user tabs. Do not filter inside
+// listCdpPages: pinnedNavigation looks up hidden tabs of type 'other' there.
+export const isCdpTab = (entry) => !entry.type || entry.type === 'page';
+
 // Returns raw CDP page objects (includes webSocketDebuggerUrl, unlike getOpenPages)
 export async function listCdpPages({ strict = false } = {}) {
   const response = await cdpRequest('/json/list', { timeout: HEALTH_TIMEOUT_MS }).catch(() => null);
