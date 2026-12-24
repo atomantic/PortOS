@@ -129,8 +129,8 @@ export function buildTaskMetadata(taskData, taskType, { now = Date.now() } = {})
   }
   // Step provenance: which provider family, step, on-demand request and maintenance run
   // asked. The built-in lane stamps these via `lib/scheduledStepOrigin.js` through the RAW
-  // path in `cosTaskStore.js#addTask`; a custom-job step arrives here. Both
-  // spread the SAME block so the lanes cannot carry different provenance (mapping keys one
+  // path in `cosTaskStore.js#addTask`; a payload carrying the keys arrives here. Both
+  // spread the SAME block so the paths cannot carry different provenance (mapping keys one
   // at a time let `quotaBurnStepId` reach disk but not the agent). `scheduledStepOrigin.js` owns the why of each field.
   Object.assign(metadata, stepTaskMetadata(stepProvenance(taskData)));
   if (planOnly) {
