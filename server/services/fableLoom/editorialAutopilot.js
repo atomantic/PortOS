@@ -488,11 +488,3 @@ export function _resetFableLoomEditorialAutopilots() {
   runs.clear();
   latestRunByLoom.clear();
 }
-
-export const __testing = {
-  boundedRounds,
-  compactDeterministic,
-  findingSignature,
-  residualFindings,
-  runs,
-};
