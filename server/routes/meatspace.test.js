@@ -29,6 +29,7 @@ app.use(errorMiddleware);
 const { it, drain } = ownTestBodies(vitestIt);
 beforeEach(async () => {
   await rm(PATHS.meatspace, { recursive: true, force: true });
+  await rm(PATHS.digitalTwin, { recursive: true, force: true });
 });
 afterAll(async () => {
   try {

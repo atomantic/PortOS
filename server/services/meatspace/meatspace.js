@@ -376,7 +376,7 @@ export async function getBirthDateStrict() {
 
 export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
   // Verify the compatibility mirror before committing the canonical config.
-  const goals = syncGoals ? await readJSONFile(GOALS_FILE, null, { strict: true }) : null;
+  if (syncGoals) await readJSONFile(GOALS_FILE, null, { strict: true });
   await queueConfigWrite(async () => {
     const config = await loadConfig();
     config.birthDate = birthDate;
@@ -384,8 +384,8 @@ export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
     await saveConfig(config);
   });
 
-  // Keep goals.json in sync for backward compatibility
-  if (goals) {
+  // Goals and Longevity plan from the date in goals.json
+  if (syncGoals) {
     const { mutateGoals } = await import('../identity/store.js');
     await mutateGoals(fresh => {
       fresh.birthDate = birthDate;

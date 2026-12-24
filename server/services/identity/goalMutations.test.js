@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({ document: null, readBarrier: null, aiBarrier: null
 // Detached snapshots reproduce real read/modify/write races without touching a
 // filesystem, database, provider, or the user's MortalLoom store.
 vi.mock('../../lib/fileUtils.js', () => ({
-  PATHS: { digitalTwin: '/isolated-test/digital-twin' },
+  PATHS: { digitalTwin: '/isolated-test/digital-twin', meatspace: '/isolated-test/meatspace' },
   ensureDir: async () => {},
   readJSONFileStrict: async path => {
     const value = path.endsWith('goals.json') ? structuredClone(h.document) : {};
