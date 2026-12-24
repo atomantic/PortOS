@@ -459,7 +459,7 @@ describe('fableLoomProduction', () => {
       expect(reasonsFor(missing, 'a')).toEqual(['Canonical protagonist "char-hero" is not present in the linked Universe.']);
       expect(reasonsFor(missing, 'b')).toEqual(reasonsFor(missing, 'a'));
       expect(reasonsFor(noUniverse, 'd')).toEqual([
-        'Locked visual canon cannot be resolved because its Universe is unavailable.',
+        'The scene is bound to Universe canon, but its Universe is unavailable.',
         'The canonical protagonist cannot be resolved because the linked Universe is unavailable.',
         'Locked convergent scene needs an explicit temporal continuity source.',
       ]);

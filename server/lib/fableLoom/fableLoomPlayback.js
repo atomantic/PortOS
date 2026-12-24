@@ -642,9 +642,9 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
     if (interaction.protagonistPresence === 'onscreen') {
       push(
         'PROTAGONIST_ONSCREEN',
-        'warning',
-        'Live voice currently requires off-screen protagonist presence to avoid lip-sync mismatch.',
-        'Set protagonist presence to off-screen.',
+        'error',
+        'Live conversation is on with the protagonist on screen, where it never opens.',
+        'Set the protagonist presence to off-screen, or turn live conversation off.',
       );
     }
 
