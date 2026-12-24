@@ -9,6 +9,19 @@ import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 let root;
 let beforeRemove;
+let rejectCommit = false;
+vi.mock('../../lib/db.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, withTransaction: work => actual.withTransaction(async client => {
+    const result = await work(client);
+    if (rejectCommit) {
+      // The update succeeds. PostgreSQL only detects the duplicate when it commits.
+      await client.query('CREATE TEMP TABLE voice_commit_probe (n int UNIQUE DEFERRABLE INITIALLY DEFERRED) ON COMMIT DROP');
+      await client.query('INSERT INTO voice_commit_probe VALUES (1), (1)');
+    }
+    return result;
+  }) };
+});
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, rm: async (path, options) => {
@@ -106,6 +119,14 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
     expect(read.sample.outputs[0].settings).toEqual(NEUTRAL_VOICE);
     expect(await readFile(join(dir, 'base.wav'), 'base64')).toBe(baseBase64);
     const path = join(dir, `${read.sample.outputs[0].id}.wav`);
+    expect(await readFile(path, 'base64')).toBe(output.audioBase64);
+    rejectCommit = true;
+    try {
+      await expect(deleteSampleOutput(voice.id, read.sample.outputs[0].id)).rejects.toMatchObject({ code: '23505' });
+    } finally {
+      rejectCommit = false;
+    }
+    expect((await getVoiceProfile(voice.id)).sample.outputs).toEqual(read.sample.outputs);
     expect(await readFile(path, 'base64')).toBe(output.audioBase64);
     await deleteSampleOutput(voice.id, read.sample.outputs[0].id);
     await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' });

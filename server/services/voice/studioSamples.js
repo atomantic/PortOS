@@ -74,8 +74,8 @@ async function publishSample({ label, baseBase64, output, generator }, originPro
   });
 }
 
-function editOutputs(id, change) {
-  return queueVoiceProfileLifecycle(id, () => withBackupAssetPublication(() => withTransaction(async client => {
+function editOutputs(id, change, afterCommit) {
+  const edit = async client => {
     const { rows } = await client.query('SELECT data FROM voice_profiles WHERE id = $1 FOR UPDATE', [id]);
     const profile = sanitizeVoiceProfile(rows[0]?.data);
     if (!profile?.sample) throw new ServerError('Sample voice not found.', { status: 404 });
@@ -88,7 +88,13 @@ function editOutputs(id, change) {
       return profile;
     };
     return change(profile.sample, update);
-  })));
+  };
+  return queueVoiceProfileLifecycle(id, () => withBackupAssetPublication(async () => {
+    const profile = await withTransaction(edit);
+    // A rollback must leave the original WAV intact. Keep cleanup inside the backup lease.
+    await afterCommit?.();
+    return profile;
+  }));
 }
 
 export async function addSampleOutput(id, output) {
@@ -107,11 +113,9 @@ export async function addSampleOutput(id, output) {
 }
 
 export function deleteSampleOutput(id, outputId) {
-  return editOutputs(id, async ({ outputs }, update) => {
+  return editOutputs(id, ({ outputs }, update) => {
     const remaining = outputs.filter(output => output.id !== outputId);
     if (remaining.length === outputs.length) throw new ServerError('Voice output not found.', { status: 404 });
-    const profile = await update(remaining);
-    await rm(join(profileArtifactDirectory(id), 'source', `${outputId}.wav`), { force: true });
-    return profile;
-  });
+    return update(remaining);
+  }, () => rm(join(profileArtifactDirectory(id), 'source', `${outputId}.wav`), { force: true }));
 }
