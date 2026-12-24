@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useVideoAudioTrackLimit from '../hooks/useVideoAudioTrackLimit.js';
-import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, MAX_STILL_SEC, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACK_SEC, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
 import toast from '../components/ui/Toast';
 import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
@@ -519,7 +519,7 @@ export function useTimelineProjectData(projectId) {
     const label = (track.title || '').trim().slice(0, TRACK_LABEL_MAX);
     const startSec = entryStartSec(playhead, total);
     const lengthSec = track.durationSec > 0
-      ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_STILL_SEC)
+      ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_AUDIO_TRACK_SEC)
       : Math.min(DEFAULT_BED_SEC, total || DEFAULT_BED_SEC);
     addToLane('audio', {
       _key: laneKey('bed', 0),

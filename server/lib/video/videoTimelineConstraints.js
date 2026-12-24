@@ -26,6 +26,9 @@ export const MAX_FADE_SEC = 30;
 
 export const MAX_STILL_SEC = 600;
 
+// A track can run the length of a film: the limit of Film's own soundtrack fields.
+export const MAX_AUDIO_TRACK_SEC = 36_000;
+
 export const MAX_VOLUME = 4;
 
 // Longest freeze of a clip's last frame appended to its trim (a segment's `holdSec`).

@@ -324,3 +324,23 @@ it('takes out the sound the film no longer has when a cut is updated, and keeps 
   expect(updated.status, JSON.stringify(updated.body)).toBe(200);
   expect((await getProject(cut.id)).audio.tracks.map(track => track.assetFile)).toEqual(['film-dialogue-2.wav', 'mine.wav']);
 });
+
+it('prepares a film longer than ten minutes with its score', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example feature', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const body = `INT. ROOM\n${['a', 'b', 'c'].map(id => `[[SHOT ${id} 250s]]\n[[TAKE a.png]]\nWait.`).join('\n')}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  for (const [area, name] of [['images', 'a.png'], ['music', 'song.wav']]) {
+    await mkdir(join(ROOT(), area), { recursive: true });
+    await writeFile(join(ROOT(), area, name), 'fixture');
+  }
+  const { revision } = (await request(app).put(`${base}/versions/${draft.id}/soundtrack`).send({ tracks: [{ role: 'score', filename: 'song.wav' }], baseRevision: null })).body;
+  const cut = await request(app).post(`${base}/film-chapter-cut`)
+    .send({ draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: revision, target: 'film' });
+  expect(cut.status, JSON.stringify(cut.body)).toBe(201);
+  expect(cut.body.audio.tracks).toMatchObject([{ assetFile: 'song.wav', startSec: 0, durationSec: 750 }]);
+  // The editor sends the whole lane back, so its save takes the same length.
+  const edited = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`).send({ audio: cut.body.audio, expectedUpdatedAt: cut.body.updatedAt });
+  expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+});
