@@ -1,10 +1,11 @@
+import { useMemo, useRef } from 'react';
 import { ChevronDown, ChevronUp, Trash2 } from '../icons';
+import useStickToBottom from '../../hooks/useStickToBottom';
 import SatPhoneComposer from './SatPhoneComposer';
 import VoiceTurnContent from './VoiceTurnContent';
 
 export default function SatPhoneConversation({
   history,
-  scrollRef,
   interimTranscript,
   draft,
   onDraft,
@@ -16,6 +17,10 @@ export default function SatPhoneConversation({
   inputRef,
   images,
 }) {
+  const scrollRef = useRef(null);
+  const follow = useStickToBottom(scrollRef, {
+    enabled: !collapsed, revision: useMemo(() => [history, interimTranscript], [history, interimTranscript]),
+  });
   return (
     <div className="flex flex-col gap-2">
       <div className="satphone-log-well rounded-xl border p-2.5">
@@ -86,7 +91,7 @@ export default function SatPhoneConversation({
         )}
       </div>
 
-      <SatPhoneComposer draft={draft} onDraft={onDraft} onSend={onSend} inputRef={inputRef} images={images} />
+      <SatPhoneComposer draft={draft} onDraft={onDraft} onSend={() => { follow(); onSend(); }} inputRef={inputRef} images={images} />
     </div>
   );
 }

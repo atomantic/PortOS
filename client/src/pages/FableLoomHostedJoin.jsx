@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { io } from '../../../server/lib/realtime/client.js';
 import { MAX_VOICE_AUDIO_BYTES, RECORDING_TOO_LONG_MESSAGE } from '../lib/audioRecorder.js';
 import useMounted from '../hooks/useMounted.js';
+import useStickToBottom from '../hooks/useStickToBottom';
 import { formatCount } from '../lib/formatters.js';
 import {
   AlertCircle,
@@ -164,12 +165,7 @@ export default function FableLoomHostedJoin() {
     };
   }, [sessionId, token]);
 
-  // Auto-scroll transcript
-  useEffect(() => {
-    if (transcriptScrollRef.current) {
-      transcriptScrollRef.current.scrollTop = transcriptScrollRef.current.scrollHeight;
-    }
-  }, [transcript]);
+  const followTranscript = useStickToBottom(transcriptScrollRef, { enabled: !authError, revision: transcript });
 
   // Microphone recording controls
   const startRecording = async () => {
@@ -238,6 +234,7 @@ export default function FableLoomHostedJoin() {
     pressedRef.current = false;
     ++startGenRef.current;
     if (mediaRecorderRef.current) {
+      followTranscript();
       const { recorder, stopTracks } = mediaRecorderRef.current;
       mediaRecorderRef.current = null;
       if (recorder.state !== 'inactive') recorder.stop();
@@ -289,6 +286,7 @@ export default function FableLoomHostedJoin() {
   const handleSendText = (e) => {
     e?.preventDefault();
     if (controlsDisabled || !textInput.trim() || textInput.length > MAX_TEXT_CHARACTERS || !socket) return;
+    followTranscript();
     socket.emit('hosted:turn:text', { text: textInput });
     setTextInput('');
   };
