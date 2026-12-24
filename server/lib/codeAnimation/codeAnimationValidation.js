@@ -140,6 +140,8 @@ export const projectPageSchema = z.object({
 export const projectListSchema = projectPageSchema.extend({
   kind: z.enum(['film', 'package']).optional(),
   sort: z.enum(['updated']).optional(),
+  // Only the productions this machine's user rated good or bad.
+  rating: z.enum(MEDIA_RATINGS).optional(),
 }).refine((query) => !(query.sort && query.cursor), { message: 'sort cannot be combined with a cursor', path: ['cursor'] });
 
 export const revisionParamsSchema = exportParamsSchema.extend({ revisionId: z.string().uuid() });

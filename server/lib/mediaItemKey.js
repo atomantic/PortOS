@@ -49,6 +49,14 @@ export const CREATIVE_ANNOTATION_KINDS = Object.freeze({
   htmlPage: 'html-page',
   // One Code Animation generation: `code-animation:<jobId>`.
   codeAnimation: 'code-animation',
+  // A Code Animation production (a film or a source package): `code-animation-production:<projectId>`.
+  production: 'code-animation-production',
+  // A sprite and its animations: `sprite:<spriteId>`.
+  sprite: 'sprite',
+  // A Story Builder story: `story-session:<sessionId>`.
+  storySession: 'story-session',
+  // One saved draft of a Writers Room work: `writers-room-draft:<workId>~<draftId>`.
+  writersRoomDraft: 'writers-room-draft',
 });
 // Joins the two ids of a compound ref. Neither id format allows it, and `:` is reserved.
 export const ANNOTATION_REF_SEPARATOR = '~';

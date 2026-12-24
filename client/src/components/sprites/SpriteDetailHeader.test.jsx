@@ -12,6 +12,11 @@ import SpriteDetailHeader from './SpriteDetailHeader.jsx';
 
 const updateSpriteRecord = vi.fn();
 const deleteSpriteRecord = vi.fn();
+// Ratings stay unloaded (a pending read) unless a test sets them.
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(() => new Promise(() => {})),
+}));
 vi.mock('../../services/apiSprites.js', () => ({
   updateSpriteRecord: (...a) => updateSpriteRecord(...a),
   deleteSpriteRecord: (...a) => deleteSpriteRecord(...a),

@@ -32,6 +32,11 @@ import Pill from '../ui/Pill';
 import { ArrowLeft, Download, Film, Music, Send, Trash2, Upload } from '../icons';
 import { formatCount, formatDurationSec, timeAgo } from '../../lib/formatters.js';
 import DeleteProductionConfirm from './DeleteProductionConfirm.jsx';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import { CREATIVE_ANNOTATION_KINDS, productionAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+
+const PRODUCTION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.production];
 
 const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm };
 
@@ -98,6 +103,7 @@ export default function ProductionFilm() {
   const [trustReviewed, setTrustReviewed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const menuRef = useRef(null);
+  const ratings = useAnnotationMap({ kinds: PRODUCTION_RATING_KINDS });
   const promote = input => act(async () => {
     const result = await api.promoteFilm(filmId, input, { silent: true });
     setPromotion({ filmId, ...result });
@@ -138,6 +144,8 @@ export default function ProductionFilm() {
         <h2 className="min-w-0 truncate text-lg font-semibold">{project.title}</h2>
         <Pill size="sm" tone="accent">Film</Pill>
         <span className="text-xs text-port-text-muted">{formatDurationSec(project.film.timeline.durationSec)}</span>
+        <CreativeRating annotationKey={productionAnnotationKey(filmId)} annotations={ratings.annotations}
+          onUpdate={ratings.updateAnnotation} label={project.title || 'this film'} />
         <span className="ml-auto flex items-center gap-2">
           <RecordThreadsStrip kind="code-animation-film" id={filmId} label={project.title} />
           <OverflowMenu label="Film actions" items={menuItems} triggerRef={menuRef} />

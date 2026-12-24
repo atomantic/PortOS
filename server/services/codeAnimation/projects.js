@@ -14,6 +14,7 @@ import { codeAnimationFilmOwner } from './films.js';
 import * as store from './projectStore.js';
 import { stageProjectFiles, readProjectFiles, sourceHashOf, ownedStorageRetained } from './projectFiles.js';
 import { activeStageRunIds, hasActiveStageRun } from './stages.js';
+import { CREATIVE_ANNOTATION_KINDS } from '../../lib/mediaItemKey.js';
 
 // runId → projectId of every package import still writing its files.
 const activeImports = new Map();
@@ -76,7 +77,14 @@ export async function deleteProductionProject(id) {
   return { id, deleted: true };
 }
 
-export const listProductionProjects = page => store.pageProjectRecords(page);
+/** A page of productions; `rating` keeps it to the ones this machine's user rated that way. */
+export async function listProductionProjects({ rating, ...page }) {
+  if (!rating) return store.pageProjectRecords(page);
+  const { listRatedRefs } = await import('../mediaAnnotations.js');
+  const ids = await listRatedRefs(CREATIVE_ANNOTATION_KINDS.production, rating);
+  if (!ids.length) return { items: [], total: 0, nextCursor: null };
+  return store.pageProjectRecords({ ...page, ids });
+}
 export async function getProductionHistory(id, page) {
   await getProductionProject(id);
   await store.interruptImports(id, [...activeImports.keys()]);

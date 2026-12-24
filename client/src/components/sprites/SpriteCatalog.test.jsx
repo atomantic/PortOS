@@ -6,12 +6,19 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SpriteCatalog from './SpriteCatalog.jsx';
+import { listMediaAnnotations, setMediaAnnotation } from '../../services/apiImageVideo.js';
 
 const updateSpriteRecord = vi.fn();
 const deleteSpriteRecord = vi.fn();
+// Ratings stay unloaded (a pending read) unless a test sets them.
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(() => new Promise(() => {})),
+  setMediaAnnotation: vi.fn(async (key, patch) => ({ key, entry: { own: { authorName: '', starred: false, note: '', ...patch, updatedAt: '2026-12-24T12:00:00Z' }, others: [] } })),
+}));
 vi.mock('../../services/apiSprites.js', () => ({
   updateSpriteRecord: (...a) => updateSpriteRecord(...a),
   deleteSpriteRecord: (...a) => deleteSpriteRecord(...a),
@@ -120,5 +127,24 @@ describe('SpriteCatalog', () => {
     expect(onDeleted).not.toHaveBeenCalled();
     // Back to the card view.
     expect(screen.getByRole('button', { name: 'Delete Saloon' })).toBeInTheDocument();
+  });
+
+  it('rates a sprite and narrows the grid to good or bad sprites', async () => {
+    listMediaAnnotations.mockResolvedValueOnce({ annotations: {
+      'sprite:saloon': { own: { rating: 'bad', starred: false, note: '', updatedAt: '2026-12-24T11:00:00Z' }, others: [] },
+    } });
+    renderCatalog();
+    await act(async () => {});
+    expect(listMediaAnnotations).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['sprite'] }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Good, Trail Hand' }));
+    expect(setMediaAnnotation).toHaveBeenCalledWith('sprite:trail-hand', { rating: 'good' }, expect.anything());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Good' }));
+    expect(screen.getByRole('button', { name: /^Trail Hand/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Places/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Bad' }));
+    expect(screen.getByText('Places (1)')).toBeInTheDocument();
+    expect(screen.queryByText(/Characters/)).not.toBeInTheDocument();
   });
 });

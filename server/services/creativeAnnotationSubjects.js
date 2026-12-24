@@ -1,7 +1,6 @@
 /**
- * What a rated creative output (a track, a DAW project, an HTML page or a
- * Code Animation generation) is, so a rating or note on it can be read as taste
- * evidence beside the rated images and videos.
+ * What a rated creative output (music, an HTML page, an animation, a production, a sprite,
+ * a story or a draft) is, so a rating or note on it reads as taste evidence beside rated media.
  *
  * Reads each owning store once per kind and makes no model call. A kind whose
  * store cannot be read logs and gives no subjects, so the user's own words on
@@ -17,8 +16,12 @@ const joined = (parts) => parts.map(text).filter(Boolean).join('. ');
 
 export const CREATIVE_KIND_DOMAIN = Object.freeze({
   [K.track]: 'music', [K.dawProject]: 'music',
-  [K.htmlPage]: 'image', [K.codeAnimation]: 'video',
+  [K.htmlPage]: 'image', [K.codeAnimation]: 'video', [K.production]: 'video',
+  [K.sprite]: 'image', [K.storySession]: 'text', [K.writersRoomDraft]: 'text',
 });
+
+// How much of a draft's own text a row carries, so the words themselves can be learned from.
+const DRAFT_EXCERPT_MAX = 400;
 
 const isCreativeKind = (kind) => Object.hasOwn(CREATIVE_KIND_DOMAIN, kind);
 
@@ -37,7 +40,7 @@ const splitRef = (ref) => {
 
 // Only a missing record reads as gone; any other failure fails the whole kind.
 const missingAsNull = (err) => {
-  if (err?.code === 'NOT_FOUND' || err?.status === 404) return null;
+  if (/(^|_)NOT_FOUND$/.test(err?.code ?? '') || err?.status === 404) return null;
   throw err;
 };
 
@@ -102,11 +105,68 @@ async function codeAnimationSubjects(refs) {
   }));
 }
 
+async function productionSubjects(refs) {
+  const { getProjectRecord } = await import('./codeAnimation/projectStore.js');
+  return Promise.all(refs.map(async (id) => {
+    const project = await getProjectRecord(id).catch(missingAsNull);
+    if (!project) return [id, null];
+    const film = project.kind === 'film';
+    return [id, {
+      subject: joined([project.title, project.manifest?.title !== project.title && project.manifest?.title, film ? 'Film' : 'Source package']),
+      link: film ? `/code-animation/production/films/${encodeURIComponent(id)}/shots` : `/code-animation/production/${encodeURIComponent(id)}`,
+    }];
+  }));
+}
+
+async function spriteSubjects(refs) {
+  const { getRecord } = await import('./sprites/records.js');
+  return Promise.all(refs.map(async (id) => {
+    const record = await getRecord(id).catch(missingAsNull);
+    if (!record) return [id, null];
+    const spec = record.spec && typeof record.spec === 'object'
+      ? Object.values(record.spec).filter((value) => typeof value === 'string').slice(0, 6) : [];
+    return [id, { subject: joined([record.name, record.kind, ...spec]), link: `/sprites/${encodeURIComponent(id)}` }];
+  }));
+}
+
+async function storySubjects(refs) {
+  const { getStorySession } = await import('./storyBuilder/crud.js');
+  return Promise.all(refs.map(async (id) => {
+    const session = await getStorySession(id).catch(missingAsNull);
+    if (!session) return [id, null];
+    return [id, {
+      subject: joined([session.title, session.seedIdea]),
+      link: `/story-builder/${encodeURIComponent(id)}/${encodeURIComponent(session.currentStep || 'idea')}`,
+    }];
+  }));
+}
+
+async function draftSubjects(refs) {
+  const { getWork, readDraftFile } = await import('./writersRoom/workManifest.js');
+  const ids = [...new Set(refs.map((ref) => splitRef(ref)[0]))];
+  const works = new Map(await Promise.all(ids.map(async (id) => [id, await getWork(id).catch(missingAsNull)])));
+  return Promise.all(refs.map(async (ref) => {
+    const [workId, draftId] = splitRef(ref);
+    const work = works.get(workId);
+    const draft = work?.drafts?.find((d) => d.id === draftId);
+    if (!draft) return [ref, null];
+    const body = await readDraftFile(workId, draftId);
+    return [ref, {
+      subject: joined([work.title, draft.label, trimTo(body, DRAFT_EXCERPT_MAX)]),
+      link: `/writers-room/works/${encodeURIComponent(workId)}`,
+    }];
+  }));
+}
+
 const READERS = {
   [K.track]: trackSubjects,
   [K.dawProject]: dawSubjects,
   [K.htmlPage]: htmlPageSubjects,
   [K.codeAnimation]: codeAnimationSubjects,
+  [K.production]: productionSubjects,
+  [K.sprite]: spriteSubjects,
+  [K.storySession]: storySubjects,
+  [K.writersRoomDraft]: draftSubjects,
 };
 
 /**

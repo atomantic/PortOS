@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from '../../lib/router/index.js';
+import { Link, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
@@ -16,6 +16,13 @@ import Pill from '../ui/Pill';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import ProductionContainment from './ProductionContainment';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import useRatedViewReconcile from '../../hooks/useRatedViewReconcile';
+import { CREATIVE_ANNOTATION_KINDS, productionAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+import RatingFilterChips from '../media/RatingFilterChips';
+
+const PRODUCTION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.production];
 
 export const NEW_PACKAGE_PATH = '/code-animation/production?new=package';
 const DEFAULT_FILM_SECONDS = 60;
@@ -38,20 +45,28 @@ function NewFilmForm({ busy, onCreate, onCancel, ref }) {
   </form>;
 }
 
-function ProjectCard({ item }) {
+const productionKeyOf = (item) => productionAnnotationKey(item.id);
+
+function ProjectCard({ item, ratings }) {
   const film = item.kind === 'film';
   const Icon = film ? Film : FileCode2;
-  return <Link to={projectPath(item)} className="group flex min-w-0 items-start gap-3 rounded-lg border border-port-border bg-port-bg p-3 hover:border-port-accent">
+  const title = item.title || (film ? 'Untitled film' : 'Untitled package');
+  return <div className="min-w-0">
+  <Link to={projectPath(item)} className="group flex min-w-0 items-start gap-3 rounded-lg border border-port-border bg-port-bg p-3 hover:border-port-accent">
     <Icon size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-port-text-muted group-hover:text-port-accent" />
     <span className="min-w-0 flex-1">
-      <span className="block truncate font-medium">{item.title || (film ? 'Untitled film' : 'Untitled package')}</span>
+      <span className="block truncate font-medium">{title}</span>
       <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
         <Pill size="xs" tone={film ? 'accent' : 'muted'}>{film ? 'Film' : 'Package'}</Pill>
         {!film && <span>{item.acceptedRevisionId ? 'Accepted source' : 'No accepted source'}</span>}
         <span>{timeAgo(item.updatedAt || item.createdAt)}</span>
       </span>
     </span>
-  </Link>;
+  </Link>
+  <div className="mt-1 flex flex-wrap items-center gap-1">
+    <CreativeRating annotationKey={productionAnnotationKey(item.id)} annotations={ratings.annotations} onUpdate={ratings.updateAnnotation} label={title} />
+  </div>
+  </div>;
 }
 
 /**
@@ -61,8 +76,24 @@ function ProjectCard({ item }) {
  */
 export default function ProductionHome() {
   const navigate = useNavigate();
-  const loadProjects = useCallback(({ cursor, signal }) => listCodeAnimationProjects({ cursor, signal }), []);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const ratingParam = searchParams.get('rating');
+  const ratingFilter = ratingParam === 'good' || ratingParam === 'bad' ? ratingParam : null;
+  const setRatingFilter = next => {
+    const params = new URLSearchParams(searchParams);
+    if (next) params.set('rating', next); else params.delete('rating');
+    setSearchParams(params, { replace: true });
+  };
+  const ratings = useAnnotationMap({ kinds: PRODUCTION_RATING_KINDS });
+  // The server filters by rating, so a rated view pages through every match.
+  const loadProjects = useCallback(({ cursor, signal }) => listCodeAnimationProjects({ cursor, signal, rating: ratingFilter }), [ratingFilter]);
   const projects = usePagedCollection(loadProjects);
+  const rate = useRatedViewReconcile({
+    filter: ratingFilter, annotations: ratings.annotations, loaded: ratings.loaded,
+    keyOf: productionKeyOf, items: projects.items, setItems: projects.setItems, reconcile: projects.reconcileFirst,
+    update: ratings.updateAnnotation,
+  });
+  const cardRatings = { annotations: ratings.annotations, updateAnnotation: rate };
   useSocketSubscription('code-animation', { onResubscribe: () => projects.refreshFirst() });
   useEffect(() => subscribeSocketEvent('code-animation:changed', event => {
     if (event?.kind === 'deleted') projects.removeItem(event.id);
@@ -71,7 +102,7 @@ export default function ProductionHome() {
   const [act, busy] = useAsyncAction(async operation => operation());
   const [creating, setCreating] = useState(false);
   const listEmpty = projects.loaded && !projects.loading && !projects.error && projects.items.length === 0;
-  const showForm = creating || listEmpty;
+  const showForm = creating || (listEmpty && !ratingFilter);
   const newFilmRef = useSwapFocus(showForm);
 
   const newFilm = title => act(async () => {
@@ -110,10 +141,13 @@ export default function ProductionHome() {
         </FilePickerButton>
         <OverflowMenu label="More ways to start" items={moreItems} />
       </div>
+      <div className="flex items-center gap-1" role="group" aria-label="Filter by rating">
+        <RatingFilterChips value={ratingFilter} onChange={setRatingFilter} />
+      </div>
       {showForm && <NewFilmForm ref={newFilmRef} busy={busy} onCreate={newFilm} onCancel={listEmpty ? null : () => setCreating(false)} />}
-      {listEmpty && <p className="text-sm text-port-text-muted">No productions yet. Start a film above, or import a film bundle.</p>}
+      {listEmpty && <p className="text-sm text-port-text-muted">{ratingFilter ? `No productions rated ${ratingFilter} yet.` : 'No productions yet. Start a film above, or import a film bundle.'}</p>}
       {projects.items.length > 0 && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {projects.items.map(item => <ProjectCard key={item.id} item={item} />)}
+        {projects.items.map(item => <ProjectCard key={item.id} item={item} ratings={cardRatings} />)}
       </div>}
       {(projects.hasMore || projects.error || projects.loading) && <InfiniteScrollFooter hasMore={projects.hasMore} loading={projects.loading} error={projects.error} onLoadMore={projects.loadMore} autoLoad={false} label="Load older projects" />}
     </section>
