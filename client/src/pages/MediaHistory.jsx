@@ -81,9 +81,9 @@ const FILTERS = [
 
 const UNUSED = ['unused', 'replaced', 'unlinked'];
 
-function announceCleanup({ deleted, waiting, skipped, failed, stopped }) {
+function announceCleanup({ deleted, elsewhere, skipped, failed, stopped }) {
   const notes = [
-    waiting && `${plural(waiting, 'file')} on another machine will go when it is reachable`,
+    elsewhere && `${plural(elsewhere, 'file')} kept because another machine owns ${elsewhere === 1 ? 'it' : 'them'}. Clean up there`,
     skipped && `${plural(skipped, 'file')} kept because something uses ${skipped === 1 ? 'it' : 'them'} now`,
     failed && `${plural(failed, 'file')} could not be deleted`,
     stopped && 'stopped before the rest',

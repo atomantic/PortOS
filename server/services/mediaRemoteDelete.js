@@ -248,7 +248,7 @@ const activeDeleteGenerations = new Map();
 const RETRY_INTERVAL_MS = 60_000;
 const lastAttemptAt = new Map();
 
-async function deleteAnywhere(kind, key, opts, cancelled) {
+async function deleteAnywhere(kind, key, opts, cancelled, hereOnly) {
   const media = MEDIA[kind];
   let row = await media.getRow(key);
   let hostedOnly = false;
@@ -276,6 +276,9 @@ async function deleteAnywhere(kind, key, opts, cancelled) {
     // delete it here, missing files included. A former owner that re-pairs
     // keeps its own copy, since it never accepts this machine's tombstone.
     return deleteLocally(kind, key, opts);
+  }
+  if (hereOnly) {
+    throw new ServerError(`This ${kind} belongs to ${peerLabel(registered[0])}. Delete it there.`, { status: 409, code: 'MEDIA_OWNED_ELSEWHERE' });
   }
   // Fail closed: a registered owner this machine cannot reach would keep its
   // copy. The origin is the authority every other copy re-syncs from, so an
@@ -411,23 +414,25 @@ const inFlight = new Map();
  * (hidden here only) or `cancelled` (withdrawn while the owner was dialed).
  * `forgetInMusicVideos: false` leaves the music-video cleanup to a caller that
  * already holds the project mutation boundary (a pool batch delete).
+ * `hereOnly: true` never contacts or queues for another machine: a file one owns is refused with 409
+ * `MEDIA_OWNED_ELSEWHERE`, since only that machine can tell whether it is still unused when it deletes.
  * Throws 403 `MEDIA_DELETE_FORBIDDEN` when the owner refuses and 502
  * `MEDIA_DELETE_FAILED` when its answer is unusable.
  */
 const unknownMedia = () => new ServerError('Unknown media', { status: 400, code: 'VALIDATION_ERROR' });
 
-export function deleteMediaAnywhere(kind, key, { forgetInMusicVideos = true } = {}) {
+export function deleteMediaAnywhere(kind, key, { forgetInMusicVideos = true, hereOnly = false } = {}) {
   if (!MEDIA[kind]?.validKey(key)) return Promise.reject(unknownMedia());
   // Keyed by cleanup mode too: pool deletion reconciles its project references
   // in a separate batch after physical deletion.
   const mediaId = `${kind}:${key}`;
-  const id = `${mediaId}:${forgetInMusicVideos}`;
+  const id = `${mediaId}:${forgetInMusicVideos}:${hereOnly}`;
   if (inFlight.has(id)) return inFlight.get(id);
   const state = activeDeleteGenerations.get(mediaId) ?? { generation: 0, attempts: 0 };
   state.attempts++;
   activeDeleteGenerations.set(mediaId, state);
   const generation = state.generation;
-  const run = deleteAnywhere(kind, key, { forgetInMusicVideos }, () => state.generation !== generation)
+  const run = deleteAnywhere(kind, key, { forgetInMusicVideos }, () => state.generation !== generation, hereOnly)
     .finally(() => {
       inFlight.delete(id);
       if (--state.attempts === 0) activeDeleteGenerations.delete(mediaId);

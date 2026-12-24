@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { musicVideoLinkedReferenceId } from '../lib/musicVideo/musicVideoConditioning.js';
 
-const state = vi.hoisted(() => ({ tables: {}, catalog: [], videos: [], collections: [], works: [], jobs: [], images: [], deleted: [], failing: new Set(), stamp: 0 }));
+const state = vi.hoisted(() => ({ tables: {}, catalog: [], videos: [], collections: [], works: [], jobs: [], images: [], deleted: [], failing: new Set(), elsewhere: new Set(), beforeDelete: null, stamp: 0 }));
 vi.mock('../lib/db.js', () => ({ query: async (sql) => {
   if (sql.includes('UNION ALL')) return { rows: [{ i: 0, f: `s-${state.stamp}` }] };
   if (sql.includes('FROM catalog_ingredient_media m')) return { rows: state.catalog };
-  return { rows: state.tables[/FROM (\w+) WHERE/.exec(sql)?.[1]] || [] };
+  return { rows: state.tables[/FROM (\w+)(?: c JOIN \w+ p ON p.id = c.project_id)? WHERE/.exec(sql)?.[1]] || [] };
 } }));
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 vi.mock('./videoGen/history.js', () => ({ loadHistory: async () => state.videos, loadCompactHistory: async () => state.videos }));
@@ -13,7 +13,7 @@ vi.mock('./videoTimeline/local.js', () => ({ listProjects: async () => [] }));
 vi.mock('./mediaJobQueue/state.js', () => ({ listJobs: ({ status }) => state.jobs.filter((job) => job.status === status) }));
 vi.mock('./mediaCollections.js', () => ({ listCollections: async () => state.collections, getCollection: async () => null, bulkUpdateCollectionItems: async () => {}, musicVideoCollectionId: (id) => `mvc-${id}` }));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => state.works }) }));
-vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: async () => state.tables.film || [] }));
+vi.mock('./writersRoom/filmTakeUsage.js', async () => ({ ...await vi.importActual('./writersRoom/filmTakeUsage.js'), listFilmTakeUsageRows: async () => state.tables.film || [] }));
 vi.mock('./mediaAssetIndex/db.js', () => ({ listGalleryImageRefs: async () => state.images }));
 vi.mock('./musicVideo/projects/projects.js', () => ({
   listProjects: async () => (state.tables.music_video_projects || []).map(({ data }) => data),
@@ -21,7 +21,10 @@ vi.mock('./musicVideo/projects/projects.js', () => ({
 }));
 vi.mock('./musicVideo/requireProject.js', () => ({ requireProject: async () => ({}) }));
 vi.mock('../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: (fn) => fn() }));
-vi.mock('./mediaRemoteDelete.js', () => ({ deleteMediaAnywhere: async (kind, id) => {
+vi.mock('./mediaRemoteDelete.js', () => ({ deleteMediaAnywhere: async (kind, id, { hereOnly }) => {
+  if (!hereOnly) throw new Error('cleanup must never delete on another machine');
+  if (state.elsewhere.has(id)) throw Object.assign(new Error('Another machine owns it'), { code: 'MEDIA_OWNED_ELSEWHERE' });
+  await state.beforeDelete?.(id);
   if (state.failing.has(id)) throw new Error('disk is busy');
   state.deleted.push(`${kind}:${id}`);
   return { status: 'deleted' };
@@ -32,7 +35,7 @@ const catalog = vi.hoisted(() => ({ detachMedia: vi.fn(async () => {}) }));
 vi.mock('./catalogDB/media.js', () => catalog);
 const drafts = vi.hoisted(() => ({ editActiveDraftBody: vi.fn(async () => {}) }));
 vi.mock('./writersRoom/drafts.js', () => drafts);
-vi.mock('./writersRoom/workManifest.js', () => ({ getWork: async () => ({ activeDraftVersionId: 'draft-1' }) }));
+vi.mock('./writersRoom/workManifest.js', () => ({ getWork: async () => ({ activeDraftVersionId: 'draft-1' }), isDraftTextPending: () => false }));
 
 const { summarizeUnusedMedia, unusedMediaScope } = await import('./mediaUnused.js');
 const { deleteUnusedMedia } = await import('./mediaUnusedDelete.js');
@@ -45,7 +48,7 @@ const listed = async (use, project) => {
 };
 
 beforeEach(() => {
-  Object.assign(state, { tables: {}, catalog: [], videos: [], collections: [], works: [], jobs: [], images: [], deleted: [], failing: new Set(), stamp: state.stamp + 1 });
+  Object.assign(state, { tables: {}, catalog: [], videos: [], collections: [], works: [], jobs: [], images: [], deleted: [], failing: new Set(), elsewhere: new Set(), beforeDelete: null, stamp: state.stamp + 1 });
   vi.clearAllMocks();
 });
 
@@ -91,6 +94,11 @@ describe('unused media', () => {
       created_at: `2026-01-0${i + 1}T00:00:00Z`, id: 'chr-1', name: 'Alice', type: 'character' }));
     state.tables.music_video_projects = [musicVideo({ scenes: [{ sceneId: 'a', referenceIds: [musicVideoLinkedReferenceId('sheet-1.png')] }] })];
     expect(await listed('unused')).toEqual(['image:sheet-2.png']);
+    // A saved cut holds on to the sheet it was made with, after the project lets go of it.
+    state.tables.music_video_cuts = [{ id: 'cut-1', title: 'Cut', data: { projectId: 'mv-1', edit: { scenes: [{ frameReferenceIds: [musicVideoLinkedReferenceId('sheet-1.png')] }] } } }];
+    state.tables.music_video_projects = [];
+    state.stamp += 1;
+    expect(await listed('unused')).toEqual(['image:sheet-2.png']);
   });
 
   it('narrows to one project: its earlier takes and the unlinked media in its collection', async () => {
@@ -100,7 +108,7 @@ describe('unused media', () => {
     expect(await listed('unused', 'music-video:mv-1')).toEqual(['image:before.png', 'image:filed.png']);
     expect(await listed('unlinked', 'music-video:mv-1')).toEqual(['image:filed.png']);
     expect(await summarizeUnusedMedia({ project: 'music-video:mv-1' })).toEqual({
-      replaced: { count: 1, bytes: 0 }, unlinked: { count: 1, bytes: 0 },
+      replaced: { count: 1, bytes: 0 }, unlinked: { count: 1, bytes: 0 }, unread: [],
       projects: [{ id: 'music-video:mv-1', label: 'Music video', title: 'Example Song', count: 2 }],
     });
     expect((await summarizeUnusedMedia()).unlinked.count).toBe(2);
@@ -128,5 +136,48 @@ describe('deleteUnusedMedia', () => {
     expect([workId, draftId]).toEqual(['wr-1', 'draft-1']);
     const script = (...takes) => `INT. HARBOR - DAY\n\n[[SHOT s1 4s]]\n${takes.map((file) => `[[TAKE ${file}]]\n`).join('')}Waves.\n`;
     expect(edit(script('film-now.png', 'film-old.png', 'other.png', 'film-old.png'))).toBe(script('film-now.png', 'other.png'));
+  });
+
+  const filmTakes = (chosen) => [{ id: 'wr-1', title: 'Film', data: { shots: ['one.png', 'two.png', 'three.png']
+    .map((file) => ({ shotId: 's1', file, earlier: false, ...(file === chosen ? {} : { spare: { by: chosen } }) })) } }];
+
+  it('keeps a take chosen while an earlier file of the batch was being deleted', async () => {
+    state.images = ['one.png', 'two.png', 'three.png'];
+    state.tables.film = filmTakes('three.png');
+    const gate = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    state.beforeDelete = (id) => { if (id !== 'one.png') return undefined; started.resolve(); return gate.promise; };
+    const running = deleteUnusedMedia(['image:one.png', 'image:two.png']);
+    await started.promise;
+    state.tables.film = filmTakes('two.png');
+    state.stamp += 1;
+    gate.resolve();
+    expect(await running).toEqual({ items: [{ key: 'image:one.png', status: 'deleted', gone: true }], skipped: ['image:two.png'] });
+    expect(state.deleted).toEqual(['image:one.png']);
+  });
+
+  it('keeps the note of a deleted take that the shot uses by now', async () => {
+    state.images = ['one.png'];
+    state.tables.film = filmTakes('three.png');
+    await deleteUnusedMedia(['image:one.png']);
+    const edit = drafts.editActiveDraftBody.mock.calls[0][2];
+    const body = 'INT. HARBOR - DAY\n\n[[SHOT s1 4s]]\n[[TAKE one.png]]\n[[TAKE three.png]]\nWaves.\n';
+    expect(edit(body)).toBe(body);
+  });
+
+  it('reports a file another machine owns and leaves its record alone', async () => {
+    state.images = ['one.png'];
+    state.elsewhere.add('one.png');
+    state.tables.film = filmTakes('three.png');
+    expect((await deleteUnusedMedia(['image:one.png'])).items).toEqual([{ key: 'image:one.png', status: 'elsewhere', gone: false, error: 'Another machine owns it' }]);
+    expect(drafts.editActiveDraftBody).not.toHaveBeenCalled();
+  });
+
+  it('deletes nothing while a saved version of a film is not on this machine', async () => {
+    state.images = ['stray.png'];
+    state.tables.film = [{ id: 'wr-1', title: 'Late Film', earlierTextPending: true, data: { shots: [] } }];
+    await expect(deleteUnusedMedia(['image:stray.png'])).rejects.toMatchObject({ status: 409, code: 'MEDIA_USE_UNKNOWN' });
+    expect(state.deleted).toEqual([]);
+    expect((await summarizeUnusedMedia()).unread).toEqual(['Late Film']);
   });
 });

@@ -17,7 +17,7 @@ import { isFileBackend } from '../lib/pgFileFacade.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { isAssembledVideo } from '../lib/video/assembledVideo.js';
 import { AVATAR_COLLECTION_ID } from './mediaCollections/ownerAdapters.js';
-import { collectMediaRefs, readUsage } from './mediaUsage.js';
+import { collectMediaRefs, readUsage, usageStamp } from './mediaUsage.js';
 
 const projectKey = ({ source, id }) => `${source}:${id}`;
 const collectionKeys = (collection) => (collection.items || []).map((item) => `${item.kind}:${item.ref}`);
@@ -37,22 +37,41 @@ async function jobInputKeys(videos) {
   return jobs.flatMap((job) => collectMediaRefs(job.params, lookup).map(({ key }) => key));
 }
 
-/** `{ places, isReplaced, isUnlinked, usedKeys, replacedKeys, videos, collections }` over the whole library, or null on the file backend, which has no index. */
+/**
+ * `{ places, isReplaced, isUnlinked, usedKeys, replacedKeys, videos, collections, unreadFilmTitles, stamp }` over the whole
+ * library, or null on the file backend, which has no index. While `unreadFilmTitles` names a film, one of its saved
+ * versions may use a file listed here, so nothing may be deleted as unused.
+ */
 export async function readUnusedMedia() {
   if (isFileBackend()) return null;
   const [{ loadCompactHistory }, { listCollections }] = await Promise.all([import('./videoGen/history.js'), import('./mediaCollections.js')]);
-  const [{ index, candidates }, videos, collections] = await Promise.all([readUsage(), loadCompactHistory(), listCollections()]);
+  // Read before the index, so a change during the read shows as a new stamp.
+  const stamp = await usageStamp();
+  const [{ index, candidates, unreadFilmTitles }, videos, collections] = await Promise.all([readUsage(), loadCompactHistory(), listCollections()]);
   const used = new Set([...await jobInputKeys(videos), ...collections.filter(keptByUser).flatMap(collectionKeys)]);
   for (const [key, usages] of Object.entries(index)) if (usages.some((usage) => !usage.spare)) used.add(key);
   for (const [key, places] of Object.entries(candidates)) if (places.some((place) => place.state === 'kept')) used.add(key);
   for (const row of videos) if (row.stitchedFrom || row.timelineProjectId || isAssembledVideo({ ...row, kind: 'video' })) used.add(`video:${row.id}`);
   const isReplaced = (key) => Object.hasOwn(candidates, key) && !used.has(key);
   return {
-    videos, collections, usedKeys: used, isReplaced,
+    videos, collections, unreadFilmTitles, stamp, usedKeys: used, isReplaced,
     isUnlinked: (key) => !Object.hasOwn(candidates, key) && !used.has(key),
     replacedKeys: Object.keys(candidates).filter(isReplaced),
     places: (key) => (Object.hasOwn(candidates, key) ? candidates[key] : []),
   };
+}
+
+/** Whether nothing uses `key` right now. `unused` is an earlier read, used again while no record has changed since. */
+export async function isStillUnused(key, unused) {
+  const stamp = await usageStamp();
+  if (!stamp || stamp !== unused.stamp) {
+    const now = await readUnusedMedia();
+    return !now.unreadFilmTitles.length && !now.usedKeys.has(key);
+  }
+  // Jobs and collections are not in the stamp.
+  const { listCollections } = await import('./mediaCollections.js');
+  const held = [...await jobInputKeys(unused.videos), ...(await listCollections()).filter(keptByUser).flatMap(collectionKeys)];
+  return !held.includes(key);
 }
 
 /** The keys in the collection that belongs to `project`, for the media a render filed there but no shot kept. */
@@ -108,13 +127,13 @@ async function sizeOf(keys, fileOf) {
 }
 
 /**
- * `{ replaced, unlinked, projects }` for the visible library: `{ count, bytes }` of files on this machine for
- * each group (of `project` when given), and every project that has any, most first.
+ * `{ replaced, unlinked, projects, unread }` for the visible library: `{ count, bytes }` of files on this machine for
+ * each group (of `project` when given), every project that has any, most first, and `unreadFilmTitles`.
  */
 export async function summarizeUnusedMedia({ project } = {}) {
   const unused = await readUnusedMedia();
   const none = { count: 0, bytes: 0 };
-  if (!unused) return { replaced: none, unlinked: none, projects: [] };
+  if (!unused) return { replaced: none, unlinked: none, projects: [], unread: [] };
   const { listGalleryImageRefs } = await import('./mediaAssetIndex/db.js');
   const images = await listGalleryImageRefs({ visibleOnly: true });
   const files = new Map([
@@ -136,7 +155,7 @@ export async function summarizeUnusedMedia({ project } = {}) {
   const [replaced, unlinked] = await Promise.all([unused.isReplaced, unused.isUnlinked]
     .map((test) => sizeOf(scope.filter(test), (key) => files.get(key))));
   return {
-    replaced, unlinked,
+    replaced, unlinked, unread: unused.unreadFilmTitles.map((title) => title || 'Untitled'),
     projects: [...projects.values()].map(({ keys, ...row }) => ({ ...row, count: keys.size })).sort((a, b) => b.count - a.count),
   };
 }

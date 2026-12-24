@@ -1,7 +1,7 @@
 /**
  * Unused media: what no project uses, and deleting it (services/mediaUnused.js).
  *
- *   GET  /api/media/unused?project=<source>:<id> → { replaced: { count, bytes }, unlinked: { count, bytes }, projects: [{ id, label, title, count }] }
+ *   GET  /api/media/unused?project=<source>:<id> → { replaced: { count, bytes }, unlinked: { count, bytes }, projects: [{ id, label, title, count }], unread: [title] }
  *   POST /api/media/unused/delete { keys }       → { items: [{ key, status, gone, error? }], skipped: [key] }
  *
  * The list itself is GET /api/image-gen/gallery with `use=unused|replaced|unlinked` and `project`.

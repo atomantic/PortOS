@@ -126,6 +126,24 @@ describe('unused media cleanup', () => {
     expect(unusedApi.deleteUnusedMedia.mock.calls.map(([keys]) => keys.length)).toEqual([50, 11]);
     expect(toast).toHaveBeenCalledWith('1 file kept because something uses it now.');
   });
+
+  it('says when another machine owns a file', async () => {
+    unusedApi.deleteUnusedMedia.mockResolvedValue({ items: [{ key: 'image:3.png', status: 'elsewhere', gone: false }], skipped: [] });
+    open('/media/history?use=unused');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick 3.png for deletion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('1 file kept because another machine owns it. Clean up there.'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('holds deletion while a saved version of a film is still syncing', async () => {
+    unusedApi.getUnusedMediaSummary.mockResolvedValue({ ...summary, unread: ['Late Film'] });
+    open('/media/history?use=unused');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick 3.png for deletion' }));
+    expect(await screen.findByText(/“Late Film” is still syncing/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete 1' })).toBeDisabled();
+  });
 });
 
 describe('URL-backed media filters', () => {

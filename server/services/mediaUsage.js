@@ -286,13 +286,14 @@ function addSliceEntry(entries, seen, key, usage) {
 
 // A shot's pick of a catalog image names it by a hashed reference id, not by its file.
 const CATALOG_PICK = /^mvr-(?:linked|guide)-/;
+const PICKS_CATALOG = ['music-video', 'music-video-cut'];
 
 function extractUsageSourceEntries(spec, rows, videos) {
   const entries = [];
   const candidates = [];
   const catalogPicks = new Set();
   const seen = new Set();
-  const onText = spec.source === 'music-video' ? (value) => { if (CATALOG_PICK.test(value)) catalogPicks.add(value); } : undefined;
+  const onText = PICKS_CATALOG.includes(spec.source) ? (value) => { if (CATALOG_PICK.test(value)) catalogPicks.add(value); } : undefined;
   for (const row of rows) {
     const data = parseData(row.data);
     if (!data || typeof data !== 'object') continue;
@@ -418,10 +419,10 @@ function mergeSlices(slicesByKey) {
   const index = {};
   const candidates = {};
   const seen = new Set();
-  const picks = slicesByKey.get('music-video')?.catalogPicks;
+  const picks = new Set(PICKS_CATALOG.flatMap((source) => [...(slicesByKey.get(source)?.catalogPicks || [])]));
   const picked = (key) => {
     const file = key.slice(key.indexOf(':') + 1);
-    return picks?.has(musicVideoLinkedReferenceId(file)) || picks?.has(musicVideoGuideReferenceId(file));
+    return picks.has(musicVideoLinkedReferenceId(file)) || picks.has(musicVideoGuideReferenceId(file));
   };
   for (const source of ALL_SOURCES) {
     const slice = slicesByKey.get(source.key);
@@ -466,12 +467,14 @@ async function buildIndex(fp, snapshot) {
       ...source.extract(fetchedRows[i], videos),
       // Titles of records whose files are not all known yet (Film: a synced script still on its way).
       pending: fetchedRows[i].filter((row) => row.textPending).map((row) => row.title),
+      unread: fetchedRows[i].filter((row) => row.textPending || row.earlierTextPending).map((row) => row.title),
     });
   });
 
   return {
     ...mergeSlices(nextSlices),
     pendingFilmTitles: nextSlices.get('film')?.pending ?? [],
+    unreadFilmTitles: nextSlices.get('film')?.unread ?? [],
     videos,
     videoHistoryStamp: fp.videoHistory,
     slices: nextSlices,
@@ -517,12 +520,13 @@ export async function getMediaUsageIndex() {
 
 /**
  * The index, `candidates` (`{ key: [{ ref, source, label, id, title, role, href, state, by }] }`, see mediaUsageCandidates.js) and
- * `pendingFilmTitles`, all from the same build.
+ * `pendingFilmTitles` (the active text is not on this machine yet) and `unreadFilmTitles` (any saved version's is not), all from
+ * the same build.
  */
 export async function readUsage() {
   // The file backend and test runners have no Postgres to scan (the same
   // escape hatch as mediaAssetIndex), so nothing reads as used there.
-  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [] };
+  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [], unreadFilmTitles: [] };
   const fp = await fingerprint();
   if (cached?.stamp === fp.overall) return cached;
   if (building?.stamp === fp.overall) return building.promise;
@@ -536,7 +540,7 @@ export async function readUsage() {
   const promise = buildIndex(fp, snapshot).then((result) => {
     if (builtGeneration === generation && seq >= latestPublishedSeq) {
       latestPublishedSeq = seq;
-      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles };
+      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles, unreadFilmTitles: result.unreadFilmTitles };
       cachedVideos = result.videos;
       cachedVideoHistoryStamp = result.videoHistoryStamp;
       sourceCache = result.slices;
@@ -547,6 +551,12 @@ export async function readUsage() {
   });
   building = { stamp: fp.overall, promise };
   return promise;
+}
+
+/** Changes when a record that can use media changes; null when that cannot be told. Deleting a video alone leaves it as it was. */
+export async function usageStamp() {
+  const stamps = [...(await fingerprint()).sources.values()];
+  return stamps.includes(null) ? null : JSON.stringify(stamps);
 }
 
 const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].filter(Boolean).join(' ');

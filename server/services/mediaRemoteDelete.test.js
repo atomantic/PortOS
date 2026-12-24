@@ -154,6 +154,16 @@ describe('deleteMediaAnywhere', () => {
     expect(peerFetch).not.toHaveBeenCalled();
   });
 
+  it('hereOnly refuses a file another machine owns without dialing or queueing, and deletes one owned here', async () => {
+    registry.peers = [peer('rec-owner', 'peer-o', { status: 'offline' })];
+    await atomicWrite(HISTORY, [row('v1', { originInstanceId: 'peer-o' }), row('v2', { originInstanceId: 'peer-gone' })]);
+    await expect(deleteMediaAnywhere('video', 'v1', { hereOnly: true })).rejects.toMatchObject({ status: 409, code: 'MEDIA_OWNED_ELSEWHERE' });
+    expect(peerFetch).not.toHaveBeenCalled();
+    expect(await listMediaDeleteQueue()).toEqual([]);
+    expect((await readRows()).find(({ id }) => id === 'v1').pendingDelete).toBeUndefined();
+    expect((await deleteMediaAnywhere('video', 'v2', { hereOnly: true })).status).toBe('deleted');
+  });
+
   it('queue drains on peer:online', async () => {
     await atomicWrite(HISTORY, [row('v1', { originInstanceId: 'peer-o' })]);
     net.fetch = vi.fn(unreachable);

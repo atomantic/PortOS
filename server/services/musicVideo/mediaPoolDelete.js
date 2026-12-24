@@ -80,9 +80,11 @@ export const musicVideoUsedKeys = async () => new Set((await listProjects({ stor
 /**
  * Delete the `{ kind, assetId }` items that `admit()` returns. `admit` runs its in-use checks inside the music video
  * write queue, and no shot can pick an admitted item until its file is gone. `onError(item, err)` returns the result of
- * an item that failed, so the rest of the batch goes on; without it the first failure ends the batch.
+ * an item that failed, so the rest of the batch goes on; without it the first failure ends the batch. `recheck(item)` runs
+ * right before each file goes and keeps the file (status `in-use`) when it resolves false: only music videos honor the
+ * reservation, so another record can pick a file while an earlier one is deleted. `hereOnly` as in deleteMediaAnywhere.
  */
-export async function deleteAdmittedAssets(admit, { onError } = {}) {
+export async function deleteAdmittedAssets(admit, { onError, recheck, hereOnly = false } = {}) {
   const { withBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
   // Backup admission precedes the project boundary, matching gallery/history
   // deletion; one lease covers physical deletion and project cleanup.
@@ -97,8 +99,12 @@ export async function deleteAdmittedAssets(admit, { onError } = {}) {
     try {
       const { deleteMediaAnywhere } = await import('../mediaRemoteDelete.js');
       for (const item of items) {
+        if (recheck && !(await recheck(item))) {
+          results.push({ kind: item.kind, assetId: item.assetId, status: 'in-use', gone: false });
+          continue;
+        }
         // The owner deletes first; a peer-owned asset is never tombstoned here ahead of it.
-        const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
+        const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false, hereOnly })
           .catch((err) => {
             if (err?.code === 'NOT_FOUND') return { status: 'deleted' };
             if (onError) return onError(item, err);

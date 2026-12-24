@@ -17,6 +17,7 @@ export default function UnusedMediaBar({ use, project, onChange, cleanup }) {
   const [confirmingFor, setConfirmingFor] = useState(null);
   const bytes = [...selected.values()].reduce((sum, size) => sum + size, 0);
   const projects = summary?.projects ?? [];
+  const unread = summary?.unread?.[0];
   const button = 'min-h-[44px] gap-1 whitespace-nowrap px-3 text-xs pointer-fine:sm:min-h-0';
   return <>
     <section aria-label="Unused media" className="flex flex-col gap-2 text-xs sm:flex-row sm:flex-wrap sm:items-center">
@@ -54,11 +55,12 @@ export default function UnusedMediaBar({ use, project, onChange, cleanup }) {
         </button>
         {selected.size > 0 && <>
           <button type="button" className={`port-btn port-btn-secondary ${button}`} disabled={selecting} onClick={cleanup.clear}>Clear</button>
-          <button type="button" className={`port-btn port-btn-danger ${button}`} disabled={selecting} onClick={() => setConfirmingFor(selected)}>
+          <button type="button" className={`port-btn port-btn-danger ${button}`} disabled={selecting || Boolean(unread)} onClick={() => setConfirmingFor(selected)}>
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Delete {formatCount(selected.size)}{bytes > 0 && ` · ${formatBytes(bytes)}`}
           </button>
         </>}
       </>}
+      {unread && <p role="status" className="basis-full text-port-warning">A saved version of “{unread}” is still syncing, so nothing can be deleted yet.</p>}
       {error && <p role="alert" className="basis-full text-port-error">{error}</p>}
     </div>
   </>;

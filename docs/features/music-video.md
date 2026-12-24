@@ -127,7 +127,8 @@ made from.
 
 Takes of a shot with nothing chosen, ★ ingredients, sheets rated good, finished videos and files a queued render reads
 are never listed. **Select all** also leaves out favorites and files rated good. A file is checked again right before it
-is deleted. Files go to the Trash of the machine that holds them, so empty it to free the space.
+is deleted. Files go to the Trash, so empty it to free the space. A file that another of your machines owns is kept, so
+clean up there. Nothing is deleted while a saved version of a film is still syncing.
 
 ### Repair baseline
 

@@ -103,6 +103,14 @@ describe('listFilmTakeUsageRows', () => {
     expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: { shots: [] }, textPending: true }]);
   });
 
+  it('marks a work with an older version whose text is missing or not the one its row describes', async () => {
+    await seed({ [active]: script(), [older]: script() });
+    for (const id of [older, 'wr-draft-00000000-0000-4000-8000-0000000000a3']) {
+      store.works[0].drafts = [{ id: active }, { id, contentHash: 'hash-of-a-text-still-on-its-way' }];
+      expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: { shots: [] }, earlierTextPending: true }]);
+    }
+  });
+
   it('reads a story that Film opened as well as a screenplay', async () => {
     await seed({ [active]: script('[[TAKE still-a.png]]') }, { kind: 'short-story' });
     expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(1);

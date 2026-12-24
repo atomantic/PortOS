@@ -66,9 +66,11 @@ export async function readActiveDraftText(manifest) {
 
 /** Whether `body`, read from the active draft's file, is not the text the row describes. */
 export function isActiveTextPending(manifest, body) {
-  const expected = manifest.drafts?.find((d) => d.id === manifest.activeDraftVersionId)?.contentHash;
-  return Boolean(expected) && contentHash(body) !== expected;
+  return isDraftTextPending(manifest.drafts?.find((d) => d.id === manifest.activeDraftVersionId), body);
 }
+
+/** The same for any saved version: `draft` is its manifest entry. */
+export const isDraftTextPending = (draft, body) => Boolean(draft?.contentHash) && contentHash(body) !== draft.contentHash;
 
 export async function getWorkWithBody(id) {
   const manifest = await getWork(id);

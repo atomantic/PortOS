@@ -14,7 +14,7 @@ import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';
-import { isActiveTextPending } from './workManifest.js';
+import { isDraftTextPending } from './workManifest.js';
 
 const TAKE_NOTE = '[[TAKE';
 const WORK_CONCURRENCY = 8;
@@ -30,7 +30,7 @@ async function readBody(workId, draftId) {
 }
 
 /** The takes a shot plays or shows: its first still and its first clip that are not rejected. */
-const chosenTakes = (shot) => [filmDefaultTake(shot, { kind: 'still' }), shot.takes.find((take) => take.video && take.review !== 'rejected') ?? null];
+export const chosenTakes = (shot) => [filmDefaultTake(shot, { kind: 'still' }), shot.takes.find((take) => take.video && take.review !== 'rejected') ?? null];
 
 /**
  * `[{ shotId, file, earlier, spare? }]` for one draft's body; every take counts, rejected ones included. `spare` is on a
@@ -67,21 +67,23 @@ async function buildWorkTakeUsageRow(work) {
   // The chosen poster is a use too, so deleting it from the gallery asks first.
   const posterFile = isFilmPosterFile(work.posterFile) ? work.posterFile : null;
   // A synced work whose text has not landed may use files these bodies do not name yet.
-  const activeAt = drafts.findIndex((d) => d.id === work.activeDraftVersionId);
-  const textPending = activeAt >= 0 && isActiveTextPending(work, bodies[activeAt]);
+  const pending = drafts.filter((d, i) => isDraftTextPending(d, bodies[i]));
+  const textPending = pending.some((d) => d.id === work.activeDraftVersionId);
+  const earlierTextPending = pending.some((d) => d.id !== work.activeDraftVersionId);
   // Finishing, blocking and soundtrack slots can name a gallery file that no take note does.
   const edits = drafts.flatMap(({ finishing, previz, soundtrack }) => [finishing, previz, soundtrack].filter(Boolean));
-  if (!shots.length && !posterFile && !textPending && !edits.length) return null;
+  if (!shots.length && !posterFile && !pending.length && !edits.length) return null;
   return {
     id: work.id, title: typeof work.title === 'string' ? work.title : null,
     data: { shots, ...(posterFile ? { posterFile } : {}), ...(edits.length ? { edits } : {}) },
     ...(textPending ? { textPending } : {}),
+    ...(earlierTextPending ? { earlierTextPending } : {}),
   };
 }
 
 /**
- * `[{ id, title, data: { shots, posterFile?, edits? }, textPending? }]` for each live work with a take note in any draft, a chosen
- * poster, or an active text that is not on this machine yet (`textPending`).
+ * `[{ id, title, data: { shots, posterFile?, edits? }, textPending?, earlierTextPending? }]` for each live work with a take note in
+ * any draft, a chosen poster, or a text that is not on this machine yet: the active one (`textPending`) or an older version's.
  */
 export async function listFilmTakeUsageRows() {
   const works = await writersRoomStore().listWorks();

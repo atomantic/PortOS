@@ -20,7 +20,7 @@ const READ_PAGE = 200;
  * @param {object} options.filters - the gallery filters on screen; `filters.use` turns this on
  * @param {object} options.page - the `useGalleryPage` result showing them
  * @param {object} options.annotations - favorites and ratings by media key
- * @param {(outcome: { deleted: number, waiting: number, skipped: number, failed: number, stopped: boolean }) => void} options.onDeleted
+ * @param {(outcome: { deleted: number, elsewhere: number, skipped: number, failed: number, stopped: boolean }) => void} options.onDeleted
  */
 export default function useUnusedMedia({ filters, page, annotations, onDeleted }) {
   const { use, project } = filters;
@@ -79,7 +79,7 @@ export default function useUnusedMedia({ filters, page, annotations, onDeleted }
 
   const deleteSelected = async () => {
     const keys = [...selected.keys()];
-    const outcome = { deleted: 0, waiting: 0, skipped: 0, failed: 0, stopped: false };
+    const outcome = { deleted: 0, elsewhere: 0, skipped: 0, failed: 0, stopped: false };
     stop.current = false;
     setError(null);
     setProgress({ done: 0, total: keys.length });
@@ -92,7 +92,7 @@ export default function useUnusedMedia({ filters, page, annotations, onDeleted }
         outcome.deleted += gone.size;
         outcome.skipped += skipped.length;
         outcome.failed += items.filter((item) => item.status === 'failed').length;
-        outcome.waiting += items.filter((item) => !item.gone && item.status !== 'failed').length;
+        outcome.elsewhere += items.filter((item) => item.status === 'elsewhere').length;
         if (!mounted.current) return;
         setItems((rows) => rows.filter((row) => !gone.has(galleryRowKey(row))));
         setSelected((previous) => new Map([...previous].filter(([key]) => !batch.includes(key))));
