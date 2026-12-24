@@ -92,6 +92,11 @@ const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === '
 // `?start=benchmark` launches the next alternating fixed benchmark form once;
 // the launcher consumes and clears the param before starting so reload/Back never restarts it.
 const isBenchmarkRun = (search) => new URLSearchParams(search).get('start') === 'benchmark';
+// Optional fixed benchmark recommendations are deliberate opt-ins and must never
+// be launched automatically by routine continuation.
+const isOptionalBenchmarkRec = (rec) => rec?.kind === 'benchmark-due' || rec?.id === 'benchmark:foundation';
+// States that carry an in-progress or unsaved run in sessionStorage (`post.activeRun`).
+const RESTORABLE_RUN_STATES = new Set(['drilling', 'between-drills', 'complete']);
 
 export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const navigate = useNavigate();
@@ -202,7 +207,20 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     else reportPostFunnelStep('started');
   }
 
-  async function handleStart(options) {
+  const hasRestorableRun = RESTORABLE_RUN_STATES.has(session.state)
+    || (session.state === 'loading' && (session.drillResults?.length ?? 0) > 0);
+  const activeRun = hasRestorableRun ? {
+    state: session.state,
+    completedCount: session.drillResults?.length ?? 0,
+    totalCount: Math.max(session.drillCount ?? session.drills?.length ?? 0, session.drillResults?.length ?? 0),
+    runType: session.benchmark ? 'Benchmark' : (session.isTraining ? 'Training' : 'Scored'),
+  } : null;
+
+  async function handleStart(options, { confirmedOverwrite = false } = {}) {
+    if (hasRestorableRun && !confirmedOverwrite) {
+      if (location.pathname !== '/post/launcher') navigate('/post/launcher');
+      return;
+    }
     const { started } = await startRun(options);
     if (!started) return;
     reportStarted();
@@ -210,7 +228,11 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   }
 
   // Replaces the start link in history, so Back leaves POST instead of starting another drill.
-  async function handleStartOne(drill) {
+  async function handleStartOne(drill, { confirmedOverwrite = false } = {}) {
+    if (hasRestorableRun && !confirmedOverwrite) {
+      if (location.pathname !== '/post/launcher') navigate('/post/launcher', { replace: true });
+      return;
+    }
     const { started, left } = drill ? await startRun({ drills: [drill] }) : {};
     if (left) return;
     if (!started) {
@@ -238,13 +260,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   async function continueDailyRoutine(options) {
     const beforeNavigate = typeof options?.beforeNavigate === 'function' ? options.beforeNavigate : null;
     const origin = location.pathname;
-    const result = await getPostRecommendations(1).catch(() => null);
+    // Fetch 2 so an optional benchmark-due entry at #0 cannot hide the next daily routine item.
+    const result = await getPostRecommendations(2).catch(() => null);
     if (hereRef.current !== origin) {
       if (hereRef.current) beforeNavigate?.();
       return;
     }
     beforeNavigate?.();
-    const recommendation = result?.recommendations?.[0];
+    const recommendation = (result?.recommendations || []).find(rec => !isOptionalBenchmarkRec(rec));
     // The server sinks anything already practiced today to the bottom, so a top
     // rec still flagged means nothing NEW is left in the rotation — end at the
     // launcher rather than handing back the drill just finished (issue #3563).
@@ -586,6 +609,9 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               recentSessions={recentSessions}
               stats={stats}
               statsWeek={statsWeek}
+              activeRun={activeRun}
+              onResumeRun={() => navigate('/post/session/run')}
+              onDiscardRun={() => session.reset()}
               onStart={handleStart}
               startOne={isOneDrillRun(location.search)}
               onStartOne={handleStartOne}

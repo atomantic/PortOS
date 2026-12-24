@@ -250,7 +250,7 @@ describe('PostTab continueDailyRoutine', () => {
     fireEvent.click(screen.getByText('Finish Morse'));
     await settle();
     fireEvent.click(screen.getByText("Continue Today's Routine"));
-    expect(getPostRecommendations).toHaveBeenCalledWith(1);
+    expect(getPostRecommendations).toHaveBeenCalledWith(2);
 
     fireEvent.click(screen.getByRole('link', { name: 'Go History' }));
     await settle();
@@ -262,6 +262,60 @@ describe('PostTab continueDailyRoutine', () => {
     await settle();
 
     expect(screen.getByTestId('loc').textContent).toBe('/post/history');
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('skips an optional benchmark-due recommendation at #0 and continues into the next daily routine item', async () => {
+    getPostRecommendations.mockResolvedValueOnce({
+      recommendations: [
+        {
+          id: 'benchmark:foundation',
+          kind: 'benchmark-due',
+          title: 'Run baseline benchmark',
+          deepLink: '/post/launcher?start=benchmark',
+          drillType: null,
+          priority: 0,
+          practicedToday: false,
+        },
+        {
+          id: 'rec-next',
+          kind: 'weak-skill',
+          title: 'Shore up Powers',
+          deepLink: '/post/memory/raven/spaced',
+          drillType: null,
+          priority: 1,
+          practicedToday: false,
+        },
+      ],
+    });
+    renderAt('/post/morse/copy', { tab: 'morse', subtab: 'copy' });
+    await settle();
+
+    await finishAndContinue('Morse');
+
+    expect(screen.getByTestId('loc').textContent).toBe('/post/memory/raven/spaced');
+  });
+
+  it('lands on the launcher without auto-starting when benchmark-due is the only recommendation', async () => {
+    getPostRecommendations.mockResolvedValueOnce({
+      recommendations: [
+        {
+          id: 'benchmark:foundation',
+          kind: 'benchmark-due',
+          title: 'Run baseline benchmark',
+          deepLink: '/post/launcher?start=benchmark',
+          drillType: null,
+          priority: 0,
+          practicedToday: false,
+        },
+      ],
+    });
+    renderAt('/post/morse/copy', { tab: 'morse', subtab: 'copy' });
+    await settle();
+
+    await finishAndContinue('Morse');
+
+    expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

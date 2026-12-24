@@ -318,7 +318,7 @@ export function buildLauncherQuickPlan({
   }
   return composeQuickSession({
     domainEntries: Object.entries(sessionEnabledDomains).map(([domain, drills]) => ({ domain, drills })),
-    recommendation: recommendations[0] || null,
+    recommendation: (recommendations || []).find(rec => rec?.kind !== 'benchmark-due') || null,
     reviewReps: allowedReviewReps.map(rep => ({ ...rep, domain: DRILL_TO_DOMAIN[rep.type] })),
     durationMinutes: quickDurationMin,
     toleranceSec: QUICK_DURATION_TOLERANCE_SEC,
@@ -404,8 +404,9 @@ export function buildOneDrill(drillCatalog, { recentSessions, recommendations, r
   };
 
   const recRank = new Map();
-  for (const [index, rec] of (recommendations || []).entries()) {
-    if (rec?.drillType && !recRank.has(rec.drillType)) recRank.set(rec.drillType, index);
+  for (const rec of recommendations || []) {
+    if (rec?.kind === 'benchmark-due') continue;
+    if (rec?.drillType && !recRank.has(rec.drillType)) recRank.set(rec.drillType, recRank.size);
   }
   const fallbackRank = recRank.size;
 

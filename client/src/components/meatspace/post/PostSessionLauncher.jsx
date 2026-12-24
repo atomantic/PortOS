@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Target } from '../../icons';
+import { AlertTriangle, Play, Target, Trash2 } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
@@ -70,6 +70,9 @@ export default function PostSessionLauncher({
   recentSessions,
   stats,
   statsWeek,
+  activeRun = null,
+  onResumeRun = null,
+  onDiscardRun = null,
   onStart,
   startOne = false,
   onStartOne,
@@ -94,16 +97,46 @@ export default function PostSessionLauncher({
   const [benchmarkState, setBenchmarkState] = useState('idle');
   const [benchmarkError, setBenchmarkError] = useState(null);
   const benchmarkLoadingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const launchIntentRef = useRef(0);
   // Drill TYPE whose how-to card is open, or null (issue #4732) — same shape as
   // PostDrillConfig, with the payload derived at render so the card can never
   // show a config snapshot that has since moved. Nothing mounts a runner, so no
   // drill timer is affected.
   const [howItWorksType, setHowItWorksType] = useState(null);
+  // Holds a pending start request when a restorable run is active so the user
+  // confirms inline before overwriting `post.activeRun`.
+  const [pendingStart, setPendingStart] = useState(null);
+  const [dismissedStartOne, setDismissedStartOne] = useState(false);
+  const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      launchIntentRef.current += 1;
+      benchmarkLoadingRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeRun) {
+      setPendingStart(null);
+      setDismissedStartOne(false);
+      setDismissedStartBenchmark(false);
+    }
+  }, [activeRun]);
+
+  useEffect(() => {
+    if (!startBenchmark) {
+      setDismissedStartBenchmark(false);
+    }
+  }, [startBenchmark]);
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
@@ -117,15 +150,73 @@ export default function PostSessionLauncher({
     topicAllowed, allowedReviewReps, allEnabledDrills, enabledDomains, sessionEnabledDomains,
     domainCount, hasSessionDrills, compositionExcludesAll,
   } = drillCatalog;
-  if (startOne) {
-    const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
-    return <StartOneDrill pick={buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })} onReady={onStartOne} />;
+  const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
+  const oneDrillPick = startOne
+    ? buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })
+    : null;
+  if (startOne && !activeRun) {
+    return <StartOneDrill pick={oneDrillPick} onReady={onStartOne} />;
   }
   const quickPlan = buildLauncherQuickPlan(drillCatalog, { recommendations, quickDurationMin, recentSessions, recentPractice });
 
+  function invalidatePendingBenchmark() {
+    launchIntentRef.current += 1;
+    benchmarkLoadingRef.current = false;
+    setBenchmarkState('idle');
+  }
+
+  function requestStart(options) {
+    if (activeRun) {
+      setPendingStart({ kind: 'session', options });
+      return;
+    }
+    onStart(options);
+  }
+
+  const effectivePendingStart = pendingStart || (
+    startOne && activeRun && !dismissedStartOne && oneDrillPick?.drill
+      ? { kind: 'one', pick: oneDrillPick }
+      : (startBenchmark && activeRun && !dismissedStartBenchmark
+        ? { kind: 'benchmark' }
+        : null)
+  );
+
+  function handleConfirmOverwrite() {
+    if (!effectivePendingStart) return;
+    const toStart = effectivePendingStart;
+    setPendingStart(null);
+    setDismissedStartOne(true);
+    setDismissedStartBenchmark(true);
+    if (toStart.kind === 'one') {
+      invalidatePendingBenchmark();
+      if (toStart.pick?.known) markDrillTutorialSeen(toStart.pick.drill.type);
+      onStartOne?.(toStart.pick.drill, { confirmedOverwrite: true });
+      return;
+    }
+    if (toStart.kind === 'benchmark') {
+      onBenchmarkStartConsumed?.();
+      launchBenchmarkSession({ confirmedOverwrite: true });
+      return;
+    }
+    invalidatePendingBenchmark();
+    onStart(toStart.options, { confirmedOverwrite: true });
+  }
+
+  function handleCancelOverwrite() {
+    if (effectivePendingStart?.kind === 'one') {
+      setDismissedStartOne(true);
+      onNavigate?.('/post/launcher', { replace: true });
+    } else if (effectivePendingStart?.kind === 'benchmark') {
+      setDismissedStartBenchmark(true);
+      onBenchmarkStartConsumed?.();
+    }
+    setPendingStart(null);
+  }
+
   function handleStart() {
+    invalidatePendingBenchmark();
     const drillConfigs = buildFullSessionDrills({ ...drillCatalog, allowedReviewReps });
-    onStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   function handleQuickDurationChange(event) {
@@ -144,7 +235,8 @@ export default function PostSessionLauncher({
   function handleQuickSession() {
     const drillConfigs = buildQuickSessionDrills(quickPlan, drillCatalog);
     if (!drillConfigs.length) return;
-    onStart({
+    invalidatePendingBenchmark();
+    requestStart({
       drills: drillConfigs,
       conditions: buildCleanConditions(conditions),
       training: mode === 'train',
@@ -159,13 +251,16 @@ export default function PostSessionLauncher({
     });
   }
 
-  function handleBenchmarkSession() {
+  function launchBenchmarkSession({ confirmedOverwrite = false } = {}) {
     if (benchmarkLoadingRef.current) return;
+    const intent = launchIntentRef.current + 1;
+    launchIntentRef.current = intent;
     benchmarkLoadingRef.current = true;
     setBenchmarkState('loading');
     setBenchmarkError(null);
     getPostBenchmarkProtocol({ silent: true })
       .then((protocol) => {
+        if (!mountedRef.current || launchIntentRef.current !== intent) return;
         const form = protocol?.forms?.find(candidate => candidate.formId === protocol.nextFormId);
         if (!form) throw new Error('No benchmark form is available');
         const drillConfigs = form.tasks.map(task => ({
@@ -174,7 +269,7 @@ export default function PostSessionLauncher({
           config: { ...task.config },
           timeLimitSec: task.timeLimitSec,
         }));
-        onStart({
+        const startPayload = {
           drills: drillConfigs,
           conditions: buildCleanConditions(conditions),
           benchmark: {
@@ -183,13 +278,23 @@ export default function PostSessionLauncher({
             scorerVersion: protocol.scorerVersion,
             formId: form.formId,
           },
-        });
+        };
+        if (confirmedOverwrite) onStart(startPayload, { confirmedOverwrite: true });
+        else requestStart(startPayload);
       })
-      .catch(error => setBenchmarkError(error.message || 'Benchmark could not be loaded'))
+      .catch((error) => {
+        if (!mountedRef.current || launchIntentRef.current !== intent) return;
+        setBenchmarkError(error.message || 'Benchmark could not be loaded');
+      })
       .finally(() => {
+        if (!mountedRef.current || launchIntentRef.current !== intent) return;
         benchmarkLoadingRef.current = false;
         setBenchmarkState('idle');
       });
+  }
+
+  function handleBenchmarkSession() {
+    launchBenchmarkSession();
   }
 
   // Focused practice on a single domain: run every enabled drill in that domain
@@ -198,7 +303,8 @@ export default function PostSessionLauncher({
   function handleFocusDomain(domainKey) {
     const drills = enabledDomains[domainKey];
     if (!drills || drills.length === 0) return;
-    onStart({ drills: drills.map(d => buildFocusDrillConfig(d, drillCatalog, domainKey)), conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    invalidatePendingBenchmark();
+    requestStart({ drills: drills.map(d => buildFocusDrillConfig(d, drillCatalog, domainKey)), conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   // Start a session with exactly ONE recommended drill (issue #2100): an Up next
@@ -207,7 +313,8 @@ export default function PostSessionLauncher({
   function startDrillByType(type) {
     const entry = allEnabledDrills.find(d => d.type === type);
     if (!entry) return;
-    onStart({ drills: [buildFocusDrillConfig(entry, drillCatalog)], conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    invalidatePendingBenchmark();
+    requestStart({ drills: [buildFocusDrillConfig(entry, drillCatalog)], conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   // Launch a single due maintenance-review rep from an "Up next" skill-review
@@ -218,6 +325,7 @@ export default function PostSessionLauncher({
   // first page), fetch fresh on demand; if it still can't be found there's no
   // runnable rep, so do nothing rather than start an unrelated session.
   async function startReviewRep(rec) {
+    invalidatePendingBenchmark();
     const skillId = rec.id.replace(/^skill-review:/, '');
     let rep = allowedReviewReps.find(r => r.skillId === skillId);
     if (!rep) {
@@ -238,7 +346,7 @@ export default function PostSessionLauncher({
       reviewLabel: rep.label,
       ...(rep.providerId && { providerId: rep.providerId }),
     };
-    onStart({ drills: [drillConfig], conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: [drillConfig], conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   // How the launcher acts on a recommendation: either an in-page session start
@@ -283,7 +391,7 @@ export default function PostSessionLauncher({
       ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full POST'}`, detail: null }
       : null);
 
-  if (startBenchmark) {
+  if (startBenchmark && !activeRun) {
     return (
       <AutoStartBenchmark
         onConsumed={onBenchmarkStartConsumed}
@@ -294,19 +402,114 @@ export default function PostSessionLauncher({
 
   // A default/full recommendation may include memory drills, so wait until the
   // item pool is known before deciding whether its session is runnable.
-  if (autoStartRecommendationId && recommendationsLoaded && memoryItemsState.status !== 'loading') {
+  // Optional benchmark recommendations are deliberate opt-ins and never auto-start
+  // via routine continuation (`?continue=`).
+  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading') {
     const recommendation = recommendations.find(rec => rec.id === autoStartRecommendationId);
+    const autoAction = recommendation?.kind === 'benchmark-due' ? null : recAction(recommendation);
     return (
       <AutoStartRecommendation
-        action={recAction(recommendation)}
+        action={autoAction}
         onConsumed={onAutoStartConsumed}
         onNavigate={onNavigate}
       />
     );
   }
 
+  const activeRunStateLabel = activeRun?.state === 'complete'
+    ? 'Ready to review & save'
+    : activeRun?.state === 'saving'
+      ? 'Saving results'
+      : activeRun?.state === 'loading'
+        ? 'Loading next drill'
+        : activeRun?.state === 'between-drills'
+          ? 'Between drills'
+          : 'In progress';
+  const activeRunDrillWord = activeRun?.totalCount === 1 ? 'drill' : 'drills';
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
+      {activeRun && (
+        <section
+          aria-label="In-progress session"
+          className="bg-port-card border border-port-accent/40 rounded-lg p-4 space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-port-accent/15 text-port-accent">
+                  {activeRun.runType}
+                </span>
+                <span className="text-sm font-medium text-port-text">
+                  Saved {activeRun.runType} run
+                </span>
+                <span className="text-xs text-port-text-muted">
+                  · {activeRunStateLabel}
+                </span>
+              </div>
+              <p className="text-xs text-port-text-muted">
+                {activeRun.completedCount} of {activeRun.totalCount} {activeRunDrillWord} completed
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  invalidatePendingBenchmark();
+                  setPendingStart(null);
+                  onResumeRun?.();
+                }}
+                className="port-btn port-btn-primary px-4 py-2 text-sm"
+              >
+                <Play size={15} />
+                Resume
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  invalidatePendingBenchmark();
+                  setPendingStart(null);
+                  onDiscardRun?.();
+                }}
+                className="port-btn port-btn-danger px-3 py-2 text-sm"
+              >
+                <Trash2 size={15} />
+                Discard
+              </button>
+            </div>
+          </div>
+
+          {effectivePendingStart && (
+            <div
+              role="alert"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2.5 text-sm"
+            >
+              <div className="flex items-start gap-2 text-port-warning min-w-0">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                <span>
+                  Starting a new session will replace your saved {activeRun.runType} run ({activeRun.completedCount} of {activeRun.totalCount} {activeRunDrillWord} completed).
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCancelOverwrite}
+                  className="port-btn port-btn-secondary px-3 py-1.5 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmOverwrite}
+                  className="port-btn port-btn-danger px-3 py-1.5 text-xs"
+                >
+                  Replace &amp; start
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
       {reviewRepsError && (
         <ListLoadError what="due skill reviews" error={reviewRepsError} onRetry={loadReviewReps} />
       )}

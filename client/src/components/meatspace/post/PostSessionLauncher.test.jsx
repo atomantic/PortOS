@@ -1436,7 +1436,7 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
     expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
   });
 
-  it('starts the benchmark via autoStartRecommendationId (Continue Today\'s Routine)', async () => {
+  it('does not auto-start benchmark:foundation via autoStartRecommendationId (Continue Today\'s Routine)', async () => {
     const onStart = vi.fn();
     const onAutoStartConsumed = vi.fn();
     renderLauncher({
@@ -1446,9 +1446,9 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
       onNavigate: vi.fn(),
     });
 
-    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
-    expect(onAutoStartConsumed).toHaveBeenCalledTimes(1);
-    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+    await waitFor(() => expect(onAutoStartConsumed).toHaveBeenCalledTimes(1));
+    expect(getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
   });
 
   it('consumes ?start=benchmark before launching the benchmark session once', async () => {
@@ -1471,5 +1471,72 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
     expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
     expect(callOrder).toEqual(['consumed', 'protocol']);
     expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+  });
+
+  it('ignores a deferred benchmark protocol response if the operator starts Full POST while it loads', async () => {
+    let resolveProtocol;
+    getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    const onStart = vi.fn();
+
+    renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    // Start loading the benchmark protocol, then immediately start Full POST before it resolves.
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].benchmark).toBeUndefined();
+
+    // Late benchmark protocol resolution must be ignored and must not replace the Full POST run.
+    await act(async () => {
+      resolveProtocol(protocolFormB);
+    });
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a deferred benchmark protocol response if the launcher unmounts while it loads', async () => {
+    let resolveProtocol;
+    getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    const onStart = vi.fn();
+
+    const { unmount } = renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      resolveProtocol(protocolFormB);
+    });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('guards ?start=benchmark with inline overwrite confirmation when an active run exists', async () => {
+    const onStart = vi.fn();
+    const onBenchmarkStartConsumed = vi.fn();
+    renderLauncher({
+      onStart,
+      startBenchmark: true,
+      onBenchmarkStartConsumed,
+      activeRun: { state: 'between-drills', completedCount: 1, totalCount: 3, runType: 'Scored' },
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/replace your saved Scored run/i);
+    expect(getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onBenchmarkStartConsumed).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+    expect(onStart.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
   });
 });

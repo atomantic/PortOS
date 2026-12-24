@@ -195,7 +195,7 @@ describe('PostTab one-tap drill', () => {
     }));
 
     fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
-    await waitFor(() => expect(api.getPostRecommendations).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(api.getPostRecommendations).toHaveBeenCalledWith(2));
 
     fireEvent.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
     await settle();
@@ -287,5 +287,68 @@ describe('PostTab one-tap drill', () => {
     await settle();
     expect(loc()).toBe('/post/launcher');
     expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+  });
+
+  it('excludes a top benchmark-due rec from one-drill selection and Continue Today\'s Routine after a daily drill', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.recommendations = [
+      {
+        id: 'benchmark:foundation',
+        kind: 'benchmark-due',
+        title: 'Run baseline benchmark',
+        deepLink: '/post/launcher?start=benchmark',
+        drillType: null,
+        practicedToday: false,
+      },
+      {
+        id: 'weak-skill:powers',
+        kind: 'weak-skill',
+        title: 'Shore up Powers',
+        deepLink: '/post/launcher',
+        drillType: 'powers',
+        practicedToday: false,
+      },
+    ];
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    // One-drill selects the regular daily drill, never launching the benchmark battery.
+    expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
+
+    await answer('56');
+    expect(loc()).toBe('/post/session/saved-run?completed=1&returnTo=%2F');
+
+    // Pressing Continue Today's Routine skips benchmark:foundation and continues to the regular drill.
+    fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(api.generatePostDrill.mock.calls.at(-1)[0]).toBe('powers');
+  });
+
+  it('guards ?start=benchmark with inline overwrite confirmation when an active run is already in progress', async () => {
+    // Seed an active in-progress run in sessionStorage before opening ?start=benchmark.
+    sessionStorage.setItem('post.activeRun', JSON.stringify({
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+
+    await open('/post/launcher?start=benchmark');
+    const banner = await screen.findByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/1 of 2 drills completed/);
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+    expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
+
+    // Confirming overwrite consumes ?start=benchmark and starts the benchmark battery.
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('doubling-chain');
   });
 });
