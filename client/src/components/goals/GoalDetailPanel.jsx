@@ -43,7 +43,7 @@ const urgencyColor = (u) => {
 const READING_PROVENANCE = {
   level: 'inferred',
   explainer:
-    'Urgency and activity-budget readings are computed from your life-expectancy and health timeline, this goal\'s horizon, and the activities you linked to it — modeled from your data, not values you entered.',
+    'Urgency and activity-budget readings are computed from your life-expectancy and health timeline, this goal\'s horizon and target date, and the activities you linked to it — modeled from your data, not values you entered.',
   whatWouldChange:
     'Updating your health timeline, the goal\'s horizon or target date, or the activities linked to it shifts these readings.',
 };

@@ -614,6 +614,18 @@ describe('computeGoalUrgency', () => {
     expect(urgency).toBeLessThanOrEqual(1);
   });
 
+  it('rises with a near target date, and never falls below what the horizon gives', () => {
+    const today = '2026-06-15';
+    const urgency = (targetDate, horizon = '1-year', horizons = baseHorizons) => computeGoalUrgency({ horizon, targetDate }, horizons, today);
+    expect(urgency('2026-06-16')).toBeGreaterThan(0.98);
+    expect(urgency('2027-06-15')).toBeLessThan(0.02);
+    expect(urgency('2026-06-15')).toBe(1);
+    expect(urgency('2026-01-01')).toBe(1);
+    expect(urgency('2090-01-01', 'lifetime')).toBe(urgency(null, 'lifetime'));
+    expect(urgency(null, 'lifetime')).toBeGreaterThan(0);
+    expect(urgency('2026-06-16', '1-year', null)).toBeNull();
+  });
+
   it('returns max urgency instead of NaN for a lifetime goal with zero years remaining', () => {
     // horizonYears for 'lifetime' is derived from timeHorizons.yearsRemaining, so
     // when that's 0 the old formula divided 0/0 and produced NaN. The real
