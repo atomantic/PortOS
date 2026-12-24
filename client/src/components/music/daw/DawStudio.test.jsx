@@ -3,7 +3,7 @@ import { formatDateTime } from '../../../lib/formatters';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
   bounceDawSession, createDawSession, deleteDawSession, getDawSession, importDawBundle, importDawTrack,
@@ -117,7 +117,12 @@ export default song({ bpm: 120, bars: 4 }, { kick, bass, lead });`;
 
 function LocationDisplay() {
   const location = useLocation();
-  return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
+  return (
+    <>
+      <div data-testid="location">{`${location.pathname}${location.search}`}</div>
+      <Link to="/music/daw">Go elsewhere</Link>
+    </>
+  );
 }
 
 const renderAt = (path) => render(
@@ -1211,6 +1216,134 @@ describe('<DawStudio>', () => {
     expect(converted.name).toBe('memo.wav');
     expect(converted.type).toBe('audio/wav');
     expect(engine.current.decode).toHaveBeenCalled();
+  });
+
+  describe('a microphone recording', () => {
+    const STAYS = 'Still recording. Stop to keep the take, or discard it.';
+    let microphone;
+    let getUserMedia;
+    beforeEach(() => {
+      microphone = { stop: vi.fn() };
+      getUserMedia = vi.fn(async () => ({ getTracks: () => [microphone] }));
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+      vi.stubGlobal('MediaRecorder', function MediaRecorder(stream) {
+        this.stream = stream;
+        this.state = 'inactive';
+        this.mimeType = 'audio/webm';
+        this.start = () => { this.state = 'recording'; };
+        this.stop = () => {
+          this.state = 'inactive';
+          queueMicrotask(() => act(() => {
+            this.ondataavailable({ data: new Blob(['take']) });
+            this.onstop?.();
+          }));
+        };
+      });
+      createTrack.mockResolvedValue({ id: 'track-mic' });
+      uploadTrackAudio.mockResolvedValue({});
+      importDawTrack.mockResolvedValue(session());
+    });
+    afterEach(() => {
+      cleanup();
+      delete navigator.mediaDevices;
+      vi.unstubAllGlobals();
+    });
+
+    const openRecorder = async (user) => {
+      await openSession();
+      await user.click(screen.getByRole('button', { name: 'Add lane' }));
+      await user.click(await screen.findByRole('tab', { name: 'Record or upload' }));
+      return screen.getByRole('dialog', { name: 'Add a lane' });
+    };
+    const record = async (user) => {
+      const dialog = await openRecorder(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Record microphone' }));
+      await within(dialog).findByRole('button', { name: /^Stop recording/ });
+      return dialog;
+    };
+
+    it('goes on through Escape, a click beside the dialog and another tab, and Stop saves it on a lane', async () => {
+      const user = userEvent.setup();
+      const dialog = await record(user);
+      for (const leave of [
+        () => user.keyboard('{Escape}'),
+        () => user.click(dialog.parentElement),
+        () => user.click(within(dialog).getByRole('tab', { name: 'From Tracks' })),
+      ]) {
+        const before = within(dialog).queryByRole('alert');
+        await leave();
+        const answer = within(dialog).getByRole('alert');
+        expect(answer).toHaveTextContent(STAYS);
+        expect(answer).not.toBe(before);
+        expect(within(dialog).getByRole('button', { name: /^Stop recording/ })).toBeInTheDocument();
+      }
+      expect(microphone.stop).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      await waitFor(() => expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-mic' }, { silent: true }));
+      expect(microphone.stop).toHaveBeenCalled();
+      expect(uploadTrackAudio.mock.calls[0][1].get('track').name).toMatch(/^recording-.*\.wav$/);
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a lane' })).not.toBeInTheDocument());
+      // The next visit starts free of the last recording.
+      await user.click(screen.getByRole('button', { name: 'Add lane' }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Add a lane' })).not.toBeInTheDocument();
+    });
+
+    it('is dropped by Discard only: the microphone closes, nothing is sent and the dialog can close', async () => {
+      const user = userEvent.setup();
+      const dialog = await record(user);
+      within(dialog).getByRole('button', { name: 'Discard' }).focus();
+      await user.keyboard('{Enter}');
+      expect(microphone.stop).toHaveBeenCalled();
+      expect(within(dialog).getByRole('button', { name: 'Record microphone' })).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Add a lane' })).not.toBeInTheDocument();
+      expect(createTrack).not.toHaveBeenCalled();
+    });
+
+    it('is kept when saving it failed, and can be saved again', async () => {
+      const user = userEvent.setup();
+      createTrack.mockRejectedValueOnce(new Error('Server unavailable'));
+      const dialog = await record(user);
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      const again = await within(dialog).findByRole('button', { name: 'Save the recording again' });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('Server unavailable');
+      await user.keyboard('{Escape}');
+      expect(within(dialog).getByText('The recording is not saved. Save it again, or discard it.')).toBeInTheDocument();
+      await user.click(again);
+      await waitFor(() => expect(importDawTrack).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    });
+
+    it('asks before the page is left', async () => {
+      const user = userEvent.setup();
+      const dialog = await record(user);
+      const closing = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(closing);
+      expect(closing.defaultPrevented).toBe(true);
+
+      fireEvent.click(screen.getByText('Go elsewhere'));
+      await user.click(await within(dialog).findByRole('button', { name: 'Stay' }));
+      expect(microphone.stop).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Go elsewhere'));
+      const question = await within(dialog).findByRole('group', { name: 'Discard the microphone recording' });
+      await user.click(within(question).getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
+      expect(microphone.stop).toHaveBeenCalled();
+    });
+
+    it('does not start when the dialog was closed while the browser asked for the microphone', async () => {
+      const user = userEvent.setup();
+      let allow;
+      getUserMedia.mockImplementation(() => new Promise((resolve) => { allow = resolve; }));
+      const dialog = await openRecorder(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Record microphone' }));
+      await user.keyboard('{Escape}');
+      expect(dialog).not.toBeInTheDocument();
+      await act(async () => allow({ getTracks: () => [microphone] }));
+      expect(microphone.stop).toHaveBeenCalled();
+    });
   });
 
   describe('DAW workspace layout menu', () => {
