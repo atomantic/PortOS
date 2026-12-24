@@ -111,7 +111,7 @@ export function computeTimeStats(birthDate, deathDate, sleepHoursPerNight = 7.5)
 
 /**
  * Compute a compact life grid representation.
- * Returns year rows, each with 52 week cells.
+ * Returns year rows, each with 52 week cells; the last week runs to the birthday.
  * Each cell: 'spent' | 'current' | 'remaining'
  */
 export function computeLifeGrid(birthDate, deathDate) {
@@ -125,12 +125,15 @@ export function computeLifeGrid(birthDate, deathDate) {
   for (let y = 0; y < totalYears; y++) {
     const yearStart = new Date(birth);
     yearStart.setFullYear(birth.getFullYear() + y);
+    const nextBirthday = new Date(birth);
+    nextBirthday.setFullYear(birth.getFullYear() + y + 1);
     const yearAge = y;
 
     const weeks = [];
     for (let w = 0; w < 52; w++) {
       const weekStart = new Date(yearStart.getTime() + w * MS_PER_WEEK);
-      const weekEnd = new Date(weekStart.getTime() + MS_PER_WEEK);
+      // 52 weeks are one or two days short of a year: the last one runs to the birthday.
+      const weekEnd = w === 51 ? nextBirthday : new Date(weekStart.getTime() + MS_PER_WEEK);
 
       let status;
       if (weekEnd <= now) {
