@@ -7,6 +7,7 @@ vi.mock('../../services/apiImageVideo.js', () => ({
   extractLastFrame: (...a) => extractLastFrame(...a),
 }));
 vi.mock('../ui/Toast');
+import toast from '../ui/Toast';
 
 const { useVideoGenForm: useGroupedVideoGenForm } = await import('./useVideoGenForm.js');
 
@@ -95,6 +96,7 @@ const render = ({ models = MODELS, modelContext = MODEL_CONTEXT, availableLoras 
 describe('useVideoGenForm', () => {
   beforeEach(() => {
     extractLastFrame.mockReset();
+    toast.mockClear();
   });
 
   it('restores a resumed fal job’s resolution and provider audio', async () => {
@@ -104,6 +106,36 @@ describe('useVideoGenForm', () => {
     await waitFor(() => expect(result.current.falClip).toEqual({
       modelId: 'fal-ai/example-video', duration: '', resolution: '720p', generateAudio: true,
     }));
+  });
+
+  it('remixes a hosted clip on its own provider, model, length and size', async () => {
+    const { result } = render({ falEnabled: true, higgsfieldEnabled: true });
+    await waitFor(() => expect(result.current.modelId).toBe(MLX.id));
+    act(() => result.current.applyRemix({
+      modelId: 'fal:fal-ai/veo3.1/fast/image-to-video', mode: 'image', prompt: 'a fox', duration: 6, resolution: '720p',
+      generateAudio: true, width: 1280, height: 720, numFrames: 144, fps: 24,
+    }));
+    expect(result.current.hostedLane).toBe('fal');
+    expect(result.current.mode).toBe('image');
+    expect(result.current.falClip).toEqual({ modelId: 'fal-ai/veo3.1/fast/image-to-video', duration: '6', resolution: '720p', generateAudio: true });
+    // The local model and its frame grid are not the clip's.
+    expect(result.current.modelId).toBe(MLX.id);
+    expect(result.current.numFrames).toBe(121);
+    expect(toast).not.toHaveBeenCalled();
+
+    // Higgsfield records the endpoint; the form picks the family.
+    act(() => result.current.applyRemix({ modelId: 'higgsfield:alibaba/wan-3.0/text-to-video', mode: 'text', prompt: 'a fox', duration: 8, resolution: '480p' }));
+    expect(result.current.hostedLane).toBe('higgsfield');
+    expect(result.current.higgsfieldClip).toMatchObject({ modelId: 'alibaba/wan-3.0', duration: '8', resolution: '480p' });
+  });
+
+  it('remixes a local clip on this machine even while a paid provider is selected', async () => {
+    const { result } = render({ falEnabled: true });
+    act(() => result.current.handleBackendChange('fal'));
+    expect(result.current.hostedLane).toBe('fal');
+    act(() => result.current.applyRemix({ modelId: LTX2.id, prompt: 'a fox' }));
+    expect(result.current.hostedLane).toBeNull();
+    expect(result.current.modelId).toBe(LTX2.id);
   });
 
   it('starts a newly picked hosted model from its own length and size, and submits the picks', async () => {
