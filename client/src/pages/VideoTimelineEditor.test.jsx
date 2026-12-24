@@ -476,6 +476,82 @@ describe('the length of an added song', () => {
   });
 });
 
+describe('where an added entry starts (playhead at the end of the cut)', () => {
+  const seekTo = (seconds) => fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: String(seconds) } });
+  const addSong = async (name) => {
+    fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
+  };
+  const addOverlay = async () => {
+    fireEvent.click(await screen.findByRole('tab', { name: /Stills/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Overlay' }))[0]);
+  };
+  const savedEntries = async () => {
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    return api.updateTimelineProject.mock.lastCall[1];
+  };
+  const cutOf = (seconds) => project({ segments: [{ ...stillSegment, durationSec: seconds }] });
+
+  beforeEach(() => {
+    api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }] };
+  });
+
+  it('a 3:00 song added after the cut has played to its end starts at 0 and fills the cut', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(148.63);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
+    expect(screen.getByLabelText('Duration (s)')).toHaveValue(148.63);
+  });
+
+  it('a playhead exactly 0.1 s before the end, or closer, still counts as the end', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(148.53);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
+  });
+
+  it('just before the end, the song starts at the playhead', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(148.52);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(148.52);
+  });
+
+  it('an overlay added after the cut has played to its end starts at 0 and shows for 3 s', async () => {
+    api.project = cutOf(3);
+    await renderEditor();
+    seekTo(3);
+    await addOverlay();
+    const { overlays } = await savedEntries();
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0]).toMatchObject({ startSec: 0, durationSec: 3 });
+  });
+
+  it('with the playhead elsewhere, a song and an overlay start at the playhead', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(120);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(120);
+    expect(screen.getByLabelText('Duration (s)')).toHaveValue(28.63);
+
+    await addOverlay();
+    const { overlays } = await savedEntries();
+    expect(overlays[0]).toMatchObject({ startSec: 120, durationSec: 3 });
+  });
+
+  it('a song in an empty cut starts at 0', async () => {
+    await renderEditor();
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
+    expect(screen.getByLabelText('Duration (s)')).toHaveValue(180);
+  });
+});
+
 describe('audio track names', () => {
   it('shows a track by its own name, then its library title, then its file, and names an added track', async () => {
     const track = (over) => ({ ...bedEntry, ...over });
