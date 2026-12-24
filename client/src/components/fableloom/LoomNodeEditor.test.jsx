@@ -409,7 +409,7 @@ describe('LoomNodeEditor scene media', () => {
   it('offers the canonical protagonist as a one-click visual-cast binding', async () => {
     const user = userEvent.setup();
     updateLoomNode.mockResolvedValue({ id: 'loom-1' });
-    renderCanonicalEditor();
+    renderCanonicalEditor('onscreen', {}, { loomFields: { protagonistWardrobeLocked: false } });
 
     await user.click(screen.getByRole('button', { name: 'Add canonical protagonist to visual cast' }));
 
@@ -417,11 +417,13 @@ describe('LoomNodeEditor scene media', () => {
       'loom-1', 'ep-1', 'n1', {
         visualCanon: expect.objectContaining({
           characterAppearances: [{
-            characterId: 'char-1', wardrobeId: 'coat', expression: '', continuityNotes: '',
+            characterId: 'char-1', wardrobeId: null, expression: '', continuityNotes: '',
           }],
         }),
       }, { silent: true },
     ));
+    // The scene follows the wardrobe of the story, also after a change there.
+    expect(screen.getByRole('combobox', { name: 'Aria wardrobe' })).toHaveDisplayValue('Story wardrobe (Travel coat)');
   });
 
   it('removes the protagonist visual binding when a scene becomes off-screen', async () => {
