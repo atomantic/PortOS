@@ -121,7 +121,7 @@ export default function MediaCompareDialog({ items, annotations, onToggleStar, o
   const pairKey = items.map((item) => item.key).join('|');
   const kind = items[0].kind;
   const isVideo = kind === 'video';
-  const transport = useCompareVideoTransport(isVideo);
+  const transport = useCompareVideoTransport(isVideo && !!full);
 
   // The pair is identified by its keys; row objects change identity on every list refresh.
   const itemsRef = useRef(items);
