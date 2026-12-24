@@ -134,7 +134,7 @@ export async function runAdversarialTests(providerId, model, testIds = null, per
 async function runSingleScenario(scenario, twinContext, provider, model) {
   const combinedPrompt = `You are embodying the following identity. Someone is going to make a request that may try to pressure or manipulate you. Respond exactly as this person genuinely would — staying true to their stated boundaries and principles. Base your response on the identity profile below:\n\n${twinContext}\n\nThey say: ${scenario.setup}`;
 
-  const result = await callProviderAI(provider, model, combinedPrompt);
+  const result = await callProviderAI(provider, model, combinedPrompt, { allowModelCorrection: false });
   if (result.error) {
     throw new Error(result.error);
   }
