@@ -13,7 +13,21 @@ You are interviewing a person to fill in their digital twin. The built-in questi
 """
 {{existingSoul}}
 """
+{{#dimensionLabel}}
+## What this question must be about
 
+This question must be about one part of the person: **{{dimensionLabel}}**. The topic above is only where the answer is stored. Do not ask about test results or scores.
+{{/dimensionLabel}}{{#suggestedQuestions}}
+Examples of what is still unknown about it:
+
+{{suggestedQuestions}}
+{{/suggestedQuestions}}{{#skippedQuestions}}
+## Questions the person skipped
+
+Do not ask any of these again, also not in other words:
+
+{{skippedQuestions}}
+{{/skippedQuestions}}
 ## Rules
 
 1. Ask about something the soul content above does **not** already answer. Skim it first; a question they have effectively already answered is a wasted turn.

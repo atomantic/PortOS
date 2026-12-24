@@ -9,7 +9,7 @@ import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
-import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
+import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, DIMENSION_LABELS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
@@ -24,13 +24,19 @@ function boostConfidenceDimension(meta, dimension) {
   applyConfidenceDimensions(meta, { [dimension]: Math.min(1, current + CONFIDENCE_BOOST) });
 }
 
-export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false, dimension } = {}) {
+// The dimension a text answer raises: the named one if the category rates it (e.g. one of the Big Five), else the category's own.
+const creditedDimension = (category, requested) =>
+  SCALE_QUESTIONS.some(q => q.category === category && q.dimension === requested) ? requested : CATEGORY_DIMENSIONS[category];
+
+const bulletList = (questions) => questions.map((question) => `- ${question}`).join('\n');
+
+export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false, dimension, skippedQuestions = [] } = {}) {
   const config = ENRICHMENT_CATEGORIES[category];
   if (!config) {
     throw new Error(`Unknown enrichment category: ${category}`);
   }
 
-  const { enrichment } = await loadMeta();
+  const { enrichment, confidence } = await loadMeta();
   const questionsAnswered = enrichment.questionsAnswered?.[category] || 0;
   const skipped = new Set(skipIndices);
 
@@ -87,12 +93,19 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
     maxTokens: 2000, includePrivacyContext: false, firstDocument: config.targetDoc
   });
 
+  // Named only when the answer will count for it.
+  const named = dimension && creditedDimension(category, dimension) === dimension;
+  const gap = named && confidence?.gaps?.find((entry) => entry.dimension === dimension);
+
   const prompt = await buildPrompt('soul-enrichment', {
     category,
     categoryLabel: config.label,
     categoryDescription: config.description,
     existingSoul,
-    questionsAnswered
+    questionsAnswered,
+    dimensionLabel: named ? DIMENSION_LABELS[dimension] : '',
+    suggestedQuestions: bulletList(gap?.suggestedQuestions ?? []),
+    skippedQuestions: bulletList(skippedQuestions)
   }).catch(() => null);
 
   if (!prompt) {
@@ -332,10 +345,7 @@ async function persistEnrichmentAnswer(category, config, question, formattedCont
 
   const meta = structuredClone(await loadMeta());
   recordAnswer(meta.enrichment, category, config.questions.indexOf(question));
-  // The caller may name another dimension the category rates (e.g. one of the Big Five).
-  const dimension = SCALE_QUESTIONS.some(q => q.category === category && q.dimension === requestedDimension)
-    ? requestedDimension
-    : CATEGORY_DIMENSIONS[category];
+  const dimension = creditedDimension(category, requestedDimension);
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
 

@@ -529,6 +529,7 @@ it('says that a follow-up question was skipped, and asks the model for another o
 
   await user.click(screen.getByRole('button', { name: 'Ask another question' }));
   expect(await screen.findByText('Second follow-up?')).toBeInTheDocument();
+  expect(getDigitalTwinEnrichQuestion.mock.lastCall[4]).toMatchObject({ skippedQuestions: ['First follow-up?'] });
 });
 
 it('asks before Back or Skip drops a typed answer', async () => {

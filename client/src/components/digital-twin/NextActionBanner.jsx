@@ -69,6 +69,8 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   // Skipped questions per category. An answer can put another gap first and bring this
   // category back later, so the lists last until the Overview is opened again.
   const skippedRef = useRef({});
+  // The same for generated questions, which have no index: their texts.
+  const skippedTextsRef = useRef({});
   const [copied, copyPrompt] = useCopied();
 
   // Named, not numbered: the list changes under the card. Null is the first gap.
@@ -103,7 +105,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setQuestionError(null);
-    const result = await getDigitalTwinEnrichQuestion(category, undefined, undefined, skippedRef.current[category], { silent: true, structuredOnly: !generate, dimension })
+    const result = await getDigitalTwinEnrichQuestion(category, undefined, undefined, skippedRef.current[category], { silent: true, structuredOnly: !generate, dimension, skippedQuestions: generate ? skippedTextsRef.current[category] : undefined })
       .then((q) => ({ q, error: null }), (error) => ({ q: null, error }));
     if (requestId !== requestIdRef.current) return; // stale response — a newer request superseded this one
     if (result.error) {
@@ -185,6 +187,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     const idx = question.questionType === 'scale' ? -(question.scaleIndex + 1) : question.questionIndex;
     // Generated questions have no index: go to the next gap, or offer another one when this is the last.
     if (idx == null) {
+      skippedTextsRef.current[activeCategory] = [...(skippedTextsRef.current[activeCategory] ?? []), question.question];
       const next = nextGapDimension(gaps, activeCategory, activeDimension);
       setCurrentDimension(next);
       setAnswer('');

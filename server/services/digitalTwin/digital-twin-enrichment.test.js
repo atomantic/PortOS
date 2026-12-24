@@ -7,6 +7,7 @@ import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta } from './digital-twin-meta.js';
 import { buildPrompt } from '../promptService.js';
+import { applyTemplate } from '../../lib/promptTemplate.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 
 vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => '# Existing content\n') }));
@@ -109,6 +110,34 @@ describe('a generated follow-up question', () => {
     await withAnswers(questions.length);
     await generateEnrichmentQuestion(category);
     expect(getDigitalTwinContextWithDocs).toHaveBeenCalledWith(expect.objectContaining({ firstDocument: targetDoc }));
+  });
+
+  it('is about the named trait, with its suggested questions and without the skipped ones', async () => {
+    const { readFile: read } = await vi.importActual('node:fs/promises');
+    const template = await read(new URL('../../../data.reference/prompts/stages/soul-enrichment.md', import.meta.url), 'utf8');
+    buildPrompt.mockImplementation(async (_name, data) => applyTemplate(template, data));
+    const assessments = 'personality_assessments';
+    getActiveProvider.mockResolvedValue(enabled);
+    const meta = await loadMeta();
+    meta.enrichment.answeredQuestions = { [assessments]: [0, 1, 2] };
+    meta.confidence = { gaps: [
+      { dimension: 'openness', suggestedQuestions: ['What is new?'] },
+      { dimension: 'agreeableness', suggestedQuestions: ['When do you give in?', 'Whom do you help?'] },
+    ] };
+    const promptFor = async (options) => {
+      await generateEnrichmentQuestion(assessments, undefined, undefined, [], options);
+      return callProviderAI.mock.lastCall[2];
+    };
+
+    const plain = await promptFor();
+    const named = await promptFor({ dimension: 'agreeableness', skippedQuestions: ['Who upset you last?'] });
+    expect(named).toContain('**Agreeableness**');
+    expect(named).toContain('- When do you give in?\n- Whom do you help?\n');
+    expect(named).toContain('- Who upset you last?\n');
+    expect(named).not.toContain('What is new?');
+    // An answer here does not count for this dimension, so the prompt does not name it.
+    expect(await promptFor({ dimension: 'identity' })).toBe(plain);
+    expect(plain).toContain('"""\n\n## Rules');
   });
 
   it('turns an empty reply into the fixed question once, then into no question', async () => {

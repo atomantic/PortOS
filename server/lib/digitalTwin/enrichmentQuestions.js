@@ -242,6 +242,20 @@ export function withoutTextAnswers(enrichment, category) {
   return next;
 }
 
+// The confidence dimensions, as the pages and the prompts name them.
+export const DIMENSION_LABELS = {
+  openness: 'Openness',
+  conscientiousness: 'Conscientiousness',
+  extraversion: 'Extraversion',
+  agreeableness: 'Agreeableness',
+  neuroticism: 'Neuroticism',
+  values: 'Values',
+  communication: 'Communication',
+  decision_making: 'Decision Making',
+  boundaries: 'Boundaries',
+  identity: 'Identity'
+};
+
 // The confidence dimension each category's text answers raise. List-based categories raise none.
 export const CATEGORY_DIMENSIONS = {
   personality_assessments: 'openness',

@@ -1030,8 +1030,10 @@
     "retired": []
   },
   "stages/soul-enrichment.md": {
-    "current": "5c5948f0cdfe6d5d791c47078c30b5a0",
-    "retired": []
+    "current": "c173dcf74bd32931d1f30966807313ff",
+    "retired": [
+      "5c5948f0cdfe6d5d791c47078c30b5a0"
+    ]
   },
   "stages/soul-test-generator.md": {
     "current": "4cc7dca5f24ab104f0488de62fb902e7",
