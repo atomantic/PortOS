@@ -129,6 +129,24 @@ describe('useVideoGenForm', () => {
     expect(result.current.higgsfieldClip).toMatchObject({ modelId: 'alibaba/wan-3.0', duration: '8', resolution: '480p' });
   });
 
+  it('remixes a Reactor clip without the clip, seed and canvas picked for an earlier render', async () => {
+    const { result } = render({ reactorEnabled: true });
+    act(() => {
+      result.current.setReactorClipId('clip-other');
+      result.current.setReactorSeed('7');
+      result.current.setReactorAspect('9:16');
+    });
+    act(() => result.current.applyRemix({ modelId: 'reactor:fast-h3', mode: 'text', prompt: 'a fox', seconds: 8 }));
+    expect(result.current.hostedLane).toBe('reactor');
+    expect(result.current.reactorClipId).toBe('');
+    expect(result.current.reactorSeed).toBe('');
+    expect(result.current.reactorAspect).toBe('');
+
+    act(() => result.current.applyRemix({ modelId: 'reactor:fast-h3', mode: 'text', prompt: 'a fox', seed: 5, continueFromClipId: 'clip-source' }));
+    expect(result.current.reactorClipId).toBe('clip-source');
+    expect(result.current.reactorSeed).toBe(5);
+  });
+
   it('remixes a local clip on this machine even while a paid provider is selected', async () => {
     const { result } = render({ falEnabled: true });
     act(() => result.current.handleBackendChange('fal'));

@@ -164,10 +164,11 @@ export function useVideoGenBackendCaps({ enabled, mode, initialBackend = 'local'
     }
     if (p.mode === 'reactor') {
       setBackend('reactor');
-      if (p.continueFromClipId) setReactorClipId(p.continueFromClipId);
       if (p.seconds) setReactorSeconds(p.seconds);
-      if (p.seed !== undefined && p.seed !== null) setReactorSeed(p.seed);
-      if (p.aspect) setReactorAspect(p.aspect);
+      // What this clip did not use is cleared, so nothing picked for an earlier render stays.
+      setReactorClipId(p.continueFromClipId || '');
+      setReactorSeed(p.seed ?? '');
+      setReactorAspect(p.aspect || '');
       return imageOrText(p);
     }
     return null;
