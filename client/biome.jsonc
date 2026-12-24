@@ -102,18 +102,6 @@
       }
     }
   },
-  "overrides": [
-    {
-      "includes": ["src/**", "*.js"],
-      "linter": {
-        "rules": {
-          "style": {
-            "useNodejsImportProtocol": "error"
-          }
-        }
-      }
-    }
-  ],
   // Restrict application conventions to production source, as the retired
   // Vitest guards did. The formatter wrapper owns the locale-specific calls.
   "plugins": [

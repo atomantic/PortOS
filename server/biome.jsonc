@@ -3,33 +3,6 @@
   "root": true,
   "extends": ["../biome.rules.jsonc"],
   "files": { "includes": ["**/*.js", "**/*.mjs", "**/*.cjs", "!node_modules", "!native", "!coverage"] },
-  "overrides": [
-    {
-      "includes": [
-        "lib/**",
-        "routes/**",
-        "scripts/**",
-        "services/**",
-        "test/**",
-        "cos-runner/**",
-        "fixtures/**",
-        "integrations/**",
-        "runtimes/**",
-        "sockets/**",
-        "views/**",
-        "*.js",
-        "*.mjs",
-        "*.cjs"
-      ],
-      "linter": {
-        "rules": {
-          "style": {
-            "useNodejsImportProtocol": "error"
-          }
-        }
-      }
-    }
-  ],
   "plugins": [
     {
       "path": "./lint-promise-tail.grit",
