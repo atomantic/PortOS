@@ -415,7 +415,8 @@ async function fireCommission(commission, trigger) {
     // project styleSpec). Resolved per fire so edits to the universe or board
     // reach the next run.
     const styleSource = await resolveCommissionStyleSource(commission);
-    const directive = buildCommissionDirective(commission, {
+    // `renderPrompt` belongs to the run, not to the project's directive.
+    const { renderPrompt, ...directive } = buildCommissionDirective(commission, {
       styleSource,
       seeds: await resolveCommissionSeeds(commission),
       tasteRecipe: startedTasteRecipe,
@@ -464,6 +465,7 @@ async function fireCommission(commission, trigger) {
       trigger,
       projectId: project.id,
       promptUsed: directive.goal,
+      ...(renderPrompt ? { renderPrompt } : {}),
       ...(startedTasteRecipe ? { tasteRecipe: startedTasteRecipe } : {}),
       ...(startedMusicGeneration ? { musicGeneration: startedMusicGeneration } : {}),
     });

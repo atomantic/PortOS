@@ -6,7 +6,7 @@ import { CREATIVE_COMMISSION_ABILITIES, ABILITY_GENERATION_SPEC } from '../../li
 import {
   COMMISSION_INTENT_MAX, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from '../../lib/creative/creativeBriefLimits.js';
-import { MAX_DIRECTIVE_GOAL_LEN, MAX_STYLE_SOURCE_LEN } from './directive.js';
+import { MAX_DIRECTIVE_GOAL_LEN, MAX_STYLE_SOURCE_LEN, MAX_RUN_PROMPT_LEN } from './directive.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { buildVideoPromptGuidance } from './videoPromptGuidance.js';
 
@@ -237,6 +237,33 @@ describe('per-ability directives steer the planner to the right tools', () => {
     expect(d.goal).toContain('Example Artist');
     expect(d.goal).toContain('Create an original work');
     expect(d.goal).toContain('do not reproduce source tracks');
+  });
+
+  it('music: writes a taste run a prompt for the engine, without the planner instructions', () => {
+    const commission = {
+      targetAbility: 'music',
+      brief: { intent: 'Slow ambient piece.', genre: 'ambient', category: 'focus', styleSpec: 'warm tape' },
+      feedback: [{ rating: 'up', note: 'soft pads' }],
+      generation: { lengthSeconds: 45 },
+    };
+    const tasteRecipe = {
+      version: 1, source: 'digital-twin', window: 'month', anchorCount: 1,
+      explorationPercent: 30, explorationCount: 0, explorationDirection: 'balanced',
+      anchors: [{ kind: 'track', name: 'Example Track', artist: 'Example Artist', count: 3, source: 'observed' }],
+      statedContext: 'Example preference', sourceVersion: 'music-taste-v1:example', sourceHash: 'example-hash',
+    };
+
+    expect(buildCommissionDirective(commission, { tasteRecipe }).renderPrompt).toBe([
+      'Slow ambient piece. Genre: ambient. Category: focus. Style: warm tape.',
+      'Use these liked listening anchors as high-level inspiration only: Example Track by Example Artist. Exploration level: 30% (balanced). Stated music preference signal: Example preference Create an original work; do not reproduce source tracks, lyrics, melodies, or impersonate named artists.',
+      'Recent likes: soft pads. Steer toward the likes and away from the dislikes.',
+    ].join('\n\n'));
+
+    const long = buildCommissionDirective({ ...commission, brief: { intent: MAXED_INTENT } }, { tasteRecipe }).renderPrompt;
+    expect(long.length).toBeLessThanOrEqual(MAX_RUN_PROMPT_LEN);
+    expect(long).toContain('Example Track');
+    expect(long).toContain('soft pads');
+    expect(buildCommissionDirective(commission).renderPrompt).toBeUndefined();
   });
 
   it('music-video: asks for both a music bed and a video scored to it', () => {

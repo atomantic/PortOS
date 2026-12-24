@@ -51,6 +51,11 @@ export const MAX_DIRECTIVE_GOAL_LEN = COMMISSION_INTENT_MAX
   + MAX_STYLE_SOURCE_LEN
   + MAX_SYSTEM_PREFIX_LEN;
 
+// A run stores excerpts of its prompts, not the whole directive goal: the ledger keeps
+// MAX_PERSISTED_RUNS of them in a record rewritten whole on every mutation, and a
+// taste run's prompt goes into a render payload.
+export const MAX_RUN_PROMPT_LEN = 4000;
+
 export const clamp = (s, max) => (s.length > max ? `${s.slice(0, Math.max(0, max - 1))}…` : s);
 const clampNote = (note) => clamp(note, MAX_DIGEST_NOTE_LEN);
 

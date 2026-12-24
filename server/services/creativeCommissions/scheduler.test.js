@@ -503,6 +503,8 @@ describe('runScheduledCommission gates', () => {
     await runScheduledCommission('commission-1');
     expect(createProjectMock.mock.calls[0][0].directive.goal).toContain('Example Artist');
     expect(createProjectMock.mock.calls[0][0].directive.goal).toContain('Create an original work');
+    expect(createProjectMock.mock.calls[0][0].directive).not.toHaveProperty('renderPrompt');
+    expect(recordRunMock.mock.calls[0][1].renderPrompt).toContain('Use these liked listening anchors');
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({
       status: 'started', tasteRecipe: expect.objectContaining({ source: 'digital-twin', anchors: expect.any(Array) }),
       musicGeneration: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },

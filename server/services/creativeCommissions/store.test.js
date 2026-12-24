@@ -547,6 +547,13 @@ describe('recordCommissionRun', () => {
     expect(ctx.prompt).toContain('Example Artist');
     expect(ctx.prompt).toContain('do not reproduce source tracks');
     expect(ctx.prompt.length).toBeLessThanOrEqual(MAX_RUN_PROMPT_LEN);
+
+    // A run that stored its engine prompt sends that, not the planner's goal.
+    await recordCommissionRun(created.id, {
+      status: 'started', projectId: 'cd-engine', tasteRecipe: recipe, promptUsed: 'Planner goal', renderPrompt: 'Engine prompt',
+      musicGeneration: { engine: 'musicgen', modelId: 'example-model', repo: 'example/model', durationSec: 45 },
+    });
+    expect((await getCommissionMusicContextForProject('cd-engine')).prompt).toBe('Engine prompt');
   });
 });
 

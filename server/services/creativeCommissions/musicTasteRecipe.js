@@ -291,14 +291,25 @@ export function buildMusicTasteRecipe({ commissionId, config: rawConfig, stated,
   };
 }
 
-export function renderMusicTasteRecipePrompt(recipe) {
-  const safe = sanitizeMusicTasteRecipe(recipe);
-  if (!safe) return '';
+// The part that describes the music, shared by the planner text and the engine text.
+function renderRecipeDirection(safe) {
   const anchors = safe.anchors.map((anchor) => anchor.kind === 'track'
     ? `${anchor.name}${anchor.artist ? ` by ${anchor.artist}` : ''}`
     : anchor.name).join(', ');
   const context = safe.statedContext ? ` Stated music preference signal: ${safe.statedContext}` : '';
   // The last entry of a list must not run into the next sentence.
   const gap = /\n- [^\n]*$/.test(context) ? '\n\n' : ' ';
-  return `Digital Twin music recipe (source ${safe.sourceVersion}, hash ${safe.sourceHash}): use these liked listening anchors as high-level inspiration only: ${anchors || 'none'}. Exploration level: ${safe.explorationPercent}% (${safe.explorationDirection}).${context}${gap}Create an original work; do not reproduce source tracks, lyrics, melodies, or impersonate named artists.`;
+  return `liked listening anchors as high-level inspiration only: ${anchors || 'none'}. Exploration level: ${safe.explorationPercent}% (${safe.explorationDirection}).${context}${gap}Create an original work; do not reproduce source tracks, lyrics, melodies, or impersonate named artists.`;
+}
+
+export function renderMusicTasteRecipePrompt(recipe) {
+  const safe = sanitizeMusicTasteRecipe(recipe);
+  if (!safe) return '';
+  return `Digital Twin music recipe (source ${safe.sourceVersion}, hash ${safe.sourceHash}): use these ${renderRecipeDirection(safe)}`;
+}
+
+/** The recipe as a music engine reads it: no source version or hash. */
+export function renderMusicTasteEnginePrompt(recipe) {
+  const safe = sanitizeMusicTasteRecipe(recipe);
+  return safe ? `Use these ${renderRecipeDirection(safe)}` : '';
 }
