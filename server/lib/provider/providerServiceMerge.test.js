@@ -94,6 +94,33 @@ const bound = (connectionId, harnessId = 'opencode') => ({
 });
 const twoRows = (a, b) => ({ connections: [row('nim-a', a), row('nim-b', b)], bindings: [bound('nim-a'), bound('nim-b')], routes: [] });
 
+describe('planServiceInstanceMerges survivor', () => {
+  const anthropic = { baseUrl: 'https://integrate.api.nvidia.com/anthropic' };
+  const threeRows = (thirdCredentials) => ({
+    connections: [
+      row('nim-a', { catalog: { state: 'known', models: ['example/a'] } }),
+      row('nim-b', { credentials: { apiKey: 'key-one' }, catalog: { state: 'known', models: ['example/b'] } }),
+      row('nim-c', { transports: { openai: { baseUrl: NIM_URL }, anthropic }, credentials: thirdCredentials, catalog: { state: 'known', models: ['example/c'] } }),
+    ],
+    bindings: ['nim-a', 'nim-b', 'nim-c'].map((id) => bound(id)),
+    routes: [],
+  });
+
+  it('keeps the key, addresses and models of every row folded into it', () => {
+    const merges = plan(threeRows({}), []);
+    expect(merges).toMatchObject([{ absorbedIds: ['nim-b', 'nim-c'], keeper: {
+      id: 'nim-a',
+      credentials: { apiKey: 'key-one' },
+      transports: { openai: { baseUrl: NIM_URL }, anthropic },
+      catalog: { state: 'known', models: ['example/a', 'example/b', 'example/c'] },
+    } }]);
+  });
+
+  it('keeps a row apart whose key differs from one folded in before it', () => {
+    expect(plan(threeRows({ apiKey: 'key-two' }), [])).toMatchObject([{ absorbedIds: ['nim-b'], keeper: { credentials: { apiKey: 'key-one' } } }]);
+  });
+});
+
 describe('planServiceInstanceMerges refusals', () => {
   it('folds two rows that are one backend under the same terms, onto a variant key free on the survivor', () => {
     const [merge] = plan(twoRows(), []);
