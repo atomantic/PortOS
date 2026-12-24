@@ -434,8 +434,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const laneEngines = [{
     id: 'record',
     label: 'Record or upload',
-    render: ({ busy, add }) => (
-      <DawRecordUpload busy={busy || laneFull} add={add} decode={(bytes) => engine.decode(bytes)} playhead={() => engine?.position() ?? 0} onAudio={importAudio} />
+    render: ({ busy, add, onHold }) => (
+      <DawRecordUpload busy={busy} full={laneFull} add={add} onHold={onHold} decode={(bytes) => engine.decode(bytes)} playhead={() => engine?.position() ?? 0} onAudio={importAudio} />
     ),
   }, {
     id: 'synth',
