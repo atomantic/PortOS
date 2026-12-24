@@ -18,13 +18,18 @@ const loadingFailed = (requestId, errorText) => ({
 
 describe('browserService config persistence', () => {
   let tempRoot;
+  let execPm2;
 
   beforeEach(() => {
     vi.resetModules();
     tempRoot = createTempDataRoot('portos-browser-service-');
+    // The real module controls the PortOS browser of the machine that runs the tests.
+    execPm2 = vi.fn();
+    vi.doMock('./pm2.js', () => ({ execPm2, listProcessesStrict: vi.fn().mockResolvedValue([]) }));
   });
 
   afterEach(async () => {
+    vi.doUnmock('./pm2.js');
     vi.doUnmock('../lib/fileUtils.js');
     await rm(tempRoot, { recursive: true, force: true });
   });
@@ -158,6 +163,7 @@ describe('browserService config persistence', () => {
     }
     finish();
     await expect(pending).rejects.toThrow('cancel test');
+    expect(execPm2).not.toHaveBeenCalled();
     await expect(service.updateConfig({ headless: true })).resolves.toMatchObject({ headless: true });
   });
 });
