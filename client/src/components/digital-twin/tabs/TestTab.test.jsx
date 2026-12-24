@@ -430,6 +430,26 @@ describe('TestTab adding generated tests to the suite (#26128)', () => {
     await waitFor(() => expect(runDigitalTwinTests).toHaveBeenCalledWith('p1', 'alpha', [2], null));
   });
 
+  it('hides and shows the same generated tests', async () => {
+    addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 2 }]);
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Add to suite: First' }));
+    await screen.findByText('In the suite as test 2');
+
+    await pressControl(user, screen.getByRole('button', { name: 'Hide' }));
+    expect(screen.queryByText('In the suite as test 2')).toBeNull();
+    expect(screen.getByRole('heading', { name: /AI-Generated Tests \(2\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add all' })).toBeEnabled();
+    const toggle = screen.getByRole('button', { name: 'Show' });
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('In the suite as test 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to suite: Second' })).toBeInTheDocument();
+    expect(generateDigitalTwinTests).toHaveBeenCalledTimes(1);
+  });
+
   it('fills an install that has no suite with Add all', async () => {
     getDigitalTwinTests.mockResolvedValue([]);
     addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 1 }, { ...draft('Second'), testId: 2 }]);

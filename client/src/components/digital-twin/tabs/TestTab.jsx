@@ -467,7 +467,7 @@ export default function TestTab({ onRefresh }) {
       </div>
 
       {/* Generated Tests */}
-      {showGenerated && generatedTests.length > 0 && (
+      {generatedTests.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-accent-2/30 overflow-hidden">
           <div className="p-4 border-b border-port-border flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-port-text flex flex-wrap items-center gap-2">
@@ -485,12 +485,19 @@ export default function TestTab({ onRefresh }) {
                 {adding ? <BrailleSpinner /> : <Plus className="w-4 h-4" aria-hidden="true" />}
                 Add all
               </button>
-              <button type="button" onClick={() => setShowGenerated(false)} className="port-btn port-btn-secondary">
-                Hide
+              <button
+                type="button"
+                onClick={() => setShowGenerated(!showGenerated)}
+                aria-expanded={showGenerated}
+                aria-controls={showGenerated ? 'generated-tests' : undefined}
+                className="port-btn port-btn-secondary"
+              >
+                {showGenerated ? 'Hide' : 'Show'}
               </button>
             </div>
           </div>
-          <div className="p-4 space-y-4">
+          {showGenerated && (
+          <div id="generated-tests" className="p-4 space-y-4">
             {generatedTests.map((test, index) => (
               <div
                 key={index}
@@ -546,6 +553,7 @@ export default function TestTab({ onRefresh }) {
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
