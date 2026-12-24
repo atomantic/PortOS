@@ -5,6 +5,44 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentContainmentMechanism, processAlive, runContainedWorker, runTrustedLocalWorker } from './containedWorker.js';
 
+// Memory-reading failure injection. The watchdog reads memory through `ps` on
+// macOS and through /proc on Linux; both reads are counted here, and a counted
+// reading fails when `fail(index)` says so. `fail` is null outside the tests.
+const memoryReadings = vi.hoisted(() => ({
+  fail: null,
+  seen: 0,
+  next() {
+    const index = this.seen;
+    this.seen += 1;
+    return this.fail ? this.fail(index) : false;
+  },
+}));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal();
+  const readFile = (path, ...rest) => {
+    if (/^\/proc\/\d+\/status$/.test(String(path)) && memoryReadings.next()) {
+      return Promise.reject(Object.assign(new Error('simulated read failure'), { code: 'EAGAIN' }));
+    }
+    return actual.readFile(path, ...rest);
+  };
+  return { ...actual, readFile };
+});
+vi.mock('../../lib/childProcess.js', async (importOriginal) => {
+  const { promisify } = await import('node:util');
+  const actual = await importOriginal();
+  const execFileAsync = actual.execFile[promisify.custom];
+  const execFile = Object.assign((...args) => actual.execFile(...args), {
+    [promisify.custom]: (file, args, ...rest) => {
+      const memoryReading = file === '/bin/ps' && args.some((arg) => String(arg).includes('rss='));
+      if (memoryReading && memoryReadings.next()) {
+        return Promise.reject(Object.assign(new Error('simulated spawn failure'), { code: 'EAGAIN' }));
+      }
+      return execFileAsync(file, args, ...rest);
+    },
+  });
+  return { ...actual, execFile };
+});
+
 // Real-mechanism suite: these run only where the enforced sandbox exists. The
 // adversarial boundary and limit checks run end to end through the probe route
 // (routes/codeAnimationExecution.test.js); this file pins the worker lifecycle.
@@ -181,6 +219,41 @@ setInterval(() => {}, 1000);
     expect(evidence.token).toBe(false);
     expect(processAlive(evidence.child)).toBe(false);
     expect(await readdir(root)).toEqual([]);
+  }, 20000);
+
+  it('keeps a trusted-local worker running when single memory readings fail between good ones', async () => {
+    const root = await workspaceRoot();
+    memoryReadings.seen = 0;
+    memoryReadings.fail = (index) => index % 2 === 1;
+    try {
+      const result = await runTrustedLocalWorker({
+        tool: node(), workspaceRoot: root, entrypoint: 'main.cjs', tickMs: 5, limits: { wallSeconds: 15 },
+        files: [{ path: 'main.cjs', content: 'setTimeout(() => console.log("finished"), 1000);' }],
+      });
+      expect(result).toMatchObject({ status: 'completed', reason: null, processGroupClear: true });
+      expect(result.stdout).toContain('finished');
+      // Many readings happened, and every other one failed: the count resets on each good reading.
+      expect(memoryReadings.seen).toBeGreaterThan(20);
+    } finally {
+      memoryReadings.fail = null;
+    }
+  }, 20000);
+
+  it('stops a trusted-local worker with reason watchdog after ten memory readings fail in a row', async () => {
+    const root = await workspaceRoot();
+    memoryReadings.seen = 0;
+    memoryReadings.fail = () => true;
+    try {
+      const result = await runTrustedLocalWorker({
+        tool: node(), workspaceRoot: root, entrypoint: 'main.cjs', tickMs: 5, limits: { wallSeconds: 15 },
+        files: [{ path: 'main.cjs', content: 'setTimeout(() => console.log("finished"), 10000);' }],
+      });
+      expect(result).toMatchObject({ status: 'terminated', reason: 'watchdog' });
+      expect(memoryReadings.seen).toBe(10);
+      expect(result.durationMs).toBeLessThan(8000);
+    } finally {
+      memoryReadings.fail = null;
+    }
   }, 20000);
 });
 
