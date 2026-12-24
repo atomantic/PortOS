@@ -158,7 +158,7 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
           ))}</ol>
         )}
         <p className="text-sm text-port-text-muted">
-          {moving.length ? moving.map((a) => `${a.name} can ${list(a.actions)}.`).join(' ') : 'Nothing in the scene can move yet.'}
+          {moving.length ? moving.map((a) => `${a.name} can ${list(a.actions.map(inWords))}.`).join(' ') : 'Nothing in the scene can move yet.'}
           {!moving.length && !still.length && <>{' '}Open <Link to={worldProjectPath(project.id, 'assets')} className="text-port-accent hover:underline">Assets</Link>, choose More on an item, then Make it move.</>}
         </p>
         {still.length > 0 && <CastMovement project={project} cast={still} onSaved={onSaved} />}
@@ -286,13 +286,15 @@ function ShareScene({ project, filmId, sceneReady }) {
   );
 }
 
+const inWords = (actionId) => actionId.replaceAll('_', ' ');
+
 const BEAT_VERBS = { walk_to: 'goes to', sit: 'sits', lie: 'lies down', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads' };
 
 /** One beat in a sentence, with each asset's name and each spot's label (`names` holds a spot as "at <id>"). */
 function beatText(beat, names) {
   const who = names.get(beat.actor ?? beat.prop) || beat.actor || beat.prop;
   if (beat.kind === 'use' || beat.kind === 'act') {
-    return `${who}: ${beat.action}${beat.repeat > 1 ? `, ${beat.repeat} times` : ''}${beat.reverse ? ', backward' : ''}`;
+    return `${who}: ${inWords(beat.action)}${beat.repeat > 1 ? `, ${beat.repeat} times` : ''}${beat.reverse ? ', backward' : ''}`;
   }
   const what = beat.prop ? names.get(beat.prop) || beat.prop : '';
   const spot = beat.anchor && (names.get(`at ${beat.anchor}`) || beat.anchor);

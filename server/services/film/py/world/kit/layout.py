@@ -76,6 +76,13 @@ def shots(ctx, data=None):
             for index, (kind, label) in enumerate(SHOTS)]
 
 
+def look(shot):
+    """The entry of a look PortOS asks for on top of the film's own shots (`watch`: a framing and the asset it follows, if
+    it has one), or None for a shot of the film."""
+    watch = shot.get("watch")
+    return watch and {"id": shot["id"], "label": shot["id"], "kind": watch["framing"], "subject": watch.get("subject"), "move": "static"}
+
+
 def lens_for_fov(fov_deg, aspect):
     """The focal length whose horizontal field of view is `fov_deg` on a 36 mm sensor (fitted to the wider side)."""
     half = math.radians(max(1.0, min(179.0, fov_deg))) / 2.0
@@ -94,7 +101,8 @@ def _ease(p):
 
 
 # Subject framings: (lens mm, the height in meters the frame holds of someone PERSON_M tall, degrees off the subject's front).
-FRAMINGS = {"medium": (40.0, 1.3, 25.0), "close_up": (60.0, 0.5, 15.0), "dolly": (35.0, 1.9, 90.0), "over_shoulder": (40.0, None, 0.0)}
+FRAMINGS = {"full": (35.0, 2.0, 35.0), "medium": (40.0, 1.3, 25.0), "close_up": (60.0, 0.5, 15.0), "dolly": (35.0, 1.9, 90.0),
+            "over_shoulder": (40.0, None, 0.0)}
 # Everyone else in the cast fills the frame as much as such a person would; a long, low animal counts as this share of its length.
 PERSON_M, LONG_SHARE, SMALLEST_M = 1.7, 0.6, 0.25
 # A close-up holds a wide face too: at least this many times what its eyes span.
@@ -102,10 +110,11 @@ EYES_SPAN = 1.2
 # A prop this long fills the frame as FRAMINGS has it; a smaller one is filmed from as much nearer, down to the smallest.
 PROP_M, SMALLEST_PROP_M = 0.6, 0.1
 # Of a large prop the frame holds at least this share of its longest side.
-PROP_SHARE = {"medium": 1.3, "close_up": 0.6, "dolly": 1.5}
+PROP_SHARE = {"full": 1.5, "medium": 1.3, "close_up": 0.6, "dolly": 1.5}
 MOVE_SCALE = {"static": (1.0, 1.0), "push_in": (1.15, 0.8), "pull_out": (0.8, 1.15)}
-# Where on a figure the camera looks: the chest, or the eyes for a close-up, as a share of its height.
+# Where on a figure the camera looks: the chest, or the eyes for a close-up, as a share of its height. The middle for all of it.
 CHEST, EYES = 0.72, 0.92
+LOOKED_AT = {"close_up": "face", "full": "middle"}
 # Seated, a figure's chest and eyes drop by about this share of its standing height.
 SEATED_DROP = 0.25
 # A held prop is this far in front of the one holding it (when they are PERSON_M tall), at this share of their height.
@@ -159,27 +168,27 @@ def stage_area(data):
             "depth": back - front + 2.0 * AREA_MARGIN_M, "height": max(2.0, 1.2 * max(top for _x, _y, _r, top in spots))}
 
 
-def _spot(asset, face, place):
-    """The point on an asset a camera looks at, from the middle of its base and unturned: a cast member's face or chest, a thing's middle."""
+def _spot(asset, part, place):
+    """The point on an asset a camera looks at, from the middle of its base and unturned: this `part` of a cast member, a thing's middle."""
     height = asset["sizeMeters"]["z"]
-    if asset["type"] != "character":
+    if asset["type"] != "character" or part == "middle":
         return (0.0, 0.0, height / 2.0)
     x, y, z = (place.faces.get(asset["slug"]) or (0.0, 0.0, height * EYES))[:3]
     # The chest lies halfway between the face and the middle of the body, so on a long animal it is behind the head.
-    return (x, y, z) if face else (x / 2.0, y / 2.0, z * CHEST / EYES)
+    return (x, y, z) if part == "face" else (x / 2.0, y / 2.0, z * CHEST / EYES)
 
 
-def focus(data, state, slug, face=False, place=None):
+def focus(data, state, slug, part="chest", place=None):
     """`{point: [x, y, z], heading, front, lies, asset, spot}`: where `slug` is at this moment (`state` from portos_film/actions.state_at,
     or None), the point on it a camera looks at (`spot` is that point on the asset itself), the way it faces (degrees, 0
-    toward -Y), the side it is best seen from and how far a cast member has lain down (0 to 1). `face` looks a cast
-    member in the eyes, else at the chest."""
+    toward -Y), the side it is best seen from and how far a cast member has lain down (0 to 1). Of a cast member the
+    camera looks at `part`: its "face", its "chest" or the "middle" of its body."""
     place = place or setting(data["room"])
     asset = _size(data, slug)
     placement = next((p for p in data.get("placements") or [] if p["slug"] == slug), None)
     if asset is None or placement is None:
         return None
-    spot = _spot(asset, face, place)
+    spot = _spot(asset, part, place)
     actors = (state or {}).get("actors") or {}
     prop = ((state or {}).get("props") or {}).get(slug)
     x, y, z = placement["position"]
@@ -227,14 +236,14 @@ def _anchor_focus(data, anchor_id, place):
 
 def subject_of(data, entry, state, place, t):
     """What a subject framing frames at `t`, as `focus` returns it, or None when the scene has none of it."""
-    face = entry["kind"] == "close_up"
-    subject = focus(data, state, entry["subject"], face, place) if entry.get("subject") else None
+    part = LOOKED_AT.get(entry["kind"], "chest")
+    subject = focus(data, state, entry["subject"], part, place) if entry.get("subject") else None
     if subject is None:
         return _anchor_focus(data, entry["anchor"], place) if entry.get("anchor") else None
     x, y, z = _off_the_reckoning((entry.get("view") or {}).get("aim"), t)
-    if subject["asset"]["type"] == "character" and not face:
-        # The chest moves half as far as the face does.
-        x, y = x / 2.0, y / 2.0
+    if subject["asset"]["type"] == "character" and part != "face":
+        # The chest moves half as far as the face does, and the middle of the body stays where it is.
+        x, y, z = (x / 2.0, y / 2.0, z) if part == "chest" else (0.0, 0.0, 0.0)
     return {**subject, "point": [n + off for n, off in zip(subject["point"], (x, y, z))]}
 
 
@@ -316,7 +325,7 @@ def _directed(data, entry, t, aspect, state, clip_end, place):
     # Someone small is filmed from their own height, not from above.
     lowest = max(0.03, min(LOWEST_CAMERA_M, tz - place.ground(tx, ty)))
     if kind == "over_shoulder":
-        over = focus(data, state, entry["over"], True, place) if entry.get("over") else None
+        over = focus(data, state, entry["over"], "face", place) if entry.get("over") else None
         if over is None:
             return None
         ox, oy, oz = over["point"]

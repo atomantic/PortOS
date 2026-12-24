@@ -9,7 +9,8 @@ measured from the floor or ground right there. src/models/<slug>.glb are the
 published asset models.
 
     describe(ctx)               the shots tiling the timeline: the directed ones, else Wide, Plan, Hero
-    build_shot(ctx, shot)       the room or the open air, its lights and every placed asset
+    build_shot(ctx, shot)       the room or the open air, its lights and every placed asset, for one of those
+                                shots or for a look PortOS takes at the action (a shot that brings its `watch`)
     frame(ctx, shot, t, frame)  the cast and props as the beats have them at time `t`, and the shot's camera
 
 world.json's `beats` say what the cast and props do over the timeline (walk to
@@ -34,6 +35,7 @@ SUMMARIES = {
     "wide": "The whole scene from the front, at the environment's camera height and field of view.",
     "plan": "Straight down on the scene, every asset and anchor in view.",
     "hero": "A slow three-quarter push across the scene toward its center.",
+    "full": "All of the subject, following it.",
     "medium": "A medium shot of the subject, following it.",
     "close_up": "A close-up of the subject's face, following it.",
     "over_shoulder": "Over one cast member's shoulder toward the subject.",
@@ -63,7 +65,12 @@ def build_shot(ctx, shot):
     from kit import stage
 
     data = layout.load(ctx.src)
-    entry = next(item for item in layout.shots(ctx, data) if item["id"] == shot["id"])
+    entry = layout.look(shot)
+    if entry:
+        # A look shows what happens, in plain light whatever the scene's own is.
+        data = {**data, "direction": None}
+    else:
+        entry = next(item for item in layout.shots(ctx, data) if item["id"] == shot["id"])
     built = stage.build(ctx, data, entry["kind"])
 
     def at(t):

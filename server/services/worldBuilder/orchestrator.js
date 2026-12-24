@@ -31,7 +31,7 @@ import { animatorContext, buildAnimatorPrompt, runSceneAnimation } from './scene
 import { buildDirectorPrompt, directorContext, runSceneDirection } from './sceneDirector.js';
 import { preparationItem, prepareItem } from './prepare.js';
 import { waitForProvider } from './providerPause.js';
-import { resolveRoleAgent } from './roles.js';
+import { resolveRoleAgent, seesPictures } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const active = admittedRenderMap('world-builder', {
@@ -92,19 +92,19 @@ function requireReview(project, parentRunId) {
   return parent;
 }
 
-/** What a run works from (`context`) and the exact text it sends. `parent` is the review an improve run acts on. */
-async function prepareWork(project, { kind, target, brief, conceptType }, parent) {
+/** What a run works from (`context`) and the exact text it sends. `parent` is the review an improve run acts on; `sees`: its AI can look at pictures. */
+async function prepareWork(project, { kind, target, brief, conceptType }, { parent, sees }) {
   if (kind === 'concept') return { context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }) };
   if (kind === 'assemble') {
     const context = await assemblerContext(project.id, brief);
     return { context, prompt: buildAssemblerPrompt(context) };
   }
   if (kind === 'animate') {
-    const context = await animatorContext(project.id, brief);
+    const context = await animatorContext(project.id, brief, { sees });
     return { context, prompt: buildAnimatorPrompt(context) };
   }
   if (kind === 'direct') {
-    const context = await directorContext(project.id, brief);
+    const context = await directorContext(project.id, brief, { sees });
     return { context, prompt: buildDirectorPrompt(context) };
   }
   if (kind === 'build') {
@@ -118,6 +118,9 @@ async function prepareWork(project, { kind, target, brief, conceptType }, parent
   const context = await conceptContext(target.catalogId);
   return { context, prompt: kind === 'review' ? buildConceptReviewPrompt(context) : buildConceptImprovePrompt(context, parent.findings || []) };
 }
+
+// Jobs an AI without eyes can do, and one with eyes does better.
+const SEEING_HELPS = new Set(['animate', 'direct']);
 
 /** Everything a run needs before it starts: its agent, prompt and images. Throws on any refusal. */
 async function prepareRun(project, input) {
@@ -136,9 +139,11 @@ async function prepareRun(project, input) {
   // Runs that make a model or change the scene have renders of it checked by the reviewer.
   const reviewer = BLENDER_RUN_KINDS.has(kind) || SCENE_RUN_KINDS.has(kind) ? await resolveRoleAgent(project, 'reviewer') : null;
   if (kind === 'prepare') return { provider, agent, reviewer, screenshots: [], source: project.depthProvider };
-  const { context, prompt } = await prepareWork(project, input, parent);
-  // A role that must be able to look at images is shown them.
-  const screenshots = WORLD_ROLES[role].capability === 'imageReview' ? context.images.map((image) => image.path) : [];
+  // A job that looks at pictures is shown them; one that works from words is too, where its AI can see them.
+  const looks = WORLD_ROLES[role].capability === 'imageReview';
+  const sees = looks || (SEEING_HELPS.has(kind) && await seesPictures({ provider, agent }));
+  const { context, prompt } = await prepareWork(project, input, { parent, sees });
+  const screenshots = sees ? context.images.map((image) => image.path) : [];
   return { provider, agent, reviewer, context, prompt, screenshots };
 }
 
@@ -474,7 +479,8 @@ async function executeAnimate(projectId, runId, prepared, signal) {
   const result = await runSceneAnimation({
     projectId,
     context: prepared.context,
-    ask: (prompt) => askAgent(prepared, { predicate: isAnimatorResponse, schema: animatorResponseSchema, source: 'world-builder-animate' }, signal, prompt),
+    ask: (prompt, screenshots) => askAgent({ ...prepared, screenshots },
+      { predicate: isAnimatorResponse, schema: animatorResponseSchema, source: 'world-builder-animate' }, signal, prompt),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-animate-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
@@ -487,7 +493,8 @@ async function executeDirect(projectId, runId, prepared, signal) {
   const result = await runSceneDirection({
     projectId,
     context: prepared.context,
-    ask: (prompt) => askAgent(prepared, { predicate: isDirectorResponse, schema: directorResponseSchema, source: 'world-builder-direct' }, signal, prompt),
+    ask: (prompt, screenshots) => askAgent({ ...prepared, screenshots },
+      { predicate: isDirectorResponse, schema: directorResponseSchema, source: 'world-builder-direct' }, signal, prompt),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-direct-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),

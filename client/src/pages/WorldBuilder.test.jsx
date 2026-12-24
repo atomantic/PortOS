@@ -441,10 +441,10 @@ describe('World Project workspace', () => {
     expect(await screen.findByRole('button', { name: 'Make Crab move' })).toBeDisabled();
     expect(happens().getAllByText(/Codex CLI cannot do this job\./)[0]).toBeInTheDocument();
 
-    api.getWorldProject.mockResolvedValue(world([{ ...rig, status: 'complete' }], { rigActions: ['walk', 'wave'] }));
-    api.getWorldScene.mockResolvedValue(read(['walk', 'wave']));
+    api.getWorldProject.mockResolvedValue(world([{ ...rig, status: 'complete' }], { rigActions: ['walk', 'look_up'] }));
+    api.getWorldScene.mockResolvedValue(read(['walk', 'look_up']));
     await changed();
-    expect(await screen.findByText('Crab can walk and wave.')).toBeInTheDocument();
+    expect(await screen.findByText('Crab can walk and look up.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Cast that cannot move yet' })).toBeNull();
     expect(happens().getByRole('button', { name: 'Animate' })).toBeEnabled();
   });
@@ -476,7 +476,7 @@ describe('World Project workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
     const second = within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')[1];
-    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Camera' }), 'close_up');
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Camera' }), 'All of it');
     // A shot looks at a spot or an item, never both.
     await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Looks at' }), 'At the desk');
     await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Looks at' }), 'Reader');
@@ -486,7 +486,7 @@ describe('World Project workspace', () => {
       lighting: { preset: 'warm_desk_lamp', key: 0.5, practicals: [{ slug: 'desk-lamp' }] },
       shots: [
         { id: 'shot-1', label: 'Shot 1', start: 0, framing: 'wide' },
-        { id: 'shot-2', label: 'Shot 2', start: 2, framing: 'close_up', subject: 'reader', move: 'push_in' },
+        { id: 'shot-2', label: 'Shot 2', start: 2, framing: 'full', subject: 'reader', move: 'push_in' },
       ],
     };
     // A refusal shows the problems and keeps the edits.

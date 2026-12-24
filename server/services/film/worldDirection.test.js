@@ -43,9 +43,12 @@ for e in entries:
     for t in (e["start"], (e["start"] + e["end"]) / 2.0):
         samples["%s@%s" % (e["id"], t)] = {"camera": cam(e, t), "reader": actions.state_at(data, timeline, t)["actors"]["reader"]}
 bare = dict(data); bare.pop("direction")
+look = lambda framing, **more: {**layout.look({"id": "look-1", "watch": {"framing": framing, **more}}), "start": 0.0, "end": 2.0}
+looks = {framing: cam(look(framing, subject="reader"), 0.0) for framing in ("full", "medium", "close_up")}
+looks["wide"] = cam(look("wide"), 0.0)
 print(json.dumps({"described": film.describe(ctx), "entries": entries, "pure": pure, "samples": samples,
                   "lights": layout.lights(data), "plain": layout.lights(bare), "k2700": layout.kelvin_rgb(2700), "k6500": layout.kelvin_rgb(6500),
-                  "undirected": [e["kind"] for e in layout.shots(ctx, bare)]}))
+                  "undirected": [e["kind"] for e in layout.shots(ctx, bare)], "looks": looks, "film": layout.look(entries[0])}))
 `;
 
 const directed = () => ({
@@ -113,6 +116,17 @@ it('shoots the directed shots, following the subject as the beats move it, and l
       expect(cx * fx + cy * fy, key).toBeLessThan(-0.3);
       expect(tx * fx + ty * fy, key).toBeGreaterThan(0.1);
     }
+    // A look at the action has a camera of its own: on all of her, on her face, or on the whole scene. A shot of the film is none.
+    const { reader } = out.samples['open@0.0'];
+    const held = ({ location, target, lens }) => (2 * Math.hypot(...location.map((v, i) => v - target[i])) * 18) / lens / (16 / 9);
+    for (const framing of ['full', 'close_up']) expect(Math.hypot(...out.looks[framing].target.slice(0, 2).map((v, i) => v - reader.position[i])), framing).toBeLessThan(0.7);
+    expect(held(out.looks.full)).toBeGreaterThan(1.7);
+    expect(out.looks.full.target[2]).toBeCloseTo(0.85, 6);
+    expect(held(out.looks.medium)).toBeLessThan(1.7);
+    expect(held(out.looks.close_up)).toBeLessThan(held(out.looks.medium));
+    expect(out.looks.close_up.target[2]).toBeGreaterThan(1.4);
+    expect(held(out.looks.wide)).toBeGreaterThan(held(out.looks.full));
+    expect(out.film).toBeNull();
     // The close-up's 30 degree lens.
     expect(out.samples['close@12.0'].camera.lens).toBeCloseTo(18 / Math.tan((15 * Math.PI) / 180), 6);
 

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
@@ -116,6 +116,17 @@ vi.mock('../../services/film/manifest.js', async (original) => ({ ...await origi
 vi.mock('../../services/film/queue.js', async (original) => ({
   ...await original(),
   cancelBlenderJob: vi.fn(),
+  enqueueBlenderLooks: vi.fn(async (_owner, { looks, dir }) => {
+    const [{ default: sharp }, { blenderLookFiles }, { mkdir }] = await Promise.all([
+      import('sharp'), import('../../services/film/looks.js'), import('node:fs/promises'),
+    ]);
+    const files = blenderLookFiles(looks, dir, 24);
+    for (const file of files.flat()) {
+      await mkdir(dirname(file), { recursive: true });
+      await sharp({ create: { width: 32, height: 18, channels: 3, background: '#996633' } }).png().toFile(file);
+    }
+    return { job: { id: 'looks' }, files };
+  }),
   enqueueBlenderRenders: vi.fn(async (owner, { times = null } = {}) => {
     const { mkdir } = await import('node:fs/promises');
     world.renders += 1;
@@ -878,6 +889,9 @@ describe('World Builder scene', () => {
       expect((await worldJson()).beats).toBeUndefined();
       expect(await saveWorldBeats('world-1', [{ kind: 'dance', actor: 'reader', start: 0 }]))
         .toMatchObject({ saved: false, findings: [expect.objectContaining({ code: 'BEATS_INVALID', message: expect.stringContaining('Beat 1') })] });
+      // Four openings in a fifth of a second: nobody would see one.
+      expect(await saveWorldBeats('world-1', [{ kind: 'use', prop: 'desk-lamp', action: 'open', start: 0, seconds: 0.2, repeat: 4 }]))
+        .toMatchObject({ saved: false, findings: [expect.objectContaining({ code: 'BEAT_TOO_FAST', message: expect.stringContaining('at least 0.6') })] });
 
       const saved = await saveWorldBeats('world-1', beats);
       expect(saved).toMatchObject({ saved: true, findings: [] });
@@ -922,7 +936,7 @@ describe('World Builder scene', () => {
       expect(world.rows.get('world-1').runs).toEqual([]);
     });
 
-    it('animates from a brief: retries beats that fail the checks, reviews contact sheets of the saved ones and redoes them on major findings', async () => {
+    it('animates from a brief: retries beats that fail the checks, reviews a close look at each saved one and redoes them on major findings', async () => {
       const api = { providerId: 'api', model: null, effort: null };
       world.rows.get('world-1').roles = { animator: api, reviewer: api };
       const fixed = [...beats.slice(0, 2), { kind: 'read', actor: 'reader', prop: 'desk-lamp', start: 4, action: 'open' }];
@@ -934,12 +948,13 @@ describe('World Builder scene', () => {
         { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
       ];
       const prompts = [];
-      const sheetsSeen = [];
+      const sizes = [];
       world.prompt = async (args) => {
         prompts.push(args);
-        for (const path of args.screenshots || []) sheetsSeen.push({ path, bytes: (await readFile(path)).length });
+        for (const path of args.screenshots || []) sizes.push((await readFile(path)).length);
         return answers.shift();
       };
+      const sheetsOf = ({ screenshots }) => screenshots.map((path) => path.split('/').at(-1));
 
       expect((await request(app).post(`${BASE}/runs/compose`).send({ kind: 'animate' })).status).toBe(400);
       const preview = await request(app).post(`${BASE}/runs/compose`).send({ kind: 'animate', brief: 'She comes in and reads by the lamp.' });
@@ -960,10 +975,16 @@ describe('World Builder scene', () => {
       expect(prompts[1].prompt).toMatch(/failed these checks[\s\S]*not holding/);
       expect(prompts[3].prompt).toContain('She leaves before doing anything with it.');
       expect(prompts[3].prompt).toContain('Beat 3 (8 to');
-      // The reviewer sees one contact sheet per beat, tiled from that beat's start, middle and end.
-      expect(prompts[2].screenshots.map((path) => path.split('/').at(-1))).toEqual(['beat-1.png', 'beat-2.png', 'beat-3.png']);
-      expect(prompts[2].prompt).toMatch(/Image 2: beat 2 \(pick_up, 2 to 3\.2 s\), from the Wide camera/);
-      expect(sheetsSeen.every((sheet) => sheet.bytes > 0)).toBe(true);
+      // The reviewer sees the whole scene and then each beat from a camera of its own, two to an image.
+      expect(sheetsOf(prompts[2])).toEqual(['action-1.png', 'action-2.png']);
+      expect(prompts[2].prompt).toMatch(/Image 1: upper row: the whole scene, at 0, [\d.]+ and [\d.]+ s; lower row: beat 1 \(walk_to, 0 to [\d.]+ s\), reader from beside, at 0, /);
+      expect(prompts[2].prompt).toContain('Image 2: upper row: beat 2 (pick_up, 2 to 3.2 s), all of reader, at 2, 2.6 and 3.15 s; lower row: beat 3');
+      expect(prompts[2].prompt).not.toContain('Only beats');
+      expect(sizes.every((size) => size > 0)).toBe(true);
+      // Whoever writes the beats can see too, so it gets the same images with the findings, and none before there are any.
+      expect(prompts.map((sent) => sheetsOf(sent).length)).toEqual([0, 0, 2, 2, 2]);
+      expect(prompts[3].screenshots).toEqual(prompts[2].screenshots);
+      expect(prompts[3].prompt).toContain('Image 2: your last beats, upper row: beat 2');
       // The sheets are scratch: gone once the run ends. The beats the reviewer passed stay.
       await expect(readFile(prompts[2].screenshots[0])).rejects.toThrow();
       expect((await worldJson()).beats).toEqual(fixed);
@@ -999,38 +1020,70 @@ describe('World Builder scene', () => {
       expect((await worldJson()).beats).toEqual([...edited, { ...later[0], start: 30 }]);
     });
 
-    it('fails rather than review a contact sheet missing one of its moments', async () => {
+    it('works from words alone when its AI cannot see, and looks at nothing once there is no action left', async () => {
+      const [blind, api] = ['example-text', null].map((model) => ({ providerId: 'api', model, effort: null }));
+      world.rows.get('world-1').roles = { animator: blind, reviewer: api };
+      const answers = [
+        { beats: beats.slice(0, 1) }, { verdict: 'needs-work', findings: [{ severity: 'major', target: 'beat 1', summary: 'She should not be here.', suggestedFix: '' }] }, { beats: [] },
+      ];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify(answers.shift()) }; };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She walks in, or nobody does.' });
+      await runsSettled();
+
+      expect(prompts.map(({ screenshots }) => screenshots.length)).toEqual([0, 1, 0]);
+      expect(prompts[2].prompt).toContain('She should not be here.');
+      expect(prompts[2].prompt).not.toContain('attached images');
+      expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'complete', verdict: 'needs-work' });
+      expect((await worldJson()).beats).toEqual([]);
+    });
+
+    it('adds the places the action needs, moves only those, and drops the ones it no longer uses', async () => {
       const api = { providerId: 'api', model: null, effort: null };
       world.rows.get('world-1').roles = { animator: api, reviewer: api };
-      // Beat 2 (pick_up from 2 s to 3.2 s) loses its middle still.
-      world.keepTime = (t) => t !== 2.6;
-      const prompts = [];
-      world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify({ beats }) }; };
-      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She takes the lamp and leaves.' });
+      const spot = (id, x) => ({ id, label: `Spot ${id}`, position: [x, -1, 0], facingDeg: 0, slug: null });
+      const goes = (...ids) => ids.map((anchor, i) => ({ kind: 'walk_to', actor: 'reader', anchor, start: i * 5 }));
+      const review = (verdict) => ({ verdict, findings: verdict === 'pass' ? [] : [{ severity: 'major', target: 'beat 1', summary: 'Too near the wall.', suggestedFix: '' }] });
+      const answers = [
+        // One of the scene's own spots is not the Animator's to move, and a place has to be in the room.
+        { beats: goes('door'), anchors: [spot('door', 1)] },
+        { beats: goes('far'), anchors: [spot('far', 40)] },
+        { beats: goes('window', 'corner'), anchors: [spot('window', 1.5), spot('corner', 1)] },
+        review('needs-work'),
+        { beats: goes('window'), anchors: [{ ...spot('window', 1.2), position: [1.2, -1] }] },
+        { beats: goes('window', 'door'), anchors: [spot('window', 1.2)] },
+        review('pass'),
+      ];
+      world.prompt = async () => ({ text: JSON.stringify(answers.shift()) });
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She looks out of the window, then leaves.' });
       await runsSettled();
 
       const run = world.rows.get('world-1').runs.at(-1);
-      expect(run.status).toBe('failed');
-      expect(run.error).toMatch(/Beat 2's contact sheet is missing its middle \(2\.6 s\)/);
-      expect(prompts).toHaveLength(1);
+      expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
+      expect(run.attempts.map((a) => [a.saved, a.findings.map((f) => f.code)])).toEqual([
+        [false, ['ANCHOR_TWICE']], [false, ['ANCHOR_OUT_OF_ROOM']], [true, []], [false, ['ANCHORS_INVALID']], [true, []],
+      ]);
+      expect(run.attempts[3].findings[0].message).toMatch(/^Anchor 1 cannot be saved: position/);
+      expect((await worldJson()).anchors).toEqual([...anchors, spot('window', 1.2)]);
     });
 
     it('reviews a long scene on beats spread from first to last, and records which it saw', async () => {
       const api = { providerId: 'api', model: null, effort: null };
       world.rows.get('world-1').roles = { animator: api, reviewer: api };
-      const many = Array.from({ length: 12 }, (_, i) => ({ kind: 'use', prop: 'desk-lamp', action: 'open', start: i * 2, reverse: i % 2 === 1 }));
+      const many = Array.from({ length: 34 }, (_, i) => ({ kind: 'use', prop: 'desk-lamp', action: 'open', start: i * 2, reverse: i % 2 === 1 }));
       const answers = [{ text: JSON.stringify({ beats: many }) }, { text: JSON.stringify({ verdict: 'pass', findings: [] }) }];
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'The lamp opens and closes.' });
       await runsSettled();
 
-      const shown = [1, 3, 4, 6, 7, 9, 10, 12];
-      expect(prompts[1].screenshots.map((path) => path.split('/').at(-1))).toEqual(shown.map((n) => `beat-${n}.png`));
-      expect(prompts[1].prompt).toContain(`Only beats ${shown.join(', ')} of 12 are shown`);
+      // With the whole scene that is 24 looks, two to an image.
+      const shown = Array.from({ length: 23 }, (_, i) => 1 + i * 1.5).map(Math.round);
+      expect(prompts[1].screenshots).toHaveLength(12);
+      expect(prompts[1].prompt).toContain(`Only beats ${shown.join(', ')} of 34 are shown`);
       const run = world.rows.get('world-1').runs.at(-1);
-      expect(run).toMatchObject({ status: 'complete', verdict: 'pass', coverage: { beatsShown: shown, beatCount: 12 } });
-      expect(run.reviews[0]).toMatchObject({ beatsShown: shown, beatCount: 12 });
+      expect(run).toMatchObject({ status: 'complete', verdict: 'pass', coverage: { beatsShown: shown, beatCount: 34 } });
+      expect(run.reviews[0]).toMatchObject({ beatsShown: shown, beatCount: 34 });
     });
 
     it('directs from an instruction: retries a direction that fails the checks, reviews a sheet per shot and redoes it on major findings', async () => {
@@ -1054,7 +1107,7 @@ describe('World Builder scene', () => {
       expect(preview.status, JSON.stringify(preview.body)).toBe(200);
       expect(preview.body.prompt).toContain(`The instruction: ${instruction}`);
       expect(preview.body.prompt).toMatch(/timeline is \d+(\.\d+)? s long/);
-      expect(preview.body.prompt).toContain('walk_to reader desk_front');
+      expect(preview.body.prompt).toContain('reader walk_to desk_front');
       const res = await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: instruction });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       await runsSettled();
@@ -1067,6 +1120,10 @@ describe('World Builder scene', () => {
       expect(prompts[3].prompt).toContain('Her face is too dark to read.');
       expect(prompts[2].screenshots.map((path) => path.split('/').at(-1))).toEqual(['shot-1.png', 'shot-2.png']);
       expect(prompts[2].prompt).toMatch(/Image 2: shot 2, Her face \(close_up, 3 to/);
+      // The reviewer knows what happens when, and the Director sees its last shots with the findings.
+      expect(prompts[2].prompt).toContain('reader pick_up desk-lamp');
+      expect(prompts.map((sent) => sent.screenshots.length)).toEqual([0, 0, 2, 2, 2]);
+      expect(prompts[3].prompt).toMatch(/contact sheets of your last direction[\s\S]*Image 2: shot 2/);
       const data = await worldJson();
       expect(data.direction).toEqual(final);
       // The beats and layout are as they were: direction never touches them.
@@ -1096,6 +1153,24 @@ describe('World Builder scene', () => {
       expect((await worldJson()).beats).toBeUndefined();
       expect(await saveWorldBeats('world-1', beats.slice(0, 1))).toMatchObject({ saved: true });
       expect(world.films[0].timeline.durationSec).toBe(5);
+    });
+
+    it('fails rather than review a contact sheet missing one of its moments', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { director: api, reviewer: api };
+      // The second shot (2 s to 10 s) loses its middle still.
+      world.films[0].timeline = { durationSec: 10, fps: 24 };
+      world.keepTime = (t) => t !== 6;
+      const shots = [{ id: 'open', label: 'Opening', start: 0, framing: 'wide' }, { id: 'all', label: 'All of her', start: 2, framing: 'full', subject: 'reader' }];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify({ direction: { shots } }) }; };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: 'Wide, then all of her.' });
+      await runsSettled();
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run.status).toBe('failed');
+      expect(run.error).toMatch(/Shot 2's contact sheet is missing its middle \(6 s\)/);
+      expect(prompts).toHaveLength(1);
     });
 
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {

@@ -19,9 +19,9 @@ import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import {
-  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, autoPlace, catalogSize, checkSceneLayout, worldSceneSchema,
+  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, anchorsSchema, autoPlace, catalogSize, checkAnchors, checkSceneLayout, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
-import { beatsSchema, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
+import { beatsSchema, hurriedBeats, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
 import { checkDirection, directionSchema } from '../../lib/worldBuilder/sceneDirection.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
@@ -302,6 +302,12 @@ export const showModelInScene = (projectId, catalogId, blenderModelId) => queueS
   await recopyModel({ ...project, concepts }, owner, previous, slug);
 });
 
+/** The finding for a list (of beats or anchors) world.json cannot hold: which entry, counted after the first `before`, and what about it. */
+const notHeld = (code, noun, { issues: [{ path: [at, ...field], message }] }, before = 0) => ({
+  severity: 'error', code, target: `${noun.toLowerCase()}s`,
+  message: `${typeof at === 'number' ? `${noun} ${at - before + 1}` : `The ${noun.toLowerCase()}s`} cannot be saved: ${field.length ? `${field.join('.')}: ` : ''}${message}.`,
+});
+
 /**
  * Save the scene's beats (#25622; the Animator writes them) when they parse and play: every actor and
  * prop placed and rigged with the actions its beats need, anchors present,
@@ -312,8 +318,9 @@ export const showModelInScene = (projectId, catalogId, blenderModelId) => queueS
  * is an error, or when `signal` (a stopped run) aborted while the write waited its turn. With
  * `expectedRevision` (the world.json an agent's answer was made from) nothing is written when the
  * file has moved on since (`changed`), so an edit made meanwhile is never replaced unseen.
+ * `anchors` are added to the scene's; the ones whose id is in `replaceable` may be given again, and go when no beat names them.
  */
-export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = {}) => queueSceneWrite(projectId, async () => {
+export const saveWorldBeats = (projectId, beats, { signal, expectedRevision, anchors = [], replaceable = new Set() } = {}) => queueSceneWrite(projectId, async () => {
   signal?.throwIfAborted();
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
@@ -322,21 +329,24 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = 
     throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
   }
   if (expectedRevision !== undefined && before !== expectedRevision) return { saved: false, changed: true, findings: [], end: 0, revision: before };
+  const refused = (findings, end = 0) => ({ saved: false, changed: false, findings, end, revision: null });
   const parsed = beatsSchema.safeParse(beats);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const where = typeof issue?.path?.[0] === 'number' ? `Beat ${issue.path[0] + 1}` : 'The beats';
-    return { saved: false, changed: false, end: 0, revision: null, findings: [{ severity: 'error', code: 'BEATS_INVALID', target: 'beats', message: `${where} is not a beat world.json can hold${issue?.path?.length > 1 ? ` (${issue.path.slice(1).join('.')}: ${issue.message})` : ''}.` }] };
-  }
-  const next = { ...data, beats: parsed.data };
+  if (!parsed.success) return refused([notHeld('BEATS_INVALID', 'Beat', parsed.error)]);
+  const given = new Set(anchors.map((anchor) => anchor?.id));
+  const named = new Set(parsed.data.map((beat) => beat.anchor));
+  const kept = data.anchors.filter(({ id }) => !replaceable.has(id) || (named.has(id) && !given.has(id)));
+  const all = anchorsSchema.safeParse([...kept, ...anchors]);
+  if (!all.success) return refused([notHeld('ANCHORS_INVALID', 'Anchor', all.error, kept.length)]);
+  const next = { ...data, anchors: all.data, beats: parsed.data };
   const plan = planBeats(next);
-  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings: plan.findings, end: plan.end, revision: null };
+  const findings = [...checkAnchors(next).filter((finding) => given.has(finding.target)), ...hurriedBeats(parsed.data), ...plan.findings];
+  if (findings.some((f) => f.severity === 'error')) return refused(findings, plan.end);
   const { requireFilmProject, patchFilmProject } = await film();
   const { timeline, audio } = (await requireFilmProject(project.scene.filmId)).film ?? {};
   // A soundtrack sets the timeline's length, so the beats have to fit it.
   if (audio?.filename && plan.end > timeline.durationSec) {
-    return { saved: false, changed: false, end: plan.end, revision: null, findings: [{ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
-      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(timeline.durationSec.toFixed(2))} s).` }] };
+    return refused([{ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
+      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(timeline.durationSec.toFixed(2))} s).` }], plan.end);
   }
   signal?.throwIfAborted();
   const revision = await writeWorldData(owner, next);
@@ -344,7 +354,7 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = 
   if (timeline && !audio?.filename && needed > timeline.durationSec) {
     await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
   }
-  return { saved: true, changed: false, findings: plan.findings, end: plan.end, revision };
+  return { saved: true, changed: false, findings, end: plan.end, revision };
 });
 
 /**
