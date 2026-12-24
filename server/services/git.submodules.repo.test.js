@@ -8,7 +8,13 @@ import { commitSubmodulePointer, getSubmodules, updateSubmodule } from './gitSub
 // Real Git, with temporary repositories only. The submodule is a local clone, so
 // git refuses its file transport unless it is allowed. `updateSubmodule` builds its
 // own commands, so the allowance goes in the environment for this suite and is restored after.
-const FILE_TRANSPORT = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always' };
+// So does an identity: the submodule checkout is a fresh clone, and a hosted runner has no global one.
+const SUITE_GIT_CONFIG = {
+  GIT_CONFIG_COUNT: '3',
+  GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always',
+  GIT_CONFIG_KEY_1: 'user.name', GIT_CONFIG_VALUE_1: 'Test',
+  GIT_CONFIG_KEY_2: 'user.email', GIT_CONFIG_VALUE_2: 'test@example.com',
+};
 const SUB = 'lib/dep';
 
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('submodule row state against real repositories', () => {
@@ -16,14 +22,14 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('submodule row state against real reposi
   const sandboxes = [];
 
   beforeAll(() => {
-    for (const [key, value] of Object.entries(FILE_TRANSPORT)) {
+    for (const [key, value] of Object.entries(SUITE_GIT_CONFIG)) {
       saved[key] = process.env[key];
       process.env[key] = value;
     }
   });
 
   afterAll(() => {
-    for (const key of Object.keys(FILE_TRANSPORT)) {
+    for (const key of Object.keys(SUITE_GIT_CONFIG)) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
