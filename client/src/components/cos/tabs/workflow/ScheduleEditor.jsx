@@ -12,6 +12,7 @@ import TaskDependencyPicker from '../schedule/TaskDependencyPicker';
 import TaskEnabledToggle from '../schedule/TaskEnabledToggle';
 import TaskPerpetualFields from '../schedule/TaskPerpetualFields';
 import useTaskScheduleEdit from '../schedule/useTaskScheduleEdit';
+import { MODEL_CHOICE_SCHEDULE_HINT } from '../schedule/scheduleConstants';
 
 const TASK_NODE_PREFIX = 'task:';
 const JOB_NODE_PREFIX = 'job:';
@@ -95,6 +96,12 @@ function TaskScheduleForm({ node, allNodes, onSaved }) {
     <div className="space-y-4 p-4">
       <TaskEnabledToggle edit={edit} updating={updating} />
       <TaskCadenceFields config={config} edit={edit} updating={updating} />
+      {node.modelChoiceMissing && config.type === 'cron' && (
+        <p className="text-xs text-port-warning">
+          {MODEL_CHOICE_SCHEDULE_HINT}{' '}
+          <Link className="underline" to={`/cos/schedule?task=${encodeURIComponent(taskType)}`}>Choose them on the Schedule tab</Link>
+        </p>
+      )}
       <TaskPerpetualFields config={config} edit={edit} updating={updating} />
       {allTaskTypes.length > 1 && (
         <TaskDependencyPicker
