@@ -94,6 +94,7 @@ vi.mock('../services/spotifyAuth.js', () => ({ clearAuth: vi.fn(async () => ({ c
 vi.mock('../services/twinEnrichment.js', () => ({
   aggregateTwinEvidence: vi.fn(async () => ({ derivedAt: '2026-07-10T00:00:00.000Z' })),
 }));
+vi.mock('../services/messageDrafts.js', () => ({ deleteErasedOutreachDrafts: vi.fn(async () => {}) }));
 vi.mock('../services/tribe.js', () => ({
   deleteAutoTouchpoints: vi.fn(async () => ({ touchpoints: 0, auditRows: 0 })),
 }));
@@ -106,6 +107,7 @@ import { importBrowserHistory } from '../services/browserHistoryImport.js';
 import { importGmailMbox } from '../services/gmailMboxImport.js';
 import { refreshDigestsAfterErase } from '../services/activityDigest.js';
 import * as humanActivity from '../services/humanActivity.js';
+import { deleteErasedOutreachDrafts } from '../services/messageDrafts.js';
 import * as spotifyAuth from '../services/spotifyAuth.js';
 import * as twinEnrichment from '../services/twinEnrichment.js';
 import * as tribe from '../services/tribe.js';
@@ -595,6 +597,7 @@ describe('timeline erase routes (#12987)', () => {
       expect(r.status).toBe(200);
       expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledWith({ erased: true, deleted: 4 });
       expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ source, from, to });
+      expect(deleteErasedOutreachDrafts).toHaveBeenCalledAfter(humanActivity.eraseEvents);
     },
   );
 
