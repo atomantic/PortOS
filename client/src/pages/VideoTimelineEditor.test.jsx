@@ -1477,7 +1477,7 @@ describe('paged Clips library', () => {
     expect(view.router.state.historyAction).toBe('REPLACE');
 
     fireEvent.click(library.getByRole('tab', { name: 'Stills' }));
-    await waitFor(() => expect(api.listImages).toHaveBeenLastCalledWith(expect.objectContaining({ collectionId: 'col-a' }), { silent: true }));
+    await waitFor(() => expect(api.listImages).toHaveBeenLastCalledWith(expect.objectContaining({ collectionId: 'col-a', hidden: false }), { silent: true }));
     // Collections without a still are left out; the chosen one stays.
     expect([...library.getByRole('combobox', { name: 'Filter by collection' }).options].map((option) => option.text))
       .toEqual(['All media', 'Unsorted', 'Drawings', 'First film', 'Second film']);
