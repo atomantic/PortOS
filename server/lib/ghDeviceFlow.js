@@ -5,11 +5,12 @@
  * `gh` needs no TTY here: with piped stdio it prints the one-time code and the device URL on stderr and waits
  * for approval in a browser. The user is usually NOT on this host (the tailnet), so the browser launch is
  * disabled and the code + URL travel to the UI as a retained `device-code` frame. Frames: `device-code`
- * {code,url} → `complete` | `error` {error} | `canceled`. One job per host at a time.
+ * {code,url} → `complete` | `error` {error} | `canceled`. One gh auth flow per host at a time, across registries.
  */
 import { randomUUID } from 'crypto';
 import { spawn } from './childProcess.js';
 import { CANCEL_ALREADY_TERMINAL } from './cancelResponse.js';
+import { ServerError } from './errorHandler.js';
 import { attachSseClient, broadcastSse, closeJobAfterDelay } from './sseUtils.js';
 import { killWithEscalation } from './killWithEscalation.js';
 
@@ -38,6 +39,11 @@ export const ghDeviceFlowEnv = () => {
 
 const lastLine = (text) => text.trim().split('\n').filter(Boolean).pop() || '';
 
+// One gh auth flow per host across EVERY registry (sign-in, scope refresh): two flows writing the same
+// credential store would leave the active login to whichever finished last, and a sign-in could change the
+// login a refresh already verified. Held from reservation (before any account check) until the job settles.
+const hostOwners = new Map();
+
 /**
  * A per-host registry of device-flow jobs.
  *
@@ -57,6 +63,7 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
     clearTimeout(job.timer);
     clearTimeout(job.killTimer);
     if (jobIdByHost.get(job.host) === job.id) jobIdByHost.delete(job.host);
+    if (hostOwners.get(job.host) === job) hostOwners.delete(job.host);
     broadcastSse(job, frame);
     closeJobAfterDelay(jobs, job.id, undefined, job);
   };
@@ -116,11 +123,22 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
       const job = jobs.get(jobIdByHost.get(host));
       return job && !job.settled ? job : null;
     },
-    /** Reserve `host` before the first await so two requests cannot both start a flow. */
+    /**
+     * Reserve `host` before the first await so two requests cannot both start a flow. Throws 409 while another
+     * kind of gh auth flow holds the host: it never adopts that flow's device code.
+     */
     reserve(host, fields) {
+      const owner = hostOwners.get(host);
+      if (owner && !owner.settled) {
+        throw new ServerError(`Another GitHub sign-in or token refresh on ${host} is in progress. Finish or cancel it first.`, {
+          status: 409, code: 'GH_AUTH_FLOW_IN_PROGRESS', context: { host, flow: owner.flowLabel },
+        });
+      }
       const job = { id: randomUUID(), host, clients: [], lastPayload: null, settled: false, canceled: false, child: null, timer: null, deviceCode: null, ...fields };
+      job.flowLabel = label;
       jobs.set(job.id, job);
       jobIdByHost.set(host, job.id);
+      hostOwners.set(host, job);
       return job;
     },
     attach: (job, res) => attachSseClient(jobs, job.id, res),
