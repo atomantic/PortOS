@@ -633,6 +633,8 @@ describe('World Builder asset build (#25620)', () => {
 
     const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
     expect(calls.map((c) => c.source)).toEqual(['world-builder-build', 'world-builder-build-review', 'world-builder-build', 'world-builder-build-review']);
+    // Writing a detailed model takes far longer than reviewing one.
+    expect(calls.map((c) => c.timeout / 60_000)).toEqual([45, 15, 45, 15]);
     const model = blender.models.get([...blender.models.keys()][0]);
     const [first, second] = model.builds;
     expect(calls[1]).toMatchObject({ model: 'gpt-5.5', effort: 'low', toolFree: true, allowFallback: false });
@@ -899,6 +901,7 @@ describe('World Builder asset build (#25620)', () => {
 
       const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
       expect(calls.map((c) => c.source)).toEqual(['world-builder-rig', 'world-builder-rig', 'world-builder-rig-review']);
+      expect(calls.map((c) => c.timeout / 60_000)).toEqual([45, 45, 15]);
       expect(calls[0]).toMatchObject({ model: 'gpt-5.5', effort: 'medium', toolFree: true, allowFallback: false });
       expect(calls[0].prompt).toContain('hand_left and hand_right');
       expect(calls[0].prompt).toContain('ids exactly walk, sit, reach, carry');

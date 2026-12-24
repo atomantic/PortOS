@@ -39,6 +39,9 @@ const active = admittedRenderMap('world-builder', {
 const controllers = new Map();
 
 const RUN_TIMEOUT_MS = 15 * 60 * 1000;
+// Writing a whole model.py for a detailed figure at a high effort takes 10 to 15 minutes when it goes well, so it needs
+// room above that: a run cut off at the limit loses the finished work. The person can stop the run at any time.
+const MODEL_TIMEOUT_MS = 45 * 60 * 1000;
 // Builds running at once across all projects; the rest wait queued (each build runs Blender and an agent).
 export const WORLD_BUILD_CONCURRENCY = 2;
 // Queued builds in start order, and the build runs holding a slot (running, or admitted and about to run).
@@ -337,7 +340,7 @@ async function refuseSceneRun(project) {
 }
 
 /** The run's agent answer as text. */
-async function promptAgent({ provider, agent, screenshots }, prompt, { source, predicate }, signal) {
+async function promptAgent({ provider, agent, screenshots }, prompt, { source, predicate, timeoutMs = RUN_TIMEOUT_MS }, signal) {
   const result = await runCancellablePrompt(runPromptThroughProvider, {
     provider,
     model: agent.model || undefined,
@@ -351,7 +354,7 @@ async function promptAgent({ provider, agent, screenshots }, prompt, { source, p
     toolFree: true,
     allowFallback: false,
     ...(predicate ? { responseSchema: predicate } : {}),
-    timeout: Math.max(provider.timeout || 0, RUN_TIMEOUT_MS),
+    timeout: Math.max(provider.timeout || 0, timeoutMs),
   }, signal);
   return result.text;
 }
@@ -387,7 +390,7 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
     concept,
     context: prepared.context,
     prompt: prepared.prompt,
-    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-build' }, signal),
+    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-build', timeoutMs: MODEL_TIMEOUT_MS }, signal),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-build-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
@@ -408,7 +411,7 @@ async function executeRig(projectId, runId, input, prepared, signal) {
     seedModelPy: context.modelShared ? context.modelPy : null,
     context,
     prompt: prepared.prompt,
-    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-rig' }, signal),
+    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-rig', timeoutMs: MODEL_TIMEOUT_MS }, signal),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-rig-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
