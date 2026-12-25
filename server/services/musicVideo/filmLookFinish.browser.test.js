@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
 
-import { canaryServer, escapingTitleCode } from '../../lib/film/title/titleWorker.browser.test.fixture.js';
+import { canaryServer } from '../../../scripts/lib/testCanaryServer.js';
+import { escapingTitleCode } from '../../lib/film/title/titleWorker.browser.test.fixture.js';
 import { barField, CH, yuvFrame, barLeft, cardBox, expectSameBox, fieldLevels, TITLE_CARD } from './filmLookFinish.browser.test.fixture.js';
 
 const chrome = resolveTestChrome();

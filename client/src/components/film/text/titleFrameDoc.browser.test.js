@@ -2,7 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium } from 'playwright-core';
 import { resolveTestChrome } from '../../../../../scripts/lib/testChrome.js';
-import { canaryServer, escapingTitleCode } from '../../../../../server/lib/film/title/titleWorker.browser.test.fixture.js';
+import { canaryServer } from '../../../../../scripts/lib/testCanaryServer.js';
+import { escapingTitleCode } from '../../../../../server/lib/film/title/titleWorker.browser.test.fixture.js';
 import { titleCodeProblem } from '../../../../../server/lib/film/title/titleDesign.js';
 import { TITLE_FRAME_SOURCE, titleFrameDoc } from './titleFrameDoc.js';
 

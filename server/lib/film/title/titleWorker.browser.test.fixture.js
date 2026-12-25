@@ -1,17 +1,4 @@
-/** Title code that `titleCodeProblem` lets through and that tries every way out it can, for the real-browser suites. */
-import { createServer } from 'node:http';
-
-/** A local server that records what reaches it: `{ origin, hits, close }`. `page` is served at `/`, which is not a hit. */
-export async function canaryServer(page = '') {
-  const hits = [];
-  const server = createServer((request, response) => {
-    if (request.url !== '/' && request.url !== '/favicon.ico') hits.push(request.url);
-    response.writeHead(200, { 'content-type': 'text/html', 'access-control-allow-origin': '*' }).end(request.url === '/' ? page : '');
-  });
-  server.on('upgrade', (request, socket) => { hits.push(request.url); socket.destroy(); });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { origin: `http://127.0.0.1:${server.address().port}`, hits, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
-}
+/** Title code that `titleCodeProblem` lets through and that tries every way out it can, for the real-browser suites. Browser-safe. */
 
 /** Quiet unless the frame is `height` tall, like code written to pass a check made at another size. Runs `then` last. */
 export const escapingTitleCode = (origin, { height, then = '' }) => `function render(ctx, env) {
