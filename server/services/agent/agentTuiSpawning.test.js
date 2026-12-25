@@ -1223,6 +1223,29 @@ describe('spawnTuiAgent runtime', () => {
     expect(pasteCount()).toBe(1);
   });
 
+  it('Grok folder trust: presses y and does not paste the task into the dialog', async () => {
+    runSpawn({ tuiConfig: { command: 'grok', args: [], spawnCommand: 'grok', spawnArgs: [], commandLine: 'grok', promptDelayMs: 100 } });
+    await flushMicrotasks();
+    await sessionCallbacks.onData(Buffer.from(
+      `${PASTE_OFF}Do you trust the contents of this directory?\n/workspace/example\n`
+      + 'Grok Build may run or modify contents in this directory, posing security risks.\n'
+      + 'Yes, proceed                 y\n'
+      + 'No, quit                     n\n',
+    ));
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(700);
+    await flushMicrotasks();
+    expect(vi.mocked(shellService.writeToSession).mock.calls.map(([, data]) => data)).toContain('y');
+    expect(vi.mocked(shellService.writeToSession).mock.calls.map(([, data]) => data)).not.toContain('\r');
+    expect(pasteCount()).toBe(0);
+
+    await sessionCallbacks.onData(Buffer.from('Grok Build ready\n'));
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(1);
+  });
+
   it('claude trust gate: moves from a highlighted No choice before confirming', async () => {
     runSpawn({ tuiConfig: claudeTuiConfig, useDurableRunner: true });
     await flushMicrotasks();

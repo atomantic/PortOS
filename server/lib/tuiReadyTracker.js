@@ -23,24 +23,30 @@ export const CODEX_COMPOSER_READY_PATTERN = /Ask\s*Codex/i;
 // spawner is about to send.
 const BRACKETED_PASTE_MODE_PATTERN = /\x1b\[\?2004([hl])/g;
 
-// First-run folder-trust gates. Claude Code's ("Is this a project you trust? → 1.
+// First-run folder-trust gates. Claude Code ("Is this a project you trust?"), Codex
+// ("Yes, continue"), Cursor ("[a] Trust this workspace"), and Grok Build 1.0.116
+// ("Yes, proceed" with a y key). "Proceed anyway" is not one of these choices.
 const TUI_TRUST_PROMPT_PATTERN =
   /trustthisfolder|isthisaprojectyou(?:created|trust)|doyoutrustthecontentsofthis(?:directory|project|folder)/i;
 
 // Trust selectors have changed ordering across Claude Code releases. Older builds (and Codex/agy)
 // highlight the affirmative choice first, while newer Claude Code builds can render "No, exit"
 // first and highlight it.
-const TUI_TRUST_ACCEPT_OPTION_PATTERN = /(?:yes,?itrustthisfolder|yes,?continue|trustandcontinue|\[a\]trustthisworkspace)/i;
+const TUI_TRUST_ACCEPT_WORDS = 'yes,?itrustthisfolder|yes,?continue|yes,?proceed|trustandcontinue';
+const TUI_TRUST_ACCEPT_OPTION_PATTERN = new RegExp(`(?:${TUI_TRUST_ACCEPT_WORDS}|\\[a\\]trustthisworkspace)`, 'i');
 const TUI_TRUST_DECLINE_OPTION_PATTERN = /no,?(?:exit|quit)|\d+\.quit/i;
 const TUI_HIGHLIGHT_PATTERN_PREFIX = String.raw`(?:❯|›|>)\d*\.?`;
 const TUI_TRUST_HIGHLIGHTED_ACCEPT_PATTERN = new RegExp(
-  `${TUI_HIGHLIGHT_PATTERN_PREFIX}(?:yes,?itrustthisfolder|yes,?continue|trustandcontinue)`,
+  `${TUI_HIGHLIGHT_PATTERN_PREFIX}(?:${TUI_TRUST_ACCEPT_WORDS})`,
   'i',
 );
 const TUI_TRUST_HIGHLIGHTED_DECLINE_PATTERN = new RegExp(
   `${TUI_HIGHLIGHT_PATTERN_PREFIX}(?:no,?(?:exit|quit)|quit)`,
   'i',
 );
+// Grok Build 1.0.116 paints "Yes, proceed" and a bare y on one row, then "No, quit"
+// and n, with no selection glyph. y submits trust by itself ("Enter or y to trust").
+const TUI_GROK_TRUST_YES_KEY = /yes,?proceedy(?=no,quit)/i;
 
 // Claude Code 2.1.3xx resets its trust selector to the "No, exit" default shortly after first paint
 // (its terminal-capability probe re-renders the dialog). An arrow sent inside that window is undone
@@ -53,7 +59,7 @@ const TUI_TRUST_SETTLE_MS = 400;
 const TUI_TRUST_MAX_NAVIGATIONS = 4;
 const TUI_TRUST_ARROW_KEYS = new Set(['\x1b[A', '\x1b[B']);
 const TUI_TRUST_HIGHLIGHT_SCAN_PATTERN = new RegExp(
-  `${TUI_HIGHLIGHT_PATTERN_PREFIX}(?:(yes,?itrustthisfolder|yes,?continue|trustandcontinue)|no,?(?:exit|quit)|quit)`,
+  `${TUI_HIGHLIGHT_PATTERN_PREFIX}(?:(${TUI_TRUST_ACCEPT_WORDS})|no,?(?:exit|quit)|quit)`,
   'gi',
 );
 
@@ -220,7 +226,11 @@ function createTrustTracker() {
         }
         return null;
       }
-      if (!TUI_TRUST_ARROW_KEYS.has(trustSelectionKey)) return { keys: `${trustSelectionKey}${SUBMIT_KEY}`, final: true };
+      if (!TUI_TRUST_ARROW_KEYS.has(trustSelectionKey)) {
+        // Grok's y submits trust on its own. Cursor's a still needs Enter.
+        const keys = trustSelectionKey === 'y' ? trustSelectionKey : `${trustSelectionKey}${SUBMIT_KEY}`;
+        return { keys, final: true };
+      }
       if (now - trustFirstSeenAt < TUI_TRUST_NAVIGATION_MIN_AGE_MS || !settled) return null;
       // Without highlight chrome no repaint can confirm the move, so keep the bundled answer.
       if (!trustKeyFromHighlight) return { keys: `${trustSelectionKey}${SUBMIT_KEY}`, final: true };
@@ -247,9 +257,18 @@ function createTrustTracker() {
       if (needsTrust && !trustChoiceReady) {
         const acceptMatch = TUI_TRUST_ACCEPT_OPTION_PATTERN.exec(tail);
         const declineMatch = TUI_TRUST_DECLINE_OPTION_PATTERN.exec(tail);
-        if (acceptMatch) {
+        const grokYes = TUI_GROK_TRUST_YES_KEY.test(tail);
+        // "Yes, proceed" alone is still painting: the y key or the quit row has
+        // not arrived, and Enter before that could confirm a default we have not seen.
+        const grokProceedIncomplete = Boolean(acceptMatch)
+          && /^yes,?proceed$/i.test(acceptMatch[0])
+          && !grokYes
+          && !declineMatch;
+        if (grokYes || (acceptMatch && !grokProceedIncomplete)) {
           trustChoiceReady = true;
-          if (acceptMatch[0].toLowerCase() === '[a]trustthisworkspace') {
+          if (grokYes) {
+            trustSelectionKey = 'y';
+          } else if (acceptMatch[0].toLowerCase() === '[a]trustthisworkspace') {
             // Cursor exposes a direct accelerator, independent of highlight position (including
             // Linux terminals using the ▶ cursor glyph).
             trustSelectionKey = 'a';

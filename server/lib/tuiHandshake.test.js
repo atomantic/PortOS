@@ -1100,6 +1100,45 @@ describe('createInputReadyTracker', () => {
     expect(tracker.ready).toBe(true);
   });
 
+  // Grok Build 1.0.116. The dialog has no selection glyph. "Yes, proceed" and a
+  // bare y share a row; y submits trust by itself. "Proceed anyway" is a different
+  // wording and must stay unanswered.
+  it('answers Grok folder trust with y once the accelerator and the quit row have painted', () => {
+    const tracker = createInputReadyTracker({ launchShape: 'direct' });
+    const heading = 'Do you trust the contents of this directory?\n/workspace/example\n'
+      + 'Grok Build may run or modify contents in this directory, posing security risks.\n';
+    tracker.observe(PASTE_ON, `${heading}Yes, proceed`);
+    expect(tracker.needsTrust).toBe(true);
+    expect(tracker.trustChoiceReady).toBe(false);
+    expect(tracker.ready).toBe(false);
+
+    tracker.observe('', '                 y\nNo, quit                     n\n');
+    expect(tracker.trustChoiceReady).toBe(true);
+    expect(tracker.trustSelectionKey).toBe('y');
+    expect(tracker.trustAnswer()).toEqual({ keys: 'y', final: true });
+
+    tracker.ackTrustAnswer(tracker.trustAnswer());
+    expect(tracker.needsTrust).toBe(false);
+    expect(tracker.ready).toBe(true);
+  });
+
+  it('confirms a Grok trust dialog that has both rows and no y key with Enter', () => {
+    const tracker = createInputReadyTracker();
+    tracker.observe('', 'Do you trust the contents of this directory?\nYes, proceed\nNo, quit\n');
+    expect(tracker.trustChoiceReady).toBe(true);
+    expect(tracker.trustSelectionKey).toBe('');
+    expect(tracker.trustAnswer()).toEqual({ keys: SUBMIT_KEY, final: true });
+  });
+
+  it('does not treat "Proceed anyway" as a trust acceptance', () => {
+    const tracker = createInputReadyTracker();
+    tracker.observe('', 'Do you trust the contents of this directory?\n1. Proceed anyway\n2. No, quit\n');
+    expect(tracker.needsTrust).toBe(true);
+    expect(tracker.trustChoiceReady).toBe(false);
+    expect(tracker.trustAnswer()).toBeNull();
+    expect(describeTrustGateFailure(tracker, 'grok').reason).toBe('tui-trust-choice-unrecognized');
+  });
+
   it('detects when Claude highlights the decline choice before trust acceptance', () => {
     const tracker = createInputReadyTracker({ launchShape: 'direct' });
     tracker.observe('', 'Quick safety check: Is this a project you created or one you trust?\n'
