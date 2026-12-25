@@ -22,6 +22,7 @@ import {
 } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { normalizeMetaHumanGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
 import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { MAX_BASE64_UPLOAD_BYTES } from '../../lib/uploadLimits.js';
 import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
 import { uploadIngredientMediaFile } from '../catalog/catalogMedia.js';
 import { convertMetaHumanFbxToGlb } from './metahumanFbxConverter.js';
@@ -275,7 +276,7 @@ export async function importMetaHumanAvatar(
       sourceFormat = ext.slice(1);
       sourceFilename = basename(sourcePath).slice(0, 128);
       rawBytes = ext === '.fbx'
-        ? await convertFbxFn(sourcePath)
+        ? await convertFbxFn(sourcePath, { allowExternalTextures: true })
         : new Uint8Array(await readFile(sourcePath));
     } else if (dataBase64) {
       const safeName = basename(String(filename || '')).slice(0, 128);
@@ -288,11 +289,18 @@ export async function importMetaHumanAvatar(
       }
       const cleanedB64 = String(dataBase64).replace(/^data:[^;]+;base64,/i, '').trim();
       const decoded = Buffer.from(cleanedB64, 'base64');
-      if (decoded.byteLength <= 0 || decoded.byteLength > MAX_VOICE_RIG_BYTES) {
-        throw new ServerError('Uploaded MetaHuman file is empty or exceeds the 128 MiB limit.', {
+      if (decoded.byteLength <= 0) {
+        throw new ServerError('Uploaded MetaHuman file is empty.', {
           status: 400,
           code: 'INVALID_UPLOAD_SIZE',
         });
+      }
+      if (decoded.byteLength > MAX_BASE64_UPLOAD_BYTES) {
+        const maxMiB = Math.floor(MAX_BASE64_UPLOAD_BYTES / (1024 * 1024));
+        throw new ServerError(
+          `Uploaded MetaHuman file exceeds the ${maxMiB} MiB browser upload limit. For larger exports, use the local file path option on this machine.`,
+          { status: 413, code: 'UPLOAD_TOO_LARGE' },
+        );
       }
       sourceFormat = ext.slice(1);
       sourceFilename = safeName;
@@ -300,7 +308,7 @@ export async function importMetaHumanAvatar(
         tempDir = await mkdtemp(join(tmpdir(), 'portos-metahuman-upload-'));
         const tempFbx = join(tempDir, 'input.fbx');
         await fsWriteFile(tempFbx, decoded);
-        rawBytes = await convertFbxFn(tempFbx);
+        rawBytes = await convertFbxFn(tempFbx, { allowExternalTextures: false, allowedRoot: tempDir });
       } else {
         rawBytes = new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
       }
@@ -354,6 +362,7 @@ export async function importMetaHumanAvatar(
         mappedMorphs: normalized.mappedMorphs,
         unmappedOpenXrTargets: normalized.unmappedOpenXrTargets,
         voiceLipSyncReady: normalized.voiceLipSyncReady,
+        lipSyncStatus: normalized.lipSyncStatus,
         sourceFormat,
         sourceFilename,
         portraitCamera: normalized.portraitCamera,
@@ -380,6 +389,7 @@ export async function importMetaHumanAvatar(
       sourceMorphCount: normalized.sourceMorphCount,
       mappedMorphCount: Object.keys(normalized.mappedMorphs).length,
       voiceLipSyncReady: normalized.voiceLipSyncReady,
+      lipSyncStatus: normalized.lipSyncStatus,
       warnings: normalized.warnings,
     };
 
