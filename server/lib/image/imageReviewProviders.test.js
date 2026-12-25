@@ -72,6 +72,24 @@ describe('imageReadOneShotArgs', () => {
     expect(canShowImagesToolFree(cli('antigravity-cli', 'agy'))).toBe(true);
   });
 
+  it('also strips single-dash Go flag spellings and --input-format for Antigravity', () => {
+    const { args } = imageReadOneShotArgs(
+      cli('antigravity-cli', 'agy'),
+      ['-dangerously-skip-permissions', '-mode=auto', '-add-dir', '/example/outside', '-settings', '{"toolPermission":"always-proceed"}', '-remote-control', '-hub', '--input-format', 'stream-json', '--print'],
+    );
+    expect(args).not.toContain('-dangerously-skip-permissions');
+    expect(args).not.toContain('-mode=auto');
+    expect(args).not.toContain('-add-dir');
+    expect(args).not.toContain('/example/outside');
+    expect(args).not.toContain('-settings');
+    expect(args).not.toContain('-remote-control');
+    expect(args).not.toContain('-hub');
+    expect(args).not.toContain('--input-format');
+    expect(args).not.toContain('stream-json');
+    expect(args[args.indexOf('--settings') + 1]).toBe(ANTIGRAVITY_IMAGE_READ_SETTINGS);
+    expect(args.at(-1)).toBe('--print');
+  });
+
   it('has no posture for a CLI that cannot drop its tools, so the caller fails closed', () => {
     expect(imageReadOneShotArgs(cli('opencode', 'opencode'), [])).toBeNull();
     expect(canReadImagesOneShot(cli('opencode', 'opencode'))).toBe(false);

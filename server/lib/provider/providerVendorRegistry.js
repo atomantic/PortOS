@@ -383,7 +383,7 @@ const ANTIGRAVITY = {
   cliArgs: antigravityCliArgs,
   preparePrompt: prepareAntigravityPrompt,
   spawnArgs: defaultSpawnArgs(antigravityCliArgs, ANTIGRAVITY_COMMAND),
-  toolFreeOneShot: { matchCommand: isAntigravityCommand, imageReadArgs: antigravityImageReadArgs },
+  toolFreeOneShot: { matchCommand: isAntigravityCommand, bypassAliases: ['-dangerously-skip-permissions'], imageReadArgs: antigravityImageReadArgs },
   publicReview: {
     // Plan mode is not an explicit empty-tool contract.
     [PUBLIC_REVIEW_ACTIONS_POSTURE]: {

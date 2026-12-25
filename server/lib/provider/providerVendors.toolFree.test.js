@@ -67,7 +67,7 @@ describe('toolFreeOneShotArgs', () => {
   });
 
   it('keeps agy\'s --print marker last so the prompt stays its value', () => {
-    expect(toolFreeOneShotArgs(cli('agy'), ['--model', 'm', '--dangerously-skip-permissions', '--print']).args)
+    expect(toolFreeOneShotArgs(cli('agy'), ['--model', 'm', '--dangerously-skip-permissions', '-dangerously-skip-permissions', '--print']).args)
       .toEqual(['--model', 'm', '--print']);
   });
 
