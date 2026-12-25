@@ -10,6 +10,25 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', path)).toBe(true);
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
   });
+
+  it('gates all /api/daw reads including Suno sources by operator mount', () => {
+    for (const path of [
+      '/api/daw/projects',
+      '/api/daw/sessions',
+      '/api/daw/sessions/example',
+      '/api/daw/sessions/example/suno/sources',
+      '/api/daw/bounces/example/events',
+      '/api/daw/future-read',
+    ]) {
+      expect(readAccessMountFor(path), path).toBe('/api/daw');
+      expect(READ_ACCESS_BY_MOUNT['/api/daw']).toBe('operator');
+      expect(hostControlGetRouteFor('GET', path), path).toBeNull();
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+    expect(isHostControlRoute('OPTIONS', '/api/daw/sessions/example/suno/sources')).toBe(false);
+  });
   it.each(['config', 'logs', 'update-preflight'])('classifies managed browser %s reads as host control', (endpoint) => {
     const path = `/api/browser/${endpoint}`;
     expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${path}`);

@@ -109,7 +109,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/data-maintenance': 'open',
   '/api/database': 'operator',
   '/api/datadog': 'operator',
-  '/api/daw': 'open',
+  // Unpublished DAW arrangements, embedded Suno sources and bounce job events.
+  '/api/daw': 'operator',
   '/api/decks': 'open',
   '/api/devtools/video-download': 'open',
   // Private records and complete Time Capsule snapshots.
@@ -366,13 +367,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/video-gen/models/:modelId/download/progress',
   'GET /api/local-llm/install/status',
   'GET /api/music/supercollider/status',
-  // Unpublished DAW arrangements, embedded source and bounce results.
-  'GET /api/daw/projects',
-  'GET /api/daw/sessions',
-  'GET /api/daw/sessions/:id',
-  'GET /api/daw/sessions/:id/bundle',
-  'GET /api/daw/sessions/:id/bundle-stream',
-  'GET /api/daw/bounces/:jobId/events',
   // Native Film bundles include private scripts, Catalog metadata and media.
   'GET /api/writers-room/works/:id/film-bundle',
   'GET /api/writers-room/works/:id/film-bundle-stream',
