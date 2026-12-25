@@ -1,7 +1,6 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { ThreeCanvas } from '../../../lib/three/canvas.jsx';
-import {AlertTriangle, Zap, RefreshCw, X, ChevronRight, ArrowLeft, Compass, Info} from '../../icons';
+import {AlertTriangle, Zap, RefreshCw, X, ChevronRight, ArrowLeft, Compass} from '../../icons';
 import toast from '../../ui/Toast';
 import {
   getBrainPerson,
@@ -23,14 +22,12 @@ import { chipColors } from '../../../lib/chipContrast';
 import { useThemeContext } from '../../ThemeContext';
 import { buildGraph } from '../../../lib/graphSimulation';
 import { pushFocus, popFocus, currentFocusId } from '../../../lib/brainGraphFocus';
-import GraphScene, { graphMotionSettings } from '../../graph3d/GraphScene';
-import useGraphCanvasInteraction from '../../graph3d/useGraphCanvasInteraction';
-import TouchDragHint from '../../graph3d/TouchDragHint';
+import GraphCanvasShell from '../../graph3d/GraphCanvasShell';
+import useGraphAdjacency from '../../graph3d/useGraphAdjacency';
 import EntityCombobox from '../../EntityCombobox';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import BrailleSpinner from '../../BrailleSpinner';
 import useGraphNodeDetail from './useGraphNodeDetail';
-import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
 import { formatDateNumeric, formatPercent } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 
@@ -121,13 +118,9 @@ export default function BrainGraph() {
   const embeddingRequest = useRef(0);
   const [focusTrail, setFocusTrail] = useState([]);
   const [embeddingStatus, setEmbeddingStatus] = useState(null);
-  // Mobile-only: the legend is always shown from `sm` up (CSS, not this flag).
-  const [legendOpen, setLegendOpen] = useState(false);
   const [typeFilters, setTypeFilters] = useState(() =>
     Object.fromEntries(BRAIN_TYPES.map(t => [t, true]))
   );
-  const reducedMotion = usePrefersReducedMotion();
-  const motionSettings = graphMotionSettings(reducedMotion);
 
   const graphRef = useRef(null);
 
@@ -257,30 +250,10 @@ export default function BrainGraph() {
     return g;
   }, [filteredData, layoutKey]);
 
-  const adjacentIds = useMemo(() => {
-    if (!selectedNode || !graph) return null;
-    const set = new Set();
-    for (const e of graph.simEdges) {
-      if (e.source === selectedNode.id) set.add(e.target);
-      if (e.target === selectedNode.id) set.add(e.source);
-    }
-    return set;
-  }, [selectedNode, graph]);
-
-  const connectedEdges = selectedNode && graph
-    ? graph.simEdges.filter(e => e.source === selectedNode.id || e.target === selectedNode.id)
-    : [];
-  const connectedNodes = selectedNode && graph
-    ? connectedEdges.map(e => {
-        const otherId = e.source === selectedNode.id ? e.target : e.source;
-        const n = graph.idMap.get(otherId);
-        return n ? { ...n, edgeType: e.type, weight: e.weight } : null;
-      }).filter(Boolean)
-    : [];
+  const { adjacentIds, connectedNodes } = useGraphAdjacency(graph, selectedNode?.id);
 
   // Prose the detail panel renders for the loaded record (see recordBody).
   const detailBody = recordBody(fullRecord);
-
 
   // A null node clears the selection (an empty-space tap); re-selecting the
   // current node toggles it off.
@@ -288,31 +261,7 @@ export default function BrainGraph() {
     setSelectedNode(prev => (node && prev?.id !== node.id ? node : null));
   }, []);
 
-  // Pointer/tap/tooltip wiring shared with MemoryGraph — see
-  // graph3d/useGraphCanvasInteraction.js.
-  const {
-    pickRef,
-    touchGestureRef,
-    hoveredNode,
-    tooltipStyle,
-    handleHover,
-    handlePointerMove,
-    touchHintVisible,
-    handlePointerDown,
-    handlePointerUp,
-    handlePointerMissed
-  } = useGraphCanvasInteraction({ onSelect: handleSelect });
-
-  // Escape always clears selection. Clicking "empty space" is unreliable for
-  // un-isolating: unselected nodes are only dimmed (not removed), so they still
-  // capture clicks, and onPointerMissed ignores any orbit drag — leaving the
-  // user stuck on an isolated node with no obvious way out.
-  useEffect(() => {
-    if (!selectedNode) return;
-    const onKey = (e) => { if (e.key === 'Escape') setSelectedNode(null); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selectedNode]);
+  const handleClearSelection = useCallback(() => setSelectedNode(null), []);
 
   // refresh:true re-embeds already-mapped records — the recovery path for
   // memory entries that diverged before synced-in records were re-vectorized
@@ -585,92 +534,29 @@ export default function BrainGraph() {
         />
       )}
 
-      {/* 3D Canvas. Viewport-relative rather than a flat 500px: the canvas is a
-          touch-action:none dead zone for page scrolling, so on a phone (and
-          especially in landscape, where 500px overflowed the whole viewport) it
-          has to leave room to scroll past. Caps at the original 500px on
-          desktop, floors at 240px so it stays usable on a short viewport. */}
-      <div
-        className="relative bg-port-card border border-port-border rounded-lg overflow-hidden h-[clamp(240px,45vh,500px)]"
-        onPointerDown={handlePointerDown}
-        onPointerUp={handlePointerUp}
-        onPointerMove={handlePointerMove}
-      >
-        {graph && (
-          <ThreeCanvas
-            camera={{ position: [0, 0, 80], fov: 50 }}
-            frameloop={motionSettings.frameloop}
-            dpr={[1, 1.5]}
-            style={{ background: 'rgb(var(--port-bg))' }}
-            gl={{ antialias: true }}
-            onPointerMissed={handlePointerMissed}
-            ariaLabel="Brain knowledge graph"
-          >
-            <GraphScene
-              graph={graph}
-              selectedId={selectedNode?.id}
-              adjacentIds={adjacentIds}
-              nodeColor={brainNodeColor}
-              edgeColor={brainEdgeColor}
-              edgeIntensity={brainEdgeIntensity}
-              onSelect={handleSelect}
-              onFocus={focusNode}
-              onHover={handleHover}
-              pickRef={pickRef}
-              touchGestureRef={touchGestureRef}
-              reducedMotion={reducedMotion}
-            />
-          </ThreeCanvas>
-        )}
-
-        <TouchDragHint visible={touchHintVisible} />
-
-        {!graph && (
+      <GraphCanvasShell
+        graph={graph}
+        selectedId={selectedNode?.id}
+        adjacentIds={adjacentIds}
+        nodeColor={brainNodeColor}
+        edgeColor={brainEdgeColor}
+        edgeIntensity={brainEdgeIntensity}
+        onSelect={handleSelect}
+        onFocus={focusNode}
+        onClearSelection={handleClearSelection}
+        ariaLabel="Brain knowledge graph"
+        emptyState={(
           <div className="flex items-center justify-center h-full text-gray-500 text-sm">
             No nodes match the current filters.
           </div>
         )}
-
-        {/* Loading overlay while switching focus */}
-        {subLoading && (
+        loadingOverlay={subLoading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-port-bg/60 z-20">
             <BrailleSpinner text="Loading connections" />
           </div>
-        )}
-
-        {/* Always-reachable un-isolate control. Dimmed nodes still capture
-            clicks, so clicking "empty space" can't be relied on to clear the
-            selection — give the user an unmissable exit (also bound to Esc). */}
-        {selectedNode && (
-          <button
-            onClick={() => setSelectedNode(null)}
-            title="Clear selection (Esc)"
-            className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] pointer-fine:sm:min-h-[32px] text-xs bg-port-bg/90 border border-port-border text-gray-300 hover:text-white rounded-lg transition-colors"
-          >
-            <X size={14} />
-            Clear selection
-          </button>
-        )}
-
-        {/* Legend. Its ~200px blankets a short canvas, so it auto-shows only on
-            a `roomy-viewport` (wide AND tall — see index.css); otherwise it
-            collapses behind a toggle and expands upward from the corner. The
-            height half of that variant is what makes a landscape phone work: it
-            is wider than `sm` but only ~390px tall, so a width-only rule
-            force-showed the legend over a floored 240px canvas AND hid the
-            toggle — blanketing the graph with no way out.
-            (The type filters above already duplicate the colour→label mapping,
-            but the edge colours are only here — hence a toggle, not a drop.) */}
-        {/* pointer-events-none on the WRAPPER, not just the panel: it covers a
-            corner of the canvas, and as a hit-testable box it would swallow the
-            orbit drags the panel alone used to let through (pointer-events is
-            inherited, so the panel needs no declaration of its own; the toggle
-            opts back in). */}
-        <div className="absolute bottom-3 left-3 z-10 flex flex-col items-start gap-1.5 pointer-events-none">
-          <div
-            data-testid="graph-legend"
-            className={`${legendOpen ? 'block' : 'hidden'} roomy-viewport:block bg-port-bg/90 border border-port-border rounded-lg p-3 text-xs space-y-1.5`}
-          >
+        ) : null}
+        legend={(
+          <>
             {BRAIN_TYPES.map(t => (
               <div key={t} className="flex items-center gap-2">
                 <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: BRAIN_TYPE_HEX[t] }} />
@@ -691,45 +577,26 @@ export default function BrainGraph() {
                 <span className="text-gray-500">linked</span>
               </div>
             </div>
-          </div>
-          <button
-            onClick={() => setLegendOpen(o => !o)}
-            aria-expanded={legendOpen}
-            className="roomy-viewport:hidden pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] pointer-fine:sm:min-h-[32px] text-[11px] bg-port-bg/90 border border-port-border text-gray-400 hover:text-white rounded-lg transition-colors"
-          >
-            <Info size={12} />
-            Legend
-          </button>
-        </div>
-
-        {/* Hover tooltip. Suppressed on a coarse pointer: there is no hover to
-            preview with — a tap selects the node and the detail panel below
-            already shows the same record — and it would otherwise flash under
-            the user's own finger advertising a double-click touch can't do.
-            Position is clamped (useGraphCanvasInteraction's `tooltipStyle`) so
-            it can't run off the right edge of a narrow window, where `x + 12`
-            alone would clip the label. */}
-        {hoveredNode && (
-          <div
-            className="fixed z-50 pointer-events-none pointer-coarse:hidden bg-port-bg border border-port-border rounded-lg px-3 py-2 shadow-lg"
-            style={tooltipStyle}
-          >
+          </>
+        )}
+        renderTooltip={(node) => (
+          <>
             <div className="flex items-center gap-2 mb-1">
               <span
                 className="px-1.5 py-0.5 text-[10px] rounded-full border"
-                style={brainTypeChipStyle(hoveredNode.brainType, theme?.mode)}
+                style={brainTypeChipStyle(node.brainType, theme?.mode)}
               >
-                {DESTINATIONS[hoveredNode.brainType]?.label || hoveredNode.brainType}
+                {DESTINATIONS[node.brainType]?.label || node.brainType}
               </span>
             </div>
-            <p className="text-xs text-white leading-snug font-medium">{hoveredNode.label}</p>
-            {hoveredNode.summary && (
-              <p className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{hoveredNode.summary}</p>
+            <p className="text-xs text-white leading-snug font-medium">{node.label}</p>
+            {node.summary && (
+              <p className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">{node.summary}</p>
             )}
             <p className="text-[10px] text-gray-600 mt-1">Double-click to explore connections</p>
-          </div>
+          </>
         )}
-      </div>
+      />
 
       {/* Detail panel */}
       {selectedNode && (
