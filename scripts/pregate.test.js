@@ -369,6 +369,79 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     ]);
   });
 
+  it('selects client/server lint in quick pregate for client Biome config and GritQL plugin edits without running unrelated linters', () => {
+    write('scripts/run-ci-lint.js', `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync('.cache/lint-env.json', JSON.stringify({
+        mode: process.env.CI_LINT_MODE,
+        files: JSON.parse(process.env.CI_LINT_FILES || '[]'),
+      }));
+    `);
+    write('client/biome.jsonc', '{}\n');
+    write('client/lint-no-random-uuid.grit', 'language js\n');
+    git('add', '--all');
+    git('commit', '-qm', 'client lint config fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    mkdirSync(join(fixture.root, '.cache'), { recursive: true });
+
+    for (const file of ['client/biome.jsonc', 'client/lint-no-random-uuid.grit']) {
+      write(file, file.endsWith('.jsonc') ? '{ /* edited */ }\n' : 'language js // edited\n');
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint.');
+      expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
+        mode: 'files',
+        files: [file],
+      });
+      git('checkout', '--', file);
+    }
+  });
+
+  it('selects ruff over all tracked eligible Python files in quick pregate when ruff.toml changes', () => {
+    write('scripts/run-ci-lint.js', 'export {};\n');
+    write('scripts/ml/sample.py', 'x = 1\n');
+    git('add', '--all');
+    git('commit', '-qm', 'ruff config fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    mkdirSync(join(fixture.root, '.cache'), { recursive: true });
+    write('ruff.toml', `${readFileSync(join(fixture.root, 'ruff.toml'), 'utf8')}\n# edited\n`);
+
+    const preload = `
+      import childProcess from 'node:child_process';
+      import { appendFileSync } from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'fixture-ruff') {
+          appendFileSync('.cache/ruff-calls', JSON.stringify([command, ...args]) + '\\n');
+          return { status: 0, stdout: 'ruff 0.17.6\\n' };
+        }
+        return spawnSync(command, args, ...options);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base], {
+      cwd: fixture.root, encoding: 'utf8', env: {
+        ...process.env, RUFF_BIN: 'fixture-ruff',
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('python lint (ruff) passed');
+    const calls = readFileSync(join(fixture.root, '.cache/ruff-calls'), 'utf8').trim().split('\n').map(JSON.parse);
+    expect(calls[0]).toEqual(['fixture-ruff', '--version']);
+    expect(calls[1].slice(0, 5)).toEqual(['fixture-ruff', 'check', '--no-cache', '--config', join(fixture.root, 'ruff.toml')]);
+    expect(calls[1]).toContain('scripts/ml/sample.py');
+
+    // When pinned ruff is unavailable, pregate reports ruff in uncovered suites instead of passing silently.
+    const missing = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base], {
+      cwd: fixture.root, encoding: 'utf8', env: { ...process.env, RUFF_BIN: '/no/such/ruff' },
+    });
+    expect(missing.status, missing.stderr).toBe(0);
+    expect(missing.stdout).toContain('CI will also run: ruff');
+    expect(missing.stdout).toContain('Not run here');
+  });
+
   it.each(['committed', 'staged', 'unstaged', 'untracked'])(
     'rejects %s hidden content without changing files or staging state', (state) => {
       const path = state === 'untracked' ? 'docs/untracked note.md' : trackedPath;

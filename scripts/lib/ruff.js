@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 export const RUFF_VERSION = '0.17.6';
 export const RUFF_SHA256_LINUX_AMD64 = '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3';
 export const PYTHON_FILE_RE = /\.py$/;
+export const RUFF_CONFIG_RE = /^ruff\.toml$/;
 
 // Known-bad fixtures are only linted when passed explicitly as positional paths.
 const EXCLUDED_PYTHON_FILE_RE = /^scripts\/fixtures\/ruff\//;
@@ -22,6 +23,11 @@ const EXCLUDED_PYTHON_FILE_RE = /^scripts\/fixtures\/ruff\//;
 /** Repo-relative Python files eligible for ruff among a path list. */
 export function selectPythonFiles(repoFiles) {
   return repoFiles.filter((path) => PYTHON_FILE_RE.test(path) && !EXCLUDED_PYTHON_FILE_RE.test(path));
+}
+
+/** True when a changed-file list touches ruff.toml. */
+export function touchesRuffConfig(repoFiles) {
+  return repoFiles.some((path) => RUFF_CONFIG_RE.test(path));
 }
 
 /** Extract the version number from `ruff --version` output (e.g. `ruff 0.17.6`), or null. */

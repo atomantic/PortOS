@@ -560,8 +560,9 @@ describe('python lint (ruff) stage', () => {
   const available = { ruff: { ok: true, bin: '/opt/pipx/bin/ruff', version: '0.17.6' } };
   const missing = { ruff: { ok: false, bin: 'ruff', reason: 'no ruff at PATH (need 0.17.6)' } };
 
-  it('selects the stage only when the plan lints an eligible Python file', () => {
+  it('selects the stage only when the plan lints an eligible Python file or ruff.toml', () => {
     expect(pythonLintSelected(pythonPlan)).toBe(true);
+    expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['ruff.toml'] } }))).toBe(true);
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/fixtures/ruff/undefined-name.py'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
@@ -573,11 +574,21 @@ describe('python lint (ruff) stage', () => {
       name: 'python lint (ruff)', suite: 'ruff', script: 'run-ruff.js', args: [],
       env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/ml/_runner_common.py"]' },
     });
+    const configPlan = planWith({ lint: { mode: 'files', files: ['ruff.toml'] } });
+    const configStage = resolvePlanStages(configPlan, { skip: {} }).find((item) => item.suite === 'ruff');
+    expect(configStage).toEqual({
+      name: 'python lint (ruff)', suite: 'ruff', script: 'run-ruff.js', args: [],
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["ruff.toml"]' },
+    });
   });
 
   it('is reported as not covered, with no stage, when the pinned ruff is unavailable', () => {
     const uncovered = uncoveredSuites(pythonPlan, { prerequisites: missing });
     expect(uncovered).toEqual([{
+      suite: 'ruff', reason: 'prerequisite missing: no ruff at PATH (need 0.17.6)', remedy: UNCOVERED_SUITES.ruff,
+    }]);
+    const configUncovered = uncoveredSuites(planWith({ lint: { mode: 'files', files: ['ruff.toml'] } }), { prerequisites: missing });
+    expect(configUncovered).toEqual([{
       suite: 'ruff', reason: 'prerequisite missing: no ruff at PATH (need 0.17.6)', remedy: UNCOVERED_SUITES.ruff,
     }]);
     const stages = resolvePlanStages(pythonPlan, { skip: { ruff: true } });
