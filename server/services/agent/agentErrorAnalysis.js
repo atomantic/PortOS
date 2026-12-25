@@ -198,6 +198,20 @@ export const COMPLETION_REASON_ANALYSES = {
     message: 'TUI never presented an input prompt',
     suggestedFix: 'The provider CLI never signalled that its input box was live, so no prompt was sent. Check the raw transcript for a stalled sign-in, an unresolved startup dialog, or a CLI that exited back to the shell during boot.'
   },
+  // describeTrustGateFailure's two verdicts (tuiReadyTracker.js). Without these the
+  // dialog's own screen text became the headline of an `unknown` failure.
+  'tui-trust-choice-unrecognized': {
+    category: 'startup-failure',
+    actionable: false,
+    message: 'TUI folder-trust prompt has no choice PortOS recognizes',
+    suggestedFix: 'The provider CLI asked whether to trust the folder in wording PortOS does not know, so no prompt was sent. A CLI update usually causes this. Check whether a merged fix is not running yet; otherwise add the new affirmative wording from the raw transcript to TUI_TRUST_ACCEPT_WORDS in tuiReadyTracker.js.'
+  },
+  'tui-trust-choice-unconfirmed': {
+    category: 'startup-failure',
+    actionable: false,
+    message: 'TUI folder-trust prompt never showed the trust choice selected',
+    suggestedFix: 'PortOS found the affirmative choice but could not confirm the highlight reached it, so it submitted nothing and sent no prompt. Check the raw transcript for how the selector repaints and compare it with the highlight patterns in tuiReadyTracker.js.'
+  },
   'review-loop-idle-timeout': {
     category: 'timeout',
     actionable: false,

@@ -17,6 +17,7 @@ import {
   INVESTIGATION_STORM_HOLD_THRESHOLD,
   resolveInvestigationApproval,
 } from '../../lib/investigationTasks.js';
+import { describeTrustGateFailure } from '../../lib/tuiReadyTracker.js';
 import { PII_PATTERNS } from '../../lib/piiRedactionPatterns.js';
 import { detectImmediateFallbackSignal } from '../../lib/aiToolkit/errorDetection.js';
 import { API_ACCESS_ERROR_CATEGORIES } from './agentErrorAnalysis.js';
@@ -1586,6 +1587,20 @@ describe('analyzeAgentFailure — TUI startup gates are not lint errors', () => 
       { id: 't' }, 'x'
     );
     expect(analysis.category).toBe('lint-error');
+  });
+});
+
+describe('analyzeAgentFailure — folder-trust gate verdicts', () => {
+  const output = '⎇ main ~/example\nDo you trust the contents of this directory?\nSure, go ahead\nNo, quit\n';
+
+  it.each([
+    { trustChoiceReady: false, trustNavigationExhausted: false },
+    { trustChoiceReady: true, trustNavigationExhausted: true },
+  ])('names the trust gate instead of scraping the dialog (choice ready: $trustChoiceReady)', (tracker) => {
+    const { reason, error } = describeTrustGateFailure(tracker, 'grok');
+    const analysis = analyzeAgentFailure(output, { id: 't' }, 'x', { completionReason: reason, completionError: error });
+    expect(analysis).toMatchObject({ category: 'startup-failure', origin: 'runner', actionable: false, completionReason: reason, snippet: error });
+    expect(analysis.message).toContain('folder-trust prompt');
   });
 });
 
