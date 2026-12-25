@@ -13,7 +13,14 @@ import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/tes
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-peer-hosted-media-');
-const { readJSONFileSpy, snapshotSpy } = vi.hoisted(() => ({ readJSONFileSpy: vi.fn(), snapshotSpy: vi.fn() }));
+const { readJSONFileSpy, snapshotSpy, statSpy } = vi.hoisted(() => ({ readJSONFileSpy: vi.fn(), snapshotSpy: vi.fn(), statSpy: vi.fn() }));
+let realStat;
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal();
+  realStat = actual.stat;
+  statSpy.mockImplementation((...args) => realStat(...args));
+  return { ...actual, stat: (...args) => statSpy(...args) };
+});
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   const proxied = makePathsProxy(actual, { dataRoot: tempRoot });
@@ -65,6 +72,8 @@ beforeEach(async () => {
   peerFetch.mockReset();
   __resetPeerCooldown();
   readJSONFileSpy.mockClear();
+  statSpy.mockReset();
+  statSpy.mockImplementation((...args) => realStat(...args));
   snapshotSpy.mockReset();
   snapshotSpy.mockImplementation((...args) => actualLocalMediaFilenames(...args));
   getPeers.mockImplementation(async () => [PEER]);
@@ -158,10 +167,30 @@ describe('hostedByForCollectionItems', () => {
       rmSync(linkPath, { force: true });
     }
   });
+  it('does not count an existing but unhashable local file as remotely hosted', async () => {
+    const unhashable = 'unhashable.png';
+    const localPath = join(tempRoot, 'images', unhashable);
+    await markHosted(PEER.instanceId, [
+      { kind: 'image', filename: unhashable },
+      { kind: 'image', filename: 'absent.png' },
+    ]);
+    writeFileSync(localPath, 'LOCAL-BYTES');
+    try {
+      // An asset hash scan can omit a present file after a read error.
+      const localByKind = new Map([['image', new Set()]]);
+      expect(await hostedByForCollectionItems([
+        { kind: 'image', ref: unhashable },
+        { kind: 'image', ref: 'absent.png' },
+      ], { localByKind })).toEqual({ 'image:absent.png': [PEER.instanceId] });
+    } finally {
+      rmSync(localPath, { force: true });
+    }
+  });
+
 });
 
-describe('markHosted and reconcileHostedMedia snapshots', () => {
-  it('markHosted snapshots each unique valid kind once and skips symlinks to regular files', async () => {
+describe('markHosted and reconcileHostedMedia queued file probes', () => {
+  it('markHosted probes only relevant paths and skips symlinks to regular files', async () => {
     const linkPath = join(tempRoot, 'images', 'mark-linked.png');
     symlinkSync('local.png', linkPath, 'file');
     try {
@@ -175,7 +204,7 @@ describe('markHosted and reconcileHostedMedia snapshots', () => {
         { kind: 'unknown', filename: 'ignored.bin' },
       ]);
       expect(changed).toBe(3);
-      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')], [join(tempRoot, 'videos')]]);
+      expect(snapshotSpy).not.toHaveBeenCalled();
       expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
         'image:mark-remote-1.png',
         'image:mark-remote-2.png',
@@ -190,7 +219,7 @@ describe('markHosted and reconcileHostedMedia snapshots', () => {
     }
   });
 
-  it('reconcileHostedMedia snapshots once per call, skips symlinks to regular files, and skips scan when empty', async () => {
+  it('reconcileHostedMedia avoids directory scans and skips symlinks to regular files', async () => {
     const linkPath = join(tempRoot, 'images', 'reconcile-linked.png');
     symlinkSync('local.png', linkPath, 'file');
     try {
@@ -201,7 +230,7 @@ describe('markHosted and reconcileHostedMedia snapshots', () => {
         ['local.png', 'reconcile-linked.png', 'reconcile-remote-1.png', 'reconcile-remote-2.png'],
         ['local.png', 'reconcile-linked.png', 'reconcile-remote-1.png', 'reconcile-remote-2.png'],
       );
-      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')]]);
+      expect(snapshotSpy).not.toHaveBeenCalled();
       expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
         'image:reconcile-remote-1.png',
         'image:reconcile-remote-2.png',
@@ -216,125 +245,70 @@ describe('markHosted and reconcileHostedMedia snapshots', () => {
     }
   });
 
-  it('commits concurrent reconcileHostedMedia and markHosted calls in invocation order when snapshots resolve out of order', async () => {
-    const firstSnap = Promise.withResolvers();
-    const secondSnap = Promise.withResolvers();
-    snapshotSpy
-      .mockImplementationOnce(() => firstSnap.promise)
-      .mockImplementationOnce(() => secondSnap.promise);
+  // Hold one actual local-file probe inside its queue turn. Subsequent mutations
+  // must enter in order and observe the filesystem only when their turn begins.
+  function holdProbe(filename) {
+    const entered = Promise.withResolvers();
+    const released = Promise.withResolvers();
+    const blockedPath = join(tempRoot, 'images', filename);
+    statSpy.mockImplementation(async (path, ...args) => {
+      if (path === blockedPath) {
+        entered.resolve();
+        await released.promise;
+      }
+      return realStat(path, ...args);
+    });
+    return { entered: entered.promise, release: released.resolve };
+  }
 
-    // Older reconcile says peer has race-a.png; newer reconcile says peer has race-b.png (not race-a.png).
+  it('commits concurrent inventory mutations in invocation order', async () => {
+    const first = holdProbe('race-a.png');
     const older = reconcileHostedMedia(PEER.instanceId, 'image', ['race-a.png'], ['race-a.png', 'race-b.png']);
+    await first.entered;
     const newer = reconcileHostedMedia(PEER.instanceId, 'image', ['race-b.png'], ['race-a.png', 'race-b.png']);
-
-    // Finish the newer call's snapshot BEFORE the older call's snapshot.
-    secondSnap.resolve(new Set());
-    await Promise.resolve();
-    firstSnap.resolve(new Set());
+    first.release();
     await Promise.all([older, newer]);
-
     expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:race-b.png']));
 
-    // Older markHosted with a deferred snapshot followed by a newer empty reconcile (no snapshot).
-    const markSnap = Promise.withResolvers();
-    snapshotSpy.mockImplementationOnce(() => markSnap.promise);
+    const markGate = holdProbe('race-mark.png');
     const olderMark = markHosted(PEER.instanceId, [{ kind: 'image', filename: 'race-mark.png' }]);
+    await markGate.entered;
     const newerClear = reconcileHostedMedia(PEER.instanceId, 'image', [], ['race-mark.png']);
-
-    markSnap.resolve(new Set());
+    markGate.release();
     await Promise.all([olderMark, newerClear]);
-
     expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:race-b.png']));
   });
 
-  it('revalidates local file arrival between deferred snapshot and queued commit', async () => {
-    const markPath = join(tempRoot, 'images', 'arriving-mark.png');
-    const reconcilePath = join(tempRoot, 'images', 'arriving-reconcile.png');
-    const takePath = join(tempRoot, 'images', 'arriving-take.png');
+  it.each(['arrival', 'removal'])('observes local file %s while mutations wait for the queue', async (change) => {
+    const files = ['queued-mark.png', 'queued-reconcile.png', 'queued-take.png'];
+    const paths = files.map(file => join(tempRoot, 'images', file));
+    const arrives = change === 'arrival';
+    if (!arrives) paths.forEach(path => writeFileSync(path, 'TEMP-LOCAL'));
+    const blocker = holdProbe('queue-blocker.png');
+    const held = markHosted('blocking-peer', [{ kind: 'image', filename: 'queue-blocker.png' }]);
+    await blocker.entered;
     try {
-      const markSnap = Promise.withResolvers();
-      snapshotSpy.mockImplementationOnce(() => markSnap.promise);
-      const markPromise = markHosted(PEER.instanceId, [{ kind: 'image', filename: 'arriving-mark.png' }]);
-      writeFileSync(markPath, 'LOCAL-ARRIVED');
-      markSnap.resolve(new Set()); // stale pre-arrival snapshot
-      expect(await markPromise).toBe(0);
-      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set());
-
-      const reconcileSnap = Promise.withResolvers();
-      snapshotSpy.mockImplementationOnce(() => reconcileSnap.promise);
-      const reconcilePromise = reconcileHostedMedia(PEER.instanceId, 'image', ['arriving-reconcile.png'], ['arriving-reconcile.png']);
-      writeFileSync(reconcilePath, 'LOCAL-ARRIVED');
-      reconcileSnap.resolve(new Set()); // stale pre-arrival snapshot
-      await reconcilePromise;
-      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set());
-
-      const takeSnap = Promise.withResolvers();
-      snapshotSpy.mockImplementationOnce(() => takeSnap.promise);
-      const sha = 'c'.repeat(64);
-      const takePromise = takeHostedAssets(
+      const mark = markHosted(PEER.instanceId, [{ kind: 'image', filename: files[0] }]);
+      const reconcile = reconcileHostedMedia(PEER.instanceId, 'image', [files[1]], [files[1]]);
+      const take = takeHostedAssets(
         PEER.instanceId,
-        [{ kind: 'image', filename: 'arriving-take.png', sha256: sha }],
-        new Set(['image:arriving-take.png']),
+        [{ kind: 'image', filename: files[2], sha256: 'a'.repeat(64) }],
+        new Set([`image:${files[2]}`]),
       );
-      writeFileSync(takePath, 'LOCAL-ARRIVED');
-      takeSnap.resolve(new Set()); // stale pre-arrival snapshot
-      const remaining = await takePromise;
-      expect(remaining.map((a) => a.filename)).toEqual(['arriving-take.png']);
-      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set());
+      paths.forEach(path => arrives ? writeFileSync(path, 'LOCAL-ARRIVED') : rmSync(path, { force: true }));
+      blocker.release();
+      const [, marked, , remaining] = await Promise.all([held, mark, reconcile, take]);
+      expect(marked).toBe(arrives ? 0 : 1);
+      expect(remaining.map(a => a.filename)).toEqual(arrives ? [files[2]] : []);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(arrives ? [] : files.map(file => `image:${file}`)));
+      expect(snapshotSpy).not.toHaveBeenCalled();
     } finally {
-      rmSync(markPath, { force: true });
-      rmSync(reconcilePath, { force: true });
-      rmSync(takePath, { force: true });
+      blocker.release();
+      await held;
+      paths.forEach(path => rmSync(path, { force: true }));
     }
   });
 
-  it('revalidates local file removal between deferred snapshot and queued commit', async () => {
-    const markPath = join(tempRoot, 'images', 'vanishing-mark.png');
-    const reconcilePath = join(tempRoot, 'images', 'vanishing-reconcile.png');
-    const takePath = join(tempRoot, 'images', 'vanishing-take.png');
-    writeFileSync(markPath, 'TEMP-LOCAL');
-    writeFileSync(reconcilePath, 'TEMP-LOCAL');
-    writeFileSync(takePath, 'TEMP-LOCAL');
-    try {
-      const markSnap = Promise.withResolvers();
-      snapshotSpy.mockImplementationOnce(() => markSnap.promise);
-      const markPromise = markHosted(PEER.instanceId, [{ kind: 'image', filename: 'vanishing-mark.png' }]);
-      rmSync(markPath, { force: true });
-      markSnap.resolve(new Set(['vanishing-mark.png'])); // stale pre-removal snapshot
-      expect(await markPromise).toBe(1);
-      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:vanishing-mark.png']));
-
-      const reconcileSnap = Promise.withResolvers();
-      snapshotSpy.mockImplementationOnce(() => reconcileSnap.promise);
-      const reconcilePromise = reconcileHostedMedia(PEER.instanceId, 'image', ['vanishing-reconcile.png'], ['vanishing-reconcile.png']);
-      rmSync(reconcilePath, { force: true });
-      reconcileSnap.resolve(new Set(['vanishing-reconcile.png'])); // stale pre-removal snapshot
-      await reconcilePromise;
-      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:vanishing-mark.png', 'image:vanishing-reconcile.png']));
-
-      const takeSnap = Promise.withResolvers();
-      snapshotSpy.mockImplementationOnce(() => takeSnap.promise);
-      const sha = 'd'.repeat(64);
-      const takePromise = takeHostedAssets(
-        PEER.instanceId,
-        [{ kind: 'image', filename: 'vanishing-take.png', sha256: sha }],
-        new Set(['image:vanishing-take.png']),
-      );
-      rmSync(takePath, { force: true });
-      takeSnap.resolve(new Set(['vanishing-take.png'])); // stale pre-removal snapshot
-      const remaining = await takePromise;
-      expect(remaining).toEqual([]);
-      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
-        'image:vanishing-mark.png',
-        'image:vanishing-reconcile.png',
-        'image:vanishing-take.png',
-      ]));
-    } finally {
-      rmSync(markPath, { force: true });
-      rmSync(reconcilePath, { force: true });
-      rmSync(takePath, { force: true });
-    }
-  });
 });
 
 describe('resolveMediaLocations', () => {
@@ -395,7 +369,7 @@ describe('takeHostedAssets', () => {
     expect((await resolveMediaLocations([{ kind: 'image', ref: 'coll-only.png' }]))[0].location).toBe('remote');
   });
 
-  it('snapshots each required eligible kind once (no double check in markHosted) and treats symlinks as local', async () => {
+  it('probes eligible paths without a directory scan and treats symlinks as local', async () => {
     const linkPath = join(tempRoot, 'images', 'take-linked.png');
     symlinkSync('local.png', linkPath, 'file');
     try {
@@ -405,12 +379,12 @@ describe('takeHostedAssets', () => {
         { kind: 'image', filename: 'take-remote-1.png', sha256: sha },
         { kind: 'image', filename: 'take-remote-2.png', sha256: sha },
         { kind: 'image', filename: 'take-linked.png', sha256: sha },
-        { kind: 'video', filename: 'ineligible.mp4', sha256: sha }, // not in eligibleKeys → must not snapshot videos
+        { kind: 'video', filename: 'ineligible.mp4', sha256: sha }, // not in eligibleKeys → must not probe videos
       ];
       const keys = new Set(['image:take-remote-1.png', 'image:take-remote-2.png', 'image:take-linked.png']);
       const remaining = await takeHostedAssets(PEER.instanceId, missing, keys);
       expect(remaining.map((a) => a.filename)).toEqual(['take-linked.png', 'ineligible.mp4']);
-      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')]]);
+      expect(snapshotSpy).not.toHaveBeenCalled();
       expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
         'image:take-remote-1.png',
         'image:take-remote-2.png',

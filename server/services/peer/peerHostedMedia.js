@@ -124,8 +124,8 @@ async function isLocalFile(kind, filename) {
 /**
  * Revalidate relevant `(kind, filename)` pairs against current local disk state
  * at the `queueWrite` commit boundary so a local copy arriving or disappearing
- * after the pre-queue snapshot cannot leave stale host entries or drop newly
- * unbacked files.
+ * while a prior mutation is queued cannot leave stale host entries or drop
+ * newly unbacked files.
  */
 async function revalidateLocalFiles(candidates) {
   const localKeys = new Set();
@@ -167,23 +167,17 @@ function applyMarkHosted(entries, peerInstanceId, assets, localKeys) {
 export function markHosted(peerInstanceId, assets) {
   if (!isStr(peerInstanceId) || !Array.isArray(assets) || assets.length === 0) return Promise.resolve(0);
   const normalized = [];
-  const kinds = new Set();
   for (const asset of assets) {
     const kind = asset?.kind;
     const filename = isStr(asset?.filename) ? sanitizeAssetFilename(asset.filename) : null;
     if (!Object.hasOwn(KIND_DIRS, kind) || !filename) continue;
     normalized.push({ kind, filename });
-    kinds.add(kind);
   }
   if (normalized.length === 0) return Promise.resolve(0);
-  // Start the async snapshot immediately, but admit the mutation to `queueWrite`
-  // synchronously so concurrent calls commit in invocation order.
-  const snapshotPromise = snapshotLocalByKind(kinds);
-  snapshotPromise.catch(() => {});
+  // Admit the mutation immediately; probe only relevant files inside its queue turn.
   return queueWrite(async () => {
-    await snapshotPromise;
-    const localKeys = await revalidateLocalFiles(normalized);
     const entries = await readEntries();
+    const localKeys = await revalidateLocalFiles(normalized);
     const changed = applyMarkHosted(entries, peerInstanceId, normalized, localKeys);
     if (changed > 0) await writeEntries(entries);
     return changed;
@@ -253,12 +247,7 @@ export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
   const present = new Set(filenames);
   const examined = new Set(checked);
   if (filenames.some((name) => !examined.has(name))) return Promise.resolve();
-  // Start the async snapshot immediately, but admit the mutation to `queueWrite`
-  // synchronously so concurrent reconciles commit in invocation order.
-  const snapshotPromise = present.size > 0 ? localMediaFilenames(KIND_DIRS[kind]()) : null;
-  snapshotPromise?.catch(() => {});
   return queueWrite(async () => {
-    if (snapshotPromise) await snapshotPromise;
     const entries = await readEntries();
     let changed = false;
     for (const [key, entry] of Object.entries(entries)) {
@@ -303,7 +292,6 @@ export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
 export function takeHostedAssets(peerInstanceId, missingAssets, eligibleKeys) {
   const candidates = [];
   const ownedCandidates = [];
-  const kinds = new Set();
   for (const entry of missingAssets) {
     const kind = entry?.kind;
     const validKind = Object.hasOwn(KIND_DIRS, kind);
@@ -315,14 +303,10 @@ export function takeHostedAssets(peerInstanceId, missingAssets, eligibleKeys) {
     candidates.push({ entry, kind, safe, owned });
     if (owned) {
       ownedCandidates.push({ kind, filename: safe });
-      kinds.add(kind);
     }
   }
   if (ownedCandidates.length === 0) return Promise.resolve([...missingAssets]);
-  const snapshotPromise = snapshotLocalByKind(kinds);
-  snapshotPromise.catch(() => {});
   return queueWrite(async () => {
-    await snapshotPromise;
     const localKeys = await revalidateLocalFiles(ownedCandidates);
     const hosted = [];
     const remaining = [];
@@ -458,7 +442,9 @@ export async function resolveMediaLocations(items, { includeFilename = false, kn
  * file one side streams from the other (host mode) counts as in parity rather
  * than as a missing asset neither push nor pull will ever copy. A caller
  * checking many collections passes the index once as `entries` and optionally
- * pre-snapshotted local filenames as `localByKind`.
+ * filenames already observed as local (e.g. during hashing) as `localByKind`.
+ * Absence from that map is not proof a file is absent: unreadable files can
+ * have no digest but still shadow a remote host.
  */
 export async function hostedByForCollectionItems(items, { entries, localByKind } = {}) {
   const collectionItems = Array.isArray(items) ? items : [];
@@ -481,10 +467,14 @@ export async function hostedByForCollectionItems(items, { entries, localByKind }
   const localFiles = missingKinds.size > 0
     ? new Map([...(localByKind ?? []), ...await snapshotLocalByKind(missingKinds)])
     : localByKind;
+  // A hash scan omits unreadable files. Probe candidates absent from a caller
+  // observation rather than counting a shadowed remote copy as healthy.
+  const unmatched = candidates.filter(({ kind, safe }) => localByKind?.has(kind) && !localFiles.get(kind)?.has(safe));
+  const presentButUnhashed = await revalidateLocalFiles(unmatched.map(({ kind, safe }) => ({ kind, filename: safe })));
   const out = {};
   for (const { kind, safe, key, peerIds } of candidates) {
     // A local copy wins over any recorded host.
-    if (!localFiles.get(kind)?.has(safe)) out[key] = peerIds;
+    if (!localFiles.get(kind)?.has(safe) && !presentButUnhashed.has(key)) out[key] = peerIds;
   }
   return out;
 }
