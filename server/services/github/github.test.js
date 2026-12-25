@@ -2124,4 +2124,134 @@ describe('GitHub mutation concurrency and per-resource locking', () => {
     expect(totalSpawns).toBe(6);
     expect(maxActivePushes).toBe(3);
   });
+
+  it('cancels queued secret pushes after deleteSecret returns while the first three pushes are held', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [
+        cachedRepo('repo-1', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-2', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-3', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-4', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-5', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+      ],
+      { SECRET_A: { hasValue: true } },
+    );
+
+    let settings = { secrets: { SECRET_A: 'secret-val-a' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const dispatched = [];
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        dispatched.push({ repo: args[4], child });
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const syncPromise = syncSecretToRepos('SECRET_A');
+
+    // Hold the first three in-flight pushes while repo-4 and repo-5 remain queued.
+    await vi.waitFor(() => expect(dispatched).toHaveLength(3));
+    expect(dispatched.map((d) => d.repo)).toEqual([
+      'example-user/repo-1',
+      'example-user/repo-2',
+      'example-user/repo-3',
+    ]);
+
+    // Delete the secret before releasing the first three slots.
+    const deleteResult = await deleteSecret('SECRET_A');
+    expect(deleteResult.name).toBe('SECRET_A');
+    expect(settings.secrets.SECRET_A).toBeUndefined();
+    expect(persistedRepos().secrets.SECRET_A).toBeUndefined();
+
+    // Release all three held pushes; queued repo-4 and repo-5 must cancel without spawning gh.
+    for (const entry of dispatched) {
+      entry.child.emit('close', 0);
+    }
+
+    await expect(syncPromise).resolves.toEqual({
+      synced: 3,
+      failed: 0,
+      errors: [],
+      skipped: [],
+      canceled: ['example-user/repo-4', 'example-user/repo-5'],
+    });
+    expect(dispatched).toHaveLength(3);
+    for (const repoName of ['repo-1', 'repo-2', 'repo-3', 'repo-4', 'repo-5']) {
+      expect(persistedRepos().repos[`example-user/${repoName}`].lastSecretSync).toBeNull();
+    }
+  });
+
+  it('cancels secret pushes waiting on the shared semaphore when deleted before acquiring a permit', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [
+        cachedRepo('repo-b1', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-b2', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-b3', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-a1', { managedSecrets: ['SECRET_A'] }),
+        cachedRepo('repo-a2', { managedSecrets: ['SECRET_A'] }),
+      ],
+      {
+        SECRET_A: { hasValue: true },
+        SECRET_B: { hasValue: true },
+      },
+    );
+
+    let settings = { secrets: { SECRET_A: 'val-a', SECRET_B: 'val-b' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const dispatchedB = [];
+    const dispatchedA = [];
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        if (args[2] === 'SECRET_B') dispatchedB.push(child);
+        if (args[2] === 'SECRET_A') dispatchedA.push(child);
+        return child;
+      }
+      return childReturning('');
+    });
+
+    // Occupy all 3 global semaphore permits with SECRET_B first.
+    const syncB = syncSecretToRepos('SECRET_B');
+    await vi.waitFor(() => expect(dispatchedB).toHaveLength(3));
+
+    // Start SECRET_A so its tasks snapshot value/targets and queue behind the semaphore permits.
+    const syncA = syncSecretToRepos('SECRET_A');
+    await vi.waitFor(() => expect(mock.getSettings).toHaveBeenCalledTimes(2));
+    // Yield a macrotask so SECRET_A's tasks enter withSecretPushSlot's waiter queue.
+    await new Promise((r) => setTimeout(r, 15));
+    expect(dispatchedA).toHaveLength(0);
+
+    // Delete SECRET_A while its tasks are waiting on the semaphore, then release SECRET_B's permits.
+    await deleteSecret('SECRET_A');
+    for (const child of dispatchedB) {
+      child.emit('close', 0);
+    }
+
+    const [resA, resB] = await Promise.all([syncA, syncB]);
+    expect(dispatchedA).toHaveLength(0);
+    expect(resA).toEqual({
+      synced: 0,
+      failed: 0,
+      errors: [],
+      skipped: [],
+      canceled: ['example-user/repo-a1', 'example-user/repo-a2'],
+    });
+    expect(resB).toEqual({ synced: 3, failed: 0, errors: [], skipped: [] });
+  });
 });

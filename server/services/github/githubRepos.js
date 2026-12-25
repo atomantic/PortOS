@@ -65,6 +65,7 @@ let repoSyncSeq = 0;
 let lastPublishedSyncSeq = 0;
 let repoMutationRev = 0;
 const repoArchiveRevisions = new Map();
+const secretDeletionGenerations = new Map();
 
 const defaultData = () => ({
   repos: {},
@@ -82,6 +83,7 @@ const load = () => store.load();
 /** Test seam — drops the short-lived persisted-data cache. */
 export const __resetGitHubDataCache = () => {
   repoArchiveRevisions.clear();
+  secretDeletionGenerations.clear();
   store.invalidateCache();
 };
 
@@ -394,6 +396,11 @@ export async function deleteSecret(name) {
       return { ...current, secrets };
     });
 
+    // Advance the same-name deletion generation once the stored value is removed so
+    // queued secret-push tasks waiting for a semaphore permit cancel before spawning
+    // new `gh secret set` subprocesses with the deleted value.
+    secretDeletionGenerations.set(name, (secretDeletionGenerations.get(name) || 0) + 1);
+
     const data = await store.mutate((current) => {
       delete current.secrets[name];
       for (const repo of Object.values(current.repos)) {
@@ -417,6 +424,8 @@ export async function syncSecretToRepos(name) {
 
 async function syncSecretToReposNow(name, { pinnedAuth = null } = {}) {
   const auth = pinnedAuth || await requireActiveCachedAccount(await load());
+  const deletionGen = secretDeletionGenerations.get(name) || 0;
+  const isCanceled = () => (secretDeletionGenerations.get(name) || 0) !== deletionGen;
   const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
   const data = await load();
@@ -442,10 +451,22 @@ async function syncSecretToReposNow(name, { pinnedAuth = null } = {}) {
   let synced = 0;
   let failed = 0;
   const errors = [];
+  const canceled = [];
   const succeeded = new Set();
 
   const tasks = targetRepos.map(repo => async () => {
-    const result = await withSecretPushSlot(() => syncOneSecret(name, value, repo.fullName, auth.env));
+    if (isCanceled()) {
+      canceled.push(repo.fullName);
+      return;
+    }
+    const result = await withSecretPushSlot(() => {
+      if (isCanceled()) return { canceled: true };
+      return syncOneSecret(name, value, repo.fullName, auth.env);
+    });
+    if (result.canceled) {
+      canceled.push(repo.fullName);
+      return;
+    }
     if (result.success) {
       synced++;
       succeeded.add(repo.fullName);
@@ -459,7 +480,7 @@ async function syncSecretToReposNow(name, { pinnedAuth = null } = {}) {
 
   await store.mutate((current) => {
     if (current.githubUser?.toLowerCase() !== auth.login.toLowerCase()) return;
-    if (!Object.hasOwn(current.secrets || {}, name)) return;
+    if (isCanceled() || !Object.hasOwn(current.secrets || {}, name)) return;
     for (const fullName of succeeded) {
       if (current.repos[fullName]) {
         current.repos[fullName].lastSecretSync = new Date().toISOString();
@@ -467,8 +488,11 @@ async function syncSecretToReposNow(name, { pinnedAuth = null } = {}) {
     }
   });
 
-  console.log(`🔑 Secret ${name} synced to ${synced} repos (${failed} failed, ${skipped.length} skipped)`);
-  return { synced, failed, errors, skipped };
+  const canceledMsg = canceled.length ? `, ${canceled.length} canceled` : '';
+  console.log(`🔑 Secret ${name} synced to ${synced} repos (${failed} failed, ${skipped.length} skipped${canceledMsg})`);
+  const summary = { synced, failed, errors, skipped };
+  if (canceled.length > 0) summary.canceled = canceled;
+  return summary;
 }
 
 /**
