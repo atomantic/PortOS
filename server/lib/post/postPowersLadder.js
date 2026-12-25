@@ -57,8 +57,7 @@ export const POWERS_TECHNIQUES = [
   },
 ];
 
-export const POWERS_LADDER = POWERS_TECHNIQUES.map(technique => technique.id);
-export const MAX_POWERS_LEVEL = POWERS_LADDER.length - 1;
+const POWERS_LADDER = POWERS_TECHNIQUES.map(technique => technique.id);
 export const POWERS_MASTERY_DEFAULTS = {
   ...PROGRESSION_MASTERY_DEFAULTS,
   minSamples: 12,
@@ -84,7 +83,7 @@ const progression = createProgression({
   speedTargetForLevel: level => POWERS_TECHNIQUES[level].targetMs,
 });
 
-export function clampPowersLevel(level) {
+function clampPowersLevel(level) {
   return progression.clampLevel(level);
 }
 

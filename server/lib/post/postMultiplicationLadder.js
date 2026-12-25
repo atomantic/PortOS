@@ -18,8 +18,6 @@ export const MULTIPLICATION_LADDER = [
   [3, 3], // 566 × 191
 ];
 
-export const MAX_MULTIPLICATION_LEVEL = MULTIPLICATION_LADDER.length - 1;
-
 export const MASTERY_DEFAULTS = {
   // Answered questions accumulated at a level before it can be judged mastered (~1-2 sessions of the default 10-question drill).
   minSamples: 12,

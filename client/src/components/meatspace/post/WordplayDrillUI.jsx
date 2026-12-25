@@ -119,7 +119,7 @@ export function ProgressBar({ index, total }) {
   );
 }
 
-export function DifficultyBadge({ difficulty }) {
+function DifficultyBadge({ difficulty }) {
   if (!difficulty) return null;
   return (
     <span className={`inline-block px-2 py-0.5 rounded text-xs ${getDifficultyColor(difficulty)}`}>{difficulty}</span>

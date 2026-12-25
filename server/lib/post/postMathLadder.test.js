@@ -4,7 +4,6 @@ import {
   MATH_LADDER_TYPES,
   MATH_LADDER_MASTERY_DEFAULTS,
   isMathLadderType,
-  mathLadderValues,
   mathLadderLevelConfig,
   mathLadderLevelForConfig,
   resolveMathLadderLevel,
@@ -18,17 +17,17 @@ describe('postMathLadder', () => {
     expect(isMathLadderType('estimation')).toBe(true);
     expect(isMathLadderType('multiplication')).toBe(false);
 
-    const doubling = mathLadderValues('doubling-chain');
+    const doubling = resolveMathLadderLevel('doubling-chain', {}).levels.map(rung => rung.value);
     expect(doubling[0]).toBe(ADAPTIVE_SPECS['doubling-chain'].min);
     expect(doubling.at(-1)).toBe(ADAPTIVE_SPECS['doubling-chain'].max);
     expect(doubling).toEqual([4, 6, 8, 10, 12, 14, 16]);
 
-    const subtraction = mathLadderValues('serial-subtraction');
+    const subtraction = resolveMathLadderLevel('serial-subtraction', {}).levels.map(rung => rung.value);
     expect(subtraction[0]).toBe(ADAPTIVE_SPECS['serial-subtraction'].min);
     expect(subtraction.at(-1)).toBe(ADAPTIVE_SPECS['serial-subtraction'].max);
     expect(subtraction).toEqual([5, 7, 9, 11, 13, 15, 17, 19, 20]);
 
-    const estimation = mathLadderValues('estimation');
+    const estimation = resolveMathLadderLevel('estimation', {}).levels.map(rung => rung.value);
     expect(estimation[0]).toBe(ADAPTIVE_SPECS.estimation.max);
     expect(estimation.at(-1)).toBe(ADAPTIVE_SPECS.estimation.min);
     expect(estimation).toEqual([20, 17, 14, 11, 8, 5, 3]);
@@ -36,7 +35,7 @@ describe('postMathLadder', () => {
 
   it('advances each ladder rung by rung up to the hardest ADAPTIVE_SPECS bound', () => {
     for (const type of MATH_LADDER_TYPES) {
-      const values = mathLadderValues(type);
+      const values = resolveMathLadderLevel(type, {}).levels.map(rung => rung.value);
       const spec = ADAPTIVE_SPECS[type];
       const stats = {};
       for (let level = 0; level < values.length; level++) {

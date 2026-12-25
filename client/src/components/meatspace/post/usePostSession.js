@@ -110,7 +110,7 @@ function fillBlankAnswerKeys(question) {
  * whole prompt. Structured values are keyed by answer index and missing values
  * remain explicit misses so the server can derive partial credit consistently.
  */
-export function buildFillBlankAnswerEntries(question, value) {
+function buildFillBlankAnswerEntries(question, value) {
   const keys = fillBlankAnswerKeys(question);
   if (!keys.length) return [];
 
@@ -150,7 +150,7 @@ function hasAnsweredValue(value) {
 }
 
 /** Count fill-blank credit by generated blank, with scalar legacy fallback. */
-export function countFillBlankAnswers(answers = []) {
+function countFillBlankAnswers(answers = []) {
   const entries = answers.flatMap(answer => Array.isArray(answer?.answered) ? answer.answered : [answer]);
   return {
     correct: entries.filter(entry => entry?.correct).length,

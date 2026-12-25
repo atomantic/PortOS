@@ -20,7 +20,7 @@ export function nBackBalancedAccuracy(questions) {
 }
 
 // The estimation band every surface must agree on: four copies of this `10` existed (server grading, the client's optimistic check, the shipped drill config, the adaptive baseline), and the drill UI states the band on screen, so the claimed number and the ✓/✗ number must be one object.
-export const DEFAULT_ESTIMATION_TOLERANCE_PCT = 10;
+const DEFAULT_ESTIMATION_TOLERANCE_PCT = 10;
 
 /** Resolve a drill's stored tolerance to the percentage grading uses. `0` is a meaningful band (grade exact-match), so this is neither `|| DEFAULT` (reads 0 as unset, widening to 10%) nor bare `Number()` (`Number(null)`/`Number('')` are 0, turning an absent tolerance into exact-match): absent is rejected first, then the value validated. */
 export function resolveEstimationTolerancePct(tolerancePct) {

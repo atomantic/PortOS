@@ -5,9 +5,9 @@
 
 import { z } from '../schema/index.js';
 
-export const POST_LLM_GENERATOR_SCHEMA_VERSION = '1';
+const POST_LLM_GENERATOR_SCHEMA_VERSION = '1';
 export const POST_LLM_MAX_SEMANTIC_CANDIDATES = 200;
-export const POST_LLM_PROMPT_VERSIONS = Object.freeze({
+const POST_LLM_PROMPT_VERSIONS = Object.freeze({
   'word-association': '1',
   'story-recall': '1',
   'verbal-fluency': '1',
@@ -24,7 +24,7 @@ export const POST_LLM_PROMPT_VERSIONS = Object.freeze({
   reframe: '1',
 });
 
-export const POST_LLM_RUBRIC_VERSIONS = Object.freeze(
+const POST_LLM_RUBRIC_VERSIONS = Object.freeze(
   Object.fromEntries(Object.keys(POST_LLM_PROMPT_VERSIONS).map((type) => [type, '1'])),
 );
 
@@ -150,14 +150,14 @@ export const postLlmGeneratorProvenanceSchema = z.object({
   model: identity,
 });
 
-export const postLlmScorerProvenanceSchema = z.object({
+const postLlmScorerProvenanceSchema = z.object({
   kind: z.enum(['local', 'llm', 'hybrid', 'legacy']),
   rubricVersion: identity,
   providerId: identity,
   model: identity,
 });
 
-export const postLlmEvaluationProvenanceSchema = z.object({
+const postLlmEvaluationProvenanceSchema = z.object({
   generator: postLlmGeneratorProvenanceSchema,
   scorer: postLlmScorerProvenanceSchema,
 });
@@ -171,7 +171,7 @@ export const LEGACY_POST_LLM_PROVENANCE = Object.freeze({
   }),
 });
 
-export const postLlmEvaluationScoreSchema = z.object({
+const postLlmEvaluationScoreSchema = z.object({
   score: z.number().min(0).max(100),
   feedback: z.string().max(2000),
   validCount: z.number().int().min(0).optional(),

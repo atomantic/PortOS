@@ -16,7 +16,7 @@ export const POST_MODULES = Object.freeze([
   'learn',
 ]);
 
-export const POST_TRAINING_DOMAINS = Object.freeze([
+const POST_TRAINING_DOMAINS = Object.freeze([
   'morse',
   'rhetoric',
 ]);

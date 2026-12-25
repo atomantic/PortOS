@@ -189,7 +189,7 @@ export const PRACTICE_GROUPS = [...TOPIC_GROUPS, ...EXTRA_GROUPS].map(group => (
 // filtering out the page it is already on. Before this, the two kept separate
 // lists that shipped divergent on day one (different labels for /post/config,
 // different subsets). Icons are NAMES; `postIcons.js` resolves them.
-export const POST_SECTIONS = [
+const POST_SECTIONS = [
   { id: 'explore', to: '/post/explore', label: 'Explore', hint: 'Every test type', icon: 'Compass' },
   { id: 'launcher', to: '/post/launcher', label: 'Launcher', hint: 'Start a session', icon: 'Play' },
   { id: 'plan', to: '/post/plan', label: 'Practice Plan', hint: 'Choose what you study', icon: 'ListChecks' },
@@ -200,15 +200,6 @@ export const POST_SECTIONS = [
 
 /** `POST_SECTIONS` minus the page doing the rendering. */
 export const otherPostSections = (currentId) => POST_SECTIONS.filter(s => s.id !== currentId);
-
-/**
- * Topic tabs that have a surface of their own (Memory, Wordplay, Morse) — the
- * launcher's per-topic shortcuts, derived from the catalog so a topic that gains
- * a tab gets a shortcut for free.
- */
-export const TOPIC_SURFACE_SECTIONS = PRACTICE_GROUPS
-  .filter(group => group.topicId && group.to)
-  .map(group => ({ id: group.id, to: group.to, label: group.label, hint: group.description, icon: group.icon }));
 
 /**
  * Every catalog entry, flat, with the group it came from and a precomputed
