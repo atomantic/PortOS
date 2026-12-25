@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockVisibleIntersection } from '../../test/mockVisibleIntersection.js';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -124,10 +125,13 @@ describe('<AlbumsManager> save', () => {
 
 describe('<AlbumsManager> RenderPracticeOffer', () => {
   beforeEach(() => {
+    mockVisibleIntersection();
     postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     postMock.getPostStats.mockResolvedValue({ completedToday: false });
     generateImage.mockResolvedValue({ jobId: 'cover-job-1' });
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('shows RenderPracticeOffer while cover generation is active and hides it when idle', async () => {
     listAlbums.mockResolvedValue([ALBUM]);
@@ -142,7 +146,7 @@ describe('<AlbumsManager> RenderPracticeOffer', () => {
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music/albums/album-1' });
-    // PostPromptShown reports from a passive useEffect, which can flush after the link commits to the DOM.
+    // PostPromptShown reports once the marker receives the viewport notification.
     await waitFor(() => expect(postMock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
   });
 

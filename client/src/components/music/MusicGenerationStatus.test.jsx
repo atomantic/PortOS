@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockVisibleIntersection } from '../../test/mockVisibleIntersection.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -42,6 +43,7 @@ const renderStatus = (props = {}) => render(
 
 describe('MusicGenerationStatus — RenderPracticeOffer', () => {
   beforeEach(() => {
+    mockVisibleIntersection();
     vi.clearAllMocks();
     localStorage.clear();
     __resetInstanceFeatureCache();
@@ -53,13 +55,15 @@ describe('MusicGenerationStatus — RenderPracticeOffer', () => {
     vi.useRealTimers();
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
   it('shows RenderPracticeOffer and reports shown once when POST is enabled and incomplete', async () => {
     renderStatus();
     const link = await screen.findByRole('link', { name: 'One-minute drill' });
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music' });
-    // PostPromptShown reports from a passive useEffect, which can flush after the link commits to the DOM.
+    // PostPromptShown reports once the marker receives the viewport notification.
     await waitFor(() => expect(postMock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
   });
 

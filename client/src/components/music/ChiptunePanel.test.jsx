@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockVisibleIntersection } from '../../test/mockVisibleIntersection.js';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -378,9 +379,12 @@ describe('ChiptunePanel', () => {
 
   describe('RenderPracticeOffer', () => {
     beforeEach(() => {
+      mockVisibleIntersection();
       getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
       getPostStats.mockResolvedValue({ completedToday: false });
     });
+
+    afterEach(() => vi.unstubAllGlobals());
 
     it('renders RenderPracticeOffer while composing a score and hides it when idle', async () => {
       generateTrackChiptune.mockReturnValue(pending());
@@ -393,7 +397,7 @@ describe('ChiptunePanel', () => {
       expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
       const url = new URL(link.getAttribute('href'), 'http://localhost');
       expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music/tracks/track-1' });
-      // PostPromptShown reports from a passive useEffect, which can flush after the link commits to the DOM.
+      // PostPromptShown reports once the marker receives the viewport notification.
       await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
     });
 
