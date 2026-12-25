@@ -98,6 +98,35 @@ describe('EmbeddingsTab', () => {
     expect(document.querySelector('option[value="example/custom-embedding"]')).toBeTruthy();
   });
 
+  it('warns when Ollama or LM Studio has no installed embedding models', async () => {
+    await renderTab();
+
+    const warningLink = () => screen.getByRole('link', { name: 'Model Library' });
+    expect(warningLink()).toHaveAttribute('href', '/models/llms?source=recommended');
+    expect(warningLink().parentElement).toHaveTextContent('No installed embedding models detected on ollama.');
+    expect(document.querySelector('option[value="nomic-embed-text"]')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'lmstudio' } });
+    expect(warningLink()).toHaveAttribute('href', '/models/llms?source=recommended');
+    expect(warningLink().parentElement).toHaveTextContent('No installed embedding models detected on lmstudio.');
+  });
+
+  it('hides the empty-model warning when an embedding model is installed', async () => {
+    getLocalLlmStatus.mockResolvedValueOnce({
+      ollama: { models: [{ id: 'custom-embed:latest' }] },
+      lmstudio: { models: [{ id: 'example/custom-embedding' }] },
+    });
+    await renderTab();
+
+    expect(screen.queryAllByText(/No installed embedding models detected/)).toHaveLength(0);
+    expect(document.querySelector('option[value="custom-embed:latest"]')).toBeTruthy();
+    expect(document.querySelector('option[value="nomic-embed-text"]')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'lmstudio' } });
+    expect(screen.queryAllByText(/No installed embedding models detected/)).toHaveLength(0);
+    expect(document.querySelector('option[value="example/custom-embedding"]')).toBeTruthy();
+  });
+
   describe('catalog backfill', () => {
     it('shows coverage and drains batches until a short batch', async () => {
       backfillCatalogEmbeddings
