@@ -26,6 +26,7 @@ import {
   Settings
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { SplitPaneSkeleton } from '../../ui/TabSkeleton';
 import toast from '../../ui/Toast';
 import FolderPicker from '../../FolderPicker';
 import { formatCount } from '../../../lib/formatters';
@@ -490,11 +491,7 @@ export default function NotesTab() {
 
   // Vault setup / empty state
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <SplitPaneSkeleton label="Loading notes" />;
   }
 
   if (vaultError && vaults.length === 0) {

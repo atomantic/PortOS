@@ -1,5 +1,5 @@
 import Banner from '../../../ui/Banner';
-import BrailleSpinner from '../../../BrailleSpinner';
+import { SkeletonLines, SkeletonRegion } from '../../../ui/Skeleton';
 import ConversationViewer from '../../ConversationViewer';
 import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 
@@ -14,8 +14,10 @@ export default function MemoryDetailSidebar({
   let body;
   if (viewerLoading) {
     body = (
-      <aside aria-label="Loading entry" className="bg-port-card border border-port-border rounded-lg p-4">
-        <BrailleSpinner text="Loading entry" />
+      <aside aria-label="Loading entry" className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
+        <SkeletonRegion label="Loading entry">
+          <SkeletonLines tone="border" widths={['w-2/3', 'w-full', 'w-5/6', 'w-4/6']} gapClass="space-y-2.5" />
+        </SkeletonRegion>
         <button onClick={onClose} className="block min-h-[44px] text-port-accent hover:underline">
           Back to entries
         </button>

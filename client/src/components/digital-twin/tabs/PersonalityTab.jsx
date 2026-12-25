@@ -16,6 +16,7 @@ import {
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Legend, Tooltip, ResponsiveContainer
 } from '../../ui/charts';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import {
   getModelPersonalityHistory,
   getModelPersonalitySettings,
@@ -357,11 +358,7 @@ export default function PersonalityTab() {
   const scorerProvider = providers.find((p) => p.id === scorerProviderId);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading personality tests" cards={3} />;
   }
 
   return (

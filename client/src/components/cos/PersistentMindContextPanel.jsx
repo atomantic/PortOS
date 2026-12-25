@@ -8,7 +8,8 @@ import {
   getPersistentMindReflection,
   rehearseMindResponsibilities,
 } from '../../services/apiAgents.js';
-import BrailleSpinner from '../BrailleSpinner';
+import { SkeletonLines, SkeletonRegion } from '../ui/Skeleton';
+import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import GuidedSteps from '../setup/GuidedSteps.jsx';
 import Banner from '../ui/Banner';
 import TabPills, { TabPanel } from '../ui/TabPills';
@@ -184,7 +185,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
       .finally(() => setSaving(false));
   };
 
-  if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading mind context" /></div>;
+  if (loading && !data) return <StackedCardsSkeleton label="Loading mind context" cards={3} />;
 
   const roleView = view === 'role';
   if (roleView && !roleVisited) setRoleVisited(true);
@@ -395,7 +396,11 @@ function MemoryReflection() {
     <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-reflection-heading">
       <h3 id="mind-reflection-heading" className="text-sm font-semibold text-port-text">Memory reflection</h3>
       <p className="mt-1 text-xs text-port-text-muted">An optional invitation during an authorized wake. Only the mind can review or retire this source here; ignoring it changes nothing.</p>
-      {loading && !data ? <BrailleSpinner text="Loading reflection" /> : null}
+      {loading && !data ? (
+        <SkeletonRegion label="Loading reflection" className="mt-2">
+          <SkeletonLines tone="border" widths={['w-2/3', 'w-1/2']} heightClass="h-3.5" />
+        </SkeletonRegion>
+      ) : null}
       {(error || data?.state === 'unavailable') && <Banner tone="error" title="Reflection unavailable">The memory store could not be inspected. <button type="button" onClick={refetch} className="rounded border border-port-border px-3 py-1.5">Retry</button></Banner>}
       {data?.state === 'disabled' && <p className="mt-2 text-xs text-port-text-muted">Memory management is not granted.</p>}
       {data?.state === 'empty' && sources.length === 0 && <p className="mt-2 text-xs text-port-text-muted">No eligible memory awaiting reflection.</p>}

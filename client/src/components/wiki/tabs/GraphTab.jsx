@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { getNotesVaultGraph } from '../../../services/apiNotes.js';
 import { RefreshCw, Network, ZoomIn, ZoomOut } from '../../icons';
 import { WIKI_CATEGORIES } from '../constants.jsx';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';
 import useChartColors from '../../../hooks/useChartColors.js';
@@ -306,11 +306,7 @@ export default function GraphTab({ vaultId }) {
   const activeNode = hoveredNode ? nodesRef.current.find(n => n.path === hoveredNode) : null;
 
   if (loading) {
-    return (
-      <div className="w-full flex-1 flex items-center justify-center p-4">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading wiki graph" cards={2} className="w-full p-4" />;
   }
 
   if (loadFailed && !graphData) {

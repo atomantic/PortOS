@@ -24,63 +24,10 @@ const BARE_LOADING_TEXT_PATTERN = />\s*Loading\b[^<{]*</;
 const SKELETON_PRESET_TAG = /<(?:PageSkeleton|TabSkeleton|StackedCardsSkeleton|CardGridSkeleton|SplitPaneSkeleton)\b[\s\S]*?\/?>/g;
 
 // Ratcheted allowlists for legacy unmigrated hub tabs under `components/**/tabs/*.jsx`.
-// New tabs must use skeleton presets; migrating a legacy tab requires removing it here
-// so the unmigrated set only ever shrinks.
-const LEGACY_TAB_LOADING_GUARD_ALLOWLIST = new Set([
-  'apps/tabs/AutomationTab.jsx',
-  'apps/tabs/DocumentsTab.jsx',
-  'apps/tabs/IssuesTab.jsx',
-  'apps/tabs/NodeRuntimePanel.jsx',
-  'apps/tabs/ProcessesTab.jsx',
-  'apps/tabs/SubmodulesTab.jsx',
-  'apps/tabs/UpdateTab.jsx',
-  'brain/tabs/BrainGraph.jsx',
-  'brain/tabs/ConfigTab.jsx',
-  'brain/tabs/LinksTab.jsx',
-  'brain/tabs/NotesTab.jsx',
-  'brain/tabs/QuestionTab.jsx',
-  'brain/tabs/SpotifyTab.jsx',
-  'brain/tabs/TrustTab.jsx',
-  'brain/tabs/YoutubeTab.jsx',
-  'cos/tabs/MemoryGraph.jsx',
-  'cos/tabs/RunEventsTab.jsx',
-  'digital-twin/tabs/AutobiographyTab.jsx',
-  'digital-twin/tabs/AvatarBioTab.jsx',
-  'digital-twin/tabs/EnrichTab.jsx',
-  'digital-twin/tabs/ExportTab.jsx',
-  'digital-twin/tabs/IdentityTab.jsx',
-  'digital-twin/tabs/LegacyExportTab.jsx',
-  'digital-twin/tabs/PersonalityTab.jsx',
-  'digital-twin/tabs/PersonasTab.jsx',
-  'digital-twin/tabs/TasteTab.jsx',
-  'digital-twin/tabs/TestTab.jsx',
-  'digital-twin/tabs/TimeCapsuleTab.jsx',
-  'digital-twin/tabs/TwinEvaluationSuitePanel.jsx',
-  'meatspace/tabs/AgeTab.jsx',
-  'meatspace/tabs/BloodTab.jsx',
-  'meatspace/tabs/CalendarTab.jsx',
-  'meatspace/tabs/ExportTab.jsx',
-  'meatspace/tabs/GenomeTab.jsx',
-  'meatspace/tabs/LifestyleTab.jsx',
-  'meatspace/tabs/SubstanceLogTabShell.jsx',
-  'wiki/tabs/GraphTab.jsx',
-  'wiki/tabs/LogTab.jsx',
-]);
+// All legacy tabs have been migrated; keep these empty so regressions are blocked.
+const LEGACY_TAB_LOADING_GUARD_ALLOWLIST = new Set([]);
 
-const LEGACY_TAB_BARE_LOADING_TEXT_ALLOWLIST = new Set([
-  'apps/tabs/CustomTasksSection.jsx',
-  'apps/tabs/GitRecoveryAction.jsx',
-  'apps/tabs/JiraTab.jsx',
-  'brain/tabs/ThreadsTab.jsx',
-  'cos/tabs/AgentPromptDrawer.jsx',
-  'cos/tabs/AgentTranscriptPanel.jsx',
-  'cos/tabs/AgentsTab.jsx',
-  'cos/tabs/MemoryEditModal.jsx',
-  'cos/tabs/MemoryHistory.jsx',
-  'meatspace/tabs/HealthTab.jsx',
-  'meatspace/tabs/PostTab.jsx',
-  'wiki/tabs/BrowseTab.jsx',
-]);
+const LEGACY_TAB_BARE_LOADING_TEXT_ALLOWLIST = new Set([]);
 
 // Reading the source (rather than rendering all ~50 pages and tabs) is deliberate:
 // it covers every page/tab including ones whose render harness would need a bespoke
@@ -185,5 +132,34 @@ describe('page and tab loading states reserve their layout', () => {
     const staleAllowlist = [...LEGACY_TAB_BARE_LOADING_TEXT_ALLOWLIST].filter((f) => !filesWithBareText.has(f)).sort();
     expect(newOffenders).toEqual([]);
     expect(staleAllowlist).toEqual([]);
+  });
+
+  it('uses layout-matched skeletons in Dashboard, AppDetailView, and GitHub Suspense fallbacks and AppDetailView loading guard', () => {
+    const hubSuspenseFiles = [
+      'src/pages/Dashboard.jsx',
+      'src/components/apps/AppDetailView.jsx',
+      'src/pages/GitHub.jsx',
+    ];
+    const suspenseOffenders = [];
+    hubSuspenseFiles.forEach((file) => {
+      const source = readText(join(CLIENT_ROOT, file));
+      const fallbacks = source.match(/<Suspense\b[^>]*fallback=\{[\s\S]*?\}\s*>/g) || [];
+      fallbacks.forEach((tag) => {
+        if (/fallback=\{null\}/.test(tag)) return;
+        if (/(?:WidgetSkeleton)/.test(tag)) return;
+        if (!SKELETON_COMPONENT_PATTERN.test(tag) || /(?:BrailleSpinner|PageLoader)/.test(tag)) {
+          suspenseOffenders.push(`${file}: ${tag.split('\n')[0]}`);
+        }
+      });
+    });
+    expect(suspenseOffenders).toEqual([]);
+
+    const appDetailSource = readText(join(CLIENT_ROOT, 'src/components/apps/AppDetailView.jsx'));
+    const appDetailGuards = extractGuardBodies(appDetailSource, PAGE_LOADING_GUARD);
+    expect(appDetailGuards.length).toBeGreaterThan(0);
+    appDetailGuards.forEach(({ body }) => {
+      expect(body).toContain('PageSkeleton');
+      expect(body).not.toContain('BrailleSpinner');
+    });
   });
 });

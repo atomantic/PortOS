@@ -12,6 +12,7 @@ import {
   clearCompletedCosAgents,
 } from '../../../services/apiAgents.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import AgentCard from './AgentCard';
 import ResumeAgentModal from './ResumeAgentModal';
 import RelaunchAgentModal from './RelaunchAgentModal';
@@ -261,7 +262,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
             <button type="button" onClick={onRetryAgents || onRefresh} className="ml-2 underline">Retry agents</button>
           </div>
         )}
-        {!agentsLoaded && !agentsError && <div role="status">Loading active agents…</div>}
+        {!agentsLoaded && !agentsError && <StackedCardsSkeleton label="Loading active agents" cards={2} />}
         {runningAgents.length === 0 && agentsLoaded && !agentsError && (
           <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
             No active agents. Start Chief of Staff and add tasks to see agents working.

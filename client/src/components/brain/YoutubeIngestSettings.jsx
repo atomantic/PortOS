@@ -9,7 +9,7 @@ import {
 } from '../../services/apiBrain.js';
 import { INGEST_OPTIONS } from '../../lib/youtubeUrl';
 import { formatDurationMs, timeAgo } from '../../lib/formatters';
-import BrailleSpinner from '../BrailleSpinner';
+import { SkeletonCard, SkeletonRegion } from '../ui/Skeleton';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
@@ -112,9 +112,9 @@ export default function YoutubeIngestSettings() {
 
   if (loading) {
     return (
-      <section className="p-4 bg-port-card border border-port-border rounded-lg">
-        <BrailleSpinner />
-      </section>
+      <SkeletonRegion label="Loading YouTube ingest settings">
+        <SkeletonCard />
+      </SkeletonRegion>
     );
   }
   if (!settings) {

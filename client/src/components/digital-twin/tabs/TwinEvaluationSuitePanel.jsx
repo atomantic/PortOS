@@ -10,6 +10,7 @@ import {
   History
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import RunHistoryList from '../RunHistoryList';
 import RunScore from '../RunScore';
@@ -131,11 +132,7 @@ export default function TwinEvaluationSuitePanel({
   const resultLabel = (result) => statusMap[result]?.label || result || 'Pending';
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-32">
-        <BrailleSpinner text={loadingText} />
-      </div>
-    );
+    return <StackedCardsSkeleton label={`${loadingText || 'Loading evaluation suite'}`} cards={2} />;
   }
 
   return (

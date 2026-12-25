@@ -5,6 +5,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import { formatCount, formatDateTime } from '../../../lib/formatters';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 
 const HISTORY_EVENTS = ['cos:memory:updated', 'cos:memory:deleted'];
 
@@ -65,7 +66,11 @@ export default function MemoryHistory({ memory }) {
     <InfiniteScrollFooter hasMore={page.hasMore} loading={page.loading} error={page.error}
       onLoadMore={page.loadMore} label="Load older versions" endLabel="No more versions" autoLoad={false} />
     {error && <p role="alert" className="text-port-error">{error}</p>}
-    {selectedVersion !== null && !snapshot && !error && <p role="status">Loading earlier text…</p>}
+    {selectedVersion !== null && !snapshot && !error && (
+      <SkeletonRegion label="Loading earlier text" className="py-2">
+        <SkeletonLines tone="border" widths={['w-1/2', 'w-full', 'w-5/6']} heightClass="h-3.5" />
+      </SkeletonRegion>
+    )}
     {snapshot && <article className="space-y-2 rounded-lg bg-port-bg p-3">
       <h4>Version {formatCount(snapshot.version)}</h4>
       <p className="text-sm text-port-text-muted">{snapshot.type} · {snapshot.category}</p>

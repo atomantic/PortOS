@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getMySprintTickets } from '../../../services/apiJira.js';
 import { AlertTriangle, RefreshCw } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import KanbanBoard from '../../KanbanBoard';
 import JiraConfigPanel from '../JiraConfigPanel';
 
@@ -51,10 +51,7 @@ export default function JiraTab({ app, onRefresh }) {
         <div>
           <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">My Sprint Tickets</h2>
           {loading ? (
-            <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-400">
-              <BrailleSpinner text="" />
-              <span>Loading tickets...</span>
-            </div>
+            <StackedCardsSkeleton label="Loading tickets" cards={2} />
           ) : error ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 px-3 py-2 bg-port-card border border-port-error/30 rounded-lg max-w-5xl">
               <AlertTriangle size={16} className="text-port-error shrink-0" aria-hidden="true" />

@@ -5,6 +5,7 @@ import { addCosTask } from '../../../services/apiAgents.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import AgentJobProviderFields, { hasRunnableAgentProvider } from '../../cos/AgentJobProviderFields';
 import Modal from '../../ui/Modal';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 
 export default function GitRecoveryAction({ appId, appName, disabled }) {
@@ -59,7 +60,11 @@ Finally fetch again and verify the actual app checkout is on the default branch,
         <p className="text-sm text-gray-400">An agent will investigate local changes, preserve recoverable copies, finish and publish legitimate work, and reconcile the checkout with the latest origin default branch. Follow its progress before running Update app.</p>
         <AgentJobProviderFields data={selection} providers={providers} activeProviderId={activeProviderId} onChange={patch => setSelection(prev => ({ ...prev, ...patch }))} />
         {error && <p role="alert">{error}</p>}
-        {!error && !providers.length && <p role="status">Loading available agent providers…</p>}
+        {!error && !providers.length && (
+          <SkeletonRegion label="Loading available agent providers" className="py-2">
+            <SkeletonLines tone="border" widths={['w-2/3', 'w-1/2']} heightClass="h-3.5" />
+          </SkeletonRegion>
+        )}
         <div className="flex justify-end gap-3">
           <button disabled={queueing} onClick={() => setOpen(false)}>Cancel</button>
           <button disabled={!runnable || queueing || disabled} onClick={queue} className="port-btn port-btn-primary min-h-[44px]">{queueing ? 'Queueing…' : 'Start recovery agent'}</button>

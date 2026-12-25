@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { RefreshCw, Clock, Activity } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource.js';
 import TaskAddForm from '../../cos/TaskAddForm';
@@ -55,7 +55,7 @@ export default function TasksTab({ appId }) {
   const appsResource = useListResource(fetchApps);
 
   if (!outcomeRef.current) {
-    return <BrailleSpinner text="Loading agent history" />;
+    return <StackedCardsSkeleton label="Loading agent history" cards={2} />;
   }
 
   const reloading = state === 'loading';

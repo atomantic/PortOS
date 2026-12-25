@@ -32,6 +32,49 @@ vi.mock('../components/cos/tabs/ScheduleTab', () => ({
 vi.mock('../components/meatspace/tabs/OverviewTab', () => ({
   default: () => { throw new Promise(() => {}); },
 }));
+vi.mock('../components/github/GitHubAccountsTab', () => ({
+  default: () => { throw new Promise(() => {}); },
+}));
+vi.mock('../components/apps/tabs/IssuesTab', () => ({
+  default: () => { throw new Promise(() => {}); },
+}));
+vi.mock('../components/dashboard/DashboardDockView.jsx', () => ({
+  default: () => { throw new Promise(() => {}); },
+}));
+vi.mock('../components/onboarding/FirstRunCard.jsx', () => ({
+  default: () => null,
+}));
+vi.mock('../hooks/useContainerWidth.js', () => ({
+  default: () => [() => {}, 1280],
+}));
+vi.mock('../services/apiApps.js', () => ({
+  getApp: vi.fn(() => Promise.resolve({ id: 'app-1', name: 'Test App', overallStatus: 'online', type: 'node', repoPath: '/tmp/test' })),
+  getApps: vi.fn(() => Promise.resolve([])),
+  getAppViteHostStatus: vi.fn(() => Promise.resolve(null)),
+  launchNativeApp: vi.fn(),
+  buildApp: vi.fn(),
+  fixAppViteHosts: vi.fn(),
+}));
+vi.mock('../services/apiDashboard.js', () => ({
+  getDashboardLayouts: vi.fn(() => Promise.resolve({
+    layouts: [{
+      id: 'default',
+      name: 'Default',
+      widgets: ['apps'],
+    }],
+    activeLayoutId: 'default',
+  })),
+  saveDashboardLayout: vi.fn(),
+  deleteDashboardLayout: vi.fn(),
+  setActiveDashboardLayout: vi.fn(),
+}));
+vi.mock('../services/apiSystem.js', () => ({
+  getSystemHealth: vi.fn(() => Promise.resolve({ status: 'ok' })),
+  getSettings: vi.fn(() => Promise.resolve({ onboardingDismissed: true })),
+}));
+vi.mock('../services/socket', () => ({
+  default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false },
+}));
 vi.mock('../components/cos/useCosPageData', () => ({
   default: vi.fn(() => ({
     loading: false,
@@ -160,5 +203,40 @@ describe('tab-body Suspense fallbacks reserve a skeleton, not a spinner (#4147)'
       expect(screen.getByRole('status', { name: 'Loading health section' })).toBeInTheDocument()
     );
     expect(document.querySelector('.animate-pulse')).toBeTruthy();
+  });
+
+  it('GitHub reserves the tab region while a lazy tab chunk is still loading', async () => {
+    const { default: GitHub } = await import('./GitHub');
+    await renderAt('/github/accounts', '/github/:tab', GitHub);
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Loading GitHub view' })).toBeInTheDocument()
+    );
+    expect(document.querySelector('.animate-pulse')).toBeTruthy();
+  });
+
+  it('AppDetailView reserves the tab region while a lazy tab chunk is still loading', async () => {
+    const { default: AppDetailView } = await import('../components/apps/AppDetailView');
+    await renderAt('/apps/app-1/issues', '/apps/:appId/:tab', AppDetailView);
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Loading app tab' })).toBeInTheDocument()
+    );
+    expect(document.querySelector('.animate-pulse')).toBeTruthy();
+  });
+
+  it('Dashboard reserves the dock region while DashboardDockView chunk is still loading', async () => {
+    window.localStorage.setItem('portos.dashboard.viewMode', 'dock');
+    try {
+      const { default: Dashboard } = await import('./Dashboard');
+      await renderAt('/', '/', Dashboard);
+
+      await waitFor(() =>
+        expect(screen.getByRole('status', { name: 'Loading dashboard dock' })).toBeInTheDocument()
+      );
+      expect(document.querySelector('.animate-pulse')).toBeTruthy();
+    } finally {
+      window.localStorage.removeItem('portos.dashboard.viewMode');
+    }
   });
 });

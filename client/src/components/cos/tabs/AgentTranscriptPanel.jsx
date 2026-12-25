@@ -1,6 +1,6 @@
 import { AlertTriangle, Sparkles } from '../../icons';
 import { formatBytes, formatCount } from '../../../lib/formatters';
-import InlineStatus from '../../ui/InlineStatus';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import MarkdownOutput from '../MarkdownOutput';
 import OutputBlocks from '../OutputBlocks';
@@ -108,9 +108,9 @@ function TranscriptOutput({ transcript, inactive, linkifyIssues }) {
     const stageOut = stageOutputs[activeStage.agentId];
     if (loadingStageIds.has(activeStage.agentId)) {
       return (
-        <InlineStatus as="div" className="flex text-gray-500 text-sm">
-          Loading stage output...
-        </InlineStatus>
+        <SkeletonRegion label="Loading stage output" className="py-2">
+          <SkeletonLines tone="border" widths={['w-3/4', 'w-full', 'w-5/6']} heightClass="h-3.5" />
+        </SkeletonRegion>
       );
     }
     if (stageErrors[activeStage.agentId]) {
@@ -142,9 +142,9 @@ function TranscriptOutput({ transcript, inactive, linkifyIssues }) {
   // Current stage or non-pipeline agent: existing behavior
   if (loadingOutput) {
     return (
-      <InlineStatus as="div" className="flex text-gray-500 text-sm">
-        Loading full output...
-      </InlineStatus>
+      <SkeletonRegion label="Loading full output" className="py-2">
+        <SkeletonLines tone="border" widths={['w-3/4', 'w-full', 'w-5/6', 'w-2/3']} heightClass="h-3.5" />
+      </SkeletonRegion>
     );
   }
   if (inactive && outputError) {

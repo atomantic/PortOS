@@ -22,6 +22,8 @@ import { Info } from './icons';
  *   actionLabel — text for the call-to-action
  *   onAction    — render a <button> instead of a Link (in-page action)
  *   actionDisabled — disable the in-page action while it is processing
+ *   action      — optional custom action node (e.g. FilePickerButton); rendered
+ *                 instead of the default button/Link when provided
  */
 export default function EmptyState({
   icon: Icon = Info,
@@ -34,6 +36,7 @@ export default function EmptyState({
   actionLabel,
   onAction,
   actionDisabled = false,
+  action,
 }) {
   const actionClass = 'mt-4 port-btn port-btn-primary';
 
@@ -44,7 +47,9 @@ export default function EmptyState({
       {Icon && <Icon size={32} className={iconClassName} />}
       {title && <Heading className="text-white font-semibold mb-1">{title}</Heading>}
       {message && <p className={`text-gray-400 text-sm ${messageClassName}`}>{message}</p>}
-      {actionLabel && (onAction ? (
+      {action ? (
+        <div className="mt-4">{action}</div>
+      ) : actionLabel && (onAction ? (
         <button
           type="button"
           onClick={onAction}

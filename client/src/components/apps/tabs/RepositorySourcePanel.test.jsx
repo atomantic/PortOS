@@ -769,7 +769,7 @@ describe('RepositorySourcePanel request-generation guard', () => {
 
     rerender(<RepositorySourcePanel appId="app-b" appName="App B" />);
 
-    expect(screen.getByText('Checking repository sources')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Checking repository sources' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check sources' })).toBeDisabled();
     expect(screen.queryByRole('heading', { name: 'App A' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sync fork' })).not.toBeInTheDocument();
@@ -906,7 +906,7 @@ describe('RepositorySourcePanel request-generation guard', () => {
     const { rerender } = render(
       <RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={0} />,
     );
-    expect(screen.getByText('Checking repository sources')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Checking repository sources' })).toBeInTheDocument();
 
     rerender(<RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={1} />);
 

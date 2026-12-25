@@ -7,6 +7,8 @@ import Pill from '../ui/Pill';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import LoadFailedState from '../ui/LoadFailedState';
 import PageSkeleton from '../ui/PageSkeleton';
+import { SkeletonLines, SkeletonRegion } from '../ui/Skeleton';
+import EmptyState from '../EmptyState';
 import { FormField } from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
@@ -80,9 +82,24 @@ function AllowedProviders({ form, setForm }) {
     <fieldset className="space-y-1">
       <legend className="text-sm text-gray-300">AI providers allowed to read this account's notifications</legend>
       <p className="text-xs text-gray-500">None ticked keeps it to local providers on this machine.</p>
-      {state === 'loading' && <p className="text-xs text-gray-500">Loading providers…</p>}
+      {state === 'loading' && (
+        <SkeletonRegion label="Loading AI providers" className="py-2">
+          <SkeletonLines widths={['w-40', 'w-32']} heightClass="h-3.5" />
+        </SkeletonRegion>
+      )}
       {state === 'error' && <ListLoadError what="AI providers" error={error} onRetry={retry} />}
-      {state === 'ready' && providers.length === 0 && <p className="text-xs text-gray-500">No API providers configured.</p>}
+      {state === 'ready' && providers.length === 0 && (
+        <div className="rounded-lg border border-port-border bg-port-bg">
+          <EmptyState
+            headingLevel={3}
+            title="No API providers configured"
+            message="Configure an AI API provider to allow it to read notifications for this account."
+            messageClassName="max-w-sm"
+            actionLabel="Configure AI Providers"
+            actionTo="/ai"
+          />
+        </div>
+      )}
       {providers.map((provider) => {
         const id = `github-allowed-${provider.id}`;
         return (
@@ -284,7 +301,17 @@ export default function GitHubAccountsTab() {
       )}
 
       {accounts.length === 0 && !adding && (
-        <p className="rounded-lg border border-port-border bg-port-card p-4 text-sm text-gray-400">No GitHub accounts yet.</p>
+        <div className="rounded-lg border border-port-border bg-port-card">
+          <EmptyState
+            icon={Plus}
+            headingLevel={2}
+            title="No GitHub accounts yet."
+            message="Add a GitHub account to monitor notifications, pull requests, and repositories."
+            messageClassName="max-w-md"
+            actionLabel="Add account"
+            onAction={() => { setForm(emptyForm()); setAdding(true); }}
+          />
+        </div>
       )}
 
       <ul className="grid grid-cols-1 gap-3 @3xl/page:grid-cols-2">

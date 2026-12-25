@@ -5,7 +5,7 @@ import { getBloodTests, getMeatspaceConfig } from '../../../services/apiMeatspac
 import { copyToClipboard } from '../../../lib/clipboard';
 import { buildClinicianReport, reportToMarkdown, formatRange, STATUS_LABELS } from '../../../lib/clinicianReport';
 import { STATUS_COLORS } from '../constants';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import LoadFailureNotice from '../LoadFailureNotice';
 import { formatDateTime } from '../../../lib/formatters';
 
@@ -41,11 +41,7 @@ export default function ExportTab() {
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <BrailleSpinner text="Building clinician summary" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Building clinician summary" cards={3} />;
   }
 
   if (!report) {

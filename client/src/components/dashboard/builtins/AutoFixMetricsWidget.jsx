@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Wrench, ArrowRight } from '../../icons';
 import { GreeblePressureBank, GreebleScope } from '../../greebles';
-import BrailleSpinner from '../../BrailleSpinner';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
 import { getAutoFixMetrics } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
@@ -111,7 +111,11 @@ function AutoFixMetricsWidget() {
   );
 
   if (loading && !data) {
-    return shell(<div className="text-xs"><BrailleSpinner text="Loading" /></div>);
+    return shell(
+      <SkeletonRegion label="Loading auto-fix metrics" className="py-2">
+        <SkeletonLines tone="border" widths={['w-2/3', 'w-full', 'w-1/2']} heightClass="h-3.5" />
+      </SkeletonRegion>
+    );
   }
 
   if (error && !data) {

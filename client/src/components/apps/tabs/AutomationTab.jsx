@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { RefreshCw, Play, PauseCircle, AlertTriangle, Search } from '../../icons';
 import toast from '../../ui/Toast';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Banner from '../../ui/Banner';
@@ -220,7 +220,7 @@ export default function AutomationTab({ app }) {
   };
 
   if (loading) {
-    return <BrailleSpinner text="Loading automation settings" />;
+    return <StackedCardsSkeleton label="Loading automation settings" cards={3} />;
   }
 
   // The scheduler refuses an app for the types left out here.
@@ -343,7 +343,7 @@ export default function AutomationTab({ app }) {
         <ListLoadError what="the task schedule" error={scheduleResource.error} onRetry={scheduleResource.retry} />
       )}
       {(overridesResource.state === 'loading' || scheduleResource.state === 'loading') && (
-        <BrailleSpinner text="Loading automation settings" />
+        <StackedCardsSkeleton label="Loading automation settings" cards={2} />
       )}
 
       {!overridesReady || !scheduleReady ? null : taskTypes.length === 0 ? (

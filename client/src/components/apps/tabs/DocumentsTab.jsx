@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { RefreshCw, FileText, Loader2, Pencil, Plus, AlertTriangle } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
+import { SplitPaneSkeleton } from '../../ui/TabSkeleton';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import RepoDocumentEditor from '../RepoDocumentEditor';
 import useRepoDocumentEditor from '../useRepoDocumentEditor';
@@ -135,7 +136,7 @@ export default function DocumentsTab({ appId, repoPath }) {
   }, [docs]);
 
   if (loading && documents.length === 0 && !listFailed) {
-    return <BrailleSpinner text="Loading documents" />;
+    return <SplitPaneSkeleton label="Loading documents" />;
   }
 
   const existingDocs = documents.filter(d => d.exists);
@@ -273,7 +274,9 @@ export default function DocumentsTab({ appId, repoPath }) {
             {editor.draft ? (
               <RepoDocumentEditor editor={editor} />
             ) : loadingDoc ? (
-              <BrailleSpinner text="Loading document" />
+              <SkeletonRegion label="Loading document" className="p-4">
+                <SkeletonLines tone="border" widths={['w-2/3', 'w-full', 'w-5/6', 'w-4/6']} gapClass="space-y-3" />
+              </SkeletonRegion>
             ) : docContent !== null ? (
               <div>
                 <div className="flex items-center justify-between mb-2 gap-2">

@@ -27,6 +27,7 @@ import useGraphAdjacency from '../../graph3d/useGraphAdjacency';
 import EntityCombobox from '../../EntityCombobox';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import useGraphNodeDetail from './useGraphNodeDetail';
 import { formatDateNumeric, formatPercent } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
@@ -307,11 +308,7 @@ export default function BrainGraph() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading brain graph" cards={2} />;
   }
 
   if (overviewError) {

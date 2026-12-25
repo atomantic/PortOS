@@ -16,7 +16,7 @@ import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.
 import toast from '../../ui/Toast';
 import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
@@ -129,11 +129,7 @@ export default function AvatarBioTab() {
 
   // Another length keeps the buttons and the old draft on screen, dimmed, until the new one arrives.
   if (loading && !bio && !bioError) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading avatar bio" cards={2} />;
   }
 
   return (

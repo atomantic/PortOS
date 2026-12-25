@@ -11,6 +11,7 @@ import {Sparkles,
   PenTool,
   Eye} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
 import {
   getDigitalTwinEnrichProgress,
@@ -357,11 +358,7 @@ export default function EnrichTab({ onRefresh }) {
   const viewRef = useSwapFocus(view);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading enrichment" cards={3} />;
   }
 
   // List-based enrichment (books, movies, music)
@@ -393,7 +390,7 @@ export default function EnrichTab({ onRefresh }) {
     return (
       <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-64">
         {writingExit}
-        <BrailleSpinner text="Loading question" />
+        <StackedCardsSkeleton label="Loading question" cards={1} />
       </div>
     );
   }
@@ -510,8 +507,8 @@ export default function EnrichTab({ onRefresh }) {
         {/* Question */}
         {/* After a submit the form stays mounted while the next question loads. */}
         {showQuestionSpinner ? (
-          <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-48">
-            <BrailleSpinner text="Loading" />
+          <div key="loading" ref={viewRef} role="group" aria-label="Next question">
+            <StackedCardsSkeleton label="Loading next question" cards={1} />
           </div>
         ) : (
           // Remount per question: focus moves on with it (autoFocus in the answer box, else the rating).

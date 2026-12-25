@@ -24,6 +24,7 @@ import {
   Building2,
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';
 import {
@@ -312,11 +313,7 @@ export default function AccountsTab() {
   }
 
   if (!loaded.current && ((accountsResource.state === 'loading' && accounts.length === 0) || (platformsResource.state === 'loading' && platforms.length === 0))) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading social accounts" cards={3} className="p-4" />;
   }
 
   return (

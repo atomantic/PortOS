@@ -7,6 +7,8 @@ import { METRIC_CATEGORIES } from '../healthMetrics';
 import HealthCategorySection from '../HealthCategorySection';
 import ActivityBloodCorrelation from '../ActivityBloodCorrelation';
 import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useMeatspaceResource } from '../useMeatspaceResource';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
@@ -213,7 +215,7 @@ export default function HealthTab() {
   }, []);
 
   if (!initialized) {
-    return <div className="text-gray-600 text-sm py-12 text-center">Loading health data...</div>;
+    return <StackedCardsSkeleton label="Loading health data" cards={3} />;
   }
 
   return (
@@ -334,7 +336,9 @@ export default function HealthTab() {
           </div>
         )}
         {workoutsLoading ? (
-          <p className="px-4 py-3 text-sm text-gray-500">Loading workouts...</p>
+          <SkeletonRegion label="Loading workouts" className="px-4 py-3">
+            <SkeletonLines tone="border" widths={['w-1/2', 'w-2/3']} heightClass="h-3.5" />
+          </SkeletonRegion>
         ) : workoutsFailed ? (
           <div className="p-3">
             <LoadFailureNotice message="Could not load workouts. Retry." onRetry={refetchWorkouts} />

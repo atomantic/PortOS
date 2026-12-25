@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCw, Download, XCircle, Check, Loader, Loader2, AlertTriangle, Trash2, ExternalLink, Tag, GitFork, GitBranch } from '../../icons';
 import toast from '../../ui/Toast';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import Banner from '../../ui/Banner';
 import ListLoadError from '../../ui/ListLoadError';
@@ -189,11 +189,7 @@ export default function UpdateTab() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading update status" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading update status" cards={3} />;
   }
 
   const release = status?.latestRelease;

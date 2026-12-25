@@ -9,6 +9,7 @@ import {Download,
   Eye,
   BookOpen} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportDigitalTwin } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { copyToClipboard } from '../../../lib/clipboard';
@@ -140,11 +141,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading export options" cards={3} />;
   }
 
   if (loadError) {

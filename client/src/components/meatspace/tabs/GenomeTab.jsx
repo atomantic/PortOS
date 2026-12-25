@@ -5,6 +5,7 @@ import StatCard from '../../ui/StatCard';
 import { JobStage } from '../../ui/JobProgress.jsx';
 import {Upload, Download, Trash2, Search, Dna, AlertTriangle, Save} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import LoadFailureNotice from '../LoadFailureNotice';
 import { uuidv4 } from '../../../lib/uuid';
 // Native ZIP parser — replaces fflate's unzipSync/strFromU8
@@ -480,11 +481,7 @@ export default function GenomeTab() {
 
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading genome data" cards={3} />;
   }
 
   // A failed read is not "no file stored" — never offer an upload over it.

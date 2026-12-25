@@ -12,7 +12,9 @@ import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import AppLifecycleControls, { AppStopConfirm } from './AppLifecycleControls';
 import { useAppLifecycleActions } from './useAppLifecycleActions';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
+import { SkeletonBlock, SkeletonLines, SkeletonRegion } from '../ui/Skeleton';
+import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import StatusBadge from '../StatusBadge';
 import {
   getApp,
@@ -261,9 +263,19 @@ function AppDetail() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading app" />
-      </div>
+      <PageSkeleton
+        header="bar"
+        label="Loading app"
+        titleWidthClass="w-56"
+        tabs={6}
+        tabsInBar
+        cards={3}
+        sidebar={false}
+        padded
+        fullHeight
+        barClassName="px-4 sm:px-6 py-3 sm:py-4 bg-port-card"
+        bodyClassName="p-4 sm:p-6"
+      />
     );
   }
 
@@ -319,7 +331,7 @@ function AppDetail() {
       case 'automation':
         return <AutomationTab app={app} />;
       case 'datadog':
-        return <DatadogTab app={app} />;
+        return <DatadogTab app={app} onEditApp={() => setEditing(true)} />;
       case 'documents':
         return <DocumentsTab appId={appId} repoPath={app.repoPath} />;
       case 'git':
@@ -583,13 +595,23 @@ function AppDetail() {
             onDismiss={() => setLaunchProcess(null)}
           />
         )}
-        <Suspense fallback={<BrailleSpinner text="Loading tab" />}>
+        <Suspense fallback={<StackedCardsSkeleton label="Loading app tab" cards={3} />}>
           {renderTab()}
         </Suspense>
       </TabPanel>
 
       {editing && app && (
-        <Suspense fallback={<BrailleSpinner text="Loading app editor" />}>
+        <Suspense
+          fallback={(
+            <SkeletonRegion
+              label="Loading app editor"
+              className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-xl bg-port-card border-l border-port-border p-6 space-y-4 shadow-xl"
+            >
+              <SkeletonBlock tone="border" className="h-6 w-48" />
+              <SkeletonLines tone="border" widths={['w-full', 'w-5/6', 'w-full', 'w-3/4']} gapClass="space-y-3" />
+            </SkeletonRegion>
+          )}
+        >
           <EditAppDrawer
             app={app}
             onClose={closeEditor}

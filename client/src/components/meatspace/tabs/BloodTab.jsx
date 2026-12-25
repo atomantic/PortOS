@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { HeartPulse } from '../../icons';
 import { getBloodTests, removeBloodTest } from '../../../services/apiMeatspace.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import BloodTestCard from '../BloodTestCard';
 import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
 import { useMeatspaceResource } from '../useMeatspaceResource';
@@ -17,11 +17,7 @@ export default function BloodTab() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <BrailleSpinner text="Loading blood test data" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading blood test data" cards={3} />;
   }
 
   const bloodTests = bloodData?.tests || [];

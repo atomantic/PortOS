@@ -73,7 +73,7 @@ describe('PostTab lazy timed drill clock', () => {
     );
     await flush();
     expect(chunk.requested).toBe(true);
-    expect(screen.getByText('Loading drill')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading drill' })).toBeInTheDocument();
 
     // Three times the drill's limit passes while the chunk is still downloading.
     await act(async () => { vi.advanceTimersByTime(30_000); });
@@ -82,7 +82,7 @@ describe('PostTab lazy timed drill clock', () => {
 
     await act(async () => { chunk.release(); });
     await flush();
-    expect(screen.queryByText('Loading drill')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Loading drill' })).toBeNull();
     // The full limit is still on the clock once the runner is on screen.
     expect(screen.getByText('10s remaining')).toBeInTheDocument();
 
