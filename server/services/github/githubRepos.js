@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PATHS, safeJSONParse, createCachedStore } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMutex } from '../../lib/asyncMutex.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
 import { execGh, DEFAULT_EXEC_GH_TIMEOUT_MS, ghReadQueueStatus } from './ghCli.js';
 import { getGitHubAuthStatus, getPinnedGitHubAuth } from './ghHealth.js';
 
@@ -11,7 +12,30 @@ const REPOS_FILE = join(PATHS.data, 'github-repos.json');
 const CONCURRENCY = 3;
 const REPO_SYNC_LIMIT = 200;
 const SECRET_SYNC_TIMEOUT_MS = 30000;
-const withGitHubMutation = createMutex();
+
+function createKeyedMutex() {
+  const locks = new Map();
+  return async function withKeyedLock(key, fn) {
+    let entry = locks.get(key);
+    if (!entry) {
+      entry = { withLock: createMutex(), pending: 0 };
+      locks.set(key, entry);
+    }
+    entry.pending += 1;
+    try {
+      return await entry.withLock(fn);
+    } finally {
+      entry.pending -= 1;
+      if (entry.pending === 0 && locks.get(key) === entry) {
+        locks.delete(key);
+      }
+    }
+  };
+}
+
+const repoSyncFlight = createSingleFlight();
+const withRepoArchiveLock = createKeyedMutex();
+const withSecretLock = createKeyedMutex();
 
 const defaultData = () => ({
   repos: {},
@@ -60,15 +84,15 @@ async function runWithConcurrency(tasks, limit) {
  * Sync repos from GitHub using gh CLI
  */
 export async function syncRepos() {
-  return withGitHubMutation(async () => {
-    const auth = await getPinnedGitHubAuth();
-    if (!auth.authenticated || !auth.login) {
-      throw new ServerError(auth.remedy || 'Sign in to GitHub before syncing repositories.', {
-        status: 401,
-        code: 'GITHUB_NOT_AUTHENTICATED'
-      });
-    }
-    const owner = auth.login;
+  const auth = await getPinnedGitHubAuth();
+  if (!auth.authenticated || !auth.login) {
+    throw new ServerError(auth.remedy || 'Sign in to GitHub before syncing repositories.', {
+      status: 401,
+      code: 'GITHUB_NOT_AUTHENTICATED'
+    });
+  }
+  const owner = auth.login;
+  return repoSyncFlight.run(owner.toLowerCase(), async () => {
     const raw = await execGh([
       // Ask for one more than REPO_SYNC_LIMIT so the boundary case (the
       // account owns exactly REPO_SYNC_LIMIT repos) is distinguishable from
@@ -215,41 +239,41 @@ export async function updateRepoFlags(fullName, updates) {
  * nothing changes on GitHub.
  */
 export async function removeMissingRepo(fullName) {
-  // Queued behind a running sync, so the missing mark read here is current.
-  return withGitHubMutation(async () => {
-    await store.mutate((data) => {
-      const repo = data.repos[fullName];
-      if (!repo || !repoBelongsToAccount(repo, data.githubUser)) {
-        throw new ServerError(`Repo not found: ${fullName}`, { status: 404, code: 'REPO_NOT_FOUND' });
-      }
-      if (!repo.missingFromRemote) {
-        throw new ServerError('Only a repository that the last sync could not find can be removed.', {
-          status: 409,
-          code: 'REPO_NOT_MISSING'
-        });
-      }
-      delete data.repos[fullName];
-    });
-    console.log(`🗑️ Removed missing repo ${fullName} from the cached list`);
-    return { fullName };
+  await store.mutate((data) => {
+    const repo = data.repos[fullName];
+    if (!repo || !repoBelongsToAccount(repo, data.githubUser)) {
+      throw new ServerError(`Repo not found: ${fullName}`, { status: 404, code: 'REPO_NOT_FOUND' });
+    }
+    if (!repo.missingFromRemote) {
+      throw new ServerError('Only a repository that the last sync could not find can be removed.', {
+        status: 409,
+        code: 'REPO_NOT_MISSING'
+      });
+    }
+    delete data.repos[fullName];
   });
+  console.log(`🗑️ Removed missing repo ${fullName} from the cached list`);
+  return { fullName };
 }
 
 /**
  * Set a secret value and sync to all repos with it in managedSecrets
  */
 export async function setSecret(name, value) {
-  return withGitHubMutation(async () => {
+  return withSecretLock(name, async () => {
     const accountData = await load();
     await requireActiveCachedAccount(accountData);
 
     // Secret operations alone need settings; repo reads and sync keep this subtree lazy.
-    const { getSettings, updateSettings } = await import('../settings.js');
+    const { updateSettingsWith } = await import('../settings.js');
     // Store value in settings.json (never returned to client)
-    const settings = await getSettings();
-    const secrets = settings.secrets || {};
-    secrets[name] = value;
-    await updateSettings({ secrets });
+    await updateSettingsWith((current) => ({
+      ...current,
+      secrets: {
+        ...current.secrets,
+        [name]: value
+      }
+    }));
 
     // Update metadata in github-repos.json
     await store.mutate((data) => {
@@ -260,9 +284,8 @@ export async function setSecret(name, value) {
     });
 
     // Call the unwrapped `*Now` form, not `syncSecretToRepos` — `setSecret` is
-    // already inside `withGitHubMutation`, and the mutex is non-reentrant with
-    // no timeout, so re-entering it here would deadlock every GitHub mutation
-    // for the life of the process.
+    // already inside `withSecretLock(name)`, and the mutex is non-reentrant,
+    // so re-entering it here would deadlock this secret key.
     return syncSecretToReposNow(name);
   });
 }
@@ -273,39 +296,37 @@ export async function setSecret(name, value) {
  * account's repos are unassigned, not just the active one's.
  */
 export async function deleteSecret(name) {
-  return withGitHubMutation(async () => {
-    const { getSettings, updateSettingsWith } = await import('../settings.js');
-    const [settings, cached] = await Promise.all([getSettings(), load()]);
-    if (!Object.hasOwn(settings.secrets || {}, name) && !Object.hasOwn(cached.secrets, name)) {
-      throw new ServerError(`Secret not found: ${name}`, { status: 404, code: 'SECRET_NOT_FOUND' });
-    }
+  const { getSettings, updateSettingsWith } = await import('../settings.js');
+  const [settings, cached] = await Promise.all([getSettings(), load()]);
+  if (!Object.hasOwn(settings.secrets || {}, name) && !Object.hasOwn(cached.secrets, name)) {
+    throw new ServerError(`Secret not found: ${name}`, { status: 404, code: 'SECRET_NOT_FOUND' });
+  }
 
-    // Value first: a failure part-way leaves a visible name, never a hidden value.
-    await updateSettingsWith((current) => {
-      const secrets = { ...current.secrets };
-      delete secrets[name];
-      return { ...current, secrets };
-    });
-
-    const data = await store.mutate((current) => {
-      delete current.secrets[name];
-      for (const repo of Object.values(current.repos)) {
-        if (repo.managedSecrets) repo.managedSecrets = repo.managedSecrets.filter(s => s !== name);
-        // The npmProject flag owns the NPM_TOKEN assignment.
-        if (name === 'NPM_TOKEN' && repo.flags?.npmProject) repo.flags.npmProject = false;
-      }
-    });
-
-    console.log(`🗑️ Deleted saved secret ${name}`);
-    return { name, repos: reposForAccount(data) };
+  // Value first: a failure part-way leaves a visible name, never a hidden value.
+  await updateSettingsWith((current) => {
+    const secrets = { ...current.secrets };
+    delete secrets[name];
+    return { ...current, secrets };
   });
+
+  const data = await store.mutate((current) => {
+    delete current.secrets[name];
+    for (const repo of Object.values(current.repos)) {
+      if (repo.managedSecrets) repo.managedSecrets = repo.managedSecrets.filter(s => s !== name);
+      // The npmProject flag owns the NPM_TOKEN assignment.
+      if (name === 'NPM_TOKEN' && repo.flags?.npmProject) repo.flags.npmProject = false;
+    }
+  });
+
+  console.log(`🗑️ Deleted saved secret ${name}`);
+  return { name, repos: reposForAccount(data) };
 }
 
 /**
  * Sync a secret to all repos that have it in managedSecrets
  */
 export async function syncSecretToRepos(name) {
-  return withGitHubMutation(() => syncSecretToReposNow(name));
+  return withSecretLock(name, () => syncSecretToReposNow(name));
 }
 
 async function syncSecretToReposNow(name) {
@@ -346,6 +367,7 @@ async function syncSecretToReposNow(name) {
 
   await store.mutate((current) => {
     if (current.githubUser?.toLowerCase() !== auth.login.toLowerCase()) return;
+    if (!Object.hasOwn(current.secrets || {}, name)) return;
     for (const fullName of succeeded) {
       if (current.repos[fullName]) {
         current.repos[fullName].lastSecretSync = new Date().toISOString();
@@ -375,7 +397,7 @@ async function syncOneSecret(name, value, fullName, env) {
  * Archive or unarchive a repo on GitHub
  */
 export async function setRepoArchived(fullName, archived) {
-  return withGitHubMutation(async () => {
+  return withRepoArchiveLock(fullName.toLowerCase(), async () => {
     const data = await load();
     if (!data.repos[fullName] || !repoBelongsToAccount(data.repos[fullName], data.githubUser)) {
       throw new ServerError(`Repo not found: ${fullName}`, { status: 404, code: 'REPO_NOT_FOUND' });
