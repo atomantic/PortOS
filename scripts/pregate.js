@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 /**
- * Local pre-push validation: a hidden-content scan and lint of the changed
- * files, so a push takes seconds however many worktrees share the machine.
+ * Local pre-push validation: a hidden-content scan, import case check and lint
+ * of the changed files, so a push takes seconds however many worktrees share the machine.
  *
  * Hosted CI runs the guards and tests on its own runners.
  * `--tests` adds the structural guards and the tests nearest to the change.
@@ -34,7 +34,7 @@ const REPO_ROOT = join(import.meta.dirname, '..');
 export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--tests | --guards-only | --full] [--skip-lint] [--plan-only]
                               [--skip-db] [--skip-browser] [--skip-build] [--skip-smoke]
 
-Scans the change for hidden content and lints the changed files. Hosted CI runs the guards and tests.
+Scans the change for hidden content, checks relative import case and lints the changed files. Hosted CI runs the guards and tests.
 
   --tests         also run repository hygiene, structural guards and the tests nearest to the change
   --guards-only   run only always-run and diff-selected structural guards
@@ -102,7 +102,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   const presentSet = new Set(presentFiles);
   const shellFiles = selectShellFiles(changedFiles.filter((path) => presentSet.has(path)), { repoRoot: REPO_ROOT });
   if (!options.full && !options.guardsOnly && !options.tests) {
-    console.log(`📋 ${changedFiles.length} changed file(s) — hidden-content scan and lint. Hosted CI runs the guards and tests; pass --tests to run the nearest ones here.`);
+    console.log(`📋 ${changedFiles.length} changed file(s) — hidden-content scan, import case check and lint. Hosted CI runs the guards and tests; pass --tests to run the nearest ones here.`);
     return { plan: quickPlan(changedFiles, presentFiles, { shellFiles }), guardPlan: null, downgraded: false, hygiene: false };
   }
   const downgraded = options.tests;
