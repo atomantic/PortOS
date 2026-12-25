@@ -343,3 +343,39 @@ describe('wikilink resolution', () => {
     expect(await backlinksOf('a-other.md')).toEqual([]);
   });
 });
+
+describe('vault index write invalidation', () => {
+  it('immediately reflects createNote, updateNote, editNote, and deleteNote across scan, folders, tags, graph, and backlinks', async () => {
+    await createNote(vaultId, 'target.md', '---\ntags: [core]\n---\n# Target');
+    // Warm the vault index across readers
+    expect((await scanVault(vaultId)).total).toBe(1);
+    expect((await getVaultTags(vaultId)).tags).toEqual([{ tag: 'core', count: 1 }]);
+    expect((await getNote(vaultId, 'target.md')).backlinks).toEqual([]);
+
+    // createNote in a new folder with a tag and wikilink to target.md
+    await createNote(vaultId, 'projects/linker.md', '# Linker\n#alpha [[target]]');
+    expect((await scanVault(vaultId)).total).toBe(2);
+    expect((await scanVault(vaultId, { folder: 'projects' })).notes.map(n => n.path)).toEqual(['projects/linker.md']);
+    expect((await getVaultTags(vaultId, { tag: 'alpha' })).paths).toEqual(['projects/linker.md']);
+    expect((await getVaultGraph(vaultId)).edges).toEqual([{ source: 'projects/linker.md', target: 'target.md' }]);
+    expect((await getNote(vaultId, 'target.md')).backlinks).toEqual([{ path: 'projects/linker.md', name: 'linker' }]);
+
+    // updateNote changes tag and removes wikilink
+    await updateNote(vaultId, 'projects/linker.md', '# Linker\n#beta');
+    expect((await getVaultTags(vaultId, { tag: 'alpha' })).paths).toEqual([]);
+    expect((await getVaultTags(vaultId, { tag: 'beta' })).paths).toEqual(['projects/linker.md']);
+    expect((await getVaultGraph(vaultId)).edges).toEqual([]);
+    expect((await getNote(vaultId, 'target.md')).backlinks).toEqual([]);
+
+    // editNote restores wikilink and adds a tag
+    expect(await editNote(vaultId, 'projects/linker.md', (text) => `${text}\n#gamma [[target]]`)).toBe(true);
+    expect((await getVaultTags(vaultId, { tag: 'gamma' })).paths).toEqual(['projects/linker.md']);
+    expect((await getNote(vaultId, 'target.md')).backlinks).toEqual([{ path: 'projects/linker.md', name: 'linker' }]);
+
+    // deleteNote removes note from scan, tags, graph, and backlinks
+    expect(await deleteNote(vaultId, 'projects/linker.md')).toBe(true);
+    expect((await scanVault(vaultId)).notes.map(n => n.path)).toEqual(['target.md']);
+    expect((await getVaultTags(vaultId, { tag: 'gamma' })).paths).toEqual([]);
+    expect((await getNote(vaultId, 'target.md')).backlinks).toEqual([]);
+  });
+});
