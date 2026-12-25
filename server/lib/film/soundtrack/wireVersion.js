@@ -1,6 +1,6 @@
 /** The lowest Writers Room wire version that can represent a draft's Film soundtrack or finishing, read from what they hold. */
 
-// A new track field or role gets a line here with its `writersRoomWorks` bump, or an older peer's edit erases it on merge (#25325).
+// A new track field, role, or shot finishing field gets a line here with its `writersRoomWorks` bump, or an older peer's edit erases it on merge (#25325).
 const TAKE_ERA_FIELDS = ['takes', 'fullEndSec', 'origin', 'durationSec', 'generation'];
 const CUE_ERA_FIELDS = ['id', 'anchorShotId', 'anchorAtSec', 'endSec'];
 const holds = (track, fields) => fields.some((field) => track[field] !== undefined);
@@ -24,5 +24,11 @@ function trackWireVersion(track) {
 export const soundtrackWireVersion = (soundtrack) => Math.max(1, ...(Array.isArray(soundtrack?.tracks)
   ? soundtrack.tracks.filter(Boolean).map(trackWireVersion) : []));
 
-// Before v8 a peer lowered a clip sound above 100% to 100%.
-export const finishingWireVersion = (finishing) => (Object.values(finishing?.shots ?? {}).some((shot) => shot?.clipVolume > 1) ? 8 : 1);
+// Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text. Non-objects hold neither.
+function finishingShotVersion(shot) {
+  if (!shot || typeof shot !== 'object' || Array.isArray(shot)) return 1;
+  if (shot.textEffect != null) return 9;
+  return shot.clipVolume > 1 ? 8 : 1;
+}
+
+export const finishingWireVersion = (finishing) => Math.max(1, ...Object.values(finishing?.shots ?? {}).map(finishingShotVersion));
