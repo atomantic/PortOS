@@ -179,7 +179,7 @@ describe('guards selected by the changed path', () => {
 describe('lint', () => {
   it.each([
     'server/lib/sample.js', 'client/src/pages/Sample.jsx', 'client/src/pages/Sample.test.jsx', 'scripts/lib/sample.js', 'lib/portosAuthCore.js',
-    'autofixer/server.js', 'client/vite.chunkGroups.js', 'client/public/sw.js', 'client/test/fixtures/realtimeServer.js',
+    'autofixer/server.js', 'client/vite.chunkGroups.js', 'client/public/sw.js', 'client/public/voice-rig/head-audio/headworklet.mjs', 'client/test/fixtures/realtimeServer.js',
     'client/test/helpers/Harness.jsx', 'scripts/db.sh', 'scripts/ml/_runner_common.py', '.github/workflows/release.yml',
   ])('lints a changed %s', (path) => {
     expect(planFor([path, 'docs/README.md']).lint).toEqual({ mode: 'files', files: [path] });

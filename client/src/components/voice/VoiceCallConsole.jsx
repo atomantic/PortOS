@@ -32,8 +32,8 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
     if (value === 'realtime') setRealtimeMounted(true);
     onSelectTab(value);
   };
-  const videoStatus = runningAvatar ? 'Live' : 'Still portrait';
   const channel = activeChannelOf(library);
+  const videoStatus = channel?.renderer === 'rigged' ? 'Rigged 3D' : channel?.renderer === 'still' ? 'Still portrait' : runningAvatar ? 'Live' : 'Still portrait';
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
   const brainModel = formatChannelLlmLabel(brain.provider, brain.model);
@@ -75,7 +75,19 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
 
       {tab === 'video' && (
         <div id="station-panel-video">
-          <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
+          {channel?.renderer && channel.renderer !== 'auto' ? (
+            <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
+              <p className="text-sm font-semibold">{channel.renderer === 'rigged' ? 'Rigged 3D · experimental' : 'Still portrait'}</p>
+              <p className="text-xs text-port-text-muted">{channel.renderer === 'rigged' ? 'The browser drives the face from assistant audio. No generated frames or speech holdback. A still portrait is used when the rig cannot load.' : 'The selected channel uses its portrait without animation.'}</p>
+              <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => onSelectTab('avatars')}>Manage channel renderer</button>
+              <details>
+                <summary className="cursor-pointer text-xs text-port-text-muted">AvatarForcing runtime (optional)</summary>
+                <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
+              </details>
+            </div>
+          ) : (
+            <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
+          )}
         </div>
       )}
       {tab === 'brain' && (
@@ -112,7 +124,9 @@ export default function VoiceCallConsole({
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
   });
   const [tuneRequest, setTuneRequest] = useState(null);
-  const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: true });
+  const { data: library } = useAvatarLibrary();
+  const onAirChannel = activeChannelOf(library);
+  const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: Boolean(library && (!onAirChannel?.renderer || onAirChannel.renderer === 'auto')) });
   const selectStationTab = (next) => {
     safeWriteStorage(TAB_KEY, next || 'none');
     setStationTab(next);
@@ -125,8 +139,7 @@ export default function VoiceCallConsole({
   };
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.
-  const { data: library } = useAvatarLibrary();
-  const onAirLlm = channelLlm(activeChannelOf(library), llmProvider, llmModel);
+  const onAirLlm = channelLlm(onAirChannel, llmProvider, llmModel);
   const llmResidency = useVoiceLlmResidency({ provider: onAirLlm.provider, model: onAirLlm.model, stage, autoPreload: true });
   const timing = useVoiceTimingLog();
   const rows = mergeTimingLines(history, timing.enabled ? timing.lines : []);

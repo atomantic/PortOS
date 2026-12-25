@@ -16,6 +16,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { mergeChannelAgentPatch, VOICE_CHANNELS_SETTINGS_KEY, normalizeChannels as normalizeChannelRecord } from '../../lib/voice/channels.js';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { emitToOperators } from '../socketIo.js';
+import { requireVoiceRigAsset } from './riggedAvatarAsset.js';
 import { ERR_DUPLICATE, ERR_NOT_FOUND, itemKey } from '../mediaCollections/collectionStore.js';
 import { addItem, removeItem } from '../mediaCollections/collectionEdits.js';
 import { AVATAR_COLLECTION_ID, findOrCreateAvatarCollection } from '../mediaCollections/ownerAdapters.js';
@@ -47,11 +48,11 @@ export async function getAvatarLibrary() {
 
 /** Replace the channel assignments and/or the active channel. */
 export async function updateAvatarChannels(patch) {
-  await updateSettingsWith((settings) => {
+  await updateSettingsWith(async (settings) => {
     const current = normalizeChannels(settings[SETTINGS_KEY]);
     const next = normalizeChannels({
       active: patch.active ?? current.active,
-      channels: patch.channels ?? current.channels,
+      channels: patch.channels ? await Promise.all(patch.channels.map((entry, i) => validatedRigChannel(current.channels[i], entry))) : current.channels,
     });
     return { ...settings, [SETTINGS_KEY]: next };
   });
@@ -63,15 +64,33 @@ export async function updateAvatarChannels(patch) {
  * Edit one channel in place. Merging inside the settings write, and merging `agent` field
  * by field, keeps overlapping edits to different channels or fields from overwriting each other.
  */
+async function validatedRigChannel(channel, patch) {
+  const next = { ...channel, ...patch };
+  // Replacing the source portrait must not silently leave a previous face on air.
+  if (Object.hasOwn(patch, 'avatar') && patch.avatar !== channel.avatar && !Object.hasOwn(patch, 'rig')) {
+    next.rig = null;
+    if (next.renderer === 'rigged') next.renderer = 'auto';
+  }
+  if (patch.rig) {
+    if (patch.rig.sourceAvatar !== next.avatar) throw new ServerError('The source portrait changed. Select the rig for the current portrait.', { status: 409, code: 'VOICE_RIG_SOURCE' });
+    await requireVoiceRigAsset(patch.rig.mediaKey);
+  }
+  if (next.renderer === 'rigged' && !next.rig) {
+    if (patch.rig === null && !Object.hasOwn(patch, 'renderer')) next.renderer = 'auto';
+    else throw new ServerError('Choose a compatible rig before enabling Rigged 3D.', { status: 422, code: 'VOICE_RIG' });
+  }
+  if (patch.renderer === 'rigged' && !patch.rig) await requireVoiceRigAsset(next.rig.mediaKey);
+  return next;
+}
+
 export async function updateAvatarChannel(index, patch) {
-  await updateSettingsWith((settings) => {
+  await updateSettingsWith(async (settings) => {
     const current = normalizeChannels(settings[SETTINGS_KEY]);
     const { agent, ...fields } = patch;
-    const channels = current.channels.map((channel, i) => (i !== index ? channel : {
-      ...channel,
+    const channels = await Promise.all(current.channels.map((channel, i) => (i !== index ? channel : validatedRigChannel(channel, {
       ...fields,
       ...(agent !== undefined && { agent: mergeChannelAgentPatch(channel.agent, agent) }),
-    }));
+    }))));
     return { ...settings, [SETTINGS_KEY]: normalizeChannels({ ...current, channels }) };
   });
   announce();
@@ -102,7 +121,10 @@ export async function removeAvatar(filename) {
   await updateSettingsWith((settings) => {
     const current = normalizeChannels(settings[SETTINGS_KEY]);
     if (!current.channels.some((channel) => channel.avatar === filename)) return settings;
-    const channels = current.channels.map((channel) => (channel.avatar === filename ? { ...channel, avatar: null } : channel));
+    const channels = current.channels.map((channel) => (channel.avatar === filename ? {
+      ...channel, avatar: null, rig: null,
+      ...(channel.renderer === 'rigged' && { renderer: 'auto' }),
+    } : channel));
     return { ...settings, [SETTINGS_KEY]: { ...current, channels } };
   });
   announce();

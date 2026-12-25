@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Monitor } from '../icons';
 import VoiceCallGenerativePortrait from './VoiceCallGenerativePortrait';
+import ErrorBoundary from '../ErrorBoundary';
+import { lazyWithReload } from '../../lib/lazyWithReload.js';
+
+const RiggedVoicePortrait = lazyWithReload(() => import('./RiggedVoicePortrait.jsx'));
 import { getVisionStream, onVisionFrameCaptured } from '../../services/voiceClient';
 
 const STATUS_LABELS = {
@@ -132,15 +136,23 @@ export default function SatPhoneViewfinder({
       className="satphone-bezel relative isolate w-full min-w-0 overflow-hidden rounded-xl border"
     >
       {/* Remount per face so a channel change restarts the idle stream on the new portrait. */}
-      <VoiceCallGenerativePortrait
-        key={`${runningAvatar ? 'animated' : 'still'}:${avatarFilename || 'default'}`}
-        running={runningAvatar}
-        idleEnabled={!avatarIdlePaused}
-        connecting={connecting}
-        stage={stage}
-        avatarFilename={avatarFilename}
-        fill
-      />
+      {channel?.renderer === 'rigged' && channel.rig ? (
+        <ErrorBoundary resetKey={channel.rig.mediaKey} fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
+          <Suspense fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
+            <RiggedVoicePortrait key={`${channel.index}:${channel.rig.mediaKey}`} rig={channel.rig} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <VoiceCallGenerativePortrait
+          key={`${runningAvatar && channel?.renderer !== 'still' ? 'animated' : 'still'}:${avatarFilename || 'default'}`}
+          running={runningAvatar && channel?.renderer !== 'still'}
+          idleEnabled={!avatarIdlePaused}
+          connecting={connecting}
+          stage={stage}
+          avatarFilename={avatarFilename}
+          fill
+        />
+      )}
 
       {/* Top HUD chips (theme-safe .port-media-overlay-strong over media) */}
       <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center justify-between gap-1.5 min-w-0">

@@ -380,7 +380,9 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
 
   const [avatarIdlePaused, setAvatarIdlePaused] = useState(false);
   const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full' && (desktopHandset || expanded);
-  const { data: floatingAvatarData, error: floatingAvatarError } = useAvatarRuntime(floatingFullVisible, { autoStart: true });
+  const { data: floatingLibrary } = useAvatarLibrary(floatingFullVisible);
+  const floatingRenderer = activeChannelOf(floatingLibrary)?.renderer ?? 'auto';
+  const { data: floatingAvatarData, error: floatingAvatarError } = useAvatarRuntime(floatingFullVisible, { autoStart: Boolean(floatingLibrary && floatingRenderer === 'auto') });
   const runningFloatingAvatar = Boolean(!floatingAvatarError && floatingAvatarData?.supported && floatingAvatarData.phase === 'running');
 
   const handleStart = useCallback(async () => {
