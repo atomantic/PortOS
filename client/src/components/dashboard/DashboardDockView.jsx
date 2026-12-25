@@ -10,7 +10,15 @@ import { buildDashboardDockPreset } from './dashboardDockPresets.js';
 
 const ARRANGEMENT_PRESET = 'dashboard-arrangement';
 
-export default function DashboardDockView({ layoutId, layoutName, grid, visibleWidgets, renderWidget, menuHost }) {
+export default function DashboardDockView({
+  layoutId,
+  layoutName,
+  grid,
+  visibleWidgets,
+  isFiltered = false,
+  renderWidget,
+  menuHost,
+}) {
   const viewportRef = useRef(null);
   const [height, setHeight] = useState(650);
   useLayoutEffect(() => {
@@ -42,6 +50,7 @@ export default function DashboardDockView({ layoutId, layoutName, grid, visibleW
     presets,
     panelIds: widgetIds,
     followDefault: true,
+    isFiltered,
   });
 
   const panels = useMemo(

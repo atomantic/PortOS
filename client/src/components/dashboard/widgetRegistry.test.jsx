@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { OPTIONAL_NAV_DOMAIN_IDS } from '../../lib/firstRunMissions.js';
 import * as widgetRegistry from './widgetRegistry.jsx';
 
 describe('widgetRegistry', () => {
@@ -51,5 +52,31 @@ describe('widgetRegistry', () => {
 
   it('does not export deprecated WIDTH_CLASS', () => {
     expect(widgetRegistry.WIDTH_CLASS).toBeUndefined();
+  });
+
+  it('uses valid optional nav domain ids on domain-gated widgets and leaves core widgets ungated', () => {
+    const validDomains = new Set(OPTIONAL_NAV_DOMAIN_IDS);
+    for (const widget of widgetRegistry.WIDGETS) {
+      if (widget.domain !== undefined) {
+        expect(validDomains.has(widget.domain)).toBe(true);
+      }
+    }
+
+    for (const coreId of ['actions', 'apps', 'system-health', 'network-exposure', 'backup', 'goal-progress', 'quick-stats', 'active-processing']) {
+      expect(widgetRegistry.WIDGETS_BY_ID[coreId]?.domain).toBeUndefined();
+    }
+
+    expect(widgetRegistry.WIDGETS_BY_ID['creative-in-progress'].domain).toBe('create');
+    expect(widgetRegistry.WIDGETS_BY_ID['quick-brain'].domain).toBe('brain');
+    expect(widgetRegistry.WIDGETS_BY_ID['open-threads'].domain).toBe('brain');
+    expect(widgetRegistry.WIDGETS_BY_ID.cos.domain).toBe('cos');
+    expect(widgetRegistry.WIDGETS_BY_ID['upcoming-tasks'].domain).toBe('cos');
+    expect(widgetRegistry.WIDGETS_BY_ID['quick-task'].domain).toBe('cos');
+    expect(widgetRegistry.WIDGETS_BY_ID['while-away'].domain).toBe('cos');
+    expect(widgetRegistry.WIDGETS_BY_ID['decision-log'].domain).toBe('cos');
+    expect(widgetRegistry.WIDGETS_BY_ID['today-agenda'].domain).toBe('calendar');
+    expect(widgetRegistry.WIDGETS_BY_ID['death-clock'].domain).toBe('health');
+    expect(widgetRegistry.WIDGETS_BY_ID['meatspace-streak'].domain).toBe('health');
+    expect(widgetRegistry.WIDGETS_BY_ID['daily-post'].domain).toBe('brain-training');
   });
 });

@@ -20,7 +20,24 @@ const FALLBACK_ID_MAX = 60;
 const FALLBACK_NAME_MAX = 80;
 const FALLBACK_WIDGETS_MAX = 50;
 
-export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose, onSave, onDelete, onDuplicate }) {
+const defaultDomainEnabled = () => true;
+
+export default function LayoutEditor({
+  layouts,
+  activeLayoutId,
+  limits,
+  domains = null,
+  isDomainEnabled = defaultDomainEnabled,
+  onClose,
+  onSave,
+  onDelete,
+  onDuplicate,
+}) {
+  const domainLabelFor = (domainId) => {
+    if (!domainId) return '';
+    const entry = Array.isArray(domains) ? domains.find((d) => d?.id === domainId) : null;
+    return entry?.label || domainId;
+  };
   const idMax = limits?.idMaxLength || FALLBACK_ID_MAX;
   const nameMax = limits?.nameMaxLength || FALLBACK_NAME_MAX;
   const widgetsMax = limits?.widgetsMax || FALLBACK_WIDGETS_MAX;
@@ -277,19 +294,32 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
             one region; desktop columns scroll independently within that cap. */}
         <div className="min-h-0 flex-1 overflow-y-auto sm:grid sm:grid-cols-3 sm:overflow-hidden">
           <div className="min-w-0 border-b sm:border-b-0 sm:border-r border-port-border sm:min-h-0 sm:overflow-y-auto">
-            {layouts.map((l) => (
-              <button
-                key={l.id}
-                aria-current={l.id === editingId ? 'true' : undefined}
-                onClick={() => requestSwitch(l.id)}
-                className={`w-full min-w-0 min-h-[44px] text-left px-4 py-2 text-sm border-l-2 ${
-                  l.id === editingId ? 'border-port-accent bg-white/5 text-white' : 'border-transparent text-gray-400 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-                <div className="break-words">{l.name}</div>
-                {l.builtIn && <div className="text-[10px] text-gray-500 uppercase">Built-in</div>}
-              </button>
-            ))}
+            {layouts.map((l) => {
+              const totalWidgets = Array.isArray(l.widgets) ? l.widgets.length : 0;
+              const hiddenCount = (l.widgets ?? []).filter((id) => {
+                const widget = WIDGETS_BY_ID[id];
+                return widget?.domain && !isDomainEnabled(widget.domain);
+              }).length;
+              const allHidden = totalWidgets > 0 && hiddenCount === totalWidgets;
+              return (
+                <button
+                  key={l.id}
+                  aria-current={l.id === editingId ? 'true' : undefined}
+                  onClick={() => requestSwitch(l.id)}
+                  className={`w-full min-w-0 min-h-[44px] text-left px-4 py-2 text-sm border-l-2 ${
+                    l.id === editingId ? 'border-port-accent bg-white/5 text-port-text' : 'border-transparent text-port-text-muted hover:bg-white/5 hover:text-port-text'
+                  }`}
+                >
+                  <div className="break-words">{l.name}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-port-text-muted">
+                    {l.builtIn && <span className="uppercase">Built-in</span>}
+                    {hiddenCount > 0 && (
+                      <span>{allHidden ? 'All hidden' : `${hiddenCount} hidden`}</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="min-w-0 sm:min-h-0 sm:col-span-2 p-4 sm:overflow-y-auto space-y-4">
@@ -361,15 +391,20 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
                 {widgets.map((id, idx) => {
                   const meta = WIDGETS_BY_ID[id];
                   const label = meta?.label ?? id;
+                  const domainHidden = Boolean(meta?.domain && !isDomainEnabled(meta.domain));
+                  const domainLabel = domainHidden ? domainLabelFor(meta.domain) : '';
                   return (
                     <li key={id} className="flex items-center gap-2 bg-port-bg border border-port-border rounded-lg px-3 py-2">
-                      <span className="min-w-0 flex-1 text-sm text-white truncate">
+                      <span className="min-w-0 flex-1 text-sm text-port-text truncate">
                         {label}
                         {!meta && <span className="ml-2 text-xs text-port-warning">(unknown — skipped)</span>}
+                        {domainHidden && (
+                          <span className="ml-2 text-xs text-port-text-muted">({domainLabel} hidden)</span>
+                        )}
                       </span>
-                      <button onClick={() => move(idx, -1)} disabled={idx === 0} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-gray-400 hover:text-white disabled:opacity-30 disabled:hover:text-gray-400" aria-label={`Move up ${label}`}><ArrowUp size={14} /></button>
-                      <button onClick={() => move(idx, 1)} disabled={idx === widgets.length - 1} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-gray-400 hover:text-white disabled:opacity-30 disabled:hover:text-gray-400" aria-label={`Move down ${label}`}><ArrowDown size={14} /></button>
-                      <button onClick={() => remove(id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-gray-400 hover:text-port-error" aria-label={`Remove ${label}`}><Trash2 size={14} /></button>
+                      <button onClick={() => move(idx, -1)} disabled={idx === 0} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-port-text-muted hover:text-port-text disabled:opacity-30 disabled:hover:text-port-text-muted" aria-label={`Move up ${label}`}><ArrowUp size={14} /></button>
+                      <button onClick={() => move(idx, 1)} disabled={idx === widgets.length - 1} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-port-text-muted hover:text-port-text disabled:opacity-30 disabled:hover:text-port-text-muted" aria-label={`Move down ${label}`}><ArrowDown size={14} /></button>
+                      <button onClick={() => remove(id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-port-text-muted hover:text-port-error" aria-label={`Remove ${label}`}><Trash2 size={14} /></button>
                     </li>
                   );
                 })}
@@ -383,16 +418,28 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
               <div>
                 <h3 className="text-xs text-gray-400 uppercase tracking-wide mb-2">Add widget</h3>
                 <div className="flex flex-wrap gap-2">
-                  {available.map((w) => (
-                    <button
-                      key={w.id}
-                      onClick={() => add(w.id)}
-                      className="flex min-h-[44px] items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-port-bg border border-port-border text-xs text-gray-300 hover:border-port-accent hover:text-white transition-colors"
-                    >
-                      <Plus size={12} />
-                      <span>{w.label}</span>
-                    </button>
-                  ))}
+                  {available.map((w) => {
+                    const domainHidden = Boolean(w.domain && !isDomainEnabled(w.domain));
+                    const domainLabel = domainHidden ? domainLabelFor(w.domain) : '';
+                    return (
+                      <button
+                        key={w.id}
+                        onClick={() => add(w.id)}
+                        title={domainHidden ? `${domainLabel} section is currently hidden in Settings → Features` : undefined}
+                        className={`flex min-h-[44px] items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-port-bg border border-port-border text-xs transition-colors ${
+                          domainHidden
+                            ? 'text-port-text-muted opacity-80 hover:border-port-accent hover:text-port-text'
+                            : 'text-port-text hover:border-port-accent'
+                        }`}
+                      >
+                        <Plus size={12} />
+                        <span>{w.label}</span>
+                        {domainHidden && (
+                          <span className="text-[10px] text-port-text-muted">({domainLabel} hidden)</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

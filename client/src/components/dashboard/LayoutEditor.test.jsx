@@ -276,3 +276,36 @@ describe('LayoutEditor unsaved-changes close guard', () => {
     expect(screen.queryByText(/Discard unsaved changes to/)).not.toBeInTheDocument();
   });
 });
+
+describe('LayoutEditor hidden-domain indicators', () => {
+  it('labels layouts and widgets whose sidebar domain is currently hidden', async () => {
+    const studio = { id: 'studio', name: 'Studio', builtIn: true, widgets: ['creative-in-progress', 'open-threads', 'actions'], grid: [] };
+    const focus = { id: 'focus', name: 'Focus', builtIn: true, widgets: ['quick-task', 'cos'], grid: [] };
+    const domains = [
+      { id: 'create', label: 'Create', enabled: true },
+      { id: 'brain', label: 'Brain', enabled: false },
+      { id: 'cos', label: 'Chief of Staff', enabled: false },
+    ];
+    render(
+      <MemoryRouter>
+        <LayoutEditor
+          layouts={[studio, focus]}
+          activeLayoutId="studio"
+          limits={null}
+          domains={domains}
+          isDomainEnabled={(id) => id === 'create'}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          onDelete={vi.fn()}
+          onDuplicate={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByText('1 hidden')).toBeInTheDocument();
+    expect(screen.getByText('All hidden')).toBeInTheDocument();
+    expect(screen.getAllByText('(Brain hidden)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('(Chief of Staff hidden)').length).toBeGreaterThan(0);
+  });
+});

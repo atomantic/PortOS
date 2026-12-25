@@ -105,14 +105,16 @@ export default function MediaImage({
   const tracksPeerAsset = typeof assetSrc === 'string' && /^(?:https?:\/\/[^/]+)?\/data\//i.test(assetSrc);
   const filename = tracksPeerAsset ? basenameOf(assetSrc) : null;
 
-  // Reset the error flag when `src` changes — a new record may reference a
-  // different filename that we DO have locally.
-  useEffect(() => {
+  // Reset error/fallback state during render when the asset props change so
+  // an error fired before passive effects flush is never clobbered (#26942).
+  const [prevResetKey, setPrevResetKey] = useState(() => [src, assetSrc, fallbackVideoSrc]);
+  if (prevResetKey[0] !== src || prevResetKey[1] !== assetSrc || prevResetKey[2] !== fallbackVideoSrc) {
+    setPrevResetKey([src, assetSrc, fallbackVideoSrc]);
     setErrored(false);
     setShowVideo(false);
     setFallbackIndex(-1);
     setNonce(0);
-  }, [src, assetSrc, fallbackVideoSrc]);
+  }
 
   // Only subscribe once an image has actually errored (404 before peer pull
   // lands), sharing one module-level socket listener across all mounted images.

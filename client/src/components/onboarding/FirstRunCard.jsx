@@ -24,7 +24,10 @@ import {
   setFirstRunCardVisible,
   shouldShowFirstRunCard,
 } from '../../lib/firstRunMissions.js';
+import { DASHBOARD_LAYOUT_CHANGED } from '../../constants/events.js';
 import { safeReadSession, safeWriteSession } from '../../lib/safeStorage.js';
+import { recordManualLayoutPick } from '../../lib/timeWindow.js';
+import { setActiveDashboardLayout } from '../../services/apiDashboard.js';
 import { getSettings, updateNavDomains, updateSettings } from '../../services/apiSystem.js';
 
 const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
@@ -161,6 +164,7 @@ export function MissionCard() {
     () => safeReadSession(FIRST_RUN_SESSION_KEY) === '1',
   );
   const [busy, setBusy] = useState(false);
+  const [layoutRetry, setLayoutRetry] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -208,24 +212,73 @@ export function MissionCard() {
 
   useEscapeKey(visible && !busy, hideForSession);
 
-  const pickMission = (mission) => {
-    if (busy || !mission) return;
+  const activateMissionLayout = async (mission) => {
+    if (mission.layoutId) {
+      await setActiveDashboardLayout(mission.layoutId);
+      recordManualLayoutPick(mission.layoutId);
+      window.dispatchEvent(new CustomEvent(DASHBOARD_LAYOUT_CHANGED));
+    }
+    await persistChoice().catch(() => null);
+    setLayoutRetry(null);
+    hideForSession();
+    toast.success(`Showing the ${mission.label} sections. Change this in Settings → Features.`);
+    navigate(mission.to);
+  };
+
+  const retryMissionLayout = async () => {
+    if (busy || !layoutRetry) return;
+    const { mission } = layoutRetry;
     setBusy(true);
-    updateNavDomains(missionDomainMap(mission), { hideFirstRunCard: true, silent: true })
-      .then((result) => {
-        if (result?.features) {
-          publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
-        }
-        setHideSetting(true);
-        hideForSession();
-        toast.success(`Showing the ${mission.label} sections. Change this in Settings → Features.`);
-        navigate(mission.to);
-      })
-      .catch((err) => {
-        toast.error(err.message || 'Could not update those domains');
-        setBusy(false);
-        reload().catch(() => null);
-      });
+    try {
+      await activateMissionLayout(mission);
+    } catch (err) {
+      const message = err?.message || 'Could not switch dashboard layout';
+      setLayoutRetry({ mission, error: message });
+      if (!err?.toasted) {
+        toast.error(`Could not switch dashboard layout: ${message}`);
+      }
+      setBusy(false);
+    }
+  };
+
+  const continueAfterLayoutFailure = () => {
+    if (busy || !layoutRetry) return;
+    const { mission } = layoutRetry;
+    setLayoutRetry(null);
+    hideForSession();
+    navigate(mission.to);
+  };
+
+  const pickMission = async (mission) => {
+    if (busy || !mission) return;
+    if (layoutRetry?.mission.id === mission.id) {
+      await retryMissionLayout();
+      return;
+    }
+    setBusy(true);
+    setLayoutRetry(null);
+    let result;
+    try {
+      result = await updateNavDomains(missionDomainMap(mission), { silent: true });
+    } catch (err) {
+      toast.error(err.message || 'Could not update those domains');
+      setBusy(false);
+      reload().catch(() => null);
+      return;
+    }
+    if (result?.features) {
+      publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
+    }
+    try {
+      await activateMissionLayout(mission);
+    } catch (err) {
+      const message = err?.message || 'Could not switch dashboard layout';
+      setLayoutRetry({ mission, error: message });
+      if (!err?.toasted) {
+        toast.error(`${mission.label} sections updated, but switching the dashboard layout failed: ${message}`);
+      }
+      setBusy(false);
+    }
   };
 
   const exploreOnOwn = () => {
@@ -331,6 +384,36 @@ export function MissionCard() {
           );
         })}
       </div>
+
+      {layoutRetry && (
+        <div
+          role="alert"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2.5 text-xs"
+        >
+          <p className="min-w-0 flex-1 text-port-text">
+            <span className="font-medium text-port-warning">{layoutRetry.mission.label} sections are active</span>
+            {`, but switching to its dashboard layout failed (${layoutRetry.error}).`}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={retryMissionLayout}
+              disabled={busy}
+              className="rounded border border-port-warning/50 bg-port-warning/20 px-2.5 py-1 font-medium text-white transition-colors hover:bg-port-warning/30 disabled:opacity-50"
+            >
+              Retry layout
+            </button>
+            <button
+              type="button"
+              onClick={continueAfterLayoutFailure}
+              disabled={busy}
+              className="rounded border border-port-border bg-port-card px-2.5 py-1 font-medium text-gray-200 transition-colors hover:border-port-accent hover:text-white disabled:opacity-50"
+            >
+              Continue anyway
+            </button>
+          </div>
+        </div>
+      )}
 
       <EssentialSetupChecklist />
 
