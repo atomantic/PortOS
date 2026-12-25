@@ -407,7 +407,7 @@ const MAX_STATUS_REFRESH_PER_RUN = 20;
 export async function refreshOpenPullRequestStatus(account, env, { now = Date.now() } = {}) {
   const cutoff = new Date(now - STATUS_REFRESH_MS).toISOString();
   const { rows } = await query(
-    `SELECT * FROM github_notifications WHERE account_id = $1 AND state = 'open' AND NOT suspect
+    `SELECT * FROM github_notifications WHERE account_id = $1 AND state = 'open'
        AND subject_type IN ('PullRequest', 'Issue')
        AND COALESCE(evidence->>'subjectState', 'open') = 'open'
        AND (COALESCE(evidence->>'statusCheckedAt', '') < $2
@@ -433,7 +433,9 @@ export async function refreshOpenPullRequestStatus(account, env, { now = Date.no
     const audienceMoved = reviewAudience && (row.evidence?.reviewAudience?.audience ?? null) !== reviewAudience.audience;
     const finished = Boolean(subject) && ['merged', 'closed'].includes(status.subjectState);
     const moved = Boolean(subject) && ['subjectState', 'subjectDraft', 'mergeState'].some((key) => (row.evidence?.[key] ?? null) !== status[key]);
-    // A hand-off keeps its decision: its resolve task reports back on it.
+    // A hand-off keeps its decision: its resolve task reports back on it. A
+    // suspect thread is re-read too: a closed or merged subject is finished
+    // whatever its content, and nothing else about it changes.
     const finish = finished && row.decision !== 'handed-off';
     if (finish) Object.assign(status, { rule: 'finished-thread' });
     // Only the status keys change, and only on the row as read.
