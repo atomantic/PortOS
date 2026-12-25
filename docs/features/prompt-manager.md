@@ -40,7 +40,7 @@ Templates use Mustache-like syntax:
 ## UI
 
 - `/prompts` opens Stages by default. Use the Variables tab to open its editor.
-- **Preview** compiles the selected stage with its configured saved variables. Pass `testData` to `POST /api/prompts/:stage/preview` when previewing with custom inputs.
+- **Preview** compiles the selected stage's last saved template with its configured saved variables — save template edits first for them to appear in the preview. Pass `testData` to `POST /api/prompts/:stage/preview` when previewing with custom inputs.
 - Edit `{{variable}}` references directly in the template editor; **Variables Used** displays the stage's configured variable keys.
 
 To see what an agent's assembled prompt costs, use `npm run measure:agent-prompt` ([development scripts](../internal/DEVELOPMENT_SCRIPTS.md#agent-prompt-measurement)).

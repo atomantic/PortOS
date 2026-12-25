@@ -186,7 +186,7 @@ export default function ModelAbuseGuardPanel() {
         </details>
         {statusError && <p role="alert" className="text-xs text-port-warning">Could not read the guard status.{guardStatus ? ' This page shows the last reading.' : ''}</p>}
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={loadGuardStatus} disabled={installing} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs border border-port-border text-port-text hover:border-port-accent rounded flex items-center gap-1 disabled:opacity-50">
+          <button type="button" onClick={loadGuardStatus} disabled={installing} className="port-btn port-btn-secondary px-2.5 py-1 pointer-coarse:min-h-11 text-xs flex items-center gap-1 disabled:opacity-50">
             <RefreshCw size={12} /> Refresh status
           </button>
           {overallReady ? (

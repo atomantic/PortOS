@@ -134,9 +134,9 @@ export default function ProviderFallbacks() {
               </div>
               <div className="ml-auto flex gap-1">
                 <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}
-                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-text-muted hover:text-port-text disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
+                  className="port-btn port-btn-secondary inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === entries.length - 1} onClick={() => move(i, 1)}
-                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-text-muted hover:text-port-text disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
+                  className="port-btn port-btn-secondary inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => update(entries.filter((_, at) => at !== i))}
                   className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
               </div>
@@ -153,7 +153,7 @@ export default function ProviderFallbacks() {
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={add} disabled={!providers.length}
-          className="inline-flex items-center gap-1.5 rounded border border-port-border px-3 py-2 text-sm text-port-text hover:border-port-accent disabled:opacity-50">
+          className="port-btn port-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-sm disabled:opacity-50">
           <Plus size={14} aria-hidden="true" /> Add step
         </button>
         <button type="button" onClick={save} disabled={!dirty || saving}

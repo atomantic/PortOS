@@ -235,7 +235,7 @@ export default function EmbeddingsTab() {
               type="button"
               onClick={refreshModels}
               disabled={modelsLoading}
-              className="flex items-center gap-1 text-xs text-port-text-muted hover:text-port-text disabled:opacity-50"
+              className="port-btn port-btn-secondary flex items-center gap-1 px-2 py-1 text-xs disabled:opacity-50"
             >
               <RefreshCw size={12} className={modelsLoading ? 'animate-spin' : ''} />
               Refresh
@@ -262,7 +262,7 @@ export default function EmbeddingsTab() {
               <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
               <span>
                 No installed embedding models detected on {provider}. Install one in{' '}
-                <Link to="/models/llms?source=recommended" className="underline hover:text-port-warning/80">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>
+                <Link to="/models/llms?source=recommended" className="underline hover:decoration-2">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>
                 {' '}(e.g. <code className="text-port-warning">nomic-embed-text</code> on Ollama).
               </span>
             </div>
@@ -292,7 +292,7 @@ export default function EmbeddingsTab() {
             type="button"
             onClick={() => runBackfill(false)}
             disabled={provider === 'none' || saved.provider === 'none' || dirty || !!backfill}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-port-card border border-port-border hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed text-port-text text-sm rounded"
+            className="port-btn port-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Database size={14} />
             Embed missing
@@ -301,7 +301,7 @@ export default function EmbeddingsTab() {
             type="button"
             onClick={() => runBackfill(true)}
             disabled={provider === 'none' || saved.provider === 'none' || dirty || !!backfill}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-port-card border border-port-border hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed text-port-text text-sm rounded"
+            className="port-btn port-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw size={14} />
             Re-embed stale / all
@@ -310,7 +310,7 @@ export default function EmbeddingsTab() {
             <button
               type="button"
               onClick={() => { cancelRef.current = true; }}
-              className="flex items-center gap-1 px-3 py-1.5 text-sm text-port-text-muted hover:text-port-text"
+              className="port-btn port-btn-secondary flex items-center gap-1 px-3 py-1.5 text-sm"
             >
               <X size={14} />
               Cancel
