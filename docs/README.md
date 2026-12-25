@@ -10,7 +10,7 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
 - [Messages security](features/messages-security.md) and [Stacker News](features/stacker-news.md) cover comms channels and community moderation.
 - [Film implementation](internal/film-implementation.md) maps where a film's state, saves and cut handoff live.
-- [Writers Room](features/writers-room.md), [Film](features/film.md), [Blender Models](features/blender-models.md), and [HTML compositions](HTML_COMPOSITIONS.md) cover drafting and reusable assets.
+- [Writers Room](features/writers-room.md), [Film](features/film.md), [Blender Models](features/blender-models.md), [World Builder](features/world-builder.md), and [HTML compositions](HTML_COMPOSITIONS.md) cover drafting and reusable assets.
 - [HTML Pages and Code Animation benchmarks](features/html-pages.md) covers model comparisons, the task library, and creative provider policy.
 - [Catalog primitives](features/catalog-primitives.md) and [catalog ingest](features/catalog-ingest.md) cover shared creative entities.
 - [POST](features/post.md) covers cognitive practice and benchmarks. [Eidoverse Worlds](features/eidoverse.md) and [Eidoverse video](EIDOVERSE_VIDEO.md) cover private world setup, visits, and video capture. [Eidoverse world upgrades](features/eidoverse.md#updating-eidoverse-with-older-world-saves) covers updating with older saves.

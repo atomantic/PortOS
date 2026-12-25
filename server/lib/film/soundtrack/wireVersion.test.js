@@ -1,5 +1,31 @@
 import { describe, it, expect } from 'vitest';
+import { shotFinishingSchema } from '../shotEffectsValidation.js';
+import { STORY_CANON_SCHEMA_VERSIONS } from '../../schemaVersions/storyCanon.js';
 import { finishingWireVersion, soundtrackWireVersion } from './wireVersion.js';
+
+// The wire version a shot needs when only this field is set. clipVolume counts only above 1.
+// A new strict finishing field must be listed here and, when an older peer would drop it, get a line in wireVersion.js and a writersRoomWorks bump.
+const FINISHING_FIELD_VERSIONS = [
+  ['filmLook', 1],
+  ['transitionIn', 1],
+  ['transitionOut', 1],
+  ['wipeIn', 1],
+  ['wipeOut', 1],
+  ['glitches', 1],
+  ['cutEffect', 1],
+  ['screenTravel', 1],
+  ['textEffect', 9],
+  ['prompt', 1],
+  ['motionMode', 1],
+  ['motionPrompt', 1],
+  ['clipVolume', 8],
+  ['clipStartSec', 1],
+  ['speedFps', 1],
+  ['reverse', 1],
+  ['holdLastFrame', 1],
+  ['mirror', 1],
+  ['camera', 1],
+];
 
 const needs = (track) => soundtrackWireVersion({ tracks: [{ role: 'score', filename: 'a.wav' }, track] });
 
@@ -23,9 +49,27 @@ describe('soundtrackWireVersion', () => {
     expect(needs({ role: 'effects', followShots })).toBe(8);
     expect(needs({ role: 'score', takes: [{ followShots }] })).toBe(8);
   });
+});
 
-  it('reads the version from the loudest clip sound', () => {
-    expect([undefined, {}, { shots: { a: null, b: { clipVolume: 1 } } }].map(finishingWireVersion)).toEqual([1, 1, 1]);
+describe('finishingWireVersion', () => {
+  it('returns 9 for animated shot text, 8 for clip sound above 100%, and 1 otherwise', () => {
+    const textEffect = { text: 'A memory' };
+    expect(finishingWireVersion({ shots: { a: { textEffect } } })).toBe(9);
+    expect(finishingWireVersion({ shots: { a: { textEffect, clipVolume: 1.5 } } })).toBe(9);
+    expect(finishingWireVersion({ shots: { loud: { clipVolume: 2 }, titled: { textEffect } } })).toBe(9);
     expect(finishingWireVersion({ shots: { a: {}, b: { clipVolume: 1.5 } } })).toBe(8);
+    expect([undefined, {}, { shots: { a: null, b: { clipVolume: 1 } } }].map(finishingWireVersion)).toEqual([1, 1, 1]);
+    expect(finishingWireVersion({ shots: { a: null, b: 1, c: 'bad', d: [], e: { clipVolume: 1, textEffect: null, prompt: 'wide' } } })).toBe(1);
+  });
+
+  it('lists every shot finishing field so a new one cannot sync unclassified', () => {
+    const probe = (key) => (key === 'textEffect' ? { text: 'A memory' } : key === 'clipVolume' ? 1.5 : true);
+    expect(FINISHING_FIELD_VERSIONS.map(([key]) => key)).toEqual(Object.keys(shotFinishingSchema.shape));
+    for (const [key, version] of FINISHING_FIELD_VERSIONS) {
+      expect(finishingWireVersion({ shots: { a: { [key]: probe(key) } } }), key).toBe(version);
+    }
+    expect(finishingWireVersion({ shots: { a: { clipVolume: 1 } } })).toBe(1);
+    const finishingNeeds = Math.max(...FINISHING_FIELD_VERSIONS.map(([, version]) => version));
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(finishingNeeds);
   });
 });

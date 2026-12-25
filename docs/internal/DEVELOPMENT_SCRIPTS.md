@@ -76,6 +76,15 @@ Run `node scripts/eidoverse-frame-acceptance.mjs` with the Worlds and Video
 checkouts, Bun, Playwright and Chrome available. It checks the real renderer's
 frame handshake, navigation and interaction against a disposable world.
 
+[`scripts/world-builder-room-acceptance.js`](../../scripts/world-builder-room-acceptance.js)
+checks the Blender side against a real Blender in Trusted local mode. Pass
+`--executable` and `--out` (a new directory). Fixture models stand in for the
+agents' work. A reader walks to a bookcase, carries a book to the desk, reads it
+and puts it down, and the scene renders as laid out, directed, and outdoors on a
+hill. It writes an `evidence.json` verdict that checks the book in the hand
+across every cut, in sequence and with the next shot rendered on its own, and
+that everyone stands on the ground.
+
 Run `python3 -B -m unittest discover -s scripts/ml/avatarforcing` for the
 AvatarForcing motion, audio encoder, checkpoint and audio I/O regressions in
 `scripts/ml/avatarforcing/test_motion.py`,
