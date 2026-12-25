@@ -428,7 +428,7 @@ describe('ChiefOfStaff task-change subscriptions', () => {
 
     // Invalidation must request persisted health, never the legacy repair path.
     expect(api.getCosActionableInsights.mock.calls.length).toBe(insightsBefore + 1);
-    expect(api.getCosActionableInsights).toHaveBeenLastCalledWith({ cachedHealth: true, silent: true });
+    expect(api.getCosActionableInsights).toHaveBeenLastCalledWith({ cachedHealth: true, silent: true, signal: expect.any(AbortSignal) });
   });
 });
 

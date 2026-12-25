@@ -12,7 +12,7 @@ import { isPerformanceScene } from '../../../lib/musicVideoShotTiming.js';
 import { lastFailureStands, sceneAttention, selectedFrameReadiness } from '../../../lib/musicVideoSceneAttention.js';
 import useSceneClipPlayback from './useSceneClipPlayback.js';
 import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
-import TabPills, { tabButtonId } from '../../ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../../ui/TabPills.jsx';
 import SceneFrames from './SceneFrames.jsx';
 import ShotReferenceReview from '../shot/ShotReferenceReview.jsx';
 import SceneClipCoverageNotice from './SceneClipCoverageNotice.jsx';
@@ -352,7 +352,7 @@ export default function SceneCard({
                       <SceneRejectUnused scene={scene} busy={takes.busy} pending={takes.pending} onReject={actions.onRejectUnusedTakes} />
                       {/* Frames: the still this shot starts from and, optionally, the one it ends on (#11173),
                           each with its prompt and Render under it, then the tapped frame's takes. */}
-                      <div role="tabpanel" id={`mv-scene-view-${viewTabId('frames')}`} aria-labelledby={tabButtonId('mv-scene-view', viewTabId('frames'))} hidden={view !== 'frames'}>
+                      <TabPanel prefix="mv-scene-view" tabId={viewTabId('frames')} resetKey={view} hidden={view !== 'frames'}>
                         {hasMotionGuidePlace && <button type="button" aria-expanded={motionGuideOpen}
                           className="mb-2 min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border"
                           onClick={() => setMotionGuideOpen(!motionGuideOpen)}>Motion guide</button>}
@@ -380,9 +380,9 @@ export default function SceneCard({
                           assetMarks={project?.assetMarks} onMarkTake={actions.onMarkTake} onMoveTake={actions.onMoveTake} onDeleteTake={actions.onDeleteTake}
                           onCheckTake={actions.onCheckTake} checkingTakes={takes.checking} onApplyCameos={actions.onApplyCameos}
                         />
-                      </div>
+                      </TabPanel>
                       {/* Clip: the picture and its takes, where it renders and its references, the clip prompt, then Render and other ways to get a clip. */}
-                      <div role="tabpanel" id={`mv-scene-view-${viewTabId('clip')}`} aria-labelledby={tabButtonId('mv-scene-view', viewTabId('clip'))} hidden={view !== 'clip'}>
+                      <TabPanel prefix="mv-scene-view" tabId={viewTabId('clip')} resetKey={view} hidden={view !== 'clip'}>
                         <SceneVideoTakesSection
                           referenceTarget={shownReferenceLane === 'clip' ? referenceTarget : null}
                           scene={scene} project={project} layer={layer} stillPicture={stillPicture} photoFps={photoFps}
@@ -400,7 +400,7 @@ export default function SceneCard({
                           previewGlitches={activePreviewGlitches}
                           onOpenMotionGuide={hasMotionGuidePlace ? () => { setMotionGuideOpen(true); setView('frames'); } : null}
                         />
-                      </div>
+                      </TabPanel>
                     </>
                   )}
                 </div>

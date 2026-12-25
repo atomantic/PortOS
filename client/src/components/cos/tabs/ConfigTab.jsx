@@ -233,7 +233,17 @@ const getSavedDomainSelection = (config, domainId) => (
   domainId === CREATIVE_DOMAIN.id ? getCreativeAutonomyOverride(config) : getDomainMode(config, domainId)
 );
 
-export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, riggedAvatars = [] }) {
+export default function ConfigTab({
+  config,
+  onUpdate,
+  onEvaluate,
+  avatarStyle,
+  riggedAvatars = [],
+  riggedAvatarsDegraded = false,
+  riggedAvatarsError = null,
+  riggedAvatarsLoading = false,
+  onRetryRiggedAvatars,
+}) {
   const [confirmedConfig, setConfirmedConfig] = useState(config);
   const confirmedConfigRef = useRef(config);
   const [pendingConfigFields, setPendingConfigFields] = useState({});
@@ -361,17 +371,22 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       })),
   ]), [riggedAvatars]);
 
+  const riggedAvatarsUnavailable = Boolean(riggedAvatarsDegraded || riggedAvatarsError);
   // Honest coverage note for the selected value: which states the character
   // covers, what the rest fall back to — or a warning when the record the
   // saved style points at is gone.
   const selectedRiggedNote = useMemo(() => {
     if (!isRiggedAvatarStyle(formData.avatarStyle)) return null;
     const record = riggedRecordForStyle(riggedAvatars, formData.avatarStyle);
-    if (!record) return 'That animated record is no longer available — pick another avatar.';
+    if (!record) {
+      return riggedAvatarsUnavailable
+        ? 'Could not verify custom animated avatars right now — retry above or pick a built-in avatar.'
+        : 'That animated record is no longer available — pick another avatar.';
+    }
     const covered = record.coverage?.coveredStates || [];
     const fallback = record.clip ? `Other states play ${record.clip}.` : '';
     return `${coverageSummary(record.coverage)}. Covered: ${covered.join(', ') || 'none'}. ${fallback}`.trim();
-  }, [formData.avatarStyle, riggedAvatars]);
+  }, [formData.avatarStyle, riggedAvatars, riggedAvatarsUnavailable]);
 
   const handleDomainChange = (domainId, mode) => {
     if (getSavedDomainSelection(displayConfig, domainId) === mode) return Promise.resolve();
@@ -542,6 +557,25 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <ConfigRow label="Default avatar" description="Visual style used by the Chief of Staff panel." type="select" inputValue={formData.avatarStyle} options={avatarOptions} onChange={(value) => updateSetting('avatarStyle', value)} />
           <ConfigRow label="Dynamic avatar" description="Switch style based on task type, provider, or priority." type="checkbox" inputValue={formData.dynamicAvatar} onChange={(value) => updateSetting('dynamicAvatar', value)} />
         </div>
+        {riggedAvatarsUnavailable && (
+          <div role="status" aria-live="polite" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-xs text-port-text">
+            <span>
+              {riggedAvatars.length > 0
+                ? 'Custom rigged avatars could not be refreshed — showing last loaded list. Built-in styles still work.'
+                : 'Custom rigged avatars are temporarily unavailable. Built-in styles still work.'}
+            </span>
+            {onRetryRiggedAvatars && (
+              <button
+                type="button"
+                onClick={onRetryRiggedAvatars}
+                disabled={riggedAvatarsLoading}
+                className="port-btn port-btn-secondary min-h-8 shrink-0 rounded-md px-2.5 text-xs pointer-coarse:min-h-11"
+              >
+                {riggedAvatarsLoading ? 'Retrying…' : 'Retry'}
+              </button>
+            )}
+          </div>
+        )}
         {selectedRiggedNote && (
           <p className="text-xs leading-relaxed text-port-text-muted">{selectedRiggedNote}</p>
         )}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from '../lib/router/index.js';
-import { Rocket, Lightbulb, FileInput, NotebookPen } from '../components/icons';
+import { Rocket, Lightbulb, FileInput, NotebookPen, Waypoints } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -11,15 +11,16 @@ const fetchUniverses = () => listUniverseNames({ silent: true });
 // The "Start a Story" onramp (issue #1633, Phase 1). One clear front door that
 // answers "how do you want to begin?" and routes into the existing engines
 // unchanged — Story Builder (idea), Importer (existing work), Writers Room
-// (prose). It also asks the universe question up front: start fresh, or attach
-// the new story to an existing universe. The chosen universe is forwarded to
-// all three engines via `?universeId=…`.
+// (prose), and FableLoom (branching interactive). It also asks the universe
+// question up front: start fresh, or attach the new story to an existing
+// universe. The chosen universe is forwarded to all four engines via
+// `?universeId=…`.
 const MODES = [
   {
     id: 'idea',
     title: 'From an idea',
     icon: Lightbulb,
-    desc: 'Start with a seed idea and let the guided Story Builder shape it into a universe, series, and issues.',
+    desc: 'Start with a seed idea and let the guided Story Builder shape it into a universe, linear series, and issues.',
     to: '/story-builder',
     consumesUniverse: true,
   },
@@ -37,6 +38,14 @@ const MODES = [
     icon: NotebookPen,
     desc: 'Open the Writers Room and draft freely, then promote into the production pipeline when you’re ready.',
     to: '/writers-room',
+    consumesUniverse: true,
+  },
+  {
+    id: 'interactive',
+    title: 'Branching interactive story',
+    icon: Waypoints,
+    desc: 'Open FableLoom to build a branching scene-graph narrative with multiple endings that readers play through, rather than a linear series.',
+    to: '/fableloom',
     consumesUniverse: true,
   },
 ];
@@ -70,19 +79,19 @@ export default function StartStory() {
       <PageHeader
         icon={Rocket}
         title="Start a Story"
-        subtitle="How do you want to begin? Every path lands in the same place — a universe, a series, and the production pipeline — so pick whichever door fits where your story is today."
+        subtitle="How do you want to begin? Pick the door that fits your format — guided linear series, imported prose, freeform drafting, or a branching interactive FableLoom story."
       />
       <div className="flex-1 min-h-0 overflow-auto p-4">
         <div className="max-w-4xl mx-auto space-y-6">
-          {/* Universe choice, asked up front for all three modes. */}
+          {/* Universe choice, asked up front for all four modes. */}
           <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
             <fieldset className="border-0 p-0 m-0 min-w-0 space-y-3">
               <legend className="p-0">
-                <h2 className="text-sm font-semibold text-gray-200">Which universe?</h2>
+                <h2 className="text-sm font-semibold text-port-text">Which universe?</h2>
               </legend>
               {error && <ListLoadError what="universes" error={error} onRetry={retry} />}
               <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                <label className="flex items-center gap-2 text-sm text-port-text cursor-pointer">
                   <input
                     type="radio"
                     name="universe-choice"
@@ -92,7 +101,7 @@ export default function StartStory() {
                   />
                   Start fresh
                 </label>
-                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                <label className="flex items-center gap-2 text-sm text-port-text cursor-pointer">
                   <input
                     type="radio"
                     name="universe-choice"
@@ -109,7 +118,7 @@ export default function StartStory() {
                     aria-label="Existing universe"
                     value={universeId}
                     onChange={(e) => setUniverseId(e.target.value)}
-                    className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-gray-200 sm:ml-auto"
+                    className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-port-text sm:ml-auto"
                   >
                     <option value="">Select a universe…</option>
                     {namedUniverses.map((u) => (
@@ -124,8 +133,8 @@ export default function StartStory() {
             )}
           </section>
 
-          {/* The three intake modes. */}
-          <section className="grid gap-4 sm:grid-cols-3">
+          {/* The four intake modes. */}
+          <section className="grid gap-4 sm:grid-cols-2">
             {MODES.map((mode) => {
               const Icon = mode.icon;
               const attaches = attachUniverseId && mode.consumesUniverse;
@@ -142,8 +151,8 @@ export default function StartStory() {
                   }`}
                 >
                   <Icon className="w-6 h-6 text-port-accent" />
-                  <h3 className="font-semibold text-gray-100">{mode.title}</h3>
-                  <p className="text-sm text-gray-400">{mode.desc}</p>
+                  <h3 className="font-semibold text-port-text">{mode.title}</h3>
+                  <p className="text-sm text-port-text-muted">{mode.desc}</p>
                   {attaches && (
                     <p className="text-xs text-port-success">Will attach to the selected universe.</p>
                   )}

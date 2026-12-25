@@ -529,7 +529,7 @@ describe('errorHandler.js', () => {
       expect(res.status).toHaveBeenCalledWith(503);
       expect(res.json).toHaveBeenCalledWith({
         code: 'DATABASE_UNAVAILABLE',
-        error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (`npm run setup:db`), then retry.',
+        error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (npm run setup:db), then retry.',
         timestamp: expect.any(Number),
       });
       expect(errorSpy.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^🗄️ Database unavailable .* ← ${diagnostic}$`))]]);

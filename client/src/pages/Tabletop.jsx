@@ -26,7 +26,7 @@ import Banner from '../components/ui/Banner';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
-import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../components/ui/TabPills.jsx';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import toast from '../components/ui/Toast';
 import { useSocketEvent } from '../hooks/useSocketEvent';
@@ -412,7 +412,7 @@ function TabletopEditor({ id }) {
 
       {tab !== 'components' && discardPrompt}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div key={pathname} id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
+        <TabPanel key={pathname} prefix="tabletop-panel" tabId={tab} isolate={false}>
           <TabbedSectionOutlet
             label={TABS.find((t) => t.id === tab)?.label || tab}
             resetKey={tab}
@@ -425,7 +425,7 @@ function TabletopEditor({ id }) {
             {tab === 'simulate' && <TabletopSimulatePanel game={game} simulation={panel('simulation')} />}
             {tab === 'print' && <TabletopPrintPanel game={game} />}
           </TabbedSectionOutlet>
-        </div>
+        </TabPanel>
       </div>
     </div>
   );

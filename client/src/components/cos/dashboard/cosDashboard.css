@@ -31,11 +31,23 @@
 
 .cos-dashboard__stats {
   display: grid;
-  /* Wide enough for all seven tiles on one row; narrower, the row drops
-     under the status chips and the tiles wrap evenly. */
-  flex: 1 1 44rem;
+  /* Full-width row below the status pills so six stopped-state tiles align
+     evenly (3x2 on narrower containers, 6x1 on desktop) without orphan wrap. */
+  flex: 1 1 100%;
   gap: 0.5rem;
-  grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (width >= 36rem) {
+  .cos-dashboard__stats {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@container (width >= 42rem) {
+  .cos-dashboard__stats[data-running="true"] {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
 }
 
 .cos-dashboard__grid,

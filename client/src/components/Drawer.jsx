@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
 import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
-import TabPills, { tabButtonId, tabPanelId } from './ui/TabPills';
+import TabPills, { TabPanel } from './ui/TabPills';
 import { useEscLayer } from './ui/Modal';
 
 // Overlay panel for the "settings over a feature page" pattern.
@@ -175,18 +175,16 @@ export default function Drawer({
             remounts the panel on switch so each tab's scroll resets — no single
             accumulated page-length scroll. `keepTabContent` skips the remount so
             callers can keep visited tabs mounted (hidden), and resets scroll instead. */}
-        <div
+        <TabPanel
           ref={bodyRef}
           key={hasTabs && !keepTabContent ? currentTab : undefined}
-          {...(hasTabs && {
-            id: tabPanelId(tabPrefix, currentTab),
-            role: 'tabpanel',
-            'aria-labelledby': tabButtonId(tabPrefix, currentTab),
-          })}
+          prefix={tabPrefix}
+          tabId={hasTabs ? currentTab : null}
+          resetKey={currentTab}
           className={bodyClasses}
         >
           {children}
-        </div>
+        </TabPanel>
         {footer && <footer className="shrink-0 border-t border-port-border p-4">{footer}</footer>}
       </aside>
     </div>

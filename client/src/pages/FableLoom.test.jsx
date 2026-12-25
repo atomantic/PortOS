@@ -59,8 +59,8 @@ const looms = [
   },
 ];
 
-const renderPage = async () => {
-  const result = render(<MemoryRouter><FableLoom /></MemoryRouter>);
+const renderPage = async (entry = '/fableloom') => {
+  const result = render(<MemoryRouter initialEntries={[entry]}><FableLoom /></MemoryRouter>);
   await act(async () => {});
   return result;
 };
@@ -131,10 +131,16 @@ describe('FableLoom index', () => {
     expect(await screen.findByRole('heading', { name: 'Loom editor' })).toBeInTheDocument();
   });
 
-  it('shows the empty state when there are no looms', async () => {
+  it('shows the empty state when there are no looms and demotes the header CTA to secondary', async () => {
     listLooms.mockResolvedValue([]);
     await renderPage();
     await waitFor(() => expect(screen.getByText(/No branching narratives yet/)).toBeInTheDocument());
+    expect(screen.getByText('Branching narratives readers play through as a graph of scenes.')).toBeInTheDocument();
+    const headerButton = screen.getByRole('button', { name: /New loom/ });
+    const emptyButton = screen.getByRole('button', { name: /Create your first loom/ });
+    expect(headerButton.className).toContain('port-btn-secondary');
+    expect(headerButton.className).not.toContain('port-btn-primary');
+    expect(emptyButton.className).toContain('port-btn-primary');
   });
 
   it('shows a retriable error instead of the empty copy when looms fail to load', async () => {
@@ -219,6 +225,101 @@ describe('FableLoom index', () => {
       providerId: 'codex', model: 'gpt-5.6', effort: 'high',
     }, { silent: true }));
     expect(navigate).toHaveBeenCalledWith('/fableloom/loom-9/plan');
+  });
+
+  it('opens the creation form with universe preselected when launched with ?universeId= and waits for async resolution', async () => {
+    let resolveUniverses;
+    listUniverseNames.mockImplementationOnce(() => new Promise((resolve) => { resolveUniverses = resolve; }));
+    createLoom.mockResolvedValue({ id: 'loom-10' });
+    const user = userEvent.setup();
+    await renderPage('/fableloom?universeId=uni-1');
+
+    const universeSelect = await screen.findByLabelText('Universe (canon + style for AI)');
+    expect(universeSelect).toHaveValue('uni-1');
+    expect(screen.getByRole('option', { name: 'Loading requested universe (uni-1)…' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Name'), 'Echoes of Aria');
+    await user.type(screen.getByLabelText('Audience communication medium'), 'A whispered signal.');
+    expect(screen.getByRole('button', { name: 'Create loom' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Create & draft plan/ })).toBeDisabled();
+
+    await act(async () => {
+      resolveUniverses([{ id: 'uni-1', name: 'Aria Verse' }]);
+    });
+
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Aria Verse' })).toBeInTheDocument());
+    expect(universeSelect).toHaveValue('uni-1');
+    expect(screen.getByRole('button', { name: 'Create loom' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Create loom' }));
+
+    await waitFor(() => expect(createLoom).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Echoes of Aria', universeId: 'uni-1' }),
+      { silent: true },
+    ));
+  });
+
+  it('blocks submission for a stale/unknown ?universeId= until the user picks another universe or No universe', async () => {
+    createLoom.mockResolvedValue({ id: 'loom-11' });
+    const user = userEvent.setup();
+    await renderPage('/fableloom?universeId=uni-deleted');
+
+    const universeSelect = await screen.findByLabelText('Universe (canon + style for AI)');
+    expect(universeSelect).toHaveValue('uni-deleted');
+    expect(screen.getByRole('option', { name: 'Unavailable universe (uni-deleted)' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/uni-deleted.*not found/i);
+
+    await user.type(screen.getByLabelText('Name'), 'Orphan Thread');
+    await user.type(screen.getByLabelText('Audience communication medium'), 'A cracked beacon.');
+    expect(screen.getByRole('button', { name: 'Create loom' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Create & draft plan/ })).toBeDisabled();
+    expect(createLoom).not.toHaveBeenCalled();
+
+    // Explicitly choosing No universe clears the block and submits universeId: null.
+    await user.selectOptions(universeSelect, '');
+    expect(universeSelect).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create loom' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Create loom' }));
+    await waitFor(() => expect(createLoom).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Orphan Thread', universeId: null }),
+      { silent: true },
+    ));
+  });
+
+  it('keeps ?universeId= visible and blocks submission when universes fail to load until retry resolves or No universe is chosen', async () => {
+    listUniverseNames
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ id: 'uni-1', name: 'Aria Verse' }]);
+    createLoom.mockResolvedValue({ id: 'loom-12' });
+    const user = userEvent.setup();
+    await renderPage('/fableloom?universeId=uni-1');
+
+    const universeSelect = await screen.findByLabelText('Universe (canon + style for AI)');
+    expect(universeSelect).toHaveValue('uni-1');
+    expect(await screen.findByRole('option', { name: 'Unverified universe (uni-1)' })).toBeInTheDocument();
+    expect(screen.getByText(/Could not load universes/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Name'), 'Signal Lost');
+    await user.type(screen.getByLabelText('Audience communication medium'), 'A shortwave transceiver.');
+    expect(screen.getByRole('button', { name: 'Create loom' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Create & draft plan/ })).toBeDisabled();
+    expect(createLoom).not.toHaveBeenCalled();
+
+    // Retrying resolves the universe list and unblocks creation with the intended universe.
+    const universeAlert = screen.getAllByRole('alert').find((alert) => alert.textContent.includes('universes'));
+    await user.click(within(universeAlert).getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Aria Verse' })).toBeInTheDocument());
+    expect(universeSelect).toHaveValue('uni-1');
+    expect(screen.getByRole('button', { name: 'Create loom' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Create loom' }));
+    await waitFor(() => expect(createLoom).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Signal Lost', universeId: 'uni-1' }),
+      { silent: true },
+    ));
   });
 
   it('deletes a loom after inline confirmation', async () => {

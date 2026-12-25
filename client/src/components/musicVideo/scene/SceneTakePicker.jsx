@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../../icons';
 import AccessibleVideo from '../../AccessibleVideo.jsx';
 import Modal from '../../ui/Modal.jsx';
-import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import TakeReasonChips from '../../media/TakeReasonChips.jsx';
@@ -241,7 +241,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={tabPanelId(tabPrefix, activeGroup)} aria-labelledby={tabButtonId(tabPrefix, activeGroup)} className="space-y-2">
+      <TabPanel prefix={tabPrefix} tabId={activeGroup} className="space-y-2">
         {picked && (
           <div className="space-y-2 rounded border border-port-border p-2">
             {kind === 'video'
@@ -328,7 +328,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
           <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
             label={`Show more (${formatCount(items.length - shown)} left)`} />
         )}
-      </div>
+      </TabPanel>
     </Modal>
   );
 }

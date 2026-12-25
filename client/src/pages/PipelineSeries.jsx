@@ -33,7 +33,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource';
 import ArcCanvas from '../components/pipeline/ArcCanvas';
 import BibleSidebar, { STYLE_OVERRIDE_MODE_DEFAULT, STYLE_OVERRIDE_LIMIT } from '../components/pipeline/series/BibleSidebar';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { getPipelineSeries, listPipelineIssues } from '../services/apiPipeline.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { buildImporterLink } from '../lib/importerDeepLink';
@@ -352,28 +352,28 @@ export default function PipelineSeries() {
           <TabPills tabs={EDITOR_TABS} activeTab={editorTab} onChange={setEditorTab}
             ariaLabel="Series editor" controlsIdPrefix="series-editor" size="sm" />
           {/* Once visited, keep editor tabs mounted to preserve their drafts. */}
-          <div role="tabpanel" id="series-editor-editorial" aria-labelledby={tabButtonId('series-editor', 'editorial')} hidden={editorTab !== 'editorial'}>
+          <TabPanel prefix="series-editor" tabId="editorial" isolate={false} hidden={editorTab !== 'editorial'}>
             {(editorTab === 'editorial' || visitedEditorTabs.has('editorial')) && (
               <TabbedSectionOutlet label="Editorial" resetKey={`editorial:${series.id}`} fallback={<PageLoader />}>
                 <SeriesReviewPanel series={series} />
               </TabbedSectionOutlet>
             )}
-          </div>
-          <div role="tabpanel" id="series-editor-autopilot" aria-labelledby={tabButtonId('series-editor', 'autopilot')} hidden={editorTab !== 'autopilot'}>
+          </TabPanel>
+          <TabPanel prefix="series-editor" tabId="autopilot" isolate={false} hidden={editorTab !== 'autopilot'}>
             {(editorTab === 'autopilot' || visitedEditorTabs.has('autopilot')) && (
               <TabbedSectionOutlet label="Autopilot" resetKey={`autopilot:${series.id}`} fallback={<PageLoader />}>
                 <AutopilotPanel series={series} session={autopilotSession} />
               </TabbedSectionOutlet>
             )}
-          </div>
-          <div role="tabpanel" id="series-editor-branching" aria-labelledby={tabButtonId('series-editor', 'branching')} hidden={editorTab !== 'branching'}>
+          </TabPanel>
+          <TabPanel prefix="series-editor" tabId="branching" isolate={false} hidden={editorTab !== 'branching'}>
             {(editorTab === 'branching' || visitedEditorTabs.has('branching')) && (
               <TabbedSectionOutlet label="Branching" resetKey={`branching:${series.id}`} fallback={<PageLoader />}>
                 <SeriesLoomsPanel series={series} />
               </TabbedSectionOutlet>
             )}
-          </div>
-          <div role="tabpanel" id="series-editor-issues" aria-labelledby={tabButtonId('series-editor', 'issues')} hidden={editorTab !== 'issues'}>
+          </TabPanel>
+          <TabPanel prefix="series-editor" tabId="issues" isolate={false} hidden={editorTab !== 'issues'}>
             <TabbedSectionOutlet label="Issues" resetKey={`issues:${series.id}`}>
               <ArcCanvas
                 series={series}
@@ -384,7 +384,7 @@ export default function PipelineSeries() {
                 onRegisterDraftFlush={registerDraftFlush}
               />
             </TabbedSectionOutlet>
-          </div>
+          </TabPanel>
         </section>
         {sidebarCollapsed ? (
           <div className="hidden lg:block lg:col-start-1 lg:row-start-1 overflow-hidden min-w-0" />

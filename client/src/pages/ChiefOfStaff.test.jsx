@@ -773,7 +773,7 @@ describe('ChiefOfStaff tab switches', () => {
     expect(queueReads()).toBe(1);
     expect(api.getCosAgents).toHaveBeenCalledTimes(1);
     expect(api.getCosActionableInsights).toHaveBeenCalledTimes(1);
-    expect(api.getCosActionableInsights).toHaveBeenCalledWith({ cachedHealth: true, silent: true });
+    expect(api.getCosActionableInsights).toHaveBeenCalledWith({ cachedHealth: true, silent: true, signal: expect.any(AbortSignal) });
     expect(api.getProviders).toHaveBeenCalledTimes(1);
     expect(shellReads()).toEqual(shell);
   });
@@ -990,5 +990,56 @@ describe('ChiefOfStaff dashboard decisions', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(await within(decisions).findByText('Skipped task types')).toBeInTheDocument();
     expect(within(decisions).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not fetch rigged avatars on /cos/dashboard and fetches them on /cos/config', async () => {
+    const { unmount } = await renderSettledAt('dashboard');
+    expect(api.getRiggedAvatars).not.toHaveBeenCalled();
+    unmount();
+
+    await renderSettledAt('config');
+    await waitFor(() => expect(api.getRiggedAvatars).toHaveBeenCalledTimes(1));
+  });
+
+  it('surfaces HTTP 200 degraded rigged avatar responses on /cos/config with Retry while keeping built-ins usable', async () => {
+    api.getRiggedAvatars
+      .mockResolvedValueOnce({ records: [], degraded: true, reason: 'DATABASE_UNAVAILABLE' })
+      .mockResolvedValueOnce({ records: [{ id: 'image3d-1', name: 'Recovered Rig', variant: 'rigged-image3d-1', coverage: { availableClips: ['Idle'], coverageByState: { idle: { covered: true, clip: 'Idle' } }, coveredStates: ['idle'] } }] });
+    await renderSettledAt('config');
+
+    const notice = (await screen.findByText(/Custom rigged avatars are temporarily unavailable/)).closest('[role="status"]');
+    expect(notice).toBeInTheDocument();
+    const select = screen.getByRole('combobox', { name: 'Default avatar' });
+    expect([...select.options].map((option) => option.text)).toContain('Digital (SVG)');
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.getRiggedAvatars).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Custom rigged avatars are temporarily unavailable/)).not.toBeInTheDocument());
+    expect([...select.options].some((option) => option.text.includes('Recovered Rig'))).toBe(true);
+  });
+
+  it('supports desktop collapse/expand on CallRail and keeps a consistent 320px rail width across tabs', async () => {
+    localStorage.removeItem('cos-panel-collapsed');
+    const { container } = await renderSettledAt('dashboard');
+    const shell = container.querySelector('.cos-wide\\:grid');
+    expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
+    expect(shell?.className).not.toContain('24rem');
+
+    const collapseBtn = await screen.findByRole('button', { name: 'Collapse Call rail' });
+    fireEvent.click(collapseBtn);
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
+    expect(shell?.className).toContain('cos-wide:grid-cols-[0px_1fr]');
+
+    const expandBtn = screen.getByRole('button', { name: 'Expand Call rail' });
+    fireEvent.click(expandBtn);
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('false');
+    expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
+
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    await act(async () => {
+      fireEvent.click(within(nav).getByRole('link', { name: 'Tasks', exact: true }));
+    });
+    expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
+    localStorage.removeItem('cos-panel-collapsed');
   });
 });

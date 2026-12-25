@@ -8,6 +8,7 @@ import {
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
+import { TabPanel } from '../components/ui/TabPills';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import { CardGridSkeleton, StackedCardsSkeleton } from '../components/ui/TabSkeleton';
 import useMounted from '../hooks/useMounted';
@@ -724,7 +725,7 @@ export default function ApiExplorer() {
         actions={<button type="button" onClick={() => navigate('/settings/api-access')} className="text-xs text-port-accent hover:underline">API access settings</button>}
       />
       <RouteTabsHeader tabs={TABS} activeTab={tab} ariaLabel="API Explorer sections" />
-      <div role="tabpanel" aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
+      <TabPanel tabId={tab} isolate={false} aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
         <h2 id="api-explorer-panel-heading" className="sr-only">{activeTabLabel}</h2>
         <TabbedSectionOutlet label={activeTabLabel || tab} resetKey={tab}>
           {tab === 'catalog' && (
@@ -746,7 +747,7 @@ export default function ApiExplorer() {
           {tab === 'events' && <EventCatalogView />}
           {tab === 'tools' && <AgentToolsView />}
         </TabbedSectionOutlet>
-      </div>
+      </TabPanel>
     </div>
   );
 }

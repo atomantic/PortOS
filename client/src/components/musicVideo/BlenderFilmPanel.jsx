@@ -3,7 +3,7 @@ import { musicVideoFilmApi, trustImportedMusicVideoBlenderSource } from '../../s
 import toast from '../ui/Toast';
 import { FilmApiContext } from './blender/FilmApiContext.jsx';
 import { Activity, Clapperboard, FileCode, RefreshCw, Scissors, SlidersHorizontal } from '../icons';
-import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import Pill from '../ui/Pill';
 import useDrawerTab from '../../hooks/useDrawerTab.js';
 import BlenderShotsTab from './blender/BlenderShotsTab.jsx';
@@ -109,7 +109,7 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
 
       {state && (
         <>
-          <div role="tabpanel" id={tabPanelId(tabPrefix, tab)} aria-labelledby={tabButtonId(tabPrefix, tab)} className="min-w-0">
+          <TabPanel prefix={tabPrefix} tabId={tab} className="min-w-0">
             {tab === 'shots' && (
               <BlenderShotsTab blender={blender} project={project} audioUrl={audioUrl} onOpenPreview={board.openPreview} onOpenTab={setTab} selectedShotId={shotId} onShotChange={onShotChange} />
             )}
@@ -117,7 +117,7 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
             {tab === 'settings' && <BlenderSettingsTab blender={blender} />}
             {tab === 'files' && <BlenderFilesTab blender={blender} />}
             {tab === 'jobs' && <BlenderJobsTab blender={blender} />}
-          </div>
+          </TabPanel>
           {!standalone && <p className="flex min-w-0 flex-wrap items-center gap-x-2 border-t border-port-border pt-2 text-xs text-port-text-muted">
             <span className="min-w-0">Grain, gate weave, halation and tape effects are applied when the final renders. To see them over the shots now, turn on Film look in the Film (live) preview — set them in Film look.</span>
             <button type="button" className={buttonCls} onClick={() => board.goToStage('produce', FILM_LOOK_ANCHOR)}>Open Film look</button>

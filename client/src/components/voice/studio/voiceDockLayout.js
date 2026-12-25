@@ -11,11 +11,11 @@ export const VOICE_PANELS = [
   { id: 'cast', title: 'Casting', icon: Clapperboard },
 ];
 const panelIds = VOICE_PANELS.map(panel => panel.id);
-const library = split('left', 'col', [pane('voices', ['library']), pane('target', ['cast'])], [0.62, 0.38]);
+const library = split('left', 'col', [pane('voices', ['library']), pane('target', ['cast'])], [0.5, 0.5]);
 const center = split('center', 'col', [pane('timeline', ['editor']), pane('takes', ['outputs'])], [0.6, 0.4]);
 const controls = pane('right', ['controls']);
 const presets = [
-  { id: 'studio', label: 'Studio', main: 'editor', layout: split('studio', 'row', [library, center, controls], [0.21, 0.52, 0.27]) },
+  { id: 'studio', label: 'Studio', main: 'editor', layout: split('studio', 'row', [library, center, controls], [0.26, 0.47, 0.27]) },
   { id: 'shape', label: 'Shape the voice', main: 'controls', layout: split('shape', 'row', [
     split('monitor', 'col', [pane('wave', ['editor']), pane('versions', ['outputs', 'library', 'cast'])], [0.6, 0.4]), controls,
   ], [0.56, 0.44]) },

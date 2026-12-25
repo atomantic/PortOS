@@ -30,7 +30,7 @@ export default function StoryBuilder() {
         <PageHeader
           icon={Wand2}
           title="Story Builder"
-          subtitle="One guided path from idea to video — start from a seed idea or import a finished work, then review and lock each stage (aesthetic → plot arc → reader map → characters → issues) before moving on."
+          subtitle="Shape a seed idea into a universe, series arc, cast, and issues — review and lock each guided stage (aesthetic → plot arc → reader map → characters → issues) before moving into production."
         />
         <StoryBuilderIndex />
       </div>
