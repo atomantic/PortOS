@@ -7,7 +7,7 @@ import { listTracks } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { createDawSessionIfAbsent, patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { buildTrackLanes } from './importTrack.js';
-import { buildSession, sessionSummary } from './logic.js';
+import { buildSession } from './logic.js';
 
 function stableProjectId(trackId) {
   const hash = createHash('sha256').update(`daw-library-project\0${trackId}`).digest('hex');
@@ -30,9 +30,12 @@ const normalizeCodeLang = (language) => (language === 'walzer' ? 'synth' : langu
 
 export async function listDawProjects() {
   const store = await prepareDawSessionsBackend();
-  const [tracks, projects] = await Promise.all([listTracks(), store.list({ includeDeleted: true })]);
-  const known = new Set(projects.map(({ id }) => id));
-  const sessions = projects.filter(({ deleted }) => !deleted).map(sessionSummary);
+  const [tracks, sessions, allIds] = await Promise.all([
+    listTracks(),
+    store.listSummaries(),
+    store.listIds({ includeDeleted: true }),
+  ]);
+  const known = new Set(allIds);
   const codeByTrack = new Map(listCodeSongs(tracks).map(({ trackId, language }) => [trackId, normalizeCodeLang(language)]));
   const library = tracks.flatMap((track) => {
     if (known.has(stableProjectId(track.id))) return [];

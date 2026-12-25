@@ -1,14 +1,60 @@
 /** Persist machine-local DAW sessions in PostgreSQL, locking each row during mutation. */
 import { createLwwRecordDbBackend } from '../../lib/lwwRecordStore.js';
+import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { applySessionPatch, buildSession } from './logic.js';
 
-export const { list, get, create, createIfAbsent, update, remove } = createLwwRecordDbBackend({
+export const { list, listIds, get, create, createIfAbsent, update, remove } = createLwwRecordDbBackend({
   kind: 'DAW session', table: 'daw_sessions', idPrefix: 'daw-', labelColumn: 'title',
   orderBy: 'created_at', emoji: '🎛️', build: buildSession, applyPatch: applySessionPatch,
   acceptsTransactionClient: true,
 });
+
+/**
+ * Summary projection read in SQL: pulls only the 10 sessionSummary() metadata fields
+ * so large lane, clip, code, and bounce payloads never leave PostgreSQL.
+ */
+export async function listSummaries() {
+  const { rows } = await query(
+    `SELECT id,
+            title,
+            data ? 'trackId' AS "hasTrackId",
+            data->>'trackId' AS "trackId",
+            data->'bpm' AS bpm,
+            data->'bars' AS bars,
+            data->'timeSignature' AS "timeSignature",
+            CASE WHEN jsonb_typeof(data->'lanes') = 'array' THEN jsonb_array_length(data->'lanes') ELSE 0 END AS "laneCount",
+            COALESCE(
+              (
+                SELECT array_agg(kind ORDER BY first_ord)
+                FROM (
+                  SELECT elem->>'kind' AS kind, MIN(ord) AS first_ord
+                  FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(data->'lanes') = 'array' THEN data->'lanes' ELSE '[]'::jsonb END
+                  ) WITH ORDINALITY AS t(elem, ord)
+                  GROUP BY elem->>'kind'
+                ) AS lane_kinds
+              ),
+              ARRAY[]::text[]
+            ) AS kinds,
+            COALESCE(data->>'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt",
+            COALESCE(data->>'updatedAt', to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "updatedAt"
+       FROM daw_sessions WHERE deleted = FALSE ORDER BY created_at ASC`,
+  );
+  return rows.map(({ hasTrackId, trackId, ...row }) => ({
+    id: row.id,
+    title: row.title,
+    trackId: hasTrackId ? trackId : undefined,
+    bpm: row.bpm,
+    bars: row.bars,
+    timeSignature: row.timeSignature,
+    laneCount: row.laneCount,
+    kinds: row.kinds,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }));
+}
 
 /** Insert a stable import identity only inside the caller's music transaction. */
 export async function createImported(input, { client, id, archiveSha256, instanceId, artworkProvenance = [], portability = null }) {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createLwwRecordFileBackend } from '../../lib/lwwRecordStore.js';
-import { applySessionPatch, buildSession } from './logic.js';
+import { applySessionPatch, buildSession, sessionSummary } from './logic.js';
 
 const store = createLwwRecordFileBackend({
   kind: 'DAW session', filePath: join(PATHS.data, 'daw-sessions.json'), idPrefix: 'daw-', labelColumn: 'title',
@@ -11,7 +11,8 @@ const store = createLwwRecordFileBackend({
 });
 const write = createFileWriteQueue();
 
-export const { list, get } = store;
+export const { list, listIds, get } = store;
+export const listSummaries = async () => (await store.list()).map(sessionSummary);
 export const create = (input) => write(() => store.create(input));
 export const createIfAbsent = (record) => write(() => store.createIfAbsent(record));
 export const update = (id, patch) => write(() => store.update(id, patch));

@@ -7,14 +7,13 @@ import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { afterMusicCommit } from '../musicMembershipMutation.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
-import { sessionSummary } from './logic.js';
 
 const { selectBackend } = createRecordStoreBackendSelector({
   label: 'DAW sessions', loadFileBackend: () => import('./file.js'), loadDbBackend: () => import('./db.js'),
 });
 
 export async function listDawSessions() {
-  return (await (await selectBackend()).list()).map(sessionSummary);
+  return (await selectBackend()).listSummaries();
 }
 export async function getDawSession(id) {
   const session = await (await selectBackend()).get(id);
