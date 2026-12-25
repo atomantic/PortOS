@@ -2,18 +2,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Route file reads by path so getPostProgress sees sessions, the training log,
 // and memory items independently (all share the same mocked fileUtils).
-const state = { sessions: [], training: [], memoryItems: [] };
+const state = { sessions: [], training: [], memoryItems: [], morse: null, morseError: null };
 
 vi.mock('../../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   PATHS: { data: '/tmp/test-data', meatspace: '/tmp/test-meatspace' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  unreadableStoreError: (file) => Object.assign(new Error(`Unreadable JSON file: ${file}`), { code: 'UNREADABLE_STORE' }),
   readJSONFile: vi.fn((path, defaultValue) => {
     if (typeof path === 'string') {
       if (path.includes('post-sessions')) return Promise.resolve({ sessions: state.sessions });
       if (path.includes('post-training-log')) return Promise.resolve({ entries: state.training });
       if (path.includes('memory-items')) return Promise.resolve({ items: state.memoryItems });
+      if (path.includes('post-morse-progress')) {
+        if (state.morseError) return Promise.reject(state.morseError);
+        if (state.morse !== null) return Promise.resolve(state.morse);
+      }
     }
     return Promise.resolve(defaultValue);
   }),
@@ -53,6 +58,8 @@ beforeEach(() => {
   state.sessions = [];
   state.training = [];
   state.memoryItems = [];
+  state.morse = null;
+  state.morseError = null;
   settingsState.timezone = 'UTC';
 });
 
@@ -245,7 +252,22 @@ describe('getPostProgress bucketing', () => {
     expect(p.mastery.powers).toHaveProperty('level');
     expect(p.mastery.powers).toHaveProperty('floorLevel');
     expect(p.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
+    expect(p.mastery.morse).toEqual({ level: 2, maxLevel: 41, levelSet: false });
     expect(p.mastery.delayedRecall90).toEqual({ reviews: 0, recallPct: null });
+  });
+
+  it('populates mastery.morse from post-morse-progress.json and degrades only mastery.morse to null when unreadable', async () => {
+    state.morse = { kochLevel: 11, settings: { wpm: 20 }, rounds: [] };
+    const readable = await getPostProgress({ days: 30 });
+    expect(readable.mastery.morse).toEqual({ level: 11, maxLevel: 41, levelSet: true });
+
+    state.morse = null;
+    state.morseError = new Error('corrupt post-morse-progress.json');
+    const degraded = await getPostProgress({ days: 30 });
+    expect(degraded.mastery.morse).toBeNull();
+    expect(degraded.mastery.multiplication).toHaveProperty('level');
+    expect(degraded.mastery.powers).toHaveProperty('level');
+    expect(degraded.mastery.cognitive).toBeTypeOf('object');
   });
 
   it('derives appliedNumeracy level and floorLevel from mastered difficulty rungs', async () => {

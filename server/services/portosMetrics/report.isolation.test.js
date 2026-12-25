@@ -14,6 +14,7 @@ const mock = vi.hoisted(() => ({
   getDueMemoryItems: vi.fn(),
   getRetentionReport: vi.fn(),
   getLearnMetrics: vi.fn(),
+  getMorseDifficultySummary: vi.fn(),
   getPostConfig: vi.fn(),
 }));
 
@@ -53,6 +54,9 @@ vi.mock('../meatspace/meatspacePostReview.js', async (importOriginal) => ({
 }));
 vi.mock('../meatspace/meatspacePostLearn.js', () => ({
   getLearnMetrics: mock.getLearnMetrics,
+}));
+vi.mock('../meatspace/meatspacePostMorse.js', () => ({
+  getMorseDifficultySummary: mock.getMorseDifficultySummary,
 }));
 vi.mock('../meatspace/postConfig.js', () => ({
   getPostConfig: mock.getPostConfig,
@@ -105,6 +109,7 @@ const DEFAULT_POST_CONFIG = {
   },
   memory: { enabled: true },
   learn: { enabled: true },
+  morse: { enabled: true },
 };
 
 describe('getPortosMetricsReport — sub-store isolation and strict history sharing', () => {
@@ -125,6 +130,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     mock.getDueMemoryItems.mockResolvedValue([{ id: 'mem-1' }]);
     mock.getRetentionReport.mockResolvedValue({ retentionPct: 88, trackedCount: 2, dueCount: 0, skills: [] });
     mock.getLearnMetrics.mockResolvedValue(SAMPLE_LEARN);
+    mock.getMorseDifficultySummary.mockResolvedValue({ level: 7, maxLevel: 41, levelSet: true });
     mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
   });
 
@@ -212,6 +218,25 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.difficulty.cognitive['go-no-go']).toMatchObject({ status: 'disabled', level: 0 });
     expect(report.post.learning.difficulty.cognitive.flanker).toMatchObject({ status: 'disabled', level: 0 });
     expect(report.post.learning.difficulty.cognitive['n-back']).toMatchObject({ status: 'ok', level: 0 });
+    expect(report.post.learning.difficulty.morse).toEqual({ status: 'ok', level: 7, maxLevel: 41, levelSet: true });
+  });
+
+  it('degrades only difficulty.morse when getMorseDifficultySummary rejects without failing other metrics', async () => {
+    mock.getMorseDifficultySummary.mockRejectedValue(new Error('corrupt post-morse-progress.json'));
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.post.learning.status).toBe('ok');
+    expect(report.post.learning.difficulty.morse).toEqual({
+      status: 'unavailable',
+      reason: 'morse-progress-read-failed',
+      level: null,
+      maxLevel: null,
+      levelSet: null,
+    });
+    expect(report.post.learning.difficulty.multiplication).toMatchObject({ status: 'ok', level: 0 });
+    expect(report.post.learning.memory).toMatchObject({ status: 'ok', items: 1 });
+    expect(report.daily).toHaveLength(30);
   });
 
   it('respects Practice Plan topic switches and per-drill progressive switches even with retained history', async () => {
