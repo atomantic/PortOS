@@ -195,11 +195,11 @@ describe('FirstRunCard mission domain writes', () => {
       models: false,
       identity: true,
       'brain-training': false,
-    }, { hideFirstRunCard: true, silent: true });
+    }, { silent: true });
     expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
     expect(mock.setActiveDashboardLayout).toHaveBeenCalledWith('daily-focus');
+    expect(mock.updateSettings).toHaveBeenCalledWith({ [FIRST_RUN_HIDE_SETTING]: true }, { silent: true });
     expect(toast.success).toHaveBeenCalledWith('Showing the Personal knowledge sections. Change this in Settings → Features.');
-    expect(mock.updateSettings).not.toHaveBeenCalled();
   });
 
   it('scopes navDomains for Creative studio, activates the studio layout, records manual pick, and emits DASHBOARD_LAYOUT_CHANGED', async () => {
@@ -224,8 +224,9 @@ describe('FirstRunCard mission domain writes', () => {
         models: true,
         identity: false,
         'brain-training': false,
-      }, { hideFirstRunCard: true, silent: true });
+      }, { silent: true });
       expect(mock.setActiveDashboardLayout).toHaveBeenCalledWith('studio');
+      expect(mock.updateSettings).toHaveBeenCalledWith({ [FIRST_RUN_HIDE_SETTING]: true }, { silent: true });
       expect(onLayoutChanged).toHaveBeenCalledTimes(1);
       const storageKeys = Array.from({ length: localStorage.length }, (_, idx) => localStorage.key(idx));
       const userPickKey = storageKeys.find((key) => key?.startsWith('dashboard:userPick:'));
@@ -305,6 +306,65 @@ describe('FirstRunCard mission domain writes', () => {
       expect(router.state.location.pathname).toBe('/start-story');
     });
     expect(mock.updateNavDomains).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces partial failure when layout activation fails and retries layout without reapplying navDomains', async () => {
+    mock.setActiveDashboardLayout.mockRejectedValueOnce(new Error('layout write failed'));
+    const onLayoutChanged = vi.fn();
+    window.addEventListener(DASHBOARD_LAYOUT_CHANGED, onLayoutChanged);
+    try {
+      const router = await renderCard('/');
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Creative studio/ }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/Creative studio sections are active/i);
+      expect(alert).toHaveTextContent(/layout write failed/i);
+      expect(toast.error).toHaveBeenCalledWith(
+        'Creative studio sections updated, but switching the dashboard layout failed: layout write failed',
+      );
+
+      // Card stays open on /, hideFirstRunCard is not persisted, and no layout pick/event occurred.
+      expect(router.state.location.pathname).toBe('/');
+      expect(sessionStorage.getItem(FIRST_RUN_SESSION_KEY)).toBe(null);
+      expect(mock.updateSettings).not.toHaveBeenCalled();
+      expect(onLayoutChanged).not.toHaveBeenCalled();
+      expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
+      expect(mock.setActiveDashboardLayout).toHaveBeenCalledTimes(1);
+
+      // Retry layout only retries setActiveDashboardLayout without reapplying navDomains.
+      fireEvent.click(screen.getByRole('button', { name: 'Retry layout' }));
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/start-story');
+      });
+      expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
+      expect(mock.setActiveDashboardLayout).toHaveBeenCalledTimes(2);
+      expect(mock.setActiveDashboardLayout).toHaveBeenLastCalledWith('studio');
+      expect(onLayoutChanged).toHaveBeenCalledTimes(1);
+      expect(mock.updateSettings).toHaveBeenCalledWith({ [FIRST_RUN_HIDE_SETTING]: true }, { silent: true });
+      expect(sessionStorage.getItem(FIRST_RUN_SESSION_KEY)).toBe('1');
+    } finally {
+      window.removeEventListener(DASHBOARD_LAYOUT_CHANGED, onLayoutChanged);
+    }
+  });
+
+  it('allows continuing without reapplying settings after a layout activation failure', async () => {
+    mock.setActiveDashboardLayout.mockRejectedValueOnce(new Error('layout service unavailable'));
+    const router = await renderCard('/');
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Creative studio/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/layout service unavailable/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue anyway' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/start-story');
+    });
+    expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
+    expect(mock.setActiveDashboardLayout).toHaveBeenCalledTimes(1);
+    expect(mock.updateSettings).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(FIRST_RUN_SESSION_KEY)).toBe('1');
   });
 });
 

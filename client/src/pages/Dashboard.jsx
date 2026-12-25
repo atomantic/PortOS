@@ -682,6 +682,7 @@ export default function Dashboard() {
               layoutName={activeLayout?.name}
               menuHost={dockMenuHost}
               visibleWidgets={visibleWidgets}
+              isFiltered={hiddenByDomainWidgets.length > 0}
               renderWidget={renderWidget}
             />
           </Suspense>
