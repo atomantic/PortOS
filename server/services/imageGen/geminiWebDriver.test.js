@@ -112,6 +112,7 @@ function fakeGeminiImage({
     goto: async () => { log.gotos += 1; },
     url: () => url,
     isClosed: () => log.closed,
+    getByText: () => ({ filter: () => ({ evaluateAll: async () => null }) }),
     locator: () => ({ last: () => latestAnswer }),
     getByRole: (role, { name } = {}) => {
       if (role === 'dialog') return makeControl('dialog');

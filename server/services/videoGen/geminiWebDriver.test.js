@@ -10,7 +10,7 @@ const { closeGeminiWebSession, GEMINI_WEB_TOOLS, renderOnGeminiWeb, waitForMedia
 // Just enough of a Playwright page to stand in for the Gemini composer. Each test
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
 function fakeGemini({
-  consent = false, uploadClickFails = false, retryButton = true, stopButton = false, multiple = true, rejectsFiles = false,
+  limit = null, consent = false, uploadClickFails = false, retryButton = true, stopButton = false, multiple = true, rejectsFiles = false,
   hiddenChip = false, chipActivates = true, chipPressed = null, chipLabels = null, optionSticks = true,
   url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' },
 } = {}) {
@@ -76,6 +76,7 @@ function fakeGemini({
     goto: async () => { log.gotos += 1; },
     url: () => url,
     isClosed: () => log.closed,
+    getByText: () => ({ filter: () => ({ evaluateAll: async () => limit?.(log) ?? null }) }),
     locator: () => ({ last: () => latestAnswer }),
     getByRole: (role, { name } = {}) => {
       if (role === 'button' && name instanceof RegExp && name.test('Stop response')) return stop;
@@ -126,6 +127,30 @@ const render = (fake, extra = {}) => renderOnGeminiWeb({
 });
 
 describe('renderOnGeminiWeb', () => {
+  it('recognizes a blocked composer before opening tools or inserting the prompt', async () => {
+    const fake = fakeGemini({ limit: () => ({ clock: '11:35 AM', seconds: 500 }) });
+    await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_QUOTA_EXHAUSTED', status: 429 });
+    expect(fake.log.clicks).toEqual([]);
+    expect(fake.log.typed).toBe('');
+  });
+
+  it('stops at the upload menu before the disabled item can time out or send', async () => {
+    const fake = fakeGemini({ limit: log => log.clicks.at(-1) === 'Upload & tools' && log.clicks.includes('Create video')
+      ? { clock: '11:35 AM', seconds: 500 } : null });
+    await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_QUOTA_EXHAUSTED', status: 429 });
+    expect(fake.log.clicks).not.toContain('uploader');
+    expect(fake.log.typed).toBe('');
+    expect(sends(fake.log)).toBe(0);
+    expect(fake.log.closed).toBe(true);
+  });
+
+  it('reports a late quota banner instead of an attachment timeout', async () => {
+    const fake = fakeGemini({ uploadClickFails: true, limit: log => log.clicks.includes('uploader')
+      ? { clock: '11:35 AM', seconds: 500 } : null });
+    await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_QUOTA_EXHAUSTED' });
+    expect(sends(fake.log)).toBe(0);
+  });
+
   it('attaches, sends once, waits through the holding answer, and saves the clip', async () => {
     const fake = fakeGemini({ answers: [
       { responded: false },
@@ -189,6 +214,13 @@ describe('renderOnGeminiWeb', () => {
     const fake = fakeGemini({ answers: [{ responded: true, mediaUrl: null, text: '', image: true, finished: true }] });
     await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_NO_VIDEO' });
     expect(sends(fake.log)).toBe(1);
+  });
+
+  it('recognizes a blocked composer before opening tools or inserting the prompt', async () => {
+    const fake = fakeGemini({ limit: () => ({ clock: '11:35 AM', seconds: 500 }) });
+    await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_QUOTA_EXHAUSTED', status: 429 });
+    expect(fake.log.clicks).toEqual([]);
+    expect(fake.log.typed).toBe('');
   });
 
   it('stops at the upload terms without agreeing, sending or closing the tab', async () => {
