@@ -187,6 +187,71 @@ describe('HistoryPage list resources (#12171)', () => {
     expect(within(select).getByRole('option', { name: 'No actions available' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Action History' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('No history entries')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('refreshes stats after a delete and ignores a second click while that delete is in flight', async () => {
+    api.getHistory.mockResolvedValue({
+      total: 1,
+      entries: [{ id: 'example-1', action: 'start', success: true, timestamp: '2026-08-20T00:00:00Z' }],
+    });
+    api.getHistoryStats
+      .mockResolvedValueOnce({ total: 1, successRate: 100, last24h: 1, byAction: { start: 1 } })
+      .mockResolvedValueOnce({ total: 0, successRate: 100, last24h: 0, byAction: {} });
+    let resolveDelete;
+    api.deleteHistoryEntry.mockImplementation(() => new Promise((resolve) => { resolveDelete = resolve; }));
+    renderHistory();
+
+    const total = (await screen.findByText('Total Actions')).parentElement;
+    expect(within(total).getByText('1')).toBeInTheDocument();
+    const remove = screen.getByRole('button', { name: /^Delete start entry/ });
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+    expect(api.deleteHistoryEntry).toHaveBeenCalledExactlyOnceWith('example-1');
+    expect(remove).toBeDisabled();
+
+    resolveDelete({ success: true });
+    await waitFor(() => expect(api.getHistoryStats).toHaveBeenCalledTimes(2));
+    expect(within(total).getByText('0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete start entry/ })).not.toBeInTheDocument();
+  });
+
+  it('does not refresh stats when a delete fails', async () => {
+    api.getHistory.mockResolvedValue({
+      total: 1,
+      entries: [{ id: 'example-1', action: 'start', success: true, timestamp: '2026-08-20T00:00:00Z' }],
+    });
+    api.deleteHistoryEntry.mockRejectedValueOnce(new Error('nope'));
+    renderHistory();
+
+    const remove = await screen.findByRole('button', { name: /^Delete start entry/ });
+    await waitFor(() => expect(api.getHistoryStats).toHaveBeenCalledTimes(1));
+    fireEvent.click(remove);
+    await waitFor(() => expect(remove).toBeEnabled());
+    expect(api.deleteHistoryEntry).toHaveBeenCalledOnce();
+    expect(api.getHistoryStats).toHaveBeenCalledTimes(1);
+    expect(remove).toBeInTheDocument();
+  });
+
+  it('offers clear filters only when a filter hides every history entry', async () => {
+    api.getHistoryActions.mockResolvedValue(['start']);
+    api.getHistory.mockResolvedValue({ entries: [], total: 0 });
+    const user = userEvent.setup();
+    renderHistory();
+
+    expect(await screen.findByRole('option', { name: 'start' })).toBeInTheDocument();
+    expect(screen.getByText('No history entries')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Filter by action type'), 'start');
+    expect(await screen.findByText('No history entries match these filters.')).toBeInTheDocument();
+    expect(screen.queryByText('No history entries')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('No history entries')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by action type')).toHaveValue('');
   });
 });
 
@@ -304,6 +369,8 @@ describe('HistoryPage operator ledger', () => {
     details.focus();
     await user.keyboard('{Enter}');
     expect(details).toHaveAttribute('aria-expanded', 'true');
+    expect(details).toHaveTextContent('Hide details');
+    expect(details).toHaveAttribute('aria-label', expect.stringMatching(/^Details for cos\.task\.create on Example task/));
     expect(screen.getByText(/Example failure/)).toHaveTextContent('redactedKeys');
     expect(screen.getByText('example-task')).toBeInTheDocument();
     await user.keyboard('[Space]');

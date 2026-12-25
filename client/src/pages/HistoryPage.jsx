@@ -90,6 +90,9 @@ function ProcessHistory() {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const clearRef = useSwapFocus(confirmingClear);
   const [expandedId, setExpandedId] = useState(null);
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
+  const deletingIdsRef = useRef(new Set());
+  const historyFiltered = Boolean(filter.action || filter.success);
 
   const fetchActions = useCallback(async () => {
     const list = await getHistoryActions({ silent: true });
@@ -142,13 +145,22 @@ function ProcessHistory() {
   };
 
   const handleDelete = async (id) => {
-    const result = await deleteHistoryEntry(id).catch(() => null);
-    if (result === null) return;
-    if (paged.items.some(entry => entry.id === id)) removedSinceCursorRef.current += 1;
-    paged.setItems(items => items.filter(entry => entry.id !== id), {
-      updateTotal: (total, items) => (items.some(entry => entry.id === id) ? total - 1 : total),
-    });
-    if (expandedId === id) setExpandedId(null);
+    if (deletingIdsRef.current.has(id)) return;
+    deletingIdsRef.current.add(id);
+    setDeletingIds(new Set(deletingIdsRef.current));
+    try {
+      const result = await deleteHistoryEntry(id).catch(() => null);
+      if (result === null) return;
+      if (paged.items.some(entry => entry.id === id)) removedSinceCursorRef.current += 1;
+      paged.setItems(items => items.filter(entry => entry.id !== id), {
+        updateTotal: (total, items) => (items.some(entry => entry.id === id) ? total - 1 : total),
+      });
+      if (expandedId === id) setExpandedId(null);
+      loadStats();
+    } finally {
+      deletingIdsRef.current.delete(id);
+      setDeletingIds(new Set(deletingIdsRef.current));
+    }
   };
 
   const getActionIcon = (action) => {
@@ -274,7 +286,20 @@ function ProcessHistory() {
         {!paged.loaded ? (
           <LoadFailedState title="Could not load history." hint="Retry." onRetry={paged.loadMore} />
         ) : paged.items.length === 0 ? (
-          <div className="text-center py-12 text-gray-500">No history entries</div>
+          historyFiltered ? (
+            <div className="py-12 text-center text-gray-500">
+              <p>No history entries match these filters.</p>
+              <button
+                type="button"
+                onClick={() => setFilter({ action: '', success: '' })}
+                className="port-btn port-btn-secondary mt-4"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            <div className="text-center py-12 text-gray-500">No history entries</div>
+          )
         ) : (
           <div className="divide-y divide-port-border">
             {paged.items.map(entry => (
@@ -318,7 +343,8 @@ function ProcessHistory() {
                       <button
                         type="button"
                         onClick={() => handleDelete(entry.id)}
-                        className="relative z-10 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
+                        disabled={deletingIds.has(entry.id)}
+                        className="relative z-10 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded disabled:opacity-50"
                         title="Delete entry"
                         aria-label={`Delete ${entry.action} entry from ${formatTime(entry.timestamp)}`}
                       >
