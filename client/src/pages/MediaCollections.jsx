@@ -25,6 +25,7 @@ import {
 } from '../lib/mediaCollectionList';
 import { formatCount, middleTruncate } from '../lib/formatters';
 import MediaImage from '../components/MediaImage';
+import ApplePhotosImport from '../components/media/ApplePhotosImport';
 import SyncBadge from '../components/sync/SyncBadge';
 import { useSyncIntegrity, syncBadgeStatus } from '../hooks/useSyncIntegrity';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -380,6 +381,7 @@ export default function MediaCollections() {
             Select collections
           </button>
         )}
+        <ApplePhotosImport />
       </div>
 
       {selecting && (

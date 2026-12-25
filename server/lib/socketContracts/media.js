@@ -52,6 +52,11 @@ export const MEDIA_SOCKET_CONTRACTS = {
     summary: 'A media examination was saved; reconcile history without exposing prompt content.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'media:apple-photos:changed': {
+    direction: 'server-to-client',
+    summary: 'An Apple Photos album import started, moved on or finished; refresh its status.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'media:collection-primary:changed': {
     direction: 'server-to-client',
     summary: 'A collection consolidation started or finished; refresh its status.',
