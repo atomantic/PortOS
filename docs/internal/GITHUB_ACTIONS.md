@@ -335,20 +335,38 @@ public repositories and the run ends in `startup_failure`.
 ## Runtime image security (`runtime-image-security.yml`)
 
 This separate workflow inventories pinned pgvector and SuperCollider images
-on amd64 and arm64 and the Eidoverse Rapier npm pin. It publishes SBOMs,
-vulnerability reports, findings and provenance. Inspect the architecture,
-digest, recipe and identified package before changing a pin.
+on amd64 and arm64, the Umbrel pilot image (`docker/umbrel/Dockerfile`, both
+`FROM` stages pinned to one `node:26-trixie-slim@sha256` digest) on amd64,
+and the Eidoverse Rapier npm pin. It publishes SBOMs, vulnerability reports,
+findings and provenance (`runtime-image-security-<target>-<arch>`). Inspect
+the architecture, digest, recipe and identified package before changing a
+pin.
 
-Scanner errors and invalid or incomplete SBOMs fail the workflow. On
-scheduled or dispatched runs an actionable pgvector finding can fail it
+Scheduled runs, manual dispatches and fail-safe unknown diffs scan all six
+targets. Pull requests skip the heavy SuperCollider and Umbrel image builds
+unless the diff touches their respective recipe or runtime inputs
+(`docker/supercollider/**` or `server/lib/superColliderRuntime.js` for
+SuperCollider; `docker/umbrel/**` for Umbrel) or the scanner script/workflow
+(`scripts/runtime-image-security.js`,
+`.github/workflows/runtime-image-security.yml`). BuildKit layer caches for
+both built targets are saved only on default-branch non-PR runs with
+`continue-on-error: true`.
+
+Scanner errors and invalid or incomplete SBOMs fail the workflow (including
+OS distro metadata and both `deb` and `npm` package coverage for `umbrel`).
+On scheduled or dispatched runs an actionable pgvector finding can fail it
 when a high or critical fix is already in the pinned tag's newest digest.
 PRs report these findings while CI Gate remains separate. Native
 SuperCollider tests exercise the render boundary.
 
-The independent Eidoverse parent image and lock are a reported coverage
-gap. The dependency-update task checks the latest default-branch evidence.
-Missing, scanner-failed, unavailable or stale evidence is a gap, including
-a recipe mismatch or an artifact older than 14 days.
+Every `docker/*/Dockerfile` must be registered as either a scanned target or
+an explicit entry in `UNAVAILABLE_TARGETS`, and repository-owned base images
+must carry `@sha256` digest pins (enforced in
+`scripts/runtime-image-security.test.js`). The independent Eidoverse parent
+image and lock are a reported coverage gap. The dependency-update task
+checks the latest default-branch evidence. Missing, scanner-failed,
+unavailable or stale evidence is a gap, including a recipe mismatch or an
+artifact older than 14 days.
 
 ## Release workflow
 

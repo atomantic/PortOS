@@ -1,4 +1,4 @@
-FROM node:26-trixie-slim AS build
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/portos
 COPY client/package*.json client/.npmrc ./client/
@@ -7,7 +7,7 @@ RUN npm ci --prefix client --ignore-scripts && npm ci --prefix server --omit=dev
 COPY . .
 RUN node scripts/trusted-rebuilds.js server && npm run build
 
-FROM node:26-trixie-slim
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 RUN apt-get update && apt-get install -y --no-install-recommends git ffmpeg postgresql-client ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/portos
 COPY --from=build /opt/portos/package.json ./
