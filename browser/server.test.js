@@ -202,6 +202,25 @@ describe('browser Chrome supervise loop', () => {
     return current;
   }
 
+  it.each([
+    ['directly', {}, CONFIGURED_LOCATIONS.chromePath],
+    ['through LaunchServices', { platform: 'darwin', config: { ...CONFIGURED_LOCATIONS, headless: false } }, '/usr/bin/open'],
+  ])('starts Chrome %s in the time zone of the system, not in that of the Node process', async (_how, options, command) => {
+    vi.stubEnv('TZ', 'UTC');
+    vi.stubEnv('PATH', '/example/bin');
+    let cdpUp = false;
+    const session = start({ checkCdp: async () => (cdpUp ? CDP_UP : null), mkdir: async () => {}, ensureDirectory: async () => {}, ...options });
+    expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
+    vi.unstubAllEnvs();
+    cdpUp = true;
+    releasePending(session.sleeper);
+    await advanceToSuperviseSleep(session.sleeper);
+    const [spawned, , { env }] = session.spawn.mock.calls[0];
+    expect(spawned).toBe(command);
+    expect(env).toMatchObject({ PATH: '/example/bin' });
+    expect(env).not.toHaveProperty('TZ');
+  });
+
   it('relaunches within the backoff window after CDP drops and reopens the keep-alive', async () => {
     let cdpUp = true;
     const session = start({
@@ -223,7 +242,7 @@ describe('browser Chrome supervise loop', () => {
     expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
     expect(session.spawn).toHaveBeenCalledTimes(1);
     expect(session.spawn.mock.calls[0][0]).toBe(CONFIGURED_LOCATIONS.chromePath);
-    expect(session.spawn.mock.calls[0][2]).toEqual({ stdio: 'ignore' });
+    expect(session.spawn.mock.calls[0][2]).toMatchObject({ stdio: 'ignore' });
     expect(logSpy).toHaveBeenCalledWith('🔁 Relaunching Chrome (attempt 1)');
 
     cdpUp = true;

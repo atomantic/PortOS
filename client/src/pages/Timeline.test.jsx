@@ -230,6 +230,18 @@ describe('Timeline exploration', () => {
     getTimelineDay.mockReset();
   });
 
+  it('keeps the server\'s today as the last day of the field while another day loads', async () => {
+    getTimelineDay.mockImplementation(({ date }) => (date === '2025-12-31' ? new Promise(() => {}) : Promise.resolve({ ...dayPage([]), date })));
+    await renderPage('/timeline/2026-01-01');
+    const field = screen.getByLabelText('Select day');
+    expect(field).toHaveAttribute('max', '2026-01-02');
+    fireEvent.change(field, { target: { value: '2025-12-31' } });
+    await act(async () => {});
+    expect(screen.getByTestId('location')).toHaveTextContent('/timeline/2025-12-31');
+    expect(field).toHaveAttribute('max', '2026-01-02');
+    getTimelineDay.mockReset();
+  });
+
   it('expands stored details and renders only safe event links alongside Tribe links', async () => {
     const summary = 'The full stored description appears in the expanded row.';
     const people = Array.from({ length: 5 }, (_, i) => ({ name: `Person ${i + 1}` }));

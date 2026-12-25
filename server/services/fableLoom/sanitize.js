@@ -117,13 +117,8 @@ function sanitizeNode(raw) {
   };
 }
 
-// Before this moment no page showed whether a scene of a protagonist story takes typed answers, so a stored
-// "off" is a default that nobody chose.
-const ANSWERS_SETTING_SINCE = Date.parse('2026-12-24T12:59:40Z');
-
-function sanitizeEpisode(raw, participationMode = 'protagonist') {
+function sanitizeEpisode(raw, participationMode = 'protagonist', opensOldAnswers = false) {
   if (!raw || typeof raw !== 'object' || !isStr(raw.id) || !raw.id) return null;
-  const opensOldAnswers = Date.parse(raw.updatedAt) < ANSWERS_SETTING_SINCE;
   const nodes = (Array.isArray(raw.nodes) ? raw.nodes : [])
     .map(sanitizeNode)
     .filter(Boolean)
@@ -287,9 +282,9 @@ export function sanitizeLoomHeader(raw) {
   };
 }
 
-export function sanitizeLoomEpisodes(raw, participationMode) {
+export function sanitizeLoomEpisodes(raw, participationMode, opensOldAnswers = false) {
   return (Array.isArray(raw) ? raw : [])
-    .map((episode) => sanitizeEpisode(episode, participationMode))
+    .map((episode) => sanitizeEpisode(episode, participationMode, opensOldAnswers))
     .filter(Boolean)
     .slice(0, LOOM_LIMITS.EPISODES_MAX)
     .sort((a, b) => a.number - b.number || a.createdAt.localeCompare(b.createdAt));
@@ -301,7 +296,7 @@ export function sanitizeLoom(raw, { outlinesBefore = null } = {}) {
   if (!header) return null;
   const { deleted, deletedAt } = sanitizeSoftDeleteFields(raw);
   const { participationMode } = header;
-  const episodes = sanitizeLoomEpisodes(raw.episodes, participationMode)
+  const episodes = sanitizeLoomEpisodes(raw.episodes, participationMode, raw.answersSettled !== true)
     .map((episode) => settleExpandedEpisode(episode, { participationMode, before: outlinesBefore?.get(episode.id) }));
   const seriesPlan = sanitizeSeriesPlan(raw.seriesPlan, episodes);
   for (const episode of episodes) {
@@ -336,6 +331,9 @@ export function sanitizeLoom(raw, { outlinesBefore = null } = {}) {
   return {
     ...header,
     schemaVersion: 3,
+    // Releases up to v10.0.0 stored typed answers "off" in decision scenes where nobody chose it. A record
+    // without this mark comes from one of them, and older machines drop it, so its defaults are opened once.
+    answersSettled: true,
     premise: trimTo(raw.premise, LOOM_LIMITS.PREMISE_MAX),
     styleNotes: trimTo(raw.styleNotes, LOOM_LIMITS.STYLE_NOTES_MAX),
     // The loom's route pin for the play stage — which provider/model/effort

@@ -203,6 +203,8 @@ export function createChromeLauncher(deps, {
   }
 
   async function spawnChrome(chromePath, macAppBundle, args) {
+    // PM2 runs the Node processes in UTC. Chrome, also through `open`, would inherit that zone for every page.
+    const { TZ: _processZone, ...env } = process.env;
     // macOS headed mode: launch via LaunchServices (`open -na`) so Chrome owns
     // its own TCC identity. As a direct subprocess of node/PM2, Chrome inherits
     // PM2's responsibility for AppleEvents + LaunchServices calls — every shell
@@ -222,7 +224,7 @@ export function createChromeLauncher(deps, {
       // from here; the next attempt is the recovery.
       await closeBrowserViaCdp().catch(() => {});
       if (isShuttingDown() || (chromeProcess && !chromeProcess.killed)) return;
-      child = deps.spawn('/usr/bin/open', ['-na', macAppBundle, '--args', ...args], { stdio: 'ignore' });
+      child = deps.spawn('/usr/bin/open', ['-na', macAppBundle, '--args', ...args], { stdio: 'ignore', env });
       child.on('exit', (code, signal) => {
         // `open` returns ~immediately once Chrome is handed off to launchd; a
         // zero exit is not Chrome's death. Chrome-exit detection happens via the
@@ -256,7 +258,7 @@ export function createChromeLauncher(deps, {
         try { signalChrome(); } catch { /* already gone */ }
         chromeProcess = null;
       }
-      child = deps.spawn(chromePath, args, { stdio: 'ignore' });
+      child = deps.spawn(chromePath, args, { stdio: 'ignore', env });
       child.on('exit', (code) => {
         console.log(`⚠️ Chrome exited with code ${code}`);
         if (chromeProcess === child) chromeProcess = null;
