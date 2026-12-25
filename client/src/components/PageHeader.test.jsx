@@ -89,7 +89,7 @@ describe('PageHeader', () => {
     expect(cls).toContain('shrink-0');
   });
 
-  it('gives the non-compact title container flex-1 so long subtitles do not push actions left', () => {
+  it('gives the non-compact title container flex-auto so wide actions wrap instead of squeezing the heading', () => {
     render(
       <PageHeader
         title="FableLoom"
@@ -100,7 +100,8 @@ describe('PageHeader', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'FableLoom' });
     const titleRow = heading.closest('div').parentElement;
     const actionsRow = screen.getByRole('button', { name: 'New loom' }).parentElement;
-    expect(titleRow.getAttribute('class')).toContain('flex-1');
+    expect(titleRow.getAttribute('class')).toContain('flex-auto');
+    expect(titleRow.getAttribute('class')).not.toContain('flex-1');
     expect(actionsRow.getAttribute('class')).toContain('shrink-0');
   });
 

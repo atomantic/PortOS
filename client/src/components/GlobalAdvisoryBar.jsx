@@ -175,7 +175,7 @@ export default function GlobalAdvisoryBar() {
       onClick={() => setExpanded((prev) => !prev)}
       aria-expanded={showExpanded}
       aria-controls="global-advisory-queue"
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] leading-tight font-medium transition-colors port-hit-target-24 ${primaryTone.toggle}`}
+      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] leading-tight font-medium transition-colors port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-3 pointer-coarse:text-xs ${primaryTone.toggle}`}
     >
       <span>+{queued.length} more</span>
       {showExpanded
