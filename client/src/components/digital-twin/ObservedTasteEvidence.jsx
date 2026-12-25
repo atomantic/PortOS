@@ -4,6 +4,7 @@ import { getTwinEvidence, recomputeTwinEvidence } from '../../services/apiDigita
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
+import { SkeletonCard, SkeletonRegion } from '../ui/Skeleton';
 import { formatHourOfDay } from '../../lib/formatters';
 
 // Divergence badge: divergence is SIGNAL, not error — stated and observed
@@ -100,9 +101,9 @@ export default function ObservedTasteEvidence() {
 
   if (loading) {
     return (
-      <div className="bg-port-card rounded-lg border border-port-border p-6 flex items-center justify-center h-24">
-        <BrailleSpinner text="Loading evidence" />
-      </div>
+      <SkeletonRegion label="Loading observed taste evidence">
+        <SkeletonCard />
+      </SkeletonRegion>
     );
   }
 

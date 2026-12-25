@@ -43,7 +43,7 @@ describe('AutoFixMetricsWidget read states (#24036)', () => {
     mockGetAutoFixMetrics.mockReturnValue(new Promise(() => {}));
     renderWidget();
 
-    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading auto-fix metrics' })).toBeInTheDocument();
     expect(screen.queryByText(/No auto-fix activity yet/)).not.toBeInTheDocument();
   });
 

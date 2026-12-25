@@ -13,7 +13,7 @@ import {
   RefreshCw,
   Search,
 } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import SearchField from '../../ui/SearchField';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import useIncrementalWindow from '../../../hooks/useIncrementalWindow';
@@ -230,11 +230,7 @@ export default function LinksTab({ onRefresh }) {
   }, [links, buckets]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading links" cards={3} />;
   }
 
   return (

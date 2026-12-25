@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import {
   getTasteProfile,
   getTasteNextQuestion,
@@ -335,11 +335,7 @@ export default function TasteTab({ onRefresh }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading taste profile" cards={3} />;
   }
 
   // A review keeps the typed answer, so leaving the tab from there asks too.

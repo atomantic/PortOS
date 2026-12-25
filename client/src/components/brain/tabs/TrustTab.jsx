@@ -9,7 +9,7 @@ import {
   Eye,
   Settings
 } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 
 import {
@@ -60,11 +60,7 @@ export default function TrustTab() {
   }, [fetchData]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading trust log" cards={3} />;
   }
 
   return (

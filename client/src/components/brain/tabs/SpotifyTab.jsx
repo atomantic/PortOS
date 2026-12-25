@@ -6,7 +6,7 @@ import UnreadableSyncStateNotice from '../../ui/UnreadableSyncStateNotice';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Save, Loader2, Music, Link2, LogOut, RefreshCw, CheckCircle2, AlertCircle, ExternalLink, Search } from '../../icons';
 import toast from '../../ui/Toast';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { formatDateTime } from '../../../lib/formatters';
 import { useSyncSourceSettings } from '../../../hooks/useSyncSourceSettings';
 import {
@@ -201,7 +201,7 @@ export function SpotifyTab() {
   }, [playlistQuery, storedPlaylists]);
   const playlistTrackCount = storedPlaylists.reduce((total, playlist) => total + (playlist.tracks?.length || 0), 0);
 
-  if (loading) return <BrailleSpinner />;
+  if (loading) return <StackedCardsSkeleton label="Loading Spotify settings" cards={3} />;
   if (statusError && !status) return <ListLoadError what="Spotify status" error={statusError} onRetry={loadStatus} />;
 
   return (
@@ -445,7 +445,7 @@ export function SpotifyTab() {
             <p className="mt-2 whitespace-pre-line break-words text-xs">{playlists.warnings.join('\n')}</p>
           </details>
         )}
-        {auth?.hasTokens && playlistsLoading ? <BrailleSpinner /> : storedPlaylists.length > 0 ? (
+        {auth?.hasTokens && playlistsLoading ? <StackedCardsSkeleton label="Loading Spotify playlists" cards={2} /> : storedPlaylists.length > 0 ? (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
               <span>{storedPlaylists.length} playlist(s)</span>

@@ -23,19 +23,19 @@ export const PRIORITY_OPTIONS = [
 ];
 
 export const STATUS_COLORS = {
-  draft: 'text-gray-400',
+  draft: 'text-port-text-muted',
   active: 'text-port-success',
   paused: 'text-port-warning'
 };
 
 export const STATUS_BG = {
-  draft: 'bg-gray-400/10',
+  draft: 'bg-port-border/50',
   active: 'bg-port-success/10',
   paused: 'bg-port-warning/10'
 };
 
 export const PRIORITY_COLORS = {
-  LOW: 'text-gray-400',
+  LOW: 'text-port-text-muted',
   MEDIUM: 'text-port-accent',
   HIGH: 'text-port-warning',
   CRITICAL: 'text-port-error'

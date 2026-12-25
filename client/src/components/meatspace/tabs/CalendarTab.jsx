@@ -15,7 +15,7 @@ import {
   updateLifeEvent,
   removeLifeEvent,
 } from '../../../services/apiMeatspace.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { RefreshFailureNotice } from '../LoadFailureNotice';
 import { useMeatspaceResource } from '../useMeatspaceResource';
 import { IconForName } from './calendar/icons';
@@ -159,11 +159,7 @@ export default function CalendarTab() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading life calendar" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading life calendar" cards={3} />;
   }
 
   if (failed || data?.error) {

@@ -253,7 +253,7 @@ it('retries a failed stage while another stage read is still in flight', async (
   await userEvent.click(await screen.findByRole('button', { name: /Plan/ }));
   expect(await screen.findByText(/Could not load this stage's output/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /Research/ }));
-  expect(await screen.findByText('Loading stage output...')).toBeInTheDocument();
+  expect(await screen.findByRole('status', { name: 'Loading stage output' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /Plan/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Plan transcript')).toBeInTheDocument();

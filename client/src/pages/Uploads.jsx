@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import PageHeader from '../components/PageHeader';
+import EmptyState from '../components/EmptyState';
 import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw } from '../components/icons';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
@@ -267,10 +268,24 @@ export default function Uploads() {
         </div>
       )}
       {!inventoryLoaded ? null : uploads.length === 0 ? (
-        <div className="bg-port-card border border-port-border rounded-lg p-8 text-center">
-          <FolderOpen size={48} className="mx-auto mb-4 text-gray-500" />
-          <p className="text-gray-500">No files uploaded yet</p>
-          <p className="text-gray-600 text-sm mt-1">Upload files using the drop zone above</p>
+        <div className="bg-port-card border border-port-border rounded-lg">
+          <EmptyState
+            icon={FolderOpen}
+            headingLevel={2}
+            title="No files uploaded yet"
+            message="Drop files in the zone above or choose files from your computer."
+            messageClassName="max-w-md"
+            action={
+              <FilePickerButton
+                multiple
+                disabled={uploading}
+                onChange={(e) => handleFileUpload(e.target.files)}
+                className="port-btn port-btn-primary"
+              >
+                {uploading ? 'Uploading...' : 'Select Files'}
+              </FilePickerButton>
+            }
+          />
         </div>
       ) : (
         <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">

@@ -2,7 +2,7 @@ import { useState, useRef, useId, Fragment } from 'react';
 import Modal from '../../ui/Modal';
 import { Maximize2, X } from '../../icons';
 import { applyProcessAction } from '../../../services/apiCommands.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { FormField } from '../../ui/FormField';
 import ProcessLogLines, { LogStreamBadge } from '../../ui/ProcessLogLines';
 import ListLoadError from '../../ui/ListLoadError';
@@ -129,7 +129,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
   };
 
   if (loading) {
-    return <div className="text-center py-8"><BrailleSpinner text="Loading processes" /></div>;
+    return <StackedCardsSkeleton label="Loading processes" cards={3} />;
   }
 
   if (error && data === null) {

@@ -56,9 +56,9 @@ function ArrayInput({ label, value, onChange, placeholder }) {
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         rows={3}
-        className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent resize-y"
+        className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text placeholder:text-port-text-subtle focus:outline-hidden focus:border-port-accent resize-y"
       />
-      <p className="text-xs text-gray-600 mt-0.5">One per line</p>
+      <p className="text-xs text-port-text-subtle mt-0.5">One per line</p>
     </FormField>
   );
 }
@@ -164,8 +164,8 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
     }
   });
 
-  const inputCls = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent';
-  const selectCls = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
+  const inputCls = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text placeholder:text-port-text-subtle focus:outline-hidden focus:border-port-accent';
+  const selectCls = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent';
 
   return (
     <form onSubmit={handleSubmit} aria-describedby={scheduleError ? 'feature-agent-schedule-error' : undefined} className="space-y-6 max-w-3xl">
@@ -176,7 +176,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
       )}
       {/* Basic Info */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Basic Info</h2>
+        <h2 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Basic Info</h2>
         <FormField label="Name">
           <input value={form.name} onChange={e => set('name', e.target.value)} className={inputCls} placeholder="Audio Generator Guardian" required />
         </FormField>
@@ -271,31 +271,31 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
 
       {/* Goals & Constraints */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Goals & Constraints</h2>
+        <h2 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Goals & Constraints</h2>
         <ArrayInput label="Goals (success criteria)" value={form.goals} onChange={value => set('goals', value)} placeholder="All audio tests pass&#10;Generate at least 3 sample formats" />
         <ArrayInput label="Constraints (things NOT to do)" value={form.constraints} onChange={value => set('constraints', value)} placeholder="Don't modify the API contract&#10;Don't add new dependencies without approval" />
       </div>
 
       {/* AI Provider Override */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">AI Provider Override</h2>
+        <h2 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">AI Provider Override</h2>
         <AgentJobProviderFields
           data={{ providerId: form.providerId, model: form.model, effort: form.effort }}
           providers={providers}
           activeProviderId={activeProviderId}
           onChange={setAiProvider}
         />
-        <p className="text-xs text-gray-500">Leave the provider at the active default unless this agent should always use a specific coding provider, model, or reasoning effort.</p>
+        <p className="text-xs text-port-text-muted">Leave the provider at the active default unless this agent should always use a specific coding provider, model, or reasoning effort.</p>
       </div>
 
       <div className="bg-port-card border border-port-border rounded-xl p-5">
-        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Code Review</h2>
-        <p className="text-xs text-gray-500 mt-1">Choose "Merge without review" to skip review, or pick which reviewers check this agent's PRs. Unset fields use the app's default and the Code Review Defaults.</p>
+        <h2 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Code Review</h2>
+        <p className="text-xs text-port-text-muted mt-1">Choose "Merge without review" to skip review, or pick which reviewers check this agent's PRs. Unset fields use the app's default and the Code Review Defaults.</p>
         <ReviewerPolicySection taskType="feature-agent" config={reviewConfig} updating={saving} editMetadata={editReview} />
       </div>
 
       {isCreate && form.autonomyLevel !== 'standby' && (
-        <label className="flex items-start gap-2 text-sm text-gray-400">
+        <label className="flex items-start gap-2 text-sm text-port-text-muted">
           <input type="checkbox" checked={startOnCreate} onChange={event => setStartOnCreate(event.target.checked)} className="mt-1 accent-port-accent" />
           <span>Start after creating. {usingCron ? 'The first run waits for the next scheduled time.' : 'The first run will start as soon as Chief of Staff can admit it.'}</span>
         </label>

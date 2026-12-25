@@ -3,7 +3,7 @@ import { getNote } from '../../../services/apiNotes.js';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import { RefreshCw, Clock } from '../../icons';
 import { formatCount, timeAgo } from '../../../lib/formatters';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import { stripNoteFrontmatter } from '../../../lib/noteFrontmatter.js';
 
@@ -67,11 +67,7 @@ export default function LogTab({ vaultId, allNotes }) {
   }, [log]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading activity log" cards={3} />;
   }
 
   if (loadFailed) return <ListLoadError what="the activity log" onRetry={loadLog} />;

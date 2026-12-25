@@ -2,7 +2,7 @@ import MindInputCount, { overMindLimit } from './MindInputCount.jsx';
 import { useId, useState } from 'react';
 import { Database, Plus } from '../icons';
 import { createPersistentMindMemory } from '../../services/apiAgents.js';
-import BrailleSpinner from '../BrailleSpinner';
+import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import Banner from '../ui/Banner';
 import FormAlert from '../ui/FormAlert';
 
@@ -13,7 +13,7 @@ const EMPTY_MEMORY = {
 export default function PersistentMindCuratedMemories({ context, limits }) {
   const { data, loading, error, refetch } = context;
   const memories = data?.memories ?? [];
-  if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading curated memories" /></div>;
+  if (loading && !data) return <StackedCardsSkeleton label="Loading curated memories" cards={2} />;
   return (
     <div className="space-y-4">
       {error && <Banner tone="error" title="Curated memories unavailable">

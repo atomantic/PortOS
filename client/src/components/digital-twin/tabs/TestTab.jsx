@@ -11,6 +11,7 @@ import {Play,
   Wand2} from '../../icons';
 import { Link } from '../../../lib/router/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import {
   getDigitalTwinTests,
   getDigitalTwinTestHistory,
@@ -278,11 +279,7 @@ export default function TestTab({ onRefresh }) {
   const atModelLimit = selectedProviders.length >= MAX_MODELS_PER_TEST_RUN;
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading digital twin tests" cards={3} />;
   }
 
   const requiredFailures = [

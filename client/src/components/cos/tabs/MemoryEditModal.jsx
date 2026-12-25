@@ -4,6 +4,7 @@ import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import FormAlert from '../../ui/FormAlert';
 import Modal from '../../ui/Modal';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';
 import MemoryEditFields from './MemoryEditFields';
@@ -147,7 +148,11 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
 
         <form onSubmit={handleSubmit} aria-describedby={latest.error ? 'memory-edit-error' : undefined} className="space-y-4">
           {latest.error && <FormAlert id="memory-edit-error" as="p" className="text-port-error">{latest.error.message || 'Unable to refresh memory'} <button type="button" onClick={latest.refetch} className="ml-2 rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-300 hover:bg-port-border/70 focus:outline-hidden focus:ring-2 focus:ring-port-accent">Retry memory</button></FormAlert>}
-          {!loaded && !latest.error && <p role="status">Loading memory…</p>}
+          {!loaded && !latest.error && (
+            <SkeletonRegion label="Loading memory" className="py-2">
+              <SkeletonLines tone="border" widths={['w-2/3', 'w-full', 'w-5/6']} heightClass="h-3.5" />
+            </SkeletonRegion>
+          )}
           {readOnly && (
             <Banner tone="info" icon={Lock} title="Read-only Persistent Mind memory">
               Only the Persistent Mind may edit or archive its memories.

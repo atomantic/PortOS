@@ -2,7 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { Drama, Plus, Pencil, Trash2, Check, X, CheckCircle2, SlidersHorizontal } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import {
   getDigitalTwinPersonas,
   getActiveDigitalTwinPersona,
@@ -206,14 +206,10 @@ export default function PersonasTab({ onRefresh }) {
   const loadErrors = failed.map(({ what, resource }) => (
     <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
   ));
-  if (loading && failed.length > 0) return <div className="space-y-3">{loadErrors}</div>;
+  if (failed.length > 0 && loading) return <div className="space-y-3">{loadErrors}</div>;
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading personas" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading personas" cards={3} />;
   }
 
   return (

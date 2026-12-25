@@ -603,7 +603,7 @@ describe('BackupWidget status read states (#24036)', () => {
     mockGetBackupStatus.mockReturnValue(new Promise(() => {}));
     renderWidget();
 
-    expect(screen.getByText('Loading backup status...')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading backup status' })).toBeInTheDocument();
     expect(screen.queryByText('Critical')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Backup Now' })).not.toBeInTheDocument();
   });

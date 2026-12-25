@@ -4,6 +4,7 @@ import { pluralize } from '../../../lib/textUtils';
 import { todayKeyInTimezone } from '../../../lib/timezone';
 import useUserTimezone from '../../../hooks/useUserTimezone';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import LoadFailureNotice from '../LoadFailureNotice';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { FormField } from '../../ui/FormField';
@@ -47,11 +48,7 @@ export default function SubstanceLogTabShell({
   const logDate = () => pickedDate ?? todayKeyInTimezone(timezone);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading substance log" cards={3} />;
   }
 
   const isManaging = Boolean(buttons && managingButtons);

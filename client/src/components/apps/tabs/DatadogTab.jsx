@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiApps.js';
 import { RefreshCw, AlertTriangle, Clock, ExternalLink } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import EmptyState from '../../EmptyState';
+import LoadFailedState from '../../ui/LoadFailedState';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 
 import { formatDateTime } from '../../../lib/formatters';
 
@@ -12,7 +14,7 @@ const TIME_RANGES = [
   { value: '7d', label: 'Last 7 days', ms: 7 * 24 * 60 * 60 * 1000 },
 ];
 
-export default function DatadogTab({ app }) {
+export default function DatadogTab({ app, onEditApp }) {
   const [errors, setErrors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
@@ -63,13 +65,16 @@ export default function DatadogTab({ app }) {
 
   if (!configured) {
     return (
-      <div className="p-6 text-center">
-        <AlertTriangle size={32} className="mx-auto text-port-warning mb-3" />
-        <p className="text-gray-400 mb-2">DataDog monitoring is not configured for this app.</p>
-        <p className="text-gray-500 text-sm">
-          Enable DataDog in the app settings and set a Service Name and Environment.
-        </p>
-      </div>
+      <EmptyState
+        icon={AlertTriangle}
+        iconClassName="text-port-warning mb-3"
+        headingLevel={2}
+        title="DataDog monitoring is not configured for this app."
+        message="Enable DataDog in app settings and set a Service Name and Environment."
+        messageClassName="max-w-md"
+        actionLabel={onEditApp ? 'Open App Settings' : undefined}
+        onAction={onEditApp}
+      />
     );
   }
 
@@ -105,12 +110,15 @@ export default function DatadogTab({ app }) {
       </div>
 
       {loading ? (
-        <BrailleSpinner text="Fetching errors from DataDog" />
+        <StackedCardsSkeleton label="Loading DataDog errors" cards={3} />
       ) : fetchError ? (
-        <div className="p-8 text-center bg-port-card border border-port-border rounded-lg">
-          <AlertTriangle size={24} className="mx-auto text-port-error mb-2" />
-          <p className="text-port-error font-medium">Failed to fetch errors</p>
-          <p className="text-gray-500 text-sm mt-1">{fetchError.message}</p>
+        <div className="bg-port-card border border-port-border rounded-lg">
+          <LoadFailedState
+            title="Failed to fetch errors"
+            hint={fetchError.message}
+            onRetry={fetchErrors}
+            retrying={loading}
+          />
         </div>
       ) : errors.length === 0 ? (
         <div className="p-8 text-center bg-port-card border border-port-border rounded-lg">

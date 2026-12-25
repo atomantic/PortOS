@@ -5,7 +5,7 @@ import {
 } from '../ui/charts';
 import { Trash2, Plus, X, Check } from '../icons';
 import { getBodyHistory, addBodyEntry, removeBodyEntry } from '../../services/apiMeatspace.js';
-import BrailleSpinner from '../BrailleSpinner';
+import { SkeletonCard, SkeletonRegion } from '../ui/Skeleton';
 import LoadFailureNotice, { RefreshFailureNotice } from './LoadFailureNotice';
 import { useMeatspaceResource } from './useMeatspaceResource';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -120,11 +120,9 @@ export default function BodyCompChart() {
 
   if (loading) {
     return (
-      <div className="bg-port-card border border-port-border rounded-xl p-6">
-        <div className="flex justify-center py-8">
-          <BrailleSpinner text="Loading chart" />
-        </div>
-      </div>
+      <SkeletonRegion label="Loading body composition chart">
+        <SkeletonCard />
+      </SkeletonRegion>
     );
   }
 

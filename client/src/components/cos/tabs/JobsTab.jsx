@@ -13,6 +13,7 @@ import JobEditForm from '../JobEditForm';
 import { useJobActions } from '../useJobActions';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import ListLoadError from '../../ui/ListLoadError';
+import EmptyState from '../../EmptyState';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedEditors from '../../../hooks/useUnsavedEditors';
@@ -195,11 +196,16 @@ export default function JobsTab() {
 
       {jobsError && <ListLoadError what="system tasks" error={jobsError} onRetry={fetchJobs} />}
       {jobs.length === 0 ? !jobsError && (
-        <div className="bg-port-card border border-port-border rounded-lg p-8 text-center">
-          <div className="text-gray-500 mb-3">No system tasks configured.</div>
-          <p className="text-xs text-gray-600 max-w-md mx-auto">
-            System tasks let the Chief of Staff act proactively on your behalf — maintaining repositories, running health checks, processing brain ideas, and more.
-          </p>
+        <div className="bg-port-card border border-port-border rounded-lg">
+          <EmptyState
+            icon={Plus}
+            headingLevel={3}
+            title="No system tasks configured."
+            message="System tasks let the Chief of Staff act proactively on your behalf — maintaining repositories, running health checks, processing brain ideas, and more."
+            messageClassName="max-w-md"
+            actionLabel="New System Task"
+            onAction={() => setShowCreate(true)}
+          />
         </div>
       ) : (
         <div className="space-y-2">

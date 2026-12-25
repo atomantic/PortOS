@@ -49,7 +49,7 @@ export default function FeatureAgents() {
           <>
             <button
               onClick={fetchAgents}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg transition-colors"
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text hover:bg-port-border/50 rounded-lg transition-colors"
               title="Refresh" aria-label="Refresh"
             >
               <RefreshCw size={16} />
@@ -80,9 +80,9 @@ export default function FeatureAgents() {
             {loadFailed && <ListLoadError what="feature agents" onRetry={fetchAgents} />}
             {agents.length === 0 && !loadFailed ? (
               <div className="text-center py-16">
-            <Wand2 size={48} className="mx-auto text-gray-600 mb-4" />
-            <h2 className="text-lg font-medium text-gray-400 mb-2">No Feature Agents</h2>
-            <p className="text-sm text-gray-600 mb-4">
+            <Wand2 size={48} className="mx-auto text-port-text-subtle mb-4" />
+            <h2 className="text-lg font-medium text-port-text-muted mb-2">No Feature Agents</h2>
+            <p className="text-sm text-port-text-subtle mb-4">
               Create a feature agent to have a persistent AI developer iterate on a specific feature.
             </p>
             <Link

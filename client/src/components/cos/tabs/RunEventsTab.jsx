@@ -12,6 +12,7 @@ import {
 import ListLoadError from '../../ui/ListLoadError';
 import { formatCount, formatDateTime, formatRuntime, formatBytes, timeAgo } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import Banner from '../../ui/Banner';
 import Pill from '../../ui/Pill';
 import { jobStatusTone } from '../../../lib/jobStatusTone.js';
@@ -178,7 +179,7 @@ export default function RunEventsTab() {
   };
 
   if (loading && !stats && projections.length === 0) {
-    return <div className="flex items-center justify-center py-12"><BrailleSpinner text="Loading run events" /></div>;
+    return <StackedCardsSkeleton label="Loading run events" cards={3} />;
   }
 
   return (

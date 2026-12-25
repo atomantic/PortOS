@@ -16,6 +16,7 @@ import noteLinkify from '../../notes/noteLinkify.js';
 import CreateWikiPage from '../CreateWikiPage.jsx';
 import useWikiTagFilter from '../useWikiTagFilter.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
@@ -285,7 +286,9 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
         {showTags && (
           <div className="px-3 py-2 border-b border-port-border max-h-24 overflow-auto">
             {tagsStatus === 'loading' ? (
-              <p className="text-xs text-gray-500">Loading tags...</p>
+              <SkeletonRegion label="Loading tags" className="py-1">
+                <SkeletonLines tone="border" widths={['w-24', 'w-20']} heightClass="h-3" />
+              </SkeletonRegion>
             ) : tagsStatus === 'error' ? (
               <div className="flex items-center justify-between gap-2 text-xs text-gray-400">
                 <span>Could not load tags</span>

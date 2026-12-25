@@ -4,7 +4,7 @@ import {
   AlertTriangle, Bot, ClipboardCheck, ExternalLink, FileSearch, GitBranch, GitFork, GitMerge,
   GitPullRequest, Info, RefreshCw, Rocket, ScanSearch, Search, User
 } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import Banner from '../../ui/Banner';
 import CollapsibleSection from '../../ui/CollapsibleSection';
 import Pill from '../../ui/Pill';
@@ -531,7 +531,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
 
   const offersKind = kind => (data?.pullRequests || []).some(pullRequest => rowActionsFor(pullRequest).includes(kind));
 
-  if (!embedded && loading && !data) return <BrailleSpinner text="Loading pull requests" />;
+  if (!embedded && loading && !data) return <StackedCardsSkeleton label="Loading pull requests" cards={3} />;
 
   return (
     <div className="space-y-4">

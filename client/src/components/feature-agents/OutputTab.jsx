@@ -62,9 +62,9 @@ export default function OutputTab({ agent }) {
   if (!shown) {
     return (
       <div className="text-center py-16">
-        <Terminal size={48} className="mx-auto text-gray-600 mb-4" />
-        <h2 className="text-lg font-medium text-gray-400 mb-2">No Active Run</h2>
-        <p className="text-sm text-gray-600">Output will appear here when the agent is running.</p>
+        <Terminal size={48} className="mx-auto text-port-text-subtle mb-4" />
+        <h2 className="text-lg font-medium text-port-text-muted mb-2">No Active Run</h2>
+        <p className="text-sm text-port-text-subtle">Output will appear here when the agent is running.</p>
       </div>
     );
   }
@@ -72,7 +72,7 @@ export default function OutputTab({ agent }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <div className="text-sm text-gray-500">
+        <div className="text-sm text-port-text-muted">
           {agent.currentAgentId ? (
             <span className="text-port-success">Running: <Link to={agentPath(agent.currentAgentId)} className="underline">{agent.currentAgentId}</Link></span>
           ) : (
@@ -82,12 +82,12 @@ export default function OutputTab({ agent }) {
         <button
           onClick={() => loadOutput(agent.id)}
           aria-label="Refresh output"
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white hover:bg-port-border/50 rounded transition-colors"
+          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text hover:bg-port-border/50 rounded transition-colors"
         >
           <RefreshCw size={14} />
         </button>
       </div>
-      <div ref={outputRef} data-scroll-restore="off" className="bg-port-bg border border-port-border rounded-lg p-4 font-mono text-xs text-gray-300 max-h-[600px] overflow-auto whitespace-pre-wrap">
+      <div ref={outputRef} data-scroll-restore="off" className="bg-port-bg border border-port-border rounded-lg p-4 font-mono text-xs text-port-text max-h-[600px] overflow-auto whitespace-pre-wrap">
         {lines.length === 0 && 'No output yet...'}
         {/* The newline keeps the height of a blank line. */}
         {lines.map(line => <div key={entryKey(line)}>{`${line.text}\n`}</div>)}

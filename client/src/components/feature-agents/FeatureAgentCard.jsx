@@ -7,18 +7,18 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 
 export default function FeatureAgentCard({ agent, onStart, onPause, onResume, onStop, onTrigger, isPending, onDelete }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const statusColor = STATUS_COLORS[agent.status] || 'text-gray-400';
-  const statusBg = STATUS_BG[agent.status] || 'bg-gray-400/10';
-  const priorityColor = PRIORITY_COLORS[agent.priority] || 'text-gray-400';
+  const statusColor = STATUS_COLORS[agent.status] || 'text-port-text-muted';
+  const statusBg = STATUS_BG[agent.status] || 'bg-port-border/50';
+  const priorityColor = PRIORITY_COLORS[agent.priority] || 'text-port-text-muted';
 
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-5 hover:border-port-accent/30 transition-colors">
       <div className="flex items-start justify-between mb-3">
         <Link to={`/feature-agents/${agent.id}/overview`} className="flex-1 min-w-0">
-          <h2 className="text-white font-medium truncate hover:text-port-accent transition-colors">
+          <h2 className="text-port-text font-medium truncate hover:text-port-accent transition-colors">
             {agent.name}
           </h2>
-          <p className="text-sm text-gray-500 mt-1 line-clamp-2">{agent.description}</p>
+          <p className="text-sm text-port-text-muted mt-1 line-clamp-2">{agent.description}</p>
         </Link>
         <div className="flex items-center gap-2 ml-3 shrink-0">
           <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${statusColor} ${statusBg}`}>
@@ -28,7 +28,7 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mb-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-port-text-muted mb-3">
         <span>Runs: {agent.runCount || 0}</span>
         <span>Last: {timeAgo(agent.lastRunAt)}</span>
         <span>{describeFeatureAgentSchedule(agent.schedule)}</span>
@@ -37,12 +37,12 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
       {agent.goals?.length > 0 && (
         <div className="flex flex-wrap gap-1 mb-3">
           {agent.goals.slice(0, 3).map((goal, i) => (
-            <span key={i} className="text-[10px] bg-port-border/50 text-gray-400 rounded px-1.5 py-0.5 truncate max-w-[200px]">
+            <span key={i} className="text-[10px] bg-port-border/50 text-port-text-muted rounded px-1.5 py-0.5 truncate max-w-[200px]">
               {goal}
             </span>
           ))}
           {agent.goals.length > 3 && (
-            <span className="text-[10px] text-gray-600">+{agent.goals.length - 3} more</span>
+            <span className="text-[10px] text-port-text-subtle">+{agent.goals.length - 3} more</span>
           )}
         </div>
       )}

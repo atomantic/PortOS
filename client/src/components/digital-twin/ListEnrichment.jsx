@@ -15,6 +15,7 @@ import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
+import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import { FormField } from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useDraftExit from '../../hooks/useDraftExit.js';
@@ -208,11 +209,7 @@ export default function ListEnrichment({
   const Icon = config?.icon || Sparkles;
 
   if (loadingItems) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading enrichment items" cards={3} />;
   }
 
   if (itemsError) {

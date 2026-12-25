@@ -14,6 +14,7 @@ import {Archive,
   ChevronUp,
   X} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import {
   listTimeCapsuleSnapshots,
   createTimeCapsuleSnapshot,
@@ -178,11 +179,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
   const viewingTraits = traitRows(viewingSnapshot?.summary?.traits);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading time capsule" cards={3} />;
   }
 
   // A failed read must not read as "0 snapshots archived", and creating or

@@ -24,7 +24,7 @@ export default function QuietHoursFields({ windows, onChange, timezone, inputCla
 
   return (
     <section className="space-y-3 border-t border-port-border pt-4" aria-label="Quiet hours">
-      <h3 className="text-sm font-medium text-white">Quiet hours</h3>
+      <h3 className="text-sm font-medium text-port-text">Quiet hours</h3>
       <p className="text-xs text-port-text-muted">
         {timezone ? `Times use ${timezone}.` : 'Times use this instance’s timezone when saved.'}{' '}
         Overnight windows use the day they start. Running jobs finish normally, and Run Now is available during quiet hours.

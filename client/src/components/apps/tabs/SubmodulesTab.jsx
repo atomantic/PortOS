@@ -4,7 +4,7 @@ import toast from '../../ui/Toast';
 import Pill from '../../ui/Pill';
 import ListLoadError from '../../ui/ListLoadError';
 import ToggleSwitch from '../../ToggleSwitch';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { getSubmodules, updateSubmodule } from '../../../services/apiGit.js';
 import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 
@@ -159,11 +159,7 @@ export default function SubmodulesTab({ repoPath }) {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-40">
-        <BrailleSpinner text="Loading submodules" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading submodules" cards={2} />;
   }
 
   const hasUpdates = submodules.some(inUpdateAll);
