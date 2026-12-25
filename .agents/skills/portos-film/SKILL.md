@@ -160,6 +160,14 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 Paths are under `/api/writers-room/works/:id` unless written in full. `GET /api/api-docs/internal/openapi.json` lists every route.
 
 - **Library.** `GET /api/writers-room/works?status=` takes `active` (neither complete nor archived) or a comma list of work statuses. `GET /api/mood-boards/:id/usages` lists the films and other records linking a board.
+- **Add or edit credits.** `PUT .../works/:id/film/credits-shot` takes
+  `{baseDraft:{id,contentHash}, credits, shotId?, artworkImageId?}`. Omit
+  `shotId` to append. Supply it to revise the existing card. `credits` accepts
+  Music Video credits fields such as `durationSec`, `title`, `layout`, `lines`
+  (role/name), `socials` (platform/handle), and `backgroundImageId`. For a
+  custom design, upload finished PNG, JPEG, or WebP artwork to the image gallery
+  and pass the returned filename as `artworkImageId`. The response contains the
+  refreshed `work` and `shotId`. Prepare or update the cut from the new revision.
 - **Update a cut.** `POST .../film-cuts/:projectId/update` with `{draftId, contentHash, soundtrackRevision, finishingRevision?, expectedUpdatedAt}` re-prepares that timeline and answers `{project, overlaysPastEnd}`. It replaces the shots, Film Look, frame and soundtrack tracks and keeps overlays, other audio and the name. A timeline saved since `expectedUpdatedAt` answers 409; reload the cuts.
 - **Spend.** `GET .../film/spend` returns this machine's metered total by provider, plus `since`.
 - **Previous-shot frame.** `POST .../film/shots/:shotId/handoff-frame` answers 409 with a plain reason when the previous shot has no video take.

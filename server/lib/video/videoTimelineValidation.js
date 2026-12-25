@@ -16,7 +16,7 @@ import {
 } from './videoTimelineConstraints.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
-import { shotCutEffectSchema, shotGlitchSchema } from '../film/shotEffectsValidation.js';
+import { shotCutEffectSchema, shotGlitchSchema, shotTextSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 
@@ -58,6 +58,7 @@ const assetFields = (kinds) => ({
 
 // A Film cut's per-shot effects on its segment (the shared segment normalizer re-checks them).
 const segmentEffectFields = {
+  textEffect: shotTextSchema.optional(),
   cutEffect: shotCutEffectSchema.optional(),
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
   transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),

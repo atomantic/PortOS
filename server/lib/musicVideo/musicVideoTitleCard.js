@@ -339,7 +339,7 @@ function titleCardLayout(card, { width, height, measure }) {
 }
 
 /** Draw the card at song time t onto a 2D context (nothing outside its window). */
-function drawTitleCard(ctx, card, t, { width, height }) {
+export function drawTitleCard(ctx, card, t, { width, height }) {
   const alpha = titleCardAlpha(card, t);
   if (!(alpha > 0)) return false;
   const measure = (text, font) => { ctx.font = font; return ctx.measureText(text).width; };
@@ -377,14 +377,20 @@ function drawTitleCard(ctx, card, t, { width, height }) {
   }
   for (const line of lines) {
     ctx.font = line.font;
-    ctx.textAlign = line.align;
+    const characters = card.typeOnSec > 0 ? Array.from(line.text) : null;
+    const count = characters ? Math.floor(characters.length * Math.min(1, (t - card.startSec) / card.typeOnSec)) : 0;
+    if (characters && !count) continue;
+    const text = characters ? characters.slice(0, count).join('') : line.text;
+    const x = !characters || line.align === 'left' ? line.x
+      : line.x - measure(line.text, line.font) * (line.align === 'center' ? 0.5 : 1);
+    ctx.textAlign = characters ? 'left' : line.align;
     if (line.outline > 0) {
       ctx.lineWidth = line.outline;
       ctx.strokeStyle = '#141217';
-      ctx.strokeText(line.text, line.x, line.y);
+      ctx.strokeText(text, x, line.y);
     }
     ctx.fillStyle = line.fill || card.color || '#f3ead7';
-    ctx.fillText(line.text, line.x, line.y);
+    ctx.fillText(text, x, line.y);
   }
   ctx.restore();
   return true;
@@ -427,7 +433,7 @@ export const _titleCardTestHooks = Object.freeze({ titleCardAlpha, titleCardSlid
 // frames do not wait again. A timed-out face stays on the fallback for this page.
 const TITLE_CARD_FONT_WAIT_MS = 2000;
 
-export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = null } = {}) {
+export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = null, shotCards = [] } = {}) {
   const faces = Object.entries(fonts).filter(([family, src]) => typeof family === 'string' && /^data:font\/woff2;base64,[a-z0-9+/=]+$/i.test(src));
   return `(() => {
   ${titleCardAlpha.toString()}
@@ -440,7 +446,12 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
     }
   }
   let card = ${JSON.stringify(normalizeTitleCard(card)).replace(/</g, '\\u003c')};
+  const shotCards = ${JSON.stringify(shotCards).replace(/</g, '\\u003c')};
   let t = 0;
+  const atTime = (at) => {
+    t = Number(at) || 0;
+    if (shotCards.length) card = shotCards.find(({ startSec, endSec }) => t >= startSec && t < endSec) || null;
+  };
   let canvas = null;
   const UNTIL = ${typeof untilSec === 'number' && Number.isFinite(untilSec) ? untilSec : 'Infinity'};
   const showing = () => !!card && t < UNTIL && titleCardAlpha(card, t) > 0;
@@ -531,7 +542,7 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
       const wait = ready();
       return wait ? wait.then(draw) : (draw(), Promise.resolve());
     },
-    draw(at) { t = Number(at) || 0; draw(); },
+    draw(at) { atTime(at); draw(); },
     /** The current card's lines as drawn on the render frame (positions, fonts, sizes). */
     layout() {
       if (!card) return [];
@@ -547,7 +558,7 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
     if (!c || typeof c !== 'object' || typeof c.seek !== 'function' || c.__portosTitleCardWrapped) return c;
     const seek = c.seek;
     const wrapped = function(at, ...rest) {
-      t = Number(at) || 0;
+      atTime(at);
       const go = () => { draw(); return seek.call(this, at, ...rest); };
       const wait = ready();
       return wait ? wait.then(go) : go();

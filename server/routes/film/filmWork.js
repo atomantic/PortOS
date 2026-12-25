@@ -14,6 +14,7 @@ import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, filmVersionCha
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
+import { filmCreditsShotSchema } from '../../lib/film/filmCreditsValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
@@ -37,6 +38,14 @@ router.get('/works/:id/versions/:draftId/changes', asyncHandler(async (req, res)
   const query = validateRequest(filmVersionChangesQuerySchema, req.query);
   const { getFilmVersionChanges } = await import('../../services/writersRoom/film/versionChanges.js');
   res.json(await getFilmVersionChanges(req.params.id, req.params.draftId, query));
+}));
+
+router.put('/works/:id/film/credits-shot', asyncHandler(async (req, res) => {
+  const input = validateRequest(filmCreditsShotSchema, req.body);
+  const cancellation = new AbortController();
+  res.once('close', () => { if (!res.writableFinished) cancellation.abort(); });
+  const { saveFilmCreditsShot } = await import('../../services/writersRoom/filmCredits.js');
+  res.json(await saveFilmCreditsShot(req.params.id, input, cancellation.signal));
 }));
 
 router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {

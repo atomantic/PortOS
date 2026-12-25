@@ -7,6 +7,10 @@ import { request } from './apiCore.js';
 
 const enc = encodeURIComponent;
 
+export const saveFilmCreditsShot = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/credits-shot`, {
+  ...options, method: 'PUT', body: JSON.stringify(input),
+});
+
 export const getFilmSpend = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/spend`, options);
 
 export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-chapter-cut`, {

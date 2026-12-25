@@ -20,7 +20,7 @@ function addCreditsFaces() {
  * painted by the same function the final render captures. `credits` is the
  * normalized record.
  */
-export default function CreditsOutroCanvas({ credits, t, durationSec }) {
+export default function CreditsOutroCanvas({ credits, t, durationSec, width = WIDTH, height = HEIGHT }) {
   const canvasRef = useRef(null);
   const [fontsReady, setFontsReady] = useState(false);
   const [bgImage, setBgImage] = useState(null);
@@ -47,15 +47,15 @@ export default function CreditsOutroCanvas({ credits, t, durationSec }) {
   useEffect(() => {
     const ctx = canvasRef.current?.getContext?.('2d');
     if (!ctx) return;
-    drawCreditsOutro(ctx, { width: WIDTH, height: HEIGHT, t, durationSec, credits, bgImage });
-  }, [t, durationSec, credits, fontsReady, bgImage]);
+    drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage });
+  }, [t, durationSec, credits, fontsReady, bgImage, width, height]);
   const label = [credits?.title, credits?.showPerformer === false ? '' : credits?.artist].filter(Boolean).join(', performed by ');
 
   return (
     <canvas
       ref={canvasRef}
-      width={WIDTH}
-      height={HEIGHT}
+      width={width}
+      height={height}
       role="img"
       aria-label={`Credits${label ? `: ${label}` : ''}`}
       className="pointer-events-none absolute inset-0 h-full w-full"

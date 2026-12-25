@@ -80,6 +80,8 @@ const EMPTY_FINISHING = Object.freeze({
   settleShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
+const FilmCreditsEditor = lazyWithReload(() => import('./FilmCreditsEditor.jsx'));
+
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
@@ -115,7 +117,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
+  onSaveCredits = null, development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
@@ -125,6 +127,7 @@ export default function FilmWorkspace({
   const studyShots = useMemo(() => linkableShots(plan), [plan]);
   const startStudy = () => setStudying(true);
   const [reviewing, setReviewing] = useState(false);
+  const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
   // The saved clip take Refine clip is open for (#25120).
@@ -323,7 +326,12 @@ export default function FilmWorkspace({
   );
   const reviewShot = (item) => {
     select(item);
-    setReviewing(true);
+    if (item.creditsCard && onSaveCredits) {
+      setReviewing(false);
+      setCreditEditor({ shotId: item.sceneId });
+    } else {
+      setReviewing(true);
+    }
   };
   useEffect(() => {
     if (!changeRequest || reading || !ready) return;
@@ -709,6 +717,7 @@ export default function FilmWorkspace({
           posters={posters}
           onEdit={editShot}
           onAdd={disabled ? null : addShot}
+          onAddCredits={onSaveCredits ? () => setCreditEditor({}) : null}
           onMerge={disabled ? null : mergeShot}
           onRemove={disabled ? null : removeShot}
           onOpenEditor={reviewShot}
@@ -726,7 +735,10 @@ export default function FilmWorkspace({
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
-          {staleShot ? 'Choose a shot from the start of the draft.' : 'No timed shots yet.'}
+          <p>{staleShot ? 'Choose a shot from the start of the draft.' : 'No timed shots yet.'}</p>
+          {onSaveCredits && !staleShot && <button type="button" className="port-studio-btn mt-2" onClick={() => setCreditEditor({})}>
+            Add credits card
+          </button>}
         </div>
       ),
     },
@@ -755,6 +767,8 @@ export default function FilmWorkspace({
           posters={posters}
           position={playback.position}
           read={playback.read}
+          textEffect={finishing.shots[shot.sceneId]?.textEffect}
+          frameAspect={finishing.frame?.aspect}
           activeLook={activeStageLook}
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
@@ -858,7 +872,7 @@ export default function FilmWorkspace({
           effectOptions={FILM_EFFECT_OPTIONS}
           onEditShot={finishing.available ? finishing.patchShot : null}
           onMoveCut={disabled ? null : moveCut}
-          onSplitShot={disabled ? null : splitShot}
+          onSplitShot={disabled || shot.creditsCard ? null : splitShot}
           shotActions={filmShotActions({ scenes: plan.scenes, shot, onMerge: disabled ? null : mergeShot, onRemove: disabled ? null : removeShot })}
           onReorder={disabled ? null : reorderShot}
           onOpenEffects={openEffects}
@@ -1055,6 +1069,20 @@ export default function FilmWorkspace({
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
       />
+      {creditEditor && <Suspense fallback={<p role="status">Opening credits editor…</p>}>
+        <FilmCreditsEditor
+          shot={plan.scenes.find(item => item.sceneId === creditEditor.shotId)}
+          title={title}
+          frame={finishing.frame}
+          project={filmProject}
+          blocked={dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before saving credits.' : null}
+          onClose={() => setCreditEditor(null)}
+          onSave={async (input) => {
+            const savedId = await onSaveCredits({ ...input, shotId: creditEditor.shotId });
+            if (mounted.current) onView(savedId, false);
+          }}
+        />
+      </Suspense>}
       {studying && studyShots.length > 0 && <Suspense fallback={<p role="status">Opening Scene Study…</p>}>
         <FilmSceneStudy key={activeDraftId} shots={studyShots} shotId={shot?.sceneId ?? shotId} draftId={activeDraftId}
           worldStyle={worldStyle} moodBoardId={moodBoardId} development={development}

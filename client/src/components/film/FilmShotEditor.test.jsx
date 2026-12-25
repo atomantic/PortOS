@@ -311,3 +311,16 @@ it('inspects the exact pinned source frame outside the cut and returns to film t
   expect(right.currentTime).toBeCloseTo(4.999);
   expect(screen.queryByText(/Inspecting source time/)).not.toBeInTheDocument();
 });
+
+it('adds customizable type-on text as a shot effect', () => {
+  const onPatchFinishing = vi.fn();
+  renderEditor([saved(null)], { onPatchFinishing });
+  fireEvent.click(screen.getByRole('button', { name: 'Add text effect' }));
+  fireEvent.change(screen.getByLabelText('Text', { exact: true }), { target: { value: 'A memory' } });
+  fireEvent.change(screen.getByLabelText('Font'), { target: { value: 'mono' } });
+  fireEvent.change(screen.getByLabelText('Entrance', { exact: true }), { target: { value: 'type' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply text' }));
+  expect(onPatchFinishing).toHaveBeenCalledWith(shot.sceneId, {
+    textEffect: { text: 'A memory', font: 'mono', entrance: 'type', size: 70, entranceSec: 0.8, position: 'lower-left' },
+  });
+});

@@ -11,6 +11,7 @@ import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
 import WipeOverlay from '../musicVideo/WipeOverlay.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import { ScriptLines } from './FilmScriptEditor';
+import FilmShotTextOverlay from './stage/FilmShotTextOverlay.jsx';
 import FilmStagePicture from './stage/FilmStagePicture.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 
@@ -41,7 +42,7 @@ export function FilmGuidePanel() {
 
 export function FilmStagePanel({
   shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, posters, position, read, onOpenEditor,
-  activeLook, lookEnabled, onToggleLook,
+  activeLook, lookEnabled, onToggleLook, textEffect, frameAspect,
   videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
@@ -100,7 +101,7 @@ export function FilmStagePanel({
         </>
       ) : src ? (
         <>
-          <div ref={stageMediaRef} className="flex min-h-0 flex-1 flex-col">
+          <div ref={stageMediaRef} className="relative flex min-h-0 flex-1 flex-col">
             <FilmLookFrame
               look={lookEnabled ? activeLook : null}
               frame={Math.round(position.t * FILM_FPS)}
@@ -120,6 +121,8 @@ export function FilmStagePanel({
               <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
               <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
             </FilmLookFrame>
+            {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
+              clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}
           </div>
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />

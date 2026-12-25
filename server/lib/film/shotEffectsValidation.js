@@ -1,5 +1,7 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
+import { SHOT_TEXT_ENTRANCES } from './shotText.js';
+import { TITLE_CARD_FONTS, TITLE_CARD_LIMITS, TITLE_CARD_POSITIONS } from '../musicVideo/musicVideoTitleCard.js';
 import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
@@ -67,8 +69,18 @@ export const filmShotPromptSchema = z.string().superRefine((value, ctx) => {
   }
 });
 
+export const shotTextSchema = z.object({
+  text: z.string().trim().min(1).max(TITLE_CARD_LIMITS.textMax),
+  font: z.enum(TITLE_CARD_FONTS).optional(),
+  position: z.enum(TITLE_CARD_POSITIONS).optional(),
+  entrance: z.enum(SHOT_TEXT_ENTRANCES).optional(),
+  entranceSec: z.number().min(0.1).max(3).optional(),
+  size: z.number().int().min(TITLE_CARD_LIMITS.sizeMin).max(TITLE_CARD_LIMITS.sizeMax).optional(),
+}).strict();
+
 export const shotFinishingSchema = z.object({
   ...shotFinishingFields,
+  textEffect: shotTextSchema.nullable().optional(),
   // null clears it (Reset to script).
   prompt: filmShotPromptSchema.nullable().optional(),
   // A clip made from the shot's still sends the motion text in place of the full visual prompt (#25114); false/null turns it off.

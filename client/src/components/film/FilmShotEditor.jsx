@@ -1,5 +1,6 @@
 // Slide-over Film Shot Studio drawer unifying visual take picking, live cut-window offset scrubbing, timing/speed/reverse, and comparison.
 
+import FilmShotTextControls from './FilmShotTextControls.jsx';
 import { useRef, useState } from 'react';
 import { formatDurationSec, formatTimecode } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
@@ -403,6 +404,11 @@ export default function FilmShotEditor({
                 disabled={busy}
                 onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
               />
+            )}
+
+            {onPatchFinishing && (
+              <FilmShotTextControls value={savedFinishing?.textEffect} disabled={busy}
+                onChange={(textEffect) => onPatchFinishing(shot.sceneId, { textEffect })} />
             )}
 
             {preview?.video && !preview.file && preview.filename && onTrimTake && (

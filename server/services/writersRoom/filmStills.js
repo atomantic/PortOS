@@ -96,7 +96,9 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
     const named = [...new Set(input.shotIds)].map((id) => {
       if (!byId.has(id)) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
       if (!stable.has(id)) throw fail(`Shot ${id} needs its own [[SHOT …]] note before a still can be filed under it.`);
-      return byId.get(id);
+      const shot = byId.get(id);
+      if (shot.creditsCard) throw fail(`Shot ${id} is a credits card. Edit its design instead.`);
+      return shot;
     });
     shots = named.filter((shot) => {
       if (!inFlight.has(shot.sceneId)) return true;
@@ -104,7 +106,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
       return false;
     });
   } else {
-    shots = plan.scenes.filter(shot => stable.has(shot.sceneId) && !hasUsableFilmPicture(shot) && !inFlight.has(shot.sceneId));
+    shots = plan.scenes.filter(shot => !shot.creditsCard && stable.has(shot.sceneId) && !hasUsableFilmPicture(shot) && !inFlight.has(shot.sceneId));
   }
   return {
     draftId: active.id,
