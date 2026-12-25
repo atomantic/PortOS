@@ -72,20 +72,23 @@ describe('imageReadOneShotArgs', () => {
     expect(canShowImagesToolFree(cli('antigravity-cli', 'agy'))).toBe(true);
   });
 
-  it('also strips single-dash Go flag spellings and --input-format for Antigravity', () => {
+  it('also strips single-dash Go flag spellings, output/input format, and joined print flags for Antigravity', () => {
     const { args } = imageReadOneShotArgs(
       cli('antigravity-cli', 'agy'),
-      ['-dangerously-skip-permissions', '-mode=auto', '-add-dir', '/example/outside', '-settings', '{"toolPermission":"always-proceed"}', '-remote-control', '-hub', '--input-format', 'stream-json', '--print'],
+      ['-dangerously-skip-permissions', '-mode=auto', '--add-dir', '-p', '--model', 'gemini-4-neon', '-settings', '{"toolPermission":"always-proceed"}', '-remote-control', '-hub', '--input-format', 'stream-json', '-output-format=json', '-print=stale'],
     );
     expect(args).not.toContain('-dangerously-skip-permissions');
     expect(args).not.toContain('-mode=auto');
-    expect(args).not.toContain('-add-dir');
-    expect(args).not.toContain('/example/outside');
+    expect(args).not.toContain('--add-dir');
+    expect(args).not.toContain('-p');
     expect(args).not.toContain('-settings');
     expect(args).not.toContain('-remote-control');
     expect(args).not.toContain('-hub');
     expect(args).not.toContain('--input-format');
     expect(args).not.toContain('stream-json');
+    expect(args).not.toContain('-output-format=json');
+    expect(args).not.toContain('-print=stale');
+    expect(args.slice(0, 2)).toEqual(['--model', 'gemini-4-neon']);
     expect(args[args.indexOf('--settings') + 1]).toBe(ANTIGRAVITY_IMAGE_READ_SETTINGS);
     expect(args.at(-1)).toBe('--print');
   });

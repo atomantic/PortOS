@@ -184,7 +184,7 @@ export const ANTIGRAVITY_IMAGE_READ_SETTINGS = JSON.stringify({
 });
 
 const ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED = [
-  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project', '--hub-port', '-i', '--prompt-interactive', '--input-format',
+  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project', '--hub-port', '-i', '--prompt-interactive', '--input-format', '--output-format',
 ];
 const ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS = [
   '--sandbox', '--disable-slash-commands', '-c', '--continue', '--remote-agent', '--new-project', '--remote-control', '--hub',
@@ -194,16 +194,20 @@ const ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS = [
 const withSingleDashFlags = (flags) => flags.flatMap((flag) => (flag.startsWith('--') ? [flag, flag.slice(1)] : [flag]));
 const ANTIGRAVITY_IMAGE_READ_VALUED_FLAGS = withSingleDashFlags(ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED);
 const ANTIGRAVITY_IMAGE_READ_BOOL_FLAGS = withSingleDashFlags(ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS);
+const ANTIGRAVITY_IMAGE_READ_PRINT_FLAGS = withSingleDashFlags(ANTIGRAVITY_PRINT_FLAGS);
 
 export function antigravityImageReadArgs(args) {
-  let printFlag = null;
-  const withoutPrint = [];
-  for (const arg of args) {
-    if (ANTIGRAVITY_PRINT_FLAGS.includes(arg)) printFlag = arg;
-    else withoutPrint.push(arg);
-  }
-  const cleared = dropOptions(withoutPrint, ANTIGRAVITY_IMAGE_READ_VALUED_FLAGS)
+  const filtered = dropOptions(args, ANTIGRAVITY_IMAGE_READ_VALUED_FLAGS)
     .filter((arg) => typeof arg !== 'string' || !ANTIGRAVITY_IMAGE_READ_BOOL_FLAGS.some((flag) => flagMatches(arg, flag)));
+  let printFlag = null;
+  const cleared = [];
+  for (const arg of filtered) {
+    if (typeof arg === 'string' && ANTIGRAVITY_IMAGE_READ_PRINT_FLAGS.some((flag) => flagMatches(arg, flag))) {
+      printFlag = '--print';
+      continue;
+    }
+    cleared.push(arg);
+  }
   return [
     ...cleared,
     '--disable-slash-commands',
