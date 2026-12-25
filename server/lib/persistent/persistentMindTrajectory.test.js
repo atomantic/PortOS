@@ -3,14 +3,19 @@ import { describe, expect, it } from 'vitest';
 import {
   PERSISTENT_MIND_ID,
   PERSISTENT_MIND_ROLLUP_PROMPT_VERSION,
+  PERSISTENT_MIND_TRAJECTORY_LIMITS,
+  applyPersistentMindEvent,
   assemblePersistentMindContext,
+  buildPersistentMindCallReceipt,
+  buildPersistentMindProjectionState,
   buildPersistentMindRollup,
+  createPersistentMindProjectionState,
+  normalizePersistentMindCallUsage,
   parsePersistentMindCursor,
   persistentMindEventCursor,
   projectPersistentMind,
-  buildPersistentMindCallReceipt,
-  normalizePersistentMindCallUsage,
   publicPersistentMindCallReceipt,
+  snapshotPersistentMindProjection,
 } from './persistentMindTrajectory.js';
 
 const event = ({
@@ -592,4 +597,74 @@ it('pins unsent output feedback across failed turns and only acknowledges includ
   const next = assemblePersistentMindContext({ events: [feedback(1), feedback(3), failed, ordinary, completed], recentEventLimit: 1 });
   expect(next.outputFeedbackIds).toEqual(['output-3']);
   expect(next.text).not.toContain('Owner feedback 1');
+});
+
+describe('incremental mind projection', () => {
+  it('matches full-history projectPersistentMind across turns, receipts, caps, duplicates, and unknown kinds', () => {
+    const events = [];
+    let seq = 1;
+    for (let i = 0; i < PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedInputs + 10; i += 1) {
+      events.push(event({
+        eventId: `msg-${i}`,
+        sequence: seq++,
+        kind: 'mind.message.accepted',
+        turnId: `turn-${i}`,
+        text: `Message ${i}`,
+        at: `2026-08-25T12:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
+        data: { messageId: `m-${i}` },
+      }));
+    }
+    const turnId = 'turn-rich';
+    events.push(
+      event({ eventId: 'ann-1', sequence: seq++, kind: 'mind.annotation.accepted', turnId, text: 'Note 1', data: { annotationId: 'a-1', targetEventId: 'msg-0' } }),
+      event({ eventId: 'wake-1', sequence: seq++, kind: 'mind.wake', turnId }),
+      event({ eventId: 'req-1', sequence: seq++, kind: 'mind.model.request', turnId, data: { providerId: 'prov-1', model: 'model-1', effort: 'high' } }),
+      ...Array.from({ length: PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedCallsPerTurn + 3 }, (_, idx) => event({
+        eventId: `call-${idx}`,
+        sequence: seq++,
+        kind: 'mind.model.call',
+        turnId,
+        data: buildPersistentMindCallReceipt({
+          turnId,
+          purpose: 'tool-round',
+          round: idx,
+          runId: `run-${idx}`,
+          route: { providerId: 'prov-actual', model: 'model-actual' },
+          elapsedMs: 100 + idx,
+          outcome: 'completed',
+        }),
+      })),
+      event({ eventId: 'future-1', sequence: seq++, kind: 'mind.future-unknown', turnId }),
+      event({ eventId: 'wake-1', sequence: seq++, kind: 'mind.wake', turnId }), // duplicate eventId
+      event({ eventId: 'pause-1', sequence: seq++, kind: 'mind.paused', turnId }),
+      event({ eventId: 'fail-1', sequence: seq++, kind: 'mind.failed', turnId }),
+      event({ eventId: 'done-1', sequence: seq++, kind: 'mind.turn.completed', turnId }),
+    );
+
+    const state = createPersistentMindProjectionState(PERSISTENT_MIND_ID);
+    for (const item of events) applyPersistentMindEvent(state, item);
+
+    const incremental = snapshotPersistentMindProjection(state);
+    const full = projectPersistentMind(events, PERSISTENT_MIND_ID);
+
+    expect(incremental).toEqual(full);
+    expect(incremental.messages).toHaveLength(PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedInputs);
+    expect(incremental.turns).toHaveLength(PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedTurns);
+    expect(incremental.turns.at(-1).calls).toHaveLength(PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedCallsPerTurn);
+
+    // Mutating a returned snapshot must not corrupt the cached incremental state.
+    incremental.messages.pop();
+    incremental.turns.at(-1).calls.pop();
+    incremental.turns.at(-1).status = 'mutated';
+    expect(snapshotPersistentMindProjection(state)).toEqual(full);
+  });
+
+  it('buildPersistentMindProjectionState folds unordered input identically to projectPersistentMind', () => {
+    const events = [
+      event({ eventId: 'e2', sequence: 2, kind: 'mind.turn.completed', turnId: 't1' }),
+      event({ eventId: 'e1', sequence: 1, kind: 'mind.wake', turnId: 't1' }),
+    ];
+    expect(snapshotPersistentMindProjection(buildPersistentMindProjectionState(events, PERSISTENT_MIND_ID)))
+      .toEqual(projectPersistentMind(events, PERSISTENT_MIND_ID));
+  });
 });

@@ -24,6 +24,8 @@ const barriers = vi.hoisted(() => ({
   afterRename: null,
   readFailures: new Set(),
   renameFailure: false,
+  readCalls: 0,
+  validateCalls: 0,
 }));
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
@@ -32,12 +34,24 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
     ...actual,
     PATHS: { ...actual.PATHS, cos: LEDGER_DIR },
     readJSONLFile: async (path, ...rest) => {
+      barriers.readCalls += 1;
       await barriers.beforeRead?.(path);
       if (barriers.readFailures.has(path)) {
         if (rest[0]?.strict) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
         return [];
       }
       return actual.readJSONLFile(path, ...rest);
+    },
+  };
+});
+
+vi.mock('../../lib/agent/agentRunEvents.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isStoredRunEvent: (value) => {
+      barriers.validateCalls += 1;
+      return actual.isStoredRunEvent(value);
     },
   };
 });
@@ -60,6 +74,7 @@ const {
   appendMindEvent,
   clearPersistentMindHistory,
   readRunEvents,
+  readPersistentMindEventById,
   readPersistentMindEvents,
   readPersistentMindHistory,
   getRunProjections,
@@ -72,7 +87,7 @@ const {
   MAX_EVENT_AGE_DAYS
 } = await import('./agentRunEventLog.js');
 const { buildRunEvent } = await import('../../lib/agent/agentRunEvents.js');
-const { persistentMindEventCursor } = await import('../../lib/persistent/persistentMindTrajectory.js');
+const { persistentMindEventCursor, projectPersistentMind } = await import('../../lib/persistent/persistentMindTrajectory.js');
 
 const ACTIVE = join(LEDGER_DIR, 'run-events.jsonl');
 const ARCHIVE = join(LEDGER_DIR, 'run-events.1.jsonl');
@@ -726,7 +741,7 @@ describe('history reads versus generation rotation', () => {
     const active = Array.from({ length: MAX_ACTIVE_MIND_EVENTS }, (_, index) => mindEvent(index + 1));
     writeFileSync(MIND_ARCHIVE, jsonl([archived]));
     writeFileSync(MIND_ACTIVE, jsonl(active));
-    await readPersistentMindHistory();
+    restartServer();
 
     let openGate;
     const gate = new Promise((resolve) => { openGate = resolve; });
@@ -864,6 +879,7 @@ describe('transient read and rename failures never destroy retained generations'
 
   it('rejects reads and stats instead of reporting a failing generation as empty', async () => {
     await appendRunEvent({ kind: 'run.spawned', runId: 'r1', at: recent });
+    restartServer();
     failReads(ARCHIVE);
     await expect(readRunEvents()).rejects.toThrow(/EACCES/);
     await expect(getRunEventLedgerStats()).rejects.toThrow(/EACCES/);
@@ -886,5 +902,137 @@ describe('transient read and rename failures never destroy retained generations'
       .toMatchObject({ appended: false });
     expect(readFileSync(ARCHIVE, 'utf8')).toBe(archiveBefore);
     expect(readFileSync(ACTIVE, 'utf8')).toBe(activeBefore);
+  });
+});
+
+describe('in-memory ledger cache and incremental mind projection', () => {
+  const recent = '2026-08-18T12:00:00.000Z';
+
+  it('serves repeated reads after hydration without re-reading JSONL files or calling isStoredRunEvent', async () => {
+    await appendRunEvent({ kind: 'run.spawned', runId: 'r1', agentId: 'a1', at: recent });
+    await appendMindEvent({
+      kind: 'mind.message.accepted',
+      eventId: 'mind-msg:1',
+      turnId: 'turn-1',
+      data: { messageId: 'm1', displayText: 'Hello' },
+    });
+    await appendMindEvent({
+      kind: 'mind.wake',
+      eventId: 'mind-wake:1',
+      turnId: 'turn-1',
+    });
+
+    // Hydrate once on a fresh process, then reset counters.
+    restartServer();
+    await readRunEvents();
+    const firstMind = await readPersistentMindEvents();
+    expect(firstMind.events).toHaveLength(2);
+
+    barriers.readCalls = 0;
+    barriers.validateCalls = 0;
+
+    expect(await readRunEvents()).toHaveLength(1);
+    expect(await readPersistentMindHistory()).toHaveLength(2);
+    expect((await readPersistentMindEvents({ cursor: firstMind.cursor })).events).toEqual([]);
+    expect((await readPersistentMindEventById('mind-msg:1'))?.eventId).toBe('mind-msg:1');
+    expect(await readPersistentMindEventById('missing-id')).toBeNull();
+    expect((await getRunEventLedgerStats()).activeEvents).toBe(1);
+
+    expect(barriers.readCalls).toBe(0);
+    expect(barriers.validateCalls).toBe(0);
+  });
+
+  it('detects external file modifications via file metadata without an explicit cache reset', async () => {
+    await appendRunEvent({ kind: 'run.spawned', runId: 'r1', at: recent });
+    await appendMindEvent({
+      kind: 'mind.message.accepted',
+      eventId: 'mind-msg:1',
+      data: { messageId: 'm1', displayText: 'Initial' },
+    });
+    expect(await readRunEvents()).toHaveLength(1);
+    expect(await readPersistentMindHistory()).toHaveLength(1);
+
+    // Simulate an external restore rewriting both ledgers on disk.
+    const restoredRun = buildRunEvent({ kind: 'run.spawned', runId: 'r-restored', at: recent });
+    const restoredMind = buildRunEvent({
+      kind: 'mind.message.accepted',
+      mindId: 'cos-persistent-mind',
+      sequence: 99,
+      eventId: 'mind-msg:restored',
+      at: recent,
+      data: { messageId: 'restored', displayText: 'Restored', previousSequence: null },
+    });
+    writeFileSync(ACTIVE, `${JSON.stringify(restoredRun)}\n`);
+    writeFileSync(MIND_ACTIVE, `${JSON.stringify(restoredMind)}\n`);
+
+    expect((await readRunEvents()).map((e) => e.runId)).toEqual(['r-restored']);
+    expect((await readPersistentMindHistory()).map((e) => e.eventId)).toEqual(['mind-msg:restored']);
+    expect((await readPersistentMindEventById('mind-msg:restored'))?.data.messageId).toBe('restored');
+    expect(await readPersistentMindEventById('mind-msg:1')).toBeNull();
+  });
+
+  it('keeps cached projectPersistentMind output identical to fresh full-history replay across appends, rotations, clears, and restarts', async () => {
+    const assertMatchesReplay = async () => {
+      const { snapshot } = await readPersistentMindEvents();
+      const history = await readPersistentMindHistory();
+      expect(snapshot).toEqual(projectPersistentMind(history));
+    };
+
+    // Appends
+    await appendMindEvent({
+      kind: 'mind.message.accepted',
+      eventId: 'm1',
+      turnId: 't1',
+      data: { messageId: 'msg-1', displayText: 'Hi' },
+    });
+    await appendMindEvent({ kind: 'mind.wake', eventId: 'w1', turnId: 't1' });
+    await appendMindEvent({ kind: 'mind.turn.completed', eventId: 'c1', turnId: 't1' });
+    await assertMatchesReplay();
+
+    // Clear with preservation
+    await clearPersistentMindHistory({ preserveTurnId: 't1' });
+    await assertMatchesReplay();
+
+    // Rotation
+    const fullActive = Array.from({ length: MAX_ACTIVE_MIND_EVENTS }, (_, idx) => buildRunEvent({
+      kind: idx % 2 === 0 ? 'mind.message.accepted' : 'mind.wake',
+      mindId: 'cos-persistent-mind',
+      turnId: `rot-turn-${Math.floor(idx / 2)}`,
+      sequence: idx + 1,
+      eventId: `rot-${idx}`,
+      at: recent,
+      data: { messageId: `rm-${idx}`, displayText: `Rot ${idx}`, previousSequence: idx || null },
+    }));
+    writeFileSync(MIND_ACTIVE, fullActive.map((e) => `${JSON.stringify(e)}\n`).join(''));
+    restartServer();
+    await appendMindEvent({
+      kind: 'mind.turn.completed',
+      eventId: 'rot-done',
+      turnId: 'rot-turn-0',
+    });
+    await assertMatchesReplay();
+
+    // Restart
+    restartServer();
+    await assertMatchesReplay();
+  });
+
+  it('returns shallow copies so caller mutations do not corrupt cached ledger state', async () => {
+    await appendMindEvent({
+      kind: 'mind.message.accepted',
+      eventId: 'iso-1',
+      turnId: 'iso-turn',
+      data: { messageId: 'm-iso', displayText: 'Immutable' },
+    });
+    const history = await readPersistentMindHistory();
+    history.pop();
+    expect(await readPersistentMindHistory()).toHaveLength(1);
+
+    const page = await readPersistentMindEvents();
+    page.events.pop();
+    page.snapshot.messages.pop();
+    const again = await readPersistentMindEvents();
+    expect(again.events).toHaveLength(1);
+    expect(again.snapshot.messages).toHaveLength(1);
   });
 });

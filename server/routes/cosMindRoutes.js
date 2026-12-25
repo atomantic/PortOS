@@ -30,7 +30,7 @@ import { resolvePersistentMindPlaybookPhase } from '../services/persistent/persi
 import { publicPersistentMindState } from '../lib/persistent/persistentMindPublic.js';
 import { publicPersistentMindTurnExecutions } from '../lib/persistent/persistentMindTrajectory.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { readPersistentMindEvents, readPersistentMindHistory, runEventLogEvents } from '../services/agent/agentRunEventLog.js';
+import { readPersistentMindEventById, readPersistentMindEvents, runEventLogEvents } from '../services/agent/agentRunEventLog.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { openSseStream } from '../lib/sseDownload.js';
 import { getConfig, loadState } from '../services/cos/cosState.js';
@@ -114,16 +114,18 @@ const requireSuccess = (result) => {
 };
 
 const requireMindEvent = async (targetEventId) => {
-  const events = await readPersistentMindHistory(PERSISTENT_MIND_ID);
-  const event = events.find((entry) => entry.eventId === targetEventId);
+  const event = await readPersistentMindEventById(targetEventId, PERSISTENT_MIND_ID);
   if (!event) throw new ServerError('Persistent mind event not found', { status: 404, code: 'NOT_FOUND' });
   return event;
 };
 
 router.get('/mind', asyncHandler(async (req, res) => {
   const query = validateRequest(mindReadSchema, req.query);
+  // A password-protected install admits an unauthenticated direct-loopback monitor
+  // here (authGate LOOPBACK_STATUS_PATHS). It gets the status summary, never the conversation.
+  const statusOnly = req.portosAuthContext?.enabled === true && req.portosAuthContext.authenticated !== true;
   const [history, state, root] = await Promise.all([
-    readPersistentMindEvents({ mindId: PERSISTENT_MIND_ID, ...query }),
+    statusOnly ? Promise.resolve(null) : readPersistentMindEvents({ mindId: PERSISTENT_MIND_ID, ...query }),
     getPersistentMindState(),
     loadState(),
   ]);
@@ -136,11 +138,14 @@ router.get('/mind', asyncHandler(async (req, res) => {
   // The full replay projection carries message bodies; only the per-turn
   // execution receipts (route, run ids, elapsed time, outcome, usage) are safe
   // to serve, and they are what answers 'what did this turn actually spend'.
-  const { snapshot, ...publicHistory } = history;
-  // A password-protected install admits an unauthenticated direct-loopback monitor
-  // here (authGate LOOPBACK_STATUS_PATHS). It gets the status summary, never the conversation.
-  const statusOnly = req.portosAuthContext?.enabled === true && req.portosAuthContext.authenticated !== true;
-  if (statusOnly) delete publicHistory.events;
+  const { snapshot, ...publicHistory } = history || {
+    mindId: PERSISTENT_MIND_ID,
+    cursor: null,
+    gap: false,
+    hasMore: false,
+    truncated: false,
+    snapshot: null,
+  };
   res.json({
     ...publicHistory,
     limits: { message: PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS, annotation: PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS, memory: PERSISTENT_MIND_MEMORY_CONTENT_LIMIT, identity: PERSISTENT_MIND_PROMPT_LIMITS.identityChars, instructions: PERSISTENT_MIND_PROMPT_LIMITS.instructionsChars, playbook: PERSISTENT_MIND_PLAYBOOK_LIMITS.customInstructionsChars },

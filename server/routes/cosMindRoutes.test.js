@@ -5,6 +5,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { sealMindBundle } from '../lib/mindBundleCrypto.js';
 
 const mocks = vi.hoisted(() => ({
+  readPersistentMindEventById: vi.fn(),
   readPersistentMindEvents: vi.fn(),
   readPersistentMindHistory: vi.fn(),
   appendMindEvent: vi.fn(async () => ({ appended: true })),
@@ -52,6 +53,7 @@ vi.mock('../services/agent/agentRunEventLog.js', async () => {
   mocks.runEventLogEvents = new EventEmitter();
   return {
     appendMindEvent: mocks.appendMindEvent,
+    readPersistentMindEventById: mocks.readPersistentMindEventById,
     readPersistentMindEvents: mocks.readPersistentMindEvents,
     readPersistentMindHistory: mocks.readPersistentMindHistory,
     runEventLogEvents: mocks.runEventLogEvents,
@@ -255,6 +257,7 @@ describe('persistent mind routes', () => {
     expect(monitor.body.turnExecutions).toBeUndefined();
     expect(JSON.stringify(monitor.body)).not.toContain('private words');
     expect(monitor.body).toMatchObject({ identity: { mindId: 'cos-persistent-mind' }, state: expect.any(Object) });
+    expect(mocks.readPersistentMindEvents).not.toHaveBeenCalled();
     for (const ctx of [{ enabled: true, authenticated: true, method: 'session' }, { enabled: false, authenticated: false, method: null }, undefined]) {
       const full = await withContext(ctx);
       expect(full.body.events, JSON.stringify(ctx)).toHaveLength(1);
@@ -279,6 +282,9 @@ describe('persistent mind routes', () => {
     vi.clearAllMocks();
     mocks.readPersistentMindEvents.mockResolvedValue({ events: [], cursor: null, gap: false, hasMore: false, snapshot: {} });
     mocks.readPersistentMindHistory.mockResolvedValue([{ eventId: 'event-1' }]);
+    mocks.readPersistentMindEventById.mockImplementation(async (eventId) => (
+      (await mocks.readPersistentMindHistory()).find((entry) => entry.eventId === eventId) || null
+    ));
     mocks.getPersistentMindState.mockResolvedValue({
       enabled: true, status: 'idle', started: false, queuedMessages: [{ id: 'private', text: 'must not leak' }],
       activeTurn: null, lastCompletedTurnId: null, lastCompletedAt: null, nextEligibleWakeAt: null,
