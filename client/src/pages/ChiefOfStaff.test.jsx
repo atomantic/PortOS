@@ -773,7 +773,7 @@ describe('ChiefOfStaff tab switches', () => {
     expect(queueReads()).toBe(1);
     expect(api.getCosAgents).toHaveBeenCalledTimes(1);
     expect(api.getCosActionableInsights).toHaveBeenCalledTimes(1);
-    expect(api.getCosActionableInsights).toHaveBeenCalledWith({ cachedHealth: true, silent: true });
+    expect(api.getCosActionableInsights).toHaveBeenCalledWith({ cachedHealth: true, silent: true, signal: expect.any(AbortSignal) });
     expect(api.getProviders).toHaveBeenCalledTimes(1);
     expect(shellReads()).toEqual(shell);
   });
@@ -999,6 +999,23 @@ describe('ChiefOfStaff dashboard decisions', () => {
 
     await renderSettledAt('config');
     await waitFor(() => expect(api.getRiggedAvatars).toHaveBeenCalledTimes(1));
+  });
+
+  it('surfaces HTTP 200 degraded rigged avatar responses on /cos/config with Retry while keeping built-ins usable', async () => {
+    api.getRiggedAvatars
+      .mockResolvedValueOnce({ records: [], degraded: true, reason: 'DATABASE_UNAVAILABLE' })
+      .mockResolvedValueOnce({ records: [{ id: 'image3d-1', name: 'Recovered Rig', variant: 'rigged-image3d-1', coverage: { availableClips: ['Idle'], coverageByState: { idle: { covered: true, clip: 'Idle' } }, coveredStates: ['idle'] } }] });
+    await renderSettledAt('config');
+
+    const notice = (await screen.findByText(/Custom rigged avatars are temporarily unavailable/)).closest('[role="status"]');
+    expect(notice).toBeInTheDocument();
+    const select = screen.getByRole('combobox', { name: 'Default avatar' });
+    expect([...select.options].map((option) => option.text)).toContain('Digital (SVG)');
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.getRiggedAvatars).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Custom rigged avatars are temporarily unavailable/)).not.toBeInTheDocument());
+    expect([...select.options].some((option) => option.text.includes('Recovered Rig'))).toBe(true);
   });
 
   it('supports desktop collapse/expand on CallRail and keeps a consistent 320px rail width across tabs', async () => {

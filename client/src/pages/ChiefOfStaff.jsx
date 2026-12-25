@@ -8,11 +8,14 @@ import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { isRiggedAvatarStyle, useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
-import { Crown, PanelLeftOpen } from '../components/icons';
+import { Crown, PanelLeftOpen, PhoneOff } from '../components/icons';
 import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import Pill from '../components/ui/Pill';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
+import { useVoiceCallLive } from '../components/voice/VoiceWidgetGate';
+import { END_CALL_EVENT } from '../services/voiceVisibility';
 import { TABS } from '../components/cos/constants';
 import StateLabel from '../components/cos/StateLabel';
 import StatusIndicator from '../components/cos/StatusIndicator';
@@ -117,11 +120,18 @@ export default function ChiefOfStaff() {
   // The dashboard puts the call where the avatar panel sits on every other tab,
   // and carries the CoS status and controls in its own stats row.
   const dashboard = activeTab === 'dashboard';
+  const voiceCallLive = useVoiceCallLive();
   // Verified animated records for the avatar selector and rigged playback (#5894).
   // Gate the fetch so /cos/dashboard and non-rigged views without the selector
   // never issue unnecessary /api/avatar/rigged requests.
   const needsRiggedAvatars = !loading && (activeTab === 'config' || (!dashboard && isRiggedAvatarStyle(avatarStyle)));
-  const { records: riggedAvatars } = useAvatarCapabilities({ enabled: needsRiggedAvatars });
+  const {
+    records: riggedAvatars,
+    degraded: riggedAvatarsDegraded,
+    error: riggedAvatarsError,
+    loading: riggedAvatarsLoading,
+    refresh: refreshRiggedAvatars,
+  } = useAvatarCapabilities({ enabled: needsRiggedAvatars });
 
   // Redirect unknown tab IDs to the default tab — `routeTab !== tab` only
   // when the param failed validation and fell back.
@@ -209,6 +219,19 @@ export default function ChiefOfStaff() {
             >
               <PanelLeftOpen size={16} aria-hidden="true" /> {dashboard ? 'Call' : WORKSPACES.chiefOfStaff.label}
             </button>
+            {dashboard && voiceCallLive && (
+              <>
+                <Pill tone="success" size="xs" className="shrink-0">Live</Pill>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event(END_CALL_EVENT))}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-md border border-port-error/40 px-2 text-xs text-port-error transition-colors hover:bg-port-error/10 pointer-coarse:min-h-11"
+                >
+                  <PhoneOff size={13} aria-hidden="true" />
+                  Hang up
+                </button>
+              </>
+            )}
             {!dashboard && (statusKnown ? <>
               <StatusIndicator running={status.running} paused={status.paused} />
               <StateLabel state={agentState} compact />
@@ -293,7 +316,18 @@ export default function ChiefOfStaff() {
               {(statusReadFailed || !status?.config) && <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
               {status?.config && (
                 <Suspense fallback={<TabLoadFallback label="configuration" />}>
-                  <ConfigTab config={status.config} onUpdate={fetchData} onEvaluate={handleForceEvaluate} avatarStyle={configAvatarStyle} setAvatarStyle={setAvatarStyle} riggedAvatars={riggedAvatars} />
+                  <ConfigTab
+                    config={status.config}
+                    onUpdate={fetchData}
+                    onEvaluate={handleForceEvaluate}
+                    avatarStyle={configAvatarStyle}
+                    setAvatarStyle={setAvatarStyle}
+                    riggedAvatars={riggedAvatars}
+                    riggedAvatarsDegraded={riggedAvatarsDegraded}
+                    riggedAvatarsError={riggedAvatarsError}
+                    riggedAvatarsLoading={riggedAvatarsLoading}
+                    onRetryRiggedAvatars={refreshRiggedAvatars}
+                  />
                 </Suspense>
               )}
             </>

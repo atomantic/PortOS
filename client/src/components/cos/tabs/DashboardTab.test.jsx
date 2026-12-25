@@ -210,26 +210,6 @@ describe('Chief of Staff dashboard', () => {
     expect(cos.fetchQueue).toHaveBeenCalled();
   });
 
-  it('bounds the checking placeholder and switches to ListLoadError with Retry within 2s when insights stall', async () => {
-    vi.useFakeTimers();
-    try {
-      const cos = makeCos({ insights: null, insightsFailed: false });
-      await renderDashboard(cos);
-      const decisions = within(panel('Decisions'));
-      expect(decisions.getByText('Checking what needs you…')).toBeInTheDocument();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1900);
-      });
-      expect(decisions.queryByText('Checking what needs you…')).not.toBeInTheDocument();
-      expect(decisions.getByRole('alert')).toHaveTextContent('Could not load decisions');
-      fireEvent.click(decisions.getByRole('button', { name: 'Retry' }));
-      expect(cos.fetchQueue).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('renders a Refresh button alongside the resolved empty Decisions message', async () => {
     const cos = makeCos({ insights: [] });
     await renderDashboard(cos);

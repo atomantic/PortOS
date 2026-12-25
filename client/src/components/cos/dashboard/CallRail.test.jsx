@@ -119,4 +119,37 @@ describe('Chief of Staff call rail', () => {
     );
     expect(screen.getByRole('complementary', { name: /^Call/ }).className).toContain('cos-wide:hidden');
   });
+
+  it('detaches the dock host to float a live call when collapsed on desktop without ending the call, and re-docks on expand', () => {
+    voice.live = true;
+    const endCall = vi.fn();
+    window.addEventListener(END_CALL_EVENT, endCall);
+    try {
+      const { rerender } = render(
+        <MemoryRouter>
+          <CallRail desktopCollapsed={false} onToggleDesktop={vi.fn()} />
+        </MemoryRouter>
+      );
+      expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
+      expect(voice.hostRef.mock.lastCall[0]).toBeInstanceOf(HTMLElement);
+
+      rerender(
+        <MemoryRouter>
+          <CallRail desktopCollapsed onToggleDesktop={vi.fn()} />
+        </MemoryRouter>
+      );
+      expect(endCall).not.toHaveBeenCalled();
+      expect(voice.hostRef.mock.lastCall[0]).toBeNull();
+
+      rerender(
+        <MemoryRouter>
+          <CallRail desktopCollapsed={false} onToggleDesktop={vi.fn()} />
+        </MemoryRouter>
+      );
+      expect(endCall).not.toHaveBeenCalled();
+      expect(voice.hostRef.mock.lastCall[0]).toBeInstanceOf(HTMLElement);
+    } finally {
+      window.removeEventListener(END_CALL_EVENT, endCall);
+    }
+  });
 });

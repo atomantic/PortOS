@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ getRiggedAvatars: vi.fn() }));
@@ -129,5 +129,44 @@ describe('useAvatarCapabilities', () => {
     await waitFor(() => expect(result.current.records).toHaveLength(1));
     expect(api.getRiggedAvatars).toHaveBeenCalledTimes(1);
     expect(api.getRiggedAvatars).toHaveBeenCalledWith({ silent: true });
+  });
+
+  it('preserves degraded/error state on HTTP 200 degraded payload and recovers on healthy refresh', async () => {
+    api.getRiggedAvatars
+      .mockResolvedValueOnce({ records: [], degraded: true, reason: 'DATABASE_UNAVAILABLE' })
+      .mockResolvedValueOnce({ records: [{ variant: 'rigged-image3d-1' }] });
+    const { result } = renderHook(() => useAvatarCapabilities());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.records).toEqual([]);
+    expect(result.current.degraded).toBe(true);
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.error.degraded).toBe(true);
+    expect(result.current.error.reason).toBe('DATABASE_UNAVAILABLE');
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.records).toEqual([{ variant: 'rigged-image3d-1' }]);
+    expect(result.current.degraded).toBe(false);
+    expect(result.current.error).toBe(null);
+  });
+
+  it('keeps the last good records when a later refresh returns HTTP 200 degraded: true', async () => {
+    const first = [{ variant: 'rigged-image3d-1', name: 'Dancer' }];
+    api.getRiggedAvatars
+      .mockResolvedValueOnce({ records: first })
+      .mockResolvedValueOnce({ records: [], degraded: true, reason: 'DATABASE_MAINTENANCE' });
+    const { result } = renderHook(() => useAvatarCapabilities());
+    await waitFor(() => expect(result.current.records).toEqual(first));
+    expect(result.current.degraded).toBe(false);
+    expect(result.current.error).toBe(null);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.records).toEqual(first);
+    expect(result.current.degraded).toBe(true);
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.error.reason).toBe('DATABASE_MAINTENANCE');
   });
 });

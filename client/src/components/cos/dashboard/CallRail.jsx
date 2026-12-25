@@ -64,6 +64,10 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
   }, []);
   const hangUp = () => window.dispatchEvent(new Event(END_CALL_EVENT));
   const docked = enabled && onCall;
+  // When the desktop rail collapses, release the dock host without ending the
+  // call so VoiceWidget floats the live handset instead of portaling into a
+  // hidden <aside>. Expanding re-mounts DockedConsole and re-docks the call.
+  const hostDocked = docked && !desktopCollapsed;
   const live = enabled && callLive;
   const { data: library } = useAvatarLibrary(enabled && !docked);
   const channel = activeChannelOf(library);
@@ -117,7 +121,9 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
           </div>
         </header>
 
-        {docked ? <DockedConsole /> : (
+        {hostDocked ? <DockedConsole /> : docked ? (
+          <p className="text-xs text-port-text-muted">Call is active in the floating controls. Expand the rail to dock it here.</p>
+        ) : (
           <div className="flex items-start gap-3 cos-wide:flex-col">
             <StandbyPortrait channel={channel} dimmed={!enabled} />
             <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">
