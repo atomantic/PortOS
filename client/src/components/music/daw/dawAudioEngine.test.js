@@ -474,3 +474,31 @@ it('routes post-gate lane, group and return taps through wet processors and disc
   expect(laneTap.links.map(({ target }) => target)).toEqual([groupInput]);
   await engine.dispose();
 });
+
+it('keeps stop authoritative while a delay is still measuring feedback timing', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const render = vi.fn(() => promise);
+  function OfflineContext() {
+    const { AudioContextCtor } = fakeAudio();
+    const context = new AudioContextCtor({ sampleRate: 48000 });
+    context.createBuffer = () => ({ getChannelData: () => new Float32Array(1) });
+    context.startRendering = render;
+    return context;
+  }
+  vi.stubGlobal('OfflineAudioContext', OfflineContext);
+  try {
+    const returns = [strip('echo', { effect: { kind: 'delay', timeSec: 0.25, feedback: 0.4, toneHz: 6000, pingPong: true } })];
+    const { engine, context } = setup([lane('source', { clips: [clip()], sends: { echo: 1 } })], { returns });
+    await decodeInto(engine, 'a.wav', 6);
+    const start = engine.start();
+    expect(render).toHaveBeenCalledOnce();
+    engine.stop();
+    resolve(null);
+    await start;
+    expect(engine.isPlaying()).toBe(false);
+    expect(context().sources).toEqual([]);
+    await engine.dispose();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

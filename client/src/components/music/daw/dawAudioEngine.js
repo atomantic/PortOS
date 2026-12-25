@@ -179,6 +179,7 @@ export function createDawEngine({
   const live = new Map();
   let voices = [];
   let state = 'stopped';
+  let playRequest = 0;
   let held = 0;
   // Anchors map the audio clock to timeline seconds: the latest one already reached is current.
   let anchors = [];
@@ -545,15 +546,17 @@ export function createDawEngine({
   };
 
   const playFrom = async (from) => {
+    const request = ++playRequest;
     const host = ensureContext();
     syncMix();
     releaseOutput ??= acquireAudioSession('playback');
     await resumeAudioContext(host);
     if (feedbackProbe) await feedbackProbe;
-    if (context === host) rescheduleFrom(from, host.currentTime + START_LEAD_SEC);
+    if (context === host && request === playRequest) rescheduleFrom(from, host.currentTime + START_LEAD_SEC);
   };
 
   const halt = (next) => {
+    playRequest += 1;
     held = position();
     clearTimers();
     stopVoices();
