@@ -668,6 +668,9 @@ function inheritPausedCoordinatorContract(metadata, agentMeta, { app, taskType }
   if (metadata.worktreeChangesExpected == null && agentMeta.worktreeChangesExpected != null) {
     metadata.worktreeChangesExpected = agentMeta.worktreeChangesExpected;
   }
+  if (metadata.noCodeOutput == null && isTruthyMeta(agentMeta.noCodeOutput)) {
+    metadata.noCodeOutput = true;
+  }
   // Strict boolean: a string `"true"` is not the on-demand lane marker.
   if (metadata.onDemand == null && agentMeta.taskOnDemand === true) metadata.onDemand = true;
   if (metadata.analysisType === 'branch-reconcile' && metadata.reconcileAssignment == null) {

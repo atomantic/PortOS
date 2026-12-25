@@ -150,3 +150,20 @@ describe('buildAgentRegistration — review-loop merge target (#14482)', () => {
     expect(buildAgentRegistration(followUp({ readOnly: 'true' })).reviewLoopMergeTarget).toBeFalsy();
   });
 });
+
+describe('buildAgentRegistration — deliverable posture (#26993)', () => {
+  it('projects noCodeOutput as a strict boolean when explicitly set, and null when absent', () => {
+    expect(buildAgentRegistration(args({ noCodeOutput: true })).noCodeOutput).toBe(true);
+    expect(buildAgentRegistration(args({ noCodeOutput: 'true' })).noCodeOutput).toBe(true);
+    expect(buildAgentRegistration(args({ noCodeOutput: false })).noCodeOutput).toBe(false);
+    expect(buildAgentRegistration(args({ noCodeOutput: 'false' })).noCodeOutput).toBe(false);
+    expect(buildAgentRegistration(args({})).noCodeOutput).toBeNull();
+    expect(buildAgentRegistration(args({ noCodeOutput: 'yes' })).noCodeOutput).toBeNull();
+  });
+
+  it('projects worktreeChangesExpected alongside noCodeOutput for report-only runs', () => {
+    const record = buildAgentRegistration(args({ worktreeChangesExpected: false, noCodeOutput: true }));
+    expect(record.worktreeChangesExpected).toBe(false);
+    expect(record.noCodeOutput).toBe(true);
+  });
+});

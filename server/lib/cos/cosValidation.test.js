@@ -228,6 +228,15 @@ describe('cosValidation quick-template deliverable posture (#3651)', () => {
     expect(createCosTaskSchema.parse({ description: 'x' }).worktreeChangesExpected).toBeUndefined();
     expect(createCosTaskSchema.safeParse({ description: 'x', worktreeChangesExpected: 'nope' }).success).toBe(false);
   });
+
+  it('create-task accepts noCodeOutput in boolean and form-encoded forms while preserving absence (#26993)', () => {
+    expect(createCosTaskSchema.parse({ description: 'x', noCodeOutput: true }).noCodeOutput).toBe(true);
+    expect(createCosTaskSchema.parse({ description: 'x', noCodeOutput: false }).noCodeOutput).toBe(false);
+    expect(createCosTaskSchema.parse({ description: 'x', noCodeOutput: 'true' }).noCodeOutput).toBe(true);
+    expect(createCosTaskSchema.parse({ description: 'x', noCodeOutput: 'false' }).noCodeOutput).toBe(false);
+    expect(createCosTaskSchema.parse({ description: 'x' }).noCodeOutput).toBeUndefined();
+    expect(createCosTaskSchema.safeParse({ description: 'x', noCodeOutput: 'nope' }).success).toBe(false);
+  });
 });
 
 describe('cosValidation plan-only task mode', () => {

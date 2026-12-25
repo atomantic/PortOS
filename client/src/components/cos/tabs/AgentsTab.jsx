@@ -158,11 +158,28 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   // A COMPLETED agent's task is long settled, so it still gets a fresh one.
   const handleResumeSubmit = async ({ description, context, model, provider, effort, executionOptions, app, type = 'user', screenshots }) => {
     const payload = { description, context, executionOptions, app: app || undefined, screenshots };
+    const agentMeta = resumingAgent?.metadata;
+    // Preserve report-only / non-committing deliverable posture when queueing a
+    // fresh task from a completed agent so `declaresNoCommitCriterion` does not
+    // fail a clean resumed run with NO_COMMIT_IN_RUN.
+    const deliverablePosture = {
+      ...(typeof agentMeta?.worktreeChangesExpected === 'boolean'
+        ? { worktreeChangesExpected: agentMeta.worktreeChangesExpected }
+        : {}),
+      ...(agentMeta?.noCodeOutput === true
+        ? { noCodeOutput: true, useWorktree: false, openPR: false }
+        : {}),
+    };
     // `null` clears a pin on the task being resumed. A new task has none to clear.
     const result = await (resumingAgent?.status === 'paused'
       ? resumeCosAgent(resumingAgent.id, { ...payload, model, provider, effort }, { silent: true })
       : addCosTask({
-        ...payload, model: model ?? undefined, provider: provider ?? undefined, effort: effort ?? undefined, type,
+        ...payload,
+        ...deliverablePosture,
+        model: model ?? undefined,
+        provider: provider ?? undefined,
+        effort: effort ?? undefined,
+        type,
       }, { silent: true })
     );
     // Errors propagate to the modal, which owns the failure toast and re-enables
