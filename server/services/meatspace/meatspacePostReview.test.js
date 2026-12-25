@@ -288,6 +288,66 @@ describe('applySessionToReviewSchedule — session sync', () => {
     });
     expect(store.skills['multiplication:L0'].status).toBe('fresh');
   });
+
+  it('persists config.difficulty for new and updated Applied Numeracy entries without changing storage fields', async () => {
+    const masteredAt = new Date('2026-07-01T00:00:00.000Z');
+    const numeracyD2 = {
+      skillId: 'applied-numeracy:D2',
+      kind: 'applied-numeracy',
+      label: 'Applied Numeracy level 2',
+      drillType: 'applied-numeracy',
+      module: 'mental-math',
+      config: { difficulty: 2 },
+    };
+    const numeracyD3 = {
+      skillId: 'applied-numeracy:D3',
+      kind: 'applied-numeracy',
+      label: 'Applied Numeracy level 3',
+      drillType: 'applied-numeracy',
+      module: 'mental-math',
+      config: { difficulty: 3 },
+    };
+
+    // Simulate an existing legacy persisted D2 entry lacking config.
+    store.skills['applied-numeracy:D2'] = {
+      ...defaultReviewEntry({ ...numeracyD2, config: null }, masteredAt),
+    };
+    expect(store.skills['applied-numeracy:D2'].config).toBeNull();
+
+    // Upserting D2 (updated) and D3 (new) persists config.difficulty on both without adding a top-level difficulty field.
+    const updateAt = new Date('2026-07-03T00:00:00.000Z');
+    await applySessionToReviewSchedule({
+      masteredSkills: [numeracyD2, numeracyD3],
+      now: updateAt,
+    });
+
+    expect(store.skills['applied-numeracy:D2'].config).toEqual({ difficulty: 2 });
+    expect(store.skills['applied-numeracy:D2']).not.toHaveProperty('difficulty');
+    expect(store.skills['applied-numeracy:D2'].masteredAt).toBe(masteredAt.toISOString());
+
+    expect(store.skills['applied-numeracy:D3'].config).toEqual({ difficulty: 3 });
+    expect(store.skills['applied-numeracy:D3']).not.toHaveProperty('difficulty');
+    expect(store.skills['applied-numeracy:D3'].masteredAt).toBe(updateAt.toISOString());
+  });
+
+  it('postpones a mastered peak rung review when normal practice occurs before it becomes due', async () => {
+    const peakSkill = skill({ skillId: 'multiplication:L7', label: 'Multiplication 3×3-digit', level: 7, factors: [3, 3] });
+    const masteredAt = new Date('2026-07-01T00:00:00.000Z');
+    await applySessionToReviewSchedule({ masteredSkills: [peakSkill], now: masteredAt });
+    const initialDue = store.skills['multiplication:L7'].nextReviewAt;
+
+    // Normal practice 4 days later postpones the first 7-day maintenance check.
+    const practiceAt = new Date('2026-07-05T00:00:00.000Z');
+    await applySessionToReviewSchedule({
+      masteredSkills: [peakSkill],
+      practicedSkillIds: ['multiplication:L7'],
+      now: practiceAt,
+    });
+    expect(Date.parse(store.skills['multiplication:L7'].nextReviewAt)).toBeGreaterThan(Date.parse(initialDue));
+    expect(await getDueReviews(new Date('2026-07-09T00:00:00.000Z'))).toEqual([]);
+    // Becomes due 7 days after the last normal practice.
+    expect((await getDueReviews(new Date('2026-07-12T00:00:00.000Z'))).map(d => d.skillId)).toEqual(['multiplication:L7']);
+  });
 });
 
 describe('getDueReviews — caps + ordering', () => {
