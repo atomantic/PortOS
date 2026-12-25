@@ -42,7 +42,7 @@ describe('dashboardLayouts service', () => {
     rmSync(scratch.dir, { recursive: true, force: true });
   });
 
-  it('defaults fresh installs to the 6-widget Daily Focus preset while retaining all built-in presets', async () => {
+  it('defaults fresh installs to the Daily Focus preset with daily-post while retaining all built-in presets', async () => {
     const state = await svc.getState();
     expect(state.activeLayoutId).toBe('daily-focus');
     const dailyFocus = state.layouts.find((l) => l.id === 'daily-focus');
@@ -50,17 +50,23 @@ describe('dashboardLayouts service', () => {
       id: 'daily-focus',
       name: 'Daily Focus',
       builtIn: true,
-      widgets: ['actions', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
+      widgets: ['actions', 'daily-post', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
     });
     const widthsById = Object.fromEntries(dailyFocus.grid.map((item) => [item.id, item.w]));
     expect(widthsById).toEqual({
       actions: 12,
+      'daily-post': 6,
       'quick-brain': 6,
       'upcoming-tasks': 6,
       'quick-task': 6,
       cos: 6,
       'system-health': 12,
     });
+    for (const id of ['daily-focus', 'morning-review', 'default']) {
+      const layout = state.layouts.find((l) => l.id === id);
+      expect(layout.widgets).toContain('daily-post');
+      expect(layout.grid.some((item) => item.id === 'daily-post')).toBe(true);
+    }
     const names = state.layouts.map((l) => l.name);
     expect(names).toEqual(expect.arrayContaining([
       'Daily Focus', 'Everything', 'Focus', 'Morning Review', 'Ops', 'Deep Work', 'Health', 'Agent Watch', 'Studio',
