@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { Outlet, useMatch, useNavigate } from '../lib/router/index.js';
-import { Box, Boxes } from '../components/icons';
+import { Box, Boxes, User } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
@@ -10,13 +10,15 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 const TABS = buildPageNavTabs(getPageNavTabs('3d'), {
   meshes: { icon: Boxes },
   threejs: { icon: Box },
+  avatars: { icon: User },
 }, '3D');
 
 export default function Media3DWorkspace() {
   const navigate = useNavigate();
   const tabPrefix = useId();
   const threejs = useMatch('/3d/threejs/*');
-  const activeTab = threejs ? 'threejs' : 'meshes';
+  const avatars = useMatch('/3d/avatars/*');
+  const activeTab = avatars ? 'avatars' : (threejs ? 'threejs' : 'meshes');
 
   return (
     <PageLayout

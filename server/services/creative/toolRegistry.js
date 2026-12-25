@@ -30,6 +30,7 @@ import { WRITERS_ROOM_TOOLS } from './tools/writersRoom.js';
 import { PIPELINE_TOOLS } from './tools/pipeline.js';
 import { MEDIA_TOOLS } from './tools/media.js';
 import { CATALOG_TOOLS } from './tools/catalog.js';
+import { AVATAR_TOOLS } from './tools/avatar.js';
 import { CD_TOOLS } from './tools/cd.js';
 import { CODE_ANIMATION_AGENT_TOOLS } from './tools/codeAnimation.js';
 
@@ -48,6 +49,7 @@ export const CREATIVE_TOOLS = [
   ...PIPELINE_TOOLS,
   ...MEDIA_TOOLS,
   ...CATALOG_TOOLS,
+  ...AVATAR_TOOLS,
   ...CD_TOOLS,
   ...CODE_ANIMATION_AGENT_TOOLS,
 ];

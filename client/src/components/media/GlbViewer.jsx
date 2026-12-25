@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AmbientLight, Box3, Color, DirectionalLight } from 'three';
+import { clone as cloneSkinnedScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { OrbitControls } from '../../lib/three/controls.jsx';
@@ -99,7 +100,7 @@ const opaqueMaterial = (material) => {
 // libraries. Clone before overriding their materials so the URL-keyed loader
 // cache stays pristine for any other consumer that intentionally wants alpha.
 export function cloneGlbSceneWithOpaqueMaterials(scene) {
-  const clone = scene.clone(true);
+  const clone = cloneSkinnedScene(scene);
   clone.traverse((object) => {
     if (!object?.isMesh || !object.material) return;
     object.material = Array.isArray(object.material)

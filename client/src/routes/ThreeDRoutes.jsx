@@ -7,6 +7,7 @@ const Media3DWorkspace = lazyWithReload(() => import('../pages/Media3DWorkspace'
 const Media3D = lazyWithReload(() => import('../pages/Media3D'));
 const ThreejsModels = lazyWithReload(() => import('../pages/ThreejsModels'));
 const ThreejsModelDetail = lazyWithReload(() => import('../pages/ThreejsModelDetail'));
+const HumanoidAvatarEditor = lazyWithReload(() => import('../pages/HumanoidAvatarEditor'));
 const BlenderModelDetail = lazyWithReload(() => import('../pages/BlenderModelDetail'));
 const Media3DDetail = lazyWithReload(() => import('../pages/Media3DDetail'));
 
@@ -21,6 +22,7 @@ export default function ThreeDRoutes() {
           <Route index element={<Media3D />} />
           <Route path="threejs" element={<ThreejsModels />} />
           <Route path="threejs/:id" element={<ThreejsModelDetail />} />
+          <Route path="avatars" element={<HumanoidAvatarEditor />} />
         </Route>
         <Route path="blender/:id/:tab?" element={<BlenderModelDetail />} />
       </Route>

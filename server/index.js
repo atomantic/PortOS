@@ -169,6 +169,7 @@ const moaPresetRoutes = createLazyRouter(() => import('./routes/moaPresets.js'))
 const appleHealthDaysRoutes = createLazyRouter(() => import('./routes/appleHealthDays.js'), { featureId: 'health' });
 const appleHealthRoutes = createLazyRouter(() => import('./routes/appleHealth.js'), { featureId: 'health' });
 const avatarRoutes = createLazyRouter(() => import('./routes/avatar.js'));
+const humanoidAvatarRoutes = createLazyRouter(() => import('./routes/humanoidAvatars.js'));
 const imageCleanRoutes = createLazyRouter(() => import('./routes/imageClean.js'));
 const genomeRoutes = createLazyRouter(() => import('./routes/genome.js'), { featureId: 'health' });
 const rapidReaderRoutes = createLazyRouter(() => import('./routes/rapidReader.js'));
@@ -340,6 +341,7 @@ app.use('/remote-desktop', remoteDesktopViewerRoutes);
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/avatar', avatarRoutes);
+app.use('/api/humanoid-avatars', humanoidAvatarRoutes);
 app.use('/api/system', systemActivityRoutes);
 app.use('/api/system', systemHealthRoutes);
 app.use('/api/shell', shellBootstrapRoutes);

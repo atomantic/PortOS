@@ -1,0 +1,83 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+
+const mockService = {
+  listHumanoidAvatars: vi.fn(),
+  getHumanoidAvatar: vi.fn(),
+  createHumanoidAvatar: vi.fn(),
+  updateHumanoidAvatar: vi.fn(),
+  deleteHumanoidAvatar: vi.fn(),
+  attachHumanoidAvatarToCast: vi.fn(),
+  getHumanoidAvatarGlbPath: vi.fn(),
+};
+
+vi.mock('../services/avatars/humanoidAvatarService.js', () => mockService);
+
+const { default: humanoidAvatarsRouter } = await import('./humanoidAvatars.js');
+
+const buildApp = () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/humanoid-avatars', humanoidAvatarsRouter);
+  app.use(errorMiddleware);
+  return app;
+};
+
+describe('/api/humanoid-avatars routes', () => {
+  let app;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = buildApp();
+  });
+
+  it('serves presets and options', async () => {
+    const res = await request(app).get('/api/humanoid-avatars/presets');
+    expect(res.status).toBe(200);
+    expect(res.body.presets.length).toBeGreaterThanOrEqual(4);
+    expect(res.body.options.styles).toEqual(['realistic', 'stylized']);
+  });
+
+  it('creates and lists humanoid avatars', async () => {
+    mockService.createHumanoidAvatar.mockResolvedValue({
+      avatar: { id: 'avatar-abc12345', spec: { name: 'Elena', style: 'stylized' } },
+      instructionResult: { summary: 'Applied 3 customizations.', matchedTerms: ['style: stylized'] },
+      media: null,
+    });
+    const created = await request(app)
+      .post('/api/humanoid-avatars')
+      .send({ instructions: 'stylized woman with silver hair', castIngredientId: 'cast-1' });
+    expect(created.status).toBe(201);
+    expect(created.body.avatar.id).toBe('avatar-abc12345');
+    expect(mockService.createHumanoidAvatar).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: 'stylized woman with silver hair',
+      castIngredientId: 'cast-1',
+    }));
+
+    mockService.listHumanoidAvatars.mockResolvedValue([created.body.avatar]);
+    const list = await request(app).get('/api/humanoid-avatars?castIngredientId=cast-1');
+    expect(list.status).toBe(200);
+    expect(list.body.avatars).toHaveLength(1);
+    expect(mockService.listHumanoidAvatars).toHaveBeenCalledWith({ castIngredientId: 'cast-1' });
+  });
+
+  it('forwards natural-language instruct and attach-cast actions', async () => {
+    mockService.updateHumanoidAvatar.mockResolvedValue({ avatar: { id: 'avatar-abc12345' } });
+    const inst = await request(app)
+      .post('/api/humanoid-avatars/avatar-abc12345/instruct')
+      .send({ instructions: 'add a leather jacket' });
+    expect(inst.status).toBe(200);
+    expect(mockService.updateHumanoidAvatar).toHaveBeenCalledWith('avatar-abc12345', expect.objectContaining({
+      instructions: 'add a leather jacket',
+    }));
+
+    mockService.attachHumanoidAvatarToCast.mockResolvedValue({ avatar: { id: 'avatar-abc12345' }, media: { mediaKey: 'm.glb' } });
+    const att = await request(app)
+      .post('/api/humanoid-avatars/avatar-abc12345/attach-cast')
+      .send({ castIngredientId: 'cast-1' });
+    expect(att.status).toBe(200);
+    expect(att.body.media.mediaKey).toBe('m.glb');
+  });
+});

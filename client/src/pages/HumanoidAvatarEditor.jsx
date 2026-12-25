@@ -1,0 +1,578 @@
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
+import { Check, Link2, Plus, RefreshCw, Sparkles, Trash2, User } from '../components/icons';
+import toast from '../components/ui/Toast';
+import {
+  attachHumanoidAvatarToCast,
+  createHumanoidAvatar,
+  deleteHumanoidAvatar,
+  getHumanoidAvatarPresets,
+  instructHumanoidAvatar,
+  listHumanoidAvatars,
+  updateHumanoidAvatar,
+} from '../services/apiHumanoidAvatars.js';
+import { listCatalogIngredients } from '../services/apiCatalog.js';
+
+const GlbViewer = lazyWithReload(() => import('../components/media/GlbViewer'));
+
+const SKIN_SWATCHES = ['#f1d5c2', '#e6be9f', '#d8a98a', '#be8b62', '#9b6745', '#6b442d', '#4a2c1c'];
+const HAIR_SWATCHES = ['#1c1d21', '#3b2820', '#7a3320', '#d9b566', '#cfd4dc', '#2b6cb0', '#9e2626'];
+
+const SECTIONS = [
+  { id: 'body', label: 'Body' },
+  { id: 'face', label: 'Face & Skin' },
+  { id: 'hair', label: 'Hair' },
+  { id: 'outfit', label: 'Outfit' },
+];
+
+const formatLabel = (value) => String(value || '').replace(/_/g, ' ');
+
+function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', onChange }) {
+  const display = unit ? `${value}${unit}` : `${Math.round(value * 100)}%`;
+  return (
+    <label className="block space-y-1">
+      <div className="flex items-center justify-between text-xs text-gray-300">
+        <span>{label}</span>
+        <span className="font-mono text-gray-400">{display}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-port-accent"
+      />
+    </label>
+  );
+}
+
+function ColorRow({ label, value, swatches = [], onChange }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs text-gray-300">
+        <span>{label}</span>
+        <span className="font-mono text-gray-400">{value}</span>
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {swatches.map((hex) => (
+          <button
+            key={hex}
+            type="button"
+            aria-label={`${label} ${hex}`}
+            onClick={() => onChange(hex)}
+            style={{ backgroundColor: hex }}
+            className={`w-5 h-5 rounded-full border ${value?.toLowerCase() === hex ? 'border-white ring-2 ring-port-accent' : 'border-port-border'}`}
+          />
+        ))}
+        <input
+          type="color"
+          aria-label={label}
+          value={value || '#808080'}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-7 h-6 rounded border border-port-border bg-transparent cursor-pointer"
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function HumanoidAvatarEditor() {
+  const [presetsData, setPresetsData] = useState(null);
+  const [avatars, setAvatars] = useState([]);
+  const [castList, setCastList] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [draftSpec, setDraftSpec] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [activeSection, setActiveSection] = useState('body');
+  const [instructions, setInstructions] = useState('');
+  const [lastFeedback, setLastFeedback] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const selectedAvatar = avatars.find((a) => a.id === selectedId) || null;
+
+  const loadInitial = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [presetsRes, listRes, castRes] = await Promise.all([
+        getHumanoidAvatarPresets({ silent: true }),
+        listHumanoidAvatars({}, { silent: true }),
+        listCatalogIngredients({ type: 'character', limit: 100, silent: true }).catch(() => ({ items: [] })),
+      ]);
+      setPresetsData(presetsRes);
+      const loadedAvatars = listRes?.avatars || [];
+      setCastList(castRes?.items || castRes?.ingredients || []);
+      if (loadedAvatars.length > 0) {
+        setAvatars(loadedAvatars);
+        setSelectedId(loadedAvatars[0].id);
+        setDraftSpec(loadedAvatars[0].spec);
+      } else if (presetsRes?.presets?.length) {
+        // Seed a first avatar from the first preset so the user lands on a live 3D character.
+        const created = await createHumanoidAvatar({ spec: presetsRes.presets[0].spec }, { silent: true });
+        setAvatars([created.avatar]);
+        setSelectedId(created.avatar.id);
+        setDraftSpec(created.avatar.spec);
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to load humanoid avatars');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInitial();
+  }, [loadInitial]);
+
+  const selectAvatar = (avatar) => {
+    setSelectedId(avatar.id);
+    setDraftSpec(avatar.spec);
+    setDirty(false);
+    setLastFeedback('');
+  };
+
+  const patchDraft = (section, key, value) => {
+    setDraftSpec((prev) => {
+      if (!prev) return prev;
+      if (!section) return { ...prev, [key]: value };
+      return { ...prev, [section]: { ...prev[section], [key]: value } };
+    });
+    setDirty(true);
+  };
+
+  const handleSaveBuild = async (overrideSpec = null) => {
+    if (!selectedId) return;
+    const specToSave = overrideSpec || draftSpec;
+    setBusy(true);
+    try {
+      const res = await updateHumanoidAvatar(selectedId, { spec: specToSave }, { silent: true });
+      setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+      setDraftSpec(res.avatar.spec);
+      setDirty(false);
+      toast.success('Rebuilt rigged humanoid GLB');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to rebuild avatar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateNew = async (presetSpec = null) => {
+    setBusy(true);
+    try {
+      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData?.defaultSpec || {} }, { silent: true });
+      setAvatars((prev) => [res.avatar, ...prev]);
+      selectAvatar(res.avatar);
+      toast.success(`Created ${res.avatar.spec.name}`);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to create avatar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyPreset = async (preset) => {
+    if (!selectedId) return handleCreateNew(preset.spec);
+    const merged = { ...preset.spec, castIngredientId: draftSpec?.castIngredientId || null };
+    setDraftSpec(merged);
+    await handleSaveBuild(merged);
+  };
+
+  const handleInstruct = async (e) => {
+    e.preventDefault();
+    const prompt = instructions.trim();
+    if (!prompt || !selectedId) return;
+    setBusy(true);
+    try {
+      const res = await instructHumanoidAvatar(selectedId, { instructions: prompt }, { silent: true });
+      setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+      setDraftSpec(res.avatar.spec);
+      setDirty(false);
+      setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
+      setInstructions('');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to apply instructions');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAttachToCast = async () => {
+    if (!selectedId || !draftSpec?.castIngredientId) return;
+    setBusy(true);
+    try {
+      const res = await attachHumanoidAvatarToCast(selectedId, { castIngredientId: draftSpec.castIngredientId }, { silent: true });
+      setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+      setDraftSpec(res.avatar.spec);
+      setDirty(false);
+      toast.success('Attached rigged avatar GLB to Cast catalog entry');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to attach avatar to Cast');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedId) return;
+    setBusy(true);
+    try {
+      await deleteHumanoidAvatar(selectedId, { silent: true });
+      const remaining = avatars.filter((a) => a.id !== selectedId);
+      setAvatars(remaining);
+      if (remaining.length > 0) {
+        selectAvatar(remaining[0]);
+      } else {
+        setSelectedId(null);
+        setDraftSpec(null);
+      }
+      toast.success('Deleted avatar');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to delete avatar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-6 text-sm text-gray-400">Loading Humanoid Avatar Editor…</div>
+    );
+  }
+
+  const options = presetsData?.options || {};
+
+  return (
+    <div className="h-full flex flex-col lg:flex-row gap-4 p-4 overflow-hidden" data-testid="humanoid-avatar-editor">
+      {/* Left column: Controls */}
+      <aside className="w-full lg:w-[400px] shrink-0 flex flex-col gap-3 overflow-y-auto pr-1">
+        {/* Avatar picker & actions */}
+        <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-sm font-medium text-white">
+              <User size={15} className="text-port-accent" />
+              <span>Humanoid Avatars</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleCreateNew()}
+                disabled={busy}
+                className="port-btn port-btn-secondary text-xs px-2 py-1"
+              >
+                <Plus size={13} /> New
+              </button>
+              {selectedId && (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={busy}
+                  aria-label="Delete avatar"
+                  className="port-btn port-btn-ghost text-xs px-2 py-1 text-gray-400 hover:text-port-error"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {avatars.length > 0 && (
+            <select
+              aria-label="Select avatar"
+              value={selectedId || ''}
+              onChange={(e) => {
+                const found = avatars.find((a) => a.id === e.target.value);
+                if (found) selectAvatar(found);
+              }}
+              className="w-full bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-white"
+            >
+              {avatars.map((a) => (
+                <option key={a.id} value={a.id}>{a.spec.name} ({a.spec.style})</option>
+              ))}
+            </select>
+          )}
+
+          {/* Presets */}
+          {presetsData?.presets?.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[11px] text-gray-400">Starter presets</div>
+              <div className="flex flex-wrap gap-1.5">
+                {presetsData.presets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleApplyPreset(preset)}
+                    title={preset.description}
+                    className="px-2 py-1 rounded text-[11px] bg-port-bg border border-port-border text-gray-200 hover:border-port-accent"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Instruct Agent box */}
+        {draftSpec && (
+          <form onSubmit={handleInstruct} className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+              <Sparkles size={14} className="text-port-accent" />
+              <span>Instruct agent to customize</span>
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                placeholder="e.g. tall woman in her 40s, short silver hair, leather jacket, stylized"
+                className="flex-1 bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-white placeholder:text-gray-500"
+              />
+              <button
+                type="submit"
+                disabled={busy || !instructions.trim()}
+                className="port-btn port-btn-primary text-xs px-3 py-1.5 shrink-0"
+              >
+                Apply
+              </button>
+            </div>
+            {lastFeedback && (
+              <p className="text-[11px] text-port-accent" data-testid="instruction-feedback">{lastFeedback}</p>
+            )}
+          </form>
+        )}
+
+        {/* Cast Catalog Link */}
+        {draftSpec && (
+          <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-white">
+              <span className="flex items-center gap-1.5">
+                <Link2 size={14} className="text-port-accent" />
+                Cast Catalog Link
+              </span>
+              {selectedAvatar?.castMediaKey && (
+                <span className="inline-flex items-center gap-1 text-[10px] text-port-success">
+                  <Check size={11} /> Attached
+                </span>
+              )}
+            </div>
+            <div className="flex gap-1.5">
+              <select
+                aria-label="Cast catalog entry"
+                value={draftSpec.castIngredientId || ''}
+                onChange={(e) => patchDraft(null, 'castIngredientId', e.target.value || null)}
+                className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
+              >
+                <option value="">Unlinked</option>
+                {castList.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !draftSpec.castIngredientId}
+                onClick={handleAttachToCast}
+                className="port-btn port-btn-secondary text-xs px-2.5 py-1.5 shrink-0"
+              >
+                Attach to Cast
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Parametric Sliders */}
+        {draftSpec && (
+          <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <span className="text-[11px] text-gray-400">Name</span>
+                <input
+                  type="text"
+                  value={draftSpec.name}
+                  onChange={(e) => patchDraft(null, 'name', e.target.value)}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                />
+              </label>
+              <div className="space-y-1">
+                <div className="text-[11px] text-gray-400">Style</div>
+                <div className="grid grid-cols-2 gap-1">
+                  {(options.styles || ['realistic', 'stylized']).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => patchDraft(null, 'style', st)}
+                      className={`px-2 py-1 rounded text-xs capitalize border ${draftSpec.style === st
+                        ? 'bg-port-accent/20 border-port-accent text-white'
+                        : 'bg-port-bg border-port-border text-gray-400'}`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Section tabs */}
+            <div className="flex gap-1 border-b border-port-border pb-2">
+              {SECTIONS.map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => setActiveSection(sec.id)}
+                  className={`px-2.5 py-1 rounded text-xs ${activeSection === sec.id
+                    ? 'bg-port-accent text-white'
+                    : 'text-gray-400 hover:text-white'}`}
+                >
+                  {sec.label}
+                </button>
+              ))}
+            </div>
+
+            {activeSection === 'body' && (
+              <div className="space-y-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs text-gray-300">Presentation</span>
+                  <select
+                    value={draftSpec.body.presentation}
+                    onChange={(e) => patchDraft('body', 'presentation', e.target.value)}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                  >
+                    {(options.presentations || ['neutral', 'feminine', 'masculine']).map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </label>
+                <SliderField label="Height" value={draftSpec.body.heightCm} min={135} max={215} step={1} unit=" cm" onChange={(v) => patchDraft('body', 'heightCm', v)} />
+                <SliderField label="Age" value={draftSpec.body.age} min={18} max={85} step={1} unit=" yrs" onChange={(v) => patchDraft('body', 'age', v)} />
+                <SliderField label="Build" value={draftSpec.body.build} onChange={(v) => patchDraft('body', 'build', v)} />
+                <SliderField label="Shoulders" value={draftSpec.body.shoulders} onChange={(v) => patchDraft('body', 'shoulders', v)} />
+                <SliderField label="Waist" value={draftSpec.body.waist} onChange={(v) => patchDraft('body', 'waist', v)} />
+                <SliderField label="Hips" value={draftSpec.body.hips} onChange={(v) => patchDraft('body', 'hips', v)} />
+                <SliderField label="Limb length" value={draftSpec.body.limbLength} onChange={(v) => patchDraft('body', 'limbLength', v)} />
+              </div>
+            )}
+
+            {activeSection === 'face' && (
+              <div className="space-y-2.5">
+                <ColorRow label="Skin tone" value={draftSpec.skin.tone} swatches={SKIN_SWATCHES} onChange={(v) => patchDraft('skin', 'tone', v)} />
+                <SliderField label="Skin roughness" value={draftSpec.skin.roughness} min={0.2} max={0.95} onChange={(v) => patchDraft('skin', 'roughness', v)} />
+                <ColorRow label="Eye color" value={draftSpec.face.eyeColor} swatches={['#4b6b8a', '#2d6e47', '#5c4b3b', '#36c2cf', '#b57b28']} onChange={(v) => patchDraft('face', 'eyeColor', v)} />
+                <SliderField label="Eye size" value={draftSpec.face.eyeSize} onChange={(v) => patchDraft('face', 'eyeSize', v)} />
+                <SliderField label="Jaw width" value={draftSpec.face.jawWidth} onChange={(v) => patchDraft('face', 'jawWidth', v)} />
+                <SliderField label="Cheekbones" value={draftSpec.face.cheekbones} onChange={(v) => patchDraft('face', 'cheekbones', v)} />
+                <SliderField label="Brow depth" value={draftSpec.face.browDepth} onChange={(v) => patchDraft('face', 'browDepth', v)} />
+                <SliderField label="Nose length" value={draftSpec.face.noseLength} onChange={(v) => patchDraft('face', 'noseLength', v)} />
+              </div>
+            )}
+
+            {activeSection === 'hair' && (
+              <div className="space-y-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs text-gray-300">Hair style</span>
+                  <select
+                    value={draftSpec.hair.style}
+                    onChange={(e) => patchDraft('hair', 'style', e.target.value)}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                  >
+                    {(options.hairStyles || ['short', 'medium', 'long', 'bob', 'buzz', 'afro', 'ponytail', 'bald']).map((h) => (
+                      <option key={h} value={h}>{h}</option>
+                    ))}
+                  </select>
+                </label>
+                <ColorRow label="Hair color" value={draftSpec.hair.color} swatches={HAIR_SWATCHES} onChange={(v) => patchDraft('hair', 'color', v)} />
+                <SliderField label="Hair volume" value={draftSpec.hair.volume} onChange={(v) => patchDraft('hair', 'volume', v)} />
+              </div>
+            )}
+
+            {activeSection === 'outfit' && (
+              <div className="space-y-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs text-gray-300">Top</span>
+                  <select
+                    value={draftSpec.outfit.top}
+                    onChange={(e) => patchDraft('outfit', 'top', e.target.value)}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                  >
+                    {(options.topOutfits || ['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']).map((o) => (
+                      <option key={o} value={o}>{formatLabel(o)}</option>
+                    ))}
+                  </select>
+                </label>
+                <ColorRow label="Top color" value={draftSpec.outfit.topColor} onChange={(v) => patchDraft('outfit', 'topColor', v)} />
+                <label className="block space-y-1">
+                  <span className="text-xs text-gray-300">Bottom</span>
+                  <select
+                    value={draftSpec.outfit.bottom}
+                    onChange={(e) => patchDraft('outfit', 'bottom', e.target.value)}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                  >
+                    {(options.bottomOutfits || ['jeans', 'trousers', 'skirt', 'shorts', 'none']).map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </label>
+                <ColorRow label="Bottom color" value={draftSpec.outfit.bottomColor} onChange={(v) => patchDraft('outfit', 'bottomColor', v)} />
+                <label className="block space-y-1">
+                  <span className="text-xs text-gray-300">Footwear</span>
+                  <select
+                    value={draftSpec.outfit.footwear}
+                    onChange={(e) => patchDraft('outfit', 'footwear', e.target.value)}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                  >
+                    {(options.footwear || ['boots', 'sneakers', 'shoes']).map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </select>
+                </label>
+                <ColorRow label="Footwear color" value={draftSpec.outfit.footwearColor} onChange={(v) => patchDraft('outfit', 'footwearColor', v)} />
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={busy || !dirty}
+              onClick={() => handleSaveBuild()}
+              className="port-btn port-btn-primary w-full justify-center text-xs py-1.5"
+            >
+              <RefreshCw size={13} className={busy ? 'animate-spin' : ''} />
+              {dirty ? 'Rebuild 3D Model' : '3D Model Up to Date'}
+            </button>
+          </div>
+        )}
+      </aside>
+
+      {/* Right column: Live 3D Preview + Studio Lighting */}
+      <section className="flex-1 min-h-[420px] flex flex-col gap-2 overflow-y-auto">
+        <div className="bg-port-card border border-port-border rounded-lg overflow-hidden relative">
+          {selectedAvatar?.modelUrl ? (
+            <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-gray-400">Loading 3D viewer…</div>}>
+              <GlbViewer
+                src={selectedAvatar.modelUrl}
+                filename={`${selectedAvatar.id}.glb`}
+                height="520px"
+              />
+            </Suspense>
+          ) : (
+            <div className="h-full flex items-center justify-center text-sm text-gray-400">
+              Create or pick an avatar to preview it in 3D.
+            </div>
+          )}
+        </div>
+
+        {selectedAvatar?.build && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400 px-1">
+            <span>
+              Rig: <strong className="text-gray-200">{selectedAvatar.build.skeleton} ({selectedAvatar.build.boneCount} bones)</strong>
+              {' · '}Voice morphs: <strong className="text-gray-200">{selectedAvatar.build.morphCount} OpenXR</strong>
+              {' · '}Backend: <strong className="text-gray-200">{selectedAvatar.build.backend} ({selectedAvatar.build.license})</strong>
+            </span>
+            <span>{(selectedAvatar.build.byteLength / 1024).toFixed(0)} KB GLB · Studio lighting ready</span>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
