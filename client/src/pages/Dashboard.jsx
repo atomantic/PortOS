@@ -1,4 +1,5 @@
 import { memo, useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
+import { Link } from '../lib/router/index.js';
 import BrailleSpinner from '../components/BrailleSpinner';
 import DashboardViewMenu from '../components/dashboard/DashboardViewMenu';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
@@ -27,16 +28,18 @@ import { deleteDashboardLayout, getDashboardLayouts, saveDashboardLayout, setAct
 import { getMeatspaceLoggingStats } from '../services/apiMeatspace.js';
 import { getFeedStats } from '../services/apiMessages.js';
 import { getSystemHealth } from '../services/apiSystem.js';
+import { updateNavDomains } from '../services/apiAppShell.js';
 import { getTribeCareSummary } from '../services/apiTribe.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import toast from '../components/ui/Toast';
+import { FIRST_RUN_MISSIONS, allNavDomainsEnabledMap, getActiveMissionId } from '../lib/firstRunMissions.js';
 import { pickActiveLayoutId, recordManualLayoutPick } from '../lib/timeWindow.js';
 import { createLayoutSwitcher } from '../lib/layoutSwitch.js';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import useContainerWidth from '../hooks/useContainerWidth.js';
-import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import { publishInstanceFeatures, useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
 const HEALTH_EVENTS = ['system:health:changed'];
 const APP_EVENTS = ['apps:changed'];
@@ -111,7 +114,10 @@ export default function Dashboard() {
     safeWriteStorage(DASHBOARD_VIEW_MODE_KEY, next);
     setViewMode(next);
   };
-  const { features } = useInstanceFeatures();
+  const [restoringDomains, setRestoringDomains] = useState(false);
+  const { features, domains, error: featuresError, isDomainEnabled, reload: reloadFeatures } = useInstanceFeatures();
+  const featuresReady = features !== null || Boolean(featuresError);
+  const domainGate = Array.isArray(domains) ? isDomainEnabled : undefined;
 
   const fetchStreams = useCallback((names) => Promise.all(names
     .filter((name) => Object.hasOwn(OPTIONAL_STREAMS, name))
@@ -194,9 +200,46 @@ export default function Dashboard() {
     const enabledFeatures = new Set((features ?? []).filter((feature) => feature.enabled === true).map((feature) => feature.id));
     return (activeLayout?.widgets ?? []).filter((id) => {
       const widget = WIDGETS_BY_ID[id];
-      return widget && (!widget.feature || enabledFeatures.has(widget.feature));
+      return widget
+        && (!widget.feature || enabledFeatures.has(widget.feature))
+        && (!widget.domain || isDomainEnabled(widget.domain));
     });
-  }, [activeLayout, features]);
+  }, [activeLayout, features, isDomainEnabled]);
+
+  const hiddenByDomainWidgets = useMemo(() => {
+    if (!Array.isArray(domains) || !activeLayout) return [];
+    const enabledFeatures = new Set((features ?? []).filter((feature) => feature.enabled === true).map((feature) => feature.id));
+    return (activeLayout.widgets ?? []).filter((id) => {
+      const widget = WIDGETS_BY_ID[id];
+      return widget
+        && (!widget.feature || enabledFeatures.has(widget.feature))
+        && widget.domain
+        && !isDomainEnabled(widget.domain);
+    });
+  }, [activeLayout, features, domains, isDomainEnabled]);
+
+  const activeMission = useMemo(() => {
+    const id = getActiveMissionId(domains);
+    return id ? FIRST_RUN_MISSIONS.find((mission) => mission.id === id) || null : null;
+  }, [domains]);
+
+  const showAllSections = useCallback(async () => {
+    if (restoringDomains) return;
+    setRestoringDomains(true);
+    try {
+      const result = await updateNavDomains(allNavDomainsEnabledMap(), { silent: true });
+      if (result?.features) {
+        publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
+      } else {
+        await reloadFeatures().catch(() => null);
+      }
+      toast.success('Showing all sections');
+    } catch (err) {
+      toast.error(err?.message || 'Could not show all sections');
+    } finally {
+      setRestoringDomains(false);
+    }
+  }, [restoringDomains, reloadFeatures]);
   const neededStreams = useMemo(() => streamsForWidgets(enabledWidgetIds), [enabledWidgetIds]);
   const neededKey = neededStreams.join(',');
   const neededRef = useRef(neededStreams);
@@ -358,11 +401,16 @@ export default function Dashboard() {
     // LayoutEditor list widgets in an order the dashboard doesn't show —
     // widgets hidden by a gate keep their relative position at the end.
     const orderedIds = readingOrderIds(draftGrid);
+    const orderedSet = new Set(orderedIds);
     const widgets = [
       ...orderedIds,
-      ...activeLayout.widgets.filter((id) => !orderedIds.includes(id)),
+      ...activeLayout.widgets.filter((id) => !orderedSet.has(id)),
     ];
-    const ok = await saveDashboardLayout(activeLayout.id, { name: activeLayout.name, widgets, grid: draftGrid })
+    const preservedHiddenGrid = (activeLayout.grid ?? [])
+      .filter((item) => !orderedSet.has(item.id) && activeLayout.widgets.includes(item.id))
+      .map((item, idx) => ({ ...item, order: draftGrid.length + idx }));
+    const nextGrid = [...draftGrid, ...preservedHiddenGrid];
+    const ok = await saveDashboardLayout(activeLayout.id, { name: activeLayout.name, widgets, grid: nextGrid })
       .then((result) => { setLayouts(result.layouts); return true; }, () => false);
     setSavingGrid(false);
     if (!ok) return;
@@ -448,6 +496,7 @@ export default function Dashboard() {
                 <LayoutPicker
                   layouts={layouts}
                   activeLayoutId={activeLayoutId}
+                  isDomainEnabled={domainGate}
                   onSelect={selectLayout}
                   onEdit={() => setEditorOpen(true)}
                 />
@@ -536,16 +585,91 @@ export default function Dashboard() {
         </div>
       )}
 
+      {hiddenByDomainWidgets.length > 0 && visibleWidgets.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-accent/30 bg-port-card px-4 py-2.5 text-xs"
+        >
+          <p className="text-port-text-muted">
+            {activeMission ? (
+              <>
+                Dashboard filtered to <span className="font-medium text-port-accent">{activeMission.label}</span>
+                {' · '}
+                {hiddenByDomainWidgets.length} {hiddenByDomainWidgets.length === 1 ? 'widget' : 'widgets'} from hidden sections {hiddenByDomainWidgets.length === 1 ? 'is' : 'are'} hidden
+              </>
+            ) : (
+              <>
+                {hiddenByDomainWidgets.length} {hiddenByDomainWidgets.length === 1 ? 'widget' : 'widgets'} from hidden sidebar sections {hiddenByDomainWidgets.length === 1 ? 'is' : 'are'} hidden
+              </>
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={showAllSections}
+              disabled={restoringDomains}
+              className="font-medium text-port-accent hover:underline disabled:opacity-50"
+            >
+              {restoringDomains ? 'Showing all…' : 'Show all sections'}
+            </button>
+            <Link
+              to="/settings/features"
+              className="text-port-text-muted transition-colors hover:text-port-text"
+            >
+              Settings → Features
+            </Link>
+          </div>
+        </div>
+      )}
+
       {layoutsLoading && !layoutsError && !activeLayout && (
         <div className="flex items-center justify-center h-24">
           <BrailleSpinner text="Loading layout" />
         </div>
       )}
 
-      {!layoutsLoading && activeLayout && visibleWidgets.length === 0 && (
-        <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500">
-          This layout has no widgets. Click the layout picker and choose &ldquo;Edit layouts…&rdquo; to add some.
-        </div>
+      {!layoutsLoading && featuresReady && activeLayout && visibleWidgets.length === 0 && (
+        hiddenByDomainWidgets.length > 0 ? (
+          <div className="rounded-xl border border-port-border bg-port-card p-8 text-center">
+            <p className="text-sm text-port-text">
+              {hiddenByDomainWidgets.length === 1
+                ? 'This layout’s widget is hidden because its sidebar section is hidden.'
+                : `All ${hiddenByDomainWidgets.length} widgets in this layout are hidden because their sidebar sections are hidden.`}
+            </p>
+            <p className="mt-1 text-xs text-port-text-muted">
+              Show all sections to restore filtered widgets, or edit this layout to add core widgets.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={showAllSections}
+                disabled={restoringDomains}
+                className="port-btn port-btn-primary text-xs"
+              >
+                {restoringDomains ? 'Showing all…' : 'Show all sections'}
+              </button>
+              {layoutsConfirmed && (
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  className="port-btn port-btn-secondary text-xs"
+                >
+                  Edit layouts…
+                </button>
+              )}
+              <Link
+                to="/settings/features"
+                className="text-xs text-port-text-muted transition-colors hover:text-port-text"
+              >
+                Settings → Features
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-port-text-muted">
+            This layout has no widgets. Click the layout picker and choose &ldquo;Edit layouts…&rdquo; to add some.
+          </div>
+        )
       )}
 
       {visibleWidgets.length > 0 && (
@@ -601,6 +725,8 @@ export default function Dashboard() {
             layouts={layouts}
             activeLayoutId={activeLayoutId}
             limits={layoutLimits}
+            domains={domains}
+            isDomainEnabled={domainGate}
             onClose={() => setEditorOpen(false)}
             onSave={saveLayout}
             onDelete={deleteLayoutById}

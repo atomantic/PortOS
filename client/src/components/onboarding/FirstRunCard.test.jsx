@@ -9,6 +9,7 @@ const mock = vi.hoisted(() => ({
   updateInstanceFeature: vi.fn(),
   updateNavDomains: vi.fn(),
   getCapabilities: vi.fn(),
+  setActiveDashboardLayout: vi.fn(),
 }));
 
 // FirstRunCard and useInstanceFeatures import apiAppShell.js directly, not the api barrel (#16562, #16813).
@@ -21,9 +22,13 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   updateNavDomains: mock.updateNavDomains,
   getCapabilities: mock.getCapabilities,
 }));
+vi.mock('../../services/apiDashboard.js', () => ({
+  setActiveDashboardLayout: mock.setActiveDashboardLayout,
+}));
 vi.mock('../ui/Toast');
 
 import toast from '../ui/Toast';
+import { DASHBOARD_LAYOUT_CHANGED } from '../../constants/events.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import {
   FIRST_RUN_HIDE_SETTING,
@@ -65,11 +70,13 @@ const renderCard = async (path = '/', { hostSecurityStatus = 'protected' } = {})
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   vi.clearAllMocks();
   __resetInstanceFeatureCache();
   mock.getSettings.mockResolvedValue({});
   mock.updateSettings.mockResolvedValue({ [FIRST_RUN_HIDE_SETTING]: true });
   mock.getInstanceFeatures.mockResolvedValue({ features: FEATURES, domains: DOMAINS });
+  mock.setActiveDashboardLayout.mockResolvedValue({});
   mock.getCapabilities.mockResolvedValue({
     capabilities: [
       { id: 'providers', status: 'unconfigured', setupComplete: false, settingsPath: '/ai/presets' },
@@ -190,31 +197,67 @@ describe('FirstRunCard mission domain writes', () => {
       'brain-training': false,
     }, { hideFirstRunCard: true, silent: true });
     expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+    expect(mock.setActiveDashboardLayout).toHaveBeenCalledWith('daily-focus');
     expect(toast.success).toHaveBeenCalledWith('Showing the Personal knowledge sections. Change this in Settings → Features.');
     expect(mock.updateSettings).not.toHaveBeenCalled();
   });
 
-  it('scopes navDomains for Creative studio without touching post/health/gsd functional toggles and navigates to /start-story', async () => {
-    const router = await renderCard('/');
+  it('scopes navDomains for Creative studio, activates the studio layout, records manual pick, and emits DASHBOARD_LAYOUT_CHANGED', async () => {
+    const onLayoutChanged = vi.fn();
+    window.addEventListener(DASHBOARD_LAYOUT_CHANGED, onLayoutChanged);
+    try {
+      const router = await renderCard('/');
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Creative studio/ }));
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/start-story');
+      });
+      expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
+      expect(mock.updateNavDomains).toHaveBeenCalledWith({
+        brain: false,
+        calendar: false,
+        cos: false,
+        comms: false,
+        create: true,
+        devtools: false,
+        health: false,
+        models: true,
+        identity: false,
+        'brain-training': false,
+      }, { hideFirstRunCard: true, silent: true });
+      expect(mock.setActiveDashboardLayout).toHaveBeenCalledWith('studio');
+      expect(onLayoutChanged).toHaveBeenCalledTimes(1);
+      const storageKeys = Array.from({ length: localStorage.length }, (_, idx) => localStorage.key(idx));
+      const userPickKey = storageKeys.find((key) => key?.startsWith('dashboard:userPick:'));
+      expect(userPickKey).toBeDefined();
+      expect(localStorage.getItem(userPickKey)).toBe('studio');
+      expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(DASHBOARD_LAYOUT_CHANGED, onLayoutChanged);
+    }
+  });
+
+  it('activates ops for Run my machines and agent-watch for Delegate work', async () => {
+    const opsRouter = await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Creative studio/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Run my machines/ }));
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/start-story');
+      expect(opsRouter.state.location.pathname).toBe('/apps');
     });
-    expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
-    expect(mock.updateNavDomains).toHaveBeenCalledWith({
-      brain: false,
-      calendar: false,
-      cos: false,
-      comms: false,
-      create: true,
-      devtools: false,
-      health: false,
-      models: true,
-      identity: false,
-      'brain-training': false,
-    }, { hideFirstRunCard: true, silent: true });
-    expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+    expect(mock.setActiveDashboardLayout).toHaveBeenCalledWith('ops');
+
+    cleanup();
+    sessionStorage.clear();
+    localStorage.clear();
+    mock.setActiveDashboardLayout.mockClear();
+
+    const cosRouter = await renderCard('/');
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Delegate work/ }));
+    await waitFor(() => {
+      expect(cosRouter.state.location.pathname).toBe('/cos/tasks');
+    });
+    expect(mock.setActiveDashboardLayout).toHaveBeenCalledWith('agent-watch');
   });
 
   it('highlights the active mission card when current navDomains match its scope', async () => {
@@ -250,6 +293,7 @@ describe('FirstRunCard mission domain writes', () => {
     expect(router.state.location.pathname).toBe('/');
     expect(sessionStorage.getItem(FIRST_RUN_SESSION_KEY)).toBe(null);
     expect(mock.updateSettings).not.toHaveBeenCalled();
+    expect(mock.setActiveDashboardLayout).not.toHaveBeenCalled();
     // Reconciles actual saved state from server after failure.
     await waitFor(() => {
       expect(mock.getInstanceFeatures.mock.calls.length).toBeGreaterThan(initialReads);

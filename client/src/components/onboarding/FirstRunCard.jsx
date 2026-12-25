@@ -24,7 +24,10 @@ import {
   setFirstRunCardVisible,
   shouldShowFirstRunCard,
 } from '../../lib/firstRunMissions.js';
+import { DASHBOARD_LAYOUT_CHANGED } from '../../constants/events.js';
 import { safeReadSession, safeWriteSession } from '../../lib/safeStorage.js';
+import { recordManualLayoutPick } from '../../lib/timeWindow.js';
+import { setActiveDashboardLayout } from '../../services/apiDashboard.js';
 import { getSettings, updateNavDomains, updateSettings } from '../../services/apiSystem.js';
 
 const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
@@ -212,9 +215,16 @@ export function MissionCard() {
     if (busy || !mission) return;
     setBusy(true);
     updateNavDomains(missionDomainMap(mission), { hideFirstRunCard: true, silent: true })
-      .then((result) => {
+      .then(async (result) => {
         if (result?.features) {
           publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
+        }
+        if (mission.layoutId) {
+          const layoutUpdated = await setActiveDashboardLayout(mission.layoutId).then(() => true, () => false);
+          if (layoutUpdated) {
+            recordManualLayoutPick(mission.layoutId);
+            window.dispatchEvent(new CustomEvent(DASHBOARD_LAYOUT_CHANGED));
+          }
         }
         setHideSetting(true);
         hideForSession();
