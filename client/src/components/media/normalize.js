@@ -1,5 +1,19 @@
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import { normalizeVideoTiling } from '../../lib/videoTilingOptions';
+import { formatDurationSec } from '../../lib/formatters';
+
+/** Display text for a media card, tile or preview: an upload/download's title when it has no prompt, else its prompt. */
+export const mediaDisplayText = (item) => {
+  const prompt = item?.prompt;
+  return prompt === '(no prompt)' && item?.title ? item.title : prompt;
+};
+
+/** Human-readable clip length: tenths of a second under a minute (so sub-second clips never show 0:00), M:SS at a minute or longer. */
+export const formatVideoDuration = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (seconds < 59.95) return `${seconds.toFixed(1)}s`;
+  return formatDurationSec(seconds < 60 ? 60 : seconds);
+};
 
 // Friendly display name for a LoRA basename. The on-disk filenames look like
 // `lora-realstagram-v7.safetensors` — strip the `lora-` prefix, the version

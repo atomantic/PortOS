@@ -13,7 +13,7 @@ import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
-import { loraDisplayName } from './normalize';
+import { formatVideoDuration, loraDisplayName, mediaDisplayText } from './normalize';
 import { formatBytes, formatDateTime, formatDurationMs, formatDurationSec } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
@@ -264,6 +264,13 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
 function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
   const { modelId } = item;
   const madeAt = formatDateTime(item.createdAt, null);
+  const durationSec = isVideo ? historySourceDuration(item) : null;
+  // Assembled cuts and uploads/downloads without frame metadata show their duration; generated clips keep frames/fps.
+  const lengthChips = isAssembledVideo(item)
+    ? [durationSec != null && formatDurationSec(durationSec)]
+    : (item.numFrames || item.fps)
+      ? [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
+      : [formatVideoDuration(durationSec)];
   return (
     <>
       <div className="flex flex-wrap gap-1 text-[9px]">
@@ -273,12 +280,8 @@ function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
           <span title="Under 720p: upscale it before a 1080p render" className="px-1.5 py-0.5 bg-port-warning/20 text-port-warning rounded">low-res</span>
         )}
         {item.steps && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.steps}st</span>}
-        {/* Renders of one film share their name, model and size: the length and the date below tell them apart. */}
-        {(isAssembledVideo(item)
-          ? [historySourceDuration(item) && formatDurationSec(historySourceDuration(item))]
-          : [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
-        ).filter(Boolean).map((text) => (
-          <span key={text} className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{text}</span>
+        {lengthChips.filter(Boolean).map((text) => (
+          <span key={text} className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{text}</span>
         ))}
         {madeAt && <span title="Made" className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{madeAt}</span>}
         {item.fileSizeBytes != null && (
@@ -370,8 +373,7 @@ function MediaCard({
 }) {
   const { kind, downloadUrl } = item;
   // A title names a video that has no prompt (upload/download); it is display-only.
-  const { prompt: rawPrompt, title } = item;
-  const prompt = rawPrompt === '(no prompt)' && title ? title : rawPrompt;
+  const prompt = mediaDisplayText(item);
   const isVideo = kind === 'video';
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);

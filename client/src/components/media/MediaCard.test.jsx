@@ -479,6 +479,22 @@ describe('what tells two videos apart', () => {
     render(<MediaCard item={normalizeImage(imageItem)} />);
     expect(screen.queryByTitle('Made')).not.toBeInTheDocument();
   });
+
+  it('shows the title and duration for uploaded videos without frame metadata on cards and gallery tiles', () => {
+    const shortUpload = normalizeVideo({ id: 'up-short', filename: 'up-short.mp4', title: 'harbor.mp4', durationSec: 2.34, createdAt: '2026-01-02T15:04:00.000Z' });
+    const longUpload = normalizeVideo({ id: 'up-long', filename: 'up-long.mp4', title: 'walk.mp4', durationSec: 125 });
+    const { container, unmount } = render(<><MediaCard item={shortUpload} /><MediaGalleryTile item={shortUpload} /></>);
+    expect(container.textContent).toContain('harbor.mp4');
+    expect(container.textContent).toContain('2.3s');
+    expect(container.textContent).not.toContain('(no prompt)');
+    const buttons = screen.getAllByRole('button', { name: /^Preview/ });
+    expect(buttons[1]).toHaveAccessibleName('Preview video: harbor.mp4');
+    expect(buttons[1]).toHaveAttribute('title', `harbor.mp4\n${formatDateTime('2026-01-02T15:04:00.000Z')}`);
+    unmount();
+
+    const { container: longContainer } = render(<MediaCard item={longUpload} />);
+    expect(longContainer.textContent).toContain('2:05');
+  });
 });
 
 describe('shared media-card file size', () => {

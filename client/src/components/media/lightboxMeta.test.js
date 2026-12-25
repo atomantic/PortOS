@@ -8,6 +8,14 @@ describe('lightboxMeta', () => {
     const meta = buildLightboxMeta({ modelId: 'm1', steps: 20, width: 512, height: 768, kind: 'image' }, false);
     expect(Object.fromEntries(meta)).toMatchObject({ Model: 'm1', Steps: 20, Resolution: '512×768' });
     expect(meta.some(([k]) => k === 'Universe')).toBe(false);
+    expect(meta.some(([k]) => k === 'Duration')).toBe(false);
+  });
+
+  it('includes Duration for videos with probed or frame-derived length and omits it when unknown', () => {
+    expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', durationSec: 2.34 }, true)).Duration).toBe('2.3s');
+    expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', durationSec: 125 }, true)).Duration).toBe('2:05');
+    expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', numFrames: 120, fps: 24 }, true)).Duration).toBe('5.0s');
+    expect(Object.fromEntries(buildLightboxMeta({ kind: 'video' }, true)).Duration).toBeUndefined();
   });
 
   it('shows the Runway credits a clip was quoted, or that it was not quoted', () => {
