@@ -1,11 +1,10 @@
 import { copyFile, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createRevisionCache, revisionFromStat, sqliteStatAndRevision } from '../lib/fileRevisionCache.js';
-import { decodeMessage } from '../lib/protobufWire.js';
+import { runSqliteWorker } from '../lib/sqliteWorker.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { UNKNOWN_MODEL, codexServiceTier, readGrokTurnsFromFile, billGrokTurnsByDay, decodeGrokSessionDir, totalTranscriptTokens } from '../lib/provider/providerTranscriptUsage.js';
 import { claudeNativeUsageStore } from './claudeCodeTranscriptUsage.js';
@@ -257,42 +256,22 @@ async function scanGrok({ from, home = homedir() }) {
   return { days, filesScanned };
 }
 
-// Antigravity CLI conversation DB `steps.metadata`: 1 = created (Timestamp),
-// 9 = usage. Usage input excludes the cache read; output includes thinking.
-// The DB's `gen_metadata` table repeats the same totals with no dates, and
-// misses checkpoint steps, so it is not read.
-const AGY_STEP_METADATA = {
-  created: { no: 1, type: 'message', schema: { seconds: { no: 1, type: 'varint' } } },
-  usage: { no: 9, type: 'message', schema: {
-    input: { no: 2, type: 'varint' }, output: { no: 3, type: 'varint' },
-    cacheWrite: { no: 4, type: 'varint' }, cacheRead: { no: 5, type: 'varint' },
-  } },
-};
+// Antigravity CLI conversation DB `steps.metadata` blobs larger than this are
+// skipped; the DB's `gen_metadata` table repeats the same totals with no dates,
+// and misses checkpoint steps, so it is not read.
 const AGY_MAX_METADATA_BYTES = 1024 * 1024;
 
 /**
- * Dated usage steps from one conversation DB, read from a private copy so a
- * live conversation is never locked or given new WAL/SHM files.
+ * Dated usage steps from one conversation DB, read from a private copy on the
+ * shared SQLite worker so a live conversation is never locked or given new
+ * WAL/SHM files and protobuf decoding stays off the main event loop.
  */
 async function readAgySteps(path, scratch) {
   const copy = join(scratch, 'conversation.db');
   await Promise.all(['', '-wal', '-shm'].map((suffix) => rm(`${copy}${suffix}`, { force: true })));
   await copyFile(path, copy);
   await copyFile(`${path}-wal`, `${copy}-wal`).catch((err) => { if (err.code !== 'ENOENT') throw err; });
-  const db = new DatabaseSync(copy);
-  const steps = [];
-  try {
-    // iterate() keeps one step blob resident at a time instead of all of them.
-    for (const { metadata } of db.prepare('SELECT metadata FROM steps WHERE length(metadata) <= ? ORDER BY idx').iterate(AGY_MAX_METADATA_BYTES)) {
-      if (!metadata) continue;
-      const { created, usage } = decodeMessage(AGY_STEP_METADATA, metadata);
-      const ms = Number(created?.seconds) * 1000;
-      if (usage && Number.isFinite(ms)) steps.push({ ms, usage });
-    }
-  } finally {
-    db.close();
-  }
-  return steps;
+  return runSqliteWorker('agy:readSteps', { dbPath: copy, maxMetadataBytes: AGY_MAX_METADATA_BYTES });
 }
 
 /**

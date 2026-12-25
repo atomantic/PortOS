@@ -22,8 +22,7 @@
  * exported and unit-tested with fixtures — no real chat.db required.
  */
 import { chatActivityCandidate, chatTouchpointsByDay } from './messageBridges/chatActivity.js';
-import { DatabaseSync } from 'node:sqlite';
-import { statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 
 import { expandHome, dataPath } from '../lib/fileUtils.js';
 import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
@@ -34,14 +33,14 @@ import { getSettings } from './settings.js';
 import { fullDiskAccessDetails } from '../lib/fullDiskAccess.js';
 import { readBlocklist, withImessagePrivacyLock } from './imessagePrivacy.js';
 import { scrubHomePath } from '../lib/homePath.js';
+import { runSqliteWorker } from '../lib/sqliteWorker.js';
+import { appleDateToDate, decodeAttributedBody, resolveMessageText } from '../lib/messages/imessageText.js';
+
+export { appleDateToDate, decodeAttributedBody, resolveMessageText };
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-// Milliseconds between the Unix epoch (1970-01-01) and the Apple/Cocoa epoch
-// (2001-01-01 UTC). `message.date` is measured from the Apple epoch.
-const APPLE_EPOCH_OFFSET_MS = 978307200000;
 
 // The default location of the macOS Messages database. Overridable via env for
 // tests / non-default home layouts. `expandHome` resolves the leading `~/`.
@@ -65,81 +64,6 @@ const SCAN_LIMIT = 5000;
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for unit tests — no DB, no filesystem, no side effects)
 // ---------------------------------------------------------------------------
-
-/**
- * Convert an Apple `message.date` value to a JS Date, or `null` when unusable.
- *
- * Modern macOS (10.13+) stores nanoseconds since the Apple epoch; legacy stores
- * whole seconds. A post-2001 nanosecond value is ~1e17+, a seconds value is
- * ~1e8–1e9, so a `1e12` threshold cleanly separates the two. (Sub-millisecond
- * precision is irrelevant here and Number is plenty accurate at second scale.)
- */
-export function appleDateToDate(value) {
-  if (value == null) return null;
-  const n = typeof value === 'bigint' ? Number(value) : Number(value);
-  if (!Number.isFinite(n) || n === 0) return null;
-  const seconds = Math.abs(n) >= 1e12 ? n / 1e9 : n;
-  const ms = APPLE_EPOCH_OFFSET_MS + seconds * 1000;
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-/**
- * Best-effort plain-text extraction from an archived `attributedBody` typedstream
- * (the `streamtyped` NSAttributedString blob Messages stores when `text` is NULL).
- * Returns the message string, or `null` when the blob can't be parsed — the caller
- * counts a decode failure and skips the row rather than erroring the whole sync.
- *
- * Heuristic (matches the well-known imessage-exporter approach): locate the
- * `NSString` class marker, then the length-prefixed UTF-8 payload after the `+`
- * (0x2b) start-of-value marker. Lengths use typedstream's varint-ish prefix:
- * a byte < 0x80 is the length; 0x81 = uint16-LE follows; 0x82 = uint32-LE follows.
- */
-export function decodeAttributedBody(buffer, { trim = true } = {}) {
-  if (!buffer || !buffer.length) return null;
-  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  const marker = buf.indexOf('NSString', 0, 'latin1');
-  if (marker === -1) return null;
-  let i = buf.indexOf(0x2b, marker); // '+' — start-of-value marker
-  if (i === -1) return null;
-  i += 1;
-  if (i >= buf.length) return null;
-  let len = buf[i];
-  i += 1;
-  if (len === 0x81) {
-    if (i + 1 >= buf.length) return null;
-    len = buf[i] | (buf[i + 1] << 8);
-    i += 2;
-  } else if (len === 0x82) {
-    if (i + 3 >= buf.length) return null;
-    len = buf[i] | (buf[i + 1] << 8) | (buf[i + 2] << 16) | (buf[i + 3] * 0x1000000);
-    i += 4;
-  } else if (len > 0x80) {
-    return null; // an encoding we don't handle — best-effort skip
-  }
-  if (len <= 0 || i + len > buf.length) return null;
-  const body = buf.toString('utf8', i, i + len);
-  return (trim ? body.trim() : body) || null;
-}
-
-/**
- * Resolve a normalized message record's body text: the plain `text` column when
- * present, else a best-effort decode of `attributedBody`. Returns
- * `{ text, decodeFailed }` — `decodeFailed` is true only when `text` was NULL AND
- * the attributedBody blob existed but could not be parsed (so the caller can tally
- * skips without treating an empty-body message as a failure).
- */
-export function resolveMessageText(row, options) {
-  if (row?.text != null && String(row.text).length > 0) {
-    return { text: String(row.text), decodeFailed: false };
-  }
-  if (row?.attributedBody && row.attributedBody.length) {
-    const decoded = decodeAttributedBody(row.attributedBody, options);
-    if (decoded != null) return { text: decoded, decodeFailed: false };
-    return { text: '', decodeFailed: true };
-  }
-  return { text: '', decodeFailed: false };
-}
 
 /**
  * Map one normalized message record to a human-activity candidate, or `null`.
@@ -234,7 +158,7 @@ export function chatDbPath() {
 // Messages), and telling those users to grant Full Disk Access can't help them.
 // Disambiguate via stat: a TCC denial surfaces as EPERM/EACCES on stat, while
 // ENOENT means the file genuinely doesn't exist.
-function isFullDiskAccessError(err) {
+async function isFullDiskAccessError(err, dbPath = chatDbPath()) {
   if (err?.code === 'EACCES' || err?.code === 'EPERM') return true;
   const msg = String(err?.message || '').toLowerCase();
   const ambiguous = msg.includes('unable to open')
@@ -242,7 +166,7 @@ function isFullDiskAccessError(err) {
     || msg.includes('operation not permitted');
   if (!ambiguous) return false;
   try {
-    statSync(chatDbPath());
+    await stat(dbPath);
     return true; // file exists but SQLite couldn't open it — permission problem
   } catch (statErr) {
     if (statErr?.code === 'ENOENT') return false; // chat.db genuinely absent
@@ -257,13 +181,11 @@ function isFullDiskAccessError(err) {
  */
 export async function checkSetup() {
   const path = chatDbPath();
-  let db;
   try {
-    db = new DatabaseSync(path, { readOnly: true });
-    const row = db.prepare('SELECT COUNT(*) AS n FROM message').get();
-    return { ok: true, dbPath: scrubHomePath(path), messageCount: Number(row?.n || 0) };
+    const { messageCount } = await runSqliteWorker('imessage:checkSetup', { dbPath: path });
+    return { ok: true, dbPath: scrubHomePath(path), messageCount };
   } catch (err) {
-    const fullDiskAccessRequired = isFullDiskAccessError(err);
+    const fullDiskAccessRequired = await isFullDiskAccessError(err, path);
     return {
       ok: false,
       dbPath: scrubHomePath(path),
@@ -273,91 +195,18 @@ export async function checkSetup() {
         ? await fullDiskAccessDetails()
         : { remediation: scrubHomePath(`Could not read ${path}: ${err?.message || 'unknown error'}`) }),
     };
-  } finally {
-    try { db?.close(); } catch { /* already closed / never opened */ }
   }
-}
-
-// Read a batch of messages after `cursorRowid` plus the chat→participants map.
-// Returns normalized message records (the shape the pure mappers consume) and the
-// max ROWID seen. Kept separate from runSync so the SQL boundary is small and the
-// mapping stays pure/testable.
-function readMessages(db, cursorRowid, limit, { recentInbox = false } = {}) {
-  const selection = recentInbox
-    ? "m.is_from_me = 0 AND m.service = 'iMessage' AND COALESCE(m.associated_message_type, 0) = 0 AND m.ROWID > ? ORDER BY m.ROWID DESC"
-    : 'm.ROWID > ? ORDER BY m.ROWID ASC';
-  const partRows = recentInbox ? [] : db.prepare(
-    `SELECT c.guid AS chat_guid, h.id AS handle
-       FROM chat c
-       JOIN chat_handle_join chj ON chj.chat_id = c.ROWID
-       JOIN handle h ON h.ROWID = chj.handle_id`,
-  ).all();
-  const participantsByChat = new Map();
-  for (const r of partRows) {
-    if (!r.chat_guid || !r.handle) continue;
-    const list = participantsByChat.get(r.chat_guid) || [];
-    list.push(r.handle);
-    participantsByChat.set(r.chat_guid, list);
-  }
-
-  // `m.date` is nanoseconds since 2001 on modern macOS — a value that exceeds
-  // Number.MAX_SAFE_INTEGER, which node:sqlite REFUSES to return as a JS number
-  // (throws ERR_OUT_OF_RANGE). CAST it to TEXT so it comes back as a decimal
-  // string; appleDateToDate parses it (second-scale precision is all we need).
-  const rows = db.prepare(
-    `SELECT m.ROWID AS rowid, m.guid, CAST(m.date AS TEXT) AS date, m.text, m.attributedBody,
-            m.is_from_me AS is_from_me, m.service, m.associated_message_type AS assoc_type,
-            h.id AS handle,
-            c.guid AS chat_guid, c.display_name AS chat_name, c.chat_identifier
-       FROM message m
-       JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
-       JOIN chat c ON c.ROWID = cmj.chat_id
-       LEFT JOIN handle h ON h.ROWID = m.handle_id
-      WHERE ${selection}
-      LIMIT ?`,
-  ).all(cursorRowid, limit);
-
-  let maxRowid = cursorRowid;
-  let decodeFailures = 0;
-  const messages = [];
-  for (const row of rows) {
-    const rowid = Number(row.rowid);
-    if (rowid > maxRowid) maxRowid = rowid;
-    const at = appleDateToDate(row.date);
-    if (!at) continue;
-    const { text, decodeFailed } = resolveMessageText(row);
-    if (decodeFailed) decodeFailures += 1;
-    const chatGuid = row.chat_guid || null;
-    const participants = chatGuid ? (participantsByChat.get(chatGuid) || []) : [];
-    // Fall back to the message sender's handle when the chat has no join rows.
-    if (participants.length === 0 && row.handle) participants.push(row.handle);
-    messages.push({
-      guid: row.guid,
-      rowid,
-      at,
-      text,
-      isFromMe: Number(row.is_from_me) === 1,
-      handle: row.handle || '',
-      chatGuid,
-      chatName: row.chat_name || row.chat_identifier || '',
-      service: row.service || null,
-      // Non-zero `associated_message_type` = a Tapback/reaction/edit attached to
-      // another message, not a standalone message (2000-3005 reactions, etc.).
-      associatedType: Number(row.assoc_type) || 0,
-      participants,
-    });
-  }
-  return { messages, maxRowid, scanned: rows.length, decodeFailures };
 }
 
 /** Read the recent iMessage inbox for the bridge without advancing the timeline cursor. */
-export function readRecentImessageInbox(limit) {
-  const db = new DatabaseSync(chatDbPath(), { readOnly: true });
-  try {
-    return readMessages(db, 0, Math.min(limit, SCAN_LIMIT), { recentInbox: true }).messages;
-  } finally {
-    db.close();
-  }
+export async function readRecentImessageInbox(limit) {
+  const { messages } = await runSqliteWorker('imessage:readMessages', {
+    dbPath: chatDbPath(),
+    cursorRowid: 0,
+    limit: Math.min(limit, SCAN_LIMIT),
+    recentInbox: true,
+  });
+  return messages;
 }
 
 // Share the privacy lock with blocklist changes and purges, including the cursor write.
@@ -371,13 +220,15 @@ export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
 
 async function doRunSync({ state, saveResult }) {
   const path = chatDbPath();
-  let db;
   let batch;
   try {
-    db = new DatabaseSync(path, { readOnly: true });
-    batch = readMessages(db, state.cursorRowid, SCAN_LIMIT);
+    batch = await runSqliteWorker('imessage:readMessages', {
+      dbPath: path,
+      cursorRowid: state.cursorRowid,
+      limit: SCAN_LIMIT,
+    });
   } catch (err) {
-    const fullDiskAccessRequired = isFullDiskAccessError(err);
+    const fullDiskAccessRequired = await isFullDiskAccessError(err, path);
     const error = scrubHomePath(err?.message || err);
     console.error(`❌ iMessage sync failed to open chat.db: ${error}`);
     return {
@@ -386,8 +237,6 @@ async function doRunSync({ state, saveResult }) {
       fullDiskAccessRequired,
       ...(fullDiskAccessRequired ? await fullDiskAccessDetails() : {}),
     };
-  } finally {
-    try { db?.close(); } catch { /* noop */ }
   }
 
   const timezone = await getUserTimezone();
