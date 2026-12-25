@@ -41,7 +41,7 @@ def _install_image_isolation(allowed_root):
             raise PermissionError(
                 f"Blocked external texture reference outside upload directory: {raw}"
             )
-        return orig_load_image(imagepath, dirname=dirname, *args, **kwargs)
+        return orig_load_image(os.path.realpath(candidate), dirname="", *args, **kwargs)
 
     image_utils.load_image = guarded_load_image
 
