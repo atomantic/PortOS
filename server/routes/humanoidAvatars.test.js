@@ -7,6 +7,7 @@ const mockService = {
   listHumanoidAvatars: vi.fn(),
   getHumanoidAvatar: vi.fn(),
   createHumanoidAvatar: vi.fn(),
+  importMetaHumanAvatar: vi.fn(),
   updateHumanoidAvatar: vi.fn(),
   deleteHumanoidAvatar: vi.fn(),
   attachHumanoidAvatarToCast: vi.fn(),
@@ -33,11 +34,13 @@ describe('/api/humanoid-avatars routes', () => {
     app = buildApp();
   });
 
-  it('serves presets and options', async () => {
+  it('serves presets, options, and MetaHuman license notice', async () => {
     const res = await request(app).get('/api/humanoid-avatars/presets');
     expect(res.status).toBe(200);
     expect(res.body.presets.length).toBeGreaterThanOrEqual(4);
     expect(res.body.options.styles).toEqual(['realistic', 'stylized']);
+    expect(res.body.options.backends).toContain('metahuman');
+    expect(res.body.metahumanLicenseNotice).toContain('Created with MetaHuman (Epic)');
   });
 
   it('creates and lists humanoid avatars', async () => {
@@ -61,6 +64,31 @@ describe('/api/humanoid-avatars routes', () => {
     expect(list.status).toBe(200);
     expect(list.body.avatars).toHaveLength(1);
     expect(mockService.listHumanoidAvatars).toHaveBeenCalledWith({ castIngredientId: 'cast-1' });
+  });
+
+  it('imports a MetaHuman avatar and validates required source fields', async () => {
+    const bad = await request(app).post('/api/humanoid-avatars/import-metahuman').send({});
+    expect(bad.status).toBe(400);
+
+    mockService.importMetaHumanAvatar.mockResolvedValue({
+      avatar: {
+        id: 'avatar-mh123456',
+        spec: { name: 'Nova', style: 'realistic' },
+        build: { backend: 'metahuman', skeleton: 'metahuman', morphCount: 19 },
+      },
+      importReport: { sourceFormat: 'glb', skeleton: 'metahuman', voiceLipSyncReady: true },
+      media: null,
+    });
+    const imported = await request(app)
+      .post('/api/humanoid-avatars/import-metahuman')
+      .send({ filename: 'nova.glb', dataBase64: 'Z2xURg==', name: 'Nova' });
+    expect(imported.status).toBe(201);
+    expect(imported.body.avatar.build.backend).toBe('metahuman');
+    expect(mockService.importMetaHumanAvatar).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'nova.glb',
+      dataBase64: 'Z2xURg==',
+      name: 'Nova',
+    }));
   });
 
   it('forwards natural-language instruct and attach-cast actions', async () => {

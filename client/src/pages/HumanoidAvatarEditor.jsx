@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
-import { Check, Link2, Plus, RefreshCw, Sparkles, Trash2, User } from '../components/icons';
+import { AlertTriangle, Check, Link2, Plus, RefreshCw, Sparkles, Trash2, Upload, User, X } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import {
@@ -8,6 +8,7 @@ import {
   createHumanoidAvatar,
   deleteHumanoidAvatar,
   getHumanoidAvatarPresets,
+  importMetaHumanAvatar,
   instructHumanoidAvatar,
   listHumanoidAvatars,
   updateHumanoidAvatar,
@@ -26,7 +27,22 @@ const SECTIONS = [
   { id: 'outfit', label: 'Outfit' },
 ];
 
+const METAHUMAN_LICENSE_NOTICE = 'Created with MetaHuman (Epic). Use under the Unreal Engine EULA; not for AI training.';
+
 const formatLabel = (value) => String(value || '').replace(/_/g, ' ');
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read selected file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', onChange }) {
   const display = unit ? `${value}${unit}` : `${Math.round(value * 100)}%`;
@@ -91,8 +107,15 @@ export default function HumanoidAvatarEditor() {
   const [lastFeedback, setLastFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [showMetaHumanImport, setShowMetaHumanImport] = useState(false);
+  const [mhFile, setMhFile] = useState(null);
+  const [mhSourcePath, setMhSourcePath] = useState('');
+  const [mhName, setMhName] = useState('');
+  const [mhCastId, setMhCastId] = useState('');
+  const [mhError, setMhError] = useState('');
 
   const selectedAvatar = avatars.find((a) => a.id === selectedId) || null;
+  const isMetaHuman = selectedAvatar?.build?.backend === 'metahuman';
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -152,7 +175,7 @@ export default function HumanoidAvatarEditor() {
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       setDraftSpec(res.avatar.spec);
       setDirty(false);
-      toast.success('Rebuilt rigged humanoid GLB');
+      toast.success(isMetaHuman ? 'Saved avatar details' : 'Rebuilt rigged humanoid GLB');
     } catch (err) {
       toast.error(err?.message || 'Failed to rebuild avatar');
     } finally {
@@ -169,6 +192,44 @@ export default function HumanoidAvatarEditor() {
       toast.success(`Created ${res.avatar.spec.name}`);
     } catch (err) {
       toast.error(err?.message || 'Failed to create avatar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportMetaHuman = async (e) => {
+    e.preventDefault();
+    setMhError('');
+    const trimmedPath = mhSourcePath.trim();
+    if (!mhFile && !trimmedPath) {
+      setMhError('Select a .glb or .fbx file, or enter a local file path.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload = {
+        ...(mhName.trim() ? { name: mhName.trim() } : {}),
+        ...(mhCastId ? { castIngredientId: mhCastId } : {}),
+      };
+      if (mhFile) {
+        payload.filename = mhFile.name;
+        payload.dataBase64 = await readFileAsBase64(mhFile);
+      } else {
+        payload.sourcePath = trimmedPath;
+      }
+      const res = await importMetaHumanAvatar(payload, { silent: true });
+      setAvatars((prev) => [res.avatar, ...prev]);
+      selectAvatar(res.avatar);
+      setShowMetaHumanImport(false);
+      setMhFile(null);
+      setMhSourcePath('');
+      setMhName('');
+      setMhCastId('');
+      toast.success(`Imported MetaHuman "${res.avatar.spec.name}"`);
+    } catch (err) {
+      const msg = err?.message || 'Failed to import MetaHuman';
+      setMhError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -257,6 +318,15 @@ export default function HumanoidAvatarEditor() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => { setShowMetaHumanImport((v) => !v); setMhError(''); }}
+                disabled={busy}
+                data-testid="toggle-metahuman-import"
+                className={`port-btn text-xs px-2 py-1 ${showMetaHumanImport ? 'port-btn-primary' : 'port-btn-secondary'}`}
+              >
+                <Upload size={13} /> Import MetaHuman
+              </button>
+              <button
+                type="button"
                 onClick={() => handleCreateNew()}
                 disabled={busy}
                 className="port-btn port-btn-secondary text-xs px-2 py-1"
@@ -288,7 +358,9 @@ export default function HumanoidAvatarEditor() {
               className="w-full bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-white"
             >
               {avatars.map((a) => (
-                <option key={a.id} value={a.id}>{a.spec.name} ({a.spec.style})</option>
+                <option key={a.id} value={a.id}>
+                  {a.spec.name} ({a.build?.backend === 'metahuman' ? 'MetaHuman' : a.spec.style})
+                </option>
               ))}
             </select>
           )}
@@ -315,8 +387,110 @@ export default function HumanoidAvatarEditor() {
           )}
         </div>
 
-        {/* Instruct Agent box */}
-        {draftSpec && (
+        {/* MetaHuman Import panel */}
+        {showMetaHumanImport && (
+          <form
+            onSubmit={handleImportMetaHuman}
+            data-testid="metahuman-import-panel"
+            className="bg-port-card border border-port-accent/50 rounded-lg p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+                <Upload size={14} className="text-port-accent" />
+                <span>Import MetaHuman (.glb or .fbx)</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Close MetaHuman import"
+                onClick={() => setShowMetaHumanImport(false)}
+                className="text-gray-400 hover:text-white p-0.5"
+              >
+                <X size={13} />
+              </button>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] text-gray-400">Upload exported MetaHuman (.glb or .fbx)</span>
+              <input
+                type="file"
+                accept=".glb,.fbx"
+                aria-label="Upload MetaHuman file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  setMhFile(f);
+                  if (f && !mhName.trim()) {
+                    setMhName(f.name.replace(/\.(glb|fbx)$/i, '').replace(/[_-]+/g, ' '));
+                  }
+                  if (f) setMhSourcePath('');
+                }}
+                className="w-full text-xs text-gray-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-port-bg file:text-gray-200 hover:file:bg-port-border"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] text-gray-400">Or local file path (for large exports on this machine)</span>
+              <input
+                type="text"
+                aria-label="MetaHuman local file path"
+                value={mhSourcePath}
+                onChange={(e) => {
+                  setMhSourcePath(e.target.value);
+                  if (e.target.value.trim()) setMhFile(null);
+                }}
+                placeholder="/Users/you/MetaHumans/character.glb"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white placeholder:text-gray-500"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <span className="text-[11px] text-gray-400">Avatar name</span>
+                <input
+                  type="text"
+                  aria-label="MetaHuman avatar name"
+                  value={mhName}
+                  onChange={(e) => setMhName(e.target.value)}
+                  placeholder="Optional display name"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white placeholder:text-gray-500"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-gray-400">Link to Cast</span>
+                <select
+                  aria-label="MetaHuman Cast link"
+                  value={mhCastId}
+                  onChange={(e) => setMhCastId(e.target.value)}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                >
+                  <option value="">Unlinked</option>
+                  {castList.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {mhError && (
+              <p className="text-[11px] text-port-error" role="alert">{mhError}</p>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy || (!mhFile && !mhSourcePath.trim())}
+              className="port-btn port-btn-primary w-full justify-center text-xs py-1.5"
+            >
+              <Upload size={13} />
+              {busy ? 'Importing MetaHuman…' : 'Import MetaHuman'}
+            </button>
+
+            <p className="text-[10px] text-gray-400 leading-snug" data-testid="metahuman-license-note">
+              {presetsData?.metahumanLicenseNotice || METAHUMAN_LICENSE_NOTICE}
+            </p>
+          </form>
+        )}
+
+        {/* Instruct Agent box (procedural avatars only) */}
+        {draftSpec && !isMetaHuman && (
           <form onSubmit={handleInstruct} className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-medium text-white">
               <Sparkles size={14} className="text-port-accent" />
@@ -383,8 +557,77 @@ export default function HumanoidAvatarEditor() {
           </div>
         )}
 
+        {/* MetaHuman Import Details */}
+        {draftSpec && isMetaHuman && (
+          <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5" data-testid="metahuman-details-card">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-white">MetaHuman Character</span>
+              <span className="px-1.5 py-0.5 rounded text-[10px] bg-port-accent/20 text-port-accent border border-port-accent/40">
+                MetaHuman
+              </span>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] text-gray-400">Name</span>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={draftSpec.name}
+                  onChange={(e) => patchDraft(null, 'name', e.target.value)}
+                  className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !dirty}
+                  onClick={() => handleSaveBuild()}
+                  className="port-btn port-btn-secondary text-xs px-2.5 py-1 shrink-0"
+                >
+                  Save
+                </button>
+              </div>
+            </label>
+
+            <div className="text-[11px] text-gray-300 space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
+              <div>
+                Skeleton: <strong className="text-white">{selectedAvatar.build.skeleton}</strong>
+                {' '}({selectedAvatar.build.mappedJointCount ?? 0}/17 joints mapped · {selectedAvatar.build.boneCount ?? 0} bones)
+              </div>
+              <div>
+                Face morphs: <strong className="text-white">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
+                {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
+              </div>
+              <div className="flex items-center gap-1.5">
+                {selectedAvatar.build.voiceLipSyncReady ? (
+                  <span className="inline-flex items-center gap-1 text-port-success">
+                    <Check size={11} /> Voice lip sync & visemes wired
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-port-warning">
+                    <AlertTriangle size={11} /> No face morphs detected for lip sync
+                  </span>
+                )}
+              </div>
+              {selectedAvatar.build.sourceFilename && (
+                <div className="text-gray-400">
+                  Source: {selectedAvatar.build.sourceFilename} ({String(selectedAvatar.build.sourceFormat || 'glb').toUpperCase()})
+                </div>
+              )}
+            </div>
+
+            {selectedAvatar.build.warnings?.length > 0 && (
+              <ul className="text-[11px] text-port-warning space-y-0.5 list-disc list-inside">
+                {selectedAvatar.build.warnings.map((w) => <li key={w}>{w}</li>)}
+              </ul>
+            )}
+
+            <p className="text-[10px] text-gray-400 leading-snug" data-testid="metahuman-license-note">
+              {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
+            </p>
+          </div>
+        )}
+
         {/* Parametric Sliders */}
-        {draftSpec && (
+        {draftSpec && !isMetaHuman && (
           <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1">
@@ -563,13 +806,20 @@ export default function HumanoidAvatarEditor() {
         </div>
 
         {selectedAvatar?.build && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400 px-1">
-            <span>
-              Rig: <strong className="text-gray-200">{selectedAvatar.build.skeleton} ({selectedAvatar.build.boneCount} bones)</strong>
-              {' · '}Voice morphs: <strong className="text-gray-200">{selectedAvatar.build.morphCount} OpenXR</strong>
-              {' · '}Backend: <strong className="text-gray-200">{selectedAvatar.build.backend} ({selectedAvatar.build.license})</strong>
-            </span>
-            <span>{(selectedAvatar.build.byteLength / 1024).toFixed(0)} KB GLB · Studio lighting ready</span>
+          <div className="space-y-1 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+              <span>
+                Rig: <strong className="text-gray-200">{selectedAvatar.build.skeleton} ({selectedAvatar.build.boneCount} bones)</strong>
+                {' · '}Voice morphs: <strong className="text-gray-200">{selectedAvatar.build.morphCount} OpenXR</strong>
+                {' · '}Backend: <strong className="text-gray-200">{selectedAvatar.build.backend} ({selectedAvatar.build.license})</strong>
+              </span>
+              <span>{(selectedAvatar.build.byteLength / 1024).toFixed(0)} KB GLB · Studio lighting ready</span>
+            </div>
+            {isMetaHuman && (
+              <p className="text-[11px] text-gray-400">
+                {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
+              </p>
+            )}
           </div>
         )}
       </section>
