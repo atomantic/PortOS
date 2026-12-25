@@ -102,7 +102,6 @@ const manifestInFlight = new Map();
 
 async function buildLocalManifestPass(kind) {
   const records = await recordsForKind(kind);
-  const hostedEntries = kind === 'mediaCollection' ? await listHostedEntries() : null;
   // Hash records SEQUENTIALLY (for...of, not Promise.all(map)) so a large
   // library can't fan out an unbounded number of concurrent file-hash reads and
   // spike CPU/disk. Each assetShaListForRecord already reads many files; doing
@@ -121,9 +120,16 @@ async function buildLocalManifestPass(kind) {
       workAssets = [...await buildWorkBodyManifest(r), ...await buildWorkBibleManifest(r)];
     }
     // Per-peer count of this collection's files streamed from that peer, so
-    // the requester can accept hash gaps that host mode explains.
-    const hostedBy = hostedEntries && !deleted
-      ? hostedCountsByPeer(await hostedByForCollectionItems(r.items, { entries: hostedEntries }))
+    // the requester can accept hash gaps that host mode explains. Observe host
+    // entries and local files consistently with this record's asset hash scan
+    // (reusing `assetIntegrity.localByKind` when present, or letting
+    // `hostedByForCollectionItems` snapshot after the hash scan) so mid-pass
+    // local arrivals/removals cannot double-count or report stale parity.
+    const hostedBy = kind === 'mediaCollection' && !deleted
+      ? hostedCountsByPeer(await hostedByForCollectionItems(r.items, {
+        entries: await listHostedEntries(),
+        ...(assetIntegrity.localByKind ? { localByKind: assetIntegrity.localByKind } : {}),
+      }))
       : {};
     out.push({
       id: r.id,

@@ -20,7 +20,6 @@
  * ignored and pruned lazily.
  */
 import { join, extname, basename } from 'node:path';
-import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { randomUUID } from 'node:crypto';
@@ -111,6 +110,55 @@ const writeEntries = async (entries) => {
   hostedEntriesMemo = null;
 };
 
+async function snapshotLocalByKind(kinds) {
+  return new Map(await Promise.all(
+    [...kinds].map(async (kind) => [kind, await localMediaFilenames(KIND_DIRS[kind]())]),
+  ));
+}
+
+async function isLocalFile(kind, filename) {
+  const info = await stat(join(KIND_DIRS[kind](), filename)).catch(() => null);
+  return info?.isFile() === true;
+}
+
+/**
+ * Revalidate relevant `(kind, filename)` pairs against current local disk state
+ * at the `queueWrite` commit boundary so a local copy arriving or disappearing
+ * while a prior mutation is queued cannot leave stale host entries or drop
+ * newly unbacked files.
+ */
+async function revalidateLocalFiles(candidates) {
+  const localKeys = new Set();
+  const seen = new Set();
+  const unique = [];
+  for (const { kind, filename } of candidates) {
+    const key = hostedKey(kind, filename);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push({ kind, filename, key });
+  }
+  await mapWithConcurrency(unique, 8, async ({ kind, filename, key }) => {
+    if (await isLocalFile(kind, filename)) localKeys.add(key);
+  });
+  return localKeys;
+}
+
+function applyMarkHosted(entries, peerInstanceId, assets, localKeys) {
+  let changed = 0;
+  const at = new Date().toISOString();
+  for (const { kind, filename } of assets) {
+    const key = hostedKey(kind, filename);
+    if (localKeys?.has(key)) continue;
+    const hosts = hostsOf(entries[key]);
+    const index = hosts.findIndex((host) => host.peerId === peerInstanceId);
+    if (index >= 0) hosts[index] = { peerId: peerInstanceId, at, revision: randomUUID(), ...keepPrimary(hosts[index]) };
+    else hosts.push({ peerId: peerInstanceId, at, revision: randomUUID() });
+    entries[key] = hostEntry(hosts);
+    changed++;
+  }
+  return changed;
+}
+
 /**
  * Record that `peerInstanceId` hosts these `{ kind, filename }` files. A file
  * already on local disk is never recorded (local copy wins). Returns the number
@@ -118,23 +166,19 @@ const writeEntries = async (entries) => {
  */
 export function markHosted(peerInstanceId, assets) {
   if (!isStr(peerInstanceId) || !Array.isArray(assets) || assets.length === 0) return Promise.resolve(0);
+  const normalized = [];
+  for (const asset of assets) {
+    const kind = asset?.kind;
+    const filename = isStr(asset?.filename) ? sanitizeAssetFilename(asset.filename) : null;
+    if (!Object.hasOwn(KIND_DIRS, kind) || !filename) continue;
+    normalized.push({ kind, filename });
+  }
+  if (normalized.length === 0) return Promise.resolve(0);
+  // Admit the mutation immediately; probe only relevant files inside its queue turn.
   return queueWrite(async () => {
     const entries = await readEntries();
-    let changed = 0;
-    const at = new Date().toISOString();
-    for (const asset of assets) {
-      const dir = KIND_DIRS[asset?.kind]?.();
-      const filename = isStr(asset?.filename) ? sanitizeAssetFilename(asset.filename) : null;
-      if (!dir || !filename) continue;
-      if (existsSync(join(dir, filename))) continue;
-      const key = hostedKey(asset.kind, filename);
-      const hosts = hostsOf(entries[key]);
-      const index = hosts.findIndex((host) => host.peerId === peerInstanceId);
-      if (index >= 0) hosts[index] = { peerId: peerInstanceId, at, revision: randomUUID(), ...keepPrimary(hosts[index]) };
-      else hosts.push({ peerId: peerInstanceId, at, revision: randomUUID() });
-      entries[key] = hostEntry(hosts);
-      changed++;
-    }
+    const localKeys = await revalidateLocalFiles(normalized);
+    const changed = applyMarkHosted(entries, peerInstanceId, normalized, localKeys);
     if (changed > 0) await writeEntries(entries);
     return changed;
   });
@@ -198,13 +242,13 @@ export async function releasedHostedKeys() {
 
 /** Reconcile one peer's authoritative local-file inventory, without touching other hosts. */
 export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
-  if (!KIND_DIRS[kind] || !isStr(peerInstanceId) || !Array.isArray(filenames) || !Array.isArray(checked) ||
+  if (!Object.hasOwn(KIND_DIRS, kind) || !isStr(peerInstanceId) || !Array.isArray(filenames) || !Array.isArray(checked) ||
       [...filenames, ...checked].some((name) => !isStr(name) || sanitizeAssetFilename(name) !== name)) return Promise.resolve();
+  const present = new Set(filenames);
+  const examined = new Set(checked);
+  if (filenames.some((name) => !examined.has(name))) return Promise.resolve();
   return queueWrite(async () => {
     const entries = await readEntries();
-    const present = new Set(filenames);
-    const examined = new Set(checked);
-    if (filenames.some((name) => !examined.has(name))) return;
     let changed = false;
     for (const [key, entry] of Object.entries(entries)) {
       if (key.startsWith(`${kind}:`) && examined.has(key.slice(kind.length + 1)) && !present.has(key.slice(kind.length + 1))) {
@@ -216,14 +260,19 @@ export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
         changed = true;
       }
     }
+    const candidates = [];
     for (const filename of present) {
-      if (existsSync(join(KIND_DIRS[kind](), filename))) continue;
       const key = hostedKey(kind, filename);
       // A legacy single-host entry may be the old metadata-derived mistake.
       // Keep it as a fallback, but put newly verified evidence first.
       const legacy = !Array.isArray(entries[key]?.hosts) ? hostsOf(entries[key]) : [];
       const hosts = legacy.length ? [] : hostsOf(entries[key]);
       if (hosts.some((host) => host.peerId === peerInstanceId)) continue;
+      candidates.push({ kind, filename, key, legacy, hosts });
+    }
+    const localKeys = candidates.length > 0 ? await revalidateLocalFiles(candidates) : new Set();
+    for (const { key, legacy, hosts } of candidates) {
+      if (localKeys.has(key)) continue;
       hosts.push({ peerId: peerInstanceId, at: new Date().toISOString(), revision: randomUUID() });
       for (const host of legacy) if (host.peerId !== peerInstanceId) hosts.push(host);
       entries[key] = hostEntry(hosts);
@@ -240,20 +289,38 @@ export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
  * that exists locally but differs) still flows through the normal copy path.
  * `eligibleKeys` is a Set of `<kind>:<filename>`. Returns the assets to pull.
  */
-export async function takeHostedAssets(peerInstanceId, missingAssets, eligibleKeys) {
-  const hosted = [];
-  const remaining = [];
+export function takeHostedAssets(peerInstanceId, missingAssets, eligibleKeys) {
+  const candidates = [];
+  const ownedCandidates = [];
   for (const entry of missingAssets) {
-    const dir = KIND_DIRS[entry?.kind]?.();
+    const kind = entry?.kind;
+    const validKind = Object.hasOwn(KIND_DIRS, kind);
+    const safe = isStr(entry?.filename) ? sanitizeAssetFilename(entry.filename) : null;
     // A digest-less manifest is metadata, not evidence of local bytes.
     // Legacy manifests still use the normal copy path.
     const verified = /^[a-f0-9]{64}$/i.test(entry.sha256 || '');
-    const owned = verified && dir && eligibleKeys.has(hostedKey(entry.kind, entry.filename));
-    if (owned && !existsSync(join(dir, entry.filename))) hosted.push(entry);
-    else remaining.push(entry);
+    const owned = verified && validKind && !!safe && eligibleKeys.has(hostedKey(kind, entry.filename));
+    candidates.push({ entry, kind, safe, owned });
+    if (owned) {
+      ownedCandidates.push({ kind, filename: safe });
+    }
   }
-  if (hosted.length > 0) await markHosted(peerInstanceId, hosted);
-  return remaining;
+  if (ownedCandidates.length === 0) return Promise.resolve([...missingAssets]);
+  return queueWrite(async () => {
+    const localKeys = await revalidateLocalFiles(ownedCandidates);
+    const hosted = [];
+    const remaining = [];
+    for (const { entry, kind, safe, owned } of candidates) {
+      if (owned && !localKeys.has(hostedKey(kind, safe))) hosted.push({ kind, filename: safe });
+      else remaining.push(entry);
+    }
+    if (hosted.length > 0 && isStr(peerInstanceId)) {
+      const entries = await readEntries();
+      const changed = applyMarkHosted(entries, peerInstanceId, hosted);
+      if (changed > 0) await writeEntries(entries);
+    }
+    return remaining;
+  });
 }
 
 function forgetHosted(kind, filename, peerId, revision) {
@@ -374,22 +441,40 @@ export async function resolveMediaLocations(items, { includeFilename = false, kn
  * `{ '<kind>:<filename>': [peerInstanceId, …] }`. Sync integrity uses it so a
  * file one side streams from the other (host mode) counts as in parity rather
  * than as a missing asset neither push nor pull will ever copy. A caller
- * checking many collections passes the index once as `entries`.
+ * checking many collections passes the index once as `entries` and optionally
+ * filenames already observed as local (e.g. during hashing) as `localByKind`.
+ * Absence from that map is not proof a file is absent: unreadable files can
+ * have no digest but still shadow a remote host.
  */
-export async function hostedByForCollectionItems(items, { entries } = {}) {
+export async function hostedByForCollectionItems(items, { entries, localByKind } = {}) {
   const collectionItems = Array.isArray(items) ? items : [];
   if (collectionItems.length === 0) return {};
   const index = entries ?? await readEntriesOrEmpty();
   if (Object.keys(index).length === 0) return {};
   const videoFilenames = await loadCollectionVideoFilenames(collectionItems);
-  const out = {};
+  const candidates = [];
+  const missingKinds = new Set();
   for (const item of collectionItems) {
     const kind = item?.kind === 'video' ? 'video' : 'image';
     const safe = kind === 'video' ? resolveCollectionVideoFilename(item.ref, videoFilenames) : sanitizeAssetFilename(item?.ref);
     const key = safe && hostedKey(kind, safe);
     const peerIds = key ? hostsOf(index[key]).map((host) => host?.peerId).filter(isStr) : [];
+    if (!peerIds.length) continue;
+    candidates.push({ kind, safe, key, peerIds });
+    if (!localByKind?.has(kind)) missingKinds.add(kind);
+  }
+  if (candidates.length === 0) return {};
+  const localFiles = missingKinds.size > 0
+    ? new Map([...(localByKind ?? []), ...await snapshotLocalByKind(missingKinds)])
+    : localByKind;
+  // A hash scan omits unreadable files. Probe candidates absent from a caller
+  // observation rather than counting a shadowed remote copy as healthy.
+  const unmatched = candidates.filter(({ kind, safe }) => localByKind?.has(kind) && !localFiles.get(kind)?.has(safe));
+  const presentButUnhashed = await revalidateLocalFiles(unmatched.map(({ kind, safe }) => ({ kind, filename: safe })));
+  const out = {};
+  for (const { kind, safe, key, peerIds } of candidates) {
     // A local copy wins over any recorded host.
-    if (peerIds.length && !existsSync(join(KIND_DIRS[kind](), safe))) out[key] = peerIds;
+    if (!localFiles.get(kind)?.has(safe) && !presentButUnhashed.has(key)) out[key] = peerIds;
   }
   return out;
 }

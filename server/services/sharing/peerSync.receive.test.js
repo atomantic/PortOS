@@ -212,6 +212,8 @@ describe('peerSync', () => {
       const summary = await assetIntegrityForRecord('universe', record);
       expect(summary.assetHashes).toHaveLength(1);
       expect(summary.metadataMissing).toBe(true);
+      expect(summary.localByKind.get('image')).toEqual(new Set(['missing-meta.png']));
+      expect(summary.localByKind.get('video')).toEqual(new Set());
     });
 
     it('includes live child issue assets in a series integrity summary', async () => {

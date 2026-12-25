@@ -68,6 +68,7 @@ vi.mock('../storyboards/sync.js', () => ({ listStoryboardsForIntegrity: vi.fn() 
 
 import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { getPeers } from '../instances.js';
+import { hostedByForCollectionItems, listHostedEntries } from '../peer/peerHostedMedia.js';
 import { assetIntegrityForRecord, getRecordPayloadForPeer } from './peerSync.js';
 import { referenceCollectionAssetManifest } from './peerSyncAssets.js';
 import { listCollections } from '../mediaCollections.js';
@@ -122,6 +123,8 @@ beforeEach(() => {
   vi.mocked(assetIntegrityForRecord).mockResolvedValue({ assetHashes: [], metadataMissing: false });
   vi.mocked(buildWorkBodyManifest).mockResolvedValue([]);
   vi.mocked(buildWorkBibleManifest).mockResolvedValue([]);
+  vi.mocked(listHostedEntries).mockResolvedValue({});
+  vi.mocked(hostedByForCollectionItems).mockResolvedValue({});
 });
 
 describe('buildLocalManifest', () => {
@@ -225,6 +228,54 @@ describe('buildLocalManifest', () => {
     expect(result.find((r) => r.id === 'c1').assetHashes).toEqual(['hash-a']);
     expect(result.find((r) => r.id === 'c2').assetHashes).toEqual(['hash-b']);
     expect(result.find((r) => r.id === 'c2').metadataMissing).toBe(true);
+  });
+
+  it('observes each collection localByKind and host entries after its asset hash scan instead of a stale pre-loop snapshot', async () => {
+    const col1 = makeCollection({ id: 'c1', items: [{ kind: 'image', ref: 'a.png' }] });
+    const col2 = makeCollection({ id: 'c2', items: [{ kind: 'image', ref: 'arrived.png' }] });
+    const entriesBefore = { 'image:a.png': { peerId: 'peer-1' }, 'image:arrived.png': { peerId: 'peer-1' } };
+    const entriesAfter = { 'image:a.png': { peerId: 'peer-1' } };
+    const local1 = new Map([['image', new Set()], ['video', new Set()]]);
+    const local2 = new Map([['image', new Set(['arrived.png'])], ['video', new Set()]]);
+    const callOrder = [];
+
+    vi.mocked(listCollections).mockResolvedValue([col1, col2]);
+    vi.mocked(assetIntegrityForRecord)
+      .mockImplementationOnce(async () => {
+        callOrder.push('hash:c1');
+        return { assetHashes: [], metadataMissing: false, localByKind: local1 };
+      })
+      .mockImplementationOnce(async () => {
+        callOrder.push('hash:c2');
+        return { assetHashes: ['hash-arrived'], metadataMissing: false, localByKind: local2 };
+      });
+    vi.mocked(listHostedEntries)
+      .mockImplementationOnce(async () => {
+        callOrder.push('entries:c1');
+        return entriesBefore;
+      })
+      .mockImplementationOnce(async () => {
+        callOrder.push('entries:c2');
+        return entriesAfter;
+      });
+    vi.mocked(hostedByForCollectionItems)
+      .mockImplementationOnce(async (items, opts) => {
+        callOrder.push('hosted:c1');
+        expect(opts).toEqual({ entries: entriesBefore, localByKind: local1 });
+        return { 'image:a.png': ['peer-1'] };
+      })
+      .mockImplementationOnce(async (items, opts) => {
+        callOrder.push('hosted:c2');
+        expect(opts).toEqual({ entries: entriesAfter, localByKind: local2 });
+        return {};
+      });
+
+    const manifest = await buildLocalManifest('mediaCollection');
+
+    expect(callOrder).toEqual(['hash:c1', 'entries:c1', 'hosted:c1', 'hash:c2', 'entries:c2', 'hosted:c2']);
+    expect(manifest.find((r) => r.id === 'c1').hostedBy).toEqual({ 'peer-1': 1 });
+    expect(manifest.find((r) => r.id === 'c2').assetHashes).toEqual(['hash-arrived']);
+    expect(manifest.find((r) => r.id === 'c2').hostedBy).toBeUndefined();
   });
 });
 
