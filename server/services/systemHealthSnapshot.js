@@ -10,7 +10,7 @@ import { checkHealth } from '../lib/db.js';
 import { getCurrentVersion } from './updateChecker.js';
 import { getMemoryStats } from '../lib/memoryStats.js';
 import { formatBytes, formatDuration, PATHS } from '../lib/fileUtils.js';
-import { parseFilesystemStats } from '../lib/fileCore.js';
+import { formatFinderCapacity, parseHealthCapacity, readMacAvailableCapacity } from '../lib/volumeCapacity.js';
 import { getSettingsWithStatus, updateSettingsWith } from './settings.js';
 import { checkGhHealth } from './github/github.js';
 import { getFolderAccessHealth } from './folderAccessHealth.js';
@@ -122,6 +122,7 @@ function probeHealthInputs() {
       return FAILED_PROBE;
     }),
     statfs(PATHS.data).catch(() => null),
+    readMacAvailableCapacity(['/', PATHS.data]),
     Promise.all(['/', PATHS.data].map(path => stat(path).then(result => result.dev).catch(() => null))),
     getMemoryStats(),
     loadHealthSettings(),
@@ -133,8 +134,8 @@ function probeHealthInputs() {
       .then(({ getReviewerConfigHealth }) => getReviewerConfigHealth())
       .catch(() => ({ status: 'unknown', configFaults: {} })),
     getFolderAccessHealth()
-  ]).then(([pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess]) => ({
-    pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess
+  ]).then(([pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess]) => ({
+    pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess
   }));
 }
 
@@ -402,9 +403,10 @@ const withFormattedBytes = (fs) => fs && {
   used: fs.used,
   free: fs.free,
   usagePercent: fs.usagePercent,
-  totalFormatted: formatBytes(fs.total),
-  usedFormatted: formatBytes(fs.used),
-  freeFormatted: formatBytes(fs.free)
+  totalFormatted: (fs.capacityKind ? formatFinderCapacity : formatBytes)(fs.total),
+  usedFormatted: (fs.capacityKind ? formatFinderCapacity : formatBytes)(fs.used),
+  freeFormatted: (fs.capacityKind ? formatFinderCapacity : formatBytes)(fs.free),
+  ...(fs.capacityKind ? { capacityKind: fs.capacityKind, immediateFree: fs.immediateFree, immediateFreeFormatted: formatFinderCapacity(fs.immediateFree) } : {})
 };
 
 function topProcesses(pm2Processes) {
@@ -452,14 +454,13 @@ function buildSystemSection({ memStats, disk, dataDisk, sameFilesystem }) {
 
 export async function getSystemHealthSnapshot() {
   const probes = await probeHealthInputs();
-  const { pm2Processes, appStatusSummary, self, dbHealth, version, diskStats, dataDiskStats, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth } = probes;
+  const { pm2Processes, appStatusSummary, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth } = probes;
   const { thresholds, dismissedWarnings, thresholdsAvailable } = healthSettings;
 
-  // bavail = blocks available to unprivileged users (what the user can actually fill).
-  // Derive used/usagePercent from the same figure so `used + free === total` and
-  // the UI's percent corresponds to the displayed `free`.
-  const disk = diskStats === FAILED_PROBE ? null : parseFilesystemStats(diskStats);
-  const dataDisk = parseFilesystemStats(dataDiskStats);
+  // Health reports estimate available capacity, including reclaimable macOS storage.
+  // Immediate free blocks stay visible; write-time safety guards remain separate.
+  const disk = diskStats === FAILED_PROBE ? null : parseHealthCapacity(diskStats, availableCapacity[0]);
+  const dataDisk = parseHealthCapacity(dataDiskStats, availableCapacity[1]);
   const sameFilesystem = filesystemDevices.every(device => device != null)
     ? filesystemDevices[0] === filesystemDevices[1] : null;
 

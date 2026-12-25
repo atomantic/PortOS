@@ -214,3 +214,13 @@ it('distinguishes root and data capacity and never hides unavailable data behind
   expect(screen.getByLabelText('Runtime data disk status unavailable')).toHaveTextContent('Unavailable');
   expect(screen.getByRole('link', { name: 'Open disk usage report' })).toHaveTextContent('60%');
 });
+
+it('shows Finder-style estimated capacity and immediate free space separately', () => {
+  const disk = { usagePercent: 88, usedFormatted: '3.5 TB', totalFormatted: '4 TB',
+    freeFormatted: '468 GB', immediateFreeFormatted: '24 GB', capacityKind: 'macos-important' };
+  renderWidget({ health: { ...HEALTH, system: { ...HEALTH.system, dataDisk: disk } } });
+  const link = screen.getByRole('link', { name: 'Open runtime data disk usage report' });
+  expect(link).toHaveTextContent('88%');
+  expect(link).toHaveTextContent('468 GB available incl. reclaimable');
+  expect(link).toHaveTextContent('24 GB immediately free');
+});

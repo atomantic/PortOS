@@ -339,7 +339,10 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
               {disk.usagePercent}%
             </div>
             <div className="text-xs text-gray-500">
-              {disk.usedFormatted} / {disk.totalFormatted}
+              {disk.capacityKind === 'macos-important' ? <>
+                {disk.freeFormatted} available incl. reclaimable<br />
+                {disk.immediateFreeFormatted} immediately free
+              </> : <>{disk.usedFormatted} / {disk.totalFormatted}</>}
             </div>
             <ProgressBar
               percent={disk.usagePercent}
