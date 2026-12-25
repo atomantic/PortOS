@@ -143,6 +143,10 @@ const isLearnPracticeEnabled = (postConfig) => (
   && postConfig?.learn?.enabled !== false
   && postConfig?.learn?.drillTypes?.['learn-cards']?.enabled !== false
 );
+const isMorseEnabled = (postConfig) => (
+  isTopicEnabled(postConfig, 'morse')
+  && postConfig?.morse?.enabled !== false
+);
 const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
 const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
 
@@ -168,9 +172,50 @@ const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
   return base;
 };
 
+const pickMorseDifficulty = (entry, postConfig) => {
+  if (entry === undefined) return null;
+  const hasEntry = Boolean(entry && typeof entry === 'object');
+  const base = hasEntry
+    ? {
+      level: finite(entry.level) ? entry.level : null,
+      maxLevel: finite(entry.maxLevel) ? entry.maxLevel : null,
+      levelSet: typeof entry.levelSet === 'boolean' ? entry.levelSet : null,
+    }
+    : {
+      level: null,
+      maxLevel: null,
+      levelSet: null,
+    };
+  if (hasReadablePostConfig(postConfig) && !isMorseEnabled(postConfig)) {
+    return {
+      status: 'disabled',
+      ...base,
+    };
+  }
+  if (!hasEntry) {
+    return {
+      status: 'unavailable',
+      reason: 'morse-progress-read-failed',
+      ...base,
+    };
+  }
+  if (isPostConfigUnavailable(postConfig)) {
+    return {
+      status: 'unavailable',
+      reason: postConfig?.reason || 'post-config-read-failed',
+      ...base,
+    };
+  }
+  return {
+    status: 'ok',
+    ...base,
+  };
+};
+
 /**
  * Current ladder levels and anti-demotion floors across multiplication,
- * powers, applied numeracy, numeric math ladders, and laddered cognitive drills.
+ * powers, applied numeracy, numeric math ladders, laddered cognitive drills,
+ * and Morse Koch progression.
  */
 export function summarizeDifficulty(mastery, postConfig) {
   const mathLadders = {};
@@ -195,6 +240,7 @@ export function summarizeDifficulty(mastery, postConfig) {
     appliedNumeracy: pickLadderLevel(mastery?.appliedNumeracy, postConfig, 'mentalMath', 'applied-numeracy'),
     mathLadders,
     cognitive,
+    morse: pickMorseDifficulty(mastery?.morse, postConfig),
   };
 }
 
@@ -206,6 +252,8 @@ export function summarizeDifficulty(mastery, postConfig) {
  * `null` percentages rather than `0`.
  */
 export function summarizeRecallHorizons(mastery, postConfig) {
+  const configUnavailable = isPostConfigUnavailable(postConfig);
+  const configUnavailableReason = postConfig?.reason || 'post-config-read-failed';
   const learnDisabled = isLearnDisabled(postConfig);
   const memoryDisabled = isMemoryDisabled(postConfig);
 
@@ -240,46 +288,50 @@ export function summarizeRecallHorizons(mastery, postConfig) {
     : { status: 'unavailable', reason: 'review-schedule-read-failed' };
 
   const newMaterial = mastery?.newMaterial;
-  const learn = learnDisabled
-    ? { status: 'disabled' }
-    : newMaterial && typeof newMaterial === 'object'
-      ? {
-        status: 'ok',
-        windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
-        intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
-          const bucket = Array.isArray(newMaterial.intervals)
-            ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
-            : null;
-          return {
-            intervalDays,
-            cards: nonNegInt(bucket?.cards),
-            reviews: nonNegInt(bucket?.reviews),
-            passed: nonNegInt(bucket?.passed),
-            recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
-          };
-        }),
-      }
-      : { status: 'unavailable', reason: 'learn-cards-read-failed' };
+  const learn = configUnavailable
+    ? { status: 'unavailable', reason: configUnavailableReason }
+    : learnDisabled
+      ? { status: 'disabled' }
+      : newMaterial && typeof newMaterial === 'object'
+        ? {
+          status: 'ok',
+          windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
+          intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
+            const bucket = Array.isArray(newMaterial.intervals)
+              ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
+              : null;
+            return {
+              intervalDays,
+              cards: nonNegInt(bucket?.cards),
+              reviews: nonNegInt(bucket?.reviews),
+              passed: nonNegInt(bucket?.passed),
+              recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
+            };
+          }),
+        }
+        : { status: 'unavailable', reason: 'learn-cards-read-failed' };
 
-  const memory = memoryDisabled
-    ? { status: 'disabled' }
-    : !Array.isArray(mastery?.memoryItems)
-      ? { status: 'unavailable', reason: 'memory-items-read-failed' }
-      : {
-        status: 'ok',
-        horizons: [
-          {
-            windowDays: 30,
-            reviews: nonNegInt(mastery?.delayedRecall?.reviews),
-            recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
-          },
-          {
-            windowDays: 90,
-            reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
-            recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
-          },
-        ],
-      };
+  const memory = configUnavailable
+    ? { status: 'unavailable', reason: configUnavailableReason }
+    : memoryDisabled
+      ? { status: 'disabled' }
+      : !Array.isArray(mastery?.memoryItems)
+        ? { status: 'unavailable', reason: 'memory-items-read-failed' }
+        : {
+          status: 'ok',
+          horizons: [
+            {
+              windowDays: 30,
+              reviews: nonNegInt(mastery?.delayedRecall?.reviews),
+              recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
+            },
+            {
+              windowDays: 90,
+              reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
+              recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
+            },
+          ],
+        };
 
   return { skills, learn, memory };
 }
@@ -491,6 +543,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   const memoryDisabled = isMemoryDisabled(postConfig);
   const learnDisabled = isLearnDisabled(postConfig);
   const configUnavailable = isPostConfigUnavailable(postConfig);
+  const configUnavailableReason = postConfig?.reason || 'post-config-read-failed';
   let post;
   let dailyStatus;
   if (!postEnabled) {
@@ -506,19 +559,23 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
     post = { ...engagement.post, learning: { status: 'unavailable', reason: 'post-progress-read-failed' } };
     dailyStatus = { status: 'unavailable', reason: 'post-progress-read-failed' };
   } else {
-    const memorySummary = memoryDisabled
-      ? { status: 'disabled' }
-      : summarizeMemory(progress.mastery?.memoryItems);
+    const memorySummary = configUnavailable
+      ? { status: 'unavailable', reason: configUnavailableReason }
+      : memoryDisabled
+        ? { status: 'disabled' }
+        : summarizeMemory(progress.mastery?.memoryItems);
     const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
-    const newMaterial = learnDisabled
-      ? { status: 'disabled' }
-      : summarizeNewMaterial(progress.mastery?.newMaterial);
+    const newMaterial = configUnavailable
+      ? { status: 'unavailable', reason: configUnavailableReason }
+      : learnDisabled
+        ? { status: 'disabled' }
+        : summarizeNewMaterial(progress.mastery?.newMaterial);
     const benchmark = summarizeBenchmark(progress.series?.benchmark);
     post = {
       ...engagement.post,
       learning: {
         status: 'ok',
-        ...(configUnavailable ? { configStatus: { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' } } : {}),
+        ...(configUnavailable ? { configStatus: { status: 'unavailable', reason: configUnavailableReason } } : {}),
         minutesLast30: progress.totals?.minutesTrained ?? null,
         domains: summarizeDomainTrends(progress.series?.byDomain, today),
         drills: summarizeDrillTrends(progress.series?.byDrill, today),

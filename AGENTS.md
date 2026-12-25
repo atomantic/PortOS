@@ -61,7 +61,7 @@ Test at the highest practical public boundary. Use unit tests for behavior that 
 
 PortOS owns 5553–5569. Define `PORTS` in `ecosystem.config.cjs` ([port assignments](docs/PORTS.md)).
 
-**Provision feature-only dependencies on demand.** If a package is only used by a feature that can be disabled, keep it out of the base install and load it only when the enabled, authorized feature needs it. Follow the [optional runtime policy](docs/DEPS.md#optional-feature-runtimes) for npm, system tools, native builds, models and containers. **PortOS runs installs and uninstalls itself**: never ask the user to copy a command into a terminal. Turning a feature on installs what it needs; turning it off removes what PortOS installed.
+**Provision feature-only dependencies on demand.** If a package is only used by a feature that can be disabled, keep it out of the base install and load it only when the enabled, authorized feature needs it. Follow the [optional runtime policy](docs/DEPS.md#optional-feature-runtimes) for npm, system tools, native builds, models and containers. **PortOS runs installs and uninstalls itself**: never ask the user to copy a command into a terminal. Turning a feature on installs what it needs; turning it off removes what PortOS installed. Verify `server/runtimes/` changes locally with `npm run test:fast --prefix server -- ../scripts/trusted-rebuilds.test.js services/messageBridges/bridgeSdk.test.js`.
 
 **Never run `npm ci` or `npm install` in linked CoS worktrees.** Use linked binaries and follow [worktree setup](docs/TROUBLESHOOTING.md) for manual checkouts.
 

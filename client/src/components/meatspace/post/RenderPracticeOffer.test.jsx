@@ -23,10 +23,18 @@ describe('RenderPracticeOffer', () => {
     vi.clearAllMocks();
     localStorage.clear();
     __resetInstanceFeatureCache();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockResolvedValue({ completedToday: false });
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it('links to one drill that comes back to this page, and counts as shown', async () => {
     await show();

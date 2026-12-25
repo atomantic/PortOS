@@ -15,7 +15,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import PostSessionLauncher from '../post/PostSessionLauncher';
 // usePostSession starts scoring before the basic drill renderer mounts.
 import PostDrillRunner from '../post/PostDrillRunner';
-import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, WORDPLAY_LLM_DRILL_TYPES } from '../post/constants';
+import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, WORDPLAY_LLM_DRILL_TYPES, DRILL_TO_DOMAIN } from '../post/constants';
 import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS, RHETORIC_MODES } from '../post/trainerModes';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
@@ -332,6 +332,25 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     else navigate('/post/launcher');
   }
 
+  async function handlePracticeWeakDrill(weakDrill) {
+    if (!weakDrill?.type) return;
+    const matchingDrill = (session.drills || []).find(d => d.type === weakDrill.type);
+    const baseConfig = { ...(matchingDrill?.config || weakDrill.config || weakDrill.difficulty || {}) };
+    delete baseConfig.review;
+    delete baseConfig.reviewSkillId;
+    const domain = matchingDrill?.domain || DRILL_TO_DOMAIN[weakDrill.type];
+    const drillConfig = {
+      type: weakDrill.type,
+      ...(domain ? { domain } : {}),
+      config: baseConfig,
+      ...(matchingDrill?.timeLimitSec ? { timeLimitSec: matchingDrill.timeLimitSec } : {}),
+      ...(matchingDrill?.providerId ? { providerId: matchingDrill.providerId } : {}),
+      ...(matchingDrill?.model ? { model: matchingDrill.model } : {}),
+    };
+    void loadData();
+    await handleStart({ drills: [drillConfig], training: true }, { confirmedOverwrite: true });
+  }
+
   function handleConfigSaved(newConfig) {
     setConfig(newConfig);
     navigate('/post/launcher');
@@ -383,6 +402,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             conditions={{}}
             autoNavigate={isOneDrillRun(location.search)}
             onSaved={handleSaved}
+            onPracticeDrill={handlePracticeWeakDrill}
             onBack={handleBack}
           />
         );

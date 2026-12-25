@@ -1,7 +1,7 @@
 // Shows goal completion and progress on the dashboard.
 
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { memo, useMemo } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { Link, useLocation } from '../../../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from '../../icons';
 import { getGoals } from '../../../services/apiGoals.js';
@@ -14,6 +14,7 @@ import { GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/go
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
 import { buildPostLauncherLink } from '../../../lib/returnPath.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
+import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
 
 const RESOURCE_EVENTS = ['goals:changed'];
 
@@ -153,7 +154,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                     const to = area.area === 'post'
                       ? buildPostLauncherLink({ from: 'dashboard', returnTo })
                       : area.to;
-                    return (
+                    const link = (
                       <Link
                         key={area.area}
                         to={to}
@@ -163,6 +164,15 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                         {area.label}
                       </Link>
                     );
+                    if (area.area === 'post') {
+                      return (
+                        <Fragment key={area.area}>
+                          <PostPromptShown surface="dashboard" />
+                          {link}
+                        </Fragment>
+                      );
+                    }
+                    return link;
                   })}
                 </div>
               )}

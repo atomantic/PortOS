@@ -246,14 +246,27 @@ describe('trusted rebuild allowlist', () => {
 
   // Optional bridge workspaces install into data/tools, never into a normal
   // workspace. Keep their blocked lifecycle hooks covered even without a live install.
-  it.each([
+  const OPTIONAL_RUNTIME_HOOKS = [
     ['telegram', []],
     ['whatsapp', WHATSAPP_DIAGNOSTIC_HOOKS],
     ['signal-snapshot', SIGNAL_SQLCIPHER_PREBUILD],
     ['remote-desktop', []],
     ['stitch', []],
     ['vivix-live', []],
-  ])('%s optional bridge: every install hook is deliberately blocked', (bridge, expected) => {
+  ];
+
+  it('audits install hooks for every optional runtime directory under server/runtimes/', () => {
+    const runtimesDir = join(workspaceDir('server'), 'runtimes');
+    const discovered = readdirSync(runtimesDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    const audited = OPTIONAL_RUNTIME_HOOKS.map(([bridge]) => bridge).sort();
+    expect(discovered.length).toBeGreaterThan(0);
+    expect(audited, 'every directory under server/runtimes/ must have an explicit hook-audit entry in OPTIONAL_RUNTIME_HOOKS').toEqual(discovered);
+  });
+
+  it.each(OPTIONAL_RUNTIME_HOOKS)('%s optional bridge: every install hook is deliberately blocked', (bridge, expected) => {
     const dir = join(workspaceDir('server'), 'runtimes', bridge);
     expect(readFileSync(join(dir, '.npmrc'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['ignore-scripts=true', 'audit=false']));
     const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));

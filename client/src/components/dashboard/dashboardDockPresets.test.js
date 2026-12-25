@@ -28,4 +28,14 @@ describe('purpose-built dashboard Dock presets', () => {
     expect(listDockPanes(buildDashboardDockPreset('default', ['quick-task'], 720))).toHaveLength(1);
     expect(buildDashboardDockPreset('custom', everything, 720)).toBeNull();
   });
+
+  it('retains daily-post in its preset dock slots for default and morning-review', () => {
+    const defaultTree = buildDashboardDockPreset('default', [...everything, 'daily-post'], 720);
+    expect(findPaneForPanel(defaultTree, 'daily-post')?.id).toBe('deck-today-1');
+
+    const morningWidgets = ['actions', 'daily-post', 'upcoming-tasks', 'goal-progress', 'death-clock'];
+    const morningTree = buildDashboardDockPreset('morning-review', morningWidgets, 720);
+    expect(findPaneForPanel(morningTree, 'daily-post')?.id).toBe('deck-today-1');
+    expect(findPaneForPanel(morningTree, 'daily-post')?.tabs[0]).toBe('daily-post');
+  });
 });

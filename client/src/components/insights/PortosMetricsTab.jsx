@@ -53,10 +53,15 @@ function DailyStrip({ daily }) {
   );
 }
 
+const MORSE_DRILL_SET = new Set(['morse-copy', 'morse-head-copy', 'morse-send']);
+
 const formatLadderLevel = (ladder) => {
   if (!ladder) return '—';
   if (ladder.status === 'disabled') return 'Disabled';
   if (ladder.status === 'unavailable') return 'Unavailable';
+  if (ladder.maxLevel != null) {
+    return ladder.level != null ? `Koch ${ladder.level}/${ladder.maxLevel}` : '—';
+  }
   if (ladder.level == null && ladder.floorLevel == null) return '—';
   const current = ladder.level != null ? `L${ladder.level}` : '—';
   const floor = ladder.floorLevel != null ? `floor L${ladder.floorLevel}` : null;
@@ -68,6 +73,7 @@ const drillLadderLookup = (difficulty, drill) => {
   if (drill === 'multiplication') return difficulty.multiplication ?? null;
   if (drill === 'powers') return difficulty.powers ?? null;
   if (drill === 'applied-numeracy') return difficulty.appliedNumeracy ?? null;
+  if (MORSE_DRILL_SET.has(drill)) return difficulty.morse ?? null;
   return difficulty.mathLadders?.[drill] ?? difficulty.cognitive?.[drill] ?? null;
 };
 
@@ -84,6 +90,7 @@ function DrillDifficulty({ drills, difficulty }) {
     for (const [type, ladder] of Object.entries(difficulty.cognitive || {})) {
       if (ladder) ladderRows.push([type, ladder]);
     }
+    if (difficulty.morse) ladderRows.push(['morse', difficulty.morse]);
   }
   if (!drillList.length && !ladderRows.length) return null;
   return (
@@ -122,17 +129,19 @@ function DrillDifficulty({ drills, difficulty }) {
                     : ladder.status === 'unavailable'
                       ? '—'
                       : ladder.level != null
-                        ? `L${ladder.level}`
+                        ? (ladder.maxLevel != null ? `Koch ${ladder.level}/${ladder.maxLevel}` : `L${ladder.level}`)
                         : '—'
                 }
                 hint={
                   ladder.status === 'disabled'
                     ? `Off in ${WORKSPACES.brainTraining.label} config`
                     : ladder.status === 'unavailable'
-                      ? 'Config unavailable'
-                      : ladder.floorLevel != null
-                        ? `Floor L${ladder.floorLevel}`
-                        : 'No samples yet'
+                      ? (ladder.reason === 'morse-progress-read-failed' ? 'Morse progress unavailable' : 'Config unavailable')
+                      : ladder.maxLevel != null
+                        ? (ladder.levelSet === false ? 'Default Koch start' : 'Koch ladder')
+                        : ladder.floorLevel != null
+                          ? `Floor L${ladder.floorLevel}`
+                          : 'No samples yet'
                 }
               />
             ))}
