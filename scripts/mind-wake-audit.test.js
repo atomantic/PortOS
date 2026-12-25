@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { collectMindWakeAudit, DEFAULT_MAX_WAKES } from './mind-wake-audit.js';
+import { collectMindWakeAudit, DEFAULT_MAX_WAKES, parseAuditArgs, readJobWakeCursor, runMindWakeAudit } from './mind-wake-audit.js';
 
 const event = (sequence, kind, turnId, data = {}) => ({
   sequence, eventId: `event-${sequence}`, kind, turnId, at: new Date(sequence * 1000).toISOString(), data,
@@ -85,4 +85,55 @@ it('holds a checkpoint when receipts cross the boundary rather than losing eithe
     .resolves.toMatchObject({ checkpoint: '1:event-1', wakes: [], batchLimitReached: true });
   await expect(collectMindWakeAudit(getPage, { cursor: '1:event-1', maxWakes: 2 }))
     .resolves.toMatchObject({ checkpoint: '5:event-5', wakes: [{ turnId: 'a' }, { turnId: 'b' }] });
+});
+
+it('parses positional cursor or --job with optional --max-wakes', () => {
+  expect(parseAuditArgs(['1:event-1'])).toEqual({ cursor: '1:event-1', jobId: null, maxWakes: DEFAULT_MAX_WAKES });
+  expect(parseAuditArgs(['1:event-1', '--max-wakes', '10'])).toEqual({ cursor: '1:event-1', jobId: null, maxWakes: 10 });
+  expect(parseAuditArgs(['--job', 'audit-job'])).toEqual({ cursor: null, jobId: 'audit-job', maxWakes: DEFAULT_MAX_WAKES });
+  expect(parseAuditArgs(['--job', 'audit-job', '--max-wakes', '25'])).toEqual({ cursor: null, jobId: 'audit-job', maxWakes: 25 });
+  expect(parseAuditArgs(['--max-wakes', '25', '--job', 'audit-job'])).toEqual({ cursor: null, jobId: 'audit-job', maxWakes: 25 });
+});
+
+it('rejects invalid, missing, or mutually exclusive audit arguments', () => {
+  expect(() => parseAuditArgs([])).toThrow(/Usage:/);
+  expect(() => parseAuditArgs(['1:event-1', '--job', 'audit-job'])).toThrow(/Usage:/);
+  expect(() => parseAuditArgs(['--job'])).toThrow(/Usage:/);
+  expect(() => parseAuditArgs(['--job', '--max-wakes', '5'])).toThrow(/Usage:/);
+  expect(() => parseAuditArgs(['--job', 'a', '--job', 'b'])).toThrow(/Usage:/);
+  expect(() => parseAuditArgs(['--job', 'a', '--max-wakes', '0'])).toThrow(/Usage:/);
+  expect(() => parseAuditArgs(['--unknown', '1:event-1'])).toThrow(/Usage:/);
+});
+
+it('reads and validates the wake-cursor from the job notepad without falling back', async () => {
+  const get = vi.fn().mockResolvedValueOnce({ key: 'wake-cursor', value: '42:evt-42' });
+  await expect(readJobWakeCursor(get, 'job/1')).resolves.toBe('42:evt-42');
+  expect(get).toHaveBeenCalledWith('/api/cos/jobs/job%2F1/notepad/wake-cursor');
+
+  for (const bad of [null, {}, { value: '' }, { value: '42' }, { value: 'abc:evt' }, { value: '42:has space' }, { value: 42 }]) {
+    await expect(readJobWakeCursor(async () => bad, 'job-1')).rejects.toThrow(/missing or malformed/);
+  }
+});
+
+it('runs read-only audit from --job notepad cursor and propagates missing key errors', async () => {
+  const requestApi = vi.fn(async (url, opts) => {
+    expect(opts.method).toBe('GET');
+    if (url === 'https://localhost:5555/api/cos/jobs/daily-audit/notepad/wake-cursor') {
+      return { status: 200, text: JSON.stringify({ key: 'wake-cursor', value: '1:event-1' }) };
+    }
+    if (url === 'https://localhost:5555/api/cos/mind?limit=500&cursor=1%3Aevent-1') {
+      return { status: 200, text: JSON.stringify({ events: [event(2, 'mind.wake', 'a'), event(3, 'mind.turn.completed', 'a')] }) };
+    }
+    return { status: 404, text: '{}' };
+  });
+  const resolveCredentials = async () => ({ url: 'https://localhost:5555', token: 'tok' });
+
+  const result = await runMindWakeAudit(['--job', 'daily-audit', '--max-wakes', '5'], { resolveCredentials, requestApi });
+  expect(result).toMatchObject({ coverage: 'complete', checkpoint: '3:event-3', maxWakes: 5, wakes: [{ turnId: 'a' }] });
+  expect(requestApi).toHaveBeenCalledTimes(2);
+
+  await expect(runMindWakeAudit(['--job', 'missing-job'], {
+    resolveCredentials,
+    requestApi: vi.fn(async () => ({ status: 404, text: '{}' })),
+  })).rejects.toThrow(/HTTP 404/);
 });

@@ -61,7 +61,12 @@ disabled and constructs the clients without linking or sending messages.
 ### Read Persistent Mind wake evidence for a CoS audit
 
 Run `node scripts/mind-wake-audit.js '<previous-audit-cursor>' --max-wakes 60`
-from the PortOS checkout. The optional count defaults to 60 (covering a full day
+or `node scripts/mind-wake-audit.js --job <jobId> --max-wakes 60` from the
+PortOS checkout. Passing `--job <jobId>` reads the `wake-cursor` entry directly
+from that job's notepad (`GET /api/cos/jobs/<jobId>/notepad/wake-cursor`)
+without modifying it, and exits non-zero if the key is missing or malformed
+instead of falling back to the trajectory tail. The optional count defaults to
+60 (covering a full day
 at the default 30-minute Persistent Mind wake cadence with headroom) and selects
 the oldest unreviewed wakes first. The result includes the last reviewed wake ID and end
 time; the checkpoint never crosses an unreviewed wake, so backlog carries over.
