@@ -14,7 +14,7 @@ The provider defaults to disabled, a limit of two active jobs, and empty per-kin
 
 Pair the registered provider, then enable **Use this peer for remote media** under its **Instances** card. Select the exact advertised engine/model pairs for each allowed kind. Both the provider's share allowlist and the consumer's local allowlist apply. The consumer probes all supported kinds, so a fresh empty allowlist can discover candidates. Older peers may advertise only audio or lack the versioned surface entirely.
 
-Placement needs fresh, schema-valid capacity, positive model/runtime/host readiness, and an accepting queue. Distinguish stale, unavailable and busy snapshots. The provider repeats admission at submit time. The local allowlist and cached capacity do not travel with peer announcements. System Health and Instances surface current capacity and queue signals. See [peer administration](features/peer-administration.md).
+Placement needs fresh, schema-valid capacity, positive model/runtime/host readiness, and an accepting queue. Distinguish stale, unavailable and busy snapshots. The provider repeats admission at submit time. The local allowlist and cached capacity do not travel with peer announcements. System Resources and Instances surface current capacity and queue signals. See [peer administration](features/peer-administration.md).
 
 ## Remote renders
 
