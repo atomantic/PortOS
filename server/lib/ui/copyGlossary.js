@@ -38,21 +38,19 @@ export const TABS = Object.freeze({
 });
 
 export const PROCESS_COPY = Object.freeze({
-  backgroundProcesses: 'Background Processes (PM2)',
+  backgroundProcesses: 'Background Processes',
+  backgroundProcessesPm2: 'Background Processes (PM2)',
   processName: 'Background Process Name (PM2)',
   processNames: 'Background Process Names (PM2, comma-separated)',
-  processNamesHelp: 'Names for PM2-managed processes. Leave blank to auto-generate from app name.',
+  processNamesHelp: 'Names for background processes (PM2). Leave blank to auto-generate from app name.',
   processId: 'Process ID',
   parentProcess: 'Parent Process',
   emptyState: 'No background processes reporting.',
-  noProcessesFound: 'No background processes found',
-  statusUnavailableTooltip: 'PM2 background process status could not be read — refresh to retry',
+  noProcessesFound: 'No background processes (PM2) found',
+  statusUnavailableTooltip: 'Background process (PM2) status could not be read — refresh to retry',
   memoryTooltip: 'Relative memory pressure across top background processes',
   devToolsBlurb: 'Background processes and running AI agents',
-  saveBootList: 'Save PM2 list for reboot',
-  saveBootListTooltip: 'Run pm2 save to save the currently running PM2 services for reboot',
-  startsAtBootTooltip: 'This PM2 process is in the saved list replayed by pm2 resurrect at boot',
-  whisperTranscriptionSubtitle: 'Background voice transcription service (PM2: portos-whisper)',
+  whisperTranscriptionSubtitle: 'Background process (PM2: portos-whisper) — voice transcription',
 });
 
 export const SPEECH_COPY = Object.freeze({
@@ -70,7 +68,6 @@ export const KNOWLEDGE_COPY = Object.freeze({
 
 export const CREATIVE_COPY = Object.freeze({
   startingImagePlaceholder: 'my-image.png (from your saved images library)',
-  loraFolderLabel: 'data/loras/',
   visualDescriptorPlaceholder: 'consistent visual description (kept identical across shots)',
 });
 
@@ -116,9 +113,12 @@ export const LOCAL_MODEL_HELP = Object.freeze({
 });
 
 /**
- * Single source of truth for banned internal jargon, retired codenames, and raw server paths
- * enforced by `scripts/check-ui-copy.js`. Each entry links a retired term to its canonical
- * replacement and matcher.
+ * Single source of truth for banned retired page/workspace/engine codenames and
+ * confusing UX jargon enforced by `scripts/check-ui-copy.js`. Each entry links
+ * a retired term to its canonical replacement and matcher.
+ *
+ * Intentionally scoped away from actionable file paths (e.g. `data/loras/`) and
+ * standard technical terms (`LLM`, `TTS`, `STT`) used across admin/config views.
  */
 export const BANNED_COPY_TERMS = Object.freeze({
   CoS: Object.freeze({
@@ -143,7 +143,7 @@ export const BANNED_COPY_TERMS = Object.freeze({
     term: 'PM2',
     replacement: PROCESS_COPY.backgroundProcesses,
     pattern: /\bPM2\b/,
-    suggestion: `Use plain language (e.g. "${PROCESS_COPY.backgroundProcesses}", "background apps", or "managed services") for general copy; retain PM2 when it identifies the process manager in technical controls.`,
+    suggestion: `Use plain language (e.g. "${PROCESS_COPY.backgroundProcesses}", "background apps", or "${PROCESS_COPY.backgroundProcessesPm2}" in PM2-specific config) instead of bare "PM2".`,
   }),
   cron: Object.freeze({
     term: 'cron',
@@ -155,7 +155,7 @@ export const BANNED_COPY_TERMS = Object.freeze({
     term: 'POST',
     replacement: WORKSPACES.brainTraining.label,
     pattern: /\bPOST\b(?!\s+\/)/,
-    suggestion: `Use "${WORKSPACES.brainTraining.label}" instead of "POST" in user-facing copy.`,
+    suggestion: `Use "${WORKSPACES.brainTraining.label}" (or "Full Test" / "Fixed Benchmark" for assessments) instead of "POST" in user-facing copy.`,
   }),
   MeatSpace: Object.freeze({
     term: 'MeatSpace',
@@ -174,29 +174,5 @@ export const BANNED_COPY_TERMS = Object.freeze({
     replacement: LOCAL_MODEL_ENGINES['laya-mlx'].name,
     pattern: /\bLaya-MLX\b/,
     suggestion: `Use "${LOCAL_MODEL_ENGINES['laya-mlx'].name}" instead of "Laya-MLX" in user-facing copy.`,
-  }),
-  LLM: Object.freeze({
-    term: 'LLM',
-    replacement: 'AI model',
-    pattern: /\bLLM\b/,
-    suggestion: 'Use plain language (e.g. "AI", "AI model", or "language model") instead of "LLM".',
-  }),
-  TTS: Object.freeze({
-    term: 'TTS',
-    replacement: 'Text-to-Speech',
-    pattern: /(?<!-)\bTTS\b/,
-    suggestion: 'Use "Text-to-Speech" or "voice" instead of "TTS".',
-  }),
-  STT: Object.freeze({
-    term: 'STT',
-    replacement: 'Speech-to-Text',
-    pattern: /\bSTT\b/,
-    suggestion: 'Use "Speech-to-Text" or "speech recognition" instead of "STT".',
-  }),
-  RawDataPath: Object.freeze({
-    term: 'RawDataPath',
-    replacement: 'plain-language folder description',
-    pattern: /(?:^|[\s(`'"])\/?data\/[a-z0-9_.-]+(?:\/[a-z0-9_.*<>-]+)*/i,
-    suggestion: 'Use a plain-language folder description unless the exact location is needed to complete an action.',
   }),
 });

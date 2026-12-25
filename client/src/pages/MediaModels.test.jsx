@@ -140,11 +140,6 @@ describe('MediaModels catalog/cache join', () => {
     ));
   });
 
-  it('names the exact folder where an operator can install LoRA files', async () => {
-    render(<MediaModels />);
-    expect(await screen.findByText('data/loras/')).toBeInTheDocument();
-  });
-
   it('shows the cached size on the catalog row and "not downloaded" when it is absent', async () => {
     render(<MediaModels />);
     await screen.findByText('Example Video Model');
@@ -278,5 +273,11 @@ describe('MediaModels catalog/cache join', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Investigate and open PR' }));
     await screen.findByText(/Request queued: task-support/);
     expect(requestMediaModelSupport).toHaveBeenCalledWith({ kind: 'image', request: 'Example image model' }, { silent: true });
+  });
+
+  it('tells the user the actionable relative data/loras/ folder when no LoRAs are installed', async () => {
+    render(<MediaModels />);
+    expect(await screen.findByText('data/loras/')).toBeInTheDocument();
+    expect(screen.getByText('.safetensors')).toBeInTheDocument();
   });
 });

@@ -11,7 +11,6 @@ import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, 
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 import useSingleFlight from '../../hooks/useSingleFlight.js';
 import { commitOnEnter } from '../../lib/a11yKeyboard.js';
-import { PROCESS_COPY } from '../../../../server/lib/ui/copyGlossary.js';
 
 /**
  * One control surface for every local LLM server PortOS can run.
@@ -221,7 +220,7 @@ function ServerRow({ row, busy, actionInProgress, selected, hideActions, childre
           </span>
         )}
         {row.runAtStartup && (
-          <span className="px-1.5 py-0.5 text-xs rounded border border-port-success/40 text-port-success" title={PROCESS_COPY.startsAtBootTooltip}>
+          <span className="px-1.5 py-0.5 text-xs rounded border border-port-success/40 text-port-success" title="This PM2 process is in the saved list `pm2 resurrect` replays at boot">
             starts at boot
           </span>
         )}
@@ -491,13 +490,13 @@ export default function RuntimeServersCard({
 
       </details>
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-        <button type="button" onClick={onSaveStartup} disabled={busy} className={accentBtn} title={PROCESS_COPY.saveBootListTooltip}>
+        <button type="button" onClick={onSaveStartup} disabled={busy} className={accentBtn} title="Run `pm2 save` so the running PM2 processes are in the list a reboot resurrects">
           {actionInProgress === 'runtime-save-startup' ? <BrailleSpinner /> : <Save size={12} />}
-          {PROCESS_COPY.saveBootList}
+          Save PM2 list for reboot
         </button>
         <details className="text-xs text-gray-500">
           <summary className="min-h-[44px] content-center cursor-pointer">What is saved for reboot?</summary>
-          <p>llama.cpp, MTPLX, and Slotstream run as PM2-managed background services (<code className="text-gray-400">portos-llama-server</code>, <code className="text-gray-400">portos-mtplx</code>, <code className="text-gray-400">portos-slotstream</code>). Saving snapshots what is running now so it comes back after a reboot — this needs <code className="text-gray-400">npm run pm2:startup</code> to have been run once in a terminal, which is a privileged one-time step PortOS deliberately leaves to you. <span className="text-gray-400">MTPLX, Slotstream, Splash, mkserve and oMLX are deliberately left out of that snapshot</span>: MTPLX and Slotstream can start on demand; Splash, mkserve and oMLX are started here. This button does not change those running servers. Ollama and LM Studio manage their own launch-at-login.</p>
+          <p>llama.cpp, MTPLX and Slotstream run as PM2 processes (<code className="text-gray-400">portos-llama-server</code>, <code className="text-gray-400">portos-mtplx</code>, <code className="text-gray-400">portos-slotstream</code>). Saving snapshots what is running now so it comes back after a reboot — this needs <code className="text-gray-400">npm run pm2:startup</code> to have been run once in a terminal, which is a privileged one-time step PortOS deliberately leaves to you. <span className="text-gray-400">MTPLX, Slotstream, Splash, mkserve and oMLX are deliberately left out of that snapshot</span>: MTPLX and Slotstream can start on demand; Splash, mkserve and oMLX are started here. This button does not change those running servers. Ollama and LM Studio manage their own launch-at-login.</p>
         </details>
       </div>
     </div>

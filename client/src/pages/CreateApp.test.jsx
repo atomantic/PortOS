@@ -59,14 +59,14 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
     // The wizard used to fire this automatically, dropping an
     // ecosystem.config.cjs into any imported repo — PM2-managed or not.
     expect(standardizeEmits()).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Standardize process config' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Standardize PM2 config' })).toBeEnabled();
   });
 
   it('standardizes only once the user asks for it', async () => {
     const user = userEvent.setup();
     await detectApp();
 
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
 
     expect(standardizeEmits()).toEqual([
       ['standardize:start', { repoPath: '/srv/example-app', providerId: 'provider-1', overwriteEcosystem: false }]
@@ -76,7 +76,7 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
   it('offers no standardization for app types PortOS never runs under PM2', async () => {
     await detectApp({ type: 'ios-native', name: 'Example iOS App' });
 
-    expect(screen.queryByRole('button', { name: 'Standardize process config' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Standardize PM2 config' })).toBeNull();
     expect(standardizeEmits()).toHaveLength(0);
   });
 
@@ -93,7 +93,7 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
 
       await detectApp({ type, name: 'Example App' });
 
-      expect(screen.queryByRole('button', { name: 'Standardize process config' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Standardize PM2 config' })).toBeNull();
       expect(standardizeEmits()).toHaveLength(0);
     }
   });
@@ -109,7 +109,7 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
     // classification existed — most of them are Node apps.
     await detectApp({ type: 'unknown', name: 'Example App' });
 
-    expect(screen.getByRole('button', { name: 'Standardize process config' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Standardize PM2 config' })).toBeEnabled();
   });
 
   it('disables the action when no LLM provider is configured', async () => {
@@ -118,7 +118,7 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
 
     await detectApp();
 
-    expect(screen.getByRole('button', { name: 'Standardize process config' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Standardize PM2 config' })).toBeDisabled();
     expect(screen.getByText(/Needs an LLM provider/)).toBeInTheDocument();
   });
 });
@@ -135,7 +135,7 @@ describe('CreateApp — overwriteEcosystem opt-in and preserved-file feedback', 
     const box = screen.getByRole('checkbox', { name: /Overwrite existing custom ecosystem\.config\.cjs/ });
     expect(box).not.toBeChecked();
     await user.click(box);
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
     expect(standardizeEmits()).toEqual([
       ['standardize:start', { repoPath: '/srv/example-app', providerId: 'provider-1', overwriteEcosystem: true }]
     ]);
@@ -144,11 +144,11 @@ describe('CreateApp — overwriteEcosystem opt-in and preserved-file feedback', 
   it('reports a preserved config instead of claiming a rewrite, and re-runs with overwrite on request', async () => {
     const user = userEvent.setup();
     await detectApp();
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
     await act(async () => {
       handlers['standardize:complete']({ success: true, result: { filesModified: [], filesPreserved: ['ecosystem.config.cjs'] } });
     });
-    expect(screen.queryByText('Process Config Standardized')).toBeNull();
+    expect(screen.queryByText('PM2 Config Standardized')).toBeNull();
     expect(screen.getByText(/Preserved: ecosystem\.config\.cjs/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Overwrite and regenerate' }));
@@ -160,11 +160,11 @@ describe('CreateApp — overwriteEcosystem opt-in and preserved-file feedback', 
   it('keeps the success banner when files were written', async () => {
     const user = userEvent.setup();
     await detectApp();
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
     await act(async () => {
       handlers['standardize:complete']({ success: true, result: { filesModified: ['ecosystem.config.cjs'] } });
     });
-    expect(screen.getByText('Process Config Standardized')).toBeInTheDocument();
+    expect(screen.getByText('PM2 Config Standardized')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Overwrite and regenerate' })).toBeNull();
   });
 });
@@ -178,18 +178,18 @@ describe('CreateApp — standardization when the socket drops', () => {
   it('settles a running standardization with a retry message when the socket disconnects', async () => {
     const user = userEvent.setup();
     await detectApp();
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
     // Spinner state: the action is replaced by the progress rows.
-    expect(screen.queryByRole('button', { name: 'Standardize process config' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Standardize PM2 config' })).toBeNull();
 
     // The terminal frame is lost with the old socket id; only the disconnect arrives.
     await act(async () => { handlers.disconnect('transport close'); });
 
     expect(screen.getByText("Connection lost during standardization; it may still finish on the server. Wait for it to finish, then check the app's ecosystem.config.cjs or run Standardize again.")).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Standardize process config' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Standardize PM2 config' })).toBeEnabled();
 
     // Re-running starts a fresh attempt and clears the message.
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
     expect(standardizeEmits()).toHaveLength(2);
     expect(screen.queryByText(/Connection lost during standardization/)).toBeNull();
   });
@@ -203,7 +203,7 @@ describe('CreateApp — standardization when the socket drops', () => {
   it('does not overwrite a finished standardization on a later disconnect', async () => {
     const user = userEvent.setup();
     await detectApp();
-    await user.click(screen.getByRole('button', { name: 'Standardize process config' }));
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
     await act(async () => {
       handlers['standardize:complete']({ success: true, result: { filesModified: ['ecosystem.config.cjs'] } });
     });

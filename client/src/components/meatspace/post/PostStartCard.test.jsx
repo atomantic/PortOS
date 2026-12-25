@@ -54,13 +54,21 @@ describe('PostStartCard CTA hierarchy', () => {
     expect(quickBtn.className).toContain('port-btn-tint');
     expect(quickBtn.className).not.toContain('bg-port-success');
 
-    const fullBtn = screen.getByRole('button', { name: 'Full assessment' });
+    const fullBtn = screen.getByRole('button', { name: 'Full Test' });
     expect(fullBtn.className).toContain('port-btn-secondary');
     expect(fullBtn.className).not.toContain('bg-port-accent');
 
-    const benchmarkBtn = screen.getByRole('button', { name: 'Fixed benchmark' });
+    const benchmarkBtn = screen.getByRole('button', { name: 'Fixed Benchmark' });
     expect(benchmarkBtn.className).toContain('port-btn-secondary');
     expect(benchmarkBtn.className).not.toContain('border-port-accent');
+  });
+
+  it('distinguishes train mode from test and benchmark assessments', () => {
+    renderCard({ mode: 'train' });
+
+    expect(screen.getByRole('button', { name: 'Full Training' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Full Test' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fixed Benchmark' })).not.toBeInTheDocument();
   });
 
   it('renders Test and Train as a quiet segmented control without solid accent fills', () => {

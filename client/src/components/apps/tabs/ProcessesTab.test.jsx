@@ -174,7 +174,7 @@ describe('ProcessesTab', () => {
 
     render(<ProcessesTab appId="app-1" />);
 
-    expect(screen.getByText('No background processes found')).toBeTruthy();
+    expect(screen.getByText('No background processes (PM2) found')).toBeTruthy();
     expect(screen.getByText('0 processes')).toBeTruthy();
   });
 

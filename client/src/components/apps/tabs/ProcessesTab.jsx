@@ -151,7 +151,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
         </div>
 
         <div className="@container bg-port-card border border-port-border rounded-xl overflow-hidden overflow-x-auto">
-          <table className="w-full min-w-[700px]" aria-label={PROCESS_COPY.backgroundProcesses}>
+          <table className="w-full min-w-[700px]" aria-label={PROCESS_COPY.backgroundProcessesPm2}>
             <thead className="bg-port-border/50">
               <tr>
                 <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400 w-8">

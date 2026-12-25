@@ -10,7 +10,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 const repoRoot = join(import.meta.dirname, '..');
 
 // Allowlisted developer / system-administration views that intentionally expose
-// low-level transport, process manager, or schedule-syntax terms.
+// low-level transport, PM2-specific config/troubleshooting, or schedule-syntax terms.
 // Retired workspace/engine codenames (`CoS`, `Agent Ops`, `POST`, `MeatSpace`, `Jev`, `Laya-MLX`)
 // have NO allowlist — all user-facing views must use canonical labels from `copyGlossary.js`.
 export const UI_COPY_ALLOWLIST = {
@@ -31,104 +31,22 @@ export const UI_COPY_ALLOWLIST = {
     'client/src/components/settings/LlamaServerCard.jsx',
     'client/src/components/settings/LocalLlmRuntimesView.jsx',
   ],
+  // Admin/config/troubleshooting views that configure or inspect PM2 specifically
+  // (e.g. ecosystem.config.cjs, `pm2 save`/`pm2 resurrect`, and PM2 process names).
   PM2: [
-    'client/src/components/apps/editAppTabs/PortsTlsTab.jsx',
-    'client/src/components/settings/RuntimeServersCard.jsx',
     'client/src/pages/ProcessesPage.jsx',
+    'client/src/pages/CreateApp.jsx',
+    'client/src/components/apps/',
     'client/src/components/settings/LlamaServerCard.jsx',
     'client/src/components/settings/LocalLlmRuntimesView.jsx',
     'client/src/components/settings/MaintenancePanel.jsx',
+    'client/src/components/settings/MemoryManagement.jsx',
     'client/src/components/settings/MtplxServerCard.jsx',
+    'client/src/components/settings/RuntimeServersCard.jsx',
     'client/src/components/settings/SlotstreamServerCard.jsx',
   ],
   cron: [
     'client/src/components/CronSchedulePicker.jsx',
-  ],
-  LLM: [
-    'client/src/components/apps/tabs/AutoUpdatePanel.jsx',
-    'client/src/components/apps/tabs/OverviewTab.jsx',
-    'client/src/components/codeAnimation/GenerationOutputSection.jsx',
-    'client/src/components/cos/tabs/schedule/MusicVideoAutopilotSettings.jsx',
-    'client/src/components/cos/tabs/schedule/TaskPerpetualFields.jsx',
-    'client/src/components/dashboard/ActiveProcessingWidget.jsx',
-    'client/src/components/digital-twin/tabs/ExportTab.jsx',
-    'client/src/components/digital-twin/tabs/OverviewTab.jsx',
-    'client/src/components/digital-twin/tabs/PersonalityTab.jsx',
-    'client/src/components/importer/ArcReviewSection.jsx',
-    'client/src/components/importer/IntakeForm.jsx',
-    'client/src/components/importer/IssuesReviewSection.jsx',
-    'client/src/components/importer/StructureChooser.jsx',
-    'client/src/components/instances/PeerSyncSecretEditor.jsx',
-    'client/src/components/meatspace/post/PostDrillConfig.jsx',
-    'client/src/components/moodBoard/MoodBoardGeneratePanel.jsx',
-    'client/src/components/musicVideo/AutonomousStartDrawer.jsx',
-    'client/src/components/musicVideo/AutopilotPanel.jsx',
-    'client/src/components/musicVideo/MusicVideoLlmPicker.jsx',
-    'client/src/components/musicVideo/MusicVideoLlmStagesPicker.jsx',
-    'client/src/components/pipeline/AutopilotMilestones.jsx',
-    'client/src/components/pipeline/AutopilotStageQualitySections.jsx',
-    'client/src/components/pipeline/ReaderPanelView.jsx',
-    'client/src/components/pipeline/arcCanvas/ArcHeader.jsx',
-    'client/src/components/pipeline/arcCanvas/EditorialRoadmapPanel.jsx',
-    'client/src/components/pipeline/arcCanvas/SeasonActions.jsx',
-    'client/src/components/pipeline/arcCanvas/VerifyResults.jsx',
-    'client/src/components/pipeline/arcCanvas/VolumeCoversPanel.jsx',
-    'client/src/components/pipeline/editorial/CheckKindBadge.jsx',
-    'client/src/components/pipeline/editorial/EditorialCustomCheckForm.jsx',
-    'client/src/components/pipeline/series/BibleSidebar.jsx',
-    'client/src/components/pipeline/stages/ComicPagesStage.jsx',
-    'client/src/components/pipeline/stages/ComicScriptStage.jsx',
-    'client/src/components/pipeline/stages/EpisodeVideoStage.jsx',
-    'client/src/components/pipeline/stages/IdeaStage.jsx',
-    'client/src/components/pipeline/stages/StoryboardsStage.jsx',
-    'client/src/components/pipeline/stages/VisualGenSettings.jsx',
-    'client/src/components/providers/FleetHostSetup.jsx',
-    'client/src/components/settings/ApiAccessTab.jsx',
-    'client/src/components/settings/LocalLlmBackendCard.jsx',
-    'client/src/components/settings/LocalLlmRuntimesView.jsx',
-    'client/src/components/settings/VoiceTab.jsx',
-    'client/src/components/settings/voice/VoiceFastPathSection.jsx',
-    'client/src/components/settings/voice/VoiceLlmSection.jsx',
-    'client/src/components/storyboards/PanelMakeTab.jsx',
-    'client/src/components/universe/CharacterDetailEditor.jsx',
-    'client/src/components/universe/UniverseCanonSection.jsx',
-    'client/src/components/universeBuilder/UniverseBibleTab.jsx',
-    'client/src/components/universeBuilder/UniverseCategoryEditor.jsx',
-    'client/src/components/universeBuilder/UniverseTrunkPanels.jsx',
-    'client/src/components/voice/AvatarChannelsPanel.jsx',
-    'client/src/components/voice/ChannelAgentEditor.jsx',
-    'client/src/components/voice/ChannelBrainPicker.jsx',
-    'client/src/components/voice/SatPhoneControls.jsx',
-    'client/src/components/voice/VoiceLlmFields.jsx',
-    'client/src/components/voice/VoiceLlmQuickPicker.jsx',
-    'client/src/components/writers-room/StagePromptModelPicker.jsx',
-    'client/src/components/writers-room/StoryboardBoardsBanners.jsx',
-    'client/src/components/writers-room/StoryboardConfigTab.jsx',
-    'client/src/pages/CatalogIngest.jsx',
-    'client/src/pages/CreateApp.jsx',
-    'client/src/pages/Importer.jsx',
-    'client/src/pages/LocalLlmPlayground.jsx',
-    'client/src/pages/PipelineSeriesRoadmap.jsx',
-  ],
-  TTS: [
-    'client/src/components/settings/VoiceTab.jsx',
-    'client/src/components/universe/CharacterDetailEditor.jsx',
-    'client/src/components/voice/SatPhoneControls.jsx',
-    'client/src/pages/PipelineManuscriptEditor.jsx',
-  ],
-  STT: [
-    'client/src/components/settings/VoiceTab.jsx',
-    'client/src/components/settings/voice/VoiceFastPathSection.jsx',
-    'client/src/components/voice/SatPhoneControls.jsx',
-  ],
-  RawDataPath: [
-    'client/src/components/brain/tabs/ImportTab.jsx',
-    'client/src/components/cos/MiniCharacterCoSAvatar.jsx',
-    'client/src/components/cos/MuseCoSAvatar.jsx',
-    'client/src/components/moodBoard/MoodBoardAddPanel.jsx',
-    'client/src/components/musicVideo/blender/BlenderWorkspace.jsx',
-    'client/src/components/settings/BackupExclusionsSection.jsx',
-    'client/src/components/settings/MtplxServerCard.jsx',
   ],
 };
 
@@ -147,9 +65,6 @@ const IMPORT_EXPORT_RE = /^\s*(?:import\b|export\s+(?:\*|\{[^}]*\})\s+from\b)/;
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*$/;
 const HTTP_METHOD_STRING_RE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const ROUTE_OR_CODE_STRING_RE = /^(?:\.\.?\/[^\s]*|\/[a-z0-9/_:.-]*|[a-z]+:[a-z0-9_:-]+|[a-z0-9-]+(?:\/:[a-z0-9_-]+)+|[a-z0-9]+-[a-z0-9-]+|cron|meatspace)$/i;
-// Pure `/data/...` asset URLs constructed in JS template literals (e.g. `` `/data/images/${id}` ``)
-// after `${...}` placeholders are replaced with spaces.
-const PURE_DATA_URL_TEMPLATE_RE = /^\/data\/[a-z0-9_./\s-]+$/i;
 
 export function isAllowlisted(repoPath, termName) {
   const normalized = repoPath.replaceAll('\\', '/');
@@ -247,7 +162,6 @@ function extractUserCopySegments(source) {
       if (DYNAMIC_IMPORT_RE.test(before)) continue;
       if (HTTP_METHOD_STRING_RE.test(trimmedContent)) continue;
       if (ROUTE_OR_CODE_STRING_RE.test(trimmedContent)) continue;
-      if (quote === '`' && rawContent.includes('${') && PURE_DATA_URL_TEMPLATE_RE.test(trimmedContent)) continue;
       // Ignore object property keys like `cron: { ... }` or `{ cron: value }`
       const after = line.slice(match.index + match[0].length).trimStart();
       if (after.startsWith(':') && !before.trimEnd().endsWith('?')) continue;

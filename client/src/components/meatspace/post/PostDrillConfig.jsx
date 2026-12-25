@@ -1008,7 +1008,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
           <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Session Composition</h3>
         </div>
         <p className="text-xs text-gray-500">
-          Which modules a Full {WORKSPACES.brainTraining.label} or Quick session mixes together. AI (LLM) drills are off by default so they never run without your say-so — enable them here to include them in composed sessions.
+          Which modules a Full Test or Quick session mixes together. AI (LLM) drills are off by default so they never run without your say-so — enable them here to include them in composed sessions.
         </p>
         <div className="flex flex-wrap gap-2">
           {SESSION_MODULE_OPTIONS.map(opt => {

@@ -1,6 +1,5 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { Link } from '../lib/router/index.js';
-import { CREATIVE_COPY } from '../../../server/lib/ui/copyGlossary.js';
 /**
  * Media Models — manage the model catalog + clean up cached weights.
  *
@@ -725,7 +724,7 @@ export default function MediaModels() {
           <p className="text-xs text-port-text-muted">The LoRA folder could not be read. If it is on an external drive, connect the drive and reload the page.</p>
         ) : data.loras.length === 0 ? (
           <p className="text-xs text-gray-500">
-            Drop <code className="text-gray-400">.safetensors</code> LoRA files into <code className="text-gray-400">{CREATIVE_COPY.loraFolderLabel}</code> and they'll show up here for use in Image Gen.
+            Drop <code className="text-gray-400">.safetensors</code> LoRA files into <code className="text-gray-400">data/loras/</code> and they'll show up here for use in Image Gen.
           </p>
         ) : (
           <div className="space-y-2">

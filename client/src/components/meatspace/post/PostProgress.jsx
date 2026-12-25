@@ -208,7 +208,7 @@ export default function PostProgress({ subtab, onBack }) {
 
       {loaded && !loadFailed && !hasAny && (
         <div className="bg-port-card border border-port-border rounded-lg text-center text-gray-500 py-12 text-sm">
-          No training activity yet. Complete a {WORKSPACES.brainTraining.label} session or a practice drill to start tracking your progress.
+          No training activity yet. Complete a {WORKSPACES.brainTraining.label} test session or a practice drill to start tracking your progress.
         </div>
       )}
 

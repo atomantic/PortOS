@@ -115,7 +115,7 @@ export default function PostStartCard({
           className="port-btn port-btn-secondary flex-1 px-4 py-3 gap-2 whitespace-normal text-center"
         >
           {mode === 'train' ? <Dumbbell size={18} className="shrink-0" /> : <Play size={18} className="shrink-0" />}
-          {mode === 'train' ? 'Full Training' : 'Full assessment'}
+          {mode === 'train' ? 'Full Training' : 'Full Test'}
         </button>
       </div>
 
@@ -128,7 +128,7 @@ export default function PostStartCard({
             className="port-btn port-btn-secondary w-full px-4 py-2.5 gap-2 whitespace-normal text-center"
           >
             <Target size={17} className="shrink-0" />
-            {benchmarkState === 'loading' ? 'Loading Benchmark...' : 'Fixed benchmark'}
+            {benchmarkState === 'loading' ? 'Loading Benchmark...' : 'Fixed Benchmark'}
           </button>
           <p className="text-xs text-port-text-muted">
             Versioned two-drill battery with alternating forms for comparable progress.

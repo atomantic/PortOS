@@ -417,7 +417,7 @@ export default function PostSessionLauncher({
       detail: [topRec.detail, topRec.practicedToday ? 'Already done today' : null].filter(Boolean).join(' · ') || null,
     }
     : (hasSessionDrills
-      ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full assessment'}`, detail: null }
+      ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full Test'}`, detail: null }
       : null);
 
   if (startBenchmark && !activeRun) {

@@ -307,6 +307,9 @@ describe('RuntimeServersCard', () => {
     const handlers = renderCard();
     fireEvent.click(screen.getByRole('button', { name: /Save PM2 list for reboot/ }));
     expect(handlers.onSaveStartup).toHaveBeenCalled();
+    expect(screen.getByText('portos-llama-server')).toBeInTheDocument();
+    expect(screen.getByText('portos-mtplx')).toBeInTheDocument();
+    expect(screen.getByText('portos-slotstream')).toBeInTheDocument();
   });
 
   it('links out to the vendor when PortOS cannot install a backend on this platform', () => {

@@ -175,7 +175,7 @@ function RhetoricEvaluatorConfig({
         <div>
           <h3 className="font-semibold text-white">Optional AI evaluator</h3>
           <p className="mt-1 text-sm text-gray-400">
-            Score each attempt in the background while you answer the next prompt. The completed round keeps the report and provider/model/effort provenance in {WORKSPACES.brainTraining.label} history.
+            Score each attempt in the background while you answer the next prompt. The completed round keeps the report and provider/model/effort provenance in {WORKSPACES.brainTraining.label} practice history.
           </p>
         </div>
       </div>
