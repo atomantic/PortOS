@@ -44,7 +44,7 @@ class Processor {
     this.worklet = worklet || {
       port: {
         onmessage: null,
-        postMessage: (o) => {}
+        postMessage: () => {}
       }
     };
 
@@ -193,10 +193,11 @@ class Processor {
           this.silSensitivity = value;
           break;
 
-        case "silCalibrationWindowSec":
+        case "silCalibrationWindowSec": {
           const calibrationWindowN = Math.max( 100, Math.floor( value * PARAMS.MFCC_SAMPLES_HOP / PARAMS.AUDIO_SAMPLE_RATE ));
           this.ringCalibration = new RingBuffer( calibrationWindowN );
           break;
+        }
 
         case "speakerMeanHz":
           this.mfcc.update({ speakerMeanHz: value });

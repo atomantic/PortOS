@@ -10,6 +10,7 @@
       "src/**/*.js",
       "src/**/*.jsx",
       "public/**/*.js",
+      "public/**/*.mjs",
       "test/**/*.js",
       "test/**/*.jsx",
       "*.js",
@@ -59,6 +60,11 @@
     ]
   },
   "overrides": [
+    {
+      // AudioWorkletGlobalScope globals are only available in the audio processor.
+      "includes": ["public/voice-rig/head-audio/headworklet.mjs"],
+      "javascript": { "globals": ["AudioWorkletProcessor", "sampleRate", "registerProcessor"] }
+    },
     {
       // Service Worker scripts under public/ run in ServiceWorkerGlobalScope
       // alongside `self` and `caches` declared in the top-level globals list.

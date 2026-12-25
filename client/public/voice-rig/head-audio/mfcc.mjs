@@ -266,7 +266,7 @@ class MFCC {
 
     // DCT + lifter to MFCC feature vector
     const dct = this.dctMatrix;
-    const mfcc = out || new Float32Array(PARAMS.MFCC_COEFF_N);
+    const mfcc = out || new Float32Array(PARAMS.MFCC_COEFF_N);
     const lifter = this.lifter;
     for (let i = 0; i < PARAMS.MFCC_COEFF_N; i++) {
       const row = dct[i+1];

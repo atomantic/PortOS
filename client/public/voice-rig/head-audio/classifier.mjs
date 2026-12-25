@@ -77,7 +77,7 @@ class Classifier {
     const groups = [];
     for( let i=0; i<N; i++ ) {
       const p = model[i];
-      if ( p.hasOwnProperty("group") ) {
+      if ( Object.hasOwn(p, "group") ) {
         groups.push(p.group);
       }
     }

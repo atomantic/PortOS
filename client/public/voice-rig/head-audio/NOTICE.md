@@ -1,6 +1,6 @@
 # HeadAudio (optional voice rig speech analysis)
 
-MIT-licensed worklet source (trailing whitespace normalized) and fixed English mixed acoustic classifier data
+MIT-licensed worklet source (lint-compatible whitespace, own-property check, switch scoping and unused parameters) and fixed English mixed acoustic classifier data
 from [met4citizen/HeadAudio](https://github.com/met4citizen/HeadAudio/tree/fda35c9b21197001787ddebdc877e0cd05ffc52e)
 at revision `fda35c9b21197001787ddebdc877e0cd05ffc52e`.
 Only the same-origin worklet, its mathematical dependencies and the 39 fixed classifier prototypes are present. The original 14,352-byte

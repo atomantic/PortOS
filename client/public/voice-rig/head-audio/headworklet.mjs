@@ -47,7 +47,7 @@ export class HeadWorklet extends AudioWorkletProcessor {
   * @param {Record<string, Float32Array>} parameters Current parameter values.
   * @return {boolean} If true, keep processing, otherwise stop
   */
-  process(inputs, outputs, parameters) {
+  process(inputs, _outputs, parameters) {
 
     // Sample data
     const input = inputs[0];
