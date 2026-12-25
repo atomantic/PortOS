@@ -186,118 +186,170 @@ const emptyMindProjection = (mindId) => ({
   turns: [],
 });
 
-/** Replay retained mind events into a stable, bounded visible projection. */
-export function projectPersistentMind(events, mindId = PERSISTENT_MIND_ID) {
-  const ordered = orderedMindEvents(events, mindId);
-  const projection = emptyMindProjection(mindId);
-  const turns = new Map();
+/** Create an empty mutable projection accumulator for incremental folding. */
+export function createPersistentMindProjectionState(mindId = PERSISTENT_MIND_ID) {
+  return {
+    ...emptyMindProjection(mindId),
+    turns: new Map(),
+    seenEventIds: new Set(),
+  };
+}
 
-  for (const event of ordered) {
-    projection.eventCount += 1;
-    projection.lastEventAt = event.at;
-    projection.lastSequence = event.sequence;
-    if (event.turnId && !turns.has(event.turnId)) {
-      turns.set(event.turnId, {
-        id: event.turnId,
-        status: 'queued',
-        startedAt: null,
-        completedAt: null,
-        providerId: null,
-        model: null,
-        effort: null,
-        thinkingPresetId: null,
-        // Empty for a turn from before per-call receipts existed, and for one
-        // that never reached a provider. Absent telemetry stays absent.
-        calls: [],
-        eventCount: 0,
+/**
+ * Fold a single ordered mind event into an existing projection state in O(1)
+ * without re-sorting history. Unknown kinds, other minds, and duplicate ids
+ * are ignored so incremental updates match full-history replay.
+ */
+export function applyPersistentMindEvent(state, event) {
+  if (!event || event.mindId !== state.mindId || !isPersistentMindEventKind(event.kind)) return state;
+  if (!event.eventId || state.seenEventIds.has(event.eventId)) return state;
+  state.seenEventIds.add(event.eventId);
+
+  state.eventCount += 1;
+  state.lastEventAt = event.at;
+  state.lastSequence = event.sequence;
+  if (event.turnId && !state.turns.has(event.turnId)) {
+    state.turns.set(event.turnId, {
+      id: event.turnId,
+      status: 'queued',
+      startedAt: null,
+      completedAt: null,
+      providerId: null,
+      model: null,
+      effort: null,
+      thinkingPresetId: null,
+      // Empty for a turn from before per-call receipts existed, and for one
+      // that never reached a provider. Absent telemetry stays absent.
+      calls: [],
+      eventCount: 0,
+    });
+  }
+  const turn = event.turnId ? state.turns.get(event.turnId) : null;
+  if (turn) turn.eventCount += 1;
+
+  switch (event.kind) {
+    case 'mind.message.accepted':
+      state.messages.push({
+        eventId: event.eventId,
+        messageId: event.data?.messageId || null,
+        turnId: event.turnId,
+        at: event.at,
+        text: displayText(event),
       });
-    }
-    const turn = event.turnId ? turns.get(event.turnId) : null;
-    if (turn) turn.eventCount += 1;
-
-    switch (event.kind) {
-      case 'mind.message.accepted':
-        projection.messages.push({
-          eventId: event.eventId,
-          messageId: event.data?.messageId || null,
-          turnId: event.turnId,
-          at: event.at,
-          text: displayText(event),
-        });
-        break;
-      case 'mind.annotation.accepted':
-        projection.annotations.push({
-          eventId: event.eventId,
-          annotationId: event.data?.annotationId || null,
-          turnId: event.turnId,
-          targetEventId: event.data?.targetEventId || null,
-          at: event.at,
-          text: displayText(event),
-        });
-        break;
-      case 'mind.wake':
-        projection.status = event.data?.status || 'thinking';
-        projection.activeTurnId = event.turnId;
-        if (turn) {
-          turn.status = projection.status;
-          turn.startedAt = turn.startedAt || event.at;
-        }
-        break;
-      case 'mind.model.request':
-        projection.status = 'thinking';
-        projection.activeTurnId = event.turnId;
-        if (turn) {
-          turn.status = 'thinking';
-          turn.startedAt = turn.startedAt || event.at;
-          turn.providerId = event.data?.providerId || turn.providerId;
-          turn.model = event.data?.model || turn.model;
-          turn.effort = event.data?.effort || turn.effort;
-          turn.thinkingPresetId = event.data?.thinkingPresetId || turn.thinkingPresetId;
-        }
-        break;
-      case 'mind.model.call':
-        if (turn) {
-          // The receipt names the route the call ACTUALLY ran on, so it wins
-          // over the request event's announced route.
-          turn.providerId = event.data?.providerId || turn.providerId;
-          turn.model = event.data?.model || turn.model;
-          turn.effort = event.data?.effort || turn.effort;
-          turn.thinkingPresetId = event.data?.thinkingPresetId || turn.thinkingPresetId;
-          turn.calls = [...turn.calls, publicPersistentMindCallReceipt(event)]
-            .slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedCallsPerTurn);
-        }
-        break;
-      case 'mind.paused':
-        projection.status = event.data?.status || 'paused';
-        projection.activeTurnId = null;
-        if (turn) turn.status = projection.status;
-        break;
-      case 'mind.failed':
-        projection.status = event.data?.status || 'failed';
-        projection.activeTurnId = null;
-        if (turn) {
-          turn.status = projection.status;
-          turn.completedAt = event.at;
-        }
-        break;
-      case 'mind.turn.completed':
-        projection.status = event.data?.status || 'idle';
-        projection.activeTurnId = null;
-        projection.lastCompletedTurnId = event.turnId;
-        if (turn) {
-          turn.status = 'completed';
-          turn.completedAt = event.at;
-        }
-        break;
-      default:
-        break;
-    }
+      if (state.messages.length > PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedInputs) {
+        state.messages.shift();
+      }
+      break;
+    case 'mind.annotation.accepted':
+      state.annotations.push({
+        eventId: event.eventId,
+        annotationId: event.data?.annotationId || null,
+        turnId: event.turnId,
+        targetEventId: event.data?.targetEventId || null,
+        at: event.at,
+        text: displayText(event),
+      });
+      if (state.annotations.length > PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedInputs) {
+        state.annotations.shift();
+      }
+      break;
+    case 'mind.wake':
+      state.status = event.data?.status || 'thinking';
+      state.activeTurnId = event.turnId;
+      if (turn) {
+        turn.status = state.status;
+        turn.startedAt = turn.startedAt || event.at;
+      }
+      break;
+    case 'mind.model.request':
+      state.status = 'thinking';
+      state.activeTurnId = event.turnId;
+      if (turn) {
+        turn.status = 'thinking';
+        turn.startedAt = turn.startedAt || event.at;
+        turn.providerId = event.data?.providerId || turn.providerId;
+        turn.model = event.data?.model || turn.model;
+        turn.effort = event.data?.effort || turn.effort;
+        turn.thinkingPresetId = event.data?.thinkingPresetId || turn.thinkingPresetId;
+      }
+      break;
+    case 'mind.model.call':
+      if (turn) {
+        // The receipt names the route the call ACTUALLY ran on, so it wins
+        // over the request event's announced route.
+        turn.providerId = event.data?.providerId || turn.providerId;
+        turn.model = event.data?.model || turn.model;
+        turn.effort = event.data?.effort || turn.effort;
+        turn.thinkingPresetId = event.data?.thinkingPresetId || turn.thinkingPresetId;
+        turn.calls = [...turn.calls, publicPersistentMindCallReceipt(event)]
+          .slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedCallsPerTurn);
+      }
+      break;
+    case 'mind.paused':
+      state.status = event.data?.status || 'paused';
+      state.activeTurnId = null;
+      if (turn) turn.status = state.status;
+      break;
+    case 'mind.failed':
+      state.status = event.data?.status || 'failed';
+      state.activeTurnId = null;
+      if (turn) {
+        turn.status = state.status;
+        turn.completedAt = event.at;
+      }
+      break;
+    case 'mind.turn.completed':
+      state.status = event.data?.status || 'idle';
+      state.activeTurnId = null;
+      state.lastCompletedTurnId = event.turnId;
+      if (turn) {
+        turn.status = 'completed';
+        turn.completedAt = event.at;
+      }
+      break;
+    default:
+      break;
   }
 
-  projection.messages = projection.messages.slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedInputs);
-  projection.annotations = projection.annotations.slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedInputs);
-  projection.turns = [...turns.values()].slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedTurns);
-  return projection;
+  return state;
+}
+
+/** Build a reusable incremental projection state from retained mind events. */
+export function buildPersistentMindProjectionState(events, mindId = PERSISTENT_MIND_ID) {
+  const state = createPersistentMindProjectionState(mindId);
+  for (const event of orderedMindEvents(events, mindId)) {
+    applyPersistentMindEvent(state, event);
+  }
+  return state;
+}
+
+/** Produce a bounded, shallow-copied public snapshot from an incremental projection state. */
+export function snapshotPersistentMindProjection(state) {
+  return {
+    mindId: state.mindId,
+    status: state.status,
+    activeTurnId: state.activeTurnId,
+    lastCompletedTurnId: state.lastCompletedTurnId,
+    lastEventAt: state.lastEventAt,
+    lastSequence: state.lastSequence,
+    eventCount: state.eventCount,
+    messages: state.messages.map((message) => ({ ...message })),
+    annotations: state.annotations.map((annotation) => ({ ...annotation })),
+    turns: [...state.turns.values()]
+      .slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedTurns)
+      .map((turn) => ({
+        ...turn,
+        calls: turn.calls.map((call) => ({
+          ...call,
+          usage: call.usage ? { ...call.usage } : call.usage,
+        })),
+      })),
+  };
+}
+
+/** Replay retained mind events into a stable, bounded visible projection. */
+export function projectPersistentMind(events, mindId = PERSISTENT_MIND_ID) {
+  return snapshotPersistentMindProjection(buildPersistentMindProjectionState(events, mindId));
 }
 
 export function isStoredPersistentMindRollup(value) {
