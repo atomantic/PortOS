@@ -46,7 +46,7 @@ export default function DashboardTab({ cos }) {
           ) : <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
         </div>
         {statusKnown && (
-          <div className="cos-dashboard__stats">
+          <div className="cos-dashboard__stats" data-running={status.running ? 'true' : 'false'}>
             <CosStatsCards cos={cos} variant="dashboard" />
           </div>
         )}

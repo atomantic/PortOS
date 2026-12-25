@@ -19,13 +19,13 @@ function QueueControls({ status, onStart, onStop, onPause, onResume }) {
       <button
         type="button"
         onClick={onStart}
-        className="bg-port-success/20 hover:bg-port-success/30 text-port-success border border-port-success/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px]"
+        className="bg-port-success/20 hover:bg-port-success/30 text-port-success border border-port-success/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] min-w-0"
         aria-label="Start Chief of Staff agent"
       >
         <Play size={16} className="shrink-0" aria-hidden="true" />
         <div className="flex-1 min-w-0 text-left">
-          <div className="text-[10px] text-port-text">Agent</div>
-          <div className="text-sm font-bold">Start</div>
+          <div className="text-[10px] text-port-text truncate">Agent</div>
+          <div className="text-sm font-bold truncate">Start</div>
         </div>
       </button>
     );
@@ -35,7 +35,7 @@ function QueueControls({ status, onStart, onStop, onPause, onResume }) {
       <button
         type="button"
         onClick={status.paused ? onResume : onPause}
-        className={`border rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] ${
+        className={`border rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] min-w-0 ${
           status.paused
             ? 'bg-port-success/20 hover:bg-port-success/30 text-port-success border-port-success/30'
             : 'bg-port-warning/20 hover:bg-port-warning/30 text-port-warning border-port-warning/30'
@@ -49,20 +49,20 @@ function QueueControls({ status, onStart, onStop, onPause, onResume }) {
           ? <Play size={16} className="shrink-0" aria-hidden="true" />
           : <Pause size={16} className="shrink-0" aria-hidden="true" />}
         <div className="flex-1 min-w-0 text-left">
-          <div className="text-[10px] text-port-text">Queue</div>
-          <div className={`${status.paused ? 'text-xs' : 'text-sm'} font-bold`}>{status.paused ? 'Resume' : 'Pause'}</div>
+          <div className="text-[10px] text-port-text truncate">Queue</div>
+          <div className={`${status.paused ? 'text-xs' : 'text-sm'} font-bold truncate`}>{status.paused ? 'Resume' : 'Pause'}</div>
         </div>
       </button>
       <button
         type="button"
         onClick={onStop}
-        className="bg-port-error/20 hover:bg-port-error/30 text-port-error border border-port-error/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px]"
+        className="bg-port-error/20 hover:bg-port-error/30 text-port-error border border-port-error/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] min-w-0"
         aria-label="Stop Chief of Staff agent"
       >
         <Square size={16} className="shrink-0" aria-hidden="true" />
         <div className="flex-1 min-w-0 text-left">
-          <div className="text-[10px] text-port-text">Agent</div>
-          <div className="text-sm font-bold text-port-error">Stop</div>
+          <div className="text-[10px] text-port-text truncate">Agent</div>
+          <div className="text-sm font-bold text-port-error truncate">Stop</div>
         </div>
       </button>
     </>
