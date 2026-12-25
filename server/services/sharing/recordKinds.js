@@ -248,9 +248,16 @@ export const RECORD_KINDS = Object.freeze({
 
 function summarizeAssetManifest(manifest) {
   const entries = Array.isArray(manifest) ? manifest : [];
+  const localByKind = new Map([['image', new Set()], ['video', new Set()]]);
+  for (const entry of entries) {
+    if (entry?.sha256 && (entry.kind === 'image' || entry.kind === 'video') && typeof entry.filename === 'string') {
+      localByKind.get(entry.kind).add(entry.filename);
+    }
+  }
   return {
     assetHashes: entries.map((e) => e.sha256).filter(Boolean).sort(),
     metadataMissing: entries.some((e) => e?.kind === 'image' && !isNonBlankStr(e.sidecarSha256)),
+    localByKind,
   };
 }
 

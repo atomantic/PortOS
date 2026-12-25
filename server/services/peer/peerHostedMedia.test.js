@@ -29,12 +29,12 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
     },
   });
 });
+let actualLocalMediaFilenames;
 vi.mock('../../lib/mediaFileInfo.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, localMediaFilenames: (...args) => {
-    snapshotSpy(...args);
-    return actual.localMediaFilenames(...args);
-  } };
+  actualLocalMediaFilenames = actual.localMediaFilenames;
+  snapshotSpy.mockImplementation((...args) => actualLocalMediaFilenames(...args));
+  return { ...actual, localMediaFilenames: (...args) => snapshotSpy(...args) };
 });
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
@@ -65,7 +65,8 @@ beforeEach(async () => {
   peerFetch.mockReset();
   __resetPeerCooldown();
   readJSONFileSpy.mockClear();
-  snapshotSpy.mockClear();
+  snapshotSpy.mockReset();
+  snapshotSpy.mockImplementation((...args) => actualLocalMediaFilenames(...args));
   getPeers.mockImplementation(async () => [PEER]);
   rmSync(join(tempRoot, 'peer-hosted-media.json'), { force: true });
   rmSync(join(tempRoot, 'video-history.json'), { force: true });
@@ -212,6 +213,126 @@ describe('markHosted and reconcileHostedMedia snapshots', () => {
       expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:reconcile-remote-2.png']));
     } finally {
       rmSync(linkPath, { force: true });
+    }
+  });
+
+  it('commits concurrent reconcileHostedMedia and markHosted calls in invocation order when snapshots resolve out of order', async () => {
+    const firstSnap = Promise.withResolvers();
+    const secondSnap = Promise.withResolvers();
+    snapshotSpy
+      .mockImplementationOnce(() => firstSnap.promise)
+      .mockImplementationOnce(() => secondSnap.promise);
+
+    // Older reconcile says peer has race-a.png; newer reconcile says peer has race-b.png (not race-a.png).
+    const older = reconcileHostedMedia(PEER.instanceId, 'image', ['race-a.png'], ['race-a.png', 'race-b.png']);
+    const newer = reconcileHostedMedia(PEER.instanceId, 'image', ['race-b.png'], ['race-a.png', 'race-b.png']);
+
+    // Finish the newer call's snapshot BEFORE the older call's snapshot.
+    secondSnap.resolve(new Set());
+    await Promise.resolve();
+    firstSnap.resolve(new Set());
+    await Promise.all([older, newer]);
+
+    expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:race-b.png']));
+
+    // Older markHosted with a deferred snapshot followed by a newer empty reconcile (no snapshot).
+    const markSnap = Promise.withResolvers();
+    snapshotSpy.mockImplementationOnce(() => markSnap.promise);
+    const olderMark = markHosted(PEER.instanceId, [{ kind: 'image', filename: 'race-mark.png' }]);
+    const newerClear = reconcileHostedMedia(PEER.instanceId, 'image', [], ['race-mark.png']);
+
+    markSnap.resolve(new Set());
+    await Promise.all([olderMark, newerClear]);
+
+    expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:race-b.png']));
+  });
+
+  it('revalidates local file arrival between deferred snapshot and queued commit', async () => {
+    const markPath = join(tempRoot, 'images', 'arriving-mark.png');
+    const reconcilePath = join(tempRoot, 'images', 'arriving-reconcile.png');
+    const takePath = join(tempRoot, 'images', 'arriving-take.png');
+    try {
+      const markSnap = Promise.withResolvers();
+      snapshotSpy.mockImplementationOnce(() => markSnap.promise);
+      const markPromise = markHosted(PEER.instanceId, [{ kind: 'image', filename: 'arriving-mark.png' }]);
+      writeFileSync(markPath, 'LOCAL-ARRIVED');
+      markSnap.resolve(new Set()); // stale pre-arrival snapshot
+      expect(await markPromise).toBe(0);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set());
+
+      const reconcileSnap = Promise.withResolvers();
+      snapshotSpy.mockImplementationOnce(() => reconcileSnap.promise);
+      const reconcilePromise = reconcileHostedMedia(PEER.instanceId, 'image', ['arriving-reconcile.png'], ['arriving-reconcile.png']);
+      writeFileSync(reconcilePath, 'LOCAL-ARRIVED');
+      reconcileSnap.resolve(new Set()); // stale pre-arrival snapshot
+      await reconcilePromise;
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set());
+
+      const takeSnap = Promise.withResolvers();
+      snapshotSpy.mockImplementationOnce(() => takeSnap.promise);
+      const sha = 'c'.repeat(64);
+      const takePromise = takeHostedAssets(
+        PEER.instanceId,
+        [{ kind: 'image', filename: 'arriving-take.png', sha256: sha }],
+        new Set(['image:arriving-take.png']),
+      );
+      writeFileSync(takePath, 'LOCAL-ARRIVED');
+      takeSnap.resolve(new Set()); // stale pre-arrival snapshot
+      const remaining = await takePromise;
+      expect(remaining.map((a) => a.filename)).toEqual(['arriving-take.png']);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set());
+    } finally {
+      rmSync(markPath, { force: true });
+      rmSync(reconcilePath, { force: true });
+      rmSync(takePath, { force: true });
+    }
+  });
+
+  it('revalidates local file removal between deferred snapshot and queued commit', async () => {
+    const markPath = join(tempRoot, 'images', 'vanishing-mark.png');
+    const reconcilePath = join(tempRoot, 'images', 'vanishing-reconcile.png');
+    const takePath = join(tempRoot, 'images', 'vanishing-take.png');
+    writeFileSync(markPath, 'TEMP-LOCAL');
+    writeFileSync(reconcilePath, 'TEMP-LOCAL');
+    writeFileSync(takePath, 'TEMP-LOCAL');
+    try {
+      const markSnap = Promise.withResolvers();
+      snapshotSpy.mockImplementationOnce(() => markSnap.promise);
+      const markPromise = markHosted(PEER.instanceId, [{ kind: 'image', filename: 'vanishing-mark.png' }]);
+      rmSync(markPath, { force: true });
+      markSnap.resolve(new Set(['vanishing-mark.png'])); // stale pre-removal snapshot
+      expect(await markPromise).toBe(1);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:vanishing-mark.png']));
+
+      const reconcileSnap = Promise.withResolvers();
+      snapshotSpy.mockImplementationOnce(() => reconcileSnap.promise);
+      const reconcilePromise = reconcileHostedMedia(PEER.instanceId, 'image', ['vanishing-reconcile.png'], ['vanishing-reconcile.png']);
+      rmSync(reconcilePath, { force: true });
+      reconcileSnap.resolve(new Set(['vanishing-reconcile.png'])); // stale pre-removal snapshot
+      await reconcilePromise;
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:vanishing-mark.png', 'image:vanishing-reconcile.png']));
+
+      const takeSnap = Promise.withResolvers();
+      snapshotSpy.mockImplementationOnce(() => takeSnap.promise);
+      const sha = 'd'.repeat(64);
+      const takePromise = takeHostedAssets(
+        PEER.instanceId,
+        [{ kind: 'image', filename: 'vanishing-take.png', sha256: sha }],
+        new Set(['image:vanishing-take.png']),
+      );
+      rmSync(takePath, { force: true });
+      takeSnap.resolve(new Set(['vanishing-take.png'])); // stale pre-removal snapshot
+      const remaining = await takePromise;
+      expect(remaining).toEqual([]);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
+        'image:vanishing-mark.png',
+        'image:vanishing-reconcile.png',
+        'image:vanishing-take.png',
+      ]));
+    } finally {
+      rmSync(markPath, { force: true });
+      rmSync(reconcilePath, { force: true });
+      rmSync(takePath, { force: true });
     }
   });
 });
