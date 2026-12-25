@@ -151,6 +151,7 @@ const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
   const base = {
     level: finite(entry.level) ? entry.level : null,
     floorLevel: finite(entry.floorLevel) ? entry.floorLevel : null,
+    ...(entry.recovery?.active ? { recovering: true } : {}),
   };
   if (isPostConfigUnavailable(postConfig)) {
     return {

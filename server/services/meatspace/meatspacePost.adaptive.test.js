@@ -502,6 +502,60 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(preview.drills['doubling-chain'].to).toBe(live.adaptive.to);
     expect(preview.drills['doubling-chain'].reason).toBe(live.adaptive.reason);
   });
+
+  it('getAdaptivePreview matches resolveDrillConfig for progressive math ladders in normal and soft recovery states', async () => {
+    // Normal state at rung 2 (stamped floorLevel 2, accuracy above recovery bar).
+    mockState({
+      sessions: [{
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 2, steps: 8 },
+          accuracy: 0.75,
+          completion: 1,
+          questions: [],
+        })),
+      }],
+    });
+    const [normalPreview, normalLive] = await Promise.all([
+      getAdaptivePreview(),
+      resolveDrillConfig('doubling-chain', { steps: 8 }),
+    ]);
+    expect(normalLive.progression.level).toBe(2);
+    expect(normalLive.progression.floorLevel).toBe(2);
+    expect(normalLive.progression.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5 });
+    expect(normalPreview.drills['doubling-chain'].level).toBe(normalLive.progression.level);
+    expect(normalPreview.drills['doubling-chain'].value).toBe(normalLive.config.steps);
+    expect(normalPreview.drills['doubling-chain'].recovery).toEqual(normalLive.progression.recovery);
+
+    // Recovery state at rung 2 (3 runs at <= 50% accuracy -> steps down to rung 1 / 6 steps, floorLevel remains 2).
+    mockState({
+      sessions: [{
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 2, steps: 8 },
+          accuracy: 0.4,
+          completion: 1,
+          questions: [],
+        })),
+      }],
+    });
+    const [recoveryPreview, recoveryLive] = await Promise.all([
+      getAdaptivePreview(),
+      resolveDrillConfig('doubling-chain', { steps: 8 }),
+    ]);
+    expect(recoveryLive.progression.level).toBe(1);
+    expect(recoveryLive.progression.floorLevel).toBe(2);
+    expect(recoveryLive.config.steps).toBe(6);
+    expect(recoveryLive.progression.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5 });
+    expect(recoveryPreview.drills['doubling-chain'].level).toBe(recoveryLive.progression.level);
+    expect(recoveryPreview.drills['doubling-chain'].floorLevel).toBe(recoveryLive.progression.floorLevel);
+    expect(recoveryPreview.drills['doubling-chain'].value).toBe(recoveryLive.config.steps);
+    expect(recoveryPreview.drills['doubling-chain'].recovery).toEqual(recoveryLive.progression.recovery);
+  });
 });
 
 // =============================================================================

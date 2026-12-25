@@ -94,6 +94,39 @@ describe('createProgression — accuracy-only ladder', () => {
     expect(p.resolveLevel({ 0: m }).level).toBe(1);
     expect(p.resolveLevel({ 0: m, 1: m }).level).toBe(2);
   });
+
+  it('resolveLevel keeps floorLevel on aged-out evidence, steps down one rung on sustained <=50% accuracy, and returns once accuracy recovers', () => {
+    // Evidence aged out -> holds at earned floor without triggering recovery.
+    const agedOut = p.resolveLevel({}, {}, 2);
+    expect(agedOut.level).toBe(2);
+    expect(agedOut.floorLevel).toBe(2);
+    expect(agedOut.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5 });
+
+    // Below minSamples -> does not step down yet.
+    const tooFew = p.resolveLevel({ 2: { samples: 2, accuracy: 0.3 } }, {}, 2);
+    expect(tooFew.level).toBe(2);
+    expect(tooFew.floorLevel).toBe(2);
+    expect(tooFew.recovery.active).toBe(false);
+
+    // Sustained low accuracy (<= 50% across >= minSamples) -> temporary one-rung step-down, floorLevel preserved.
+    const boundary = p.resolveLevel({ 2: { samples: 3, accuracy: 0.5 } }, {}, 2);
+    expect(boundary.level).toBe(1);
+    expect(boundary.floorLevel).toBe(2);
+    expect(boundary.atHardest).toBe(false);
+    expect(boundary.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5 });
+
+    // Never steps below rung 0.
+    const atZero = p.resolveLevel({ 0: { samples: 4, accuracy: 0.25 } }, {}, 0);
+    expect(atZero.level).toBe(0);
+    expect(atZero.floorLevel).toBe(0);
+    expect(atZero.recovery.active).toBe(false);
+
+    // Accuracy recovers above 50% -> returns to the main rung with floorLevel intact.
+    const recovered = p.resolveLevel({ 2: { samples: 4, accuracy: 0.65 } }, {}, 2);
+    expect(recovered.level).toBe(2);
+    expect(recovered.floorLevel).toBe(2);
+    expect(recovered.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5 });
+  });
 });
 
 describe('cognitive ladders', () => {
@@ -185,6 +218,17 @@ describe('cognitive ladders', () => {
     }, 0);
     expect(fast.level).toBe(1);
     expect(fast.decision.action).toBe('promote');
+  });
+
+  it('resolveCognitiveProgression steps down one rung with recover decision on sustained <=50% accuracy', () => {
+    const r = resolveCognitiveProgression('n-back', {
+      2: { samples: 3, accuracy: 0.45, avgResponseMs: 0 },
+    }, 2);
+    expect(r.level).toBe(1);
+    expect(r.floorLevel).toBe(2);
+    expect(r.config).toEqual({ n: 2, stimulusMs: 2500 });
+    expect(r.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5 });
+    expect(r.decision).toEqual({ action: 'recover', reasons: ['accuracy'] });
   });
 
   it('resolveCognitiveProgression is null for a non-laddered type', () => {

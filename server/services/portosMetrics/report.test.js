@@ -95,6 +95,22 @@ describe('summarizeDifficulty', () => {
       mathLadders: {},
       cognitive: {},
     });
+
+    expect(summarizeDifficulty({
+      mathLadders: {
+        'doubling-chain': { level: 1, floorLevel: 2, recovery: { active: true, fromLevel: 2, thresholdAccuracy: 0.5 } },
+        estimation: { level: 0, floorLevel: 0, recovery: { active: false, fromLevel: null, thresholdAccuracy: 0.5 } },
+      },
+    })).toEqual({
+      multiplication: null,
+      powers: null,
+      appliedNumeracy: null,
+      mathLadders: {
+        'doubling-chain': { level: 1, floorLevel: 2, recovering: true },
+        estimation: { level: 0, floorLevel: 0 },
+      },
+      cognitive: {},
+    });
   });
 
   it('marks disabled drills and modules as disabled, enabled level-0 drills as ok, and unreadable config as unavailable', () => {

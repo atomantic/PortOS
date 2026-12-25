@@ -45,6 +45,9 @@ export const PROGRESSION_MASTERY_DEFAULTS = {
   minSamples: 12,
   // Fraction of samples that must be correct (accuracy 0-1).
   targetAccuracy: 0.9,
+  // Sustained accuracy at or below this fraction triggers temporary one-rung
+  // soft recovery while leaving the earned floorLevel intact.
+  recoveryAccuracy: 0.5,
   // Rolling window (days) the mastery signal is read over. Earned rungs never
   // age out below the floor (see resolveLevel).
   windowDays: 30,
@@ -140,8 +143,22 @@ export function createProgression(def) {
     // Advance from the earned floor while the current rung's recent performance
     // clears the bar. Starting at `floor` prevents involuntary demotion of
     // rungs whose window evidence has aged out.
-    let level = floor;
-    while (level < maxLevel && rungs[level].mastered) level += 1;
+    let mainLevel = floor;
+    while (mainLevel < maxLevel && rungs[mainLevel].mastered) mainLevel += 1;
+
+    // Non-destructive soft recovery: when recent windowed accuracy at the
+    // resolved rung stays at or below the recovery threshold across at least
+    // `minSamples` completion-qualified runs, ease down one rung temporarily
+    // (minimum 0) without lowering the earned `floorLevel`.
+    const mainRung = rungs[mainLevel];
+    const recoveryAccuracy = Number.isFinite(options.recoveryAccuracy)
+      ? options.recoveryAccuracy
+      : PROGRESSION_MASTERY_DEFAULTS.recoveryAccuracy;
+    const recovering = mainLevel > 0
+      && !mainRung.mastered
+      && mainRung.samples >= options.minSamples
+      && mainRung.accuracy <= recoveryAccuracy;
+    const level = recovering ? Math.max(0, mainLevel - 1) : mainLevel;
 
     // Every rung strictly below the resolved level has been cleared, so render
     // it mastered even if its recent window is empty.
@@ -156,6 +173,11 @@ export function createProgression(def) {
       atHardest: level >= maxLevel,
       currentMastered: current.mastered,
       floorLevel: floor,
+      recovery: {
+        active: recovering,
+        fromLevel: recovering ? mainLevel : null,
+        thresholdAccuracy: recoveryAccuracy,
+      },
       levels: rungs,
     };
   };
@@ -380,9 +402,13 @@ export function resolveCognitiveProgression(type, levelStats = {}, floorLevel = 
   }));
   const current = levels[res.level];
   const reasons = [];
-  if (current.samples < COGNITIVE_MASTERY_DEFAULTS.minSamples) reasons.push('samples');
-  if (current.accuracy < COGNITIVE_MASTERY_DEFAULTS.targetAccuracy) reasons.push('accuracy');
-  if (current.targetMs != null && !current.criteria.speed.met) reasons.push('speed');
+  if (res.recovery.active) {
+    reasons.push('accuracy');
+  } else {
+    if (current.samples < COGNITIVE_MASTERY_DEFAULTS.minSamples) reasons.push('samples');
+    if (current.accuracy < COGNITIVE_MASTERY_DEFAULTS.targetAccuracy) reasons.push('accuracy');
+    if (current.targetMs != null && !current.criteria.speed.met) reasons.push('speed');
+  }
   return {
     ...res,
     levels,
@@ -390,7 +416,9 @@ export function resolveCognitiveProgression(type, levelStats = {}, floorLevel = 
     config: cognitiveLevelConfig(type, res.level),
     windowDays: COGNITIVE_MASTERY_DEFAULTS.windowDays,
     decision: {
-      action: res.level > res.floorLevel ? 'promote' : res.atHardest && res.currentMastered ? 'mastered' : 'hold',
+      action: res.recovery.active
+        ? 'recover'
+        : res.level > res.floorLevel ? 'promote' : res.atHardest && res.currentMastered ? 'mastered' : 'hold',
       reasons,
     },
     thresholds: {

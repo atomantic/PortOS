@@ -27,7 +27,8 @@ vi.mock('../settings.js', () => ({
   getSettings: () => Promise.resolve(settingsState),
 }));
 
-import { getPostProgress, getMasteredSkills, getMathLaddersProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
+import { getPostProgress, getMasteredSkills, getMathLaddersProgress, getMathLadderLevelStats, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
+import { getSessionSkillContext } from './postProgress.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -367,6 +368,60 @@ describe('getPostProgress bucketing', () => {
     const ladders = await getMathLaddersProgress();
     expect(ladders['doubling-chain'].floorLevel).toBe(1);
     expect(ladders['doubling-chain'].level).toBe(1);
+  });
+
+  it('attributes unstamped legacy math ladder runs to nearest rungs without raising floorLevel, while stamped runs raise floorLevel', async () => {
+    const legacyTask = (type, config, accuracy = 0.95) => ({
+      module: 'mental-math',
+      type,
+      config,
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      totalCount: 6,
+    });
+    const session = {
+      date: todayStr(),
+      durationMs: 60000,
+      score: 95,
+      tasks: [
+        legacyTask('doubling-chain', { steps: 8 }),
+        legacyTask('serial-subtraction', { steps: 10 }),
+        legacyTask('estimation', { tolerancePct: 10 }),
+      ],
+    };
+    state.sessions = [session];
+
+    const [doubling, subtraction, estimation] = await Promise.all([
+      getMathLadderLevelStats('doubling-chain'),
+      getMathLadderLevelStats('serial-subtraction'),
+      getMathLadderLevelStats('estimation'),
+    ]);
+    expect(doubling.floorLevel).toBe(0);
+    expect(doubling.stats[2]).toMatchObject({ samples: 1, accuracy: 0.95 });
+    expect(subtraction.floorLevel).toBe(0);
+    expect(subtraction.stats[2]).toMatchObject({ samples: 1, accuracy: 0.95 });
+    expect(estimation.floorLevel).toBe(0);
+    expect(estimation.stats[3]).toMatchObject({ samples: 1, accuracy: 0.95 });
+
+    // getSessionSkillContext attributes legacy default runs as practiced skills.
+    const skillCtx = getSessionSkillContext(session);
+    expect(skillCtx.practicedSkillIds).toEqual(expect.arrayContaining([
+      'math:doubling-chain:L2',
+      'math:serial-subtraction:L2',
+      'math:estimation:L3',
+    ]));
+
+    // Stamped progressive runs still raise floorLevel.
+    state.sessions.push({
+      date: todayStr(),
+      durationMs: 60000,
+      score: 95,
+      tasks: [legacyTask('doubling-chain', { level: 2, steps: 8 })],
+    });
+    const stampedDoubling = await getMathLadderLevelStats('doubling-chain');
+    expect(stampedDoubling.floorLevel).toBe(2);
+    expect(stampedDoubling.stats[2].samples).toBe(2);
   });
 });
 

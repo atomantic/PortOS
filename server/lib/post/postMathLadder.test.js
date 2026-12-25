@@ -57,12 +57,20 @@ describe('postMathLadder', () => {
     }
   });
 
-  it('maps persisted configs by explicit level or exact knob value', () => {
+  it('maps persisted configs by explicit level, exact knob value, or nearest in-bounds rung', () => {
     expect(mathLadderLevelForConfig('doubling-chain', { level: 3, steps: 4 })).toBe(3);
+    expect(mathLadderLevelForConfig('doubling-chain', { steps: 8 })).toBe(2);
     expect(mathLadderLevelForConfig('doubling-chain', { steps: 16 })).toBe(6);
     expect(mathLadderLevelForConfig('serial-subtraction', { steps: 20 })).toBe(8);
     expect(mathLadderLevelForConfig('estimation', { tolerancePct: 3 })).toBe(6);
+    // Legacy defaults that sit between grid rungs attribute to nearest in-bounds rung.
+    expect(mathLadderLevelForConfig('serial-subtraction', { steps: 10 })).toBe(2);
+    expect(mathLadderLevelForConfig('estimation', { tolerancePct: 10 })).toBe(3);
+    // Out-of-bounds values still return null.
     expect(mathLadderLevelForConfig('estimation', { tolerancePct: 99 })).toBeNull();
+    expect(mathLadderLevelForConfig('estimation', { tolerancePct: 2 })).toBeNull();
+    expect(mathLadderLevelForConfig('serial-subtraction', { steps: 4 })).toBeNull();
+    expect(mathLadderLevelForConfig('serial-subtraction', { steps: 21 })).toBeNull();
     expect(mathLadderLevelConfig('estimation', 6)).toEqual({ tolerancePct: 3 });
   });
 });

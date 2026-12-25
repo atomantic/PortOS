@@ -596,11 +596,13 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
         level: mulProgress.level,
         description: mulProgress.label,
         floorLevel: mulProgress.floorLevel,
+        recovery: mulProgress.recovery,
       },
       powers: {
         level: powersProgress.level,
         description: powersProgress.label,
         floorLevel: powersProgress.floorLevel,
+        recovery: powersProgress.recovery,
       },
       appliedNumeracy: {
         level: appliedNumeracyProgress.level,
@@ -789,7 +791,11 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
       const derivedComp = deriveTaskCompletion(task);
       const comp = derivedComp == null ? 1 : derivedComp;
       const reached = acc != null || ((task.totalCount ?? (task.questions?.length || 0)) > 0);
-      if (reached && level > floorLevel) floorLevel = level;
+      // Only progressive tasks stamped with an explicit integer level raise
+      // the earned floor; legacy unstamped runs still contribute to windowed
+      // stats without locking learners onto a higher rung.
+      const hasExplicitLevel = Number.isInteger(task.config?.level) && task.config.level === level;
+      if (reached && hasExplicitLevel && level > floorLevel) floorLevel = level;
       const date = recordDayKey(session, timezone);
       if (cutoffStr && (!date || date < cutoffStr)) continue;
       const bucket = byLevel[level] || (byLevel[level] = {
