@@ -34,7 +34,7 @@ export const GOAL_FEATURE_AREAS = {
   pipeline:      { label: 'Series Pipeline', to: '/pipeline',                   icon: 'Clapperboard' },
   tribe:         { label: 'Tribe',           to: '/tribe',                      icon: 'Users' },
   autobiography: { label: 'Autobiography',   to: '/digital-twin/autobiography', icon: 'BookOpen', feature: 'autobiography' },
-  legacyBundle:  { label: 'Legacy Bundle',   to: '/digital-twin/legacy',        icon: 'Package' },
+  legacyBundle:  { label: 'Legacy Bundle',   to: '/digital-twin/export?mode=legacy', icon: 'Package' },
   sharing:       { label: 'Sharing',         to: '/sharing',                    icon: 'Share2' },
   planMilestones:{ label: 'Plan Milestones', to: '/goals/tree',                 icon: 'ListTree' },
   memory:        { label: 'Memory',          to: '/brain/memory',               icon: 'BrainCircuit' },

@@ -566,15 +566,16 @@ describe('resolveNavCommand — fuzzy matching', () => {
     expect(resolveNavCommand('strudel')?.path).toBe('/music/daw/code/strudel');
   });
 
-  it('resolves section-alias + page phrases (e.g. "digital twin goals") to that page', () => {
-    expect(resolveNavCommand('digital twin goals')).toMatchObject({
-      path: '/digital-twin/goals',
-      matched: 'digital twin goals',
+  it('resolves section-alias + page phrases (e.g. "digital twin personas") to that page', () => {
+    expect(resolveNavCommand('digital twin personas')).toMatchObject({
+      path: '/digital-twin/personas',
+      matched: 'digital twin personas',
     });
-    expect(resolveNavCommand('digital twin personas')?.path).toBe('/digital-twin/personas');
-    expect(resolveNavCommand('digital twin time capsule')?.path).toBe('/digital-twin/time-capsule');
+    expect(resolveNavCommand('digital twin time capsule')?.path).toBe('/digital-twin/export?mode=time-capsule');
+    expect(resolveNavCommand('communication style')?.path).toBe('/digital-twin/voice');
+    expect(resolveNavCommand('longevity')?.path).toBe('/goals/longevity');
 
-    const dtCommands = NAV_COMMANDS.filter((c) => c.path.startsWith('/digital-twin/'));
+    const dtCommands = NAV_COMMANDS.filter((c) => c.path.startsWith('/digital-twin/') && !c.path.includes('?'));
     expect(dtCommands.length).toBeGreaterThan(0);
     for (const cmd of dtCommands) {
       const segment = cmd.path.replace('/digital-twin/', '');

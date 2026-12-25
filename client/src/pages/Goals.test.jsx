@@ -48,7 +48,7 @@ const dispatchChange = () => act(async () => { socket.dispatch('goals:changed');
 describe('Goals TABS ↔ nav manifest', () => {
   it('renders the goals tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'list:List', 'tree:Tree',
+      'list:List', 'tree:Tree', 'longevity:Longevity',
     ]);
   });
 });

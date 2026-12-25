@@ -685,8 +685,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
             <Download className="w-5 h-5 sm:w-6 sm:h-6 text-port-accent" />
           </div>
           <div className="text-left min-w-0">
-            <div className="font-medium text-white">Export Soul</div>
-            <div className="text-sm text-gray-500 truncate">Download for external LLMs</div>
+            <div className="font-medium text-port-text">Export &amp; Archive</div>
+            <div className="text-sm text-port-text-muted truncate">Prompts, legacy bundle &amp; snapshots</div>
           </div>
         </button>
       </div>

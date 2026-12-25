@@ -428,10 +428,10 @@ export default function IdentityTab({ onRefresh }) {
           )}
 
           <button
-            onClick={() => navigate('/digital-twin/goals')}
-            className="flex items-center gap-1 mt-3 text-sm text-port-accent hover:text-white transition-colors"
+            onClick={() => navigate('/goals/longevity')}
+            className="flex items-center gap-1 mt-3 text-sm text-port-accent hover:text-port-text transition-colors"
           >
-            View Goals
+            View Longevity
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
@@ -555,8 +555,8 @@ export default function IdentityTab({ onRefresh }) {
           })()}
 
           <button
-            onClick={() => navigate('/digital-twin/goals')}
-            className="flex items-center gap-1 mt-3 text-sm text-port-accent hover:text-white transition-colors"
+            onClick={() => navigate('/goals/list')}
+            className="flex items-center gap-1 mt-3 text-sm text-port-accent hover:text-port-text transition-colors"
           >
             Manage Goals
             <ChevronRight className="w-4 h-4" />

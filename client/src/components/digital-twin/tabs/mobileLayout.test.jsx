@@ -37,7 +37,7 @@ vi.mock('../../ui/Toast');
 vi.mock('../../../hooks/useChartColors.js', () => ({ default: () => ({}) }));
 
 import PersonalityTab from './PersonalityTab.jsx';
-import GoalsTab from './GoalsTab.jsx';
+import GoalsLongevityView from '../../goals/GoalsLongevityView.jsx';
 import DocumentsTab from './DocumentsTab.jsx';
 
 const classes = (el) => Array.from(el.classList);
@@ -85,24 +85,18 @@ describe('DocumentsTab editor header at phone width', () => {
   });
 });
 
-describe('GoalsTab at phone width', () => {
-  const goal = { id: 'g1', title: 'Ship it', category: 'mastery', horizon: '5-year', status: 'active', milestones: [{ id: 'm1', title: 'First', targetDate: '2026-12-01' }] };
+describe('GoalsLongevityView at phone width', () => {
   beforeEach(() => {
-    api.getGoals.mockResolvedValue({ birthDate: '1990-01-01', goals: [goal] });
+    api.getGoals.mockResolvedValue({ birthDate: '1990-01-01', goals: [] });
     api.getLongevity.mockResolvedValue(null);
   });
 
-  const renderTab = () => render(<MemoryRouter><GoalsTab /></MemoryRouter>);
+  const renderTab = () => render(<MemoryRouter><GoalsLongevityView /></MemoryRouter>);
 
-  it('gives every control a touch-sized hit area and lets a long goal title truncate', async () => {
+  it('gives every control a touch-sized hit area', async () => {
     renderTab();
-    const row = await screen.findByRole('link', { name: /Ship it/ });
-    expect(classes(screen.getByText('Ship it'))).toContain('truncate');
-    expect(classes(screen.getByText('Ship it').parentElement.parentElement)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
-    expect(classes(row)).toContain('p-3');
-
     const controls = [
-      screen.getByRole('button', { name: 'Re-derive' }),
+      await screen.findByRole('button', { name: 'Re-derive' }),
       screen.getByRole('button', { name: 'Update Birth Date' }),
       screen.getByRole('link', { name: 'Add Goal' }),
     ];
@@ -111,11 +105,9 @@ describe('GoalsTab at phone width', () => {
     }
   });
 
-  it('wraps the header rows on phones', async () => {
+  it('wraps the header row on phones', async () => {
     renderTab();
     const heading = await screen.findByRole('heading', { name: 'Life Expectancy' });
     expect(classes(heading.parentElement.parentElement)).toContain('flex-wrap');
-    const goalsHeading = screen.getByRole('heading', { name: /Goals \(1 active\)/ });
-    expect(classes(goalsHeading.parentElement.parentElement)).toContain('flex-wrap');
   });
 });

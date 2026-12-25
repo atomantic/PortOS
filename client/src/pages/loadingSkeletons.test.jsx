@@ -55,7 +55,7 @@ const RENDERED = [
   ['CatalogIngredient', () => import('./CatalogIngredient'), '/catalog/:type/:id', '/catalog/idea/i1', 'Loading ingredient'],
   ['CreativeDirector', () => import('./CreativeDirector'), '/creative-director', '/creative-director', 'Loading Creative Director projects'],
   ['DigitalTwin (DocumentsTab)', () => import('../components/digital-twin/tabs/DocumentsTab'), '/digital-twin/:tab', '/digital-twin/documents', 'Loading documents'],
-  ['DigitalTwin (GoalsTab)', () => import('../components/digital-twin/tabs/GoalsTab'), '/digital-twin/:tab', '/digital-twin/goals', 'Loading goals'],
+  ['Goals (GoalsLongevityView)', () => import('../components/goals/GoalsLongevityView'), '/goals/:tab', '/goals/longevity', 'Loading longevity'],
   ['Game', () => import('./Game'), '/game', '/game', 'Loading Game studio'],
   ['Insights (OverviewTab)', () => import('./Insights').then((m) => m.OverviewTab), '/insights/overview', '/insights/overview', 'Loading insights overview'],
   ['Instances', () => import('./Instances'), '/instances', '/instances', 'Loading instances'],

@@ -136,7 +136,7 @@ const identityItem = ([key, section]) => ({
     summary: cap(section.present
       ? 'Present in the local identity export; raw records are excluded.'
       : 'No local identity-export data is present for this section.', AGENT_CONTEXT_LIMITS.maxSummaryChars),
-    path: '/digital-twin/time-capsule',
+    path: '/digital-twin/export?mode=time-capsule',
   },
   searchText: searchableText(`${key} ${section.label || ''} identity export ${section.present ? 'present' : 'absent'}`),
 });

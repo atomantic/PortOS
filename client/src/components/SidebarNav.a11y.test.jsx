@@ -518,5 +518,23 @@ describe('SidebarNav accessibility', () => {
       expect(within(nav).queryByRole('link', { name: 'Brain Training' })).not.toBeInTheDocument();
       expect(within(nav).queryByText('More')).not.toBeInTheDocument();
     });
+
+    it('renders concise hub rows under Identity and nests secondary Digital Twin tabs under Digital Twin', () => {
+      renderNav('/');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Identity' }));
+
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+      for (const hub of ['Ask Yourself', 'Character', 'Digital Twin', 'Insights', 'Privacy']) {
+        expect(within(nav).getByRole('link', { name: hub })).toBeInTheDocument();
+      }
+      // Secondary Digital Twin tabs stay collapsed under the Digital Twin hub until expanded.
+      expect(within(nav).getByRole('button', { name: 'Expand Digital Twin' })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(nav).queryByRole('link', { name: 'Communication Style' })).not.toBeInTheDocument();
+      expect(within(nav).queryByRole('link', { name: 'Export & Archive' })).not.toBeInTheDocument();
+
+      fireEvent.click(within(nav).getByRole('button', { name: 'Expand Digital Twin' }));
+      expect(within(nav).getByRole('link', { name: 'Communication Style' })).toHaveAttribute('href', '/digital-twin/voice');
+      expect(within(nav).getByRole('link', { name: 'Export & Archive' })).toHaveAttribute('href', '/digital-twin/export');
+    });
   });
 });

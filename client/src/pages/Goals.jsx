@@ -1,6 +1,6 @@
 import { useEffect, Suspense } from 'react';
 import { useParams, useNavigate } from '../lib/router/index.js';
-import {Target, TreePine, List} from '../components/icons';
+import { Activity, Target, TreePine, List } from '../components/icons';
 import { getGoalsTree } from '../services/apiGoals.js';
 import MortalLoomBanner from '../components/MortalLoomBanner';
 import PageHeader from '../components/PageHeader';
@@ -21,14 +21,16 @@ const fetchGoalsTree = ({ signal }) => getGoalsTree({ signal, silent: true });
 
 const GoalsListView = lazyWithReload(() => import('../components/goals/GoalsListView'));
 const GoalsTreeView = lazyWithReload(() => import('../components/goals/GoalsTreeView'));
+const GoalsLongevityView = lazyWithReload(() => import('../components/goals/GoalsLongevityView'));
 
 // Icon per tab id. The manifest (`tabGroup: 'goals'`) owns id/label/order —
 // this page owns only how each tab looks; the short page-local labels
-// ("List"/"Tree" vs. the manifest's "Goals"/"Goals Tree") come from the
-// manifest's `tabLabel`. Throws at import time on drift.
+// ("List"/"Tree"/"Longevity" vs. the manifest's "Goals"/"Goals Tree"/"Longevity")
+// come from the manifest's `tabLabel`. Throws at import time on drift.
 const TAB_PRESENTATION = {
   list: { icon: List },
   tree: { icon: TreePine },
+  longevity: { icon: Activity },
 };
 
 export const TABS = buildPageNavTabs(getPageNavTabs('goals'), TAB_PRESENTATION, 'Goals');
@@ -53,7 +55,7 @@ export default function Goals() {
   }, [rawTab, tab, navigate]);
 
   const handleTabChange = (tabId) => {
-    navigate(goalId ? `/goals/${tabId}/${encodeURIComponent(goalId)}` : `/goals/${tabId}`, { replace: true });
+    navigate(goalId && tabId !== 'longevity' ? `/goals/${tabId}/${encodeURIComponent(goalId)}` : `/goals/${tabId}`, { replace: true });
   };
 
   return (
@@ -90,7 +92,11 @@ export default function Goals() {
 
       {/* Content */}
       <TabPanel prefix="goals-panel" tabId={tab} className="flex-1 min-h-0 overflow-hidden">
-        {loading ? (
+        {tab === 'longevity' ? (
+          <Suspense fallback={<PageSkeleton header="none" label="Loading longevity" fullHeight cards={2} sidebar={false} />}>
+            <GoalsLongevityView onRefresh={refetch} />
+          </Suspense>
+        ) : loading ? (
           <PageSkeleton header="none" label="Loading goals" fullHeight cards={4} sidebar={false} />
         ) : !data && error ? (
           <LoadFailedState title="Could not load goals" hint={error.message} onRetry={refetch} />

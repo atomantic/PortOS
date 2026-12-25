@@ -79,7 +79,10 @@ const navRowForPath = (path) => {
     section: command.section,
     feature: command.feature,
     domain: command.domain,
-    ...(command.navGroup ? { navGroup: command.navGroup } : {}),
+    // A workspace hub row sitting inside a broader section (e.g. Digital Twin
+    // inside Identity) uses `navGroup` for its in-page tab header, not to create
+    // a single-row sub-group in the parent sidebar section.
+    ...(command.navGroup && !(landing && workspace.label !== command.section) ? { navGroup: command.navGroup } : {}),
     // A dynamic row keeps its own record-list grandchildren, so it stays at
     // section level even when its manifest entry names a hub parent.
     ...(command.parentPath && !NAV_PRESENTATION[path].dynamic ? { parentPath: command.parentPath } : {}),
