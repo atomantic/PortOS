@@ -76,7 +76,9 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   const scheduled = form.autonomyLevel !== 'standby';
   const willStart = startOnCreate && scheduled;
   const usingCron = form.schedule.mode === 'cron';
-  const canKeepLegacy = !isCreate && saved.schedule.mode !== 'cron';
+  const usingContinuous = form.schedule.mode === 'continuous';
+  const canKeepInterval = !isCreate && saved.schedule.mode === 'interval';
+  const continuousDelayMinutes = Math.round((form.schedule.pauseBetweenRunsMs ?? 60000) / 60000);
   const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
   const invalidQuietHours = form.schedule.quietHours?.some(quietWindowError);
   const remoteChanged = !sameJsonShape(remote, saved);
@@ -107,7 +109,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
     if (scheduleError || invalidQuietHours) return;
     setSaving(true);
 
-    const { mode, cronExpression, quietHours, timezone: _timezone, ...legacyTiming } = form.schedule;
+    const { mode, cronExpression, quietHours, timezone: _timezone, ...timing } = form.schedule;
     const quietSchedule = quietHours === undefined ? {} : {
       quietHours: quietHours.map(({ start, end, daysOfWeek }) => (
         daysOfWeek && daysOfWeek.length < 7 ? { start, end, daysOfWeek } : { start, end }
@@ -122,7 +124,13 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
           : 'assistant'),
       schedule: usingCron
         ? { mode, cronExpression: cronExpression.trim(), ...quietSchedule }
-        : { mode, ...legacyTiming, ...quietSchedule },
+        : usingContinuous
+          ? {
+            mode,
+            ...(timing.pauseBetweenRunsMs !== undefined ? { pauseBetweenRunsMs: timing.pauseBetweenRunsMs } : {}),
+            ...quietSchedule,
+          }
+          : { mode, ...timing, ...quietSchedule },
       goals: toItems(form.goals),
       constraints: toItems(form.constraints),
       providerId: form.providerId || null,
@@ -196,40 +204,54 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
 
       {/* Schedule */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Schedule</h2>
-        {canKeepLegacy && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label="Mode">
-              <select value={form.schedule.mode} onChange={e => set('schedule', {
-                ...form.schedule, mode: e.target.value,
-                cronExpression: form.schedule.cronExpression ?? DEFAULT_CRON,
-              })} className={selectCls}>
-                <option value="cron">Calendar schedule</option>
-                <option value="continuous">Continuous (legacy)</option>
-                <option value="interval">Interval (legacy)</option>
-              </select>
+        <h2 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Schedule</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField label="Mode">
+            <select
+              value={form.schedule.mode}
+              onChange={e => {
+                const mode = e.target.value;
+                set('schedule', {
+                  ...form.schedule,
+                  mode,
+                  ...(mode === 'cron' ? { cronExpression: form.schedule.cronExpression ?? DEFAULT_CRON } : {}),
+                  ...(mode === 'continuous' ? { pauseBetweenRunsMs: form.schedule.pauseBetweenRunsMs ?? 0 } : {}),
+                });
+              }}
+              className={selectCls}
+            >
+              <option value="cron">Calendar schedule</option>
+              <option value="continuous">Continuous (with delay)</option>
+              {canKeepInterval && <option value="interval">Interval (legacy)</option>}
+            </select>
+          </FormField>
+          {form.schedule.mode === 'interval' && (
+            <FormField label="Interval (minutes)">
+              <DraftNumber integer min={1} value={Math.round((form.schedule.intervalMs || 3600000) / 60000)} onCommit={v => set('schedule', { ...form.schedule, intervalMs: v * 60000 })}>
+                {(field) => <input type="number" aria-label="Interval (minutes)" {...field} className={inputCls} />}
+              </DraftNumber>
             </FormField>
-            {form.schedule.mode === 'interval' && (
-              <FormField label="Interval (minutes)">
-                <DraftNumber integer min={1} value={Math.round((form.schedule.intervalMs || 3600000) / 60000)} onCommit={v => set('schedule', { ...form.schedule, intervalMs: v * 60000 })}>
-                  {(field) => <input type="number" aria-label="Interval (minutes)" {...field} className={inputCls} />}
-                </DraftNumber>
-              </FormField>
-            )}
-            {form.schedule.mode === 'continuous' && (
-              <FormField label="Pause Between Runs (seconds)">
-                <DraftNumber integer min={0} value={Math.round((form.schedule.pauseBetweenRunsMs || 60000) / 1000)} onCommit={v => set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 1000 })}>
-                  {(field) => <input type="number" aria-label="Pause Between Runs (seconds)" {...field} className={inputCls} />}
-                </DraftNumber>
-              </FormField>
-            )}
-          </div>
+          )}
+          {usingContinuous && (
+            <FormField label="Delay after completion (minutes)">
+              <DraftNumber integer min={0} value={continuousDelayMinutes} onCommit={v => set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 60000 })}>
+                {(field) => <input type="number" aria-label="Delay after completion (minutes)" {...field} className={inputCls} />}
+              </DraftNumber>
+            </FormField>
+          )}
+        </div>
+        {usingContinuous && (
+          <p className="text-xs text-port-text-muted">
+            {continuousDelayMinutes === 0
+              ? 'Starts the next run as soon as the current run finishes. Runs don’t overlap.'
+              : `Waits ${continuousDelayMinutes} minute${continuousDelayMinutes === 1 ? '' : 's'} after each run finishes before starting the next. Runs don’t overlap.`}
+          </p>
         )}
         {usingCron && (
           <div>
             <CronSchedulePicker value={form.schedule.cronExpression} onChange={value => set('schedule.cronExpression', value)} />
             <FormAlert id="feature-agent-schedule-error" as="p" className="mt-2 text-xs text-port-error">{scheduleError}</FormAlert>
-            <p className="mt-2 text-xs text-gray-500">
+            <p className="mt-2 text-xs text-port-text-muted">
               {form.schedule.timezone ? `Schedule timezone: ${form.schedule.timezone}.` : 'Uses this instance’s timezone when saved.'}
               {' '}Runs don’t overlap.
             </p>

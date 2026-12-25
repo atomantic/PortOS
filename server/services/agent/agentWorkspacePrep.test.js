@@ -126,7 +126,8 @@ import { creativeDirectorScratchCwd, doReviewScratchCwd } from '../../lib/spawnC
 beforeEach(() => { vi.clearAllMocks(); recoveryCheck.mockReset().mockResolvedValue(null); pendingGuardCheck.mockReset().mockResolvedValue(null); listWorktrees.mockResolvedValue([]); });
 
 describe('Feature Agent manual-task workspace', () => {
-  it('creates distinct standard worktrees for new runs without adopting the old feature checkout', async () => {
+  it('pulls the latest source checkout before creating distinct standard worktrees without adopting the old feature checkout', async () => {
+    ensureLatest.mockResolvedValue({ success: true, branch: 'main', conflict: false, upToDate: false });
     createWorktree.mockImplementation(async id => ({
       worktreePath: `/mock/worktrees/${id}`, branchName: `cos/${id}`, baseBranch: 'main'
     }));
@@ -135,9 +136,26 @@ describe('Feature Agent manual-task workspace', () => {
     const next = await prepareAgentWorkspace({ agentId: 'agent-feature-two', task: { id: 'fa-run-two', metadata } });
     expect(first.worktreeInfo.branchName).toBe('cos/agent-feature-one');
     expect(next.worktreeInfo.branchName).toBe('cos/agent-feature-two');
+    expect(ensureLatest).toHaveBeenCalledTimes(2);
+    expect(ensureLatest).toHaveBeenNthCalledWith(1, expect.any(String), { allowRebase: false });
+    expect(ensureLatest).toHaveBeenNthCalledWith(2, expect.any(String), { allowRebase: false });
+    expect(ensureLatest.mock.invocationCallOrder[0]).toBeLessThan(createWorktree.mock.invocationCallOrder[0]);
+    expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Pulled latest'), expect.objectContaining({ taskId: 'fa-run-one', branch: 'main' }));
     expect(createWorktree).toHaveBeenCalledTimes(2);
     expect(getFeatureAgent).not.toHaveBeenCalled();
     expect(mergeBaseIntoFeatureWorktree).not.toHaveBeenCalled();
+  });
+
+  it('still creates the isolated worktree without deferring if the source checkout pull reports a conflict', async () => {
+    ensureLatest.mockResolvedValueOnce({ success: false, branch: 'main', conflict: true, error: 'cleared abandoned lock' });
+    createWorktree.mockResolvedValueOnce({
+      worktreePath: '/mock/worktrees/agent-feature-conflict', branchName: 'cos/agent-feature-conflict', baseBranch: 'main'
+    });
+    const metadata = { featureAgentRun: true, featureAgentId: 'fa-1', featureAgentWorkspace: 'task', useWorktree: true, openPR: true };
+    const result = await prepareAgentWorkspace({ agentId: 'agent-feature-conflict', task: { id: 'fa-run-conflict', metadata } });
+    expect(result).toMatchObject({ outcome: 'ready', workspacePath: '/mock/worktrees/agent-feature-conflict' });
+    expect(addTask).not.toHaveBeenCalled();
+    expect(createWorktree).toHaveBeenCalledOnce();
   });
 });
 
@@ -579,8 +597,8 @@ describe('prepareAgentWorkspace', () => {
     });
   });
 
-  it('runs a feature-agent task in its persistent worktree and merges its base first', async () => {
-    ensureLatest.mockResolvedValue({ success: true, upToDate: true });
+  it('runs a feature-agent task in its persistent worktree, pulls its branch, and merges its base first', async () => {
+    ensureLatest.mockResolvedValue({ success: true, branch: 'feature/fa-1', upToDate: false });
     getFeatureAgent.mockResolvedValueOnce({ id: 'fa-1', name: 'Example Agent', git: { branchName: 'feature/fa-1', baseBranch: 'dev', autoMergeBase: true } });
     const faWorktree = join(PATHS.cos, 'feature-agents', 'fa-1', 'worktree');
     const realExistsSync = existsSync.getMockImplementation();
@@ -592,8 +610,26 @@ describe('prepareAgentWorkspace', () => {
 
     expect(r).toMatchObject({ outcome: 'ready', workspacePath: faWorktree });
     expect(r.worktreeInfo).toEqual({ worktreePath: faWorktree, branchName: 'feature/fa-1', baseBranch: 'dev', isPersistentWorktree: true });
+    expect(ensureLatest).toHaveBeenCalledWith(faWorktree, { allowRebase: false });
+    expect(ensureLatest.mock.invocationCallOrder.at(-1)).toBeLessThan(mergeBaseIntoFeatureWorktree.mock.invocationCallOrder[0]);
     expect(mergeBaseIntoFeatureWorktree).toHaveBeenCalledWith('fa-1', 'dev');
     expect(createWorktree).not.toHaveBeenCalled();
+  });
+
+  it('pulls a persistent feature-agent worktree even when autoMergeBase is disabled', async () => {
+    ensureLatest.mockResolvedValue({ success: true, branch: 'feature/fa-1', upToDate: false });
+    getFeatureAgent.mockResolvedValueOnce({ id: 'fa-1', name: 'Example Agent', git: { branchName: 'feature/fa-1', baseBranch: 'dev', autoMergeBase: false } });
+    const faWorktree = join(PATHS.cos, 'feature-agents', 'fa-1', 'worktree');
+    const realExistsSync = existsSync.getMockImplementation();
+    existsSync.mockImplementation(path => path === faWorktree || realExistsSync(path));
+    const task = { id: 't-fa-no-merge', taskType: 'internal', metadata: { featureAgentRun: true, featureAgentId: 'fa-1' } };
+
+    const r = await prepareAgentWorkspace({ agentId: 'agent-fa-no-merge', task })
+      .finally(() => existsSync.mockImplementation(realExistsSync));
+
+    expect(r).toMatchObject({ outcome: 'ready', workspacePath: faWorktree });
+    expect(ensureLatest).toHaveBeenCalledWith(faWorktree, { allowRebase: false });
+    expect(mergeBaseIntoFeatureWorktree).not.toHaveBeenCalled();
   });
 });
 

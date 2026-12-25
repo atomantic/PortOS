@@ -632,7 +632,7 @@ function nextFeatureAgentRunAt(agent, now, fallbackTimezone) {
     nextCronByAgent.set(agent.id, { anchor, cronExpression, timezone, quietSignature, next });
     return next;
   }
-  const delay = mode === 'continuous' ? (agent.schedule?.pauseBetweenRunsMs || 60000)
+  const delay = mode === 'continuous' ? (agent.schedule?.pauseBetweenRunsMs ?? 60000)
     : mode === 'interval' ? (agent.schedule?.intervalMs || 3600000) : null;
   if (delay === null) return null;
   const due = agent.lastRunAt ? Date.parse(agent.lastRunAt) + delay : 0;

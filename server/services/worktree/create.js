@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { claimBranchAdmission } from '../../lib/claimContinuation.js';
 import { ensureDir, isPathInsideDir } from '../../lib/fileUtils.js';
 import { execGit } from '../../lib/execGit.js';
+import { clearStaleGitLock } from '../../lib/gitStaleLock.js';
+import { isBenignConcurrentFetchRefRace } from '../../lib/gitOutputParsers.js';
 import { hasProcessCwdInside } from '../../lib/processCwdProbe.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
 import { enforceSafeBranchUpstream } from '../../lib/branchUpstreamGuard.js';
@@ -306,10 +308,22 @@ async function createWorktreeUnlocked(agentId, sourceWorkspace, taskId, options 
   // cold path so the worktree is never tagged `unknown`.
   const instanceId = await ensureInstanceId();
 
-  // Fetch latest from origin so we base off up-to-date refs
+  // Fetch latest from origin so we base off up-to-date refs. Clear an abandoned
+  // ref lock once and accept a benign concurrent fetch ref race (another PortOS
+  // surface already wrote the exact remote refs).
   const fetchSucceeded = await execGit(['fetch', 'origin'], sourceWorkspace)
     .then(() => true)
-    .catch(err => {
+    .catch(async (err) => {
+      if (isBenignConcurrentFetchRefRace(err.message)) return true;
+      if (clearStaleGitLock(err.message)) {
+        return execGit(['fetch', 'origin'], sourceWorkspace)
+          .then(() => true)
+          .catch(retryErr => {
+            if (isBenignConcurrentFetchRefRace(retryErr.message)) return true;
+            console.log(`⚠️ Worktree fetch failed (will use local refs): ${retryErr.message}`);
+            return false;
+          });
+      }
       console.log(`⚠️ Worktree fetch failed (will use local refs): ${err.message}`);
       return false;
     });

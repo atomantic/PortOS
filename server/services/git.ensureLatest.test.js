@@ -160,4 +160,26 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on a shared checkout', () 
     expect(r.error).toMatch(/already in progress/);
     expect(rebaseDirExists(repo)).toBe(true);
   });
+
+  it('fast-forwards when allowRebase is false and skips diverged or mid-rebase checkouts without rebasing', async () => {
+    const { repo, remote } = await prepareBehind('initial.txt');
+    expect(await ensureLatest(repo, { allowRebase: false })).toMatchObject({ success: true, branch: 'main', conflict: false });
+    expect(await head(repo)).toBe(remote);
+    await destroyGitSandbox(sandbox.scratch);
+    sandbox = null;
+
+    const divergedRepo = await diverge('notes.txt');
+    const before = await head(divergedRepo);
+    expect(await ensureLatest(divergedRepo, { allowRebase: false })).toMatchObject({
+      success: true, branch: 'main', conflict: false, skipped: 'diverged'
+    });
+    expect(await head(divergedRepo)).toBe(before);
+    expect(rebaseDirExists(divergedRepo)).toBe(false);
+
+    await execGit(['rebase', 'origin/main'], divergedRepo, { ignoreExitCode: true });
+    expect(rebaseDirExists(divergedRepo)).toBe(true);
+    expect(await ensureLatest(divergedRepo, { allowRebase: false })).toMatchObject({
+      success: true, branch: 'HEAD', conflict: false, skipped: 'rebase-in-progress'
+    });
+  });
 });

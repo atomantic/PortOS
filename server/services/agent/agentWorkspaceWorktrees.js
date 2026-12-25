@@ -7,6 +7,7 @@ import { emitLog } from '../cos/cosEvents.js';
 import { protectedAgentIds } from './agentState.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { getRepoBranches, isRepo, notGitRepoMessage } from '../git/status.js';
+import { ensureLatest } from '../git/sync.js';
 import { detectConflicts } from '../taskConflict.js';
 import { PINNED_HEAD_MOVED, createWorktree, adoptWorktree, findAdoptableWorktreeForBranch, isBranchCheckedOutElsewhereError, listWorktrees, releaseIdleSiblingNextHolder, releaseOwnerlessForeignHolder, unlinkWorktreeDependencies, mergeBaseIntoFeatureWorktree } from '../worktreeManager.js';
 import { resolveTaskRemoteBranch } from '../../lib/taskTargetBranch.js';
@@ -315,6 +316,19 @@ export async function adoptFeatureAgentWorktree(task) {
   if (!fa?.git?.branchName) return null;
   const faWorktreePath = join(PATHS.cos, 'feature-agents', fa.id, 'worktree');
   if (!existsSync(faWorktreePath)) return null;
+  const pullResult = await ensureLatest(faWorktreePath, { allowRebase: false }).catch(err => {
+    emitLog('warn', `🌳 Feature agent worktree pull failed: ${err.message}`, { featureAgentId: fa.id, taskId: task.id });
+    return { success: false, error: err.message };
+  });
+  if (pullResult.success && !pullResult.upToDate && !pullResult.skipped) {
+    emitLog('info', `📥 Pulled latest for feature agent ${fa.name} (branch: ${pullResult.branch})`, {
+      featureAgentId: fa.id, taskId: task.id, workspace: faWorktreePath, branch: pullResult.branch
+    });
+  } else if (!pullResult.success) {
+    emitLog('warn', `⚠️ Feature agent worktree pull error: ${pullResult.error}`, {
+      featureAgentId: fa.id, taskId: task.id, workspace: faWorktreePath
+    });
+  }
   if (fa.git.autoMergeBase) {
     await mergeBaseIntoFeatureWorktree(fa.id, fa.git.baseBranch).catch(err => {
       emitLog('warn', `🌳 Feature agent base merge failed: ${err.message}`, { featureAgentId: fa.id });

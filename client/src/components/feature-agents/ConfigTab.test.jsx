@@ -219,6 +219,50 @@ describe('Feature agent calendar schedule', () => {
       schedule: { mode: 'interval', intervalMs: 1800000 },
     })));
   });
+
+  it('creates a new continuous agent with 0 minutes delay or a custom minute delay', async () => {
+    render(<ConfigTab isCreate apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'continuous' } });
+    const delay = screen.getByLabelText('Delay after completion (minutes)');
+    expect(delay).toHaveValue(0);
+    expect(screen.getByText(/Starts the next run as soon as the current run finishes/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Loop Agent' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Continuously improve the app' } });
+    fireEvent.change(screen.getByLabelText('App'), { target: { value: 'app-example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create & start agent' }));
+    await waitFor(() => expect(api.createFeatureAgent).toHaveBeenCalledWith(expect.objectContaining({
+      schedule: { mode: 'continuous', pauseBetweenRunsMs: 0 },
+    })));
+
+    fireEvent.change(delay, { target: { value: '15' } });
+    fireEvent.blur(delay);
+    expect(screen.getByText(/Waits 15 minutes after each run finishes/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create & start agent' }));
+    await waitFor(() => expect(api.createFeatureAgent).toHaveBeenLastCalledWith(expect.objectContaining({
+      schedule: { mode: 'continuous', pauseBetweenRunsMs: 900000 },
+    })));
+  });
+
+  it('allows switching a calendar agent to continuous and preserves 0 minutes on reload', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
+    const { rerender } = render(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      schedule: { mode: 'cron', cronExpression: '*/30 * * * *' },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'continuous' } });
+    expect(screen.getByLabelText('Delay after completion (minutes)')).toHaveValue(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
+      schedule: { mode: 'continuous', pauseBetweenRunsMs: 0 },
+    })));
+
+    rerender(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      schedule: { mode: 'continuous', pauseBetweenRunsMs: 0 },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    expect(screen.getByLabelText('Delay after completion (minutes)')).toHaveValue(0);
+  });
 });
 
 describe('Feature agent quiet hours', () => {
