@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { barIndex, barTime } from './scoreLanes';
 import { importSample, sampleAudio } from './sampleBank';
-import { isSynthLibraryFilename } from '../../../../../server/lib/songSynth/songSynthSample.js';
+import { isChoppedSample, isSynthLibraryFilename } from '../../../../../server/lib/songSynth/songSynthSample.js';
 import { formatDateTime, formatDurationSec, libraryAudioName } from '../../../lib/formatters';
 import { listMusicLibrary } from '../../../services/apiTracks';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { Parameters } from './SynthControls';
+import SamplerChopEditor from './SamplerChopEditor';
 import useMounted from '../../../hooks/useMounted';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import LimitedTextarea from '../../ui/LimitedTextarea';
@@ -32,6 +33,7 @@ function ImportSample({ onReady }) {
 
 const sampleSpecs = { root: { min: 0, max: 127 }, start: { min: 0, max: 1 }, end: { min: 0, max: 1 },
   stretch: { min: 0.1, max: 8 }, grain: { min: 0, max: 1 } };
+const choppedSampleSpecs = { stretch: { min: 0.1, max: 8 }, grain: { min: 0, max: 1 } };
 
 function VocalPhrase({ phrase, change, lyricsRef }) {
   return <div className="grid min-w-0 gap-2">
@@ -163,15 +165,17 @@ function SamplerRecorder({ onSaved, onClose }) {
   </Modal>;
 }
 
-export function Sampler({ sample, update, bpm, vocoder }) {
+export function Sampler({ sample, update, bpm, vocoder, lastMidiNote, pcm = null }) {
+  const [open, setOpen] = useState(false);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const closeRecorder = useCallback(() => setRecorderOpen(false), []);
   const [pickingLibrary, setPickingLibrary] = useState(false);
   const pickRef = useSwapFocus(pickingLibrary);
   const voiceRef = useSwapFocus(sample?.origin);
   const set = (descriptor) => update({ table: undefined, sample: { root: 60, start: 0, end: 1, stretch: 1, grain: 0, ...descriptor } });
+  const chopped = isChoppedSample(sample);
   return <details className="space-y-2">
-    <summary className="cursor-pointer break-all py-2">Sampler · {sampleName(sample)}</summary>
+    <summary className="cursor-pointer break-all py-2" onClick={(event) => setOpen(!event.currentTarget.parentElement.open)}>Sampler · {sampleName(sample)}</summary>
     <button ref={pickRef} type="button" className={GHOST_BTN} aria-expanded={pickingLibrary} onClick={() => setPickingLibrary((value) => !value)}>
       {pickingLibrary ? 'Close library picker' : 'Pick from Library'}
     </button>
@@ -189,8 +193,12 @@ export function Sampler({ sample, update, bpm, vocoder }) {
     {recorderOpen && <SamplerRecorder onSaved={(id) => set({ id, origin: 'recording' })} onClose={closeRecorder} />}
     {sample && <>
       {sample.origin === 'library' && vocoder}
-      <p>Start and end are fractions of the clip. Root is MIDI pitch. Grain sets the window in seconds. Stretch changes duration.</p>
-      <Parameters prefix="Sample " specs={sampleSpecs} values={sample} inherited={{ root: 60, end: 1, stretch: 1 }} onChange={(v) => update({ sample: v })} />
+      <SamplerChopEditor sample={sample} pcm={pcm} active={open} lastMidiNote={lastMidiNote} onChange={(next) => update({ sample: next })} />
+      <p>{chopped
+        ? 'Chops trigger chromatically from First key at original pitch. Grain sets the window in seconds. Stretch changes duration.'
+        : 'Start and end are fractions of the clip. Root is MIDI pitch. Grain sets the window in seconds. Stretch changes duration.'}</p>
+      <Parameters prefix="Sample " specs={chopped ? choppedSampleSpecs : sampleSpecs} values={sample}
+        inherited={chopped ? { stretch: 1 } : { root: 60, end: 1, stretch: 1 }} onChange={(v) => update({ sample: v })} />
       <label><input type="checkbox" checked={!!sample.reverse} onChange={(e) => update({ sample: { ...sample, reverse: e.target.checked } })} /> Reverse</label>
       <div className="flex flex-wrap gap-1">
         <button type="button" className={GHOST_BTN} onClick={async () => {
@@ -217,13 +225,13 @@ function capturePosition(score, performed, time) {
     stop: section.to * score.barSeconds, section: section.start };
 }
 
-export function MidiCapture({ append, controls, playing, score, performed = score }) {
+export function MidiCapture({ append, controls, playing, score, performed = score, onMidiNote }) {
   const [armed, arm] = useState(false);
   const [count, setCount] = useState(0);
   const disconnect = useRef(null);
   const mounted = useMounted();
   const live = useRef();
-  live.current = { append, playing, score, performed };
+  live.current = { append, playing, score, performed, onMidiNote };
   useEffect(() => () => disconnect.current?.(), []);
   const toggle = async () => {
     if (armed) { disconnect.current(); arm(false); return; }
@@ -234,9 +242,10 @@ export function MidiCapture({ append, controls, playing, score, performed = scor
       if (!inputs.length) throw new Error('Connect a MIDI input and try again.');
       const held = new Map();
       const receive = (event) => {
-        if (!live.current.playing) { held.clear(); return; }
         const [status, n, velocity] = event.data;
         const type = status & 240;
+        if (type === 144 && velocity > 0 && n >= 0 && n <= 127) live.current.onMidiNote?.(n);
+        if (!live.current.playing) { held.clear(); return; }
         const key = [event.target.id, status & 15, n].join('/');
         const at = capturePosition(live.current.score, live.current.performed, controls.position());
         if (type === 144 && velocity > 0) held.set(key, { ...at, n: Math.max(0, Math.min(135, n - at.nudge)), velocity: Number((velocity / 127).toFixed(3)) });

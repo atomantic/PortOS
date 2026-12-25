@@ -180,6 +180,23 @@ describe('local PortOS Synth library samples', () => {
     await expect(renderLocalSongSynth(sampleSource('missing.wav'))).rejects.toThrow('is missing');
   });
 
+  it.skipIf(!ffmpegAvailable)('renders chopped library samples with chromatic slicing and choke through the headless renderer', async () => {
+    const choppedSource = writeStudio(
+      'export default song({ bpm: 120, bars: 1 }, { chops: note("48 49 52").attack(0).sustain(1) });',
+      { patches: [{ track: 'chops', layer: 0, sample: { filename: 'vocal stem.wav', origin: 'library', root: 48, cuts: [0, 0.5, 1], choke: true } }] },
+    );
+    const result = await renderLocalSongSynth(choppedSource);
+    expect(result.sampleRate).toBe(48000);
+    expect(result.durationSeconds).toBe(2);
+    // Chop 1 (MIDI 48) sounds at 880 Hz; MIDI 52 is out of range (only 2 chops: 48, 49) and produces silence in the final third.
+    let earlyPeak = 0;
+    for (let i = 2400; i < 9600; i += 1) earlyPeak = Math.max(earlyPeak, Math.abs(result.wav.readInt16LE(44 + 4 * i)));
+    let latePeak = 0;
+    for (let i = 72000; i < 90000; i += 1) latePeak = Math.max(latePeak, Math.abs(result.wav.readInt16LE(44 + 4 * i)));
+    expect(earlyPeak).toBeGreaterThan(1000);
+    expect(latePeak).toBe(0);
+  });
+
   it.skipIf(!ffmpegAvailable)('caps long stems and detects when a stem exceeds the remaining score budget', async () => {
     const filename = 'long stem.wav';
     const bytes = 301 * 24000 * 2;
