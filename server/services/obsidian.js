@@ -22,8 +22,21 @@ import { createWikilinkResolver, noteLinkNames } from '../lib/notes/wikilinkReso
 
 const VAULTS_FILE = join(PATHS.brain, 'obsidian-vaults.json');
 const queueVaultWrite = createFileWriteQueue();
-const vaultSearchIndex = new Map();
-const VAULT_SEARCH_TTL_MS = 30_000;
+const vaultIndexCache = new Map();
+const VAULT_INDEX_TTL_MS = 30_000;
+const VAULT_INDEX_READ_CONCURRENCY = 16;
+
+function invalidateVaultIndex(vaultId) {
+  vaultIndexCache.delete(vaultId);
+}
+
+function pruneVaultIndexCache(vaults) {
+  if (vaultIndexCache.size === 0) return;
+  const pathsById = new Map(vaults.map(v => [v.id, v.path]));
+  for (const [id, entry] of vaultIndexCache) {
+    if (pathsById.get(id) !== entry.path) vaultIndexCache.delete(id);
+  }
+}
 
 export const DEFAULT_ICLOUD_OBSIDIAN = join(
   homedir(),
@@ -46,7 +59,9 @@ const SKIP_DIRS = new Set(['.obsidian', '.trash', 'node_modules', '.git']);
 export async function getVaults() {
   await ensureDir(PATHS.brain);
   const data = await readJSONFile(VAULTS_FILE, { vaults: [] }, { strict: true });
-  return data.vaults || [];
+  const vaults = data.vaults || [];
+  pruneVaultIndexCache(vaults);
+  return vaults;
 }
 
 async function saveVaults(vaults) {
@@ -206,37 +221,39 @@ const NOTE_EVICTED = {
 const newSkipTally = () => ({ count: 0 });
 
 /**
- * Scan a vault for markdown files. Reads only frontmatter (not full content)
- * for performance. Full content is loaded on individual note reads.
+ * Scan a vault for markdown files using the shared in-memory vault index.
+ * Full content is loaded on individual note reads.
  */
 export async function scanVault(vaultId, { folder } = {}) {
   const vault = await getVaultById(vaultId);
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const notes = [];
-  const skipped = newSkipTally();
-  await walkDir(vault.path, vault.path, notes, folder, skipped);
+  const index = await getVaultIndex(vault);
+  const inFolder = (noteFolder) => noteFolder === folder || noteFolder.startsWith(`${folder}/`);
+  const notes = folder
+    ? index.scanNotes.filter(note => inFolder(note.folder))
+    : index.scanNotes.slice();
+  const skippedUnavailable = folder
+    ? index.unread.filter(note => inFolder(note.folder)).length
+    : index.skippedUnavailable;
 
-  notes.sort((a, b) => new Date(b.modifiedAt) - new Date(a.modifiedAt));
-  return { vault, notes, total: notes.length, skippedUnavailable: skipped.count };
+  return { vault, notes, total: notes.length, skippedUnavailable };
 }
 
 /**
- * Light scan: reads only file stats and first ~1KB for frontmatter/tags.
- * Skips full content parsing for performance on large vaults.
+ * Light scan window: `scanVault` exposes tags from the first 2048 code units
+ * to match historical prefix-scan semantics, while full-file tags power
+ * `getVaultTags` and `getVaultGraph`.
  */
 const METADATA_WINDOW = 2048;
 
-// Files and directories can disappear or become unreadable during a vault walk.
-function skipUnreadableSearchPath(reason, skipped, fallback) {
-  skipped.failedRead ??= { reason };
-  return fallback;
-}
-
-async function walkDir(rootPath, currentPath, results, folderFilter, skipped, searchMetadata = false) {
+async function collectVaultEntries(rootPath, currentPath, files, folders, failedReadRef) {
   const entries = await readdir(currentPath, { withFileTypes: true }).catch((error) => {
-    if (searchMetadata && currentPath !== rootPath) return skipUnreadableSearchPath(error, skipped, []);
+    if (currentPath !== rootPath) {
+      failedReadRef.value ??= { reason: error };
+      return [];
+    }
     throw error;
   });
 
@@ -245,54 +262,195 @@ async function walkDir(rootPath, currentPath, results, folderFilter, skipped, se
     const fullPath = join(currentPath, entry.name);
 
     if (entry.isDirectory()) {
-      await walkDir(rootPath, fullPath, results, folderFilter, skipped, searchMetadata);
+      folders.push(relativeNotePath(rootPath, fullPath));
+      await collectVaultEntries(rootPath, fullPath, files, folders, failedReadRef);
     } else if (entry.isFile() && extname(entry.name) === '.md') {
       const relativePath = relativeNotePath(rootPath, fullPath);
-      const noteFolder = noteFolderOf(relativePath);
+      files.push({
+        fullPath,
+        relativePath,
+        noteName: basename(entry.name, '.md'),
+        noteFolder: noteFolderOf(relativePath)
+      });
+    }
+  }
+}
 
-      if (searchMetadata) {
-        const path = relativePath;
-        if (!notePathSchema.safeParse({ path }).success) continue;
-        const content = await readIfMaterialized(fullPath, { label: 'Obsidian note' })
-          .catch((error) => skipUnreadableSearchPath(error, skipped, null));
-        if (content === null) continue;
-        const { frontmatter, body } = splitNoteFrontmatter(content);
-        const name = basename(entry.name, '.md');
-        results.push({
-          path,
-          title: typeof frontmatter?.title === 'string' && frontmatter.title.trim() ? frontmatter.title : name,
-          folder: noteFolder,
-          headings: getNoteHeadings(body)
-        });
-        continue;
+async function buildVaultIndex(vaultPath) {
+  const files = [];
+  const folders = [];
+  const failedReadRef = { value: undefined };
+  await collectVaultEntries(vaultPath, vaultPath, files, folders, failedReadRef);
+  folders.sort();
+
+  const readOutcomes = await mapWithConcurrency(files, VAULT_INDEX_READ_CONCURRENCY, async (file) => {
+    let content;
+    try {
+      content = await readIfMaterialized(file.fullPath, { label: 'Obsidian note' });
+    } catch (error) {
+      if (error.code === ICLOUD_NOT_MATERIALIZED) {
+        console.log('☁️ Obsidian note evicted from local storage; skipping');
+        return {
+          status: 'evicted',
+          path: file.relativePath,
+          name: file.noteName,
+          folder: file.noteFolder,
+          reason: error
+        };
       }
+      return { status: 'failed', reason: error };
+    }
 
-      // Apply folder filter early to skip unnecessary reads
-      if (folderFilter && noteFolder !== folderFilter && !noteFolder.startsWith(folderFilter + '/')) {
-        continue;
-      }
+    let stats;
+    try {
+      stats = await stat(file.fullPath);
+    } catch (error) {
+      return { status: 'failed', reason: error };
+    }
 
-      const stats = await stat(fullPath);
+    const { frontmatter, body, tags, wikilinks } = parseNoteMetadata(content);
+    const scanTags = content.length > METADATA_WINDOW
+      ? parseNoteMetadata(content.slice(0, METADATA_WINDOW)).tags
+      : tags;
+    const linkNames = noteLinkNames(frontmatter);
+    const headings = getNoteHeadings(body);
+    const allLinks = extractWikilinks(content);
+    const searchTitle = typeof frontmatter?.title === 'string' && frontmatter.title.trim()
+      ? frontmatter.title
+      : file.noteName;
 
-      // Read only first 2KB for frontmatter + inline tags (skip full content)
-      // 4 bytes/code unit upper bound, so the decoded slice matches a full read.
-      const fd = await readNoteContent(fullPath, skipped, { prefixBytes: METADATA_WINDOW * 4 });
-      if (fd === null) continue;
-      const header = fd.length > METADATA_WINDOW ? fd.slice(0, METADATA_WINDOW) : fd;
-      const { frontmatter, tags } = parseNoteMetadata(header);
-
-      results.push({
-        path: relativePath,
-        name: basename(entry.name, '.md'),
-        folder: noteFolder,
+    return {
+      status: 'ok',
+      modifiedMs: stats.mtime.getTime(),
+      scanNote: {
+        path: file.relativePath,
+        name: file.noteName,
+        folder: file.noteFolder,
         size: stats.size,
         createdAt: stats.birthtime.toISOString(),
         modifiedAt: stats.mtime.toISOString(),
-        tags,
-        ...noteLinkNames(frontmatter),
+        tags: scanTags,
+        ...linkNames,
         hasFrontmatter: !!frontmatter
-      });
+      },
+      searchNote: notePathSchema.safeParse({ path: file.relativePath }).success
+        ? { path: file.relativePath, title: searchTitle, folder: file.noteFolder, headings }
+        : null,
+      node: {
+        path: file.relativePath,
+        name: file.noteName,
+        folder: file.noteFolder,
+        ...linkNames,
+        tags,
+        wikilinks,
+        allLinks
+      }
+    };
+  });
+
+  const scanEntries = [];
+  const searchNotes = [];
+  const nodes = [];
+  const unread = [];
+  const tagPaths = new Map();
+  let failedRead = failedReadRef.value;
+
+  for (const outcome of readOutcomes) {
+    if (outcome.status === 'evicted') {
+      unread.push({ path: outcome.path, name: outcome.name, folder: outcome.folder });
+      failedRead ??= { reason: outcome.reason };
+      continue;
     }
+    if (outcome.status === 'failed') {
+      failedRead ??= { reason: outcome.reason };
+      continue;
+    }
+    scanEntries.push({ note: outcome.scanNote, modifiedMs: outcome.modifiedMs });
+    if (outcome.searchNote) searchNotes.push(outcome.searchNote);
+    nodes.push(outcome.node);
+    for (const tag of outcome.node.tags) {
+      let list = tagPaths.get(tag);
+      if (!list) {
+        list = [];
+        tagPaths.set(tag, list);
+      }
+      list.push(outcome.node.path);
+    }
+  }
+
+  scanEntries.sort((a, b) => b.modifiedMs - a.modifiedMs);
+  const scanNotes = scanEntries.map(entry => entry.note);
+  searchNotes.sort((a, b) => a.path.localeCompare(b.path));
+  const tagCounts = [...tagPaths.entries()]
+    .map(([tag, paths]) => ({ tag, count: paths.length }))
+    .sort((a, b) => b.count - a.count);
+
+  // Evicted notes are absent from `nodes` but still claim their path and filename
+  // so another page's title or alias cannot hijack a link that names them.
+  const resolveLink = createWikilinkResolver([...nodes, ...unread]);
+  const nodePaths = new Set(nodes.map(node => node.path));
+  const graphNodes = [];
+  const graphEdges = [];
+  const backlinksByTarget = new Map();
+
+  for (const node of nodes) {
+    graphNodes.push({ path: node.path, name: node.name, folder: node.folder, tags: node.tags });
+
+    // Two spellings of one page (title and filename) are still one edge.
+    const graphTargets = new Set(node.wikilinks.map(link => resolveLink(link)?.path));
+    for (const target of graphTargets) {
+      if (nodePaths.has(target)) graphEdges.push({ source: node.path, target });
+    }
+
+    // Backlinks also count links written in frontmatter.
+    const backlinkTargets = new Set();
+    for (const link of node.allLinks) {
+      const resolved = resolveLink(link);
+      if (!resolved) continue;
+      const targetKey = resolved.path.normalize('NFC').toLowerCase();
+      if (backlinkTargets.has(targetKey)) continue;
+      backlinkTargets.add(targetKey);
+      let list = backlinksByTarget.get(targetKey);
+      if (!list) {
+        list = [];
+        backlinksByTarget.set(targetKey, list);
+      }
+      list.push({ path: node.path, name: node.name });
+    }
+  }
+
+  return {
+    scanNotes,
+    searchNotes,
+    folders,
+    tagCounts,
+    tagPaths,
+    graphNodes,
+    graphEdges,
+    backlinksByTarget,
+    unread,
+    skippedUnavailable: unread.length,
+    failedRead
+  };
+}
+
+async function getVaultIndex(vault) {
+  const cached = vaultIndexCache.get(vault.id);
+  if (cached?.path === vault.path && cached.expires > Date.now()) return cached.promise;
+  const entry = { path: vault.path, expires: Infinity, promise: null };
+  // Share an in-flight index build across concurrent readers. PortOS writes
+  // evict the entry immediately, and the TTL picks up edits made outside PortOS.
+  entry.promise = buildVaultIndex(vault.path);
+  vaultIndexCache.set(vault.id, entry);
+  try {
+    const index = await entry.promise;
+    if (vaultIndexCache.get(vault.id) === entry) {
+      entry.expires = Date.now() + VAULT_INDEX_TTL_MS;
+    }
+    return index;
+  } catch (error) {
+    if (vaultIndexCache.get(vault.id) === entry) vaultIndexCache.delete(vault.id);
+    throw error;
   }
 }
 
@@ -318,7 +476,7 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
   const { frontmatter, tags, wikilinks } = parseNoteMetadata(content);
 
   const noteName = basename(notePath, '.md');
-  const backlinks = includeBacklinks ? await findBacklinks(vault.path, notePath) : [];
+  const backlinks = includeBacklinks ? await findBacklinks(vault, notePath) : [];
 
   return {
     path: notePath,
@@ -441,7 +599,7 @@ export async function updateNote(vaultId, notePath, content, { force = false, if
 
   // The note can hold the user's only copy of their text: never truncate it in place.
   await atomicWrite(fullPath, content, { keepCreationDate: true });
-  vaultSearchIndex.delete(vault.id);
+  invalidateVaultIndex(vault.id);
   console.log(`📓 Updated note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
 }
@@ -473,7 +631,7 @@ export async function createNote(vaultId, notePath, content = '') {
     if (error.code !== 'EEXIST') throw error;
     return { error: 'NOTE_EXISTS', message: 'A note with this name already exists' };
   }
-  vaultSearchIndex.delete(vault.id);
+  invalidateVaultIndex(vault.id);
   console.log(`📓 Created note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
 }
@@ -516,7 +674,7 @@ export async function editNote(vaultId, notePath, edit) {
   if (next === null) return (await deleteNote(vaultId, notePath)) === true;
   // The note can hold the user's only copy of their text: never truncate it in place.
   await atomicWrite(fullPath, next, { keepCreationDate: true });
-  vaultSearchIndex.delete(vault.id);
+  invalidateVaultIndex(vault.id);
   console.log(`📓 Updated note in vault ${vault.id}`);
   return true;
 }
@@ -542,7 +700,7 @@ export async function deleteNote(vaultId, notePath) {
   // strictly worse than useless: the guard's own remedy is `materializeAndWait`,
   // i.e. downloading every byte of a file purely to throw it away.
   await unlinkGuarded(fullPath);
-  vaultSearchIndex.delete(vault.id);
+  invalidateVaultIndex(vault.id);
   console.log(`📓 Deleted note from vault ${vault.id}`);
   return true;
 }
@@ -578,39 +736,11 @@ function getNoteHeadings(body) {
   return headings;
 }
 
-async function getVaultSearchMetadata(vault) {
-  const cached = vaultSearchIndex.get(vault.id);
-  if (cached?.path === vault.path && cached.expires > Date.now()) return cached.metadata;
-  const entry = { path: vault.path, expires: Infinity, metadata: null };
-  // Share an in-flight scan across palette keystrokes. An explicit write evicts
-  // the entry, and the TTL picks up edits made outside PortOS.
-  entry.metadata = (async () => {
-    const notes = [];
-    const skipped = newSkipTally();
-    await walkDir(vault.path, vault.path, notes, undefined, skipped, true);
-    notes.sort((a, b) => a.path.localeCompare(b.path));
-    return { notes, failedRead: skipped.failedRead };
-  })();
-  vaultSearchIndex.set(vault.id, entry);
-  try {
-    const metadata = await entry.metadata;
-    entry.expires = Date.now() + VAULT_SEARCH_TTL_MS;
-    return metadata;
-  } catch (error) {
-    if (vaultSearchIndex.get(vault.id) === entry) vaultSearchIndex.delete(vault.id);
-    throw error;
-  }
-}
-
 export async function searchVaultMetadata(query, limit) {
   const vaults = await getVaults();
-  const configured = new Set(vaults.map((vault) => vault.id));
-  for (const id of vaultSearchIndex.keys()) {
-    if (!configured.has(id)) vaultSearchIndex.delete(id);
-  }
   const outcomes = await mapWithConcurrency(vaults, 4, (vault) =>
-    getVaultSearchMetadata(vault).then(
-      (metadata) => ({ ...metadata, vaultId: vault.id }),
+    getVaultIndex(vault).then(
+      (index) => ({ notes: index.searchNotes, failedRead: index.failedRead, vaultId: vault.id }),
       (reason) => ({ failedRead: { reason } })
     )
   );
@@ -712,82 +842,16 @@ export async function getVaultGraph(vaultId) {
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const edges = [];
-  const skipped = newSkipTally();
-  const { nodes, resolveLink } = await loadLinkIndex(vault.path, skipped);
-  const nodePaths = new Set(nodes.map(node => node.path));
-
-  for (const node of nodes) {
-    // Two spellings of one page (title and filename) are still one edge.
-    const targets = new Set(node.wikilinks.map(link => resolveLink(link)?.path));
-    for (const target of targets) {
-      if (nodePaths.has(target)) edges.push({ source: node.path, target });
-    }
-  }
-
+  const index = await getVaultIndex(vault);
   return {
-    nodes: nodes.map(({ path, name, folder, tags }) => ({ path, name, folder, tags })),
-    edges,
-    totalNodes: nodes.length,
-    totalEdges: edges.length,
+    nodes: index.graphNodes.slice(),
+    edges: index.graphEdges.slice(),
+    totalNodes: index.graphNodes.length,
+    totalEdges: index.graphEdges.length,
     // Evicted notes are missing from the graph entirely — and so is every edge
     // into them, which would otherwise render a wrong topology as authoritative.
-    skippedUnavailable: skipped.count
+    skippedUnavailable: index.skippedUnavailable
   };
-}
-
-// The whole vault plus the resolver over it. An evicted note is absent from
-// `nodes` but still claims its path and filename, so another page's title or
-// alias cannot take over a link that names it.
-async function loadLinkIndex(vaultPath, skipped) {
-  const nodes = [];
-  const unread = [];
-  await collectNotes(vaultPath, vaultPath, nodes, unread, skipped);
-  return { nodes, resolveLink: createWikilinkResolver([...nodes, ...unread]) };
-}
-
-async function collectNotes(rootPath, currentPath, nodes, unread, skipped) {
-  const entries = await readdir(currentPath, { withFileTypes: true });
-
-  // Read this directory's markdown files concurrently, but apply them in the
-  // ORIGINAL depth-first entry order (interleaving subdir recursion at the same
-  // point).
-  const contentReads = new Map();
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-    if (entry.isFile() && extname(entry.name) === '.md') {
-      contentReads.set(entry.name, readNoteContent(join(currentPath, entry.name), skipped));
-    }
-  }
-
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-    const fullPath = join(currentPath, entry.name);
-
-    if (entry.isDirectory()) {
-      await collectNotes(rootPath, fullPath, nodes, unread, skipped);
-    } else if (entry.isFile() && extname(entry.name) === '.md') {
-      const content = await contentReads.get(entry.name);
-      const relativePath = relativeNotePath(rootPath, fullPath);
-      const noteName = basename(entry.name, '.md');
-      if (content === null) {   // evicted from iCloud — skip, don't block
-        unread.push({ path: relativePath, name: noteName });
-        continue;
-      }
-      const { frontmatter, tags, wikilinks } = parseNoteMetadata(content);
-
-      nodes.push({
-        path: relativePath,
-        name: noteName,
-        folder: noteFolderOf(relativePath),
-        ...noteLinkNames(frontmatter),
-        tags,
-        wikilinks,
-        // Backlinks also count links written in frontmatter.
-        allLinks: extractWikilinks(content)
-      });
-    }
-  }
 }
 
 // =============================================================================
@@ -881,14 +945,12 @@ function parseSimpleYaml(yamlStr) {
 }
 
 // Backlinks are supplementary to a note that already loaded, so an evicted
-// neighbour is logged by readNoteContent but not surfaced as a count — the note
+// neighbour is logged during index build but not surfaced as a count — the note
 // itself is not misreported as empty.
-async function findBacklinks(vaultPath, targetPath) {
-  const { nodes, resolveLink } = await loadLinkIndex(vaultPath, newSkipTally());
+async function findBacklinks(vault, targetPath) {
+  const index = await getVaultIndex(vault);
   const target = targetPath.normalize('NFC').toLowerCase();
-  return nodes
-    .filter(node => node.allLinks.some(link => resolveLink(link)?.path.normalize('NFC').toLowerCase() === target))
-    .map(({ path, name }) => ({ path, name }));
+  return (index.backlinksByTarget.get(target) ?? []).slice();
 }
 
 export async function getVaultTags(vaultId, { tag } = {}) {
@@ -896,40 +958,19 @@ export async function getVaultTags(vaultId, { tag } = {}) {
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const skipped = newSkipTally();
-  const tagCounts = new Map();
-  const paths = [];
-  await collectTags(vault.path, skipped, (path, tags) => {
-    if (tag) {
-      if (tags.includes(tag)) paths.push(relativeNotePath(vault.path, path));
-      return;
-    }
-    for (const noteTag of tags) tagCounts.set(noteTag, (tagCounts.get(noteTag) || 0) + 1);
-  });
-  if (tag) return { paths, skippedUnavailable: skipped.count };
-
-  const tags = [...tagCounts.entries()]
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count);
-
-  return { tags, total: tags.length, skippedUnavailable: skipped.count };
-}
-
-async function collectTags(directory, skipped, onTags) {
-  const entries = await readdir(directory, { withFileTypes: true });
-
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-    const fullPath = join(directory, entry.name);
-
-    if (entry.isDirectory()) {
-      await collectTags(fullPath, skipped, onTags);
-    } else if (entry.isFile() && extname(entry.name) === '.md') {
-      const content = await readNoteContent(fullPath, skipped);
-      if (content === null) continue;   // evicted from iCloud — skip, don't block
-      onTags(fullPath, parseNoteMetadata(content).tags);
-    }
+  const index = await getVaultIndex(vault);
+  if (tag) {
+    return {
+      paths: (index.tagPaths.get(tag) ?? []).slice(),
+      skippedUnavailable: index.skippedUnavailable
+    };
   }
+
+  return {
+    tags: index.tagCounts.slice(),
+    total: index.tagCounts.length,
+    skippedUnavailable: index.skippedUnavailable
+  };
 }
 
 export async function getVaultFolders(vaultId) {
@@ -937,21 +978,6 @@ export async function getVaultFolders(vaultId) {
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const folders = [];
-  await collectFolders(vault.path, vault.path, folders);
-  folders.sort();
-  return { folders };
-}
-
-async function collectFolders(rootPath, currentPath, results) {
-  const entries = await readdir(currentPath, { withFileTypes: true });
-
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-    if (entry.isDirectory()) {
-      const fullPath = join(currentPath, entry.name);
-      results.push(relativeNotePath(rootPath, fullPath));
-      await collectFolders(rootPath, fullPath, results);
-    }
-  }
+  const index = await getVaultIndex(vault);
+  return { folders: index.folders.slice() };
 }
