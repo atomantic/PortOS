@@ -11,26 +11,34 @@ import { callProviderAISimple } from './aiProvider.js';
  * Send the prompt to the chosen provider and to no other. The run record keeps neither it nor the
  * answer. An API provider takes the bounded request, the only one that applies `temperature` and
  * `maxTokens`; every other type takes a normal run. Without an `effort` the provider's saved one
- * applies. Without an `op`, progress stays silent unless the call is slow or fails.
+ * applies. Without both `op` and `opLabel`, the call stays `silent: true` (telemetry only).
+ * Pass `localOnly: true` when the caller renders its own inline status from `ai:status`.
  *
  * @returns {Promise<{ text: string } | { error: string }>} an error names the provider that failed
  */
-export async function runPrivatePrompt({ provider, model, effort, prompt, source, temperature, maxTokens, op, opLabel }) {
+export async function runPrivatePrompt({ provider, model, effort, prompt, source, temperature, maxTokens, op, opLabel, localOnly = false }) {
   const providerName = provider.name || provider.id;
   const failed = (message) => ({ error: `${providerName} failed: ${message}` });
 
   if (isApiProvider(provider)) {
     const { text, error } = await callProviderAISimple(provider, model, prompt, {
-      source, persistContent: false, temperature, max_tokens: maxTokens, effort, op, opLabel,
+      source, persistContent: false, temperature, max_tokens: maxTokens, effort, op, opLabel, localOnly,
     });
     return error ? failed(error) : { text };
   }
 
   // Loaded on use: the goals and insights services are imported widely and need none of the runner until then.
   const { runPromptThroughProvider } = await import('./promptRunner.js');
-  const label = opLabel || `Calling ${providerName}…`;
+  const hasExplicitOp = Boolean(op?.trim() && opLabel?.trim());
+  const label = opLabel?.trim() || `Calling ${providerName}…`;
   const status = startAIOp({
-    op: op || `ai-call:${provider.id}`, label, providerId: provider.id, providerName, model, silent: !op,
+    op: op?.trim() || `ai-call:${provider.id}`,
+    label,
+    providerId: provider.id,
+    providerName,
+    model,
+    localOnly: !!localOnly,
+    silent: !hasExplicitOp,
   });
   const fail = (message) => {
     status.error(message);

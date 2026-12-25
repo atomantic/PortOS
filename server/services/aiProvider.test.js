@@ -707,3 +707,68 @@ describe('callProviderAISimple toolkit-less usage', () => {
     expect(recordRunUsage).not.toHaveBeenCalled();
   });
 });
+
+describe('callProviderAISimple ai:status visibility flags', () => {
+  const provider = { id: 'provider-1', name: 'Example Provider', type: 'api', endpoint: 'https://api.example.com/v1' };
+
+  beforeEach(async () => {
+    const { startAIOp } = await import('../services/aiStatusEvents.js');
+    vi.mocked(startAIOp).mockClear();
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+    })));
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['omits both op and opLabel', {}],
+    ['omits opLabel', { op: 'background-task' }],
+    ['omits op', { opLabel: 'Running task' }],
+    ['passes whitespace-only opLabel', { op: 'background-task', opLabel: '   ' }],
+  ])('marks unnamed calls silent: true when caller %s', async (_label, opts) => {
+    const { startAIOp } = await import('../services/aiStatusEvents.js');
+
+    await callProviderAISimple(provider, 'model-1', 'prompt', opts);
+
+    expect(startAIOp).toHaveBeenCalledWith(expect.objectContaining({
+      silent: true,
+      localOnly: false,
+    }));
+  });
+
+  it('marks explicit foreground calls silent: false when both op and opLabel are provided', async () => {
+    const { startAIOp } = await import('../services/aiStatusEvents.js');
+
+    await callProviderAISimple(provider, 'model-1', 'prompt', {
+      op: 'taste-summary:music',
+      opLabel: 'Generating Music taste summary',
+    });
+
+    expect(startAIOp).toHaveBeenCalledWith(expect.objectContaining({
+      op: 'taste-summary:music',
+      label: 'Generating Music taste summary',
+      silent: false,
+      localOnly: false,
+    }));
+  });
+
+  it('forwards localOnly: true to startAIOp', async () => {
+    const { startAIOp } = await import('../services/aiStatusEvents.js');
+
+    await callProviderAISimple(provider, 'model-1', 'prompt', {
+      op: 'inline-op',
+      opLabel: 'Inline work',
+      localOnly: true,
+    });
+
+    expect(startAIOp).toHaveBeenCalledWith(expect.objectContaining({
+      op: 'inline-op',
+      label: 'Inline work',
+      silent: false,
+      localOnly: true,
+    }));
+  });
+});
