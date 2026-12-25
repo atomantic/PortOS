@@ -1,7 +1,7 @@
 // The studio lighting lab inside the GLB viewer, on the CPU-only scene host the
 // GlbViewer tests use: opening it swaps the default lights for the setup's spot
 // lights, presets rebuild the rig, and closing it restores the plain preview.
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { host } = vi.hoisted(() => ({ host: { canvases: null } }));
@@ -47,10 +47,11 @@ describe('GlbViewer studio lighting', () => {
     const panel = await screen.findByTestId('studio-lighting-panel');
     expect(within(panel).getByRole('button', { name: 'Studio default' })).toHaveAttribute('aria-pressed', 'true');
     expect(scene().children.filter((child) => child.isDirectionalLight)).toHaveLength(0);
-    expect(spots()).toHaveLength(3);
+    // The rig is its own lazy chunk, so it can land after the panel.
+    await waitFor(() => expect(spots()).toHaveLength(3));
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Split' }));
-    expect(spots()).toHaveLength(1);
+    await waitFor(() => expect(spots()).toHaveLength(1));
 
     fireEvent.click(screen.getByRole('button', { name: 'Studio lighting' }));
     expect(screen.queryByTestId('studio-lighting-panel')).toBeNull();

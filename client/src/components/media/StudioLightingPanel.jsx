@@ -322,7 +322,7 @@ export default function StudioLightingPanel({
                 {list.map((entry) => (
                   <span key={entry.id} className="inline-flex items-center overflow-hidden rounded-md border border-port-border">
                     <button type="button" onClick={() => onLoadSaved(entry)} className="px-2 py-1 hover:text-port-text">{entry.name}</button>
-                    <button type="button" onClick={() => onDeleteSaved(entry.id)} aria-label={`Delete saved setup ${entry.name}`} className="border-l border-port-border px-1.5 py-1 text-port-text-muted hover:text-port-error">
+                    <button type="button" onClick={() => onDeleteSaved(entry.id)} aria-label={`Delete saved setup ${entry.name}`} className="port-hit-target-24 inline-flex min-h-6 min-w-6 items-center justify-center border-l border-port-border px-1.5 py-1 text-port-text-muted hover:text-port-error pointer-coarse:min-h-11 pointer-coarse:min-w-11">
                       <Trash2 className="h-3 w-3" />
                     </button>
                   </span>

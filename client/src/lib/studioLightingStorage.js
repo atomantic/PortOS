@@ -1,6 +1,5 @@
-// Saved studio lighting setups, kept in this browser through the guarded
-// storage helpers. A saved setup is either global (offered for every model) or
-// tied to one model (`modelSrc`, the viewer's asset URL without its query).
+// Saved studio lighting setups in this browser, via the guarded storage helpers.
+// A setup is global (every model) or tied to one model's asset URL.
 import { safeReadJsonStorage, safeWriteJsonStorage } from './safeStorage.js';
 import { normalizeSetup } from './studioLighting.js';
 
