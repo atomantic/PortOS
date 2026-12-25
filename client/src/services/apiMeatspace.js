@@ -230,11 +230,20 @@ export const getPostPowersProgress = (options) => request('/meatspace/post/power
 // `options` so a caller with its own catch can pass `{ silent: true }` and not
 // double-report — both current callers fetch this in the background.
 export const getPostCognitiveProgress = (options) => request('/meatspace/post/cognitive-progress', options);
-export const generatePostDrill = (type, config = {}, providerId, model, options = {}) => request('/meatspace/post/drill', {
-  method: 'POST',
-  body: JSON.stringify({ type, config, ...(providerId && { providerId }), ...(model && { model }) }),
-  ...options
-});
+export const generatePostDrill = (type, config = {}, providerId, model, options = {}) => {
+  const { benchmark, ...requestOptions } = options;
+  return request('/meatspace/post/drill', {
+    method: 'POST',
+    body: JSON.stringify({
+      type,
+      config,
+      ...(providerId && { providerId }),
+      ...(model && { model }),
+      ...(benchmark && { benchmark }),
+    }),
+    ...requestOptions
+  });
+};
 export const scorePostLlmDrill = (type, drillData, responses, timeLimitMs, providerId, model, options = {}) =>
   request('/meatspace/post/score-llm', {
     method: 'POST',

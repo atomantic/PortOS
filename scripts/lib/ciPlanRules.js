@@ -123,8 +123,12 @@ const REPO_ROOT = join(import.meta.dirname, '..', '..');
 let guardTests;
 export const getGuardTests = () => (guardTests ??= guardTestFiles(REPO_ROOT));
 
-/** Client guards are reached by structuralTestsFor on any client/src js(x) change. */
+/** Client guards are reached by structuralTestsFor on any client/src .js, .jsx, or .css change. */
 const isClientGuard = (path) => path.startsWith('client/src/');
+
+/** Client source, test, and stylesheet paths checked by client structural guard runners. */
+export const CLIENT_GUARD_INPUT_RE = /^client\/src\/.*\.(?:jsx?|css)$/;
+export const isClientGuardInput = (path) => CLIENT_GUARD_INPUT_RE.test(path);
 
 let alwaysRun;
 const alwaysRunFrom = (guards) => [...new Set([
@@ -356,16 +360,17 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   // sources it measures. Any shipped client source can move bytes between
   // chunks: #23765 grew the shared icon chunk past its budget with no plan
   // selecting the test (#23924).
-  if (changedFiles.some((path) => /^client\/src\/.*\.(?:jsx?|css)$/.test(path) && !isTestFile(path))) {
+  if (changedFiles.some((path) => isClientGuardInput(path) && !isTestFile(path))) {
     add('client/src/test/viteChunkGroups.test.js');
   }
   // The client structural guard runners (src/test/guards/{a11y,ui}.guard.test.js,
-  // #16996) read class strings, storage accesses, declarations, JSX markup and test
-  // files out of both extensions; none has a source sibling or imports an app
-  // module, so nothing else selects them. Both `.js` and `.jsx`: the StrictMode
+  // #16996) read class strings, storage accesses, declarations, JSX markup, test
+  // files, and client CSS stylesheets directly (index.css, styles/tokens.css,
+  // styles/themes/*.css); none has a source sibling or imports an app module, so
+  // nothing else selects them. Both `.js` and `.jsx` are covered (the StrictMode
   // mounted-ref bug one check covers reached its widest blast radius through a
-  // plain-`.js` hook (`useAsyncAction`).
-  if (changedFiles.some((path) => /^client\/src\/.*\.jsx?$/.test(path))) {
+  // plain-`.js` hook, `useAsyncAction`), alongside `.css` stylesheets.
+  if (changedFiles.some(isClientGuardInput)) {
     for (const path of trackedSet) if (isClientGuard(path) && isGuardTest(path)) add(path);
   }
 

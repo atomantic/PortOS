@@ -103,6 +103,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # Depth 2, not full history: a pull_request checkout is the merge ref,
           # so depth 2 carries both of its parents — which is everything the
           # planner (a three-dot diff against the base parent) and `git

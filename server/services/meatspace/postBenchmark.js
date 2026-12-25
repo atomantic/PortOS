@@ -58,14 +58,35 @@ export function getPostBenchmarkForm(formId) {
   return POST_BENCHMARK_PROTOCOL.forms.find((form) => form.formId === formId) || null;
 }
 
+export function resolveBenchmarkDrillConfig(benchmark, type) {
+  const form = benchmark?.protocolId === POST_BENCHMARK_PROTOCOL.protocolId
+    && benchmark?.protocolVersion === POST_BENCHMARK_PROTOCOL.protocolVersion
+    ? getPostBenchmarkForm(benchmark.formId)
+    : null;
+  const task = Number.isInteger(benchmark?.taskIndex)
+    ? form?.tasks?.[benchmark.taskIndex] ?? null
+    : null;
+  if (!task || task.type !== type) {
+    throw new ServerError('Benchmark drill request does not match its registered protocol form', {
+      status: 400,
+      code: 'INVALID_BENCHMARK',
+    });
+  }
+  return { ...task.config };
+}
+
 export async function getPostBenchmarkProtocol() {
   const sessions = await getPostSessions();
-  const formIds = new Set(sessions
+  const lastBenchmark = sessions
     .filter((session) => session?.benchmark?.protocolId === POST_BENCHMARK_PROTOCOL.protocolId)
-    .slice(-POST_BENCHMARK_PROTOCOL.forms.length)
-    .map((session) => session.benchmark.formId));
-  const nextForm = POST_BENCHMARK_PROTOCOL.forms.find((form) => !formIds.has(form.formId))
-    || POST_BENCHMARK_PROTOCOL.forms[0];
+    .at(-1);
+  const lastIndex = lastBenchmark
+    ? POST_BENCHMARK_PROTOCOL.forms.findIndex((form) => form.formId === lastBenchmark.benchmark.formId)
+    : -1;
+  const nextIndex = lastIndex >= 0
+    ? (lastIndex + 1) % POST_BENCHMARK_PROTOCOL.forms.length
+    : 0;
+  const nextForm = POST_BENCHMARK_PROTOCOL.forms[nextIndex];
   return { ...cloneBenchmarkProtocol(POST_BENCHMARK_PROTOCOL), nextFormId: nextForm.formId };
 }
 
