@@ -9,6 +9,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { checkHealth, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { toPgJson } from '../lib/pgJson.js';
@@ -1480,5 +1481,57 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
     await xSaved.checkSavedPosts(accountId);
     expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions[3]).toMatchObject({ status: 'failed', error: 'The study task no longer exists.' });
+  });
+
+  it('batches 40 saved-post upserts into one query per source, deduplicates duplicate remoteIds, and skips empty batches', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example batch', $2)", [other, `${handle}bt`.slice(0, 15)]);
+    const origQuery = pg.Client.prototype.query;
+    let savedInsertCount = 0;
+    pg.Client.prototype.query = function countingQuery(config, ...rest) {
+      const sql = typeof config === 'string' ? config : config?.text || '';
+      if (/INSERT INTO x_saved_posts/i.test(sql)) savedInsertCount += 1;
+      return origQuery.call(this, config, ...rest);
+    };
+    try {
+      await xSaved.updateSavedWatch(other, { sources: ['bookmark'], triage: 'manual' });
+      const forty = Array.from({ length: 40 }, (_, i) => post(String(2000 + i)));
+      // Include a duplicate remoteId in the same read to verify PG error 21000 is never raised.
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [...forty, forty[0]] });
+
+      savedInsertCount = 0;
+      const baselineRes = await xSaved.checkSavedPosts(other);
+      expect(baselineRes).toMatchObject({ added: 0, baseline: 40 });
+      expect(savedInsertCount).toBe(1);
+
+      // Re-reading the exact same already-known posts must skip the INSERT query entirely.
+      savedInsertCount = 0;
+      const noopRes = await xSaved.checkSavedPosts(other);
+      expect(noopRes).toMatchObject({ added: 0, baseline: 0 });
+      expect(savedInsertCount).toBe(0);
+
+      // An overlap in the feed assigns 'new' to pre-overlap rows and 'baseline' to post-overlap rows in one query.
+      browser.executeXBrowserRead.mockResolvedValue({
+        posts: [post('2101'), post('2102'), post('2101'), post('2000'), post('2103'), post('2104')],
+      });
+      savedInsertCount = 0;
+      const overlapRes = await xSaved.checkSavedPosts(other);
+      expect(overlapRes).toMatchObject({ added: 2, baseline: 2 });
+      expect(savedInsertCount).toBe(1);
+
+      const { rows } = await query(
+        'SELECT remote_id, state FROM x_saved_posts WHERE account_id = $1 AND remote_id = ANY($2::text[]) ORDER BY remote_id',
+        [other, ['2101', '2102', '2103', '2104']],
+      );
+      expect(rows).toEqual([
+        { remote_id: '2101', state: 'new' },
+        { remote_id: '2102', state: 'new' },
+        { remote_id: '2103', state: 'baseline' },
+        { remote_id: '2104', state: 'baseline' },
+      ]);
+    } finally {
+      pg.Client.prototype.query = origQuery;
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 });

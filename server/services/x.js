@@ -239,6 +239,24 @@ const mergePosts = (username, ...lists) => {
   };
 };
 
+const UPSERT_POSTS_SQL = `INSERT INTO x_posts
+  (id,account_id,remote_id,kind,body,source_url,remote_created_at,impressions,engagements,replies,reposts,likes,bookmarks,content_hash,author_handle)
+  SELECT t.id,$1,t.remote_id,t.kind,t.body,t.source_url,t.remote_created_at,
+    t.impressions,t.engagements,t.replies,t.reposts,t.likes,t.bookmarks,t.content_hash,t.author_handle
+  FROM unnest(
+    $2::uuid[],$3::text[],$4::text[],$5::text[],$6::text[],$7::timestamptz[],
+    $8::integer[],$9::integer[],$10::integer[],$11::integer[],$12::integer[],$13::integer[],$14::text[],$15::text[]
+  ) AS t(id,remote_id,kind,body,source_url,remote_created_at,impressions,engagements,replies,reposts,likes,bookmarks,content_hash,author_handle)
+  ON CONFLICT (account_id,remote_id) DO UPDATE SET kind=EXCLUDED.kind,body=EXCLUDED.body,
+    source_url=EXCLUDED.source_url,remote_created_at=EXCLUDED.remote_created_at,
+    impressions=EXCLUDED.impressions,engagements=EXCLUDED.engagements,replies=EXCLUDED.replies,
+    reposts=EXCLUDED.reposts,likes=EXCLUDED.likes,bookmarks=EXCLUDED.bookmarks,
+    content_hash=EXCLUDED.content_hash,author_handle=EXCLUDED.author_handle,received_at=NOW(),updated_at=NOW()`;
+
+const LINK_DRAFTS_SQL = `UPDATE x_drafts SET published_remote_id=m.remote_id,updated_at=NOW()
+  FROM unnest($1::uuid[],$2::text[]) AS m(draft_id,remote_id)
+  WHERE x_drafts.id=m.draft_id AND x_drafts.account_id=$3 AND x_drafts.published_remote_id IS NULL`;
+
 async function syncAccountUnlocked(accountId) {
   const account = await getAccountRow(accountId);
   if (!account) return null;
@@ -267,19 +285,17 @@ async function syncAccountUnlocked(accountId) {
   await withTransaction(async (client) => {
     // Rows an older sync stored for someone else's repost; only ids seen in this read are purged.
     if (foreignIds.length) await client.query('DELETE FROM x_posts WHERE account_id=$1 AND remote_id = ANY($2)', [accountId, foreignIds]);
-    for (const post of posts) {
-      await client.query(
-        `INSERT INTO x_posts
-         (id,account_id,remote_id,kind,body,source_url,remote_created_at,impressions,engagements,replies,reposts,likes,bookmarks,content_hash,author_handle)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-         ON CONFLICT (account_id,remote_id) DO UPDATE SET kind=EXCLUDED.kind,body=EXCLUDED.body,
-           source_url=EXCLUDED.source_url,remote_created_at=EXCLUDED.remote_created_at,
-           impressions=EXCLUDED.impressions,engagements=EXCLUDED.engagements,replies=EXCLUDED.replies,
-           reposts=EXCLUDED.reposts,likes=EXCLUDED.likes,bookmarks=EXCLUDED.bookmarks,
-           content_hash=EXCLUDED.content_hash,author_handle=EXCLUDED.author_handle,received_at=NOW(),updated_at=NOW()`,
-        [randomUUID(), accountId, post.remoteId, post.kind, post.body, post.sourceUrl, post.remoteCreatedAt,
-          post.impressions, post.engagements, post.replies, post.reposts, post.likes, post.bookmarks, stableHash(post.body), post.authorHandle || null],
-      );
+    // One round trip for the whole timeline batch (up to 100 deduplicated rows).
+    if (posts.length > 0) {
+      const col = (pick) => posts.map(pick);
+      await client.query(UPSERT_POSTS_SQL, [
+        accountId,
+        col(() => randomUUID()), col((post) => post.remoteId), col((post) => post.kind), col((post) => post.body),
+        col((post) => post.sourceUrl), col((post) => post.remoteCreatedAt), col((post) => post.impressions),
+        col((post) => post.engagements), col((post) => post.replies), col((post) => post.reposts),
+        col((post) => post.likes), col((post) => post.bookmarks), col((post) => stableHash(post.body)),
+        col((post) => post.authorHandle || null),
+      ]);
     }
     const followers = safeMetric(profile.followers);
     const following = safeMetric(profile.following);
@@ -308,13 +324,13 @@ async function syncAccountUnlocked(accountId) {
         .filter((row) => !row.published_remote_id)
         .map((row) => ({ id: row.id, body: row.body, createdAt: row.created_at, updatedAt: row.updated_at }));
       const matches = matchDraftsToPosts({ drafts: unlinkedOpened, posts: originalPosts, alreadyLinkedRemoteIds: alreadyLinked });
-      for (const match of matches) {
-        await client.query(
-          `UPDATE x_drafts SET published_remote_id=$2,updated_at=NOW()
-           WHERE id=$1 AND account_id=$3 AND published_remote_id IS NULL`,
-          [match.draftId, match.remoteId, accountId],
-        );
-        linkedDrafts += 1;
+      if (matches.length > 0) {
+        const linkResult = await client.query(LINK_DRAFTS_SQL, [
+          matches.map((match) => match.draftId),
+          matches.map((match) => match.remoteId),
+          accountId,
+        ]);
+        linkedDrafts = linkResult?.rowCount ?? matches.length;
       }
     }
     await client.query(

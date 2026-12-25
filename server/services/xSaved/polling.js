@@ -22,7 +22,7 @@ import { normalizeXSavedFrontier, X_SAVED_FRONTIER_SIZE } from '../../integratio
 import { settleOpenTaskActions } from './actions.js';
 import {
   ACCOUNT_SAVED_POSTS, SAVED_POST_READY, getPostRow, notify, postView, prune, requireAccountRow,
-  requirePostRow, savedPostNotFound, upsertSaved,
+  requirePostRow, savedPostNotFound, upsertSaved, upsertSavedBatch,
 } from './store.js';
 import { dispatchTriage, releaseFinishedTriage } from './triage.js';
 
@@ -208,15 +208,28 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
       // The feed is ordered by save time. Only an overlap in this source marks
       // the point after which deeper reads can uncover older saves.
       let recordingBaseline = baseline;
+      const pending = [];
+      const seen = new Set();
       for (const post of result.posts) {
         const previous = known.get(post.remoteId);
         if (previous?.sources.includes(source)) {
           recordingBaseline = true;
           continue;
         }
-        const saved = await upsertSaved(accountId, post, source, recordingBaseline ? 'baseline' : 'new', dbQuery);
-        if (recordingBaseline && saved?.inserted) recorded.push(post.remoteId);
-        if (!recordingBaseline && saved?.state === 'new' && (saved.inserted || previous?.state === 'baseline')) added.push(post.remoteId);
+        if (post.remoteId != null) {
+          if (seen.has(post.remoteId)) continue;
+          seen.add(post.remoteId);
+        }
+        pending.push({ post, state: recordingBaseline ? 'baseline' : 'new', recordingBaseline, previous });
+      }
+      if (pending.length) {
+        const savedRows = await upsertSavedBatch(accountId, pending, source, dbQuery);
+        const savedById = new Map(savedRows.map((row) => [row.remote_id, row]));
+        for (const { post, recordingBaseline: isBaseline, previous } of pending) {
+          const saved = savedById.get(post.remoteId);
+          if (isBaseline && saved?.inserted) recorded.push(post.remoteId);
+          if (!isBaseline && saved?.state === 'new' && (saved.inserted || previous?.state === 'baseline')) added.push(post.remoteId);
+        }
       }
       // Commit this source's posts and scan metadata together. An empty or
       // partial top view does not suppress the next full scan.

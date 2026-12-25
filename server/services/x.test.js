@@ -213,10 +213,9 @@ describe('syncAccount error reporting', () => {
     withTransaction.mockImplementation(async (callback) => callback(client));
     const result = await syncAccount('acct-1');
 
-    const inserted = client.query.mock.calls
-      .filter(([sql]) => /INSERT INTO x_posts/.test(sql))
-      .map(([, params]) => params[2]);
-    expect(inserted).toEqual(['1750000000000000001', '1750000000000000002']);
+    const insertCalls = client.query.mock.calls.filter(([sql]) => /INSERT INTO x_posts/.test(sql));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0][1][2]).toEqual(['1750000000000000001', '1750000000000000002']);
     expect(result.ingested).toBe(2);
   });
 
@@ -240,8 +239,9 @@ describe('syncAccount error reporting', () => {
 
     const result = await syncAccount('acct-1');
 
-    const inserted = client.query.mock.calls.filter(([sql]) => /INSERT INTO x_posts/.test(sql)).map(([, params]) => params[2]);
-    expect(inserted).toEqual(['1750000000000000001', '1750000000000000003']);
+    const insertCalls = client.query.mock.calls.filter(([sql]) => /INSERT INTO x_posts/.test(sql));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0][1][2]).toEqual(['1750000000000000001', '1750000000000000003']);
     const purge = client.query.mock.calls.find(([sql]) => /DELETE FROM x_posts/.test(sql));
     expect(purge[1]).toEqual(['acct-1', ['1750000000000000002']]);
     expect(result.ingested).toBe(2);
@@ -258,8 +258,9 @@ describe('syncAccount error reporting', () => {
 
     await syncAccount('acct-1');
 
-    const inserted = client.query.mock.calls.filter(([sql]) => /INSERT INTO x_posts/.test(sql)).map(([, params]) => params[2]);
-    expect(inserted).toEqual([own.remoteId]);
+    const insertCalls = client.query.mock.calls.filter(([sql]) => /INSERT INTO x_posts/.test(sql));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0][1][2]).toEqual([own.remoteId]);
   });
 
   // Re-entrancy guard, not a concurrency defense (see the Security Model): the
@@ -358,7 +359,78 @@ describe('syncAccount error reporting', () => {
 
     expect(result.linkedDrafts).toBe(1);
     const linkUpdate = client.query.mock.calls.find(([sql]) => /UPDATE x_drafts SET published_remote_id/.test(sql));
-    expect(linkUpdate[1]).toEqual(['draft-opened-1', '1750000000000000099', 'acct-1']);
+    expect(linkUpdate[1]).toEqual([['draft-opened-1'], ['1750000000000000099'], 'acct-1']);
+  });
+
+  it('batches 100 post upserts and multiple draft links into one query each inside the transaction', async () => {
+    const posts = Array.from({ length: 100 }, (_, i) => ({
+      authorHandle: 'example_user',
+      remoteId: String(1800000000000000000n + BigInt(i)),
+      kind: 'post',
+      body: i < 3 ? `Shipped feature milestone #${i} in PortOS` : `Timeline update #${i}`,
+      remoteCreatedAt: `2026-08-05T12:${String(i % 60).padStart(2, '0')}:00.000Z`,
+      impressions: 100 + i,
+      engagements: 10 + i,
+      replies: 1,
+      reposts: 2,
+      likes: 3,
+      bookmarks: 4,
+    }));
+    executeXBrowserRead.mockImplementation(async (name) => (name === 'people'
+      ? { handles: ['example_user'], exactMatch: true }
+      : { profile: { username: 'example_user', followers: 1400 }, posts }));
+    const client = {
+      query: vi.fn(async (sql) => {
+        if (/FROM x_drafts WHERE account_id/.test(sql)) {
+          return {
+            rows: [0, 1, 2].map((i) => ({
+              id: `draft-opened-${i}`,
+              body: `Shipped feature milestone #${i} in PortOS`,
+              created_at: '2026-08-05T11:55:00.000Z',
+              updated_at: '2026-08-05T11:59:00.000Z',
+              published_remote_id: null,
+            })),
+          };
+        }
+        if (/UPDATE x_drafts SET published_remote_id/.test(sql)) return { rows: [], rowCount: 3 };
+        return { rows: [] };
+      }),
+    };
+    withTransaction.mockImplementation(async (callback) => callback(client));
+
+    const result = await syncAccount('acct-1');
+
+    const postInserts = client.query.mock.calls.filter(([sql]) => /INSERT INTO x_posts/.test(sql));
+    const draftUpdates = client.query.mock.calls.filter(([sql]) => /UPDATE x_drafts SET published_remote_id/.test(sql));
+    expect(postInserts).toHaveLength(1);
+    expect(postInserts[0][0]).toMatch(/FROM unnest\(/);
+    expect(postInserts[0][1][0]).toBe('acct-1');
+    for (const column of postInserts[0][1].slice(1)) {
+      expect(column).toHaveLength(100);
+    }
+    expect(draftUpdates).toHaveLength(1);
+    expect(draftUpdates[0][0]).toMatch(/FROM unnest\(\$1::uuid\[\],\$2::text\[\]\)/);
+    expect(draftUpdates[0][0]).toMatch(/published_remote_id IS NULL/);
+    expect(draftUpdates[0][1][0]).toHaveLength(3);
+    expect(draftUpdates[0][1][1]).toHaveLength(3);
+    expect(draftUpdates[0][1][2]).toBe('acct-1');
+    expect(result.ingested).toBe(100);
+    expect(result.linkedDrafts).toBe(3);
+  });
+
+  it('skips post upsert and draft link queries when no posts are fetched', async () => {
+    executeXBrowserRead.mockImplementation(async (name) => (name === 'people'
+      ? { handles: ['example_user'], exactMatch: true }
+      : { profile: { username: 'example_user' }, posts: [] }));
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    withTransaction.mockImplementation(async (callback) => callback(client));
+
+    const result = await syncAccount('acct-1');
+
+    expect(result.ingested).toBe(0);
+    expect(result.linkedDrafts).toBe(0);
+    expect(client.query.mock.calls.some(([sql]) => /INSERT INTO x_posts/.test(sql))).toBe(false);
+    expect(client.query.mock.calls.some(([sql]) => /UPDATE x_drafts SET published_remote_id/.test(sql))).toBe(false);
   });
 });
 
