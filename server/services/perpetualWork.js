@@ -969,14 +969,6 @@ export function registerWorkDetector(taskType, fn) {
   DETECTORS.set(taskType, fn);
 }
 
-export function getWorkDetector(taskType) {
-  return DETECTORS.get(taskType) || null;
-}
-
-export function hasWorkDetector(taskType) {
-  return DETECTORS.has(taskType);
-}
-
 // Built-in detectors. claim-work resolves to one of these RESOLVED prompt task
 // types before dispatch, so claim-work itself needs no detector. The JIRA claim
 // flow (claim-issue-jira) has no detector yet — perpetual mode on a JIRA-tracked

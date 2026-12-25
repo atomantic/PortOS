@@ -52,12 +52,6 @@ async function persistLedger(entries, cosDir) {
   return entries;
 }
 
-/** Persist the full entry list. */
-export function writeVerdictLedger(entries, cosDir = PATHS.cos) {
-  cosDir = resolve(cosDir);
-  return queueLedgerWrite(cosDir, () => persistLedger(entries, cosDir));
-}
-
 /**
  * Record (or refresh) one branch's verdict. Last write wins per (repo, branch) —
  * one ledger serves every managed app, and a branch name alone does not identify

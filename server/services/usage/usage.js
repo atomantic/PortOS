@@ -842,12 +842,6 @@ async function recordLimitBlockDraft({
   return entry;
 }
 
-/** Every recorded limit block, oldest-first. Pure read over the live ledger. */
-export function getLimitBlocks() {
-  const events = getUsage().blockEvents;
-  return Array.isArray(events) ? [...events] : [];
-}
-
 export function getUsageSummary(options) {
   return buildUsageSummary(committedUsage, todayInTimezone(dayKeyTimezone), summaryCache, options);
 }

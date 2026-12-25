@@ -124,7 +124,6 @@ vi.mock('../jobGates.js', () => ({
 import {
   scheduleNextImprovementCheck,
   executeScheduledJob,
-  getScheduledActionReservations,
   clearSpawningJob,
   registerSingleJobSchedule,
   registerJobSchedules,
@@ -132,6 +131,7 @@ import {
   handleJobSpawnFailed,
   handleJobAgentCompleted,
 } from './cosJobScheduler.js';
+import { pendingCosActionReservations } from './cosAdmissionReservations.js';
 import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent, parseCronToNextRun } from '../eventScheduler.js';
 vi.mock('../taskSchedule.js', () => ({ getUpcomingTasks: vi.fn() }));
 import { getUpcomingTasks } from '../taskSchedule.js';
@@ -252,19 +252,19 @@ describe('executeScheduledJob — same-tick daily-action budget race (#984)', ()
     const pA = executeScheduledJob('job-a');
     await gateReached.promise;
     // While job-a is parked the reservation is live (the window the gate read).
-    expect(getScheduledActionReservations()).toBe(1);
+    expect(pendingCosActionReservations()).toBe(1);
 
     await executeScheduledJob('job-b'); // withheld path releases its reservation
     releaseGate.resolve();
     await pA; // handoff to spawningJobIds releases job-a's reservation
 
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
   });
 
   it('a single job still fires when the budget has room for exactly one', async () => {
     await executeScheduledJob('job-a');
     expect(generateTaskFromJob).toHaveBeenCalledTimes(1);
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
   });
 });
 
@@ -277,14 +277,14 @@ describe('executeScheduledJob — execution failure advances schedule to avoid r
     expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Autonomous job withheld'), expect.any(Object));
     expect(emitLog.mock.calls.some(([level]) => level === 'error')).toBe(false);
     expect(recordJobFailureIncident).not.toHaveBeenCalled();
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
   });
 
   it('calls recordJobGateSkip when generateTaskFromJob throws', async () => {
     generateTaskFromJob.mockRejectedValueOnce(new Error('Prompt template broken'));
     await executeScheduledJob('job-fail');
     expect(recordJobGateSkip).toHaveBeenCalledWith('job-fail');
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
   });
 
   it('calls recordJobGateSkip when executeScriptJob fails', async () => {
@@ -292,7 +292,7 @@ describe('executeScheduledJob — execution failure advances schedule to avoid r
     executeScriptJob.mockRejectedValueOnce(new Error('Syntax error in job script'));
     await executeScheduledJob('script-fail');
     expect(recordJobGateSkip).toHaveBeenCalledWith('script-fail');
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
   });
 
   it('calls recordJobGateSkip when executeShellJob fails', async () => {
@@ -300,7 +300,7 @@ describe('executeScheduledJob — execution failure advances schedule to avoid r
     executeShellJob.mockRejectedValueOnce(new Error('Command failed: exit 1'));
     await executeScheduledJob('shell-fail');
     expect(recordJobGateSkip).toHaveBeenCalledWith('shell-fail');
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
   });
 });
 
@@ -690,7 +690,7 @@ describe('executeScheduledJob — pre-dispatch preflight', () => {
     expect(recordJobFailureIncident).toHaveBeenCalledWith('job-a', expect.stringContaining('Configuration blocked'), expect.any(Object));
     expect(generateTaskFromJob).not.toHaveBeenCalled();
     expect(checkJobGate).not.toHaveBeenCalled();
-    expect(getScheduledActionReservations()).toBe(0);
+    expect(pendingCosActionReservations()).toBe(0);
     expect(scheduleEvent).toHaveBeenCalled();
   });
 

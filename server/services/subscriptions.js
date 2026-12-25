@@ -28,12 +28,6 @@ const FAMILY_TOGGLE_STATE = 'subscriptionFamilyToggleState';
 /** Pure: normalize a whole tier map, dropping every cleared/invalid entry. */
 export const normalizePlanTiers = (raw) => normalizeFamilyMap(raw, normalizePlanTier);
 
-/** Stored plan tiers, `{ [family]: label }`. */
-export async function getPlanTiers() {
-  const settings = await getSettings();
-  return normalizePlanTiers(settings?.[SETTINGS_KEY]);
-}
-
 /**
  * Merge a patch of plan tiers into settings and return the normalized map.
  * Omitted keeps, empty clears — see `mergeFamilyMap` for why that split is
@@ -113,9 +107,9 @@ export function buildSubscriptionFamilies({ providers = [], costs = {}, tiers = 
 /**
  * The Subscriptions page's row set.
  *
- * ONE `getSettings()` for both stored maps rather than `getSubscriptionCosts()`
- * + `getPlanTiers()`: each of those deep-clones the whole settings tree, and
- * the two keys sit in the same snapshot.
+ * ONE `getSettings()` for both stored maps rather than separate settings reads
+ * (such as `getSubscriptionCosts()`): each read deep-clones the whole settings
+ * tree, and the two keys sit in the same snapshot.
  */
 export async function getSubscriptionOverview() {
   const [providers, settings] = await Promise.all([listProviders(), getSettings()]);

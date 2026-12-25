@@ -103,9 +103,3 @@ export async function pruneCompletionOrderIndex(validIds) {
   if (pruned > 0) await flush();
   return pruned;
 }
-
-/** Test seam for suites that swap AGENTS_DIR between cases. */
-export function resetCompletionOrderIndex() {
-  orderIndex = null;
-  orderIndexPromise = null;
-}

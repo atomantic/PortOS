@@ -38,8 +38,6 @@ import {
   listConfiguredForgeIssues,
   detectGitlabIssues,
   registerWorkDetector,
-  getWorkDetector,
-  hasWorkDetector,
   NON_ACTIONABLE_ISSUE_LABELS,
   EPIC_DECOMPOSED_LABEL,
   CLI_TIMEOUT_MS
@@ -285,11 +283,10 @@ describe('perpetualWork', () => {
   });
 
   describe('registry', () => {
-    it('claim-issue, claim-issue-gitlab and plan-task are registered by default', () => {
-      expect(hasWorkDetector('claim-issue')).toBe(true);
-      expect(hasWorkDetector('claim-issue-gitlab')).toBe(true);
-      expect(hasWorkDetector('plan-task')).toBe(true);
-      expect(typeof getWorkDetector('claim-issue')).toBe('function');
+    it('claim-issue, claim-issue-gitlab and plan-task are registered by default', async () => {
+      expect(await detectActionableWork('claim-issue', { id: 'a' })).toMatchObject({ hasDetector: true, reason: 'no-repo-path' });
+      expect(await detectActionableWork('claim-issue-gitlab', { id: 'a' })).toMatchObject({ hasDetector: true, reason: 'no-repo-path' });
+      expect(await detectActionableWork('plan-task', { id: 'a' })).toMatchObject({ hasDetector: true, reason: 'no-repo-path' });
     });
 
     it('detectActionableWork reports no-detector for an unregistered type (e.g. JIRA)', async () => {
