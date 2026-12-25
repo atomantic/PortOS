@@ -36,7 +36,12 @@ function summarizeTurns(events) {
   });
 }
 
-export const DEFAULT_MAX_WAKES = 10;
+// Covers a full day at the default 30-minute Persistent Mind wake cadence (48
+// wakes/day) plus headroom for message or follow-up wakes so daily audits do
+// not fall behind and hit mind-events.jsonl rotation.
+export const DEFAULT_MAX_WAKES = 60;
+// 20 × 500 = 10,000 events, matching the active mind-events retention file.
+export const DEFAULT_MAX_PAGES = 20;
 
 function auditBoundary(events, maxWakes) {
   const starts = [];
@@ -57,7 +62,7 @@ function auditBoundary(events, maxWakes) {
   return { end, batchLimitReached, needsMoreForBatch, deferredOpenWake: deferredOpenWake?.id ?? null };
 }
 
-export async function collectMindWakeAudit(getPage, { cursor, maxPages = 12, maxWakes = DEFAULT_MAX_WAKES } = {}) {
+export async function collectMindWakeAudit(getPage, { cursor, maxPages = DEFAULT_MAX_PAGES, maxWakes = DEFAULT_MAX_WAKES } = {}) {
   if (!cursor) throw new Error('An opt-in audited starting cursor is required.');
   if (!Number.isSafeInteger(maxWakes) || maxWakes < 1) throw new Error('Max wakes must be a positive whole number.');
   let next = cursor;
