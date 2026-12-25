@@ -8,11 +8,15 @@ import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema } from '
 // the commission map the assertions reach into directly.
 const records = new Map();
 const feedbackRecords = new Map();
+const feedbackReadCounts = { loadAll: 0 };
 const mapForType = (type) => (type === 'commission-feedback' ? feedbackRecords : records);
 const makeMemStore = (type) => {
   const store = mapForType(type);
   return {
-    loadAll: async () => [...store.values()],
+    loadAll: async () => {
+      if (type === 'commission-feedback') feedbackReadCounts.loadAll += 1;
+      return [...store.values()];
+    },
     loadOne: async (id) => store.get(id) || null,
     saveOne: async (id, rec) => { store.set(id, rec); },
     saveOneNow: async (id, rec) => { store.set(id, rec); },
@@ -22,7 +26,10 @@ const makeMemStore = (type) => {
     verifySchemaVersion: async () => ({ ok: true }),
   };
 };
-const projectsMock = vi.hoisted(() => ({ getProjectsByIds: vi.fn(async () => []) }));
+const projectsMock = vi.hoisted(() => ({
+  getProjectsByIds: vi.fn(async () => []),
+  getProjectStatusesByIds: vi.fn(async () => []),
+}));
 vi.mock('../creativeDirector/local.js', () => projectsMock);
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => makeMemStore(type) }));
 vi.mock('../../lib/fileUtils.js', () => ({ PATHS: { data: '/tmp/portos-test-data' } }));
@@ -67,6 +74,8 @@ const {
   deleteCommission,
   getCommission,
   listCommissions,
+  listCommissionSummaries,
+  listCommissionSummariesPage,
   listCommissionsForIntegrity,
   recordCommissionRun,
   removeCommissionRun,
@@ -91,6 +100,7 @@ const { buildCommissionDirective } = await import('./abilityAdapters.js');
 beforeEach(() => {
   records.clear();
   feedbackRecords.clear();
+  feedbackReadCounts.loadAll = 0;
   conflictJournalMock.state.batchDepth = 0;
   conflictJournalMock.state.baseHashWrites = 0;
   vi.clearAllMocks();
@@ -480,9 +490,11 @@ describe('recordCommissionRun', () => {
     expect(listed.lastOutcome).toEqual({ state: 'skipped', reason: 'budget', at: '2026-01-03T00:00:00.000Z' });
 
     await recordCommissionRun(created.id, { status: 'started', projectId: 'cd-1' });
-    projectsMock.getProjectsByIds.mockResolvedValueOnce([{ id: 'cd-1', status: 'paused', failureReason: 'Needs a model' }]);
+    projectsMock.getProjectStatusesByIds.mockResolvedValueOnce([{ id: 'cd-1', status: 'paused', failureReason: 'Needs a model' }]);
     [listed] = await listCommissions();
     expect(listed.lastOutcome).toMatchObject({ state: 'paused', reason: 'Needs a model' });
+    expect(projectsMock.getProjectStatusesByIds).toHaveBeenCalledWith(['cd-1']);
+    expect(projectsMock.getProjectsByIds).not.toHaveBeenCalled();
 
     const next = await recordCommissionRun(created.id, skip);
     expect(next.skippedCount).toBe(1);
@@ -1203,4 +1215,117 @@ it('takes the reaction to a run back, and a new one can follow', async () => {
   expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: null })).feedback).toEqual([]);
   expect((await getCommission(id)).feedback).toEqual([]);
   expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: 'down' })).feedback).toMatchObject([{ runId: 'run-A', rating: 'down' }]);
+});
+
+describe('listCommissionSummaries and narrow project status lookup', () => {
+  it('projects only card-required fields, skips feedback scans, and uses getProjectStatusesByIds', async () => {
+    const standard = await createCommission({
+      ...validInput(),
+      assignment: { providerId: 'openai', model: 'gpt-5', effort: 'high' },
+    });
+    const sketches = await createCommission({
+      ...validInput(),
+      name: 'Morning sketches',
+      targetAbility: 'image',
+      sketchSet: { counts: { image: 2, clip: 0, synth: 0, text: 1 }, notes: ['keep it weird'] },
+    });
+    await recordCommissionRun(standard.id, { status: 'failed', error: 'timeout', ranAt: '2026-01-01T00:00:00.000Z', promptUsed: 'old prompt' });
+    const latestRun = await recordCommissionRun(standard.id, { status: 'started', projectId: 'cd-live', ranAt: '2026-01-02T00:00:00.000Z', promptUsed: 'latest prompt' });
+    await submitCommissionFeedback(standard.id, { runId: latestRun.id, rating: 'up', note: 'great' });
+
+    feedbackReadCounts.loadAll = 0;
+    projectsMock.getProjectsByIds.mockClear();
+    projectsMock.getProjectStatusesByIds.mockResolvedValueOnce([{ id: 'cd-live', status: 'rendering', failureReason: null }]);
+
+    const summaries = await listCommissionSummaries();
+    expect(feedbackReadCounts.loadAll).toBe(0);
+    expect(projectsMock.getProjectsByIds).not.toHaveBeenCalled();
+    expect(projectsMock.getProjectStatusesByIds).toHaveBeenCalledWith(['cd-live']);
+
+    const byId = new Map(summaries.map((item) => [item.id, item]));
+    expect(byId.get(standard.id)).toEqual({
+      id: standard.id,
+      name: 'Nightly Surreal',
+      enabled: true,
+      targetAbility: 'video',
+      sketchSet: false,
+      schedule: standard.schedule,
+      assignment: { providerId: 'openai', model: 'gpt-5' },
+      lastOutcome: { state: 'rendering', reason: null, at: '2026-01-02T00:00:00.000Z' },
+      runs: [{ ranAt: '2026-01-02T00:00:00.000Z', status: 'started', projectId: 'cd-live' }],
+    });
+    expect(byId.get(sketches.id)).toEqual({
+      id: sketches.id,
+      name: 'Morning sketches',
+      enabled: true,
+      targetAbility: 'image',
+      sketchSet: true,
+      schedule: sketches.schedule,
+      assignment: { providerId: null, model: null },
+      lastOutcome: null,
+      runs: [],
+    });
+
+    projectsMock.getProjectStatusesByIds.mockResolvedValueOnce([{ id: 'cd-live', status: 'complete', failureReason: null }]);
+    const page = await listCommissionSummariesPage({ limit: 1, offset: 0 });
+    expect(page.total).toBe(2);
+    expect(page.items).toHaveLength(1);
+    expect(feedbackReadCounts.loadAll).toBe(0);
+  });
+
+  it('degrades lastOutcome to null when getProjectStatusesByIds rejects', async () => {
+    const created = await createCommission(validInput());
+    await recordCommissionRun(created.id, { status: 'started', projectId: 'cd-down', ranAt: '2026-01-02T00:00:00.000Z' });
+    projectsMock.getProjectStatusesByIds.mockRejectedValueOnce(new Error('db unavailable'));
+
+    const [summary] = await listCommissionSummaries();
+    expect(summary.lastOutcome).toBeNull();
+    expect(summary.runs).toEqual([{ ranAt: '2026-01-02T00:00:00.000Z', status: 'started', projectId: 'cd-down' }]);
+  });
+
+  it('keeps summary wire payload bounded with 25 KB brief, 50 runs, and 100 feedback items', async () => {
+    const created = await createCommission({
+      ...validInput(),
+      brief: {
+        intent: 'a'.repeat(20_000),
+        styleSpec: 'b'.repeat(5_000),
+        constraints: { universeId: 'u-1' },
+        seedRefs: [],
+      },
+    });
+    const runs = Array.from({ length: 50 }, (_, idx) => ({
+      id: `run-${idx}`,
+      ranAt: `2026-01-${String((idx % 28) + 1).padStart(2, '0')}T00:00:00.000Z`,
+      status: idx === 49 ? 'started' : 'completed',
+      projectId: idx === 49 ? 'cd-big' : `cd-${idx}`,
+      promptUsed: 'p'.repeat(4_000),
+      renderPrompt: 'r'.repeat(4_000),
+    }));
+    await commissionStore().writeRaw(created.id, { ...created, runs });
+    for (let i = 0; i < 100; i += 1) {
+      feedbackRecords.set(`cfeedback-${i}`, {
+        id: `cfeedback-${i}`,
+        commissionId: created.id,
+        runId: `run-${i % 50}`,
+        rating: i % 2 === 0 ? 'up' : 'down',
+        note: `Feedback note ${i} ${'n'.repeat(150)}`,
+        tags: ['tag-a', 'tag-b'],
+        at: '2026-01-02T00:00:00.000Z',
+      });
+    }
+
+    projectsMock.getProjectStatusesByIds.mockResolvedValue([{ id: 'cd-big', status: 'complete', failureReason: null }]);
+    feedbackReadCounts.loadAll = 0;
+    const summaryList = await listCommissionSummaries();
+    expect(feedbackReadCounts.loadAll).toBe(0);
+
+    const fullList = await listCommissions();
+    expect(feedbackReadCounts.loadAll).toBeGreaterThan(0);
+
+    const summaryBytes = Buffer.byteLength(JSON.stringify(summaryList));
+    const fullBytes = Buffer.byteLength(JSON.stringify(fullList));
+    expect(summaryBytes).toBeLessThan(1024);
+    expect(fullBytes).toBeGreaterThan(400_000);
+    expect(summaryBytes * 100).toBeLessThan(fullBytes);
+  });
 });

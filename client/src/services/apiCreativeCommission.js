@@ -11,8 +11,8 @@ import { request, queryString } from './apiCore.js';
 // `options` lets a caller that owns its own error toast pass `{ silent: true }`
 // so request() doesn't also toast — see AGENTS.md "Custom catch ⇒ silent: true".
 
-// `page` ({ limit, offset }, limit <= 500) opts into the bounded `{ items, total, limit, offset }` envelope.
-export const listCommissions = (options = {}, page) => request(`/creative-commission${queryString(page)}`, options);
+// `params` accepts `{ view: 'summary' | 'full', limit, offset }` (`limit <= 500` opts into the bounded `{ items, total, limit, offset }` envelope).
+export const listCommissions = (options = {}, params) => request(`/creative-commission${queryString(params)}`, options);
 
 export const getCommission = (id, options = {}) =>
   request(`/creative-commission/${encodeURIComponent(id)}`, options);

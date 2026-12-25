@@ -351,3 +351,22 @@ describe('listProjectNames', () => {
     expect(await file.listProjectNames()).toEqual([{ id: 'cd-live', name: 'P-cd-live' }]);
   });
 });
+
+describe('getProjectStatusesByIds', () => {
+  it('returns only id, status, and failureReason for matching live projects', async () => {
+    await file.mergeProjectsFromSync([
+      project('cd-1', { status: 'paused', failureReason: 'Needs a model', styleSpec: 'x'.repeat(2000) }),
+      project('cd-2', { status: 'complete' }),
+      project('cd-gone', { status: 'failed', failureReason: 'Canceled', deleted: true, deletedAt: '2026-06-24T00:00:00.000Z' }),
+    ]);
+
+    expect(await file.getProjectStatusesByIds(['cd-1', 'cd-1', 'cd-2', 'cd-gone', 'cd-missing'])).toEqual([
+      { id: 'cd-1', status: 'paused', failureReason: 'Needs a model' },
+      { id: 'cd-2', status: 'complete', failureReason: null },
+    ]);
+    expect(await file.getProjectStatusesByIds([])).toEqual([]);
+    expect(await file.getProjectStatusesByIds(['cd-gone'], { includeDeleted: true })).toEqual([
+      { id: 'cd-gone', status: 'failed', failureReason: 'Canceled' },
+    ]);
+  });
+});

@@ -90,6 +90,17 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
   const getProjectsByIds = (ids, options) => readProjectsByIds(ids, options);
   const getProjectSummariesByIds = (ids, options) => readProjectsByIds(ids, options, true);
 
+  async function getProjectStatusesByIds(ids, options) {
+    const wanted = new Set((ids || []).filter(Boolean));
+    if (wanted.size === 0) return [];
+    const selected = (await loadStoredProjects()).filter((project) => wanted.has(project.id) && (options?.includeDeleted || !project.deleted));
+    return selected.map((project) => ({
+      id: project.id,
+      status: project.status ?? null,
+      failureReason: project.failureReason || null,
+    }));
+  }
+
   async function listProjectIds({ includeDeleted = false } = {}) {
     const all = await loadAll();
     return (includeDeleted ? all : all.filter((project) => !project.deleted)).map((project) => project.id);
@@ -169,6 +180,7 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     getProject,
     getProjectsByIds,
     getProjectSummariesByIds,
+    getProjectStatusesByIds,
     listProjectIds,
     listProjectNames,
     createProject,

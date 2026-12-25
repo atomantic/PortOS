@@ -44,6 +44,20 @@ vi.mock('../lib/db.js', () => {
     const normalized = sql.replace(/\s+/g, ' ').trim();
     testState.queries.push({ sql: normalized, params });
 
+    if (normalized.startsWith('SELECT id, status, data->>\'failureReason\'')) {
+      const ids = Array.isArray(params[0]) ? params[0] : [];
+      const includeDeleted = !normalized.includes('AND deleted = FALSE');
+      const rows = ids
+        .map((id) => testState.rows.get(id))
+        .filter((row) => row && (includeDeleted || !row.deleted))
+        .map((row) => ({
+          id: row.id,
+          status: row.status ?? null,
+          failureReason: row.failureReason ?? null,
+        }));
+      return { rows, rowCount: rows.length };
+    }
+
     if (normalized.startsWith('SELECT') && normalized.includes('FOR UPDATE')) {
       const ids = Array.isArray(params[0]) ? params[0] : [params[0]];
       const rows = ids
@@ -208,5 +222,40 @@ describe('projectDbStore.mergeProjectsFromSync batching', () => {
     expect(await store.mergeProjectsFromSync([null, {}, { id: '' }])).toEqual({ applied: false, count: 0 });
     expect(testState.txCount).toBe(0);
     expect(testState.queries).toHaveLength(0);
+  });
+});
+
+describe('projectDbStore.getProjectStatusesByIds', () => {
+  beforeEach(() => {
+    testState.rows.clear();
+    testState.queries.length = 0;
+  });
+
+  it('queries only id, status, and failureReason without selecting the full data blob', async () => {
+    testState.rows.set('cd-1', makeProject('cd-1', { status: 'paused', failureReason: 'Needs a model' }));
+    testState.rows.set('cd-2', makeProject('cd-2', { status: 'complete' }));
+    testState.rows.set('cd-gone', makeProject('cd-gone', { status: 'failed', failureReason: 'Dropped', deleted: true }));
+
+    const rows = await store.getProjectStatusesByIds(['cd-1', 'cd-1', 'cd-2', 'cd-gone', 'cd-missing', null, '']);
+    expect(rows).toEqual([
+      { id: 'cd-1', status: 'paused', failureReason: 'Needs a model' },
+      { id: 'cd-2', status: 'complete', failureReason: null },
+    ]);
+    expect(testState.queries).toHaveLength(1);
+    expect(testState.queries[0].sql).toBe(
+      `SELECT id, status, data->>'failureReason' AS "failureReason" FROM creative_director_projects WHERE id = ANY($1) AND deleted = FALSE ORDER BY created_at ASC, id ASC`,
+    );
+    expect(testState.queries[0].params).toEqual([['cd-1', 'cd-2', 'cd-gone', 'cd-missing']]);
+  });
+
+  it('short-circuits on empty input and supports includeDeleted', async () => {
+    expect(await store.getProjectStatusesByIds([])).toEqual([]);
+    expect(await store.getProjectStatusesByIds([null, ''])).toEqual([]);
+    expect(testState.queries).toHaveLength(0);
+
+    testState.rows.set('cd-gone', makeProject('cd-gone', { status: 'failed', failureReason: 'Stopped', deleted: true }));
+    expect(await store.getProjectStatusesByIds(['cd-gone'], { includeDeleted: true })).toEqual([
+      { id: 'cd-gone', status: 'failed', failureReason: 'Stopped' },
+    ]);
   });
 });

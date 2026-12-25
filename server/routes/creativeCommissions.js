@@ -14,8 +14,11 @@ import { Router } from '../lib/http/index.js';
 import { reviewEvents } from '../services/review.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema, commissionFeedbackSchema, commissionMusicMoodQuerySchema } from '../lib/creative/creativeCommissionValidation.js';
-import { BOUNDED_PAGE_DEFAULT_LIMIT, boundedPaginationQuerySchema, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
+import {
+  creativeCommissionCreateSchema, creativeCommissionUpdateSchema, creativeCommissionListQuerySchema,
+  commissionFeedbackSchema, commissionMusicMoodQuerySchema,
+} from '../lib/creative/creativeCommissionValidation.js';
+import { BOUNDED_PAGE_DEFAULT_LIMIT, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
 import * as svc from '../services/creativeCommissions/store.js';
 
 const router = Router();
@@ -27,10 +30,15 @@ const SERVICE_ERROR_STATUS = {
 const mapServiceError = createServiceErrorMapper(SERVICE_ERROR_STATUS);
 
 router.get('/', asyncHandler(async (req, res) => {
-  const query = validateRequest(boundedPaginationQuerySchema, req.query);
-  if (!isPaginationRequested(query)) return res.json(await svc.listCommissions());
+  const query = validateRequest(creativeCommissionListQuerySchema, req.query);
+  const summary = query.view === 'summary';
+  if (!isPaginationRequested(query)) {
+    return res.json(summary ? await svc.listCommissionSummaries() : await svc.listCommissions());
+  }
   const page = { limit: query.limit ?? BOUNDED_PAGE_DEFAULT_LIMIT, offset: query.offset ?? 0 };
-  const { items, total } = await svc.listCommissionsPage(page);
+  const { items, total } = summary
+    ? await svc.listCommissionSummariesPage(page)
+    : await svc.listCommissionsPage(page);
   res.json(pageEnvelope(items, total, page));
 }));
 

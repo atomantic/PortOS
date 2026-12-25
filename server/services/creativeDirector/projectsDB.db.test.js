@@ -202,6 +202,14 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
     // includeDeleted opts the tombstone back in (the sync/GC read shape).
     const withDeleted = await db.getProjectsByIds([gone.id], { includeDeleted: true });
     expect(withDeleted.map((p) => p.id)).toEqual([gone.id]);
+
+    await db.updateProject(a.id, { status: 'paused', failureReason: 'Needs a model' });
+    const statuses = await db.getProjectStatusesByIds([a.id, 'cd-does-not-exist', gone.id, b.id]);
+    expect(statuses).toEqual([
+      { id: a.id, status: 'paused', failureReason: 'Needs a model' },
+      { id: b.id, status: 'draft', failureReason: null },
+    ]);
+    expect(await db.getProjectStatusesByIds([])).toEqual([]);
   });
 
   it('applies a treatment and patches a scene', async () => {

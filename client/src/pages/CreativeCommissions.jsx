@@ -48,7 +48,7 @@ import {
   runCommissionNow,
 } from '../services/apiCreativeCommission.js';
 
-const fetchCommissions = () => listCommissions({ silent: true });
+const fetchCommissions = () => listCommissions({ silent: true }, { view: 'summary' });
 
 const NEW_COMMISSION_PATH = '/creative-commission/new';
 const COMMISSION_STARTERS = [
@@ -197,12 +197,20 @@ export default function CreativeCommissions() {
       const result = await runCommissionNow(commission.id, { silent: true });
       if (result?.commission?.id) {
         const fresh = result.commission;
+        const latestRun = fresh.runs?.at(-1);
         const lastOutcome = {
           state: result.status === 'started' ? 'planning' : result.status,
           reason: result.reason || result.error || null,
-          at: fresh.runs?.at(-1)?.ranAt,
+          at: latestRun?.ranAt,
         };
-        setCommissions((prev) => prev.map((c) => (c.id === fresh.id ? { ...c, runs: fresh.runs, feedback: fresh.feedback, lastOutcome } : c)));
+        const runs = latestRun
+          ? [{
+            ranAt: latestRun.ranAt ?? null,
+            status: latestRun.status ?? null,
+            projectId: latestRun.projectId ?? null,
+          }]
+          : [];
+        setCommissions((prev) => prev.map((c) => (c.id === fresh.id ? { ...c, runs, lastOutcome } : c)));
       }
       toastRunOutcome(result, 'Run started — open the commission to watch the render');
     } catch (err) {

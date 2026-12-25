@@ -11,6 +11,8 @@ const svc = {
   ERR_VALIDATION: 'VALIDATION_ERROR',
   listCommissions: vi.fn(),
   listCommissionsPage: vi.fn(),
+  listCommissionSummaries: vi.fn(),
+  listCommissionSummariesPage: vi.fn(),
   getCommission: vi.fn(),
   createCommission: vi.fn(),
   updateCommission: vi.fn(),
@@ -349,9 +351,35 @@ describe('GET /api/creative-commission pagination (#17475)', () => {
     svc.listCommissionsPage.mockResolvedValue({ items: [], total: 0 });
     await request(buildApp()).get('/api/creative-commission?offset=3');
     expect(svc.listCommissionsPage).toHaveBeenCalledWith({ limit: 100, offset: 3 });
-    for (const bad of ['limit=501', 'limit=0', 'offset=-1']) {
+    for (const bad of ['limit=501', 'limit=0', 'offset=-1', 'view=bogus']) {
       expect((await request(buildApp()).get(`/api/creative-commission?${bad}`)).status, bad).toBe(400);
     }
+  });
+
+  it('dispatches view=summary to summary service methods for unpaginated and paginated reads', async () => {
+    const summaryRow = {
+      id: 'commission-1', name: 'Nightly Surreal', enabled: true, targetAbility: 'video',
+      sketchSet: false, schedule: { kind: 'DAILY', atLocalTime: '02:00' },
+      assignment: { providerId: null, model: null }, lastOutcome: null, runs: [],
+    };
+    svc.listCommissionSummaries.mockResolvedValue([summaryRow]);
+    const unpaged = await request(buildApp()).get('/api/creative-commission?view=summary');
+    expect(unpaged.status).toBe(200);
+    expect(unpaged.body).toEqual([summaryRow]);
+    expect(svc.listCommissionSummaries).toHaveBeenCalledTimes(1);
+    expect(svc.listCommissions).not.toHaveBeenCalled();
+
+    svc.listCommissionSummariesPage.mockResolvedValue({ items: [summaryRow], total: 1 });
+    const paged = await request(buildApp()).get('/api/creative-commission?view=summary&limit=20&offset=0');
+    expect(paged.status).toBe(200);
+    expect(svc.listCommissionSummariesPage).toHaveBeenCalledWith({ limit: 20, offset: 0 });
+    expect(paged.body).toEqual({ items: [summaryRow], total: 1, limit: 20, offset: 0 });
+    expect(svc.listCommissionsPage).not.toHaveBeenCalled();
+
+    svc.listCommissions.mockResolvedValue([{ id: 'commission-1', brief: { intent: 'full' } }]);
+    const full = await request(buildApp()).get('/api/creative-commission?view=full');
+    expect(full.status).toBe(200);
+    expect(svc.listCommissions).toHaveBeenCalledTimes(1);
   });
 });
 
