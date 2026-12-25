@@ -388,7 +388,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
       write(file, file.endsWith('.jsonc') ? '{ /* edited */ }\n' : 'language js // edited\n');
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint.');
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check, client/server lint.');
       expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
         mode: 'files',
         files: [file],
@@ -468,7 +468,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     git('rm', '-q', 'client/src/Deleted.jsx', 'server/lib/deleted.js', 'scripts/ml/deleted.py');
     const sourcesOnly = run();
     expect(sourcesOnly.status, sourcesOnly.stderr).toBe(0);
-    expect(sourcesOnly.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(sourcesOnly.stdout).toContain('Pregate passed: hidden-content scan, import case check.');
     expect(existsSync(join(fixture.root, '.cache/lint-env.json'))).toBe(false);
 
     // Staged deletion of Biome/Grit configs must reach run-ci-lint while keeping deleted sources out.
@@ -480,7 +480,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
       git('rm', '-q', configFile);
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint.');
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check, client/server lint.');
       expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
         mode: 'files',
         files: [configFile],
