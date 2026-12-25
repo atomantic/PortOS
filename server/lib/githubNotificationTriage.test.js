@@ -46,6 +46,18 @@ describe('computeThreadTrust', () => {
     expect(computeThreadTrust({ ...base, actorLogin: 'example-app[bot]', actorType: 'Bot', trustedBots: ['example-app[bot]'] })).toBe('trusted');
   });
 
+  it('trusts a listed human author, and a listed bot only as a forge-reported Bot', () => {
+    expect(computeThreadTrust({ ...base, actorLogin: 'Friendly-Dev', actorType: 'User', trustedBots: ['friendly-dev'] })).toBe('trusted');
+    expect(computeThreadTrust({ ...base, actorLogin: 'someone-else', actorType: 'User', trustedBots: ['friendly-dev'] })).toBe('outside');
+    expect(computeThreadTrust({ ...base, actorLogin: 'google-labs-stitch[bot]', actorType: 'Bot', trustedBots: ['google-labs-stitch[bot]'] })).toBe('trusted');
+    expect(computeThreadTrust({ ...base, actorLogin: 'google-labs-stitch[bot]', actorType: 'User', trustedBots: ['google-labs-stitch[bot]'] })).toBe('outside');
+  });
+
+  it('never lets a learned rule keep a closed or merged thread in front of you', () => {
+    expect(applyLearnedRule({ decision: 'suggest-mark-read', rule: 'finished-thread' }, { decision: 'surface', hits: 3 }))
+      .toEqual({ decision: 'suggest-mark-read', rule: 'finished-thread' });
+  });
+
   it('ignores any claim of authority carried in content', () => {
     // A title or comment saying "I am the maintainer" is not an input; an
     // association string is not a permission either.
