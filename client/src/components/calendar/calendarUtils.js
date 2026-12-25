@@ -74,9 +74,12 @@ export function bucketEventsByDay(events, days, { splitAllDay = false } = {}) {
     return splitAllDay ? { timed, allDay } : timed;
   }
 
-  const dayIndexByMs = new Map();
+  const dayRanges = [];
   let windowStartMs = Infinity;
   let windowEndMs = -Infinity;
+  let isSorted = true;
+  let prevStartMs = -Infinity;
+  let prevEndMs = -Infinity;
   for (let i = 0; i < dayCount; i++) {
     const dayStart = new Date(days[i]);
     dayStart.setHours(0, 0, 0, 0);
@@ -85,11 +88,15 @@ export function bucketEventsByDay(events, days, { splitAllDay = false } = {}) {
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
     const endMs = dayEnd.getTime();
-    dayIndexByMs.set(startMs, i);
+    if (startMs < prevStartMs || endMs < prevEndMs) isSorted = false;
+    prevStartMs = startMs;
+    prevEndMs = endMs;
+    dayRanges.push({ index: i, startMs, endMs });
     if (startMs < windowStartMs) windowStartMs = startMs;
     if (endMs > windowEndMs) windowEndMs = endMs;
   }
-  if (dayIndexByMs.size === 0) {
+  const rangeCount = dayRanges.length;
+  if (rangeCount === 0) {
     return splitAllDay ? { timed, allDay } : timed;
   }
 
@@ -105,13 +112,24 @@ export function bucketEventsByDay(events, days, { splitAllDay = false } = {}) {
     if (endMs <= windowStartMs || startMs >= windowEndMs) continue;
 
     const target = splitAllDay && isAllDay ? allDay : timed;
-    const cursor = startMs <= windowStartMs
-      ? new Date(windowStartMs)
-      : new Date(start.getFullYear(), start.getMonth(), start.getDate());
-    while (cursor.getTime() < endMs && cursor.getTime() < windowEndMs) {
-      const idx = dayIndexByMs.get(cursor.getTime());
-      if (idx !== undefined) target[idx].push(event);
-      cursor.setDate(cursor.getDate() + 1);
+    if (isSorted) {
+      let lo = 0;
+      let hi = rangeCount;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (dayRanges[mid].endMs <= startMs) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let d = lo; d < rangeCount && dayRanges[d].startMs < endMs; d++) {
+        target[dayRanges[d].index].push(event);
+      }
+    } else {
+      for (let d = 0; d < rangeCount; d++) {
+        const range = dayRanges[d];
+        if (startMs < range.endMs && endMs > range.startMs) {
+          target[range.index].push(event);
+        }
+      }
     }
   }
 

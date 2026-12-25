@@ -124,22 +124,84 @@ describe('bucketEventsByDay', () => {
     expect(combined[2].map(e => e.id)).not.toContain('allday-outlook-z');
   });
 
-  it('matches eventOccursOnDay across spring-forward and fall-back DST transitions', () => {
-    const springDays = buildDays(2026, 2, 6, 5); // March 6..10, 2026 (DST spring forward Mar 8)
-    const springEvents = [
-      { id: 'spring-allday', isAllDay: true, startTime: new Date(2026, 2, 7).toISOString(), endTime: new Date(2026, 2, 9).toISOString() },
-      { id: 'spring-timed', isAllDay: false, startTime: new Date(2026, 2, 7, 23, 30).toISOString(), endTime: new Date(2026, 2, 9, 0, 30).toISOString() },
-      { id: 'spring-midnight-end', isAllDay: false, startTime: new Date(2026, 2, 8, 22, 0).toISOString(), endTime: new Date(2026, 2, 9, 0, 0).toISOString() },
-    ];
-    assertMatchesEventOccursOnDay(springEvents, springDays);
+  const withTimezone = (tz, fn) => {
+    const originalTz = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      fn();
+    } finally {
+      if (originalTz === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTz;
+    }
+  };
 
-    const fallDays = buildDays(2026, 9, 30, 5); // Oct 30..Nov 3, 2026 (DST fall back Nov 1)
-    const fallEvents = [
-      { id: 'fall-allday', isAllDay: true, startTime: new Date(2026, 9, 31).toISOString(), endTime: new Date(2026, 10, 2).toISOString() },
-      { id: 'fall-timed', isAllDay: false, startTime: new Date(2026, 9, 31, 23, 30).toISOString(), endTime: new Date(2026, 10, 2, 0, 30).toISOString() },
-      { id: 'fall-midnight-end', isAllDay: false, startTime: new Date(2026, 10, 1, 22, 0).toISOString(), endTime: new Date(2026, 10, 2, 0, 0).toISOString() },
-    ];
-    assertMatchesEventOccursOnDay(fallEvents, fallDays);
+  it('matches eventOccursOnDay across spring-forward and fall-back DST transitions', () => {
+    withTimezone('America/Los_Angeles', () => {
+      const springDays = buildDays(2026, 2, 6, 5); // March 6..10, 2026 (DST spring forward Mar 8 at 02:00)
+      const springEvents = [
+        { id: 'spring-allday', isAllDay: true, startTime: new Date(2026, 2, 7).toISOString(), endTime: new Date(2026, 2, 9).toISOString() },
+        { id: 'spring-timed', isAllDay: false, startTime: new Date(2026, 2, 7, 23, 30).toISOString(), endTime: new Date(2026, 2, 9, 0, 30).toISOString() },
+        { id: 'spring-midnight-end', isAllDay: false, startTime: new Date(2026, 2, 8, 22, 0).toISOString(), endTime: new Date(2026, 2, 9, 0, 0).toISOString() },
+      ];
+      assertMatchesEventOccursOnDay(springEvents, springDays);
+
+      const fallDays = buildDays(2026, 9, 30, 5); // Oct 30..Nov 3, 2026 (DST fall back Nov 1 at 02:00)
+      const fallEvents = [
+        { id: 'fall-allday', isAllDay: true, startTime: new Date(2026, 9, 31).toISOString(), endTime: new Date(2026, 10, 2).toISOString() },
+        { id: 'fall-timed', isAllDay: false, startTime: new Date(2026, 9, 31, 23, 30).toISOString(), endTime: new Date(2026, 10, 2, 0, 30).toISOString() },
+        { id: 'fall-midnight-end', isAllDay: false, startTime: new Date(2026, 10, 1, 22, 0).toISOString(), endTime: new Date(2026, 10, 2, 0, 0).toISOString() },
+      ];
+      assertMatchesEventOccursOnDay(fallEvents, fallDays);
+    });
+  });
+
+  it('matches eventOccursOnDay in a midnight-transition DST timezone (America/Havana)', () => {
+    withTimezone('America/Havana', () => {
+      // Sanity check that the runtime observes midnight spring-forward (00:00 -> 01:00 on Mar 8, 2026)
+      expect(new Date(2026, 2, 8).getHours()).toBe(1);
+
+      const springDays = buildDays(2026, 2, 6, 6); // March 6..11, 2026
+      const springEvents = [
+        // Multi-day timed event starting before spring-forward and continuing onto subsequent ordinary days
+        { id: 'havana-multiday-timed', isAllDay: false, startTime: new Date(2026, 2, 7, 23, 30).toISOString(), endTime: new Date(2026, 2, 10, 12, 0).toISOString() },
+        // Multi-day timed event starting on the midnight-skipping day itself
+        { id: 'havana-starts-on-dst', isAllDay: false, startTime: new Date(2026, 2, 8, 10, 0).toISOString(), endTime: new Date(2026, 2, 10, 9, 0).toISOString() },
+        // Multi-day all-day event spanning across Mar 8 onto ordinary days
+        { id: 'havana-multiday-allday', isAllDay: true, startTime: new Date(2026, 2, 7).toISOString(), endTime: new Date(2026, 2, 11).toISOString() },
+        // Z-stamped Outlook all-day event spanning the transition
+        { id: 'havana-outlook-z', isAllDay: true, startTime: '2026-03-08T00:00:00.000Z', endTime: '2026-03-10T00:00:00.000Z' },
+        // Early-morning event on Mar 9 (00:00..00:30), which overlaps Mar 8's dayEnd (Mar 9 01:00)
+        { id: 'havana-next-day-early', isAllDay: false, startTime: new Date(2026, 2, 9, 0, 0).toISOString(), endTime: new Date(2026, 2, 9, 0, 30).toISOString() },
+        // Event ending at exact local midnight on Mar 9
+        { id: 'havana-midnight-end', isAllDay: false, startTime: new Date(2026, 2, 8, 22, 0).toISOString(), endTime: new Date(2026, 2, 9, 0, 0).toISOString() },
+        // Zero-duration timed event at normalized midnight (Mar 8 01:00) vs inside the day
+        { id: 'havana-zero-normalized-midnight', isAllDay: false, startTime: new Date(2026, 2, 8, 1, 0).toISOString(), endTime: new Date(2026, 2, 8, 1, 0).toISOString() },
+        { id: 'havana-zero-inside', isAllDay: false, startTime: new Date(2026, 2, 8, 12, 0).toISOString(), endTime: new Date(2026, 2, 8, 12, 0).toISOString() },
+        // Event clamped before window start spanning past Mar 8
+        { id: 'havana-clamped-span', isAllDay: false, startTime: new Date(2026, 2, 4, 8, 0).toISOString(), endTime: new Date(2026, 2, 12, 8, 0).toISOString() },
+      ];
+      assertMatchesEventOccursOnDay(springEvents, springDays);
+
+      // Explicitly verify multiday events do not vanish on ordinary days after Mar 8 (indices 3 = Mar 9, 4 = Mar 10)
+      const combined = bucketEventsByDay(springEvents, springDays);
+      expect(combined[3].map(e => e.id)).toContain('havana-multiday-timed');
+      expect(combined[4].map(e => e.id)).toContain('havana-multiday-timed');
+      expect(combined[3].map(e => e.id)).toContain('havana-starts-on-dst');
+      expect(combined[4].map(e => e.id)).toContain('havana-starts-on-dst');
+      expect(combined[3].map(e => e.id)).toContain('havana-multiday-allday');
+      expect(combined[4].map(e => e.id)).toContain('havana-multiday-allday');
+
+      // Also verify unsorted days preserve exact eventOccursOnDay semantics
+      assertMatchesEventOccursOnDay(springEvents, [...springDays].reverse());
+
+      // Fall-back in America/Havana (Nov 1, 2026)
+      const fallDays = buildDays(2026, 9, 30, 5);
+      const fallEvents = [
+        { id: 'havana-fall-allday', isAllDay: true, startTime: new Date(2026, 9, 31).toISOString(), endTime: new Date(2026, 10, 3).toISOString() },
+        { id: 'havana-fall-timed', isAllDay: false, startTime: new Date(2026, 9, 31, 23, 30).toISOString(), endTime: new Date(2026, 10, 2, 1, 30).toISOString() },
+      ];
+      assertMatchesEventOccursOnDay(fallEvents, fallDays);
+    });
   });
 
   it('handles empty days and empty events cleanly', () => {
