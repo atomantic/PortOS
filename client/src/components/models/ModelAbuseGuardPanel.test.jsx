@@ -249,6 +249,11 @@ it('says that the guard status could not be read instead of listing every check 
 
 it('links to Model Library by its current navigation label', async () => {
   await renderPanel();
+  const summary = screen.getByText('How screening works and its limits');
+  const details = summary.closest('details');
+  expect(details).not.toHaveAttribute('open');
+  fireEvent.click(summary);
+  expect(details).toHaveAttribute('open');
   const link = screen.getByRole('link', { name: 'Model Library' });
   expect(link).toHaveAttribute('href', '/models/llms?source=recommended');
 });

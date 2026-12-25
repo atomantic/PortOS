@@ -6,8 +6,8 @@
 function Section({ title, children }) {
   return (
     <section className="space-y-1">
-      <h3 className="text-sm font-semibold text-white">{title}</h3>
-      <div className="space-y-2 text-sm text-gray-400 leading-relaxed">{children}</div>
+      <h3 className="text-sm font-semibold text-port-text">{title}</h3>
+      <div className="space-y-2 text-sm text-port-text-muted leading-relaxed">{children}</div>
     </section>
   );
 }
@@ -35,7 +35,7 @@ export default function CodeReviewHelp() {
         <p>Standalone / legacy backend is the direct CLI, local runtime, and Copilot list. Those identities do not pick a provider account.</p>
       </Section>
       <Section title="Review access">
-        <p>CLI providers use the strictest review mode their harness enforces: read-only sandboxes (such as Codex) may inspect surrounding code in the task checkout without writing, no-tool harnesses (such as Claude Code and Grok) review only the diff with tools disabled, and harnesses without an enforced mode run in a throwaway scratch directory with the diff inlined and no forge or cloud credentials (not an OS sandbox). API providers receive the diff without repository tools. A tool-free transport is not required for code review.</p>
+        <p>CLI providers use the strictest review mode their harness enforces: read-only sandboxes (such as Codex) may inspect surrounding code in the task checkout without writing, no-tool harnesses (such as Claude Code and Grok) review only the diff with tools disabled, and harnesses without an enforced mode run in a throwaway scratch directory with the diff inlined. CLI reviews use the restricted environment allowlist, except for the reviewer’s own configured provider authentication or credential bootstrap; a scratch directory is not an OS sandbox and does not isolate those credentials. API providers receive the diff without repository tools. A tool-free transport is not required for code review.</p>
         <p>Public claim-comment screening remains a separate, enforced tool-free stage.</p>
       </Section>
       <Section title="Row controls">

@@ -109,7 +109,7 @@ export default function ModelAbuseGuardPanel() {
         <div className="flex items-start gap-2">
           <ShieldCheck size={18} className="text-port-accent mt-0.5" aria-hidden="true" />
           <div>
-            <h2 id="model-abuse-guard-heading" className="text-lg font-semibold text-white">Model-abuse guard</h2>
+            <h2 id="model-abuse-guard-heading" className="text-lg font-semibold text-port-text">Model-abuse guard</h2>
             <p className="text-xs text-port-accent mt-0.5">Required by default · local classifier</p>
           </div>
         </div>
@@ -122,10 +122,10 @@ export default function ModelAbuseGuardPanel() {
         ) : statusError ? (
           <span role="status" className="text-xs text-port-warning">Status unavailable</span>
         ) : (
-          <span className="text-xs text-gray-500">Checking status…</span>
+          <span className="text-xs text-port-text-muted">Checking status…</span>
         )}
       </div>
-      <p className="text-sm text-gray-300 max-w-2xl leading-relaxed">
+      <p className="text-sm text-port-text max-w-2xl leading-relaxed">
         Screens external issues, pull requests, and messages before analysis. Runs locally on CPU; no GPU required.
         Required screening blocks analysis when it fails or cannot finish.
       </p>
@@ -136,7 +136,7 @@ export default function ModelAbuseGuardPanel() {
       )}
       <details className="text-sm rounded-lg border border-port-border p-3">
         <summary className="cursor-pointer text-port-accent">How screening works and its limits</summary>
-        <div className="mt-3 space-y-2 text-xs leading-relaxed text-gray-400 max-w-2xl">
+        <div className="mt-3 space-y-2 text-xs leading-relaxed text-port-text-muted max-w-2xl">
           <p>Deterministic checks and a local classifier screen content before isolated, tool-free analysis and server-validated actions. A passing scan does not grant trust, prove attachments safe, or authorize private-record access. Classifiers can miss attacks and flag legitimate security examples.</p>
           <p>This installer uses the pinned Llama Prompt Guard 2 86M model for multilingual detection, scanning overlapping 512-token windows. Screening needs no chat model or cloud account. Status refreshes make no model calls.</p>
           <p>Private message analysis also needs a local API provider. Install a text model in <Link className="text-port-accent hover:underline" to="/models/llms?source=recommended">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>, then choose its provider below.</p>
@@ -144,8 +144,8 @@ export default function ModelAbuseGuardPanel() {
       </details>
       <div className="space-y-3">
         <details open={(guardStatus && !overallReady) || tokenPresent === false || Boolean(tokenError)}>
-          <summary className="cursor-pointer text-sm font-semibold text-white pointer-coarse:min-h-11 pointer-coarse:content-center">
-            Installation {guardStatus && <span className="ml-2 text-xs font-normal text-gray-400">{stages.filter(stage => stage.ready).length} of {stages.length} checks ready</span>}
+          <summary className="cursor-pointer text-sm font-semibold text-port-text pointer-coarse:min-h-11 pointer-coarse:content-center">
+            Installation {guardStatus && <span className="ml-2 text-xs font-normal text-port-text-muted">{stages.filter(stage => stage.ready).length} of {stages.length} checks ready</span>}
           </summary>
           <div className="mt-3 space-y-3">
             <details open={!overallReady || tokenPresent !== true} className="text-sm">
@@ -168,7 +168,7 @@ export default function ModelAbuseGuardPanel() {
               gridClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
               ariaLabel="Abuse guard setup stages"
             />}
-            <div className="flex items-center gap-2 flex-wrap text-[11px] text-gray-500">
+            <div className="flex items-center gap-2 flex-wrap text-[11px] text-port-text-muted">
               <span>{guardStatus?.name || 'Llama Prompt Guard 2 86M'}</span>
               <span>·</span>
               <span>86M · offline · no tools</span>
@@ -181,23 +181,23 @@ export default function ModelAbuseGuardPanel() {
                 Model card <ExternalLink size={11} />
               </a>
             </div>
-            {guardStatus?.expectedPackages && <details className="text-xs text-gray-400 break-words"><summary>Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
+            {guardStatus?.expectedPackages && <details className="text-xs text-port-text-muted break-words"><summary>Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
           </div>
         </details>
         {statusError && <p role="alert" className="text-xs text-port-warning">Could not read the guard status.{guardStatus ? ' This page shows the last reading.' : ''}</p>}
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={loadGuardStatus} disabled={installing} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
+          <button type="button" onClick={loadGuardStatus} disabled={installing} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs border border-port-border text-port-text hover:border-port-accent rounded flex items-center gap-1 disabled:opacity-50">
             <RefreshCw size={12} /> Refresh status
           </button>
           {overallReady ? (
             <span className="text-xs text-port-success">Installed from the pinned model revision.</span>
           ) : installing ? (
             <>
-              <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
+              <span className="flex items-center gap-1.5 text-xs text-port-text"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
               <button
                 type="button"
                 onClick={cancel}
-                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded"
+                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-port-text rounded"
               >
                 Cancel
               </button>
@@ -213,7 +213,7 @@ export default function ModelAbuseGuardPanel() {
             </button>
           )}
           {installing && progressMsg && !installingStage && (
-            <span className="text-[11px] text-gray-500">{progressMsg}</span>
+            <span className="text-[11px] text-port-text-muted">{progressMsg}</span>
           )}
         </div>
         {(installError || guardStatus?.lastInstallFailure) && (
@@ -227,22 +227,22 @@ export default function ModelAbuseGuardPanel() {
         {guardStatus && !overallReady && <p className="text-xs text-port-text-muted">Install downloads Python packages and model weights. Accept the model terms and add a read token first.</p>}
       </div>
       <form onSubmit={scanContent} className="space-y-2 border border-port-border rounded-lg p-3">
-        <h3 className="text-sm font-semibold text-white">Check content</h3>
-        <p className="text-xs text-gray-400">Paste any text to run the local abuse scan on demand. A pass does not establish trust; this does not run the separate GitHub contribution assessment.</p>
-        <label htmlFor="abuse-guard-content" className="block text-xs text-gray-300">Text to check</label>
+        <h3 className="text-sm font-semibold text-port-text">Check content</h3>
+        <p className="text-xs text-port-text-muted">Paste any text to run the local abuse scan on demand. A pass does not establish trust; this does not run the separate GitHub contribution assessment.</p>
+        <label htmlFor="abuse-guard-content" className="block text-xs text-port-text">Text to check</label>
         <textarea id="abuse-guard-content" value={scanText} disabled={scanning}
           aria-invalid={Boolean(scanError || scanText.length > MANUAL_SCAN_MAX_CHARS) || undefined}
           aria-describedby={scanError ? 'abuse-guard-content-error' : undefined}
           onChange={(event) => { setScanText(event.target.value); setScanResult(null); setScanError(''); }}
-          rows={5} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white" />
-        <p className="text-xs text-gray-400">{formatCount(scanText.length)} / {formatCount(MANUAL_SCAN_MAX_CHARS)} characters{scanText.length > MANUAL_SCAN_MAX_CHARS ? ' — shorten the text before checking.' : ''}</p>
+          rows={5} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-port-text" />
+        <p className="text-xs text-port-text-muted">{formatCount(scanText.length)} / {formatCount(MANUAL_SCAN_MAX_CHARS)} characters{scanText.length > MANUAL_SCAN_MAX_CHARS ? ' — shorten the text before checking.' : ''}</p>
         <button type="submit" disabled={scanning || !scanText.trim() || scanText.length > MANUAL_SCAN_MAX_CHARS} className="px-3 py-2 pointer-coarse:min-h-11 text-xs border border-port-border rounded text-port-accent disabled:opacity-50">
           {scanning ? 'Checking…' : 'Check content'}
         </button>
         <FormAlert id="abuse-guard-content-error" as="p" className="text-xs text-port-warning">{scanError}</FormAlert>
         {scanResult && <div role="status" className="text-xs space-y-1">
           <p className={scanResult.safe ? 'text-port-success' : 'text-port-warning'}>{scanResult.safe ? 'No abuse detected' : 'Content flagged by the abuse guard'}</p>
-          {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-gray-300">{finding.reason}</p>)}
+          {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-port-text-muted">{finding.reason}</p>)}
         </div>}
       </form>
       <GuardCandidateCard />
