@@ -1,9 +1,42 @@
 import SharedProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
-import { Loader } from '../../icons';
+import { Loader, CheckCircle, XCircle } from '../../icons';
 import { scorePostLlmDrill } from '../../../services/apiMeatspace.js';
 import { getDifficultyColor } from './constants';
 import { pluralize } from '../../../lib/textUtils';
+
+export function getWordplayPrompts(drill) {
+  if (!drill) return [];
+  switch (drill.type) {
+    case 'compound-chain':
+    case 'double-meaning':
+    case 'idiom-twist':
+      return drill.challenges || [];
+    case 'bridge-word':
+      return drill.puzzles || [];
+    default:
+      return [];
+  }
+}
+
+export function useItemListHandlers({ items, setItems, inputValue, setInputValue, inputRef }) {
+  function handleAddItem(e) {
+    e?.preventDefault();
+    const val = inputValue.trim();
+    if (!val) return;
+    if (!items.some(item => item.toLowerCase() === val.toLowerCase())) {
+      setItems(prev => [...prev, val]);
+    }
+    setInputValue('');
+    inputRef.current?.focus();
+  }
+
+  function handleRemoveItem(index) {
+    setItems(prev => prev.filter((_, i) => i !== index));
+  }
+
+  return { handleAddItem, handleRemoveItem };
+}
 
 // Shared scoring core for the four wordplay drill types (compound-chain,
 // bridge-word, double-meaning, idiom-twist) — used by BOTH the standalone
@@ -112,6 +145,115 @@ export function MissedExamplesDisplay({ examples }) {
   );
 }
 
+export function DrillFeedbackOverlay({
+  feedback, stageRef, header, showHeaderOnError = true, loadingColor, errorHint,
+  onRetry, retryButtonClassName, onNext, nextButtonClassName, nextLabel,
+  showValidCount = false, showDuplicateItems = false, footer,
+}) {
+  if (feedback.scoring) {
+    return (
+      <div ref={stageRef} role="group" aria-label="Scoring your answer" className="max-w-lg mx-auto space-y-6">
+        {header}
+        <AILoadingIndicator label="Evaluating your response..." color={loadingColor} />
+      </div>
+    );
+  }
+
+  if (feedback.error) {
+    return (
+      <div ref={stageRef} role="group" aria-label="Scoring failed" className="max-w-lg mx-auto space-y-6">
+        {showHeaderOnError && header}
+        <div role="alert" className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
+          <XCircle size={40} className="mx-auto text-port-error" />
+          <p className="text-sm text-gray-200">Scoring failed: {feedback.error}</p>
+          <p className="text-xs text-gray-500">{errorHint}</p>
+        </div>
+        <button onClick={onRetry} className={retryButtonClassName}>
+          Retry scoring
+        </button>
+      </div>
+    );
+  }
+
+  const fbScoreColor = (feedback.score || 0) >= 70 ? 'text-port-success' :
+    (feedback.score || 0) >= 40 ? 'text-port-warning' : 'text-port-error';
+  const FbIcon = (feedback.score || 0) >= 70 ? CheckCircle : XCircle;
+
+  return (
+    <div className="max-w-lg mx-auto space-y-6">
+      {header}
+      <div ref={stageRef} role="group" aria-label={`Score ${feedback.score} of 100. ${feedback.feedback || ''}`} className="text-center py-6">
+        <FbIcon size={40} className={fbScoreColor} />
+        <div className={`text-3xl font-mono font-bold mt-2 ${fbScoreColor}`}>{feedback.score}</div>
+      </div>
+      <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-2">
+        <p className="text-sm text-gray-300">{feedback.feedback}</p>
+        {showValidCount && feedback.validCount != null && (
+          <p className="text-xs text-gray-500">Valid items: {feedback.validCount}</p>
+        )}
+        {feedback.invalidItems?.length > 0 && (
+          <p role="status" className="text-xs text-port-error">Invalid: {feedback.invalidItems.join(', ')}</p>
+        )}
+        {showDuplicateItems && feedback.duplicateItems?.length > 0 && (
+          <p className="text-xs text-gray-500">Duplicates: {feedback.duplicateItems.join(', ')}</p>
+        )}
+        <MissedExamplesDisplay examples={feedback.missedExamples} />
+      </div>
+      <button onClick={onNext} className={nextButtonClassName}>
+        {nextLabel}
+      </button>
+      {footer}
+    </div>
+  );
+}
+
+export function DrillItemListBuilder({
+  items, inputValue, setInputValue, onAddItem, onRemoveItem, onSubmit,
+  inputRef, placeholder, ariaLabel, listLabel, submitUnit,
+}) {
+  return (
+    <>
+      <form onSubmit={onAddItem} className="flex gap-2">
+        <input
+          ref={inputRef}
+          type="text"
+          value={inputValue}
+          onChange={e => setInputValue(e.target.value)}
+          placeholder={placeholder}
+          aria-label={ariaLabel}
+          autoFocus
+          className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+        />
+        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
+          Add
+        </button>
+      </form>
+
+      {items.length > 0 && (
+        <div className="bg-port-card border border-port-border rounded-lg p-4">
+          <div className="text-sm text-gray-400 mb-2">{listLabel} ({items.length})</div>
+          <div className="flex flex-wrap gap-2">
+            {items.map((item, i) => (
+              <span key={i} className="inline-flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white">
+                {item}
+                <button onClick={() => onRemoveItem(i)} className="text-gray-500 hover:text-port-error ml-1">&times;</button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button
+        onClick={onSubmit}
+        disabled={items.length === 0}
+        className="w-full px-6 py-2.5 bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+      >
+        Done — Submit {pluralize(items.length, submitUnit)}
+      </button>
+    </>
+  );
+}
+
 export function CompoundChainUI({ challenge, items, inputValue, setInputValue, onAddItem, onRemoveItem, onSubmit, inputRef, questionIndex, totalPrompts }) {
   const directionHint = challenge?.position === 'prefix'
     ? `e.g. ${challenge?.rootWord}house, ${challenge?.rootWord}work`
@@ -133,43 +275,19 @@ export function CompoundChainUI({ challenge, items, inputValue, setInputValue, o
         )}
       </div>
 
-      <form onSubmit={onAddItem} className="flex gap-2">
-        <input
-          ref={inputRef}
-          type="text"
-          value={inputValue}
-          onChange={e => setInputValue(e.target.value)}
-          placeholder="Type the full compound or just the other half..."
-          aria-label="Your answer"
-          autoFocus
-          className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
-        />
-        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
-          Add
-        </button>
-      </form>
-
-      {items.length > 0 && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4">
-          <div className="text-sm text-gray-400 mb-2">Compounds ({items.length})</div>
-          <div className="flex flex-wrap gap-2">
-            {items.map((item, i) => (
-              <span key={i} className="inline-flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white">
-                {item}
-                <button onClick={() => onRemoveItem(i)} className="text-gray-500 hover:text-port-error ml-1">&times;</button>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <button
-        onClick={onSubmit}
-        disabled={items.length === 0}
-        className="w-full px-6 py-2.5 bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
-      >
-        Done — Submit {pluralize(items.length, 'compound')}
-      </button>
+      <DrillItemListBuilder
+        items={items}
+        inputValue={inputValue}
+        setInputValue={setInputValue}
+        onAddItem={onAddItem}
+        onRemoveItem={onRemoveItem}
+        onSubmit={onSubmit}
+        inputRef={inputRef}
+        placeholder="Type the full compound or just the other half..."
+        ariaLabel="Your answer"
+        listLabel="Compounds"
+        submitUnit="compound"
+      />
       <ProgressBar index={questionIndex} total={totalPrompts} />
     </>
   );
@@ -312,4 +430,23 @@ export function IdiomTwistUI({ challenge, inputValue, setInputValue, onSubmit, i
       <ProgressBar index={questionIndex} total={totalPrompts} />
     </>
   );
+}
+
+export function WordplayDrillStage({
+  drillType, currentPrompt, items, inputValue, setInputValue,
+  onAddItem, onRemoveItem, onSubmit, inputRef, questionIndex, totalPrompts, TextInput,
+}) {
+  const common = { inputValue, setInputValue, onSubmit, inputRef, questionIndex, totalPrompts };
+  switch (drillType) {
+    case 'compound-chain':
+      return <CompoundChainUI challenge={currentPrompt} items={items} onAddItem={onAddItem} onRemoveItem={onRemoveItem} {...common} />;
+    case 'bridge-word':
+      return <BridgeWordUI puzzle={currentPrompt} {...common} />;
+    case 'double-meaning':
+      return <DoubleMeaningUI challenge={currentPrompt} TextInput={TextInput} {...common} />;
+    case 'idiom-twist':
+      return <IdiomTwistUI challenge={currentPrompt} TextInput={TextInput} {...common} />;
+    default:
+      return null;
+  }
 }

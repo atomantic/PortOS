@@ -378,6 +378,49 @@ describe('WordplayTrainer — training-log persistence (issue #2097)', () => {
       correct: false,
     });
   });
+
+  it('keeps ModeHeader on scoring failure, retries scoring, and renders validCount on the verdict', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'compound-chain',
+      challenges: [{ rootWord: 'fire', position: 'prefix', minExpected: 1 }],
+    });
+    scoreWordplayResponse
+      .mockRejectedValueOnce(new Error('provider busy'))
+      .mockResolvedValueOnce({
+        score: 80,
+        feedback: 'Solid compounds',
+        validCount: 1,
+        invalidItems: ['firexyz'],
+        duplicateItems: ['firehouse'],
+      });
+
+    render(<TrainerHarness onBack={() => {}} config={{}} onConfigUpdate={() => {}} />);
+    await selectMode('Compound Chain');
+    await waitFor(() => expect(screen.getByText('fire')).toBeInTheDocument(), { timeout: GENERATED_DRILL_TIMEOUT });
+
+    const input = screen.getByPlaceholderText(/other half/i);
+    fireEvent.change(input, { target: { value: 'firehouse' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.change(input, { target: { value: 'FIREHOUSE' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.change(input, { target: { value: 'firefly' } });
+    fireEvent.click(screen.getByText('Add'));
+    expect(screen.getByText('Compounds (2)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByText('×')[1]);
+    expect(screen.getByText('Compounds (1)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Done — Submit 1 compound\b/));
+
+    expect(await screen.findByText(/Scoring failed: provider busy/)).toBeInTheDocument();
+    expect(screen.getByText('Compound Chain')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Retry scoring'));
+    expect(await screen.findByText('80')).toBeInTheDocument();
+    expect(screen.getByText('Valid items: 1')).toBeInTheDocument();
+    expect(screen.getByText('Invalid: firexyz')).toBeInTheDocument();
+    expect(screen.queryByText(/Duplicates:/)).toBeNull();
+  });
 });
 
 it('offers an inline retry for wordplay drill availability', async () => {

@@ -1,12 +1,19 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { CheckCircle, XCircle } from '../../icons';
+import { XCircle } from '../../icons';
 import ProgressBar from '../../ui/ProgressBar';
 import { scorePostLlmDrill } from '../../../services/apiMeatspace.js';
 import { DRILL_LABELS, WORDPLAY_LLM_DRILL_TYPES } from './constants';
-import { pluralize } from '../../../lib/textUtils';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
-import { AILoadingIndicator, MissedExamplesDisplay, CompoundChainUI, BridgeWordUI, DoubleMeaningUI, IdiomTwistUI, scoreWordplayResponse } from './WordplayDrillUI';
+import {
+  AILoadingIndicator,
+  DrillFeedbackOverlay,
+  DrillItemListBuilder,
+  WordplayDrillStage,
+  getWordplayPrompts,
+  scoreWordplayResponse,
+  useItemListHandlers,
+} from './WordplayDrillUI';
 
 export function combineTrainingScoreResults(scoreResults) {
   if (!scoreResults.length) return null;
@@ -231,22 +238,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
-  // Verbal fluency: add item to list
-  function handleAddItem(e) {
-    e?.preventDefault();
-    const val = inputValue.trim();
-    if (!val) return;
-    if (!items.some(item => item.toLowerCase() === val.toLowerCase())) {
-      setItems(prev => [...prev, val]);
-    }
-    setInputValue('');
-    inputRef.current?.focus();
-  }
-
-  // Verbal fluency: remove item
-  function handleRemoveItem(index) {
-    setItems(prev => prev.filter((_, i) => i !== index));
-  }
+  const { handleAddItem, handleRemoveItem } = useItemListHandlers({ items, setItems, inputValue, setInputValue, inputRef });
 
   // Story recall: add recall answer
   function handleAddRecallAnswer(e) {
@@ -290,68 +282,29 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
 
   // Training mode: feedback overlay
   if (isTraining && trainingFeedback) {
-    if (trainingFeedback.scoring) {
-      return (
-        <div ref={stageRef} role="group" aria-label="Scoring your answer" className="max-w-lg mx-auto space-y-6">
-          <div className="flex items-center justify-between text-sm text-gray-400">
-            <span className="text-port-accent-2">{DRILL_LABELS[drillType] || drillType} — Training</span>
-            <span>Drill {drillIndex + 1} of {drillCount}</span>
-          </div>
-          <AILoadingIndicator label="Evaluating your response..." />
-        </div>
-      );
-    }
-
-    if (trainingFeedback.error) {
-      return (
-        <div ref={stageRef} role="group" aria-label="Scoring failed" className="max-w-lg mx-auto space-y-6">
-          <div role="alert" className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
-            <XCircle size={40} className="mx-auto text-port-error" />
-            <p className="text-sm text-gray-200">Scoring failed: {trainingFeedback.error}</p>
-            <p className="text-xs text-gray-500">Your response is still available. Retry when the provider is ready.</p>
-          </div>
-          <button
-            onClick={handleSubmit}
-            className="w-full px-6 py-3 bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2 font-medium rounded-lg transition-colors"
-          >
-            Retry scoring
-          </button>
-        </div>
-      );
-    }
-
-    const fbScoreColor = (trainingFeedback.score || 0) >= 70 ? 'text-port-success' :
-      (trainingFeedback.score || 0) >= 40 ? 'text-port-warning' : 'text-port-error';
-    const FbIcon = (trainingFeedback.score || 0) >= 70 ? CheckCircle : XCircle;
+    const trainingHeader = (
+      <div className="flex items-center justify-between text-sm text-gray-400">
+        <span className="text-port-accent-2">{DRILL_LABELS[drillType] || drillType} — Training</span>
+        <span>Drill {drillIndex + 1} of {drillCount}</span>
+      </div>
+    );
+    const accent2Btn = 'w-full px-6 py-3 bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2 font-medium rounded-lg transition-colors';
 
     return (
-      <div className="max-w-lg mx-auto space-y-6">
-        <div className="flex items-center justify-between text-sm text-gray-400">
-          <span className="text-port-accent-2">{DRILL_LABELS[drillType] || drillType} — Training</span>
-          <span>Drill {drillIndex + 1} of {drillCount}</span>
-        </div>
-        <div ref={stageRef} role="group" aria-label={`Score ${trainingFeedback.score} of 100. ${trainingFeedback.feedback || ''}`} className="text-center py-6">
-          <FbIcon size={40} className={fbScoreColor} />
-          <div className={`text-3xl font-mono font-bold mt-2 ${fbScoreColor}`}>{trainingFeedback.score}</div>
-        </div>
-        <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-2">
-          <p className="text-sm text-gray-300">{trainingFeedback.feedback}</p>
-          {trainingFeedback.invalidItems?.length > 0 && (
-            <p role="status" className="text-xs text-port-error">Invalid: {trainingFeedback.invalidItems.join(', ')}</p>
-          )}
-          {trainingFeedback.duplicateItems?.length > 0 && (
-            <p className="text-xs text-gray-500">Duplicates: {trainingFeedback.duplicateItems.join(', ')}</p>
-          )}
-          <MissedExamplesDisplay examples={trainingFeedback.missedExamples} />
-        </div>
-        <button
-          onClick={acknowledgeTrainingFeedback}
-          className="w-full px-6 py-3 bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2 font-medium rounded-lg transition-colors"
-        >
-          Next
-        </button>
-        <PromptProgress index={questionIndex} total={totalPrompts} tone="accent2" showPercent={false} />
-      </div>
+      <DrillFeedbackOverlay
+        feedback={trainingFeedback}
+        stageRef={stageRef}
+        header={trainingHeader}
+        showHeaderOnError={false}
+        errorHint="Your response is still available. Retry when the provider is ready."
+        onRetry={handleSubmit}
+        retryButtonClassName={accent2Btn}
+        onNext={acknowledgeTrainingFeedback}
+        nextButtonClassName={accent2Btn}
+        nextLabel="Next"
+        showDuplicateItems
+        footer={<PromptProgress index={questionIndex} total={totalPrompts} tone="accent2" showPercent={false} />}
+      />
     );
   }
 
@@ -449,58 +402,20 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
         />
       )}
 
-      {drillType === 'compound-chain' && (
-        <CompoundChainUI
-          challenge={currentPrompt}
-          items={items}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onAddItem={handleAddItem}
-          onRemoveItem={handleRemoveItem}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-        />
-      )}
-
-      {drillType === 'bridge-word' && (
-        <BridgeWordUI
-          puzzle={currentPrompt}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-        />
-      )}
-
-      {drillType === 'double-meaning' && (
-        <DoubleMeaningUI
-          challenge={currentPrompt}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-          TextInput={TextInput}
-        />
-      )}
-
-      {drillType === 'idiom-twist' && (
-        <IdiomTwistUI
-          challenge={currentPrompt}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-          TextInput={TextInput}
-        />
-      )}
+      <WordplayDrillStage
+        drillType={drillType}
+        currentPrompt={currentPrompt}
+        items={items}
+        inputValue={inputValue}
+        setInputValue={setInputValue}
+        onAddItem={handleAddItem}
+        onRemoveItem={handleRemoveItem}
+        onSubmit={handleSubmit}
+        inputRef={inputRef}
+        questionIndex={questionIndex}
+        totalPrompts={totalPrompts}
+        TextInput={TextInput}
+      />
 
       {drillType === 'what-if' && (
         <ImaginationUI
@@ -591,16 +506,12 @@ export function getPrompts(drill) {
     case 'verbal-fluency': return drill.categories || [];
     case 'wit-comeback': return drill.scenarios || [];
     case 'pun-wordplay': return drill.challenges || [];
-    case 'compound-chain': return drill.challenges || [];
-    case 'bridge-word': return drill.puzzles || [];
-    case 'double-meaning': return drill.challenges || [];
-    case 'idiom-twist': return drill.challenges || [];
     case 'what-if': return drill.scenarios || [];
     case 'alternative-uses': return drill.objects || [];
     case 'story-prompt': return drill.prompts || [];
     case 'invention-pitch': return drill.problems || [];
     case 'reframe': return drill.situations || [];
-    default: return [];
+    default: return getWordplayPrompts(drill);
   }
 }
 
@@ -788,45 +699,19 @@ function VerbalFluencyUI({ category, items, inputValue, setInputValue, onAddItem
         )}
       </div>
 
-      <form onSubmit={onAddItem} className="flex gap-2">
-        <input
-          ref={inputRef}
-          type="text"
-          value={inputValue}
-          onChange={e => setInputValue(e.target.value)}
-          placeholder="Type an item and press Enter..."
-          aria-label="Next item"
-          autoFocus
-          className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
-        />
-        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
-          Add
-        </button>
-      </form>
-
-      {items.length > 0 && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4">
-          <div className="flex items-center justify-between text-sm text-gray-400 mb-2">
-            <span>Items ({items.length})</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {items.map((item, i) => (
-              <span key={i} className="inline-flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white">
-                {item}
-                <button onClick={() => onRemoveItem(i)} className="text-gray-500 hover:text-port-error ml-1">&times;</button>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <button
-        onClick={onSubmit}
-        disabled={items.length === 0}
-        className="w-full px-6 py-2.5 bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
-      >
-        Done — Submit {pluralize(items.length, 'item')}
-      </button>
+      <DrillItemListBuilder
+        items={items}
+        inputValue={inputValue}
+        setInputValue={setInputValue}
+        onAddItem={onAddItem}
+        onRemoveItem={onRemoveItem}
+        onSubmit={onSubmit}
+        inputRef={inputRef}
+        placeholder="Type an item and press Enter..."
+        ariaLabel="Next item"
+        listLabel="Items"
+        submitUnit="item"
+      />
       <PromptProgress index={questionIndex} total={totalPrompts} />
     </>
   );
@@ -917,43 +802,19 @@ function AlternativeUsesUI({ object, items, inputValue, setInputValue, onAddItem
         {object?.minExpected && <div className="text-sm text-gray-500">Target: {object.minExpected}+ uses</div>}
       </div>
 
-      <form onSubmit={onAddItem} className="flex gap-2">
-        <input
-          ref={inputRef}
-          type="text"
-          value={inputValue}
-          onChange={e => setInputValue(e.target.value)}
-          placeholder="Type a creative use and press Enter..."
-          aria-label="Next creative use"
-          autoFocus
-          className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
-        />
-        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
-          Add
-        </button>
-      </form>
-
-      {items.length > 0 && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4">
-          <div className="text-sm text-gray-400 mb-2">Uses ({items.length})</div>
-          <div className="flex flex-wrap gap-2">
-            {items.map((item, i) => (
-              <span key={i} className="inline-flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white">
-                {item}
-                <button onClick={() => onRemoveItem(i)} className="text-gray-500 hover:text-port-error ml-1">&times;</button>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <button
-        onClick={onSubmit}
-        disabled={items.length === 0}
-        className="w-full px-6 py-2.5 bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
-      >
-        Done — Submit {pluralize(items.length, 'use')}
-      </button>
+      <DrillItemListBuilder
+        items={items}
+        inputValue={inputValue}
+        setInputValue={setInputValue}
+        onAddItem={onAddItem}
+        onRemoveItem={onRemoveItem}
+        onSubmit={onSubmit}
+        inputRef={inputRef}
+        placeholder="Type a creative use and press Enter..."
+        ariaLabel="Next creative use"
+        listLabel="Uses"
+        submitUnit="use"
+      />
       <PromptProgress index={questionIndex} total={totalPrompts} />
     </>
   );
