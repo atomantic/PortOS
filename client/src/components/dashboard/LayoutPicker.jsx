@@ -1,8 +1,17 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { LayoutGrid, Check, Pencil } from '../icons';
 import useDismissablePopover from '../../hooks/useDismissablePopover';
+import { WIDGETS_BY_ID } from './widgetRegistry.jsx';
 
-export default function LayoutPicker({ layouts, activeLayoutId, onSelect, onEdit }) {
+const defaultDomainEnabled = () => true;
+
+export default function LayoutPicker({
+  layouts,
+  activeLayoutId,
+  isDomainEnabled = defaultDomainEnabled,
+  onSelect,
+  onEdit,
+}) {
   const [open, setOpen] = useState(false);
   // Computed fixed-position style applied only when right-aligning to the
   // trigger button would push the dropdown off the left edge of the
@@ -24,7 +33,7 @@ export default function LayoutPicker({ layouts, activeLayoutId, onSelect, onEdit
       if (!btnRef.current) return;
       const rect = btnRef.current.getBoundingClientRect();
       const padding = 8;
-      const desiredWidth = 224; // matches w-56
+      const desiredWidth = 288; // matches w-72
       // If aligning the dropdown's right edge with the button's right edge
       // would clip the left side, anchor it to the viewport's right edge
       // instead via fixed positioning.
@@ -75,29 +84,45 @@ export default function LayoutPicker({ layouts, activeLayoutId, onSelect, onEdit
         <div
           role="group"
           aria-label="Dashboard layout menu"
-          className={`w-56 max-w-[calc(100vw-1rem)] bg-port-card border border-port-border rounded-lg shadow-2xl overflow-hidden z-50 ${menuPos ? '' : 'absolute right-0 mt-1'}`}
+          className={`w-72 max-w-[calc(100vw-1rem)] bg-port-card border border-port-border rounded-lg shadow-2xl overflow-hidden z-50 ${menuPos ? '' : 'absolute right-0 mt-1'}`}
           style={menuPos || undefined}
         >
           <div className="py-1">
-            {layouts.map((l) => (
-              <button
-                key={l.id}
-                aria-current={l.id === activeLayoutId ? 'true' : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  // onSelect performs an API write; request() toasts any
-                  // failure, swallow here to avoid unhandled rejections.
-                  Promise.resolve(onSelect(l.id)).catch(() => {});
-                }}
-                className={`w-full text-left flex items-center gap-2 px-3 py-2 text-sm hover:bg-white/5 min-h-[40px] ${
-                  l.id === activeLayoutId ? 'text-white' : 'text-gray-300'
-                }`}
-              >
-                {l.id === activeLayoutId ? <Check size={14} className="text-port-success shrink-0" aria-hidden="true" /> : <span className="w-3.5 shrink-0" aria-hidden="true" />}
-                <span className="flex-1 truncate">{l.name}</span>
-                {l.builtIn && <span className="text-[10px] text-gray-500 uppercase shrink-0">Built-in</span>}
-              </button>
-            ))}
+            {layouts.map((l) => {
+              const totalWidgets = Array.isArray(l.widgets) ? l.widgets.length : 0;
+              const hiddenCount = (l.widgets ?? []).filter((id) => {
+                const widget = WIDGETS_BY_ID[id];
+                return widget?.domain && !isDomainEnabled(widget.domain);
+              }).length;
+              const allHidden = totalWidgets > 0 && hiddenCount === totalWidgets;
+              return (
+                <button
+                  key={l.id}
+                  aria-current={l.id === activeLayoutId ? 'true' : undefined}
+                  onClick={() => {
+                    setOpen(false);
+                    // onSelect performs an API write; request() toasts any
+                    // failure, swallow here to avoid unhandled rejections.
+                    Promise.resolve(onSelect(l.id)).catch(() => {});
+                  }}
+                  title={hiddenCount > 0
+                    ? `${allHidden ? 'All' : hiddenCount} ${hiddenCount === 1 ? 'widget belongs' : 'widgets belong'} to hidden sidebar sections`
+                    : undefined}
+                  className={`w-full text-left flex items-center gap-2 px-3 py-2 text-sm hover:bg-white/5 min-h-[40px] ${
+                    l.id === activeLayoutId ? 'text-port-text' : 'text-port-text-muted'
+                  }`}
+                >
+                  {l.id === activeLayoutId ? <Check size={14} className="text-port-success shrink-0" aria-hidden="true" /> : <span className="w-3.5 shrink-0" aria-hidden="true" />}
+                  <span className="flex-1 truncate">{l.name}</span>
+                  {hiddenCount > 0 && (
+                    <span className="rounded border border-port-border px-1.5 py-0.5 text-[10px] text-port-text-muted shrink-0">
+                      {allHidden ? 'All hidden' : `${hiddenCount} hidden`}
+                    </span>
+                  )}
+                  {l.builtIn && <span className="text-[10px] text-port-text-muted uppercase shrink-0">Built-in</span>}
+                </button>
+              );
+            })}
           </div>
           <div className="border-t border-port-border">
             <button

@@ -33,8 +33,10 @@ const CreativeInProgressWidget = lazyWithReload(() => import('./widgets/Creative
 const ActiveProcessingWidget = lazyWithReload(() => import('./ActiveProcessingWidget'));
 const DailyActionsWidget   = lazyWithReload(() => import('./widgets/DailyActionsWidget'));
 
-// Each entry: { id, label, Component, width, defaultH?, feature?, needs?, gate?, hidden? }.
+// Each entry: { id, label, Component, width, defaultH?, feature?, domain?, needs?, gate?, hidden? }.
 // An optional `feature` must be enabled before the widget or its streams load.
+// An optional `domain` (matching `NAV_DOMAIN_IDS`) filters widget visibility and
+// dashboard streams when that sidebar navigation domain is hidden.
 // `needs` names the dashboardState streams the widget (or its gate) reads; the
 // page fetches only the streams a layout's widgets need and passes
 // `dashboardState` only to widgets that declare one, so a self-fetching widget
@@ -51,33 +53,33 @@ const DailyActionsWidget   = lazyWithReload(() => import('./widgets/DailyActions
 export const WIDGETS = [
   { id: 'actions',           label: 'Actions',                Component: ReviewHubCard,          width: 'full',    defaultH: 4 },
   { id: 'daily-actions',      label: 'Today\'s Actions',        Component: DailyActionsWidget,      width: 'full',    defaultH: 4 },
-  { id: 'quick-brain',       label: 'Quick Brain Capture',   Component: QuickBrainCapture,      width: 'half',    defaultH: 4 },
-  { id: 'quick-idea',        label: 'Quick Idea (Catalog)',  Component: QuickIdeaCapture,       width: 'half',    defaultH: 4 },
-  { id: 'quick-image',       label: 'Quick Image Prompt',    Component: QuickImagePrompt,       width: 'half',    defaultH: 6 },
-  { id: 'quick-task',        label: 'Quick Task',            Component: QuickTaskWidget,        width: 'half',    defaultH: 5 },
+  { id: 'quick-brain',       label: 'Quick Brain Capture',   Component: QuickBrainCapture,      width: 'half',    defaultH: 4, domain: 'brain' },
+  { id: 'quick-idea',        label: 'Quick Idea (Catalog)',  Component: QuickIdeaCapture,       width: 'half',    defaultH: 4, domain: 'create' },
+  { id: 'quick-image',       label: 'Quick Image Prompt',    Component: QuickImagePrompt,       width: 'half',    defaultH: 6, domain: 'create' },
+  { id: 'quick-task',        label: 'Quick Task',            Component: QuickTaskWidget,        width: 'half',    defaultH: 5, domain: 'cos' },
   { id: 'apps',              label: 'Apps Grid',             Component: AppsGridWidget,         width: 'full',    needs: ['apps'], defaultH: 5, gate: (s) => s.appsLoading === false },
-  { id: 'cos',               label: 'Chief of Staff',        Component: CosDashboardWidget,     width: 'third',   defaultH: 6 },
+  { id: 'cos',               label: 'Chief of Staff',        Component: CosDashboardWidget,     width: 'third',   defaultH: 6, domain: 'cos' },
   { id: 'goal-progress',     label: 'Goal Progress',         Component: GoalProgressWidget,     width: 'third',   defaultH: 5 },
-  { id: 'upcoming-tasks',    label: 'Upcoming Tasks',        Component: UpcomingTasksWidget,    width: 'third',   defaultH: 5 },
+  { id: 'upcoming-tasks',    label: 'Upcoming Tasks',        Component: UpcomingTasksWidget,    width: 'third',   defaultH: 5, domain: 'cos' },
   { id: 'proactive-alerts',  label: 'Proactive Alerts',      Component: ProactiveAlertsWidget,  width: 'quarter', defaultH: 4 },
   // Hidden legacy alias for `actions` so saved layouts keep rendering ReviewHubCard without duplicate picker items.
   { id: 'review-hub',        label: 'Review Hub',            Component: ReviewHubCard,          width: 'quarter', defaultH: 4, hidden: true },
-  { id: 'while-away',        label: 'While You Were Away',   Component: WhileAwayWidget,        width: 'third',   defaultH: 5 },
+  { id: 'while-away',        label: 'While You Were Away',   Component: WhileAwayWidget,        width: 'third',   defaultH: 5, domain: 'cos' },
   { id: 'system-health',     label: 'System Health',         Component: SystemHealthWidget,     width: 'quarter', needs: ['health'], defaultH: 8 },
   { id: 'network-exposure',  label: 'Network Exposure',      Component: NetworkExposureWidget,  width: 'quarter', defaultH: 5 },
   { id: 'backup',            label: 'Backup',                Component: BackupWidget,           width: 'quarter', defaultH: 5 },
-  { id: 'death-clock',       label: WORKSPACES.health.widgetTitle, Component: DeathClockWidget, width: 'quarter', defaultH: 4, feature: 'health' },
-  { id: 'daily-post',        label: WORKSPACES.brainTraining.widgetTitle, Component: DailyPostWidget, width: 'quarter', defaultH: 3, feature: 'post' },
-  { id: 'tribe-care',        label: 'Tribe Care',            Component: TribeCareWidget,        width: 'quarter', needs: ['tribeCare'], defaultH: 4, gate: (s) => !!s.tribeCare?.hasPeople },
+  { id: 'death-clock',       label: WORKSPACES.health.widgetTitle, Component: DeathClockWidget, width: 'quarter', defaultH: 4, feature: 'health', domain: 'health' },
+  { id: 'daily-post',        label: WORKSPACES.brainTraining.widgetTitle, Component: DailyPostWidget, width: 'quarter', defaultH: 3, feature: 'post', domain: 'brain-training' },
+  { id: 'tribe-care',        label: 'Tribe Care',            Component: TribeCareWidget,        width: 'quarter', domain: 'brain', needs: ['tribeCare'], defaultH: 4, gate: (s) => !!s.tribeCare?.hasPeople },
   { id: 'quick-stats',       label: 'Quick Stats',           Component: QuickStatsWidget,       width: 'quarter', needs: ['apps'], defaultH: 3, gate: (s) => s.apps.length > 0 || !!s.appsError },
-  { id: 'decision-log',      label: 'Decision Log',          Component: DecisionLogWidget,      width: 'quarter', defaultH: 4 },
-  { id: 'feeds',             label: 'Feeds Digest',          Component: FeedsWidget,            width: 'quarter', needs: ['feeds'], defaultH: 4, gate: (s) => (s.feeds?.totalFeeds ?? 0) > 0 },
-  { id: 'meatspace-streak',  label: 'Health Logging Streak', Component: MeatSpaceStreakWidget,  width: 'third',   feature: 'health', needs: ['meatspaceLogging'], defaultH: 4, gate: (s) => (s.meatspaceLogging?.totalLogged ?? 0) > 0 },
-  { id: 'today-agenda',      label: 'Today\'s Agenda',       Component: TodayAgendaWidget,      width: 'third',   needs: ['calendarAgenda'], defaultH: 4, gate: (s) => (s.calendarAgenda?.accountCount ?? 0) > 0 },
-  { id: 'on-this-day',       label: 'On This Day',           Component: OnThisDayWidget,        width: 'third',   needs: ['brainOnThisDay'], defaultH: 4, gate: (s) => (s.brainOnThisDay?.total ?? 0) > 0 },
-  { id: 'open-threads',      label: 'Open Threads',          Component: OpenThreadsWidget,      width: 'third',   defaultH: 4 },
-  { id: 'autofix-metrics',   label: 'Auto-Fix Telemetry',    Component: AutoFixMetricsWidget,   width: 'quarter', defaultH: 5 },
-  { id: 'creative-in-progress', label: 'Continue (creative projects)', Component: CreativeInProgressWidget, width: 'full', defaultH: 9 },
+  { id: 'decision-log',      label: 'Decision Log',          Component: DecisionLogWidget,      width: 'quarter', defaultH: 4, domain: 'cos' },
+  { id: 'feeds',             label: 'Feeds Digest',          Component: FeedsWidget,            width: 'quarter', domain: 'brain', needs: ['feeds'], defaultH: 4, gate: (s) => (s.feeds?.totalFeeds ?? 0) > 0 },
+  { id: 'meatspace-streak',  label: 'Health Logging Streak', Component: MeatSpaceStreakWidget,  width: 'third',   feature: 'health', domain: 'health', needs: ['meatspaceLogging'], defaultH: 4, gate: (s) => (s.meatspaceLogging?.totalLogged ?? 0) > 0 },
+  { id: 'today-agenda',      label: 'Today\'s Agenda',       Component: TodayAgendaWidget,      width: 'third',   domain: 'calendar', needs: ['calendarAgenda'], defaultH: 4, gate: (s) => (s.calendarAgenda?.accountCount ?? 0) > 0 },
+  { id: 'on-this-day',       label: 'On This Day',           Component: OnThisDayWidget,        width: 'third',   domain: 'brain', needs: ['brainOnThisDay'], defaultH: 4, gate: (s) => (s.brainOnThisDay?.total ?? 0) > 0 },
+  { id: 'open-threads',      label: 'Open Threads',          Component: OpenThreadsWidget,      width: 'third',   defaultH: 4, domain: 'brain' },
+  { id: 'autofix-metrics',   label: 'Auto-Fix Telemetry',    Component: AutoFixMetricsWidget,   width: 'quarter', defaultH: 5, domain: 'cos' },
+  { id: 'creative-in-progress', label: 'Continue (creative projects)', Component: CreativeInProgressWidget, width: 'full', defaultH: 9, domain: 'create' },
   { id: 'active-processing', label: 'Active Processing',     Component: ActiveProcessingWidget, width: 'half',    defaultH: 5 },
 ];
 

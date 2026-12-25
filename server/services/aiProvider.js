@@ -366,6 +366,9 @@ const reportedResetsAt = (readiness) => {
  * Pass `op` + `opLabel` to surface live status toasts in the UI via the
  * `ai:status` Socket.IO channel. The op slug groups all phase events under
  * one toast id so "loading model → calling → done" updates the same toast.
+ * Calls omitting either `op` or `opLabel` stay `silent: true` (telemetry only).
+ * Pass `localOnly: true` when the caller renders its own inline status from
+ * `ai:status` and should never open global toasts.
  *
  * Pass `source`, the run-record tag for this call site (`'goal-check-in'`,
  * `'taste-summary'`). It labels the run on the Runs page and is the key the
@@ -482,7 +485,7 @@ const DEFAULT_RUN_SOURCE = 'provider-text';
 
 async function callProviderAISimpleImpl(provider, model, prompt, options) {
   const {
-    temperature = 0.3, max_tokens = 1000, op, opLabel, appId, workspacePath,
+    temperature = 0.3, max_tokens = 1000, op, opLabel, localOnly = false, appId, workspacePath,
     source = DEFAULT_RUN_SOURCE,
     persistContent = true,
     // A model that takes no thinking level ignores it.
@@ -515,11 +518,12 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
   const stamped = () => (isCreativeRunSource(source) ? withCreativeLatitude(prompt) : prompt);
   let timeout = provider.timeout || DEFAULT_PROVIDER_TIMEOUT_MS;
 
-  // Always emit status events (server logs + UI toasts) for AI calls. Callers
-  // can pass `op` to give the toast a meaningful label; otherwise it's labeled
-  // generically by provider+model so the user still sees model loads etc.
-  const effectiveOp = op || `ai-call:${provider.id}`;
-  const effectiveLabel = opLabel || `Calling ${provider.name || provider.id}…`;
+  // Always emit status events (server logs + `ai:status` telemetry) for AI calls.
+  // Only calls with both an explicit `op` and plain-language `opLabel` are marked
+  // non-silent for the global toast stack; unnamed calls stay `silent: true`.
+  const hasExplicitOp = Boolean(op?.trim() && opLabel?.trim());
+  const effectiveOp = op?.trim() || `ai-call:${provider.id}`;
+  const effectiveLabel = opLabel?.trim() || `Calling ${provider.name || provider.id}…`;
   const statusOp = __statusOp ?? startAIOp({
     op: effectiveOp,
     label: effectiveLabel,
@@ -528,7 +532,8 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
     model,
     appId,
     workspacePath,
-    silent: !op
+    localOnly: !!localOnly,
+    silent: !hasExplicitOp
   });
 
   const doneLabel = effectiveLabel.replace(/…$/, '');

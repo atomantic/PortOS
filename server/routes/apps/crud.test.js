@@ -363,6 +363,65 @@ describe('Apps CRUD Routes', () => {
       expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
     });
 
+    it('returns the metadata projection without invoking PM2 enrichment and preserves host-control filtering', async () => {
+      const mockApps = [
+        {
+          id: 'app-001', name: 'Test App', icon: 'package', type: 'express',
+          repoPath: '/example/app', pm2ProcessNames: ['test-app'],
+          processes: [{ name: 'test-app', ports: { ui: 5555 } }],
+          buildCommand: 'example build',
+        },
+        {
+          id: 'app-002', name: 'Native App', icon: 'smartphone', type: 'ios-native',
+          repoPath: '/example/ios', pm2ProcessNames: [],
+        },
+      ];
+      appsService.getAllApps.mockResolvedValue(mockApps);
+
+      const response = await request(app).get('/api/apps?view=metadata');
+      expect(response.status).toBe(200);
+      expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
+      expect(response.body[0]).toMatchObject({
+        id: 'app-001', name: 'Test App', uiPort: 5555, buildCommand: 'example build',
+      });
+      expect(response.body[0]).not.toHaveProperty('overallStatus');
+      expect(response.body[1]).toMatchObject({ id: 'app-002', overallStatus: 'n/a' });
+
+      const remoteResponse = await callRoute(app, ['get', '/api/apps?view=metadata'], { Authorization: 'Bearer mv1_example' });
+      expect(remoteResponse.status).toBe(200);
+      expect(remoteResponse.body[0]).not.toHaveProperty('repoPath');
+      expect(remoteResponse.body[0]).not.toHaveProperty('buildCommand');
+      expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
+    });
+
+    it('returns live PM2 status from GET /api/apps/status and preserves absent-vs-empty degradation', async () => {
+      const mockApps = [
+        { id: 'app-001', name: 'Test App', type: 'express', pm2ProcessNames: ['test-app'], processes: [] },
+        { id: 'app-002', name: 'Native App', type: 'ios-native', pm2ProcessNames: [] },
+      ];
+      appsService.getAllApps.mockResolvedValue(mockApps);
+
+      pm2Service.listProcessesStrict.mockResolvedValueOnce([{ name: 'test-app', status: 'online' }]);
+      const online = await request(app).get('/api/apps/status');
+      expect(online.status).toBe(200);
+      expect(pm2Service.listProcessesStrict).toHaveBeenCalledWith(null, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
+      expect(online.body).toEqual([
+        { id: 'app-001', overallStatus: 'online', pm2Status: { 'test-app': expect.objectContaining({ status: 'online' }) }, degraded: false },
+        { id: 'app-002', overallStatus: 'n/a', pm2Status: {}, degraded: false },
+      ]);
+
+      pm2Service.listProcessesStrict.mockResolvedValueOnce([]);
+      const empty = await request(app).get('/api/apps/status');
+      expect(empty.status).toBe(200);
+      expect(empty.body[0]).toMatchObject({ id: 'app-001', overallStatus: 'not_started', degraded: false });
+
+      pm2Service.listProcessesStrict.mockResolvedValueOnce(null);
+      const degraded = await request(app).get('/api/apps/status');
+      expect(degraded.status).toBe(200);
+      expect(degraded.body[0]).toMatchObject({ id: 'app-001', overallStatus: 'unknown', degraded: true });
+      expect(appsService.getAppById).not.toHaveBeenCalled();
+    });
+
     it('returns the PM2-backed probe projection without the enriched body', async () => {
       appsService.getAllApps.mockResolvedValue([{
         id: 'app-001', name: 'Test App', icon: 'package', type: 'express',
