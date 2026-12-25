@@ -8,13 +8,12 @@ import UnusedNote from './unused/UnusedNote';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from './AssetReferenceActions.jsx';
 import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
-import { historySourceDuration } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
-import { formatVideoDuration, loraDisplayName, mediaDisplayText } from './normalize';
-import { formatBytes, formatDateTime, formatDurationMs, formatDurationSec } from '../../lib/formatters';
+import { formatVideoDuration, loraDisplayName, mediaDisplayText, videoDisplayDuration } from './normalize';
+import { formatBytes, formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { tileAriaLabel } from './tileAriaLabel';
@@ -212,14 +211,14 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
             >
               {/* The hit target stays 44px; the disc is smaller so a favorite
                   doesn't cover the render the way a full circle did. */}
-              <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning/90 text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
+              <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
                 <Star className={`w-3.5 h-3.5 ${starred ? 'fill-current' : ''}`} />
               </span>
             </button>
           )}
           {rating && (
             <span
-              className={`pointer-events-auto p-1 rounded-full ${rating === 'good' ? 'bg-port-success/90 text-port-on-success' : 'bg-port-error/90 text-port-on-error'}`}
+              className={`pointer-events-auto p-1 rounded-full ${rating === 'good' ? 'bg-port-success text-port-on-success' : 'bg-port-error text-port-on-error'}`}
               title={rating === 'good' ? 'Rated good' : 'Rated bad'}
               role="img"
               aria-label={rating === 'good' ? 'Rated good' : 'Rated bad'}
@@ -229,7 +228,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           )}
           {hasNote && (
             <span
-              className="pointer-events-auto p-1 rounded-full bg-port-accent/80 text-port-on-accent"
+              className="pointer-events-auto p-1 rounded-full bg-port-accent text-port-on-accent"
               title="Has note"
               role="img"
               aria-label="Has note"
@@ -245,14 +244,14 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           them, and these badges are the only thing explaining "frame". */}
       <div className={`absolute right-1.5 flex flex-col items-end gap-0.5 pointer-events-none ${cornerControl ? 'top-10 pointer-coarse:top-14' : 'top-1.5'}`}>
         {[
-          item.verification?.verdict === 'pass' && { label: '✓ verified', cls: 'bg-port-success/80 text-port-on-success', title: item.verification.summary || 'Verified clean' },
-          item.verification?.verdict === 'fail' && { label: '⚠ defect', cls: 'bg-port-error/90 text-port-on-error', title: item.verification.summary || 'Defect detected' },
-          item.verification?.overridden && { label: 'override', cls: 'bg-port-accent-2/80 text-port-on-accent-2', title: item.verification.overrideNotes || 'Operator override' },
-          item.stitchedFrom && { label: 'stitched', cls: 'bg-port-success/80 text-port-on-success' },
-          item.upscaledFrom && { label: '2×', cls: 'bg-port-accent/80 text-port-on-accent' },
+          item.verification?.verdict === 'pass' && { label: '✓ verified', cls: 'bg-port-success text-port-on-success', title: item.verification.summary || 'Verified clean' },
+          item.verification?.verdict === 'fail' && { label: '⚠ defect', cls: 'bg-port-error text-port-on-error', title: item.verification.summary || 'Defect detected' },
+          item.verification?.overridden && { label: 'override', cls: 'bg-port-accent-2 text-port-on-accent-2', title: item.verification.overrideNotes || 'Operator override' },
+          item.stitchedFrom && { label: 'stitched', cls: 'bg-port-success text-port-on-success' },
+          item.upscaledFrom && { label: '2×', cls: 'bg-port-accent text-port-on-accent' },
           item.trimmedFrom && { label: 'trimmed', cls: 'bg-port-border text-port-text', title: 'Starts at a later frame of another clip' },
           item.handheldFrom && { label: 'handheld', cls: 'bg-port-border text-port-text', title: 'Another clip re-shot with handheld camera motion' },
-          item.extractedFromVideoId && { label: 'frame', cls: 'bg-port-warning/80 text-port-on-warning', title: 'Extracted from video' },
+          item.extractedFromVideoId && { label: 'frame', cls: 'bg-port-warning text-port-on-warning', title: 'Extracted from video' },
         ].filter(Boolean).map((b) => (
           <span key={b.label} title={b.title} className={`pointer-events-auto text-[9px] px-1 py-0.5 rounded ${b.cls}`}>{b.label}</span>
         ))}
@@ -264,10 +263,10 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
 function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
   const { modelId } = item;
   const madeAt = formatDateTime(item.createdAt, null);
-  const durationSec = isVideo ? historySourceDuration(item) : null;
+  const durationSec = isVideo ? videoDisplayDuration(item) : null;
   // Assembled cuts and uploads/downloads without frame metadata show their duration; generated clips keep frames/fps.
   const lengthChips = isAssembledVideo(item)
-    ? [durationSec != null && formatDurationSec(durationSec)]
+    ? [formatVideoDuration(durationSec)]
     : (item.numFrames || item.fps)
       ? [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
       : [formatVideoDuration(durationSec)];

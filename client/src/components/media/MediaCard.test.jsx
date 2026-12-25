@@ -503,6 +503,12 @@ describe('what tells two videos apart', () => {
 
     const longCard = render(<MediaCard item={longUpload} />);
     expect(longCard.container.textContent).toContain('2:05');
+    longCard.unmount();
+
+    const shortCut = normalizeVideo({ id: 'cut-short', filename: 'cut-short.mp4', prompt: 'Timeline: Short', modelId: 'timeline', durationSec: 0.5 });
+    const shortCutCard = render(<MediaCard item={shortCut} />);
+    expect(shortCutCard.container.textContent).toContain('0.5s');
+    expect(shortCutCard.container.textContent).not.toContain('0:00');
   });
 });
 

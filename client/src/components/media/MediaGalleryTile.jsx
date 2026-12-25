@@ -112,7 +112,7 @@ function MediaGalleryTile({
             aria-label={starred ? 'Unfavorite' : 'Favorite'}
             aria-pressed={starred}
           >
-            <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning/90 text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
               <Star className={`w-3.5 h-3.5 ${starred ? 'fill-current' : ''}`} />
             </span>
           </button>

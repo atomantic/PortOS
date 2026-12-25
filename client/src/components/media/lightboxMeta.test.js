@@ -11,11 +11,12 @@ describe('lightboxMeta', () => {
     expect(meta.some(([k]) => k === 'Duration')).toBe(false);
   });
 
-  it('includes Duration for videos with probed or frame-derived length and omits it when unknown', () => {
+  it('includes Duration for videos, preferring probed container length over frame-derived length, and omits it when unknown', () => {
     expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', durationSec: 0.04 }, true)).Duration).toBe('<0.1s');
     expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', durationSec: 2.34 }, true)).Duration).toBe('2.3s');
     expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', durationSec: 125 }, true)).Duration).toBe('2:05');
     expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', numFrames: 120, fps: 24 }, true)).Duration).toBe('5.0s');
+    expect(Object.fromEntries(buildLightboxMeta({ kind: 'video', durationSec: 6.4, numFrames: 120, fps: 24 }, true)).Duration).toBe('6.4s');
     expect(Object.fromEntries(buildLightboxMeta({ kind: 'video' }, true)).Duration).toBeUndefined();
   });
 

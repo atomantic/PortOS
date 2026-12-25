@@ -1,12 +1,18 @@
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import { normalizeVideoTiling } from '../../lib/videoTilingOptions';
 import { formatDurationSec } from '../../lib/formatters';
+import { historySourceDuration } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 
 /** Display text for a media card, tile or preview: an upload/download's title when it has no prompt, else its prompt. */
 export const mediaDisplayText = (item) => {
   const prompt = item?.prompt;
   return prompt === '(no prompt)' && item?.title ? item.title : prompt;
 };
+
+/** Display length for a video: probed container duration (includes audio tails) when present, else frame-derived length. */
+export const videoDisplayDuration = (item) => (
+  Number.isFinite(item?.durationSec) && item.durationSec > 0 ? item.durationSec : historySourceDuration(item)
+);
 
 /** Human-readable clip length: tenths of a second under a minute (with <0.1s for sub-0.05s clips), M:SS at a minute or longer. */
 export const formatVideoDuration = (seconds) => {
