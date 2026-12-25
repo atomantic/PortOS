@@ -301,37 +301,42 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.devtools.video-download', path: '/devtools/video-download', label: 'Video Downloader', section: 'Dev Tools', navGroup: 'Utilities' },
   { id: 'nav.workspace-contexts', path: '/workspace-contexts', label: 'Workspaces', section: 'Dev Tools', navGroup: 'Developer' },
 
-  // Digital Twin's 19 sections render as five groups in-page — Profile,
+  // Digital Twin's 16 sections render as five groups in-page — Profile,
   // Sources, Assessment, Presence, Legacy — driven directly by `navGroup`.
-  // Each section keeps its own entry so ⌘K and voice still address it directly;
-  // the grouping shows up here as a `keywords` group tag on every section plus a
-  // `twin-<group>` alias on one member of each group, so "twin sources" lands
-  // somewhere sensible without adding a group-only path that no route serves.
+  // Secondary tabs nest under `/digital-twin/overview` in the Identity sidebar
+  // (`parentPath`) while every active section keeps its own entry so ⌘K and
+  // voice still address it directly; the grouping shows up here as a `keywords`
+  // group tag on every section plus a `twin-<group>` alias on one member of each
+  // group, so "twin sources" lands somewhere sensible without adding a
+  // group-only path that no route serves.
   // Declaration order below is the page's tab order, which runs group by group
   // (Profile → Sources → Assessment → Presence → Legacy).
   { id: 'nav.twin.overview', path: '/digital-twin/overview', label: 'Overview', section: 'Identity', tabGroup: 'digital-twin', tabId: 'overview', navGroup: 'Profile' },
-  { id: 'nav.twin.identity', path: '/digital-twin/identity', label: 'Identity', section: 'Identity', tabGroup: 'digital-twin', tabId: 'identity', navGroup: 'Profile' },
-  { id: 'nav.twin.personas', path: '/digital-twin/personas', label: 'Personas', section: 'Identity', tabGroup: 'digital-twin', tabId: 'personas', navGroup: 'Profile' },
-  { id: 'nav.twin.goals', path: '/digital-twin/goals', label: 'Twin Goals', section: 'Identity', tabGroup: 'digital-twin', tabId: 'goals', tabLabel: 'Goals', navGroup: 'Profile' },
-  { id: 'nav.twin.taste', path: '/digital-twin/taste', label: 'Taste', section: 'Identity', tabGroup: 'digital-twin', tabId: 'taste', navGroup: 'Profile', previousPaths: ['/insights/taste-identity'] },
-  { id: 'nav.twin.documents', path: '/digital-twin/documents', label: 'Documents', section: 'Identity', tabGroup: 'digital-twin', tabId: 'documents', navGroup: 'Sources' },
-  { id: 'nav.twin.import', path: '/digital-twin/import', label: 'Import', section: 'Identity', tabGroup: 'digital-twin', tabId: 'import', navGroup: 'Sources' },
-  { id: 'nav.twin.accounts', path: '/digital-twin/accounts', label: 'Accounts', section: 'Identity', tabGroup: 'digital-twin', tabId: 'accounts', navGroup: 'Sources' },
-  { id: 'nav.twin.interview', path: '/digital-twin/interview', label: 'Interview', section: 'Identity', tabGroup: 'digital-twin', tabId: 'interview', navGroup: 'Sources' },
-  { id: 'nav.twin.autobiography', path: '/digital-twin/autobiography', label: 'Autobiography', section: 'Identity', feature: 'autobiography', tabGroup: 'digital-twin', tabId: 'autobiography', navGroup: 'Sources' },
-  { id: 'nav.twin.enrich', path: '/digital-twin/enrich', label: 'Enrich', section: 'Identity', tabGroup: 'digital-twin', tabId: 'enrich', navGroup: 'Sources' },
-  { id: 'nav.twin.test', path: '/digital-twin/test', label: 'Test', section: 'Identity', tabGroup: 'digital-twin', tabId: 'test', navGroup: 'Assessment' },
-  { id: 'nav.twin.personality', path: '/digital-twin/personality', label: 'Personality', section: 'Identity', tabGroup: 'digital-twin', tabId: 'personality', navGroup: 'Assessment' },
-  { id: 'nav.twin.voice', path: '/digital-twin/voice', label: 'Voice', section: 'Identity', tabGroup: 'digital-twin', tabId: 'voice', navGroup: 'Presence' },
-  { id: 'nav.twin.appearance', path: '/digital-twin/appearance', label: 'Appearance', section: 'Identity', tabGroup: 'digital-twin', tabId: 'appearance', navGroup: 'Presence' },
-  { id: 'nav.twin.avatar-bio', path: '/digital-twin/avatar-bio', label: 'Avatar Bio', section: 'Identity', tabGroup: 'digital-twin', tabId: 'avatar-bio', navGroup: 'Presence' },
-  { id: 'nav.twin.export', path: '/digital-twin/export', label: 'Export', section: 'Identity', tabGroup: 'digital-twin', tabId: 'export', navGroup: 'Legacy' },
-  { id: 'nav.twin.legacy', path: '/digital-twin/legacy', label: 'Legacy Bundle', section: 'Identity', tabGroup: 'digital-twin', tabId: 'legacy', tabLabel: 'Legacy', navGroup: 'Legacy' },
-  { id: 'nav.twin.time-capsule', path: '/digital-twin/time-capsule', label: 'Time Capsule', section: 'Identity', tabGroup: 'digital-twin', tabId: 'time-capsule', navGroup: 'Legacy' },
+  { id: 'nav.twin.identity', path: '/digital-twin/identity', parentPath: '/digital-twin/overview', label: 'Identity', section: 'Identity', tabGroup: 'digital-twin', tabId: 'identity', navGroup: 'Profile' },
+  { id: 'nav.twin.personas', path: '/digital-twin/personas', parentPath: '/digital-twin/overview', label: 'Personas', section: 'Identity', tabGroup: 'digital-twin', tabId: 'personas', navGroup: 'Profile' },
+  { id: 'nav.twin.taste', path: '/digital-twin/taste', parentPath: '/digital-twin/overview', label: 'Taste', section: 'Identity', tabGroup: 'digital-twin', tabId: 'taste', navGroup: 'Profile', previousPaths: ['/insights/taste-identity'] },
+  { id: 'nav.twin.documents', path: '/digital-twin/documents', parentPath: '/digital-twin/overview', label: 'Documents', section: 'Identity', tabGroup: 'digital-twin', tabId: 'documents', navGroup: 'Sources' },
+  { id: 'nav.twin.import', path: '/digital-twin/import', parentPath: '/digital-twin/overview', label: 'Import', section: 'Identity', tabGroup: 'digital-twin', tabId: 'import', navGroup: 'Sources' },
+  { id: 'nav.twin.accounts', path: '/digital-twin/accounts', parentPath: '/digital-twin/overview', label: 'Accounts', section: 'Identity', tabGroup: 'digital-twin', tabId: 'accounts', navGroup: 'Sources' },
+  { id: 'nav.twin.interview', path: '/digital-twin/interview', parentPath: '/digital-twin/overview', label: 'Interview', section: 'Identity', tabGroup: 'digital-twin', tabId: 'interview', navGroup: 'Sources' },
+  { id: 'nav.twin.autobiography', path: '/digital-twin/autobiography', parentPath: '/digital-twin/overview', label: 'Autobiography', section: 'Identity', feature: 'autobiography', tabGroup: 'digital-twin', tabId: 'autobiography', navGroup: 'Sources' },
+  { id: 'nav.twin.enrich', path: '/digital-twin/enrich', parentPath: '/digital-twin/overview', label: 'Enrich', section: 'Identity', tabGroup: 'digital-twin', tabId: 'enrich', navGroup: 'Sources' },
+  { id: 'nav.twin.test', path: '/digital-twin/test', parentPath: '/digital-twin/overview', label: 'Test', section: 'Identity', tabGroup: 'digital-twin', tabId: 'test', navGroup: 'Assessment' },
+  { id: 'nav.twin.personality', path: '/digital-twin/personality', parentPath: '/digital-twin/overview', label: 'Personality', section: 'Identity', tabGroup: 'digital-twin', tabId: 'personality', navGroup: 'Assessment' },
+  { id: 'nav.twin.voice', path: '/digital-twin/voice', parentPath: '/digital-twin/overview', label: 'Communication Style', section: 'Identity', tabGroup: 'digital-twin', tabId: 'voice', navGroup: 'Presence' },
+  { id: 'nav.twin.appearance', path: '/digital-twin/appearance', parentPath: '/digital-twin/overview', label: 'Appearance', section: 'Identity', tabGroup: 'digital-twin', tabId: 'appearance', navGroup: 'Presence' },
+  { id: 'nav.twin.avatar-bio', path: '/digital-twin/avatar-bio', parentPath: '/digital-twin/overview', label: 'Avatar Bio', section: 'Identity', tabGroup: 'digital-twin', tabId: 'avatar-bio', navGroup: 'Presence' },
+  { id: 'nav.twin.export', path: '/digital-twin/export', parentPath: '/digital-twin/overview', label: 'Export & Archive', section: 'Identity', tabGroup: 'digital-twin', tabId: 'export', navGroup: 'Legacy' },
+  // Consolidated into Export & Archive (/digital-twin/export) via its inline mode switcher.
+  // Opaque ids stay stable for saved palette history and voice/⌘K search.
+  { id: 'nav.twin.legacy', path: '/digital-twin/export?mode=legacy', label: 'Legacy Bundle', section: 'Identity', previousPaths: ['/digital-twin/legacy'] },
+  { id: 'nav.twin.time-capsule', path: '/digital-twin/export?mode=time-capsule', label: 'Time Capsule', section: 'Identity', previousPaths: ['/digital-twin/time-capsule'] },
   { id: 'nav.ask', path: '/ask', label: 'Ask Yourself', section: 'Identity' },
   { id: 'nav.character', path: '/character', label: 'Character', section: 'Identity' },
   { id: 'nav.goals', path: '/goals/list', label: 'Goals', section: 'Goals', tabGroup: 'goals', tabId: 'list', tabLabel: 'List' },
   { id: 'nav.goals.tree', path: '/goals/tree', label: 'Goals Tree', section: 'Goals', tabGroup: 'goals', tabId: 'tree', tabLabel: 'Tree' },
+  // Moved from Digital Twin into Goals; id stays `nav.twin.goals` so saved palette history stays intact.
+  { id: 'nav.twin.goals', path: '/goals/longevity', label: 'Longevity', section: 'Goals', tabGroup: 'goals', tabId: 'longevity', tabLabel: 'Longevity', previousPaths: ['/digital-twin/goals'] },
   { id: 'nav.insights', path: '/insights/overview', label: 'Insights', section: 'Identity', tabGroup: 'insights', tabId: 'overview', tabLabel: 'Overview' },
   { id: 'nav.insights.genome-health', path: '/insights/genome-health', parentPath: '/insights/overview', label: 'Genome-Health', section: 'Identity', feature: 'health', tabGroup: 'insights', tabId: 'genome-health' },
   { id: 'nav.insights.cross-domain', path: '/insights/cross-domain', parentPath: '/insights/overview', label: 'Cross-Domain Patterns', section: 'Identity', tabGroup: 'insights', tabId: 'cross-domain' },

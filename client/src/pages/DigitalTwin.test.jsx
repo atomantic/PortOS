@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
-import { readGroupedTabs } from '../test/groupedTabs.js';
+import { openGroupedTab, readGroupedTabs } from '../test/groupedTabs.js';
 
 const api = vi.hoisted(() => ({
   getDigitalTwinStatus: vi.fn(),
@@ -99,7 +99,8 @@ describe('Digital Twin section tabs', () => {
     const nav = screen.getByRole('navigation', { name: 'Digital Twin sections' });
     const navQueries = within(nav);
     expect(navQueries.queryByRole('tablist')).toBeNull();
-    expect(readGroupedTabs(nav).map(([name]) => name)).toEqual(['Profile', 'Sources', 'Assessment', 'Presence', 'Legacy']);
+    const grouped = Object.fromEntries(readGroupedTabs(nav));
+    expect(Object.keys(grouped)).toEqual(['Profile', 'Sources', 'Assessment', 'Presence', 'Legacy']);
     const overview = navQueries.getByRole('link', { name: 'Overview', current: 'page' });
     expect(overview).toHaveAttribute('href', '/digital-twin/overview');
     expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([overview]);
@@ -110,5 +111,12 @@ describe('Digital Twin section tabs', () => {
       'Profile', 'Sources', 'Assessment', 'Presence', 'Legacy',
     ]);
     expect(select).toHaveValue('overview');
+    // Consolidated tabs: Communication Style replaces Voice, Export & Archive merges Legacy/Time Capsule, Goals moved to /goals/longevity.
+    expect(grouped.Profile).not.toContain('Goals');
+    expect(grouped.Presence).toContain('Communication Style');
+    expect(grouped.Presence).not.toContain('Voice');
+    expect(grouped.Legacy).toEqual(['Export & Archive']);
+    expect(openGroupedTab(nav, 'Communication Style')).toHaveAttribute('href', '/digital-twin/voice');
+    expect(openGroupedTab(nav, 'Export & Archive')).toHaveAttribute('href', '/digital-twin/export');
   });
 });

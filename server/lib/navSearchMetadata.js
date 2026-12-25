@@ -197,7 +197,6 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.twin.overview': { aliases: ['twin-profile', 'digital-twin', 'twin'], keywords: ['profile'] },
   'nav.twin.identity': { aliases: ['twin-identity', 'identity'], keywords: ['profile'] },
   'nav.twin.personas': { aliases: ['twin-personas', 'personas', 'persona'], keywords: ['profile', 'context', 'professional', 'casual', 'voice', 'mode'] },
-  'nav.twin.goals': { aliases: ['twin-goals'], keywords: ['profile'] },
   'nav.twin.taste': { aliases: ['twin-taste', 'taste-identity', 'insights-taste-identity'], keywords: ['profile', 'preferences', 'aesthetic'] },
   'nav.twin.documents': { aliases: ['twin-sources', 'twin-documents'], keywords: ['sources'] },
   'nav.twin.import': { aliases: ['twin-import'], keywords: ['sources'] },
@@ -207,16 +206,17 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.twin.enrich': { aliases: ['twin-enrich'], keywords: ['sources'] },
   'nav.twin.test': { aliases: ['twin-assessment', 'twin-test'], keywords: ['assessment'] },
   'nav.twin.personality': { aliases: ['twin-personality', 'personality', 'model-personality'], keywords: ['assessment', 'llm', 'model', 'traits', 'radar', 'alignment', 'self-profile', 'compare', 'sycophancy'] },
-  'nav.twin.voice': { aliases: ['twin-presence', 'twin-voice', 'voice-style', 'spoken-written'], keywords: ['presence', 'speech', 'spoken', 'written', 'transcript', 'style', 'comparison', 'communication'] },
+  'nav.twin.voice': { aliases: ['twin-presence', 'communication-style', 'twin-voice', 'voice-style', 'spoken-written'], keywords: ['presence', 'speech', 'spoken', 'written', 'transcript', 'style', 'comparison', 'communication'] },
   'nav.twin.appearance': { aliases: ['twin-appearance', 'appearance', 'photo'], keywords: ['presence', 'image', 'photo', 'vision', 'face', 'identity', 'presentation', 'look', 'avatar'] },
   'nav.twin.avatar-bio': { aliases: ['avatar-bio', 'twin-avatar-bio', 'avatar', 'live-avatar'], keywords: ['presence', 'heygen', 'tavus', 'simli', 'elevenlabs', 'persona', 'bio', 'voice', 'live avatar', 'who i am', 'how i speak', 'what i know'] },
-  'nav.twin.export': { aliases: ['twin-export'], keywords: ['legacy'] },
-  'nav.twin.legacy': { aliases: ['twin-legacy', 'legacy-export', 'legacy-bundle', 'legacy'], keywords: ['legacy', 'bundle', 'backup', 'portable', 'pdf', 'archive', 'time capsule', 'export'] },
-  'nav.twin.time-capsule': { aliases: ['time-capsule', 'twin-time-capsule', 'capsule'], keywords: ['legacy', 'archive', 'snapshot'] },
+  'nav.twin.export': { aliases: ['twin-export', 'export-archive'], keywords: ['legacy', 'archive', 'prompt'] },
+  'nav.twin.legacy': { aliases: ['twin-legacy', 'digital-twin-legacy', 'legacy-export', 'legacy-bundle', 'legacy'], keywords: ['legacy', 'bundle', 'backup', 'portable', 'pdf', 'archive', 'time capsule', 'export'] },
+  'nav.twin.time-capsule': { aliases: ['time-capsule', 'twin-time-capsule', 'digital-twin-time-capsule', 'capsule'], keywords: ['legacy', 'archive', 'snapshot'] },
   'nav.ask': { aliases: ['ask', 'ask-yourself', 'twin-chat'], keywords: ['chat', 'twin', 'conversation', 'advise', 'draft'] },
   'nav.character': { aliases: ['character'] },
   'nav.goals': { aliases: ['goals'] },
   'nav.goals.tree': { aliases: ['goals-tree', 'goal-tree'], keywords: ['hierarchy', 'decomposition', 'subgoals', 'breakdown'] },
+  'nav.twin.goals': { aliases: ['twin-goals', 'digital-twin-goals', 'longevity', 'goals-longevity'], keywords: ['goals', 'life expectancy', 'birth date', 'genome', 'mortality'] },
   'nav.insights': { aliases: ['insights'] },
   'nav.insights.genome-health': { aliases: ['genome-health', 'insights-genome-health'], keywords: ['genome', 'dna', 'health', 'longevity', 'genetic'] },
   'nav.insights.cross-domain': { aliases: ['cross-domain', 'insights-cross-domain', 'cross-domain-patterns'], keywords: ['cross domain', 'patterns', 'correlations', 'connections'] },
@@ -400,7 +400,7 @@ export const resolveNavCommand = (input) => {
     return { path, matched: exactAlias, command };
   }
 
-  // Section-alias + subpath ("digital twin goals" -> /digital-twin/goals).
+  // Section-alias + subpath ("digital twin identity" -> /digital-twin/identity).
   // Runs before the prefix tier so the section alias doesn't hijack the page.
   // Applies only to section-root aliases whose segment matches the alias, keeping
   // the longest matching prefix when multiple section aliases qualify.

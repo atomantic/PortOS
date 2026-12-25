@@ -9,6 +9,7 @@ import {
   Film,
   Music,
   MessageSquare,
+  MessageSquareText,
   Brain,
   Palette,
   Clock,
@@ -24,12 +25,8 @@ import {
   Fingerprint,
   Globe,
   PenLine,
-  Target,
-  Archive,
   Drama,
-  Mic,
   Camera,
-  Package,
   UserRound
 } from '../icons';
 import { getPageNavTabs } from '../../../../server/lib/navManifest.js';
@@ -37,15 +34,12 @@ import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
 
 // Icon per section id. The manifest (`tabGroup: 'digital-twin'`) owns
 // id/label/order/navGroup — this file owns only how each section looks.
-// The page-local "Goals"/"Legacy" labels (vs the manifest's "Twin Goals"/
-// "Legacy Bundle", which need the qualifier to be unambiguous in ⌘K) come from
-// the manifest's `tabLabel`. Throws at import time on drift.
+// Throws at import time on drift.
 const TAB_PRESENTATION = {
   // Profile
   overview: { icon: Heart },
   identity: { icon: Fingerprint },
   personas: { icon: Drama },
-  goals: { icon: Target },
   taste: { icon: Palette },
   // Sources
   documents: { icon: FileText },
@@ -58,13 +52,11 @@ const TAB_PRESENTATION = {
   test: { icon: CheckCircle },
   personality: { icon: Brain },
   // Presence
-  voice: { icon: Mic },
+  voice: { icon: MessageSquareText },
   appearance: { icon: Camera },
   'avatar-bio': { icon: UserRound },
   // Legacy
   export: { icon: Download },
-  legacy: { icon: Package },
-  'time-capsule': { icon: Archive },
 };
 
 export const TABS = buildPageNavTabs(getPageNavTabs('digital-twin'), TAB_PRESENTATION, 'Digital Twin');

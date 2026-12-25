@@ -73,6 +73,7 @@ const ListTodo = lazyNavIcon('ListTodo');
 const Lock = lazyNavIcon('Lock');
 const MessageCircle = lazyNavIcon('MessageCircle');
 const MessageSquare = lazyNavIcon('MessageSquare');
+const MessageSquareText = lazyNavIcon('MessageSquareText');
 const Mic = lazyNavIcon('Mic');
 const Mountain = lazyNavIcon('Mountain');
 const Music = lazyNavIcon('Music');
@@ -270,6 +271,7 @@ export const NAV_PRESENTATION = {
   '/workspace-contexts': { icon: Layers },
   '/goals/list': { icon: Target },
   '/goals/tree': { icon: Network },
+  '/goals/longevity': { icon: Activity },
   '/meatspace/age': { icon: Clock },
   '/meatspace/alcohol': { icon: Activity },
   '/meatspace/blood': { icon: HeartPulse },
@@ -332,7 +334,6 @@ export const NAV_PRESENTATION = {
   '/digital-twin/documents': { icon: FileText },
   '/digital-twin/enrich': { icon: Sparkles },
   '/digital-twin/export': { icon: Download },
-  '/digital-twin/goals': { icon: Target },
   '/digital-twin/identity': { icon: Fingerprint },
   '/digital-twin/import': { icon: Upload },
   '/insights/overview': { icon: Lightbulb },
@@ -341,7 +342,6 @@ export const NAV_PRESENTATION = {
   '/insights/goal-scorecard': { icon: Target },
   '/insights/portos-metrics': { icon: Gauge },
   '/digital-twin/interview': { icon: MessageSquare },
-  '/digital-twin/legacy': { icon: Package },
   '/digital-twin/overview': { icon: Heart },
   '/digital-twin/personality': { icon: Brain },
   '/digital-twin/personas': { icon: Drama },
@@ -352,8 +352,7 @@ export const NAV_PRESENTATION = {
   '/privacy/brokers': { icon: ShieldCheck },
   '/digital-twin/taste': { icon: Palette },
   '/digital-twin/test': { icon: CheckCircle },
-  '/digital-twin/time-capsule': { icon: Archive },
-  '/digital-twin/voice': { icon: Mic },
+  '/digital-twin/voice': { icon: MessageSquareText },
   '/post/config': { icon: Settings },
   '/post/explore': { icon: Compass },
   '/post/history': { icon: History },

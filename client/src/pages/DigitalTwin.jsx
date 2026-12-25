@@ -15,8 +15,9 @@ import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 
 import { TABS, getHealthColor, getHealthLabel } from '../components/digital-twin/constants';
 
-// Lazy-load tab bodies so opening any one tab doesn't pull in all 17 — a user
-// typically views 1–2 of them. The page itself is already a lazy route chunk.
+// Lazy-load tab bodies so opening any one tab doesn't pull in unused archival
+// or analysis bundles — a user typically views 1–2 sections per visit. The
+// page itself is already a lazy route chunk.
 const OverviewTab = lazyWithReload(() => import('../components/digital-twin/tabs/OverviewTab'));
 const DocumentsTab = lazyWithReload(() => import('../components/digital-twin/tabs/DocumentsTab'));
 const TestTab = lazyWithReload(() => import('../components/digital-twin/tabs/TestTab'));
@@ -29,13 +30,10 @@ const VoiceStyleTab = lazyWithReload(() => import('../components/digital-twin/ta
 const AppearanceTab = lazyWithReload(() => import('../components/digital-twin/tabs/AppearanceTab'));
 const IdentityTab = lazyWithReload(() => import('../components/digital-twin/tabs/IdentityTab'));
 const PersonasTab = lazyWithReload(() => import('../components/digital-twin/tabs/PersonasTab'));
-const GoalsTab = lazyWithReload(() => import('../components/digital-twin/tabs/GoalsTab'));
 const AutobiographyTab = lazyWithReload(() => import('../components/digital-twin/tabs/AutobiographyTab'));
 const ImportTab = lazyWithReload(() => import('../components/digital-twin/tabs/ImportTab'));
 const AvatarBioTab = lazyWithReload(() => import('../components/digital-twin/tabs/AvatarBioTab'));
-const ExportTab = lazyWithReload(() => import('../components/digital-twin/tabs/ExportTab'));
-const LegacyExportTab = lazyWithReload(() => import('../components/digital-twin/tabs/LegacyExportTab'));
-const TimeCapsuleTab = lazyWithReload(() => import('../components/digital-twin/tabs/TimeCapsuleTab'));
+const ExportArchiveTab = lazyWithReload(() => import('../components/digital-twin/tabs/ExportArchiveTab'));
 
 const SNAPSHOT_EVENTS = ['digital-twin:changed'];
 
@@ -92,8 +90,6 @@ export default function DigitalTwin() {
         return <IdentityTab onRefresh={refetch} />;
       case 'personas':
         return <PersonasTab onRefresh={refetch} />;
-      case 'goals':
-        return <GoalsTab onRefresh={refetch} />;
       case 'interview':
         return <InterviewTab onRefresh={refetch} />;
       case 'voice':
@@ -107,11 +103,7 @@ export default function DigitalTwin() {
       case 'avatar-bio':
         return <AvatarBioTab />;
       case 'export':
-        return <ExportTab onRefresh={refetch} />;
-      case 'legacy':
-        return <LegacyExportTab />;
-      case 'time-capsule':
-        return <TimeCapsuleTab onRefresh={refetch} />;
+        return <ExportArchiveTab onRefresh={refetch} />;
       default:
         return <OverviewTab status={status} settings={settings} onRefresh={refetch} onSettingsChange={handleSettingsChange} />;
     }
