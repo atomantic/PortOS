@@ -778,7 +778,7 @@ describe('reviewQueue.buildQueue', () => {
     expect(askRows[0]).toMatchObject({ required: false, isRecommendation: true });
   });
 
-  it('surfaces drafts and CoS approvals from their producers', async () => {
+  it('surfaces drafts and Chief of Staff approvals from their producers', async () => {
     cosTaskStore.getCosApprovalView.mockResolvedValue({ awaitingApproval: [{ id: 'sys-1', description: 'approve me', priority: 'HIGH', createdAt: '2026-06-03T09:00:00.000Z' }] });
     // The producer pushes a multi-status filter down to listDrafts, so the mock
     // honors it the way the real implementation does (drops the 'sent' draft).
@@ -792,7 +792,12 @@ describe('reviewQueue.buildQueue', () => {
     });
     const queue = await buildQueue();
     expect(messageDrafts.listDrafts).toHaveBeenCalledWith({ status: ['draft', 'pending_review'] });
-    expect(queue.items.find(i => i.id === 'cos:sys-1')).toMatchObject({ severity: 'high', drillTo: '/cos/tasks' });
+    expect(queue.items.find(i => i.id === 'cos:sys-1')).toMatchObject({
+      sourceLabel: 'Chief of Staff approvals',
+      title: 'Chief of Staff task pending approval',
+      severity: 'high',
+      drillTo: '/cos/tasks'
+    });
     const draftRows = queue.items.filter(i => i.source === 'drafts');
     expect(draftRows).toHaveLength(1);
     expect(draftRows[0].id).toBe('drafts:d1');

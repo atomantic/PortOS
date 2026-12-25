@@ -23,6 +23,7 @@ import { isTerminalThreadStatus, threadNextLine } from '../lib/brainThreads.js';
 import { getSettings } from './settings.js';
 import { getAppById } from './apps.js';
 import { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
+import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 
 // Producers are read with a bounded upper limit. The queue reports a lower
 // bound, rather than pretending that a full count is known, when a producer
@@ -374,7 +375,7 @@ const PRODUCERS = [
   },
   {
     source: 'cos',
-    label: 'CoS approvals',
+    label: `${WORKSPACES.chiefOfStaff.label} approvals`,
     drillTo: '/cos/tasks',
     actionLabel: 'Approve',
     // approveTask resolves to an `{ error }` object (not a throw) when the task
@@ -395,7 +396,7 @@ const PRODUCERS = [
       const priority = ['HIGH', 'MEDIUM', 'LOW'].includes(task.priority) ? task.priority : null;
       return {
         id: `cos:${task.id}`,
-        title: 'CoS task pending approval',
+        title: `${WORKSPACES.chiefOfStaff.label} task pending approval`,
         summary: (task.description || '').slice(0, 200),
         timestamp: task.createdAt || null,
         severity: task.priority === 'HIGH' ? 'high' : 'normal',
