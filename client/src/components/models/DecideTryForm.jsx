@@ -2,6 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
+import { LOCAL_MODEL_ENGINES, LOCAL_MODEL_HELP } from '../../../../server/lib/ui/copyGlossary.js';
 import { decide } from '../../services/apiLocalLlm.js';
 import { classifierControlsLink } from './decisionClassifierLinks.js';
 
@@ -85,8 +86,8 @@ export default function DecideTryForm({ availability }) {
             <label htmlFor="decide-profile" className="mb-1 block text-xs text-gray-300">Profile</label>
             <select id="decide-profile" value={profile} onChange={edit(setProfile)} disabled={busy}
               className="min-h-[40px] rounded border border-port-border bg-port-bg px-2 text-sm text-white disabled:opacity-50">
-              <option value="accurate">Accurate: Jev only</option>
-              <option value="fast">Fast: Laya-MLX first, quicker and less accurate</option>
+              <option value="accurate">Accurate: {LOCAL_MODEL_ENGINES.jev.name} only</option>
+              <option value="fast">Fast: {LOCAL_MODEL_ENGINES['laya-mlx'].name} first, quicker and less accurate</option>
             </select>
           </div>
           <label htmlFor="decide-untrusted" className="flex min-h-[40px] items-center gap-2 text-xs text-gray-300">
@@ -103,8 +104,8 @@ export default function DecideTryForm({ availability }) {
           {missing && (
             <p className="min-w-0 break-words text-xs text-port-warning">{missing}
               {answering.code !== 'classifiers-disabled' && <>
-                {' '}<Link to={JEV_SETUP_PATH} className="underline">Set up or repair Jev</Link>
-                {offerLaya && <> or <Link to={LAYA_PATH} className="underline">Laya-MLX</Link></>}.
+                {' '}<Link to={JEV_SETUP_PATH} className="underline">Set up or repair {LOCAL_MODEL_ENGINES.jev.name}</Link>
+                {offerLaya && <> or <Link to={LAYA_PATH} className="underline">{LOCAL_MODEL_ENGINES['laya-mlx'].name}</Link></>}.
               </>}
             </p>
           )}
@@ -130,7 +131,7 @@ export default function DecideTryForm({ availability }) {
             <p className="text-xs text-gray-400">Answered by {ENGINE_NAMES[result.engine] || result.engine} · margin {result.margin?.toFixed(3)} · confidence {result.confidence?.toFixed(3)}</p>
           </>
         )}
-        <p className="text-xs text-gray-500">Confidence is Jev’s entailment probability or Laya-MLX’s uncalibrated choice probability; the two are not comparable. Laya-MLX’s answer to a question nobody has evaluated is a weaker signal than Jev’s.</p>
+        <p className="text-xs text-gray-500">{LOCAL_MODEL_HELP.compareConfidenceNote}</p>
       </div>
     </div>
   );

@@ -58,7 +58,7 @@ describe('PostTab config load', () => {
   ])('shows a retryable error on /post/%s instead of the loading sentence, then renders after retry', async (tab, testId, loadingText) => {
     getPostConfig.mockRejectedValueOnce(new Error('config down'));
     render(<MemoryRouter><PostTab tab={tab} /></MemoryRouter>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load POST configuration');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Brain Training configuration');
     expect(getPostConfig).toHaveBeenCalledWith({ silent: true });
     expect(screen.queryByText(loadingText)).toBeNull();
     expect(screen.queryByTestId(testId)).toBeNull();
@@ -84,7 +84,7 @@ it.each([
 ])('shows a retryable configuration error for %s mode %s', async (tab, subtab) => {
   getPostConfig.mockRejectedValueOnce(new Error('config down'));
   render(<MemoryRouter><PostTab tab={tab} subtab={subtab} /></MemoryRouter>);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load POST configuration — config down');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Brain Training configuration — config down');
   expect(getPostConfig).toHaveBeenLastCalledWith({ silent: true });
   // The trainer never opened, so its run did not start.
   expect(reportPostFunnelStep).not.toHaveBeenCalled();

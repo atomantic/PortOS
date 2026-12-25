@@ -11,6 +11,7 @@ import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { downloadMortalLoomRecovery, getMortalLoomStatus, importMortalLoom, previewMortalLoomRecovery, restoreMortalLoom } from '../../services/apiMortalLoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatBytes, formatDateTime } from '../../lib/formatters';
+import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 
 // The server reports a machine-readable `reason`; these are the ones worth
 // rewriting for a human. An evicted (iCloud-offloaded) store is deliberately
@@ -216,7 +217,7 @@ export function MortalLoomTab() {
         <div>
           <h3 className="text-lg font-semibold text-white mb-1">MortalLoom iCloud Sync</h3>
           <p className="text-sm text-gray-400">
-            Share Goals and Meatspace data with the MortalLoom iOS/macOS app. MortalLoom writes
+            Share Goals and {WORKSPACES.health.label} data with the MortalLoom iOS/macOS app. MortalLoom writes
             a canonical <code className="text-port-accent">MortalLoom.json</code> to its iCloud
             container &mdash; enabling this lets you view and edit supported records from either app.
           </p>
@@ -239,7 +240,7 @@ export function MortalLoomTab() {
             ariaLabel="MortalLoom sync"
           />
           <span className="basis-full sm:basis-auto text-xs text-gray-500">
-            When enabled, Goals and Meatspace views surface MortalLoom data.
+            When enabled, Goals and {WORKSPACES.health.label} views surface MortalLoom data.
           </span>
         </div>
 

@@ -6,6 +6,7 @@ import Pill from '../../ui/Pill';
 import { filterPracticeGroups, otherPostSections, PRACTICE_ENTRIES, TAG_LABELS } from './practiceCatalog';
 import { postIcon } from './postIcons';
 import { composedSessionDrillTypes } from './constants';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 // The rest of POST, minus this page — rendered as a quick-links row so the
 // Practice Library doubles as the section's table of contents.
@@ -72,7 +73,7 @@ export default function PracticeLibrary({ config, onBack }) {
               <h2 className="text-xl font-bold text-white">Practice Library</h2>
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              Every test and study surface POST offers — {PRACTICE_ENTRIES.length} in total. Switch what runs in your daily
+              Every test and study surface {WORKSPACES.brainTraining.label} offers — {PRACTICE_ENTRIES.length} in total. Switch what runs in your daily
               session under <Link to="/post/plan" className="text-port-accent hover:underline">Practice Plan</Link>.
             </p>
           </div>
@@ -87,8 +88,8 @@ export default function PracticeLibrary({ config, onBack }) {
         />
       </div>
 
-      {/* Section table of contents — the rest of POST, one click away. */}
-      <nav aria-label="POST sections" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+      {/* Section table of contents — the rest of Brain Training, one click away. */}
+      <nav aria-label={WORKSPACES.brainTraining.ariaLabel} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
         {SECTIONS.map(({ to, label, icon, hint }) => {
           const Icon = postIcon(icon);
           return (

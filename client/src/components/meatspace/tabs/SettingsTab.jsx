@@ -7,6 +7,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { formatCount } from '../../../lib/formatters';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 export default function SettingsTab({ onRefresh }) {
   // JSON import state
@@ -121,7 +122,7 @@ export default function SettingsTab({ onRefresh }) {
         </div>
 
         <p className="text-sm text-gray-400 mb-2">
-          Export all MeatSpace data (goals, alcohol, nicotine, blood tests, eyes, body, epigenetics) as a MortalLoom-compatible JSON file.
+          Export all {WORKSPACES.health.label} data (goals, alcohol, nicotine, blood tests, eyes, body, epigenetics) as a MortalLoom-compatible JSON file.
         </p>
         <p className="text-xs text-gray-500 mb-4">
           Apple Health data is not included — MortalLoom reads directly from Apple Health on your device.

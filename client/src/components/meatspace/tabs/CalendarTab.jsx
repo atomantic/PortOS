@@ -23,6 +23,7 @@ import { CADENCE_LABELS } from './calendar/lifeGridMath';
 import LifeGrid from './calendar/LifeGrid';
 import TimeStats from './calendar/TimeStats';
 import AddActivityForm from './calendar/AddActivityForm';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import LifeEventsPanel from './calendar/LifeEventsPanel';
 import { formatCount, formatPercent } from '../../../lib/formatters';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
@@ -183,7 +184,7 @@ export default function CalendarTab() {
             </Link>
             <p className="text-xs text-gray-600">
               Your birth date is required to calculate your life timeline.
-              Set it in <Link to="/meatspace/age" className="text-port-accent hover:underline">MeatSpace &gt; Age</Link>.
+              Set it in <Link to="/meatspace/age" className="text-port-accent hover:underline">{WORKSPACES.health.label} &gt; Age</Link>.
             </p>
           </div>
         )}

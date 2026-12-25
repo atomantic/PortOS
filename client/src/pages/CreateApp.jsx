@@ -14,13 +14,14 @@ import FormAlert from '../components/ui/FormAlert';
 import PageHeader from '../components/PageHeader';
 import { NON_PM2_TYPES, isStandardizable, getAppTypeLabel } from '../components/apps/constants';
 import { pluralize } from '../lib/textUtils';
+import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 
 const DETECTION_STEPS_PM2 = [
   { id: 'validate', label: 'Validating path' },
   { id: 'files', label: 'Scanning files' },
   { id: 'package', label: 'Reading package.json' },
   { id: 'config', label: 'Checking configs' },
-  { id: 'pm2', label: 'Checking PM2' },
+  { id: 'pm2', label: 'Checking background processes' },
   { id: 'readme', label: 'Reading README' },
   { id: 'icon', label: 'Detecting app icon' }
 ];
@@ -203,7 +204,7 @@ export default function CreateApp() {
         setStandardizeResult(result);
         const kept = result?.filesPreserved?.length > 0 && !(result.filesModified?.length > 0);
         if (kept) toast(`Existing ${result.filesPreserved.join(', ')} preserved — nothing was rewritten`);
-        else toast.success(`PM2 config standardized${result.backupBranch ? ` (backup: ${result.backupBranch})` : ''}`);
+        else toast.success(`Process config standardized${result.backupBranch ? ` (backup: ${result.backupBranch})` : ''}`);
       } else {
         setStandardizeError(err || 'Standardization failed');
         if (err) toast.error(`Standardization failed: ${err}`);
@@ -486,7 +487,7 @@ export default function CreateApp() {
                       className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden font-mono text-sm"
                     />
                     <p className="text-xs text-gray-500 mt-1">
-                      Commands to start your app. Multiple lines = multiple PM2 processes.
+                      Commands to start your app. Multiple lines = multiple background processes.
                     </p>
                   </div>
                 )}
@@ -533,7 +534,7 @@ export default function CreateApp() {
                 {/* PM2 process names - only for PM2/server apps */}
                 {!isNonPm2 && (
                   <div>
-                    <label htmlFor="pm2-names" className="block text-sm text-gray-400 mb-1">PM2 Process Names (comma-separated)</label>
+                    <label htmlFor="pm2-names" className="block text-sm text-gray-400 mb-1">{PROCESS_COPY.processNames}</label>
                     <input
                       id="pm2-names"
                       type="text"
@@ -543,7 +544,7 @@ export default function CreateApp() {
                       className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
                     />
                     <p className="text-xs text-gray-500 mt-1">
-                      Names for PM2 processes. Leave blank to auto-generate from app name.
+                      {PROCESS_COPY.processNamesHelp}
                     </p>
                   </div>
                 )}
@@ -567,7 +568,7 @@ export default function CreateApp() {
             {detected && !isStandardizable(appType) && (
               <Banner tone="info" size="md">
                 <p className="font-medium">
-                  {getAppTypeLabel(appType)} — {isNonPm2 ? 'not managed by PM2' : 'not a Node.js project'}
+                  {getAppTypeLabel(appType)} — {isNonPm2 ? 'not run as a background service' : 'not a Node.js project'}
                 </p>
               </Banner>
             )}
@@ -576,7 +577,7 @@ export default function CreateApp() {
             {pm2Status && pm2Status.length > 0 && !isNonPm2 && (
               <Banner tone="warning" size="md">
                 <p className="font-medium flex items-center gap-2">
-                  <Play size={14} /> Already running in PM2
+                  <Play size={14} /> Already running in background
                 </p>
                 <p className="text-xs text-gray-400 mt-1">
                   {pm2Status.map(p => `${p.name} (${p.status})`).join(', ')}
@@ -589,12 +590,12 @@ export default function CreateApp() {
               <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-3">
                 <h2 className="text-xs font-medium uppercase tracking-wide text-gray-500">Optional</h2>
                 <p className="text-sm text-white flex items-center gap-2">
-                  <Wrench size={14} aria-hidden="true" /> Standardize PM2 config
+                  <Wrench size={14} aria-hidden="true" /> Standardize process config
                 </p>
                 <p className="text-xs text-gray-500">
                   Writes an <code className="bg-port-bg px-1 rounded">ecosystem.config.cjs</code> into this
                   project and moves its ports there (a git backup branch is created first). Only do this for
-                  apps you want PortOS to run under PM2 — skip it for Docker stacks, static sites, or anything
+                  apps you want PortOS to manage as background processes — skip it for Docker stacks, static sites, or anything
                   you start another way. You can run it later from the Apps list.
                 </p>
                 <label htmlFor="overwrite-ecosystem" className="flex items-start gap-2 text-xs text-gray-400">
@@ -619,7 +620,7 @@ export default function CreateApp() {
                     disabled={!activeProvider}
                     className="w-full px-4 py-2 bg-port-border hover:bg-port-border/80 text-white rounded-lg transition-colors disabled:opacity-50 text-sm"
                   >
-                    Standardize PM2 config
+                    Standardize process config
                   </button>
                 )}
                 {!activeProvider && (
@@ -641,7 +642,7 @@ export default function CreateApp() {
               return (
                 <Banner tone={nothingWritten ? 'warning' : 'success'} size="md">
                   <p className="font-medium flex items-center gap-2">
-                    <Wrench size={14} aria-hidden="true" /> {nothingWritten ? 'PM2 Config Kept As-Is' : 'PM2 Config Standardized'}
+                    <Wrench size={14} aria-hidden="true" /> {nothingWritten ? 'Process Config Kept As-Is' : 'Process Config Standardized'}
                   </p>
                   {standardizeResult.backupBranch && (
                     <p className="text-xs text-gray-400 mt-1">

@@ -2,6 +2,7 @@ import { CREATIVE_DIRECTOR_GOAL_MAX } from '../lib/creativeDirectorPlan.js';
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { summarizeCreativeDirectorProject } from '../../../server/lib/creative/creativeDirectorProjectSummary.js';
 import { ASPECT_RATIOS, QUALITIES } from '../../../server/lib/creative/creativeDirectorPresets.js';
+import { CREATIVE_COPY } from '../../../server/lib/ui/copyGlossary.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Film, Trash2, Play, Pause, FlaskConical, Sparkles, Wand2, SlidersHorizontal } from '../components/icons';
@@ -461,7 +462,7 @@ export default function CreativeDirector() {
               <input
                 value={form.startingImageFile}
                 onChange={(e) => setForm({ ...form, startingImageFile: e.target.value })}
-                placeholder="my-image.png (basename in /data/images)"
+                placeholder={CREATIVE_COPY.startingImagePlaceholder}
                 className="w-full mt-1 bg-port-bg border border-port-border rounded px-2 py-1 text-sm"
                 maxLength={256}
               />

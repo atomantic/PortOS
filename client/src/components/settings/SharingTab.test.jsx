@@ -165,7 +165,7 @@ describe('SharingTab — federation pull authorization (#3659)', () => {
     renderSharing();
     await waitFor(() => expect(strictToggle()).toBeInTheDocument());
     expect(screen.getByText(/identified by their verified peer credential/i)).toBeInTheDocument();
-    expect(screen.getByText(/Brain, Memory, Digital Twin, MeatSpace, and Character\) are always refused with 403/i)).toBeInTheDocument();
+    expect(screen.getByText(/Brain, Memory, Digital Twin, Health, and Character\) are always refused with 403/i)).toBeInTheDocument();
     expect(screen.getByText(/legacy non-PII categories/i)).toBeInTheDocument();
   });
 

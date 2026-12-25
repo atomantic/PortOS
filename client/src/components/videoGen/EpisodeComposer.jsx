@@ -11,6 +11,7 @@ import ProgressBar from '../ui/ProgressBar.jsx';
  * (fs paths, SSE registry) that can't ship to the browser.
  */
 import { CONTINUOUS_VIDEO_BACKENDS } from '../../../../server/lib/continuousVideoBackends.js';
+import { CREATIVE_COPY } from '../../../../server/lib/ui/copyGlossary.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2, XCircle, Loader2, Plus, Trash2, Sparkles, Film, Square,
@@ -92,7 +93,7 @@ function BibleEntryEditor({ label, entries, onChange, idPlaceholder, busy }) {
           />
           <input
             type="text" value={entry.descriptor} disabled={busy} onChange={(e) => update(i, { descriptor: e.target.value })}
-            placeholder="byte-stable visual descriptor" aria-label={`${label} descriptor`}
+            placeholder={CREATIVE_COPY.visualDescriptorPlaceholder} aria-label={`${label} descriptor`}
             className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
           />
           <button type="button" onClick={() => remove(i)} disabled={busy} aria-label={`Remove ${label} entry`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error disabled:opacity-50">

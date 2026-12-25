@@ -92,7 +92,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
   it('shows the resume banner when navigating away mid-run, resumes with state intact, and discards cleanly', async () => {
     await openLauncher();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
     expect(screen.getByText('6 × 7')).toBeInTheDocument();
 
@@ -129,7 +129,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
   it('finishes early from DrillTransition, opens PostSessionResults, and auto-saves the completed drills', async () => {
     await openLauncher();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
 
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
@@ -162,7 +162,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
 
     await openLauncher();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
 
     // Complete drill 1 to reach between-drills.
@@ -210,7 +210,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
 
     await openLauncher();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
 
     // Finish drill 1 and trigger early save so the run enters `saving`.

@@ -2,6 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { ArrowRight, Gauge, Scale, Sigma } from '../icons';
 import Pill from '../ui/Pill';
 import { classifierControlsLink } from './decisionClassifierLinks.js';
+import { LOCAL_MODEL_ENGINES } from '../../../../server/lib/ui/copyGlossary.js';
 
 const PATHS = {
   jev: {
@@ -9,20 +10,20 @@ const PATHS = {
     size: 'About 9 GB',
     purpose: 'Best starting point for built-in decisions on a machine that can run it.',
     steps: [
-      ['Install Jev', 'Download the local scorer.'],
+      [`Install ${LOCAL_MODEL_ENGINES.jev.name}`, 'Download the local scorer.'],
       ['Try a sample', 'See which answer it picks, or why it abstains.'],
       ['Roll it out', 'Start in Shadow to compare without changing answers. Use Prefer once the results look right.'],
     ],
-    handoff: ['Open Jev integrations', 'integrations'],
+    handoff: [`Open ${LOCAL_MODEL_ENGINES.jev.name} integrations`, 'integrations'],
   },
   'laya-mlx': {
     Icon: Gauge,
     size: 'About 650 MB',
     purpose: 'A small Apple Silicon model for quick manual tests and side-by-side comparison.',
     steps: [
-      ['Install Laya-MLX', 'Download the lightweight local scorer.'],
+      [`Install ${LOCAL_MODEL_ENGINES['laya-mlx'].name}`, 'Download the lightweight local scorer.'],
       ['Try a sample', 'Test a short question and a few fixed answers.'],
-      ['Compare first', 'Built-in decisions still use Jev or the chat model. Laya-MLX is measured alongside them.'],
+      ['Compare first', `Built-in decisions still use the ${LOCAL_MODEL_ENGINES.jev.name} or the chat model. The ${LOCAL_MODEL_ENGINES['laya-mlx'].name} is measured alongside them.`],
     ],
   },
   'embedding-head': {

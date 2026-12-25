@@ -1,4 +1,5 @@
 import { formatPercent } from '../../../lib/formatters';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const STEPS = [
   ['shown', 'Shown'],
@@ -13,7 +14,7 @@ const pct = (value) => formatPercent(value, { decimals: 0, fallback: '—' });
 export default function PostFunnel({ funnel }) {
   if (!funnel) return null;
   if (funnel.status !== 'ok') {
-    return <p className="text-sm text-port-warning">The POST prompt funnel could not be read. This is not zero activity.</p>;
+    return <p className="text-sm text-port-warning">The {WORKSPACES.brainTraining.label} prompt funnel could not be read. This is not zero activity.</p>;
   }
   return (
     <div className="space-y-1">

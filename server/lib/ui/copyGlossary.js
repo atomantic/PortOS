@@ -39,11 +39,39 @@ export const TABS = Object.freeze({
 
 export const PROCESS_COPY = Object.freeze({
   backgroundProcesses: 'Background Processes',
+  processName: 'Background Process Name',
+  processNames: 'Background Process Names (comma-separated)',
+  processNamesHelp: 'Names for background processes. Leave blank to auto-generate from app name.',
   processId: 'Process ID',
   parentProcess: 'Parent Process',
   emptyState: 'No background processes reporting.',
+  noProcessesFound: 'No background processes found',
+  statusUnavailableTooltip: 'Background process status could not be read — refresh to retry',
   memoryTooltip: 'Relative memory pressure across top background processes',
   devToolsBlurb: 'Background processes and running AI agents',
+  saveBootList: 'Save startup list for reboot',
+  saveBootListTooltip: 'Save the currently running background services so they restart after a reboot',
+  startsAtBootTooltip: 'This background service is saved to restart automatically at boot',
+  whisperTranscriptionSubtitle: 'Background voice transcription service',
+});
+
+export const SPEECH_COPY = Object.freeze({
+  ttsEngineLabel: 'Text-to-Speech engine',
+  sttEngineLabel: 'Speech-to-Text engine',
+  sttLanguageLabel: 'Speech-to-Text language',
+  ttsRegistryEmpty: 'No Text-to-Speech engines were returned by this server.',
+  ttsRegistryError: 'Could not load the Text-to-Speech engine registry. The saved engine remains selected.',
+  whisperTitle: 'Whisper Speech-to-Text',
+});
+
+export const KNOWLEDGE_COPY = Object.freeze({
+  wikiSubtitle: 'AI-maintained knowledge base',
+});
+
+export const CREATIVE_COPY = Object.freeze({
+  startingImagePlaceholder: 'my-image.png (from your saved images library)',
+  loraFolderLabel: 'your LoRA folder',
+  visualDescriptorPlaceholder: 'consistent visual description (kept identical across shots)',
 });
 
 /**
@@ -83,5 +111,92 @@ export const LOCAL_MODEL_HELP = Object.freeze({
   confidenceFormula: 'Each option gets a confidence score. The winner is the highest-scoring option, and the confidence gap is the difference between the top two options. The model only answers when that gap clears the minimum threshold; otherwise it abstains and falls back.',
   fastModelFormula: 'The Fast Local Model evaluates one question with a short choice per option. Its confidence gap is the difference between the top two choice scores, with a minimum threshold of at least 0.5. On the decisions below it is compared with the chat model and never answers in its place.',
   fastModelCaveat: 'Choice scores are relative rankings, not calibrated probabilities or Local Classifier scores. The minimum gap controls when the Fast Local Model abstains; it is not an accuracy guarantee.',
+  compareConfidenceNote: 'Confidence is the Local Classifier’s entailment probability or the Fast Local Model’s uncalibrated choice probability; the two are not comparable. The Fast Local Model’s answer to a question nobody has evaluated is a weaker signal than the Local Classifier’s.',
   floorSummary: 'Minimum confidence gap a decision must clear on that engine; per-option thresholds stay above it. Confidence ranges also compare shadow runs that fell under the threshold. A higher threshold is suggested from the lowest range where at least 95% of 50 or more comparisons agreed, and never below the default. Nothing changes a threshold on its own, and nothing lowers one.',
+});
+
+/**
+ * Single source of truth for banned internal jargon, retired codenames, and raw server paths
+ * enforced by `scripts/check-ui-copy.js`. Each entry links a retired term to its canonical
+ * replacement and matcher.
+ */
+export const BANNED_COPY_TERMS = Object.freeze({
+  CoS: Object.freeze({
+    term: 'CoS',
+    replacement: WORKSPACES.chiefOfStaff.label,
+    pattern: /\bCoS\b/,
+    suggestion: `Use "${WORKSPACES.chiefOfStaff.label}" or "agent" instead of "CoS".`,
+  }),
+  'Agent Ops': Object.freeze({
+    term: 'Agent Ops',
+    replacement: WORKSPACES.chiefOfStaff.label,
+    pattern: /\bAgent Ops\b/,
+    suggestion: `No page has this name. Use "${WORKSPACES.chiefOfStaff.label}" or "agent" instead of "Agent Ops".`,
+  }),
+  TUI: Object.freeze({
+    term: 'TUI',
+    replacement: 'interactive session',
+    pattern: /\bTUI\b/,
+    suggestion: 'Use plain language (e.g. "interactive session" or "coding agent") instead of "TUI".',
+  }),
+  PM2: Object.freeze({
+    term: 'PM2',
+    replacement: PROCESS_COPY.backgroundProcesses,
+    pattern: /\bPM2\b/,
+    suggestion: `Use plain language (e.g. "${PROCESS_COPY.backgroundProcesses}", "background apps", or "managed services") instead of "PM2".`,
+  }),
+  cron: Object.freeze({
+    term: 'cron',
+    replacement: 'schedule',
+    pattern: /\bcron\b/i,
+    suggestion: 'Use plain language (e.g. "schedule" or "cadence") instead of "cron".',
+  }),
+  POST: Object.freeze({
+    term: 'POST',
+    replacement: WORKSPACES.brainTraining.label,
+    pattern: /\bPOST\b(?!\s+\/)/,
+    suggestion: `Use "${WORKSPACES.brainTraining.label}" instead of "POST" in user-facing copy.`,
+  }),
+  MeatSpace: Object.freeze({
+    term: 'MeatSpace',
+    replacement: WORKSPACES.health.label,
+    pattern: /\bMeatSpace\b/i,
+    suggestion: `Use "${WORKSPACES.health.label}" instead of "MeatSpace" in user-facing copy.`,
+  }),
+  Jev: Object.freeze({
+    term: 'Jev',
+    replacement: LOCAL_MODEL_ENGINES.jev.name,
+    pattern: /\bJev\b/,
+    suggestion: `Use "${LOCAL_MODEL_ENGINES.jev.name}" instead of "Jev" in user-facing copy.`,
+  }),
+  'Laya-MLX': Object.freeze({
+    term: 'Laya-MLX',
+    replacement: LOCAL_MODEL_ENGINES['laya-mlx'].name,
+    pattern: /\bLaya-MLX\b/,
+    suggestion: `Use "${LOCAL_MODEL_ENGINES['laya-mlx'].name}" instead of "Laya-MLX" in user-facing copy.`,
+  }),
+  LLM: Object.freeze({
+    term: 'LLM',
+    replacement: 'AI model',
+    pattern: /\bLLM\b/,
+    suggestion: 'Use plain language (e.g. "AI", "AI model", or "language model") instead of "LLM".',
+  }),
+  TTS: Object.freeze({
+    term: 'TTS',
+    replacement: 'Text-to-Speech',
+    pattern: /(?<!-)\bTTS\b/,
+    suggestion: 'Use "Text-to-Speech" or "voice" instead of "TTS".',
+  }),
+  STT: Object.freeze({
+    term: 'STT',
+    replacement: 'Speech-to-Text',
+    pattern: /\bSTT\b/,
+    suggestion: 'Use "Speech-to-Text" or "speech recognition" instead of "STT".',
+  }),
+  RawDataPath: Object.freeze({
+    term: 'RawDataPath',
+    replacement: 'plain-language folder description',
+    pattern: /(?:^|[\s(`'"])\/?data\/[a-z0-9_.-]+(?:\/[a-z0-9_.*<>-]+)*/i,
+    suggestion: 'Describe the expected library or folder in plain language instead of exposing raw /data/ paths.',
+  }),
 });

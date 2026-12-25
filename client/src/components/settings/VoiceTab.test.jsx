@@ -218,7 +218,7 @@ describe('VoiceTab TTS engine registry', () => {
     });
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     expect(await screen.findByText(/Kokoro has been retired/)).toHaveTextContent('Save & Reconcile');
-    expect(screen.getByRole('combobox', { name: 'TTS engine' })).toHaveValue('piper');
+    expect(screen.getByRole('combobox', { name: 'Text-to-Speech engine' })).toHaveValue('piper');
     expect(voiceApi.updateVoiceConfig).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' }));
     await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalled());
@@ -252,7 +252,7 @@ describe('VoiceTab TTS engine registry', () => {
   it('loads engine options and patches the registry configuration key for Qwen3 voices', async () => {
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
-    const engineSelect = await screen.findByRole('combobox', { name: 'TTS engine' });
+    const engineSelect = await screen.findByRole('combobox', { name: 'Text-to-Speech engine' });
     expect(voiceApi.listVoiceEngines).toHaveBeenCalledWith({ silent: true });
     expect(engineSelect).toHaveValue('qwen3-tts');
     expect(screen.getByRole('option', { name: 'Qwen3-TTS (Voice design, cloning, and streaming)' })).toBeTruthy();
@@ -311,10 +311,10 @@ describe('VoiceTab TTS engine registry', () => {
 
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
-    const engineSelect = await screen.findByRole('combobox', { name: 'TTS engine' });
+    const engineSelect = await screen.findByRole('combobox', { name: 'Text-to-Speech engine' });
     expect(engineSelect).toHaveValue('qwen3-tts');
     expect(screen.getByRole('option', { name: 'qwen3-tts (current)' })).toBeTruthy();
-    expect(await screen.findByText(/Could not load the TTS engine registry/)).toBeTruthy();
+    expect(await screen.findByText(/Could not load the Text-to-Speech engine registry/)).toBeTruthy();
 
     const voiceSelect = await screen.findByRole('combobox', { name: 'qwen3-tts voice' });
     expect(voiceSelect).toHaveValue('warm-narrator');
@@ -330,7 +330,7 @@ describe('VoiceTab TTS engine registry', () => {
 
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
-    expect(await screen.findByRole('combobox', { name: 'TTS engine' })).toHaveValue('qwen3-tts');
+    expect(await screen.findByRole('combobox', { name: 'Text-to-Speech engine' })).toHaveValue('qwen3-tts');
     expect(screen.getByRole('combobox', { name: 'Qwen3-TTS voice' }).disabled).toBe(false);
     expect(screen.getByRole('button', { name: 'Test voice' })).toBeEnabled();
   });
@@ -392,7 +392,7 @@ describe('VoiceTab Piper voice download guards', () => {
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     await screen.findByRole('option', { name: /voice-b/ });
     fireEvent.change(screen.getByRole('combobox', { name: 'Piper voice' }), { target: { value: 'voice-a' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'TTS engine' }), { target: { value: 'qwen3-tts' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Text-to-Speech engine' }), { target: { value: 'qwen3-tts' } });
     await screen.findByRole('option', { name: /Warm Narrator/ });
     await act(async () => { d.resolve(); await new Promise((r) => setTimeout(r, 20)); });
     await waitFor(() => expect(voiceApi.listVoices).toHaveBeenCalledWith('piper', { silent: true }));
@@ -807,7 +807,7 @@ describe('VoiceTab fast-path and footer refresh', () => {
     voiceApi.getVoiceConfig.mockResolvedValue({ ...structuredClone(config), stt: { ...config.stt, engine } });
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
-    fireEvent.change(await screen.findByLabelText('STT language'), { target: { value: choice } });
+    fireEvent.change(await screen.findByLabelText('Speech-to-Text language'), { target: { value: choice } });
     if (choice === 'custom') {
       fireEvent.change(screen.getByLabelText('Custom language code'), { target: { value: expected } });
     }
@@ -892,7 +892,7 @@ describe('VoiceTab fast-path and footer refresh', () => {
     voiceApi.getVoiceConfig.mockResolvedValue({ ...structuredClone(config), ...saved });
     render(<MemoryRouter><VoiceTab startGuided /></MemoryRouter>);
     const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
-    expect(within(guide).getByRole('combobox', { name: 'STT engine' })).toHaveValue(engine);
+    expect(within(guide).getByRole('combobox', { name: 'Speech-to-Text engine' })).toHaveValue(engine);
     expect(await within(guide).findByText(engine === 'whisper'
       ? /transcribed there by Whisper/
       : /sends recordings to its maker's speech service/)).toBeInTheDocument();

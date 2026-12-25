@@ -71,7 +71,7 @@ describe('OverviewTab PortOS registration removal', () => {
       pm2Status: { api: { name: 'example-api', status: 'online' } },
     });
 
-    for (const title of ['Repository Path', 'Editor Command', 'Start Commands', 'PM2 Processes', 'PortOS registration']) {
+    for (const title of ['Repository Path', 'Editor Command', 'Start Commands', 'Background Processes', 'PortOS registration']) {
       expect(screen.getByRole('heading', { level: 2, name: title })).toBeTruthy();
     }
 

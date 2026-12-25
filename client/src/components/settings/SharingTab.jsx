@@ -12,6 +12,7 @@ import { getAuthStatus } from '../../services/apiAuth.js';
 import { getMediaShareCandidates, getSettings } from '../../services/apiSystem.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import InlineStatus from '../ui/InlineStatus';
+import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 
 // Engine health probes may spawn local Python checks on a cold cache, so this
 // loads independently of the sharing controls.
@@ -257,7 +258,7 @@ export function SharingTab() {
         <p className="text-sm text-gray-400 mb-4">
           Paired peers are identified by their verified peer credential (unpaired peers fall back
           to the instance id they send). Personal and sensitive categories (Brain, Memory, Digital
-          Twin, MeatSpace, and Character) are always refused with 403 when disallowed. Turning this
+          Twin, {WORKSPACES.health.label}, and Character) are always refused with 403 when disallowed. Turning this
           on also rejects disallowed pulls on legacy non-PII categories (such as Catalog and other
           older sync feeds) with a 403 instead of serving them with a once-per-peer-per-restart warning.
         </p>

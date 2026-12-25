@@ -15,6 +15,7 @@ import useStickToBottom from '../../../hooks/useStickToBottom';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatBytes, formatCount, formatDurationMs, formatTimeOfDaySeconds } from '../../../lib/formatters';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import { PROCESS_COPY } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const getStatusClasses = (status) => {
   switch (status) {
@@ -150,7 +151,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
         </div>
 
         <div className="@container bg-port-card border border-port-border rounded-xl overflow-hidden overflow-x-auto">
-          <table className="w-full min-w-[700px]" aria-label="PM2 processes">
+          <table className="w-full min-w-[700px]" aria-label={PROCESS_COPY.backgroundProcesses}>
             <thead className="bg-port-border/50">
               <tr>
                 <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400 w-8">
@@ -225,7 +226,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
               {filteredProcesses.length === 0 && (
                 <tr>
                   <td colSpan={9} className="px-4 py-12 text-center text-gray-500">
-                    No PM2 processes found
+                    {PROCESS_COPY.noProcessesFound}
                   </td>
                 </tr>
               )}

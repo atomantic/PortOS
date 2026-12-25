@@ -13,6 +13,7 @@ import { DRILL_TO_DOMAIN, DRILL_LABELS, domainLabel } from './constants';
 import { clickableProps } from '../../../lib/a11yKeyboard.js';
 import ListLoadError from '../../ui/ListLoadError';
 import StatCard from '../../ui/StatCard';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const RANGES = [
   { label: '7d', days: 7 },
@@ -122,7 +123,7 @@ export default function PostHistory({ onBack }) {
           <button onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors" aria-label="Back">
             <ArrowLeft size={20} />
           </button>
-          <h2 className="text-xl font-bold text-white">POST History</h2>
+          <h2 className="text-xl font-bold text-white">{WORKSPACES.brainTraining.label} History</h2>
         </div>
         <div className="flex gap-1">
           {RANGES.map(r => (
@@ -142,7 +143,7 @@ export default function PostHistory({ onBack }) {
       </div>
 
       {load.state === 'error' && (
-        <ListLoadError what={`POST ${load.failed.join(' and ')}`} onRetry={loadData} />
+        <ListLoadError what={`${WORKSPACES.brainTraining.label} ${load.failed.join(' and ')}`} onRetry={loadData} />
       )}
 
       {/* Stat summary cards */}
@@ -174,7 +175,7 @@ export default function PostHistory({ onBack }) {
             <h3 className="text-sm font-medium text-gray-400 mb-3">Score Trend</h3>
             {chartData.length > 1 ? (
               <ResponsiveContainer width="100%" height={220}>
-                <LineChart title="Score trend" desc="Line chart of POST session scores from 0 to 100 over time; sessions are listed below." data={chartData}>
+                <LineChart title="Score trend" desc={`Line chart of ${WORKSPACES.brainTraining.label} session scores from 0 to 100 over time; sessions are listed below.`} data={chartData}>
                   <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" />
                   <XAxis dataKey="date" tick={{ fontSize: 11, fill: chartColors.axis }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: chartColors.axis }} />
@@ -196,7 +197,7 @@ export default function PostHistory({ onBack }) {
             <h3 className="text-sm font-medium text-gray-400 mb-3">Avg by Domain</h3>
             {domainData.length > 0 ? (
               <ResponsiveContainer width="100%" height={220}>
-                <BarChart title="Average score by domain" desc="Bar chart of the average POST score from 0 to 100 for each domain." data={domainData} layout="vertical" margin={{ left: 8, right: 16 }}>
+                <BarChart title="Average score by domain" desc={`Bar chart of the average ${WORKSPACES.brainTraining.label} score from 0 to 100 for each domain.`} data={domainData} layout="vertical" margin={{ left: 8, right: 16 }}>
                   <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" horizontal={false} />
                   <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: chartColors.axis }} />
                   <YAxis

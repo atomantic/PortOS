@@ -77,7 +77,7 @@ export default function PortsTlsTab({ app, formData, setFormData }) {
         </div>
       </div>
       <p className="text-xs text-gray-500">
-        {formData.lifecycleEnabled ? 'These are launch destinations only. Change the listening port in the app’s own settings.' : <>Saving a changed port rewrites the matching value in this app's <code className="text-gray-400">ecosystem.config.cjs</code> (the source of truth PM2 reads). Restart the app for the new port to take effect.</>}
+        {formData.lifecycleEnabled ? 'These are launch destinations only. Change the listening port in the app’s own settings.' : <>Saving a changed port rewrites the matching value in this app's <code className="text-gray-400">ecosystem.config.cjs</code> (the source of truth for background processes). Restart the app for the new port to take effect.</>}
       </p>
 
       {app.id !== PORTOS_APP_ID && (

@@ -6,6 +6,7 @@ import { Play, RefreshCw, RotateCcw, Square } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { PORTOS_APP_ID } from '../../services/apiCore.js';
 import { PORTOS_STOP_WARNING, isNonPm2App } from './constants';
+import { PROCESS_COPY } from '../../../../server/lib/ui/copyGlossary.js';
 
 // Complete literal class strings: Tailwind only sees classes it can read in source.
 const DENSITIES = {
@@ -106,7 +107,7 @@ export default function AppLifecycleControls({ app, lifecycle, density = 'row', 
         disabled={Boolean(pending)}
         className={`${d.button} ${d.tones.refresh}`}
         aria-label={`${app.name} status unavailable — refresh`}
-        title="PM2 status could not be read — refresh to retry"
+        title={PROCESS_COPY.statusUnavailableTooltip}
       >
         {d.icons && <RefreshCw size={14} aria-hidden="true" />}
         {d.icons ? <span className="text-xs">Status unavailable</span> : 'Status unavailable'}

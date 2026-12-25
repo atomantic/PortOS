@@ -16,6 +16,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
 import { useAppOperation } from '../../../hooks/useAppOperation';
+import { PROCESS_COPY } from '../../../../../server/lib/ui/copyGlossary.js';
 import {
   getAppSpriteBindings,
   refreshAppConfig,
@@ -323,7 +324,7 @@ export default function OverviewTab({ app, onRefresh }) {
       {/* PM2 Processes Status */}
       {app.pm2Status && Object.keys(app.pm2Status).length > 0 && (
         <div>
-          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">PM2 Processes</h2>
+          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">{PROCESS_COPY.backgroundProcesses}</h2>
           <div className="flex flex-wrap gap-2">
             {Object.values(app.pm2Status).map((proc, i) => {
               const processConfig = app.processes?.find(p => p.name === proc.name);
@@ -450,7 +451,7 @@ export default function OverviewTab({ app, onRefresh }) {
             className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
           >
             <Wrench size={14} className={standardizing ? 'animate-spin' : ''} />
-            {standardizing ? 'Standardizing...' : 'Standardize PM2'}
+            {standardizing ? 'Standardizing...' : 'Standardize process config'}
           </button>
         )}
         {app.id !== apiPORTOS_APP_ID && (

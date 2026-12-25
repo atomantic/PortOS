@@ -4,6 +4,7 @@ import { DRILL_LABELS } from './constants';
 import BrowseCatalogLink from './BrowseCatalogLink';
 import { CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 import { cognitiveSummary } from './postLauncherScores';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 export default function PostDrillsSidebar({
   drillCatalog, providers, recentSessions, setHowItWorksType,
@@ -61,7 +62,7 @@ export default function PostDrillsSidebar({
               drills stay opt-in for provider-cost consent (issue #2100). */}
           {!moduleAllowed('llm') && (
             <p className="mt-3 text-xs text-gray-500">
-              Not in Full POST / Quick sessions. Add “Wit &amp; Memory (AI)” under Config → Session Composition to include them.
+              Not in Full {WORKSPACES.brainTraining.label} / Quick sessions. Add “Wit &amp; Memory (AI)” under Config → Session Composition to include them.
             </p>
           )}
         </div>

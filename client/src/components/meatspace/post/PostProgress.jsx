@@ -14,6 +14,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import StatCard from '../../ui/StatCard';
 import PostHistory from './PostHistory';
 import TabPills, { TabPanel } from '../../ui/TabPills';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const RANGES = [
   { label: '7d', days: 7 },
@@ -98,7 +99,7 @@ export default function PostProgress({ subtab, onBack }) {
     if (subtab === 'sessions') return;
     const reqId = ++reqRef.current;
     const p = await getPostProgress(range, { silent: true })
-      .catch((err) => { console.warn('⚠️ Failed to load POST progress: ' + err.message); return null; });
+      .catch((err) => { console.warn(`⚠️ Failed to load ${WORKSPACES.brainTraining.label} progress: ` + err.message); return null; });
     if (reqId !== reqRef.current) return; // a newer request superseded this one
     setProgress(p);
     setLoadFailed(p == null);
@@ -202,12 +203,12 @@ export default function PostProgress({ subtab, onBack }) {
 
       <TabPanel prefix="post-progress-panel" tabId="trends" className="contents">
       {loadFailed && (
-        <ListLoadError what="POST progress" onRetry={loadData} />
+        <ListLoadError what={`${WORKSPACES.brainTraining.label} progress`} onRetry={loadData} />
       )}
 
       {loaded && !loadFailed && !hasAny && (
         <div className="bg-port-card border border-port-border rounded-lg text-center text-gray-500 py-12 text-sm">
-          No training activity yet. Complete a POST session or a practice drill to start tracking your progress.
+          No training activity yet. Complete a {WORKSPACES.brainTraining.label} session or a practice drill to start tracking your progress.
         </div>
       )}
 

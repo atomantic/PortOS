@@ -20,6 +20,7 @@ import { filterSelectableModels } from '../../../lib/providers/providerModels';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
 import { GOAL_DEFS, POST_TOPICS, MODULE_LABELS, DRILL_LABELS, DRILL_DESCRIPTIONS, EXECUTIVE_CONTROL_TYPES, composedSessionDrillTypes } from './constants';
 import { COGNITIVE_PAIR_CONSTRAINTS, validateCognitivePair, dependentMin } from '../../../../../server/lib/post/postCognitiveConfig.js';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import { CognitiveDrillTutorialPreview, CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 
 // Modules a Full/Quick composed session can draw from (issue #2100), DERIVED
@@ -873,7 +874,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
       return null;
     });
     if (!updated) return;
-    toast.success('POST config saved');
+    toast.success(`${WORKSPACES.brainTraining.label} config saved`);
     savedSnapshotRef.current = JSON.stringify(payload);
     setSaving(false);
     onSaved(updated);
@@ -947,7 +948,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
           <ToggleSwitch size="sm" enabled={reminderEnabled} onChange={() => setReminderEnabled(v => !v)} ariaLabel="Daily reminder" activeColor={'bg-port-accent'} />
         </div>
         <p className="text-xs text-gray-500">
-          Off by default. When enabled, you'll get an in-app nudge at the chosen time if today's POST is still incomplete — nothing fires once you've done a session, and no AI calls are involved.
+          Off by default. When enabled, you'll get an in-app nudge at the chosen time if today's {WORKSPACES.brainTraining.label} is still incomplete — nothing fires once you've done a session, and no AI calls are involved.
         </p>
         {reminderEnabled && (
           <div>
@@ -974,7 +975,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
           <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Goals</h3>
         </div>
         <p className="text-xs text-gray-500">
-          Optional. Set a target and the launcher and Daily POST widget show your progress toward it. Leave blank to hide a goal.
+          Optional. Set a target and the launcher and {WORKSPACES.brainTraining.widgetTitle} widget show your progress toward it. Leave blank to hide a goal.
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {GOAL_DEFS.map(def => (
@@ -1007,7 +1008,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
           <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Session Composition</h3>
         </div>
         <p className="text-xs text-gray-500">
-          Which modules a Full POST or Quick session mixes together. AI (LLM) drills are off by default so they never run without your say-so — enable them here to include them in composed sessions.
+          Which modules a Full {WORKSPACES.brainTraining.label} or Quick session mixes together. AI (LLM) drills are off by default so they never run without your say-so — enable them here to include them in composed sessions.
         </p>
         <div className="flex flex-wrap gap-2">
           {SESSION_MODULE_OPTIONS.map(opt => {

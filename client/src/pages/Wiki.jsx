@@ -16,6 +16,7 @@ import WikiSearchTab from '../components/wiki/tabs/SearchTab';
 import WikiGraphTab from '../components/wiki/tabs/GraphTab';
 import WikiLogTab from '../components/wiki/tabs/LogTab';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { KNOWLEDGE_COPY } from '../../../server/lib/ui/copyGlossary.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 
 // Icon per tab id. The manifest (`tabGroup: 'wiki'`) owns id/label/order —
@@ -237,7 +238,7 @@ export default function Wiki() {
       <PageHeader
         icon={BookOpen}
         title="Wiki"
-        subtitle="LLM-maintained knowledge base"
+        subtitle={KNOWLEDGE_COPY.wikiSubtitle}
         actions={
           <>
             <span className="text-sm text-gray-500">{scanStatus === 'ready' ? stats.total : '—'} wiki pages</span>

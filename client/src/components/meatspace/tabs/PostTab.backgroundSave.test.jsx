@@ -108,7 +108,7 @@ describe('PostTab background save run-generation guard', () => {
     await openPost('/post/launcher');
 
     // Start standard session A from the launcher.
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     await settle();
     expect(loc()).toBe('/post/session/run');
     expect(screen.getByText('6 × 7')).toBeInTheDocument();
@@ -125,7 +125,7 @@ describe('PostTab background save run-generation guard', () => {
     expect(loc()).toBe('/post/launcher');
 
     // Start session B on the launcher before A's request returns (confirming past the pending-save guard).
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     expect(screen.getByRole('alert').textContent).toMatch(/currently saving/i);
     fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
     await settle();
@@ -174,7 +174,7 @@ describe('PostTab background save run-generation guard', () => {
     // Navigate to launcher and start session B before A's one-drill auto-save resolves.
     fireEvent.click(screen.getByRole('button', { name: 'POST Launcher Nav' }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
     expect(screen.getByRole('alert').textContent).toMatch(/currently saving/i);
     fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
     await settle();

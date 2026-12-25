@@ -37,7 +37,7 @@ describe('MemorizeLyrics', () => {
       lines: ['', 'Paper boats go home', 'Rain on the slate', '', 'Hold the rope'],
     }, { silent: true });
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent('Added to POST in 2 sections.');
+    expect(screen.getByRole('status')).toHaveTextContent('Added to Brain Training in 2 sections.');
     expect(screen.getByRole('status')).toHaveFocus();
   });
 

@@ -35,10 +35,10 @@ it('shows adherence, domain trends and creative coverage from one report', async
   }));
   renderTab();
   expect(await screen.findByText('67%')).toBeTruthy();
-  expect(screen.getByText('POST not done today')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Start POST' }).getAttribute('href')).toBe('/post/launcher');
+  expect(screen.getByText('Brain Training not done today')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Start Brain Training' }).getAttribute('href')).toBe('/post/launcher');
   expect(screen.getByText('+20')).toBeTruthy();
-  expect(screen.getByRole('img', { name: 'POST used on 1 of the last 2 days' })).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Brain Training used on 1 of the last 2 days' })).toBeTruthy();
   expect(screen.getByText('50%')).toBeTruthy();
 });
 
@@ -382,10 +382,10 @@ it('renders disabled labels for disabled ladders/modules and an unavailable warn
 
   renderTab();
   expect(await screen.findByText(/Daily activity strip could not be read \(post-progress-read-failed\)/)).toBeTruthy();
-  expect(statCard('flanker')).toEqual({ value: 'Disabled', hint: 'Off in POST config' });
+  expect(statCard('flanker')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
   expect(statCard('n-back')).toEqual({ value: 'L0', hint: 'Floor L0' });
-  expect(statCard('Memory items')).toEqual({ value: 'Disabled', hint: 'Off in POST config' });
-  expect(screen.getByText('Learn recall horizons: Disabled in POST config.')).toBeTruthy();
-  expect(screen.getByText('Memory recall checks: Disabled in POST config.')).toBeTruthy();
-  expect(screen.getByText('Disabled in POST config.')).toBeTruthy();
+  expect(statCard('Memory items')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
+  expect(screen.getByText('Learn recall horizons: Disabled in Brain Training config.')).toBeTruthy();
+  expect(screen.getByText('Memory recall checks: Disabled in Brain Training config.')).toBeTruthy();
+  expect(screen.getByText('Disabled in Brain Training config.')).toBeTruthy();
 });

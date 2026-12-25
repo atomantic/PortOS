@@ -23,6 +23,7 @@ import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import useMounted from '../../hooks/useMounted.js';
 import { formatBytes } from '../../lib/formatters';
+import { PROCESS_COPY, SPEECH_COPY } from '../../../../server/lib/ui/copyGlossary.js';
 import {
   getLoadedLlmModels,
   unloadLmStudioModel,
@@ -326,8 +327,8 @@ export default function MemoryManagement({ onLoadedModelsChange } = {}) {
           {whisperRunning && (
             <Row
               icon={Mic}
-              title="Whisper STT"
-              subtitle="PM2 process portos-whisper — voice transcription"
+              title={SPEECH_COPY.whisperTitle}
+              subtitle={PROCESS_COPY.whisperTranscriptionSubtitle}
               status="running"
               action={
                 <button
