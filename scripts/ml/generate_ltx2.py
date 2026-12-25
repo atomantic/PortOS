@@ -951,6 +951,8 @@ def parse_args() -> argparse.Namespace:
                    help="One-stage steps; for fflf this maps to stage1-steps")
     p.add_argument("--stage2-steps", type=int, default=None)
     p.add_argument("--cfg-scale", type=float, default=None)
+    p.add_argument("--distilled", action="store_true",
+                   help="Use the pre-distilled LTX checkpoint and its 8/3 schedule instead of a dev DiT.")
     p.add_argument("--image-strength", type=float, default=None,
                    help="First-frame conditioning strength for image mode (0.0-1.0).")
     p.add_argument("--i2v-reference-mode", choices=["anchor", "inspire"], default="anchor",
@@ -2127,7 +2129,37 @@ def run_two_stage(args: argparse.Namespace, image: str | None = None, reference:
         release_pipeline_adapters(pipe)
 
 
+def run_distilled(args: argparse.Namespace) -> str:
+    """Run a pre-distilled checkpoint without the dev transformer's CFG/LoRA pass."""
+    DistilledPipeline = _resolve_pipeline("DistilledPipeline")
+    streaming_policy = configure_streaming_policy(args, DistilledPipeline, "distilled")
+    emit_status(f"Loading distilled pipeline ({args.model})…")
+    emit_stage(1, 0, 1, "Loading model")
+    pipe = DistilledPipeline(
+        model_dir=args.model,
+        **_pipeline_optional_kwargs(DistilledPipeline, "distilled", streaming_policy),
+        **_gemma_kwargs(args),
+    )
+    _apply_user_loras(pipe, args.user_lora_specs)
+    _configure_video_output(pipe, args)
+    bind_output_fps(pipe, args.fps)
+    emit_status("Loaded distilled model")
+    return _run_with_ltx_stepwise_preview(pipe, args, lambda: pipe.generate_and_save(
+        prompt=args.prompt,
+        output_path=args.output,
+        height=args.height,
+        width=args.width,
+        num_frames=args.num_frames,
+        seed=args.seed,
+        stage1_steps=8,
+        stage2_steps=3,
+        **_rate_kwargs(pipe.generate_and_save, args.fps),
+    ))
+
+
 def run_text(args: argparse.Namespace) -> str:
+    if getattr(args, "distilled", False):
+        return run_distilled(args)
     if args.cfg_scale is not None:
         return run_two_stage(args)
     OneStagePipeline = _resolve_pipeline("TI2VidOneStagePipeline", "TextToVideoPipeline")
@@ -3018,6 +3050,10 @@ def main() -> NoReturn:
     args = parse_args()
     validate_text_encoder_args(args)
     validate_reference_mode_args(args)
+    if args.distilled and (args.mode != "text" or args.image or args.last_image
+                           or args.keyframes_json or args.extend_from_video or args.audio
+                           or args.negative_prompt):
+        raise SystemExit("The pre-distilled pipeline supports text-to-video without negative prompts or conditioning files.")
     # One-line runtime fingerprint at startup — captured by PortOS onto the
     # render record so garbled output can be tied to a specific ltx/mlx stack.
     emit_runtime_fingerprint("ltx2", ["ltx_pipelines_mlx", "ltx_core_mlx", "mlx", "mlx_metal"])

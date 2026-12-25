@@ -41,6 +41,7 @@ describe('resolveContextFrames', () => {
 describe('supportsContextWindow / resolveContinuityStrategy', () => {
   it('only verified LTX runtimes have an extend pipeline to feed a window to', () => {
     expect(supportsContextWindow({ runtime: 'ltx2' })).toBe(true);
+    expect(supportsContextWindow({ runtime: 'ltx2', ltxPipeline: 'distilled' })).toBe(false);
     expect(supportsContextWindow({ runtime: 'ltx25' })).toBe(true);
     for (const runtime of ['mlx_video', 'minimax_h3', 'minimax_h3_cuda', 'wan22', 'fastvideo']) {
       expect(supportsContextWindow({ runtime })).toBe(false);

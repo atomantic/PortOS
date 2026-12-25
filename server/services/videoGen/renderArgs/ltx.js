@@ -277,6 +277,11 @@ export const buildLtx2Args = async ({ model, ltxModelPath, prompt, negativePromp
     '--steps', String(steps),
     '--cfg-scale', String(guidance),
   ];
+  if (model.runtime === 'ltx2' && model.ltxPipeline === 'distilled') {
+    assertRenderModeContract({ model, mode: helperMode, sourceImagePath, lastImagePath, keyframes,
+      extendFromVideoPath, audioFilePath, audioStartSec, icReferencePaths });
+    args.push('--distilled');
+  }
   if (previewDir) args.push('--preview-dir', previewDir);
   // The bridge otherwise enables TeaCache automatically in A2V and Extend.
   // Its coefficients were calibrated for LTX-2.3, not the LTX-2.5 model.
@@ -339,7 +344,7 @@ export const buildLtx2Args = async ({ model, ltxModelPath, prompt, negativePromp
     // registry can put a number in this field.
     if (speedProfile.requiresAdapter) args.push('--require-adapter', String(speedProfile.requiresAdapter));
   }
-  if (negativePrompt) args.push('--negative-prompt', negativePrompt);
+  if (negativePrompt && model.supportsNegativePrompt !== false) args.push('--negative-prompt', negativePrompt);
   if (imageStrength != null) args.push('--image-strength', String(imageStrength));
   // The reference-mode promise (#4874). Emitted only when it is NOT the default so
   // an anchored render's argv stays byte-identical to what it was before the flag

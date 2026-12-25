@@ -453,6 +453,28 @@ export const DEFAULT_REGISTRY = {
       // via `INSTALL_LTX2=1 bash scripts/setup-image-video.sh`.
       { id: 'ltx23_dgrauet_q4',   name: 'LTX-2.3 dgrauet Q4 (~16 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q4', revision: 'f306259444116d71927188af2fbbf7fdc1a8089a', runtime: 'ltx2', steps: 8, guidance: 3.0 },
       { id: 'ltx23_dgrauet_q8',   name: 'LTX-2.3 dgrauet Q8 (~25 GB, true keyframes)', repo: 'dgrauet/ltx-2.3-mlx-q8', revision: '69f8f11996b7b2ee54e82d0db7a5acad14b8685d', runtime: 'ltx2', steps: 8, guidance: 3.0 },
+      {
+        id: 'ltx23_sulphur_q4',
+        name: 'Sulphur 2 Distilled Q4 (LTX-2.3, ~19.9 GB)',
+        repo: 'MLXBits/sulphur-2-distill-mlx-q4',
+        revision: 'd210a0937cac3464ef80c74806e886beddf19a8e',
+        runtime: 'ltx2',
+        ltxPipeline: 'distilled',
+        repoFiles: [
+          'config.json', 'embedded_config.json', 'quantize_config.json', 'split_model.json',
+          'transformer-distilled.safetensors', 'connector.safetensors', 'audio_vae.safetensors',
+          'vae_decoder.safetensors', 'vae_encoder.safetensors', 'vocoder.safetensors',
+          'spatial_upscaler_x2_v1_1.safetensors', 'spatial_upscaler_x2_v1_1_config.json',
+        ],
+        supportedModes: ['text'],
+        samplerLocked: true,
+        supportsNegativePrompt: false,
+        steps: 8,
+        guidance: 1,
+        resolutionStep: 64,
+        defaultWidth: 576,
+        defaultHeight: 320,
+      },
       // LTX-2.5 Q8: dgrauet's own conversion on the upstream dgrauet/ltx-2-mlx
       // runtime (#20707; see lib/ltx25MlxWeights.js). The 2.3 pin cannot load
       // these weights; INSTALL_LTX25 provisions a sibling venv. The repo is

@@ -55,7 +55,7 @@ import { getSettings } from '../settings.js';
 import { loadHistory, saveHistory, mutateVideoHistory, getHistoryItem } from './history.js';
 import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
 import { snapVideoCanvas } from '../../lib/mediaModels/videoCanvas.js';
-import { VIDEO_MODE_GATED_RUNTIMES, videoContinuityContractError } from './modeContract.js';
+import { modelHasVideoModeContract, videoContinuityContractError } from './modeContract.js';
 import { videoJobState, beginPreparation } from './jobState.js';
 import {
   assertRenderModeContract,
@@ -211,8 +211,16 @@ async function resolveVideoModelAssets({ model, modelId, textEncoderId }) {
       : encoder.repo;
     // The stock legacy runner can stay offline once both inputs are local.
     // An unpinned custom repo still needs its existing Hub lookup.
-    cacheOnly = usesLegacyMlx && ltxModelPath !== model.repo
+    cacheOnly = (usesLegacyMlx || model.ltxPipeline === 'distilled') && ltxModelPath !== model.repo
       && (sharedTextEncoderPath !== encoder.repo || (!remoteEncoder && existsSync(encoder.repo)));
+    if (model.ltxPipeline === 'distilled') {
+      if (!cacheOnly || !Array.isArray(model.repoFiles) || !model.repoFiles.length
+        || !await findCachedRepoFiles(model.repo, model.repoFiles, { revision: model.revision })) {
+        throw new ServerError('Download the complete pinned distilled model and selected text encoder before rendering.', {
+          status: 400, code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED',
+        });
+      }
+    }
   }
   let ref2vaModelPath = null;
   if (model.runtime === 'minimax_h3_ref2va') {
@@ -563,7 +571,7 @@ async function validateAndResolveLocalInputs(params) {
   // Promote before checking: the route sets both fields, but a direct caller
   // that only staged `uploadedTempPath` would otherwise pass the mode guard and
   // then render text-only with its image dropped.
-  if (VIDEO_MODE_GATED_RUNTIMES.has(model.runtime)) sourceImagePath ||= uploadedTempPath;
+  if (modelHasVideoModeContract(model)) sourceImagePath ||= uploadedTempPath;
   assertRenderModeContract({
     model, mode, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec,
     icReferencePaths, referenceImagePaths, referenceVideoPaths, referenceAudioPaths,

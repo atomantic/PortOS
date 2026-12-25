@@ -33,3 +33,20 @@ describe('LTX diffusion decoder contract', () => {
     expect(args[args.indexOf('--video-decoder') + 1]).toBe('diffusion');
   });
 });
+
+describe('pre-distilled LTX argv', () => {
+  it('selects the pre-distilled pipeline without negative prompts and refuses other modes', async () => {
+    const options = {
+      model: { runtime: 'ltx2', ltxPipeline: 'distilled', supportedModes: ['text'], supportsNegativePrompt: false },
+      ltxModelPath: '/cache/sulphur', textEncoderRepo: '/cache/gemma', prompt: 'toy boat',
+      negativePrompt: 'unused', width: 576, height: 320, numFrames: 49, fps: 24, steps: 8, guidance: 1,
+      seed: 42, mode: 'text', outputPath: '/tmp/shot.mp4',
+    };
+    const { args } = await buildLtx2Args(options);
+    expect(args).toContain('--distilled');
+    expect(args).not.toContain('--negative-prompt');
+    expect(args).toContain('/cache/gemma');
+    await expect(buildLtx2Args({ ...options, mode: 'image', sourceImagePath: '/fixtures/shot.png' }))
+      .rejects.toMatchObject({ code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+  });
+});
