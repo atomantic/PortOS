@@ -60,7 +60,9 @@ export default function EmbeddingsTab() {
   });
   const { provider, model, neverSaved: unsaved } = values;
   const [models, setModels] = useState({ ollama: [], lmstudio: [] });
-  const [modelsLoading, setModelsLoading] = useState(false);
+  // The first read has not settled. An empty list before it starts is not
+  // "none installed"; the empty-model warning keys off this flag.
+  const [modelsLoading, setModelsLoading] = useState(true);
   // Failed reads stay distinct from "disabled" settings and "no installed
   // models": the settings failure blocks the form (no Save over unseen values),
   // the model failure keeps the last list beside a retryable error.
