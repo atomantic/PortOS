@@ -247,7 +247,7 @@ describe('Feature agent calendar schedule', () => {
     api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
     const { rerender } = render(<ConfigTab agent={{
       id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
-      schedule: { mode: 'cron', cronExpression: '*/30 * * * *' },
+      schedule: { mode: 'cron', cronExpression: '*/30 * * * *', pauseBetweenRunsMs: 60000 },
     }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
     await act(async () => {});
     fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'continuous' } });
@@ -262,6 +262,27 @@ describe('Feature agent calendar schedule', () => {
       schedule: { mode: 'continuous', pauseBetweenRunsMs: 0 },
     }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
     expect(screen.getByLabelText('Delay after completion (minutes)')).toHaveValue(0);
+  });
+
+  it('shows a legacy sub-minute continuous delay accurately and lets the user replace it with 0 minutes', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
+    render(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      schedule: { mode: 'continuous', pauseBetweenRunsMs: 20000 },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    await act(async () => {});
+    const delay = screen.getByLabelText('Delay after completion (minutes)');
+    expect(delay).toHaveValue(null);
+    expect(delay).toHaveAttribute('placeholder', '20s');
+    expect(screen.getByText(/Currently waits 20 seconds after each run finishes/i)).toBeInTheDocument();
+
+    fireEvent.change(delay, { target: { value: '0' } });
+    fireEvent.blur(delay);
+    expect(delay).toHaveValue(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
+      schedule: { mode: 'continuous', pauseBetweenRunsMs: 0 },
+    })));
   });
 });
 

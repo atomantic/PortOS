@@ -590,13 +590,11 @@ function quietHoursFallbackTimezone(agents) {
 }
 
 function scheduledDispatchRefusal(agent, now, fallbackTimezone) {
-  const { quietHours, timezone = fallbackTimezone, mode } = agent.schedule ?? {};
+  const { quietHours, timezone = fallbackTimezone } = agent.schedule ?? {};
   if (isInQuietHours(quietHours, now, timezone)) return 'Feature Agent is in quiet hours';
-  // A config edit between discovery and queuing can change the eligible time.
-  if (mode === 'cron' || quietHours?.length) {
-    const due = nextFeatureAgentRunAt(agent, now, fallbackTimezone);
-    if (due === null || due > now) return 'Feature Agent is not due';
-  }
+  // A config edit between discovery and queuing can change the eligible time or run mode.
+  const due = nextFeatureAgentRunAt(agent, now, fallbackTimezone);
+  if (due === null || due > now) return 'Feature Agent is not due';
   return null;
 }
 

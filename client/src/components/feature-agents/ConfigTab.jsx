@@ -20,7 +20,8 @@ const DEFAULT_SCHEDULE = { mode: 'cron', cronExpression: DEFAULT_CRON };
 const LEGACY_SCHEDULE = { mode: 'continuous', intervalMs: 3600000, pauseBetweenRunsMs: 60000 };
 
 function configValues(agent) {
-  const schedule = agent ? agent.schedule || LEGACY_SCHEDULE : DEFAULT_SCHEDULE;
+  const { pauseBetweenRunsMs, ...schedule } = agent ? agent.schedule || LEGACY_SCHEDULE : DEFAULT_SCHEDULE;
+  const keepPause = (!schedule.mode || schedule.mode === 'continuous') && pauseBetweenRunsMs !== undefined;
   return {
     name: agent?.name || '',
     description: agent?.description || '',
@@ -28,6 +29,7 @@ function configValues(agent) {
     appId: agent?.appId || '',
     schedule: {
       ...schedule,
+      ...(keepPause ? { pauseBetweenRunsMs } : {}),
       quietHours: schedule.quietHours?.map((window, id) => ({ ...window, id })),
     },
     goals: agent?.goals || [],
@@ -78,7 +80,9 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   const usingCron = form.schedule.mode === 'cron';
   const usingContinuous = form.schedule.mode === 'continuous';
   const canKeepInterval = !isCreate && saved.schedule.mode === 'interval';
-  const continuousDelayMinutes = Math.round((form.schedule.pauseBetweenRunsMs ?? 60000) / 60000);
+  const pauseMs = form.schedule.pauseBetweenRunsMs ?? 60000;
+  const hasSubMinuteDelay = pauseMs % 60000 !== 0;
+  const continuousDelayMinutes = hasSubMinuteDelay ? undefined : pauseMs / 60000;
   const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
   const invalidQuietHours = form.schedule.quietHours?.some(quietWindowError);
   const remoteChanged = !sameJsonShape(remote, saved);
@@ -235,16 +239,18 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
           {usingContinuous && (
             <FormField label="Delay after completion (minutes)">
               <DraftNumber integer min={0} value={continuousDelayMinutes} onCommit={v => set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 60000 })}>
-                {(field) => <input type="number" aria-label="Delay after completion (minutes)" {...field} className={inputCls} />}
+                {(field) => <input type="number" aria-label="Delay after completion (minutes)" placeholder={hasSubMinuteDelay ? `${Math.round(pauseMs / 1000)}s` : undefined} {...field} className={inputCls} />}
               </DraftNumber>
             </FormField>
           )}
         </div>
         {usingContinuous && (
           <p className="text-xs text-port-text-muted">
-            {continuousDelayMinutes === 0
-              ? 'Starts the next run as soon as the current run finishes. Runs don’t overlap.'
-              : `Waits ${continuousDelayMinutes} minute${continuousDelayMinutes === 1 ? '' : 's'} after each run finishes before starting the next. Runs don’t overlap.`}
+            {hasSubMinuteDelay
+              ? `Currently waits ${Math.round(pauseMs / 1000)} seconds after each run finishes. Enter whole minutes to update. Runs don’t overlap.`
+              : continuousDelayMinutes === 0
+                ? 'Starts the next run as soon as the current run finishes. Runs don’t overlap.'
+                : `Waits ${continuousDelayMinutes} minute${continuousDelayMinutes === 1 ? '' : 's'} after each run finishes before starting the next. Runs don’t overlap.`}
           </p>
         )}
         {usingCron && (
