@@ -1,8 +1,8 @@
 /**
  * Rule:
- *   1. Migrated shared primitives (`src/components/ui/FormField.jsx`), the app shell (`src/components/Layout.jsx`), and migrated product surfaces (`src/components/feature-agents/`, `src/pages/FeatureAgents.jsx`, `src/pages/FeatureAgentDetail.jsx`) must contain zero raw neutral Tailwind utilities (`gray`, `slate`, `zinc`, `neutral`, `stone`).
+ *   1. Migrated shared primitives (`src/components/ui/FormField.jsx`), the app shell (`src/components/Layout.jsx`), and migrated product surfaces (`src/components/feature-agents/`, `src/pages/FeatureAgents.jsx`, `src/pages/FeatureAgentDetail.jsx`) must contain zero raw neutral Tailwind utilities (`gray`, `slate`, `zinc`, `neutral`, `stone`), except fixed-light ink (shades 50–500 and hover/focus/group-hover variants) inside `.always-dark` or `.bg-black` / `bg-black/*` overlays (outside `.port-themed-surface`).
  *   2. Every directory under `client/src/` must stay at or below its committed ratchet baseline in `neutralPaletteRatchet.json` (unlisted/clean directories have a ceiling of 0).
- *   3. While legacy neutral utilities remain in the codebase, `legacyThemeAliases.css` keeps temporary alias rules for previously unaliased hover/opacity/border neutral utilities so all 12 themes remain legible.
+ *   3. While legacy neutral utilities remain in the codebase, `legacyThemeAliases.css` keeps temporary alias rules for previously unaliased hover/opacity/border neutral utilities and `themes/day.css` preserves fixed-light hover/focus exceptions inside `.always-dark` and `.bg-black` overlays.
  * Fix: Replace raw neutral palette utilities with semantic `port-*` tokens (`text-port-text`, `text-port-text-muted`, `text-port-text-subtle`, `bg-port-bg`, `bg-port-card`, `border-port-border`) or run `node scripts/migrate-semantic-tokens.js --write <path>` and lower the ratchet manifest.
  * What this guard cannot see:
  *   - Scoped to git-tracked non-test `.js`/`.jsx` sources under `client/src` (comments masked).
@@ -16,6 +16,11 @@ import { trackedSourceFiles } from '../../trackedFiles.js';
 import { lineOf, maskComments } from '../../classNameScan.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
 import { readBundledCss } from '../../readBundledCss.js';
+import {
+  findFixedDarkRanges,
+  isFixedLightInkToken,
+  isOffsetInRanges,
+} from '../../../../../scripts/migrate-semantic-tokens.js';
 
 const CLIENT_ROOT = join(REPO_ROOT, 'client');
 const MANIFEST_PATH = join(import.meta.dirname, 'neutralPaletteRatchet.json');
@@ -43,10 +48,14 @@ function dirBucketOf(file) {
 
 function rawNeutralsIn(rawSource, file) {
   const source = maskComments(rawSource);
+  const fixedDarkRanges = findFixedDarkRanges(source);
   const hits = [];
   let match;
   RAW_NEUTRAL_RE.lastIndex = 0;
   while ((match = RAW_NEUTRAL_RE.exec(source))) {
+    if (isFixedLightInkToken(match[0]) && isOffsetInRanges(match.index, fixedDarkRanges)) {
+      continue;
+    }
     hits.push(`${file}:${lineOf(source, match.index)} — "${match[0]}"`);
   }
   return hits;
@@ -73,6 +82,34 @@ describe('neutral palette ratchet conventions', () => {
     expect(rawNeutralsIn('<p className="text-port-text text-port-text-muted bg-port-card border-port-border" />', 'probe.jsx')).toEqual([]);
     expect(rawNeutralsIn('<span className="text-red-400 bg-green-500/10 border-amber-500 text-blue-400" />', 'probe.jsx')).toEqual([]);
     expect(rawNeutralsIn('// text-gray-400\n/* bg-slate-900 */\nconst ok = "text-port-text";', 'probe.jsx')).toEqual([]);
+  });
+
+  it('exempts fixed-light ink including hover inside multiline and nested .always-dark / .bg-black overlays while still catching .port-themed-surface opt-outs', () => {
+    const overlayProbe = [
+      '<div',
+      '  id="scrim"',
+      '  className="always-dark bg-black/80"',
+      '>',
+      '  <button',
+      '    type="button"',
+      '    className="text-gray-200 hover:text-gray-300 focus:text-gray-300"',
+      '  >',
+      '    Close',
+      '  </button>',
+      '  <span className="text-gray-400 hover:text-gray-200 group-hover:text-gray-300">Caption</span>',
+      '  <aside className="port-themed-surface bg-port-card">',
+      '    <p className="text-gray-400 hover:text-gray-200">Themed child</p>',
+      '  </aside>',
+      '</div>',
+      '<button',
+      '  className="bg-black/70 text-gray-200 hover:text-gray-400"',
+      '>Play</button>',
+    ].join('\n');
+
+    expect(rawNeutralsIn(overlayProbe, 'overlay.jsx')).toEqual([
+      'overlay.jsx:13 — "text-gray-400"',
+      'overlay.jsx:13 — "hover:text-gray-200"',
+    ]);
   });
 
   it('rejects regressions in clean directories and legacy directories above baseline', () => {
@@ -124,7 +161,7 @@ describe('neutral palette ratchet conventions', () => {
     ).toEqual([]);
   });
 
-  it('keeps temporary alias rules for previously unaliased neutral utilities in legacyThemeAliases.css', () => {
+  it('keeps temporary alias rules in legacyThemeAliases.css and matching fixed-dark hover exceptions in themes/day.css', () => {
     const css = readBundledCss(join(CLIENT_ROOT, 'src/index.css'));
     for (const selector of [
       'hover:text-gray-300',
@@ -134,6 +171,18 @@ describe('neutral palette ratchet conventions', () => {
       'bg-gray-400/10',
     ]) {
       expect(css, `Expected temporary alias for ${selector} in legacyThemeAliases.css`).toContain(`[class~="${selector}"]`);
+    }
+
+    const dayCss = readFileSync(join(CLIENT_ROOT, 'src/styles/themes/day.css'), 'utf8');
+    for (const selector of [
+      'hover:text-gray-200',
+      'hover:text-gray-300',
+      'hover:text-gray-400',
+      'focus:text-gray-300',
+      'group-hover:text-gray-200',
+      'group-hover:text-gray-400',
+    ]) {
+      expect(dayCss, `Expected fixed-dark day-mode exception for ${selector} in themes/day.css`).toContain(`[class~="${selector}"]`);
     }
   });
 });

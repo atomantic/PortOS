@@ -6,9 +6,17 @@
  * Covers `gray`, `slate`, `zinc`, `neutral`, and `stone` utilities.
  *
  * Safety rules:
- *   - Skips `text-white` inside fixed-dark media overlays (`.always-dark`,
- *     `.port-media-overlay`, `.bg-black` / `bg-black/*` scrims) and on solid
- *     accent/status fills.
+ *   - Automatically rewrites only positively identified class literals
+ *     (`className` / `*ClassName` / `class` JSX attributes, class helper calls,
+ *     and explicit `*Class` / `*Classes` / `*ClassName` / `cls` bindings).
+ *     Neutral tokens in uncertain strings (prompts, serialized data, prose) are
+ *     left unchanged and flagged in `manualReview`.
+ *   - Preserves fixed-light ink (`text-white` and light neutral grays 50–500,
+ *     including `hover:`/`focus:`/`group-hover:` variants) inside fixed-dark
+ *     overlays (`.always-dark`, `.bg-black`, `bg-black/*`), including multiline
+ *     opening tags and nested overlays, while honoring `.port-themed-surface`
+ *     opt-outs.
+ *   - Preserves `text-white` on solid accent/status fills.
  *   - Flags neutral utilities carrying opacity modifiers (`/NN`) for manual
  *     review instead of guessing compositing alpha.
  *   - Leaves comments and semantic status hue utilities untouched.
@@ -23,13 +31,24 @@ import { join, resolve } from 'node:path';
 const NEUTRAL_FAMILIES = 'gray|slate|zinc|neutral|stone';
 const VARIANT_PREFIX = '(?:(?:hover|focus|active|group-hover|focus-within|focus-visible|disabled|placeholder):)*';
 
-const FIXED_DARK_RE = /\b(?:always-dark|port-media-overlay(?:-[\w-]+)?|bg-black(?:\/\d+)?)\b/;
+const FIXED_DARK_RE = /\b(?:always-dark|bg-black(?:\/\d+)?)\b/;
+const THEMED_SURFACE_RE = /\bport-themed-surface\b/;
 const SOLID_FILL_RE = /\b(?:bg-port-(?:accent|accent-2|success|warning|error)(?:\/(?:[4-9]\d|100))?|bg-(?:blue|indigo|cyan|sky|purple|violet|fuchsia|pink|green|emerald|lime|teal|yellow|amber|orange|red|rose)-[4-9]00)\b/;
+
+const FIXED_LIGHT_TEXT_RE = new RegExp(
+  `^(?:(?:hover|focus|active|group-hover|focus-within|focus-visible):)*(?:text-white|text-(?:gray|slate|zinc|neutral)-(?:50|100|200|300|400|500))(?:\\/\\d+)?$`,
+);
 
 const NEUTRAL_TOKEN_RE = new RegExp(
   `(?<![\\w:-])(${VARIANT_PREFIX})((?:text|bg|border|placeholder)-(?:${NEUTRAL_FAMILIES})-\\d+(?:\\/\\d+)?|text-white(?:\\/\\d+)?)(?![\\w/-])`,
   'g',
 );
+
+const CLASS_HELPER_NAMES = new Set(['clsx', 'cn', 'classNames', 'classnames', 'twMerge', 'cva']);
+const CLASS_IDENT_RE = /^(?:cls|className|classNames|classes|[a-zA-Z_$][\w$]*(?:Class|Classes|ClassName|ClassNames|ClassMap)|[A-Z0-9_]+_(?:CLASS|CLASSES|CLASS_NAME|CLASS_NAMES|CLASS_MAP))$/;
+const VOID_HTML_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
 
 const TEXT_PRIMARY_SHADES = new Set(['50', '100', '200', '300', '800', '900']);
 const TEXT_MUTED_SHADES = new Set(['400', '500']);
@@ -38,6 +57,17 @@ const BG_PAGE_SHADES = new Set(['900', '950']);
 const BG_CARD_SHADES = new Set(['800']);
 const BG_CONTROL_SHADES = new Set(['500', '600', '700']);
 const BORDER_SHADES = new Set(['300', '400', '500', '600', '700', '800']);
+
+export function isFixedLightInkToken(token) {
+  return FIXED_LIGHT_TEXT_RE.test(token);
+}
+
+export function isOffsetInRanges(offset, ranges) {
+  for (const range of ranges) {
+    if (offset >= range.start && offset < range.end) return true;
+  }
+  return false;
+}
 
 function mapNeutralCore(core) {
   if (core === 'text-white') return 'text-port-text';
@@ -73,82 +103,466 @@ function mapNeutralCore(core) {
   return null;
 }
 
-/**
- * Computes which lines fall inside a JSX element carrying `.always-dark`,
- * `.port-media-overlay`, or `.bg-black` so `text-white` inside fixed-dark
- * overlays is preserved.
- */
-function findFixedDarkLines(source) {
-  const lines = source.split('\n');
-  const fixedLines = new Set();
-  const stack = [];
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const lineNo = i + 1;
-    const hasFixedMarker = FIXED_DARK_RE.test(line);
-
-    if (hasFixedMarker || stack.length > 0) {
-      fixedLines.add(lineNo);
-    }
-
-    // Track simple JSX open/close tags for fixed-dark containers.
-    const tagRe = /<(\/?)([A-Za-z][\w.-]*)\b([^>]*)(\/?)>/g;
-    let match;
-    while ((match = tagRe.exec(line))) {
-      const [, closing, tagName, attrs, selfClosing] = match;
-      if (closing) {
-        if (stack.length > 0 && stack[stack.length - 1].tagName === tagName) {
-          stack.pop();
-        }
-      } else if (!selfClosing) {
-        if (FIXED_DARK_RE.test(attrs) || stack.length > 0) {
-          stack.push({ tagName, owned: FIXED_DARK_RE.test(attrs) });
-        }
-      }
-    }
+function skipComment(source, i) {
+  if (source[i] === '/' && source[i + 1] === '/') {
+    const nl = source.indexOf('\n', i + 2);
+    return nl === -1 ? source.length : nl + 1;
   }
+  if (source[i] === '/' && source[i + 1] === '*') {
+    const close = source.indexOf('*/', i + 2);
+    return close === -1 ? source.length : close + 2;
+  }
+  return i;
+}
 
-  return fixedLines;
+function skipQuoted(source, i) {
+  const quote = source[i];
+  i += 1;
+  while (i < source.length) {
+    if (source[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (source[i] === quote) return i + 1;
+    i += 1;
+  }
+  return source.length;
+}
+
+function skipBalanced(source, i, openCh, closeCh) {
+  let depth = 0;
+  while (i < source.length) {
+    const afterComment = skipComment(source, i);
+    if (afterComment !== i) {
+      i = afterComment;
+      continue;
+    }
+    const ch = source[i];
+    if (ch === '"' || ch === "'") {
+      i = skipQuoted(source, i);
+      continue;
+    }
+    if (ch === '`') {
+      i = skipTemplate(source, i);
+      continue;
+    }
+    if (ch === openCh) {
+      depth += 1;
+    } else if (ch === closeCh) {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+    i += 1;
+  }
+  return source.length;
+}
+
+function skipTemplate(source, i) {
+  i += 1;
+  while (i < source.length) {
+    if (source[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (source[i] === '$' && source[i + 1] === '{') {
+      i = skipBalanced(source, i + 1, '{', '}');
+      continue;
+    }
+    if (source[i] === '`') return i + 1;
+    i += 1;
+  }
+  return source.length;
+}
+
+function isJsxTagStartContext(source, ltIndex) {
+  let j = ltIndex - 1;
+  while (j >= 0 && /\s/.test(source[j])) j -= 1;
+  if (j < 0) return true;
+  const prev = source[j];
+  if ('({[=:,?&|;>!~+-'.includes(prev)) return true;
+  if (/[A-Za-z0-9_$]/.test(prev)) {
+    let k = j;
+    while (k >= 0 && /[A-Za-z0-9_$]/.test(source[k])) k -= 1;
+    const word = source.slice(k + 1, j + 1);
+    return word === 'return' || word === 'case' || word === 'yield' || word === 'await' || word === 'typeof' || word === 'else';
+  }
+  return false;
 }
 
 /**
- * Walks JS/JSX source and returns non-comment string/template literal spans
- * `[{ start, end }]` (covering the inner content between quotes).
+ * Parses a JSX opening tag starting at `ltIndex` (where `source[ltIndex] === '<'`).
+ * Handles multiline attributes, quoted strings, and balanced `{...}` expressions
+ * (including arrow functions `=>` and `>` comparisons inside attribute values).
  */
-function findStringSpans(source) {
-  const spans = [];
+function parseJsxOpeningTag(source, ltIndex) {
+  const head = source.slice(ltIndex).match(/^<([A-Za-z][\w.-]*)(?=[\s/>])/);
+  if (!head) return null;
+  const tagName = head[1];
+  let i = ltIndex + 1 + tagName.length;
+  const classRanges = [];
+
+  while (i < source.length) {
+    const afterComment = skipComment(source, i);
+    if (afterComment !== i) {
+      i = afterComment;
+      continue;
+    }
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '>') {
+      return {
+        tagName,
+        start: ltIndex,
+        end: i + 2,
+        attrs: source.slice(ltIndex + 1 + tagName.length, i),
+        selfClosing: true,
+        classRanges,
+      };
+    }
+    if (ch === '>') {
+      return {
+        tagName,
+        start: ltIndex,
+        end: i + 1,
+        attrs: source.slice(ltIndex + 1 + tagName.length, i),
+        selfClosing: false,
+        classRanges,
+      };
+    }
+    if (ch === '<' || ch === ';') {
+      return null;
+    }
+    if (ch === '{') {
+      i = skipBalanced(source, i, '{', '}');
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i = skipQuoted(source, i);
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      const attrStart = i;
+      while (i < source.length && /[\w$-]/.test(source[i])) i += 1;
+      const attrName = source.slice(attrStart, i);
+      while (i < source.length && /\s/.test(source[i])) i += 1;
+      if (source[i] === '=') {
+        i += 1;
+        while (i < source.length && /\s/.test(source[i])) i += 1;
+        const isClassAttr = attrName === 'className' || attrName === 'class' || /ClassName$/i.test(attrName);
+        if (source[i] === '"' || source[i] === "'") {
+          const valStart = i;
+          const valEnd = skipQuoted(source, i);
+          if (isClassAttr) classRanges.push({ start: valStart, end: valEnd });
+          i = valEnd;
+          continue;
+        }
+        if (source[i] === '{') {
+          const valStart = i;
+          const valEnd = skipBalanced(source, i, '{', '}');
+          if (isClassAttr) classRanges.push({ start: valStart, end: valEnd });
+          i = valEnd;
+          continue;
+        }
+      }
+      continue;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+/**
+ * Computes character offset ranges `[{ start, end }]` that fall inside a JSX
+ * element carrying `.always-dark`, `.bg-black`, or `bg-black/*` (handling
+ * multiline opening tags, nested overlays, and `.port-themed-surface` opt-outs).
+ */
+export function findFixedDarkRanges(source) {
+  const ranges = [];
+  const stack = [];
+  let activeStart = null;
+
+  const isFixedNow = () => (stack.length > 0 ? stack[stack.length - 1].fixedDark : false);
+  const transitionTo = (nextFixed, pos) => {
+    if (!isFixedNow() && nextFixed) {
+      activeStart = pos;
+    } else if (isFixedNow() && !nextFixed && activeStart !== null) {
+      ranges.push({ start: activeStart, end: pos });
+      activeStart = null;
+    }
+  };
+
   let i = 0;
   while (i < source.length) {
+    const afterComment = skipComment(source, i);
+    if (afterComment !== i) {
+      i = afterComment;
+      continue;
+    }
     const ch = source[i];
-    if (ch === '/' && source[i + 1] === '/') {
-      const nl = source.indexOf('\n', i + 2);
-      i = nl === -1 ? source.length : nl + 1;
+    if (ch === '"' || ch === "'") {
+      i = skipQuoted(source, i);
       continue;
     }
-    if (ch === '/' && source[i + 1] === '*') {
-      const close = source.indexOf('*/', i + 2);
-      i = close === -1 ? source.length : close + 2;
+    if (ch === '`') {
+      i = skipTemplate(source, i);
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === '`') {
+    if (ch === '<') {
+      const closeMatch = source.slice(i).match(/^<\/\s*([A-Za-z][\w.-]*)\s*>/);
+      if (closeMatch) {
+        const closeTagName = closeMatch[1];
+        const closeEnd = i + closeMatch[0].length;
+        let matchIdx = -1;
+        for (let k = stack.length - 1; k >= 0; k -= 1) {
+          if (stack[k].tagName === closeTagName) {
+            matchIdx = k;
+            break;
+          }
+        }
+        if (matchIdx !== -1) {
+          const wasFixed = isFixedNow();
+          stack.length = matchIdx;
+          const nowFixed = isFixedNow();
+          if (wasFixed && !nowFixed && activeStart !== null) {
+            ranges.push({ start: activeStart, end: closeEnd });
+            activeStart = null;
+          } else if (!wasFixed && nowFixed) {
+            activeStart = closeEnd;
+          }
+        }
+        i = closeEnd;
+        continue;
+      }
+
+      if (isJsxTagStartContext(source, i)) {
+        const tag = parseJsxOpeningTag(source, i);
+        if (tag) {
+          const attrClassText = tag.classRanges.length > 0
+            ? tag.classRanges.map((r) => source.slice(r.start, r.end)).join(' ')
+            : tag.attrs;
+          const hasThemedSurface = THEMED_SURFACE_RE.test(attrClassText);
+          const hasFixedDark = FIXED_DARK_RE.test(attrClassText);
+          const parentFixed = isFixedNow();
+          const tagFixed = hasThemedSurface ? false : (hasFixedDark ? true : parentFixed);
+          const isVoid = tag.selfClosing || VOID_HTML_TAGS.has(tag.tagName);
+
+          if (isVoid) {
+            if (!parentFixed && tagFixed) {
+              ranges.push({ start: tag.start, end: tag.end });
+            } else if (parentFixed && !tagFixed && activeStart !== null) {
+              ranges.push({ start: activeStart, end: tag.start });
+              activeStart = tag.end;
+            }
+          } else {
+            transitionTo(tagFixed, tag.start);
+            stack.push({ tagName: tag.tagName, fixedDark: tagFixed });
+          }
+
+          i = tag.end;
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+
+  if (activeStart !== null) {
+    ranges.push({ start: activeStart, end: source.length });
+  }
+
+  return ranges;
+}
+
+/**
+ * Finds the end of a JS expression starting at `start` (used for initializers
+ * of explicit class-named variables, parameters, and object properties).
+ */
+function findInitializerEnd(source, start) {
+  let i = start;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+
+  while (i < source.length) {
+    const afterComment = skipComment(source, i);
+    if (afterComment !== i) {
+      i = afterComment;
+      continue;
+    }
+    const ch = source[i];
+    if (ch === '"' || ch === "'") {
+      i = skipQuoted(source, i);
+      continue;
+    }
+    if (ch === '`') {
+      i = skipTemplate(source, i);
+      continue;
+    }
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')') {
+      if (parenDepth === 0) return i;
+      parenDepth -= 1;
+    } else if (ch === '[') bracketDepth += 1;
+    else if (ch === ']') {
+      if (bracketDepth === 0) return i;
+      bracketDepth -= 1;
+    } else if (ch === '{') braceDepth += 1;
+    else if (ch === '}') {
+      if (braceDepth === 0) return i;
+      braceDepth -= 1;
+    } else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      if (ch === ';' || ch === ',') return i;
+    }
+    i += 1;
+  }
+  return source.length;
+}
+
+/**
+ * Computes character offset ranges `[{ start, end }]` that are positively
+ * identified as class-string contexts:
+ *   1. JSX `className`, `*ClassName`, and `class` attributes (strings or `{...}`)
+ *   2. Class helper calls (`clsx`, `cn`, `classNames`, `classnames`, `twMerge`, `cva`)
+ *   3. Explicit class-named bindings/properties (`cls`, `*Class`, `*Classes`, `*ClassName`, etc.)
+ */
+function findClassContextRanges(source) {
+  const ranges = [];
+  let i = 0;
+
+  while (i < source.length) {
+    const afterComment = skipComment(source, i);
+    if (afterComment !== i) {
+      i = afterComment;
+      continue;
+    }
+    const ch = source[i];
+    if (ch === '"' || ch === "'") {
+      i = skipQuoted(source, i);
+      continue;
+    }
+    if (ch === '`') {
+      i = skipTemplate(source, i);
+      continue;
+    }
+    if (ch === '<' && isJsxTagStartContext(source, i)) {
+      const tag = parseJsxOpeningTag(source, i);
+      if (tag) {
+        for (const r of tag.classRanges) ranges.push(r);
+        i = tag.end;
+        continue;
+      }
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      const identStart = i;
+      while (i < source.length && /[A-Za-z0-9_$]/.test(source[i])) i += 1;
+      const ident = source.slice(identStart, i);
+
+      let prevIdx = identStart - 1;
+      while (prevIdx >= 0 && /\s/.test(source[prevIdx])) prevIdx -= 1;
+      const prevChar = prevIdx >= 0 ? source[prevIdx] : '';
+
+      let nextIdx = i;
+      while (nextIdx < source.length && /\s/.test(source[nextIdx])) nextIdx += 1;
+
+      // 1. Known class helper calls: clsx(...), cn(...), twMerge(...), etc.
+      if (CLASS_HELPER_NAMES.has(ident) && prevChar !== '.' && source[nextIdx] === '(') {
+        const callEnd = skipBalanced(source, nextIdx, '(', ')');
+        ranges.push({ start: nextIdx, end: callEnd });
+        continue;
+      }
+
+      // 2. Explicit class-named assignments, default params, or object properties.
+      if (CLASS_IDENT_RE.test(ident)) {
+        if (source[nextIdx] === '=' && source[nextIdx + 1] !== '=' && source[nextIdx + 1] !== '>') {
+          const exprStart = nextIdx + 1;
+          const exprEnd = findInitializerEnd(source, exprStart);
+          ranges.push({ start: exprStart, end: exprEnd });
+          continue;
+        }
+        if (source[nextIdx] === ':' && (prevChar === '{' || prevChar === ',' || prevChar === '')) {
+          const exprStart = nextIdx + 1;
+          const exprEnd = findInitializerEnd(source, exprStart);
+          ranges.push({ start: exprStart, end: exprEnd });
+          continue;
+        }
+      }
+      continue;
+    }
+    i += 1;
+  }
+
+  return ranges;
+}
+
+/**
+ * Walks JS/JSX source and returns non-comment string literal and template-quasi
+ * spans `[{ start, end }]` (covering the inner content between quotes/backticks,
+ * recursing into `${...}` template expressions so nested string literals are
+ * visited individually).
+ */
+function findStringSpans(source, startIndex = 0, endIndex = source.length) {
+  const spans = [];
+  let i = startIndex;
+
+  while (i < endIndex) {
+    const afterComment = skipComment(source, i);
+    if (afterComment !== i) {
+      i = afterComment;
+      continue;
+    }
+    const ch = source[i];
+    if (ch === '"' || ch === "'") {
       const quote = ch;
-      const start = i + 1;
+      const spanStart = i + 1;
       i += 1;
-      while (i < source.length && source[i] !== quote) {
+      while (i < endIndex && source[i] !== quote) {
         if (source[i] === '\\') {
           i += 2;
           continue;
         }
         i += 1;
       }
-      spans.push({ start, end: i });
+      spans.push({ start: spanStart, end: Math.min(i, endIndex) });
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      i += 1;
+      let quasiStart = i;
+      while (i < endIndex && source[i] !== '`') {
+        if (source[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (source[i] === '$' && source[i + 1] === '{') {
+          if (i > quasiStart) {
+            spans.push({ start: quasiStart, end: i });
+          }
+          const exprEnd = skipBalanced(source, i + 1, '{', '}');
+          const innerSpans = findStringSpans(source, i + 2, Math.min(exprEnd - 1, endIndex));
+          for (const inner of innerSpans) spans.push(inner);
+          i = exprEnd;
+          quasiStart = i;
+          continue;
+        }
+        i += 1;
+      }
+      if (i > quasiStart) {
+        spans.push({ start: quasiStart, end: Math.min(i, endIndex) });
+      }
       i += 1;
       continue;
     }
     i += 1;
   }
+
   return spans;
+}
+
+function enclosingClassRange(offset, classRanges) {
+  for (const range of classRanges) {
+    if (offset >= range.start && offset < range.end) return range;
+  }
+  return null;
 }
 
 function lineNumberAt(source, index) {
@@ -160,7 +574,8 @@ function lineNumberAt(source, index) {
 }
 
 export function transformSource(source, filePath = '<input>') {
-  const fixedDarkLines = findFixedDarkLines(source);
+  const fixedDarkRanges = findFixedDarkRanges(source);
+  const classRanges = findClassContextRanges(source);
   const spans = findStringSpans(source);
   const replacements = [];
   const manualReview = [];
@@ -170,8 +585,11 @@ export function transformSource(source, filePath = '<input>') {
 
   for (const span of spans) {
     const text = source.slice(span.start, span.end);
-    const hasSolidFill = SOLID_FILL_RE.test(text);
-    const hasFixedInSpan = FIXED_DARK_RE.test(text);
+    const classRange = enclosingClassRange(span.start, classRanges);
+    const isClassLiteral = classRange !== null;
+    const contextText = classRange ? source.slice(classRange.start, classRange.end) : text;
+    const hasSolidFill = SOLID_FILL_RE.test(contextText);
+    const hasFixedInContext = FIXED_DARK_RE.test(contextText) && !THEMED_SURFACE_RE.test(contextText);
 
     NEUTRAL_TOKEN_RE.lastIndex = 0;
     let rewritten = '';
@@ -185,9 +603,27 @@ export function transformSource(source, filePath = '<input>') {
       const absIndex = span.start + match.index;
       const line = lineNumberAt(source, absIndex);
       const isTextWhite = core === 'text-white' || core.startsWith('text-white/');
+      const inFixedDark = hasFixedInContext || isOffsetInRanges(absIndex, fixedDarkRanges);
 
-      // Preserve fixed-dark media overlays and solid accent/status fills.
-      if (isTextWhite && (hasFixedInSpan || fixedDarkLines.has(line) || hasSolidFill)) {
+      // Never auto-rewrite uncertain / non-class strings (prompts, serialized data, prose).
+      if (!isClassLiteral) {
+        manualReview.push({
+          file: filePath,
+          line,
+          token: fullToken,
+          reason: 'uncertain string literal (outside a className/class context) — review manually',
+        });
+        continue;
+      }
+
+      // Preserve fixed-light ink (text-white and light grays 50–500, including hover/focus)
+      // inside fixed-dark overlays (.always-dark, .bg-black / bg-black/*).
+      if (inFixedDark && isFixedLightInkToken(fullToken)) {
+        continue;
+      }
+
+      // Preserve text-white on solid semantic/status fills.
+      if (isTextWhite && hasSolidFill) {
         continue;
       }
 

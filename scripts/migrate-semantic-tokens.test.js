@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { migrateFiles, transformSource } from './migrate-semantic-tokens.js';
 
 describe('migrate-semantic-tokens codemod', () => {
-  it('maps raw neutral text, bg, border, placeholder, and hover utilities to semantic port-* tokens', () => {
+  it('maps raw neutral text, bg, border, placeholder, and hover utilities in positively identified class literals', () => {
     const input = [
+      'const labelClassName = "block text-sm text-gray-400";',
+      'const STATUS_CLASSES = { idle: "bg-gray-800 text-gray-300" };',
+      'const combined = cn("text-gray-500", active && "hover:text-gray-200");',
       '<div className="bg-gray-900 border border-gray-700 text-white">',
-      '  <div className="bg-slate-800 text-gray-300 hover:text-gray-200 hover:border-gray-500">',
+      '  <div className={`bg-slate-800 ${active ? "text-gray-300 hover:text-gray-200" : "hover:border-gray-500"}`}>',
       '    <p className="text-zinc-400">Muted</p>',
       '    <span className="text-neutral-600">Subtle</span>',
       '    <input className="bg-stone-700 placeholder-gray-600 text-white" />',
@@ -20,14 +23,41 @@ describe('migrate-semantic-tokens codemod', () => {
     expect(result.changed).toBe(true);
     expect(result.manualReview).toEqual([]);
     expect(result.code).toBe([
+      'const labelClassName = "block text-sm text-port-text-muted";',
+      'const STATUS_CLASSES = { idle: "bg-port-card text-port-text" };',
+      'const combined = cn("text-port-text-muted", active && "hover:text-port-text");',
       '<div className="bg-port-bg border border-port-border text-port-text">',
-      '  <div className="bg-port-card text-port-text hover:text-port-text hover:border-port-border">',
+      '  <div className={`bg-port-card ${active ? "text-port-text hover:text-port-text" : "hover:border-port-border"}`}>',
       '    <p className="text-port-text-muted">Muted</p>',
       '    <span className="text-port-text-subtle">Subtle</span>',
       '    <input className="bg-port-border placeholder:text-port-text-subtle text-port-text" />',
       '  </div>',
       '</div>',
     ].join('\n'));
+  });
+
+  it('leaves prompts, serialized data, and other non-class strings unchanged while flagging them for manual review', () => {
+    const input = [
+      "const prompt = 'Use text-gray-400 in this generated page';",
+      'const template = `Render a card with bg-gray-800 and text-gray-300 for ${name}`;',
+      'const serialized = \'{"class":"text-gray-400","border":"border-gray-700"}\';',
+      'const payload = { description: "Avoid text-white on light cards", class: "text-slate-400" };',
+    ].join('\n');
+
+    const result = transformSource(input, 'PromptAndData.js');
+    expect(result.changed).toBe(false);
+    expect(result.code).toBe(input);
+    expect(result.replacements).toEqual([]);
+    expect(result.manualReview.map((r) => r.token)).toEqual([
+      'text-gray-400',
+      'bg-gray-800',
+      'text-gray-300',
+      'text-gray-400',
+      'border-gray-700',
+      'text-white',
+      'text-slate-400',
+    ]);
+    expect(result.manualReview.every((r) => r.reason.includes('uncertain string literal'))).toBe(true);
   });
 
   it('is idempotent across repeated runs', () => {
@@ -40,25 +70,50 @@ describe('migrate-semantic-tokens codemod', () => {
     expect(second.replacements).toEqual([]);
   });
 
-  it('skips text-white inside .always-dark, .port-media-overlay, and .bg-black scrim contexts', () => {
+  it('preserves fixed-light ink including light grays and hover variants in .always-dark and .bg-black scrims across multiline and nested overlays', () => {
     const input = [
-      '<div className="always-dark">',
-      '  <span className="text-white">Overlay caption</span>',
+      '<div',
+      '  id="lightbox"',
+      '  onClick={() => count > 0}',
+      '  className="always-dark bg-black/90"',
+      '>',
+      '  <button',
+      '    type="button"',
+      '    className="text-gray-200 hover:text-white focus:text-gray-300"',
+      '  >',
+      '    Close',
+      '  </button>',
+      '  <div className="group">',
+      '    <span className="text-gray-400 hover:text-gray-200 group-hover:text-gray-300">Meta</span>',
+      '  </div>',
+      '  <aside',
+      '    className="port-themed-surface bg-port-card"',
+      '  >',
+      '    <p className="text-gray-400 hover:text-gray-200">Themed pane inside overlay</p>',
+      '  </aside>',
+      '  <span className="text-gray-300 hover:text-gray-400">Still overlay</span>',
       '</div>',
-      '<button className="port-media-overlay text-white hover:text-white">Play</button>',
-      '<div className="bg-black/70 text-white">Scrim label</div>',
-      '<div className="bg-black">',
-      '  <p className="text-white">Fixed dark child</p>',
-      '</div>',
-      '<p className="text-white">Normal themed text</p>',
+      '<button',
+      '  type="button"',
+      '  className="bg-black/70 text-gray-200 hover:text-gray-300"',
+      '>',
+      '  Scrim button',
+      '</button>',
+      '<p className="text-gray-200 hover:text-gray-300 text-white">Normal themed text</p>',
     ].join('\n');
 
     const result = transformSource(input, 'MediaOverlay.jsx');
-    expect(result.code).toContain('<span className="text-white">Overlay caption</span>');
-    expect(result.code).toContain('<button className="port-media-overlay text-white hover:text-white">Play</button>');
-    expect(result.code).toContain('<div className="bg-black/70 text-white">Scrim label</div>');
-    expect(result.code).toContain('<p className="text-white">Fixed dark child</p>');
-    expect(result.code).toContain('<p className="text-port-text">Normal themed text</p>');
+    expect(result.changed).toBe(true);
+    expect(result.manualReview).toEqual([]);
+    // Fixed-dark overlay light ink + hover preserved
+    expect(result.code).toContain('className="text-gray-200 hover:text-white focus:text-gray-300"');
+    expect(result.code).toContain('className="text-gray-400 hover:text-gray-200 group-hover:text-gray-300"');
+    expect(result.code).toContain('className="text-gray-300 hover:text-gray-400"');
+    expect(result.code).toContain('className="bg-black/70 text-gray-200 hover:text-gray-300"');
+    // Nested .port-themed-surface opt-out IS migrated
+    expect(result.code).toContain('<p className="text-port-text-muted hover:text-port-text">Themed pane inside overlay</p>');
+    // Normal themed text outside overlays IS migrated
+    expect(result.code).toContain('<p className="text-port-text hover:text-port-text text-port-text">Normal themed text</p>');
   });
 
   it('preserves text-white on solid semantic/status fills and leaves status hues untouched', () => {
@@ -106,24 +161,31 @@ describe('migrate-semantic-tokens codemod', () => {
     ].join('\n'));
   });
 
-  it('supports dry-run and write modes on disk', () => {
+  it('supports dry-run and write modes on disk without altering non-class prompt strings', () => {
     const dir = mkdtempSync(join(tmpdir(), 'portos-codemod-'));
     try {
       const file = join(dir, 'Card.jsx');
-      const original = 'export default () => <div className="text-gray-400 bg-gray-800" />;\n';
+      const original = [
+        "const prompt = 'Use text-gray-400 in this generated page';",
+        'export default () => <div className="text-gray-400 bg-gray-800">{prompt}</div>;',
+        '',
+      ].join('\n');
       writeFileSync(file, original, 'utf8');
 
       const dry = migrateFiles([dir], { write: false });
       expect(dry.mode).toBe('dry-run');
       expect(dry.filesChanged).toBe(1);
+      expect(dry.totalManualReview).toBe(1);
       expect(readFileSync(file, 'utf8')).toBe(original);
 
       const written = migrateFiles([dir], { write: true });
       expect(written.mode).toBe('write');
       expect(written.filesChanged).toBe(1);
-      expect(readFileSync(file, 'utf8')).toBe(
-        'export default () => <div className="text-port-text-muted bg-port-card" />;\n',
-      );
+      expect(readFileSync(file, 'utf8')).toBe([
+        "const prompt = 'Use text-gray-400 in this generated page';",
+        'export default () => <div className="text-port-text-muted bg-port-card">{prompt}</div>;',
+        '',
+      ].join('\n'));
 
       const second = migrateFiles([dir], { write: true });
       expect(second.filesChanged).toBe(0);
