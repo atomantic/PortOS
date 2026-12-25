@@ -188,10 +188,19 @@ describe('audit:ci core', () => {
           ]));
           return '';
         }
+        if (path.includes('branch=main') && path.includes('event=schedule')) {
+          return JSON.stringify({ workflow_runs: [{ id: 2, event: 'schedule', conclusion: 'success' }] });
+        }
+        if (path.includes('branch=main') && path.includes('event=workflow_dispatch')) {
+          return JSON.stringify({ workflow_runs: [] });
+        }
         if (path.includes('branch=main')) return JSON.stringify({ workflow_runs: [{ id: 1, event: 'push', conclusion: 'success' }] });
         if (path.includes('/workflows/')) return JSON.stringify({ workflow_runs: prRuns });
-        if (path.includes('/artifacts')) {
-          return JSON.stringify({ artifacts: [{ name: 'server-test-timings-1of4' }, { name: 'client-test-timings-1of6' }] });
+        if (path.includes('/runs/1/artifacts')) {
+          return JSON.stringify({ artifacts: [{ name: 'server-test-timings-1of4' }] });
+        }
+        if (path.includes('/runs/2/artifacts')) {
+          return JSON.stringify({ artifacts: [{ name: 'client-test-timings-1of6' }] });
         }
         return JSON.stringify({ jobs: [] });
       },

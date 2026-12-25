@@ -47,17 +47,95 @@ export async function runGh(args, { maxBuffer = 64 * 1024 * 1024 } = {}) {
 const ghJson = async (gh, args) => JSON.parse(await gh(args));
 
 export const DEFAULT_WINDOW = 20;
+const RUNS_PER_PAGE = 100;
+const MAX_RUN_PAGES = 10;
+const ARTIFACT_RETENTION_DAYS = 14;
+const ARTIFACT_RETENTION_MS = ARTIFACT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const SCOPE_RUN_EVENTS = Object.freeze({
+  server: [null],
+  client: ['schedule', 'workflow_dispatch'],
+});
+const SCOPE_ALLOWED_EVENTS = Object.freeze({
+  server: new Set(['push', 'schedule', 'workflow_dispatch']),
+  client: new Set(['schedule', 'workflow_dispatch']),
+});
+
+function compareRunsNewestFirst(a, b) {
+  const aTime = Date.parse(a?.created_at ?? '');
+  const bTime = Date.parse(b?.created_at ?? '');
+  if (Number.isFinite(aTime) && Number.isFinite(bTime) && bTime !== aTime) {
+    return bTime - aTime;
+  }
+  return Number(b?.id ?? 0) - Number(a?.id ?? 0);
+}
+
+function isOlderThanCutoff(run, cutoffMs) {
+  const createdAt = Date.parse(run?.created_at ?? '');
+  return Number.isFinite(createdAt) && createdAt < cutoffMs;
+}
+
+function buildWorkflowRunsPath(event, page) {
+  const eventQuery = event ? `&event=${event}` : '';
+  return `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed${eventQuery}&per_page=${RUNS_PER_PAGE}&page=${page}`;
+}
+
+async function ensureStreamBuffered(stream, { gh, allowedEvents, cutoffMs, maxPages }) {
+  while (!stream.done && stream.index >= stream.buffer.length) {
+    if (stream.page >= maxPages) {
+      stream.done = true;
+      return;
+    }
+    stream.page += 1;
+    const payload = await ghJson(gh, ['api', buildWorkflowRunsPath(stream.event, stream.page)]);
+    const runs = Array.isArray(payload?.workflow_runs) ? payload.workflow_runs : [];
+    let hitCutoff = false;
+    const candidates = [];
+    for (const run of runs) {
+      if (isOlderThanCutoff(run, cutoffMs)) {
+        hitCutoff = true;
+        continue;
+      }
+      if (run.conclusion !== 'success') continue;
+      if (!allowedEvents.has(run.event)) continue;
+      candidates.push(run);
+    }
+    candidates.sort(compareRunsNewestFirst);
+    stream.buffer = candidates;
+    stream.index = 0;
+    if (runs.length < RUNS_PER_PAGE || hitCutoff || stream.page >= maxPages) {
+      stream.done = true;
+    }
+  }
+}
 
 /** The newest `limit` green full `main` runs that still hold `scope` timing artifacts. */
-export async function findGreenMainRunsWithArtifacts(scope, limit, { gh = runGh } = {}) {
-  const { workflow_runs: runs = [] } = await ghJson(gh, [
-    'api', 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100',
-  ]);
+export async function findGreenMainRunsWithArtifacts(scope, limit, { gh = runGh, now = Date.now(), maxPages = MAX_RUN_PAGES } = {}) {
+  if (limit <= 0) return [];
+  const cutoffMs = now - ARTIFACT_RETENTION_MS;
+  const queryEvents = SCOPE_RUN_EVENTS[scope] ?? [null];
+  const allowedEvents = SCOPE_ALLOWED_EVENTS[scope] ?? SCOPE_ALLOWED_EVENTS.server;
+  const streams = queryEvents.map((event) => ({ event, page: 0, buffer: [], index: 0, done: false }));
   const found = [];
-  for (const run of runs) {
-    if (found.length >= limit) break;
-    if (run.conclusion !== 'success') continue;
-    if (!['push', 'schedule', 'workflow_dispatch'].includes(run.event)) continue;
+  const seenRunIds = new Set();
+
+  while (found.length < limit) {
+    let newestStream = null;
+    for (const stream of streams) {
+      await ensureStreamBuffered(stream, { gh, allowedEvents, cutoffMs, maxPages });
+      if (stream.index >= stream.buffer.length) continue;
+      if (
+        newestStream === null ||
+        compareRunsNewestFirst(stream.buffer[stream.index], newestStream.buffer[newestStream.index]) < 0
+      ) {
+        newestStream = stream;
+      }
+    }
+    if (newestStream === null) break;
+
+    const run = newestStream.buffer[newestStream.index++];
+    if (seenRunIds.has(run.id)) continue;
+    seenRunIds.add(run.id);
+
     const { artifacts = [] } = await ghJson(gh, [
       'api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts?per_page=100`,
     ]);
