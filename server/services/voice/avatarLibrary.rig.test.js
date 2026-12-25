@@ -56,3 +56,11 @@ it('clears a previous rig when changing or removing the source portrait', async 
   next = await removeAvatar('other.png');
   expect(next.channels[0]).toEqual({ avatar: null, label: '', agent: {} });
 });
+
+it('keeps an explicitly still channel still when removing its source portrait', async () => {
+  await updateAvatarChannel(0, { renderer: 'still', rig });
+  await updateAvatarChannel(1, { avatar: 'other.png', renderer: 'still' });
+  const next = await removeAvatar('face.png');
+  expect(next.channels[0]).toEqual({ avatar: null, label: '', renderer: 'still', agent: {} });
+  expect(next.channels[1]).toMatchObject({ avatar: 'other.png', renderer: 'still' });
+});

@@ -121,7 +121,10 @@ export async function removeAvatar(filename) {
   await updateSettingsWith((settings) => {
     const current = normalizeChannels(settings[SETTINGS_KEY]);
     if (!current.channels.some((channel) => channel.avatar === filename)) return settings;
-    const channels = current.channels.map((channel) => (channel.avatar === filename ? { ...channel, avatar: null, rig: null, renderer: 'auto' } : channel));
+    const channels = current.channels.map((channel) => (channel.avatar === filename ? {
+      ...channel, avatar: null, rig: null,
+      ...(channel.renderer === 'rigged' && { renderer: 'auto' }),
+    } : channel));
     return { ...settings, [SETTINGS_KEY]: { ...current, channels } };
   });
   announce();
