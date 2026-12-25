@@ -60,6 +60,7 @@ const METADATA_SAMPLES = {
   includeDigitalTwin: true,
   simplify: true,
   worktreeChangesExpected: false,
+  noCodeOutput: true,
   reviewLoop: true,
   reviewer: 'codex',
   reviewers: ['codex', 'claude'],

@@ -403,7 +403,69 @@ describe('AgentsTab resume routing', () => {
       expect.objectContaining({ description: '[Resume] Finished work', effort: undefined }),
       { silent: true },
     ));
+    const [submitted] = addCosTask.mock.calls[0];
+    expect(submitted).not.toHaveProperty('worktreeChangesExpected');
+    expect(submitted).not.toHaveProperty('noCodeOutput');
+    expect(submitted).not.toHaveProperty('useWorktree');
+    expect(submitted).not.toHaveProperty('openPR');
     expect(resumeCosAgent).not.toHaveBeenCalled();
+  });
+
+  it('forwards report-only deliverable posture when resuming a completed non-committing agent (#26993)', async () => {
+    const user = userEvent.setup();
+    addCosTask.mockResolvedValue({ id: 'task-report' });
+    renderTab([completedAgent('report', 'Weekly summary', {
+      metadata: {
+        taskDescription: 'Weekly summary',
+        taskType: 'internal',
+        worktreeChangesExpected: false,
+        noCodeOutput: true,
+      },
+    })]);
+    await act(async () => {});
+
+    await user.click(screen.getByRole('button', { name: 'Resume report' }));
+    await user.click(screen.getByRole('button', { name: 'Submit resume' }));
+
+    await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: '[Resume] Weekly summary',
+        worktreeChangesExpected: false,
+        noCodeOutput: true,
+        useWorktree: false,
+        openPR: false,
+      }),
+      { silent: true },
+    ));
+  });
+
+  it('forwards boolean worktreeChangesExpected without forcing noCodeOutput when noCodeOutput is not true (#26993)', async () => {
+    const user = userEvent.setup();
+    addCosTask.mockResolvedValue({ id: 'task-code' });
+    renderTab([completedAgent('code', 'Code task', {
+      metadata: {
+        taskDescription: 'Code task',
+        taskType: 'user',
+        worktreeChangesExpected: true,
+        noCodeOutput: false,
+      },
+    })]);
+    await act(async () => {});
+
+    await user.click(screen.getByRole('button', { name: 'Resume code' }));
+    await user.click(screen.getByRole('button', { name: 'Submit resume' }));
+
+    await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: '[Resume] Code task',
+        worktreeChangesExpected: true,
+      }),
+      { silent: true },
+    ));
+    const [submitted] = addCosTask.mock.calls[0];
+    expect(submitted).not.toHaveProperty('noCodeOutput');
+    expect(submitted).not.toHaveProperty('useWorktree');
+    expect(submitted).not.toHaveProperty('openPR');
   });
 });
 
