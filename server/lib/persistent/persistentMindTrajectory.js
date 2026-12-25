@@ -337,7 +337,13 @@ export function snapshotPersistentMindProjection(state) {
     annotations: state.annotations.map((annotation) => ({ ...annotation })),
     turns: [...state.turns.values()]
       .slice(-PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedTurns)
-      .map((turn) => ({ ...turn, calls: turn.calls.slice() })),
+      .map((turn) => ({
+        ...turn,
+        calls: turn.calls.map((call) => ({
+          ...call,
+          usage: call.usage ? { ...call.usage } : call.usage,
+        })),
+      })),
   };
 }
 

@@ -652,8 +652,12 @@ describe('incremental mind projection', () => {
     expect(incremental.turns).toHaveLength(PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedTurns);
     expect(incremental.turns.at(-1).calls).toHaveLength(PERSISTENT_MIND_TRAJECTORY_LIMITS.maxProjectedCallsPerTurn);
 
-    // Mutating a returned snapshot must not corrupt the cached incremental state.
+    // Mutating a returned snapshot (including nested call receipts and usage) must not corrupt cached state.
+    incremental.messages[0].text = 'mutated-text';
     incremental.messages.pop();
+    incremental.turns.at(-1).calls[0].outcome = 'failed';
+    incremental.turns.at(-1).calls[0].usage.state = 'reported';
+    incremental.turns.at(-1).calls[0].usage.totalTokens = 999999;
     incremental.turns.at(-1).calls.pop();
     incremental.turns.at(-1).status = 'mutated';
     expect(snapshotPersistentMindProjection(state)).toEqual(full);

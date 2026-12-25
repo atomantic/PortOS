@@ -21,6 +21,7 @@ const { LEDGER_DIR } = await vi.hoisted(async () => {
 // `renameFailure` makes the next rotation rename fail like a Windows EBUSY.
 const barriers = vi.hoisted(() => ({
   beforeRead: null,
+  afterRead: null,
   afterRename: null,
   readFailures: new Set(),
   renameFailure: false,
@@ -40,7 +41,9 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
         if (rest[0]?.strict) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
         return [];
       }
-      return actual.readJSONLFile(path, ...rest);
+      const result = await actual.readJSONLFile(path, ...rest);
+      await barriers.afterRead?.(path);
+      return result;
     },
   };
 });
@@ -81,13 +84,18 @@ const {
   getRunDiagnostic,
   getRunEventLedgerStats,
   flushRunEvents,
+  runEventLogEvents,
   __resetRunEventLogCache,
   MAX_ACTIVE_EVENTS,
   MAX_ACTIVE_MIND_EVENTS,
   MAX_EVENT_AGE_DAYS
 } = await import('./agentRunEventLog.js');
 const { buildRunEvent } = await import('../../lib/agent/agentRunEvents.js');
-const { persistentMindEventCursor, projectPersistentMind } = await import('../../lib/persistent/persistentMindTrajectory.js');
+const {
+  buildPersistentMindCallReceipt,
+  persistentMindEventCursor,
+  projectPersistentMind,
+} = await import('../../lib/persistent/persistentMindTrajectory.js');
 
 const ACTIVE = join(LEDGER_DIR, 'run-events.jsonl');
 const ARCHIVE = join(LEDGER_DIR, 'run-events.1.jsonl');
@@ -1017,22 +1025,208 @@ describe('in-memory ledger cache and incremental mind projection', () => {
     await assertMatchesReplay();
   });
 
-  it('returns shallow copies so caller mutations do not corrupt cached ledger state', async () => {
+  it('isolates cached records and nested receipt data from caller mutations across all public boundaries', async () => {
+    const emitted = [];
+    const onMindEvent = (event) => emitted.push(event);
+    runEventLogEvents.on('mind:event', onMindEvent);
+    try {
+      const runRes = await appendRunEvent({
+        kind: 'run.spawned',
+        runId: 'iso-run',
+        agentId: 'iso-agent',
+        at: recent,
+        data: { meta: { provider: 'claude', retries: [1, 2] } },
+      });
+      // Mutate the appended run event response directly (top-level + nested).
+      runRes.event.at = '1970-01-01T00:00:00.000Z';
+      runRes.event.data.meta.provider = 'corrupted';
+      runRes.event.data.meta.retries.push(999);
+
+      const mindRes = await appendMindEvent({
+        kind: 'mind.model.call',
+        eventId: 'iso-call-1',
+        turnId: 'iso-turn',
+        data: buildPersistentMindCallReceipt({
+          turnId: 'iso-turn',
+          purpose: 'turn',
+          round: 1,
+          runId: 'iso-run',
+          route: { providerId: 'prov-1', model: 'model-1' },
+          elapsedMs: 120,
+          outcome: 'completed',
+          usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+        }),
+      });
+      // Mutate both the appendMindEvent return value and the live EventEmitter payload.
+      mindRes.event.data.outcome = 'failed';
+      mindRes.event.data.usage.totalTokens = 999999;
+      emitted[0].data.providerId = 'mutated-listener';
+      emitted[0].data.usage.inputTokens = 777777;
+
+      // Mutate readRunEvents output.
+      const runEvents = await readRunEvents();
+      expect(runEvents).toHaveLength(1);
+      expect(runEvents[0].at).toBe(recent);
+      expect(runEvents[0].data.meta).toEqual({ provider: 'claude', retries: [1, 2] });
+      runEvents[0].at = '1970-01-01T00:00:00.000Z';
+      runEvents[0].data.meta.provider = 'mutated-read';
+      runEvents.pop();
+
+      // Mutate readPersistentMindHistory output.
+      const history = await readPersistentMindHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].data.outcome).toBe('completed');
+      expect(history[0].data.usage.totalTokens).toBe(30);
+      history[0].data.usage.totalTokens = 12345;
+      history.pop();
+
+      // Mutate readPersistentMindEventById output.
+      const byId = await readPersistentMindEventById('iso-call-1');
+      expect(byId.data.providerId).toBe('prov-1');
+      expect(byId.data.usage.inputTokens).toBe(10);
+      byId.data.providerId = 'mutated-by-id';
+      byId.data.usage.inputTokens = 88888;
+
+      // Mutate readPersistentMindEvents output including nested snapshot call receipts.
+      const page = await readPersistentMindEvents();
+      expect(page.events).toHaveLength(1);
+      expect(page.events[0].data.usage.totalTokens).toBe(30);
+      expect(page.snapshot.turns[0].calls[0].outcome).toBe('completed');
+      expect(page.snapshot.turns[0].calls[0].usage.totalTokens).toBe(30);
+      page.events[0].data.usage.totalTokens = 54321;
+      page.events.pop();
+      page.snapshot.turns[0].calls[0].outcome = 'failed';
+      page.snapshot.turns[0].calls[0].usage.totalTokens = 654321;
+      page.snapshot.turns[0].calls.pop();
+
+      // Subsequent reads, diagnostics, stats, and projections remain completely uncorrupted.
+      const runAgain = await readRunEvents();
+      expect(runAgain).toHaveLength(1);
+      expect(runAgain[0].at).toBe(recent);
+      expect(runAgain[0].data.meta).toEqual({ provider: 'claude', retries: [1, 2] });
+      expect((await getRunEventLedgerStats()).activeEvents).toBe(1);
+      expect((await getRunDiagnostic('iso-run')).projection?.status).toBe('running');
+
+      const historyAgain = await readPersistentMindHistory();
+      expect(historyAgain).toHaveLength(1);
+      expect(historyAgain[0].data.providerId).toBe('prov-1');
+      expect(historyAgain[0].data.outcome).toBe('completed');
+      expect(historyAgain[0].data.usage.totalTokens).toBe(30);
+
+      const pageAgain = await readPersistentMindEvents();
+      expect(pageAgain.events).toHaveLength(1);
+      expect(pageAgain.events[0].data.usage.totalTokens).toBe(30);
+      expect(pageAgain.snapshot.turns[0].calls).toHaveLength(1);
+      expect(pageAgain.snapshot.turns[0].calls[0].outcome).toBe('completed');
+      expect(pageAgain.snapshot.turns[0].calls[0].usage.totalTokens).toBe(30);
+    } finally {
+      runEventLogEvents.off('mind:event', onMindEvent);
+    }
+  });
+
+  it('retries hydration when an external restore replaces files mid-read instead of caching stale data with the new signature', async () => {
+    const staleRun = buildRunEvent({ kind: 'run.spawned', runId: 'stale-run', at: recent });
+    const staleMind = buildRunEvent({
+      kind: 'mind.message.accepted',
+      mindId: 'cos-persistent-mind',
+      sequence: 1,
+      eventId: 'mind-stale',
+      at: recent,
+      data: { messageId: 'm-stale', displayText: 'Stale', previousSequence: null },
+    });
+    const restoredRun = buildRunEvent({ kind: 'run.spawned', runId: 'restored-run-after-drift', at: recent });
+    const restoredMind = buildRunEvent({
+      kind: 'mind.message.accepted',
+      mindId: 'cos-persistent-mind',
+      sequence: 42,
+      eventId: 'mind-restored',
+      at: recent,
+      data: { messageId: 'm-restored', displayText: 'Restored content from backup', previousSequence: null },
+    });
+    writeFileSync(ACTIVE, `${JSON.stringify(staleRun)}\n`);
+    writeFileSync(MIND_ACTIVE, `${JSON.stringify(staleMind)}\n`);
+    restartServer();
+
+    let replaced = false;
+    barriers.afterRead = async (path) => {
+      if (replaced || path !== MIND_ACTIVE) return;
+      replaced = true;
+      // External restore replaces both active files right after stale data was read.
+      writeFileSync(ACTIVE, `${JSON.stringify(restoredRun)}\n`);
+      writeFileSync(MIND_ACTIVE, `${JSON.stringify(restoredMind)}\n`);
+    };
+    try {
+      const mindHistory = await readPersistentMindHistory();
+      expect(replaced).toBe(true);
+      expect(mindHistory.map((e) => e.eventId)).toEqual(['mind-restored']);
+      expect((await readRunEvents()).map((e) => e.runId)).toEqual(['restored-run-after-drift']);
+
+      // Subsequent steady-state reads serve the restored data from cache with zero JSONL reads.
+      barriers.readCalls = 0;
+      expect((await readPersistentMindHistory()).map((e) => e.eventId)).toEqual(['mind-restored']);
+      expect((await readRunEvents()).map((e) => e.runId)).toEqual(['restored-run-after-drift']);
+      expect(barriers.readCalls).toBe(0);
+    } finally {
+      barriers.afterRead = null;
+    }
+  });
+
+  it('fails closed when ledger files keep changing concurrently and recovers cleanly once writes settle', async () => {
+    const initialRun = buildRunEvent({ kind: 'run.spawned', runId: 'run-v0', at: recent });
+    writeFileSync(ACTIVE, `${JSON.stringify(initialRun)}\n`);
+    restartServer();
+
+    let version = 0;
+    barriers.afterRead = async (path) => {
+      if (path !== ACTIVE) return;
+      version += 1;
+      const next = buildRunEvent({
+        kind: 'run.spawned',
+        runId: `run-v${version}-${'x'.repeat(version)}`,
+        at: recent,
+      });
+      writeFileSync(ACTIVE, `${JSON.stringify(next)}\n`);
+    };
+    try {
+      await expect(readRunEvents()).rejects.toThrow(/changed concurrently/);
+    } finally {
+      barriers.afterRead = null;
+    }
+
+    // Because hydration failed closed without caching stale data, the next read loads the settled file.
+    const settled = await readRunEvents();
+    expect(settled).toHaveLength(1);
+    expect(settled[0].runId).toBe(`run-v${version}-${'x'.repeat(version)}`);
+  });
+
+  it('reloads an externally replaced or corrupted sequence checkpoint while preserving strict mind append refusal', async () => {
     await appendMindEvent({
       kind: 'mind.message.accepted',
-      eventId: 'iso-1',
-      turnId: 'iso-turn',
-      data: { messageId: 'm-iso', displayText: 'Immutable' },
+      eventId: 'seq-check-1',
+      data: { messageId: 'm1', displayText: 'Before corrupt' },
     });
-    const history = await readPersistentMindHistory();
-    history.pop();
     expect(await readPersistentMindHistory()).toHaveLength(1);
 
-    const page = await readPersistentMindEvents();
-    page.events.pop();
-    page.snapshot.messages.pop();
-    const again = await readPersistentMindEvents();
-    expect(again.events).toHaveLength(1);
-    expect(again.snapshot.messages).toHaveLength(1);
+    // Externally corrupt the sequence checkpoint after hydration.
+    writeFileSync(MIND_SEQUENCES, '{corrupt-after-hydrate');
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(appendMindEvent({
+        kind: 'mind.message.accepted',
+        eventId: 'seq-check-2',
+        data: { messageId: 'm2', displayText: 'Should fail closed' },
+      })).resolves.toMatchObject({
+        appended: false,
+        error: 'Persistent mind sequence checkpoint is unreadable or invalid',
+      });
+      // Ordinary run appends remain unaffected.
+      await expect(appendRunEvent({
+        kind: 'run.spawned',
+        runId: 'ordinary-after-corrupt',
+        at: recent,
+      })).resolves.toMatchObject({ appended: true });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

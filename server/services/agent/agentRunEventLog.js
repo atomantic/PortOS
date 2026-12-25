@@ -144,6 +144,7 @@ let mindArchiveEvents = null;
 let mindActiveCount = 0;
 let mindActiveSignature = null;
 let mindArchiveSignature = null;
+let mindSequenceSignature = null;
 let mindCacheById = null;
 // Highest sequence observed per mind. The timestamp-based floor keeps a new
 // event above a fully-retained-away generation after restart; the retained max
@@ -174,6 +175,21 @@ const hasMindShape = (event) => typeof event?.mindId === 'string' && Number.isSa
 
 const isMindShapedEvent = (event) => isStoredRunEvent(event) && hasMindShape(event);
 
+const MAX_CONSISTENT_LOAD_ATTEMPTS = 3;
+
+/** Deep-clone plain JSON event records at public boundaries so callers cannot mutate cached state. */
+function cloneEvent(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    const copy = new Array(value.length);
+    for (let i = 0; i < value.length; i += 1) copy[i] = cloneEvent(value[i]);
+    return copy;
+  }
+  const copy = {};
+  for (const key of Object.keys(value)) copy[key] = cloneEvent(value[key]);
+  return copy;
+}
+
 /**
  * File metadata signature used to detect external writes (restores or tests)
  * without re-reading JSONL payloads on steady-state cache hits. Rethrows
@@ -187,6 +203,57 @@ async function readFileSignature(filePath) {
     if (err?.code === 'ENOENT') return null;
     throw err;
   }
+}
+
+async function readSequenceSignature() {
+  try {
+    const info = await stat(MIND_SEQUENCE_PATH, { bigint: true });
+    return `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    // Keep sequence-checkpoint read failures non-fatal to hydration so ordinary
+    // run reads/appends continue while mind appends still fail closed.
+    return `error:${err?.code || 'unknown'}`;
+  }
+}
+
+function readFileSignatures(paths) {
+  return Promise.all(paths.map((filePath) => readFileSignature(filePath)));
+}
+
+function signaturesMatch(left, right) {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+async function loadGenerationsConsistently(paths, initialBeforeSigs = null) {
+  let beforeSigs = initialBeforeSigs ?? await readFileSignatures(paths);
+  for (let attempt = 0; attempt < MAX_CONSISTENT_LOAD_ATTEMPTS; attempt += 1) {
+    const loaded = await Promise.all(paths.map((filePath) => readJSONLFile(filePath, STRICT_READ)));
+    const afterSigs = await readFileSignatures(paths);
+    if (signaturesMatch(beforeSigs, afterSigs)) {
+      return { loaded, signatures: afterSigs };
+    }
+    beforeSigs = afterSigs;
+  }
+  throw new Error('Ledger files changed concurrently during reload');
+}
+
+function parseMindSequenceStore(sequenceStore) {
+  const invalid = !sequenceStore.ok || !sequenceStore.value
+    || typeof sequenceStore.value !== 'object' || Array.isArray(sequenceStore.value)
+    || sequenceStore.value.schemaVersion !== MIND_SEQUENCE_SCHEMA_VERSION
+    || !sequenceStore.value.minds || typeof sequenceStore.value.minds !== 'object'
+    || Array.isArray(sequenceStore.value.minds)
+    || Object.entries(sequenceStore.value.minds).some(([mindId, sequence]) => (
+      !mindId || mindId.length > 128 || !Number.isSafeInteger(sequence) || sequence < 0
+    ));
+  return invalid
+    ? { error: 'Persistent mind sequence checkpoint is unreadable or invalid', highWater: new Map() }
+    : { error: null, highWater: new Map(Object.entries(sequenceStore.value.minds)) };
 }
 
 function filterValidRunEvents(rawEvents) {
@@ -366,13 +433,44 @@ async function hydrate() {
   if (activeIds) return;
   if (hydrationPromise) return hydrationPromise;
   const pending = (async () => {
-    let [active, archive, mindActive, mindArchive, sequenceStore] = await Promise.all([
-      readJSONLFile(ACTIVE_PATH, STRICT_READ),
-      readJSONLFile(ARCHIVE_PATH, STRICT_READ),
-      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
-      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
-      readJSONFileStrict(MIND_SEQUENCE_PATH, { schemaVersion: MIND_SEQUENCE_SCHEMA_VERSION, minds: {} }),
+    const generationPaths = [ACTIVE_PATH, ARCHIVE_PATH, MIND_ACTIVE_PATH, MIND_ARCHIVE_PATH];
+    let [beforeSigs, beforeSeqSig] = await Promise.all([
+      readFileSignatures(generationPaths),
+      readSequenceSignature(),
     ]);
+    let active;
+    let archive;
+    let mindActive;
+    let mindArchive;
+    let sequenceStore;
+    let verifiedSigs = null;
+    let verifiedSeqSig = null;
+
+    for (let attempt = 0; attempt < MAX_CONSISTENT_LOAD_ATTEMPTS; attempt += 1) {
+      [active, archive, mindActive, mindArchive, sequenceStore] = await Promise.all([
+        readJSONLFile(ACTIVE_PATH, STRICT_READ),
+        readJSONLFile(ARCHIVE_PATH, STRICT_READ),
+        readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
+        readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
+        readJSONFileStrict(MIND_SEQUENCE_PATH, { schemaVersion: MIND_SEQUENCE_SCHEMA_VERSION, minds: {} }),
+      ]);
+      const [afterSigs, afterSeqSig] = await Promise.all([
+        readFileSignatures(generationPaths),
+        readSequenceSignature(),
+      ]);
+      if (signaturesMatch(beforeSigs, afterSigs) && beforeSeqSig === afterSeqSig) {
+        verifiedSigs = afterSigs;
+        verifiedSeqSig = afterSeqSig;
+        break;
+      }
+      beforeSigs = afterSigs;
+      beforeSeqSig = afterSeqSig;
+    }
+
+    if (!verifiedSigs) {
+      throw new Error('Ledger files changed concurrently during hydration');
+    }
+
     const legacyArchive = archive.filter((event) => isPersistentMindEventKind(event?.kind));
     const legacyActive = active.filter((event) => isPersistentMindEventKind(event?.kind));
     if (legacyArchive.length > 0 || legacyActive.length > 0) {
@@ -393,27 +491,15 @@ async function hydrate() {
       await writeJSONLines(ACTIVE_PATH, active);
       mindArchive = recovered.archive;
       mindActive = recovered.active;
+      verifiedSigs = await readFileSignatures(generationPaths);
       console.log(`🧠 Re-homed ${legacyArchive.length + legacyActive.length} rollback-era persistent mind event(s)`);
     }
-    const invalidSequenceStore = !sequenceStore.ok || !sequenceStore.value
-        || typeof sequenceStore.value !== 'object' || Array.isArray(sequenceStore.value)
-        || sequenceStore.value.schemaVersion !== MIND_SEQUENCE_SCHEMA_VERSION
-        || !sequenceStore.value.minds || typeof sequenceStore.value.minds !== 'object'
-        || Array.isArray(sequenceStore.value.minds)
-        || Object.entries(sequenceStore.value.minds).some(([mindId, sequence]) => (
-          !mindId || mindId.length > 128 || !Number.isSafeInteger(sequence) || sequence < 0
-        ));
-    const validSequenceStore = !invalidSequenceStore;
-    const [nextActiveSig, nextArchiveSig, nextMindActiveSig, nextMindArchiveSig] = await Promise.all([
-      readFileSignature(ACTIVE_PATH),
-      readFileSignature(ARCHIVE_PATH),
-      readFileSignature(MIND_ACTIVE_PATH),
-      readFileSignature(MIND_ARCHIVE_PATH),
-    ]);
-    mindSequenceCheckpointError = validSequenceStore
-      ? null
-      : 'Persistent mind sequence checkpoint is unreadable or invalid';
-    mindSequenceHighWater = new Map(validSequenceStore ? Object.entries(sequenceStore.value.minds) : []);
+
+    const parsedSequenceStore = parseMindSequenceStore(sequenceStore);
+    const [nextActiveSig, nextArchiveSig, nextMindActiveSig, nextMindArchiveSig] = verifiedSigs;
+    mindSequenceCheckpointError = parsedSequenceStore.error;
+    mindSequenceHighWater = parsedSequenceStore.highWater;
+    mindSequenceSignature = verifiedSeqSig;
     applyLoadedRunGenerations(archive, active, nextArchiveSig, nextActiveSig);
     applyLoadedMindGenerations(mindArchive, mindActive, nextMindArchiveSig, nextMindActiveSig);
   })();
@@ -430,15 +516,12 @@ async function ensureRunLedgerFresh() {
     await hydrate();
     return;
   }
-  const [nextArchiveSig, nextActiveSig] = await Promise.all([
-    readFileSignature(ARCHIVE_PATH),
-    readFileSignature(ACTIVE_PATH),
-  ]);
-  if (nextArchiveSig === archiveSignature && nextActiveSig === activeSignature) return;
-  const [archive, active] = await Promise.all([
-    readJSONLFile(ARCHIVE_PATH, STRICT_READ),
-    readJSONLFile(ACTIVE_PATH, STRICT_READ),
-  ]);
+  const initialSigs = await readFileSignatures([ARCHIVE_PATH, ACTIVE_PATH]);
+  if (initialSigs[0] === archiveSignature && initialSigs[1] === activeSignature) return;
+  const {
+    loaded: [archive, active],
+    signatures: [nextArchiveSig, nextActiveSig],
+  } = await loadGenerationsConsistently([ARCHIVE_PATH, ACTIVE_PATH], initialSigs);
   applyLoadedRunGenerations(archive, active, nextArchiveSig, nextActiveSig);
 }
 
@@ -447,16 +530,40 @@ async function ensureMindLedgerFresh() {
     await hydrate();
     return;
   }
-  const [nextArchiveSig, nextActiveSig] = await Promise.all([
-    readFileSignature(MIND_ARCHIVE_PATH),
-    readFileSignature(MIND_ACTIVE_PATH),
+  const mindPaths = [MIND_ARCHIVE_PATH, MIND_ACTIVE_PATH];
+  let [beforeSigs, beforeSeqSig] = await Promise.all([
+    readFileSignatures(mindPaths),
+    readSequenceSignature(),
   ]);
-  if (nextArchiveSig === mindArchiveSignature && nextActiveSig === mindActiveSignature) return;
-  const [mindArchive, mindActive] = await Promise.all([
-    readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
-    readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
-  ]);
-  applyLoadedMindGenerations(mindArchive, mindActive, nextArchiveSig, nextActiveSig);
+  if (
+    beforeSigs[0] === mindArchiveSignature
+    && beforeSigs[1] === mindActiveSignature
+    && beforeSeqSig === mindSequenceSignature
+  ) {
+    return;
+  }
+  for (let attempt = 0; attempt < MAX_CONSISTENT_LOAD_ATTEMPTS; attempt += 1) {
+    const [mindArchive, mindActive, sequenceStore] = await Promise.all([
+      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
+      readJSONFileStrict(MIND_SEQUENCE_PATH, { schemaVersion: MIND_SEQUENCE_SCHEMA_VERSION, minds: {} }),
+    ]);
+    const [afterSigs, afterSeqSig] = await Promise.all([
+      readFileSignatures(mindPaths),
+      readSequenceSignature(),
+    ]);
+    if (signaturesMatch(beforeSigs, afterSigs) && beforeSeqSig === afterSeqSig) {
+      const parsedSequenceStore = parseMindSequenceStore(sequenceStore);
+      mindSequenceCheckpointError = parsedSequenceStore.error;
+      mindSequenceHighWater = parsedSequenceStore.highWater;
+      mindSequenceSignature = afterSeqSig;
+      applyLoadedMindGenerations(mindArchive, mindActive, afterSigs[0], afterSigs[1]);
+      return;
+    }
+    beforeSigs = afterSigs;
+    beforeSeqSig = afterSeqSig;
+  }
+  throw new Error('Persistent mind ledger files changed concurrently during reload');
 }
 
 function nextMindSequence(mindId) {
@@ -552,10 +659,7 @@ async function pruneExpired({ now = Date.now(), force = false } = {}) {
     return;
   }
 
-  const [archive, active] = await Promise.all([
-    readJSONLFile(ARCHIVE_PATH, STRICT_READ),
-    readJSONLFile(ACTIVE_PATH, STRICT_READ)
-  ]);
+  const { loaded: [archive, active] } = await loadGenerationsConsistently([ARCHIVE_PATH, ACTIVE_PATH]);
 
   const keptArchive = archive.filter((e) => isRetained(e, cutoff));
   const keptActive = active.filter((e) => isRetained(e, cutoff));
@@ -617,7 +721,7 @@ async function appendNow(input) {
   // must be appendable again, exactly as after a rotation.
   await pruneExpired();
   if (isStoredDuplicate(event.eventId, expiryCutoff())) {
-    return { appended: false, duplicate: true, event };
+    return { appended: false, duplicate: true, event: cloneEvent(event) };
   }
   await rotateIfFull(mindEvent);
   const activePath = mindEvent ? MIND_ACTIVE_PATH : ACTIVE_PATH;
@@ -629,14 +733,17 @@ async function appendNow(input) {
     // indefinitely. Persist the high-water separately so a clock rollback
     // after raw retention rotates cannot reuse an old sequence range.
     await saveMindSequenceHighWater();
-    mindActiveSignature = await readFileSignature(MIND_ACTIVE_PATH);
+    [mindActiveSignature, mindSequenceSignature] = await Promise.all([
+      readFileSignature(MIND_ACTIVE_PATH),
+      readSequenceSignature(),
+    ]);
   } else {
     activeEvents.push(event);
     activeIds.set(event.eventId, { at: event.at, persistentMind: false });
     activeCount += 1;
     activeSignature = await readFileSignature(ACTIVE_PATH);
   }
-  return { appended: true, duplicate: false, event };
+  return { appended: true, duplicate: false, event: cloneEvent(event) };
 }
 
 /**
@@ -661,7 +768,7 @@ export function appendRunEvent(input) {
 /** Append one persistent-mind trajectory event through the shared queue. */
 export async function appendMindEvent(input) {
   const result = await appendRunEvent({ ...input, mindId: input?.mindId || PERSISTENT_MIND_ID });
-  if (result.appended && result.event) runEventLogEvents.emit('mind:event', result.event);
+  if (result.appended && result.event) runEventLogEvents.emit('mind:event', cloneEvent(result.event));
   return result;
 }
 
@@ -745,7 +852,8 @@ export async function readRunEvents({ runId, agentId, taskId, kind, since, limit
   if (since) events = events.filter((e) => e.at > since);
 
   const cap = Math.min(Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : DEFAULT_READ_LIMIT, MAX_READ_LIMIT);
-  return events.length > cap ? events.slice(events.length - cap) : events;
+  const bounded = events.length > cap ? events.slice(events.length - cap) : events;
+  return bounded.map(cloneEvent);
 }
 
 /** All retained events for one mind, ordered by durable sequence. */
@@ -753,7 +861,7 @@ export function readPersistentMindHistory(mindId = PERSISTENT_MIND_ID) {
   return withLedgerTurn(async () => {
     await ensureMindLedgerFresh();
     const entry = mindCacheById.get(mindId);
-    return entry ? entry.events.slice() : [];
+    return entry ? entry.events.map(cloneEvent) : [];
   });
 }
 
@@ -764,7 +872,7 @@ export function readPersistentMindEventById(eventId, mindId = PERSISTENT_MIND_ID
     const entry = mindCacheById.get(mindId);
     if (!entry || typeof eventId !== 'string') return null;
     const index = entry.indexByEventId.get(eventId);
-    return index !== undefined ? { ...entry.events[index] } : null;
+    return index !== undefined ? cloneEvent(entry.events[index]) : null;
   });
 }
 
@@ -780,10 +888,7 @@ export function clearPersistentMindHistory({
 } = {}) {
   const operation = queueLedger(async () => {
     await ensureMindLedgerFresh();
-    const [archive, active] = await Promise.all([
-      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
-      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
-    ]);
+    const { loaded: [archive, active] } = await loadGenerationsConsistently([MIND_ARCHIVE_PATH, MIND_ACTIVE_PATH]);
     const stored = [...archive, ...active].filter(isMindShapedEvent);
     const shouldPreserve = (event) => event.mindId !== mindId
       || (preserveTurnId && event.turnId === preserveTurnId)
@@ -853,7 +958,7 @@ export async function readPersistentMindEvents({
     const gap = Boolean(cursor) && cursorIndex < 0;
     const start = cursorIndex >= 0 ? cursorIndex + 1 : Math.max(0, retained.length - cap);
     const end = cursorIndex >= 0 ? Math.min(retained.length, start + cap) : retained.length;
-    const events = retained.slice(start, end);
+    const events = retained.slice(start, end).map(cloneEvent);
     const last = events.at(-1) || retained.at(-1) || null;
     return {
       mindId,
@@ -967,6 +1072,7 @@ function invalidateRunEventLogCache() {
   mindActiveCount = 0;
   mindActiveSignature = null;
   mindArchiveSignature = null;
+  mindSequenceSignature = null;
   mindCacheById = null;
   mindSequenceHighWater = null;
   mindSequenceCheckpointError = null;
