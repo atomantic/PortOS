@@ -252,6 +252,8 @@ export function summarizeDifficulty(mastery, postConfig) {
  * `null` percentages rather than `0`.
  */
 export function summarizeRecallHorizons(mastery, postConfig) {
+  const configUnavailable = isPostConfigUnavailable(postConfig);
+  const configUnavailableReason = postConfig?.reason || 'post-config-read-failed';
   const learnDisabled = isLearnDisabled(postConfig);
   const memoryDisabled = isMemoryDisabled(postConfig);
 
@@ -286,46 +288,50 @@ export function summarizeRecallHorizons(mastery, postConfig) {
     : { status: 'unavailable', reason: 'review-schedule-read-failed' };
 
   const newMaterial = mastery?.newMaterial;
-  const learn = learnDisabled
-    ? { status: 'disabled' }
-    : newMaterial && typeof newMaterial === 'object'
-      ? {
-        status: 'ok',
-        windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
-        intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
-          const bucket = Array.isArray(newMaterial.intervals)
-            ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
-            : null;
-          return {
-            intervalDays,
-            cards: nonNegInt(bucket?.cards),
-            reviews: nonNegInt(bucket?.reviews),
-            passed: nonNegInt(bucket?.passed),
-            recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
-          };
-        }),
-      }
-      : { status: 'unavailable', reason: 'learn-cards-read-failed' };
+  const learn = configUnavailable
+    ? { status: 'unavailable', reason: configUnavailableReason }
+    : learnDisabled
+      ? { status: 'disabled' }
+      : newMaterial && typeof newMaterial === 'object'
+        ? {
+          status: 'ok',
+          windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
+          intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
+            const bucket = Array.isArray(newMaterial.intervals)
+              ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
+              : null;
+            return {
+              intervalDays,
+              cards: nonNegInt(bucket?.cards),
+              reviews: nonNegInt(bucket?.reviews),
+              passed: nonNegInt(bucket?.passed),
+              recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
+            };
+          }),
+        }
+        : { status: 'unavailable', reason: 'learn-cards-read-failed' };
 
-  const memory = memoryDisabled
-    ? { status: 'disabled' }
-    : !Array.isArray(mastery?.memoryItems)
-      ? { status: 'unavailable', reason: 'memory-items-read-failed' }
-      : {
-        status: 'ok',
-        horizons: [
-          {
-            windowDays: 30,
-            reviews: nonNegInt(mastery?.delayedRecall?.reviews),
-            recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
-          },
-          {
-            windowDays: 90,
-            reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
-            recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
-          },
-        ],
-      };
+  const memory = configUnavailable
+    ? { status: 'unavailable', reason: configUnavailableReason }
+    : memoryDisabled
+      ? { status: 'disabled' }
+      : !Array.isArray(mastery?.memoryItems)
+        ? { status: 'unavailable', reason: 'memory-items-read-failed' }
+        : {
+          status: 'ok',
+          horizons: [
+            {
+              windowDays: 30,
+              reviews: nonNegInt(mastery?.delayedRecall?.reviews),
+              recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
+            },
+            {
+              windowDays: 90,
+              reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
+              recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
+            },
+          ],
+        };
 
   return { skills, learn, memory };
 }
@@ -503,6 +509,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   const memoryDisabled = isMemoryDisabled(postConfig);
   const learnDisabled = isLearnDisabled(postConfig);
   const configUnavailable = isPostConfigUnavailable(postConfig);
+  const configUnavailableReason = postConfig?.reason || 'post-config-read-failed';
   let post;
   let dailyStatus;
   if (!postEnabled) {
@@ -518,19 +525,23 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
     post = { ...engagement.post, learning: { status: 'unavailable', reason: 'post-progress-read-failed' } };
     dailyStatus = { status: 'unavailable', reason: 'post-progress-read-failed' };
   } else {
-    const memorySummary = memoryDisabled
-      ? { status: 'disabled' }
-      : summarizeMemory(progress.mastery?.memoryItems);
+    const memorySummary = configUnavailable
+      ? { status: 'unavailable', reason: configUnavailableReason }
+      : memoryDisabled
+        ? { status: 'disabled' }
+        : summarizeMemory(progress.mastery?.memoryItems);
     const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
-    const newMaterial = learnDisabled
-      ? { status: 'disabled' }
-      : summarizeNewMaterial(progress.mastery?.newMaterial);
+    const newMaterial = configUnavailable
+      ? { status: 'unavailable', reason: configUnavailableReason }
+      : learnDisabled
+        ? { status: 'disabled' }
+        : summarizeNewMaterial(progress.mastery?.newMaterial);
     const benchmark = summarizeBenchmark(progress.series?.benchmark);
     post = {
       ...engagement.post,
       learning: {
         status: 'ok',
-        ...(configUnavailable ? { configStatus: { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' } } : {}),
+        ...(configUnavailable ? { configStatus: { status: 'unavailable', reason: configUnavailableReason } } : {}),
         minutesLast30: progress.totals?.minutesTrained ?? null,
         domains: summarizeDomainTrends(progress.series?.byDomain, today),
         drills: summarizeDrillTrends(progress.series?.byDrill, today),

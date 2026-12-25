@@ -126,6 +126,12 @@ function gatedChangedPaths(gatedBaseSha, cwd, folded) {
   return diffChangedPaths([`${gatedBaseSha}..HEAD`, '--'], cwd, folded);
 }
 
+function committedChangedPaths({ cwd, baseSha, gatedBaseSha, folded }) {
+  if (baseSha) return diffChangedPaths([`${baseSha}...HEAD`, '--'], cwd, folded);
+  if (gatedBaseSha) return gatedChangedPaths(gatedBaseSha, cwd, folded);
+  return null;
+}
+
 function worktreePresentFiles(cwd) {
   const present = new Set(gitPaths(['ls-files', '-z'], cwd));
   for (const deleted of gitPaths(['ls-files', '--deleted', '-z'], cwd)) present.delete(deleted);
@@ -135,9 +141,7 @@ function worktreePresentFiles(cwd) {
 }
 
 function worktreeChangedPaths({ cwd, baseSha, gatedBaseSha, folded, untracked }) {
-  const committed = baseSha
-    ? diffChangedPaths([`${baseSha}...HEAD`, '--'], cwd, folded)
-    : gatedBaseSha ? gatedChangedPaths(gatedBaseSha, cwd, folded) : null;
+  const committed = committedChangedPaths({ cwd, baseSha, gatedBaseSha, folded });
   if (committed === null) return null;
   const staged = diffChangedPaths(['--cached', 'HEAD', '--'], cwd, folded);
   if (staged === null) return null;
@@ -165,9 +169,7 @@ export function checkImportCase({ cwd = process.cwd(), baseSha = null, gatedBase
   const folded = foldTracked(present);
   const changed = worktree
     ? worktreeChangedPaths({ cwd, baseSha, gatedBaseSha, folded, untracked })
-    : baseSha
-      ? gitPaths(['diff', '--name-only', '-z', '--diff-filter=ACMR', `${baseSha}...HEAD`, '--'], cwd)
-      : gatedBaseSha ? gatedChangedPaths(gatedBaseSha, cwd, folded) : null;
+    : committedChangedPaths({ cwd, baseSha, gatedBaseSha, folded });
   const modules = (changed ?? [...present]).filter((path) => present.has(path) && MODULE_RE.test(path) && !isNodeModulesPath(path));
   const { read } = createGuardCorpus(cwd);
   const mismatches = modules.flatMap((file) => {

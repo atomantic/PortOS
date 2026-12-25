@@ -280,6 +280,11 @@ function mean(list) {
   return list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
 }
 
+function resolveAtDate(now) {
+  const parsedNow = now instanceof Date ? now : (now != null ? new Date(now) : null);
+  return parsedNow && !Number.isNaN(parsedNow.getTime()) ? parsedNow : new Date();
+}
+
 // Accumulate one task's metrics into a `key -> (date -> bucket)` map, so a
 // domain/drill series can aggregate multiple same-day tasks into one point.
 function pushMetricSeries(map, key, date, score, accuracy, avgResponseMs) {
@@ -344,8 +349,7 @@ function finalizeMetricSeries(map) {
  */
 export async function getPostProgress({ days = 90, history, now } = {}) {
   const postHistory = history ?? await loadPostHistory();
-  const parsedNow = now instanceof Date ? now : (now != null ? new Date(now) : null);
-  const atDate = parsedNow && !Number.isNaN(parsedNow.getTime()) ? parsedNow : new Date();
+  const atDate = resolveAtDate(now);
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const window = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 0;
@@ -535,12 +539,13 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   // evidence plus per-item memory mastery/due. Sub-stores (memory, review
   // schedule, Learn decks) degrade to null when unreadable rather than crashing
   // the rest of the progress snapshot.
+  const clockOptions = { now: atDate, timezone };
   const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
-    getMultiplicationProgress(postHistory),
-    getPowersProgress(postHistory),
+    getMultiplicationProgress(postHistory, clockOptions),
+    getPowersProgress(postHistory, clockOptions),
     getAppliedNumeracyProgress(postHistory),
-    getMathLaddersProgress(postHistory),
-    getCognitiveProgress(postHistory),
+    getMathLaddersProgress(postHistory, clockOptions),
+    getCognitiveProgress(postHistory, clockOptions),
     // Null, not default rung, when the Morse store cannot be read; the rest of the page still loads.
     getMorseDifficultySummary().catch((error) => {
       console.log(`⚠️ POST progress: Morse progress unavailable (${error?.message || error})`);
@@ -649,14 +654,14 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
  *
  * @returns {Promise<{stats: Record<number, {samples,accuracy,avgResponseMs}>, floorLevel: number}>}
  */
-export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.windowDays, history) {
-  const atDate = new Date();
+export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
+  const atDate = resolveAtDate(now);
   const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
   // Window off the user's local today (DST-safe day math) so the cutoff stays
   // consistent with the tz-correct session dates submitPostSession now stamps
   // (issue #2681) — a UTC-day cutoff would skew the window edge by the tz offset.
-  const timezone = await getUserTimezone();
+  const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
 
@@ -673,7 +678,7 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
       if (anyAnswered && level > floorLevel) floorLevel = level;
       // Mastery stats are windowed — skip out-of-window sessions for the buckets.
       const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr)) continue;
+      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
       const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0 });
       for (const q of task.questions || []) {
         if (q?.answered == null) continue;
@@ -697,11 +702,11 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
   return { stats, floorLevel };
 }
 
-export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.windowDays, history) {
-  const atDate = new Date();
+export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
+  const atDate = resolveAtDate(now);
   const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
-  const timezone = await getUserTimezone();
+  const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
   const byLevel = {};
@@ -714,7 +719,7 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
       const anyAnswered = (task.questions || []).some(question => question?.answered != null);
       if (anyAnswered && level > floorLevel) floorLevel = level;
       const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr)) continue;
+      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
       for (const question of task.questions || []) {
         if (question?.answered == null) continue;
         const match = typeof question.prompt === 'string' ? question.prompt.match(/^(\d+)\^(\d+)$/) : null;
@@ -748,14 +753,14 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
  * Resolve the current progressive-multiplication difficulty from history.
  * Exposed for the config UI / route so it can show the ladder + mastery status.
  */
-export async function getMultiplicationProgress(history) {
-  const { stats, floorLevel } = await getMultiplicationLevelStats(MASTERY_DEFAULTS.windowDays, history);
+export async function getMultiplicationProgress(history, options) {
+  const { stats, floorLevel } = await getMultiplicationLevelStats(MASTERY_DEFAULTS.windowDays, history, options);
   const progression = resolveMultiplicationLevel(stats, {}, floorLevel);
   return { ...progression, windowDays: MASTERY_DEFAULTS.windowDays, thresholds: { minSamples: MASTERY_DEFAULTS.minSamples, targetAccuracy: MASTERY_DEFAULTS.targetAccuracy } };
 }
 
-export async function getPowersProgress(history) {
-  const { stats, floorLevel } = await getPowersLevelStats(POWERS_MASTERY_DEFAULTS.windowDays, history);
+export async function getPowersProgress(history, options) {
+  const { stats, floorLevel } = await getPowersLevelStats(POWERS_MASTERY_DEFAULTS.windowDays, history, options);
   const progression = resolvePowersLevel(stats, {}, floorLevel);
   return {
     ...progression,
@@ -774,14 +779,14 @@ export async function getPowersProgress(history) {
  * `floorLevel` tracks the highest all-time rung reached to prevent demotion
  * when older evidence ages out of the rolling window.
  */
-export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MASTERY_DEFAULTS.windowDays, history) {
+export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
   if (!isMathLadderType(type)) return { stats: {}, floorLevel: 0 };
-  const atDate = new Date();
+  const atDate = resolveAtDate(now);
   const { sessions: scoredSessions, training } = history
     ? { sessions: history.sessions ?? [], training: history.training ?? [] }
     : await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
-  const timezone = await getUserTimezone();
+  const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
 
@@ -798,7 +803,7 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
       const reached = acc != null || ((task.totalCount ?? (task.questions?.length || 0)) > 0);
       if (reached && level > floorLevel) floorLevel = level;
       const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr)) continue;
+      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
       const bucket = byLevel[level] || (byLevel[level] = {
         attempts: 0,
         samples: 0,
@@ -830,9 +835,9 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
   return { stats, floorLevel };
 }
 
-export async function getMathLadderProgress(type, history) {
+export async function getMathLadderProgress(type, history, options) {
   if (!isMathLadderType(type)) return null;
-  const { stats, floorLevel } = await getMathLadderLevelStats(type, MATH_LADDER_MASTERY_DEFAULTS.windowDays, history);
+  const { stats, floorLevel } = await getMathLadderLevelStats(type, MATH_LADDER_MASTERY_DEFAULTS.windowDays, history, options);
   const progression = resolveMathLadderLevel(type, stats, {}, floorLevel);
   return {
     ...progression,
@@ -849,11 +854,11 @@ export async function getMathLadderProgress(type, history) {
  * Resolve the current progressive difficulty for every numeric-knob math ladder
  * (`doubling-chain`, `serial-subtraction`, `estimation`) from history.
  */
-export async function getMathLaddersProgress(history) {
+export async function getMathLaddersProgress(history, options) {
   const postHistory = history ?? await loadPostHistory();
   const out = {};
   for (const type of MATH_LADDER_TYPES) {
-    out[type] = await getMathLadderProgress(type, postHistory);
+    out[type] = await getMathLadderProgress(type, postHistory, options);
   }
   return out;
 }
@@ -871,13 +876,13 @@ export async function getMathLaddersProgress(history) {
  *
  * @returns {Promise<{stats: Record<number, {samples,attempts,accuracy,completion,incompleteSamples,avgResponseMs}>, floorLevel: number}>}
  */
-export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTERY_DEFAULTS.windowDays, history) {
-  const atDate = new Date();
+export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
+  const atDate = resolveAtDate(now);
   const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
   // Window off the user's local today (DST-safe) so the cutoff stays consistent
   // with the tz-correct session dates submitPostSession now stamps (issue #2681).
-  const timezone = await getUserTimezone();
+  const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
 
@@ -894,7 +899,7 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
       if (reached && level > floorLevel) floorLevel = level;
       // Mastery stats are windowed.
       const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr)) continue;
+      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
       const acc = deriveTaskAccuracy(task);
       const derivedComp = deriveTaskCompletion(task);
       const comp = derivedComp == null ? 1 : derivedComp;
@@ -947,11 +952,11 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
  * from history — the current rung + per-rung mastery for the config/preview UI.
  * Keyed by drill type (`{ 'n-back': {...}, 'digit-span': {...}, … }`).
  */
-export async function getCognitiveProgress(history) {
+export async function getCognitiveProgress(history, options) {
   const postHistory = history ?? await loadPostHistory();
   const out = {};
   for (const type of COGNITIVE_LADDER_TYPES) {
-    const { stats, floorLevel } = await getCognitiveLevelStats(type, COGNITIVE_MASTERY_DEFAULTS.windowDays, postHistory);
+    const { stats, floorLevel } = await getCognitiveLevelStats(type, COGNITIVE_MASTERY_DEFAULTS.windowDays, postHistory, options);
     out[type] = resolveCognitiveProgression(type, stats, floorLevel);
   }
   return out;
