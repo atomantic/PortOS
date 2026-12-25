@@ -554,6 +554,15 @@ const backfillShippedRevisions = (list, shippedEntries) => {
 
 const backfillMlxVideoRevisions = (list) => backfillShippedRevisions(list, DEFAULT_REGISTRY.video.mlx);
 
+// The pinned Sulphur Q4 weights have a verified native single-image path.
+const upgradeSulphurImageMode = (entries) => {
+  const shipped = DEFAULT_REGISTRY.video.mlx.find(entry => entry.id === 'ltx23_sulphur_q4');
+  return entries.map(entry => entry?.id === shipped.id && entry.repo === shipped.repo
+    && entry.revision === shipped.revision && entry.runtime === shipped.runtime
+    && entry.ltxPipeline === shipped.ltxPipeline && sameValues(entry.supportedModes, ['text'])
+    ? { ...entry, supportedModes: [...shipped.supportedModes] } : entry);
+};
+
 // The ordered load-time upgrade chain a video bucket's persisted entries run
 // through before the apply*/sanitize* decorators in `videoEntries` touch them.
 //
@@ -566,15 +575,6 @@ const backfillMlxVideoRevisions = (list) => backfillShippedRevisions(list, DEFAU
 //
 // `buckets` limits a row to the video buckets it applies to; a row without one
 // runs for every bucket.
-// The pinned Sulphur Q4 weights have a verified native single-image path.
-const upgradeSulphurImageMode = (entries) => {
-  const shipped = DEFAULT_REGISTRY.video.mlx.find(entry => entry.id === 'ltx23_sulphur_q4');
-  return entries.map(entry => entry?.id === shipped.id && entry.repo === shipped.repo
-    && entry.revision === shipped.revision && entry.runtime === shipped.runtime
-    && entry.ltxPipeline === shipped.ltxPipeline && sameValues(entry.supportedModes, ['text'])
-    ? { ...entry, supportedModes: [...shipped.supportedModes] } : entry);
-};
-
 const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   // FIRST, unconditionally: a withdrawn model has to leave before any later row
   // spends work on it, and before the apply* decorators would hand it a
