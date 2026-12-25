@@ -8,13 +8,23 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { findFfmpeg, probeVideoDuration, probeVideoGeometry, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { VIVIX_AVATAR_MODEL, VIVIX_FRAME_ROLE_LINE, vivixAvatarClipQuote } from '../../lib/video/vivixVideoModels.js';
 import { videoGenEvents } from './events.js';
+import { frameDataUriAtAspect } from './falFrameAspect.js';
 import { VIVIX_API_BASE, VIVIX_POLL_INTERVAL_MS } from './vivixApi.js';
 
 vi.mock('../../lib/fetchWithTimeout.js', async (load) => ({ ...await load(), fetchWithTimeout: vi.fn() }));
+vi.mock('../../lib/image/imageClean.js', async (load) => {
+  const mod = await load();
+  return { ...mod, stripImageMetadataPreservingOrientation: vi.fn(mod.stripImageMetadataPreservingOrientation) };
+});
+vi.mock('./falFrameAspect.js', async (load) => {
+  const mod = await load();
+  return { ...mod, frameDataUriAtAspect: vi.fn(mod.frameDataUriAtAspect) };
+});
 vi.mock('../../lib/ffmpeg.js', async (load) => ({
   ...await load(),
   findFfmpeg: vi.fn(),
@@ -118,6 +128,8 @@ beforeEach(async () => {
   probeVideoDuration.mockReset().mockResolvedValue(AUDIO_SEC);
   probeVideoGeometry.mockReset().mockResolvedValue(geometry);
   runFfmpegProcess.mockReset();
+  frameDataUriAtAspect.mockClear();
+  stripImageMetadataPreservingOrientation.mockClear();
   unsettled = vi.spyOn(maintenance, 'markCurrentUnsettled');
 });
 
@@ -185,10 +197,12 @@ describe('a W1.2 clip', () => {
   });
 
   // Uniquely catches a reference picture that is never uploaded or never reaches the paid request.
-  it('uploads each reference picture and sends its URL with the paid request', async () => {
+  it('uploads each reference picture directly without frameDataUriAtAspect or double stripping', async () => {
     const job = await vivix.generateVideo(clip({ referenceImagePaths: [endPath] }));
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
     expect(requests.filter((request) => request === 'POST /v1/files/images')).toHaveLength(2);
+    expect(frameDataUriAtAspect).not.toHaveBeenCalled();
+    expect(stripImageMetadataPreservingOrientation).toHaveBeenCalledTimes(2);
     expect(uploads[1]).toEqual(await readFile(endPath));
     expect(submittedBody(w12.submit).jobs).toEqual([expect.objectContaining({
       ref_images: [
@@ -196,6 +210,17 @@ describe('a W1.2 clip', () => {
         expect.objectContaining({ url: 'https://files.example.com/image-2' }),
       ],
     })]);
+  });
+
+  it('crops the start frame to the requested aspect while uploading reference pictures directly uncropped', async () => {
+    const job = await vivix.generateVideo(clip({ referenceImagePaths: [endPath], frameAspect: '1:1' }));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect(frameDataUriAtAspect).toHaveBeenCalledExactlyOnceWith(framePath, '1:1');
+    expect(await sharp(uploads[0]).metadata()).toMatchObject({ width: 24, height: 24 });
+    expect(await sharp(uploads[1]).metadata()).toMatchObject({ width: 24, height: 48 });
+    expect((await loadHistory())[0]).toMatchObject({
+      frameConformed: { aspect: '1:1', start: { from: '48x24', to: '24x24' } },
+    });
   });
 
   it('crops both keyframes to the project aspect before uploading them', async () => {
@@ -239,6 +264,45 @@ describe.each([
     expect(requests).not.toContain(api.submit);
     expect(unsettled).not.toHaveBeenCalled();
     expect(existsSync(framePath)).toBe(false);
+  });
+
+  it('stops before audio upload and paid submit when canceled during the image upload', async () => {
+    const uploaded = Promise.withResolvers();
+    replies['POST /v1/files/images'] = () => uploaded.promise;
+    const uploading = once(seen, 'POST /v1/files/images');
+    const job = await vivix.generateVideo(params({ audioFilePath: audioPath, uploadedTempPaths: [audioPath] }));
+    try {
+      await uploading;
+      cancel(job.jobId);
+    } finally {
+      uploaded.resolve(envelope({ url: 'https://files.example.com/late' }));
+    }
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(failed).not.toHaveProperty('remoteSubmittedAt');
+    expect(requests).not.toContain('POST /v1/files/audios');
+    expect(requests).not.toContain(api.submit);
+    expect(unsettled).not.toHaveBeenCalled();
+    expect([framePath, audioPath].filter(existsSync)).toEqual([]);
+  });
+
+  it('submits nothing when canceled during the audio upload', async () => {
+    const uploaded = Promise.withResolvers();
+    replies['POST /v1/files/audios'] = () => uploaded.promise;
+    const uploading = once(seen, 'POST /v1/files/audios');
+    const job = await vivix.generateVideo(params({ audioFilePath: audioPath, uploadedTempPaths: [audioPath] }));
+    try {
+      await uploading;
+      cancel(job.jobId);
+    } finally {
+      uploaded.resolve(envelope({ url: 'https://files.example.com/late-audio' }));
+    }
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(failed).not.toHaveProperty('remoteSubmittedAt');
+    expect(requests).not.toContain(api.submit);
+    expect(unsettled).not.toHaveBeenCalled();
+    expect([framePath, audioPath].filter(existsSync)).toEqual([]);
   });
 
   it('records the paid submit when Vivix fails the render', async () => {
@@ -295,6 +359,8 @@ describe('an A1 avatar take', () => {
     while (polls() < 2) await vi.advanceTimersByTimeAsync(VIVIX_POLL_INTERVAL_MS);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
     expect(polls()).toBe(2);
+    expect(frameDataUriAtAspect).not.toHaveBeenCalled();
+    expect(stripImageMetadataPreservingOrientation).toHaveBeenCalledTimes(1);
     expect(uploads[1]).toEqual(wav);
     expect(submittedBody(a1.submit)).toMatchObject({
       prompt, first_frame_image: 'https://files.example.com/image-1', audio: 'https://files.example.com/audio-2',
@@ -306,6 +372,17 @@ describe('an A1 avatar take', () => {
     })]);
     expect(await readFile(join(PATHS.videos, job.filename))).toEqual(mp4);
     expect([framePath, audioPath].filter(existsSync)).toEqual([]);
+  });
+
+  it('crops the avatar start frame only when frameAspect is requested', async () => {
+    const job = await vivix.generateVideo(avatar({ frameAspect: '1:1' }));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect(frameDataUriAtAspect).toHaveBeenCalledExactlyOnceWith(framePath, '1:1');
+    expect(await sharp(uploads[0]).metadata()).toMatchObject({ width: 24, height: 24 });
+    expect((await loadHistory())[0]).toMatchObject({
+      vivixRoute: 'avatar',
+      frameConformed: { aspect: '1:1', start: { from: '48x24', to: '24x24' } },
+    });
   });
 
   describe('delivered as an HLS playlist', () => {
