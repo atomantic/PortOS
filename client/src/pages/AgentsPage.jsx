@@ -48,6 +48,134 @@ function AgentKillButton({ agent, killing, confirmation, onKill }) {
   );
 }
 
+function AgentExpandedDetails({ agent, compact = false }) {
+  const labelClass = 'text-xs text-port-text-muted uppercase tracking-wide';
+  const labelMargin = compact ? 'mb-0.5' : 'mb-1';
+  const sectionLabelMargin = compact ? 'mb-1' : 'mb-2';
+  const valueClass = compact ? 'text-port-text/85' : 'text-sm text-port-text/85';
+  const codeBlockBg = compact ? 'bg-port-bg' : 'bg-port-card';
+  const codePadding = compact ? 'p-2' : 'p-3';
+  const codeTextClass = compact ? 'text-xs' : 'text-sm';
+  const workspaceLabel = agent.workspacePath
+    ? (agent.workspacePath.split('/').filter(Boolean).pop() || agent.workspacePath)
+    : null;
+
+  return (
+    <>
+      {/* Process Details Grid */}
+      <div className={compact ? 'grid grid-cols-2 gap-3 text-xs' : 'grid grid-cols-2 md:grid-cols-4 gap-4'}>
+        <div>
+          <div className={`${labelClass} ${labelMargin}`}>Agent Type</div>
+          <div className={`${compact ? '' : 'text-sm font-medium '}text-port-accent-2`}>
+            {agent.agentName}
+            {agent.source === 'cos' && (
+              <span className="ml-1 text-xs text-port-accent-2/80">({WORKSPACES.chiefOfStaff.label})</span>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className={`${labelClass} ${labelMargin}`}>{PROCESS_COPY.parentProcess}</div>
+          <div className={`${valueClass} font-mono`}>{agent.ppid}</div>
+        </div>
+        <div>
+          <div className={`${labelClass} ${labelMargin}`}>Started At</div>
+          <div className={valueClass}>{formatDateTime(agent.startTime)}</div>
+        </div>
+        <div>
+          <div className={`${labelClass} ${labelMargin}`}>Runtime (ms)</div>
+          <div className={`${valueClass} font-mono`}>{formatCount(agent.runtime)}</div>
+        </div>
+        {agent.model && (
+          <div>
+            <div className={`${labelClass} ${labelMargin}`}>Model</div>
+            <div className={`${compact ? '' : 'text-sm '}text-port-warning font-mono break-all`}>{agent.model}</div>
+          </div>
+        )}
+        {/* A CoS-started process links to its run instead of repeating the run's IDs and prompt. */}
+        {agent.agentId && (
+          <div>
+            <div className={`${labelClass} ${labelMargin}`}>{WORKSPACES.chiefOfStaff.label} run</div>
+            <Link to={agentPath(agent.agentId)} className={`${compact ? 'text-xs' : 'text-sm'} text-port-accent underline`}>
+              Open {WORKSPACES.chiefOfStaff.label} run
+            </Link>
+          </div>
+        )}
+        {!agent.agentId && agent.taskId && (
+          <div>
+            <div className={`${labelClass} ${labelMargin}`}>Task ID</div>
+            <div className={`${valueClass} font-mono truncate`}>{agent.taskId}</div>
+          </div>
+        )}
+        {workspaceLabel && (
+          <div>
+            <div className={`${labelClass} ${labelMargin}`}>Workspace</div>
+            <div className={`${valueClass} font-mono truncate`} title={agent.workspacePath}>
+              {workspaceLabel}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Full Command */}
+      <div>
+        <div className={`${labelClass} ${sectionLabelMargin}`}>Full Command</div>
+        <div className={`${codeBlockBg} border border-port-border rounded-lg ${codePadding} overflow-x-auto`}>
+          <code className={`${codeTextClass} text-port-accent/90 font-mono whitespace-pre-wrap break-all`}>
+            {agent.command}
+          </code>
+        </div>
+      </div>
+
+      {/* Task Prompt (for non-CoS-linked agents) */}
+      {!agent.agentId && agent.prompt && (
+        <div>
+          <div className={`${labelClass} ${sectionLabelMargin}`}>Task Prompt</div>
+          <div className={`${codeBlockBg} border border-port-border rounded-lg ${codePadding} overflow-x-auto max-h-48 overflow-y-auto`}>
+            <p className={`${codeTextClass} text-port-text/85 whitespace-pre-wrap`}>
+              {agent.prompt}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Resource Usage Bar */}
+      {!compact && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <span className={labelClass}>CPU Usage</span>
+              <span className="text-port-success font-mono">{formatPercent(agent.cpu)}</span>
+            </div>
+            <ProgressBar
+              percent={agent.cpu ?? 0}
+              label="Agent CPU use"
+              role="meter"
+              valueText={formatPercent(agent.cpu)}
+              tone="success"
+              track="border"
+              size="md"
+            />
+          </div>
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <span className={labelClass}>Memory Usage</span>
+              <span className="text-port-accent font-mono">{formatPercent(agent.memory)}</span>
+            </div>
+            <ProgressBar
+              percent={agent.memory ?? 0}
+              label="Agent memory use"
+              role="meter"
+              valueText={formatPercent(agent.memory)}
+              track="border"
+              size="md"
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function AgentsPage() {
   const [killing, setKilling] = useState({});
   const [expandedPid, setExpandedPid] = useState(null);
@@ -112,7 +240,7 @@ export function AgentsPage() {
         <button
           type="button"
           onClick={refetch}
-          className="flex items-center justify-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 bg-port-card border border-port-border hover:border-gray-500 text-white text-sm rounded-lg transition-colors"
+          className="flex items-center justify-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 bg-port-card border border-port-border hover:border-port-text-muted text-port-text text-sm rounded-lg transition-colors"
         >
           <RefreshCw size={14} className="sm:w-4 sm:h-4" />
           Refresh
@@ -128,22 +256,22 @@ export function AgentsPage() {
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <div className="bg-port-card border border-port-border rounded-lg sm:rounded-xl p-2 sm:p-5 flex items-center justify-between">
           <div>
-            <div className="text-gray-400 text-[10px] sm:text-sm mb-0.5 sm:mb-1">Processes</div>
-            <div className="text-lg sm:text-3xl font-bold text-white font-mono">{agents.length}</div>
+            <div className="text-port-text-muted text-[10px] sm:text-sm mb-0.5 sm:mb-1">Processes</div>
+            <div className="text-lg sm:text-3xl font-bold text-port-text font-mono">{agents.length}</div>
           </div>
           <Terminal size={20} className="sm:w-8 sm:h-8 text-port-accent-2" />
         </div>
         <div className="bg-port-card border border-port-border rounded-lg sm:rounded-xl p-2 sm:p-5 flex items-center justify-between">
           <div>
-            <div className="text-gray-400 text-[10px] sm:text-sm mb-0.5 sm:mb-1">CPU</div>
-            <div className="text-lg sm:text-3xl font-bold text-white font-mono">{formatPercent(totalCpu)}</div>
+            <div className="text-port-text-muted text-[10px] sm:text-sm mb-0.5 sm:mb-1">CPU</div>
+            <div className="text-lg sm:text-3xl font-bold text-port-text font-mono">{formatPercent(totalCpu)}</div>
           </div>
           <Cpu size={20} className="sm:w-8 sm:h-8 text-port-accent" />
         </div>
         <div className="bg-port-card border border-port-border rounded-lg sm:rounded-xl p-2 sm:p-5 flex items-center justify-between">
           <div>
-            <div className="text-gray-400 text-[10px] sm:text-sm mb-0.5 sm:mb-1">Memory</div>
-            <div className="text-lg sm:text-3xl font-bold text-white font-mono">{formatPercent(totalMemory)}</div>
+            <div className="text-port-text-muted text-[10px] sm:text-sm mb-0.5 sm:mb-1">Memory</div>
+            <div className="text-lg sm:text-3xl font-bold text-port-text font-mono">{formatPercent(totalMemory)}</div>
           </div>
           <MemoryStick size={20} className="sm:w-8 sm:h-8 text-port-success" />
         </div>
@@ -152,33 +280,39 @@ export function AgentsPage() {
       {/* Running Processes */}
       <div className="bg-port-card border border-port-border rounded-lg sm:rounded-xl">
         <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-port-border">
-          <h2 className="text-base sm:text-lg font-semibold text-white">Running Processes</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-port-text">Running Processes</h2>
         </div>
 
         {/* Mobile Card View */}
-        <div className="sm:hidden divide-y divide-port-border">
+        <div className="sm:hidden divide-y divide-port-border" data-testid="mobile-agents-list">
           {agents.map(agent => (
             <div key={agent.pid} className="p-3">
-              {/* Top row: Name, PID, Runtime, Kill button */}
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <span className="font-mono text-white text-sm truncate">{agent.agentName.toLowerCase()}</span>
-                  {agent.source === 'cos' && (
-                    <span className="px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded shrink-0">{WORKSPACES.chiefOfStaff.label}</span>
-                  )}
-                  <span className="text-gray-500 text-xs shrink-0">#{agent.pid}</span>
-                  <span className="font-mono text-port-accent text-xs shrink-0 whitespace-nowrap">{agent.runtimeFormatted}</span>
+              {/* Top row: Identity + metadata on left, Kill button on right */}
+              <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                <div className="min-w-0 flex-1 overflow-hidden space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                    <span className="font-mono text-port-text text-sm break-words min-w-0">{agent.agentName.toLowerCase()}</span>
+                    {agent.source === 'cos' && (
+                      <span className="px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded shrink-0">{WORKSPACES.chiefOfStaff.label}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span className="text-port-text-muted">#{agent.pid}</span>
+                    {agent.runtimeFormatted && (
+                      <span className="font-mono text-port-accent whitespace-nowrap">{agent.runtimeFormatted}</span>
+                    )}
+                  </div>
                 </div>
                 <AgentKillButton agent={agent} killing={killing[agent.pid]} confirmation={confirmation} onKill={handleKill} />
               </div>
               {/* Stats row: CPU & Memory */}
               <div className="flex items-center gap-4 text-xs">
                 <div className="flex items-center gap-1">
-                  <span className="text-gray-500">CPU</span>
+                  <span className="text-port-text-muted">CPU</span>
                   <span className="font-mono text-port-success">{formatPercent(agent.cpu)}</span>
                 </div>
                 <div className="flex items-center gap-1">
-                  <span className="text-gray-500">Mem</span>
+                  <span className="text-port-text-muted">Mem</span>
                   <span className="font-mono text-port-accent">{formatPercent(agent.memory)}</span>
                 </div>
               </div>
@@ -186,49 +320,20 @@ export function AgentsPage() {
                 type="button"
                 aria-expanded={expandedPid === agent.pid}
                 onClick={() => toggleExpand(agent.pid)}
-                className="mt-2 pointer-coarse:min-h-11 inline-flex items-center text-xs text-gray-500 hover:text-white gap-1"
+                className="mt-2 pointer-coarse:min-h-11 inline-flex items-center text-xs text-port-text-muted hover:text-port-text gap-1"
               >
                 <span className={`inline-block transition-transform ${expandedPid === agent.pid ? 'rotate-90' : ''}`} aria-hidden="true">▶</span>
                 {expandedPid === agent.pid ? 'Hide details' : 'Show details'}
               </button>
               {expandedPid === agent.pid && (
                 <div className="mt-3 pt-3 border-t border-port-border space-y-3">
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <div className="text-gray-500 uppercase tracking-wide mb-0.5">Agent Type</div>
-                      <div className="text-port-accent-2">{agent.agentName}</div>
-                    </div>
-                    <div>
-                      <div className="text-gray-500 uppercase tracking-wide mb-0.5">{PROCESS_COPY.parentProcess}</div>
-                      <div className="text-gray-300 font-mono">{agent.ppid}</div>
-                    </div>
-                    {agent.model && (
-                      <div>
-                        <div className="text-gray-500 uppercase tracking-wide mb-0.5">Model</div>
-                        <div className="text-yellow-400 font-mono">{agent.model}</div>
-                      </div>
-                    )}
-                    {agent.taskId && (
-                      <div>
-                        <div className="text-gray-500 uppercase tracking-wide mb-0.5">Task ID</div>
-                        <div className="text-gray-300 font-mono truncate">{agent.taskId}</div>
-                      </div>
-                    )}
-                  </div>
-                  {agent.prompt && (
-                    <div>
-                      <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Task</div>
-                      <div className="bg-port-bg border border-port-border rounded p-2 text-xs text-gray-300 line-clamp-3">
-                        {agent.prompt}
-                      </div>
-                    </div>
-                  )}
+                  <AgentExpandedDetails agent={agent} compact />
                 </div>
               )}
             </div>
           ))}
           {agents.length === 0 && (
-            <div className="px-3 py-8 text-center text-gray-500 text-sm">
+            <div className="px-3 py-8 text-center text-port-text-muted text-sm">
               No AI agents currently running
             </div>
           )}
@@ -239,15 +344,15 @@ export function AgentsPage() {
         <table className="w-full min-w-[600px]" aria-label="Running AI agents">
           <thead>
             <tr className="border-b border-port-border">
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400 w-8">
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-port-text-muted w-8">
                 <span className="sr-only">Details</span>
               </th>
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">{PROCESS_COPY.processId}</th>
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">Runtime</th>
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">CPU %</th>
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">Memory %</th>
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">Command</th>
-              <th scope="col" className="px-4 py-4 text-center text-sm font-semibold text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-port-text-muted">{PROCESS_COPY.processId}</th>
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-port-text-muted">Runtime</th>
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-port-text-muted">CPU %</th>
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-port-text-muted">Memory %</th>
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-port-text-muted">Command</th>
+              <th scope="col" className="px-4 py-4 text-center text-sm font-semibold text-port-text-muted">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -259,16 +364,16 @@ export function AgentsPage() {
                       onClick={() => toggleExpand(agent.pid)}
                       aria-expanded={expandedPid === agent.pid}
                       aria-label={`${expandedPid === agent.pid ? 'Collapse' : 'Expand'} details for agent ${agent.pid}`}
-                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] pointer-fine:lg:min-w-0 pointer-fine:lg:min-h-0 text-gray-400 hover:text-white transition-transform"
+                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] pointer-fine:lg:min-w-0 pointer-fine:lg:min-h-0 text-port-text-muted hover:text-port-text transition-transform"
                     >
                       <span className={`inline-block transition-transform ${expandedPid === agent.pid ? 'rotate-90' : ''}`} aria-hidden="true">▶</span>
                     </button>
                   </td>
-                  <td className="px-4 py-4 font-mono text-white">{agent.pid}</td>
+                  <td className="px-4 py-4 font-mono text-port-text">{agent.pid}</td>
                   <td className="px-4 py-4 font-mono text-port-accent">{agent.runtimeFormatted}</td>
                   <td className="px-4 py-4 font-mono text-port-success">{formatPercent(agent.cpu)}</td>
                   <td className="px-4 py-4 font-mono text-port-accent">{formatPercent(agent.memory)}</td>
-                  <td className="px-4 py-4 font-mono text-gray-300">
+                  <td className="px-4 py-4 font-mono text-port-text/85">
                     {agent.agentName.toLowerCase()}
                     {agent.source === 'cos' && (
                       <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded">{WORKSPACES.chiefOfStaff.label}</span>
@@ -283,110 +388,7 @@ export function AgentsPage() {
                     <td colSpan={7} className="p-0">
                       <div className="bg-port-bg border-t border-port-border">
                         <div className="px-3 sm:px-6 py-4 space-y-4">
-                          {/* Process Details Grid */}
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                            <div>
-                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Agent Type</div>
-                              <div className="text-sm text-port-accent-2 font-medium">
-                                {agent.agentName}
-                                {agent.source === 'cos' && <span className="ml-1 text-xs text-port-accent-2/80">({WORKSPACES.chiefOfStaff.label})</span>}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">{PROCESS_COPY.parentProcess}</div>
-                              <div className="text-sm text-gray-300 font-mono">{agent.ppid}</div>
-                            </div>
-                            <div>
-                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Started At</div>
-                              <div className="text-sm text-gray-300">{formatDateTime(agent.startTime)}</div>
-                            </div>
-                            <div>
-                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Runtime (ms)</div>
-                              <div className="text-sm text-gray-300 font-mono">{formatCount(agent.runtime)}</div>
-                            </div>
-                            {agent.model && (
-                              <div>
-                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Model</div>
-                                <div className="text-sm text-yellow-400 font-mono">{agent.model}</div>
-                              </div>
-                            )}
-                            {/* A CoS-started process links to its run instead of repeating the run's IDs and prompt. */}
-                            {agent.agentId && (
-                              <div>
-                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">{WORKSPACES.chiefOfStaff.label} run</div>
-                                <Link to={agentPath(agent.agentId)} className="text-sm text-port-accent underline">Open {WORKSPACES.chiefOfStaff.label} run</Link>
-                              </div>
-                            )}
-                            {!agent.agentId && agent.taskId && (
-                              <div>
-                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Task ID</div>
-                                <div className="text-sm text-gray-300 font-mono">{agent.taskId}</div>
-                              </div>
-                            )}
-                            {agent.workspacePath && (
-                              <div>
-                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Workspace</div>
-                                <div className="text-sm text-gray-300 font-mono truncate" title={agent.workspacePath}>
-                                  {agent.workspacePath.split('/').pop()}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Full Command */}
-                          <div>
-                            <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Full Command</div>
-                            <div className="bg-port-card border border-port-border rounded-lg p-3 overflow-x-auto">
-                              <code className="text-sm text-port-accent/90 font-mono whitespace-pre-wrap break-all">
-                                {agent.command}
-                              </code>
-                            </div>
-                          </div>
-
-                          {/* Task Prompt (for CoS agents) */}
-                          {!agent.agentId && agent.prompt && (
-                            <div>
-                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Task Prompt</div>
-                              <div className="bg-port-card border border-port-border rounded-lg p-3 overflow-x-auto max-h-48 overflow-y-auto">
-                                <p className="text-sm text-gray-300 whitespace-pre-wrap">
-                                  {agent.prompt}
-                                </p>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Resource Usage Bar */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                              <div className="flex items-center justify-between text-xs mb-1">
-                                <span className="text-gray-500 uppercase tracking-wide">CPU Usage</span>
-                                <span className="text-port-success font-mono">{formatPercent(agent.cpu)}</span>
-                              </div>
-                              <ProgressBar
-                                percent={agent.cpu ?? 0}
-                                label="Agent CPU use"
-                                role="meter"
-                                valueText={formatPercent(agent.cpu)}
-                                tone="success"
-                                track="border"
-                                size="md"
-                              />
-                            </div>
-                            <div>
-                              <div className="flex items-center justify-between text-xs mb-1">
-                                <span className="text-gray-500 uppercase tracking-wide">Memory Usage</span>
-                                <span className="text-port-accent font-mono">{formatPercent(agent.memory)}</span>
-                              </div>
-                              <ProgressBar
-                                percent={agent.memory ?? 0}
-                                label="Agent memory use"
-                                role="meter"
-                                valueText={formatPercent(agent.memory)}
-                                track="border"
-                                size="md"
-                              />
-                            </div>
-                          </div>
+                          <AgentExpandedDetails agent={agent} />
                         </div>
                       </div>
                     </td>
@@ -396,7 +398,7 @@ export function AgentsPage() {
             ))}
             {agents.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-6 py-12 text-center text-gray-500">
+                <td colSpan={7} className="px-6 py-12 text-center text-port-text-muted">
                   No AI agents currently running
                 </td>
               </tr>
