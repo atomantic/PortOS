@@ -18,7 +18,7 @@ export const newMortalLoomId = () => randomUUID().toUpperCase();
  * `store.profile` is present but not an object.
  */
 export async function mlGetProfileIfEnabled({ strict = false } = {}) {
-  const { ok, store } = await readEnabledStore();
+  const { ok, store } = await readEnabledStore({ strict });
   if (strict && (!ok || (store?.profile !== undefined && !isPlainObject(store.profile)))) {
     throw new Error('MortalLoom profile unreadable');
   }
@@ -42,7 +42,7 @@ export async function mlIdAtDateIndex(key, date, index) {
  * store is unreadable or `store[key]` is present-but-not-an-array (#2742).
  */
 export async function mlArrayIfEnabled(key, { strict = false } = {}) {
-  const { enabled, ok, store } = await readEnabledStore();
+  const { enabled, ok, store } = await readEnabledStore({ strict });
   if (strict && enabled && !ok) {
     throw new Error(`MortalLoom store unreadable for key: ${key}`);
   }
@@ -92,7 +92,7 @@ export function buildDailyLogFromMortalLoom(store) {
  * is present-but-not-an-array (#2742).
  */
 export async function readDailyLogIfEnabled({ strict = false } = {}) {
-  const { enabled, ok, store } = await readEnabledStore();
+  const { enabled, ok, store } = await readEnabledStore({ strict });
   if (strict && enabled && !ok) {
     throw new Error('MortalLoom store unreadable for daily log');
   }
