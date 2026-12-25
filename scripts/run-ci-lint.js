@@ -30,6 +30,8 @@ export const LINT_MODES = ['files', 'full'];
 // stops biting fails here and in pregate, not only in CI.
 export const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
 export const UI_COPY_CHECK = 'scripts/check-ui-copy.js';
+export const UI_COPY_GLOSSARY = 'server/lib/ui/copyGlossary.js';
+export const UI_COPY_TRIGGER_FILES = [UI_COPY_CHECK, UI_COPY_GLOSSARY];
 
 /** Narrow a repo-wide changed-file list to the client sources Biome lints. */
 export function selectClientFiles(repoFiles) {
@@ -58,6 +60,11 @@ export function touchesClientLintConfig(repoFiles) {
 /** True when a changed-file list touches a server or repo-root Biome config or GritQL plugin. */
 export function touchesLintConfig(repoFiles) {
   return repoFiles.some((path) => SERVER_LINT_CONFIG_RE.test(path));
+}
+
+/** True when a changed-file list touches the UI copy checker or its banned-term glossary. */
+export function triggersFullUiCopyCheck(repoFiles) {
+  return repoFiles.some((path) => UI_COPY_TRIGGER_FILES.includes(path));
 }
 
 // Both trees reject warnings, including diagnostics whose severity comes from tool defaults.
@@ -128,7 +135,7 @@ async function main() {
   const lintShared = fullServerTree || sharedFiles.length > 0;
   const lintRuntimeFixtures = fullServerTree || repoFiles.includes(RUNTIME_LINT_FIXTURE);
   const uiCopyFiles = repoFiles.filter((file) => /^client\/src\/.*\.jsx$/i.test(file) && !/\.test\.jsx$/i.test(file));
-  const checkUiCopyFull = mode === 'full' || repoFiles.includes(UI_COPY_CHECK);
+  const checkUiCopyFull = mode === 'full' || triggersFullUiCopyCheck(repoFiles);
   const checkUiCopy = checkUiCopyFull || uiCopyFiles.length > 0;
   if (!lintClient && !lintServer && !lintShared && !lintRuntimeFixtures && !checkUiCopy) {
     console.log('No changed client, server, scripts, lib, autofixer, or browser JavaScript files require linting.');
