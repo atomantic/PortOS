@@ -316,10 +316,9 @@ export async function adoptFeatureAgentWorktree(task) {
   if (!fa?.git?.branchName) return null;
   const faWorktreePath = join(PATHS.cos, 'feature-agents', fa.id, 'worktree');
   if (!existsSync(faWorktreePath)) return null;
-  const pullResult = await ensureLatest(faWorktreePath, { allowRebase: false }).catch(err => {
-    emitLog('warn', `🌳 Feature agent worktree pull failed: ${err.message}`, { featureAgentId: fa.id, taskId: task.id });
-    return { success: false, error: err.message };
-  });
+  const pullResult = await ensureLatest(faWorktreePath, { allowRebase: false }).catch(err => ({
+    success: false, error: err.message
+  }));
   if (pullResult.success && !pullResult.upToDate && !pullResult.skipped) {
     emitLog('info', `📥 Pulled latest for feature agent ${fa.name} (branch: ${pullResult.branch})`, {
       featureAgentId: fa.id, taskId: task.id, workspace: faWorktreePath, branch: pullResult.branch

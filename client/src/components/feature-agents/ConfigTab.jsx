@@ -21,7 +21,8 @@ const LEGACY_SCHEDULE = { mode: 'continuous', intervalMs: 3600000, pauseBetweenR
 
 function configValues(agent) {
   const { pauseBetweenRunsMs, ...schedule } = agent ? agent.schedule || LEGACY_SCHEDULE : DEFAULT_SCHEDULE;
-  const keepPause = (!schedule.mode || schedule.mode === 'continuous') && pauseBetweenRunsMs !== undefined;
+  const mode = schedule.mode || 'continuous';
+  const keepPause = mode === 'continuous' && pauseBetweenRunsMs !== undefined;
   return {
     name: agent?.name || '',
     description: agent?.description || '',
@@ -29,6 +30,7 @@ function configValues(agent) {
     appId: agent?.appId || '',
     schedule: {
       ...schedule,
+      mode,
       ...(keepPause ? { pauseBetweenRunsMs } : {}),
       quietHours: schedule.quietHours?.map((window, id) => ({ ...window, id })),
     },
