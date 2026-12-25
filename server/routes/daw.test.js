@@ -131,6 +131,7 @@ it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned s
   const appended = await api('post', `${base}/import-track`, { libraryFilename: audioFilename });
   expect(appended.status).toBe(200);
   expect(appended.body.lanes).toHaveLength(4);
+  expect(appended.body.revision).toBe(4);
   const before = (await api('get', '/sessions')).body.map((item) => item.id);
   expect((await api('post', '/sessions', { title: 'Missing', source: { libraryFilename: 'missing.wav' } })).status).toBe(404);
   expect((await api('post', `${base}/import-track`, { libraryFilename: '../fixture.wav' })).status).toBe(400);
@@ -432,6 +433,7 @@ it.skipIf(!limiterFfmpeg)('records a bounce and carries its mix, stems and outpu
   expect(queued.status).toBe(202);
   const result = await runQueued(queued.body.jobId);
   const saved = (await api('get', `/sessions/${session.id}`)).body;
+  expect(saved.revision).toBe(session.revision + 1);
   expect(saved.bounces).toEqual([expect.objectContaining({ id: queued.body.jobId, audioFilename: result.audioFilename,
     trackId: result.trackId, renderId: result.renderId, scope: 'stems', stems: [expect.objectContaining({ audioFilename: result.stems[0].audioFilename })] })]);
   expect((await api('patch', `/sessions/${session.id}`, { bounces: [] })).status).toBe(400);

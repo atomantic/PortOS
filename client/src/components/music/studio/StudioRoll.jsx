@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SONG_SYNTH_WAVES, SONG_SYNTH_DRUMS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_BUS_CONTROLS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
+import { chopIndexForNote, isChoppedSample } from '../../../../../server/lib/songSynth/songSynthSample.js';
 import { readStudio, writeStudio, STUDIO_CURVE_NAMES } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { vocalNotes } from '../../../../../server/lib/songSynth/songSynthVocal.js';
 import { midiNoteName } from '../../../lib/pianoKeyboard';
@@ -9,6 +10,7 @@ import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import MotionEditor from './MotionEditor';
 import StudioButton from './StudioButton';
 import { MidiCapture, Sampler } from './StudioInputs';
+import { sampleIdentity } from './SamplerChopEditor';
 import { SoundRack, MixerRack, Parameters, VocoderModulator, grooveSpecs } from './SynthControls';
 import useStudioSource from './useStudioSource';
 
@@ -69,6 +71,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
   const [phrase, focus] = useState(null);
   const [grid, snap] = useState(4);
   const [ghost, show] = useState('');
+  const [lastMidiNote, setLastMidiNote] = useState(null);
   const saveRef = useSwapFocus(draft.punches?.length);
   const discard = () => { setDraft(patch); changeGlobal({}); pick(null); };
   const setWritten = useStudioSource(source, (own) => { if (!own) { discard(); focus(null); } });
@@ -101,9 +104,24 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
   const from = phrase ? start : Math.min(...events.map((item) => item.t));
   const span = Math.max(0.005, (phrase ? end : Math.max(...events.map((item) => item.t + item.d))) - from);
   const ghosts = (score.tracks[ghost]?.layers.flatMap((l) => l.notes.filter((v) => v.t >= from && v.t < from + span)) ?? []).slice(0, 256);
+  const activeSample = Object.hasOwn(draft, 'sample') ? draft.sample : layer.sample;
+  const chopped = isChoppedSample(activeSample);
+  const chopCount = chopped ? activeSample.cuts.length - 1 : 0;
+  const chopRoot = chopped ? Math.round(activeSample.root ?? 60) : 0;
+  const pitchLabel = (midi) => {
+    const name = midiNoteName(Math.round(midi));
+    if (!chopped || !Number.isFinite(midi)) return name;
+    const chopIdx = chopIndexForNote(activeSample, midi);
+    return chopIdx >= 0 ? `${name} · Chop ${chopIdx + 1}` : name;
+  };
   const pitches = [...events, ...ghosts].map((item) => item.n ?? 60);
-  const top = Math.max(...pitches);
-  const rows = Math.max(4, top - Math.min(...pitches) + 1);
+  const fallbackPitch = chopped ? chopRoot : 60;
+  const lowPitch = pitches.length ? Math.min(...pitches) : fallbackPitch;
+  const highPitch = pitches.length ? Math.max(...pitches) : fallbackPitch;
+  const minRow = chopped ? Math.min(lowPitch, chopRoot) : lowPitch;
+  const top = chopped ? Math.max(highPitch, chopRoot + chopCount - 1) : highPitch;
+  const rows = Math.max(4, top - minRow + 1);
+  const rollHeightPx = Math.max(144, rows * 20);
   const place = (item) => ({
     left: 'min(' + 100 * (item.t - from) / span + '%, 100% - 4px)',
     width: 100 * Math.min(item.d, from + span - item.t) / span + '%',
@@ -132,7 +150,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
   if (draft.sample?.origin === 'chimera') {
     try { vocalNotes(draft.sample.phrase); } catch (error) { vocalError = error.message; }
   }
-  const invalidSlice = draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1);
+  const invalidSlice = draft.sample && !isChoppedSample(draft.sample) && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1);
   // "Master" is stored as no group at all, so it is a change only while the lane has a group.
   const routed = settings.patches?.some((item) => item.track === draft.track && item.group !== undefined);
   const saved = draft.group === null && !routed ? { ...draft, group: undefined } : draft;
@@ -152,7 +170,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
           <button type="button" className={GHOST_BTN} onClick={() => add(0)}>Stack note</button>
           <button type="button" className={GHOST_BTN} onClick={() => setNote({ remove: !edit.remove })}>{edit.remove ? 'Restore note' : 'Delete note'}</button>
         </>}
-        <MidiCapture {...{ append, controls, playing, score, performed }} />
+        <MidiCapture {...{ append, controls, playing, score, performed }} onMidiNote={setLastMidiNote} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={GHOST_BTN} onClick={() => fit(phrase ? null : { from: 0, to: score.bars })}>{phrase ? 'Note pages' : 'Select phrase'}</button>
@@ -178,24 +196,66 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
         <p>{beats} beats per bar · {region.length} starts in range · edits affect every repeat. {region.length > 256 && 'Showing 256 notes at a time.'}</p>
       </div>}
       {notes.length > 0 && <>
-      <fieldset className="relative h-36 min-w-0 overflow-hidden rounded bg-port-bg" style={phrase ? {
-        backgroundImage: 'linear-gradient(to right, #8886 1px, transparent 1px),linear-gradient(to right, #8883 1px, transparent 1px)',
-        backgroundSize: 100 * score.barSeconds / span + '% 100%, ' + 100 * step / span + '% 100%',
-      } : undefined}>
-        <legend className="sr-only">Piano roll</legend>
-        {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-port-text-muted/40" style={place(item)} />)}
-        {events.map((item) => (
-          <button key={item.id} type="button" aria-pressed={selected === item.id}
-            aria-label={`Note ${item.id + 1} ${midiNoteName(Math.round(item.n)) || item.s} at ${item.t}s${item.remove ? ', deleted' : ''}`}
-            onClick={() => setSelected(item.id)}
-            className="absolute min-w-1 rounded-sm border border-port-bg bg-port-accent/60 hover:bg-port-accent aria-pressed:bg-port-success"
-            style={{ opacity: item.remove ? 0.2 : 1, ...place(item) }} />
-        ))}
-      </fieldset>
+      {chopped ? (
+        <div className="flex max-h-96 min-w-0 overflow-y-auto rounded border border-port-border bg-port-bg">
+          <div className="w-28 shrink-0 border-r border-port-border bg-port-card/40" style={{ height: rollHeightPx }}>
+            {Array.from({ length: rows }, (_, rowIndex) => {
+              const midi = top - rowIndex;
+              const chopIdx = chopIndexForNote(activeSample, midi);
+              return (
+                <div
+                  key={midi}
+                  style={{ height: `${100 / rows}%` }}
+                  className={`flex items-center truncate border-b border-port-border/30 px-1.5 text-[10px] tabular-nums ${
+                    chopIdx >= 0 ? 'text-port-text' : 'text-port-text-muted/60'
+                  }`}
+                >
+                  {chopIdx >= 0 ? `${midiNoteName(midi)} · Chop ${chopIdx + 1}` : midiNoteName(midi)}
+                </div>
+              );
+            })}
+          </div>
+          <fieldset
+            className="relative min-w-0 flex-1 overflow-hidden bg-port-bg"
+            style={{
+              height: rollHeightPx,
+              ...(phrase ? {
+                backgroundImage: 'linear-gradient(to right, #8886 1px, transparent 1px),linear-gradient(to right, #8883 1px, transparent 1px)',
+                backgroundSize: 100 * score.barSeconds / span + '% 100%, ' + 100 * step / span + '% 100%',
+              } : {}),
+            }}
+          >
+            <legend className="sr-only">Piano roll</legend>
+            {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-port-text-muted/40" style={place(item)} />)}
+            {events.map((item) => (
+              <button key={item.id} type="button" aria-pressed={selected === item.id}
+                aria-label={`Note ${item.id + 1} ${pitchLabel(item.n) || item.s} at ${item.t}s${item.remove ? ', deleted' : ''}`}
+                onClick={() => setSelected(item.id)}
+                className="absolute min-w-1 rounded-sm border border-port-bg bg-port-accent/60 hover:bg-port-accent aria-pressed:bg-port-success"
+                style={{ opacity: item.remove ? 0.2 : 1, ...place(item) }} />
+            ))}
+          </fieldset>
+        </div>
+      ) : (
+        <fieldset className="relative h-36 min-w-0 overflow-hidden rounded bg-port-bg" style={phrase ? {
+          backgroundImage: 'linear-gradient(to right, #8886 1px, transparent 1px),linear-gradient(to right, #8883 1px, transparent 1px)',
+          backgroundSize: 100 * score.barSeconds / span + '% 100%, ' + 100 * step / span + '% 100%',
+        } : undefined}>
+          <legend className="sr-only">Piano roll</legend>
+          {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-port-text-muted/40" style={place(item)} />)}
+          {events.map((item) => (
+            <button key={item.id} type="button" aria-pressed={selected === item.id}
+              aria-label={`Note ${item.id + 1} ${midiNoteName(Math.round(item.n)) || item.s} at ${item.t}s${item.remove ? ', deleted' : ''}`}
+              onClick={() => setSelected(item.id)}
+              className="absolute min-w-1 rounded-sm border border-port-bg bg-port-accent/60 hover:bg-port-accent aria-pressed:bg-port-success"
+              style={{ opacity: item.remove ? 0.2 : 1, ...place(item) }} />
+          ))}
+        </fieldset>
+      )}
       {cursor >= 0 && <>
       <div className="flex flex-wrap items-center gap-2">
         <StudioButton off={!cursor} onClick={() => setSelected(phrase ? region[cursor - 1].id : selected - 1)}>Previous note</StudioButton>
-        <span role="status">{cursor + 1} / {total} · {midiNoteName(Math.round(edit.n ?? note.n)) || sound}{edit.remove && ' · deleted'}</span>
+        <span role="status">{cursor + 1} / {total} · {pitchLabel(edit.n ?? note.n) || sound}{edit.remove && ' · deleted'}</span>
         <StudioButton off={cursor + 1 >= total} onClick={() => setSelected(phrase ? region[cursor + 1].id : selected + 1)}>Next note</StudioButton>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -217,7 +277,13 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
         </select>
         <SoundRack {...{ draft, update, note, layer, score }} />
       </details>
-      <Sampler bpm={score.bpm} sample={draft.sample} update={update} vocoder={
+      <Sampler
+        bpm={score.bpm}
+        sample={draft.sample}
+        pcm={layer.pcm && sampleIdentity(draft.sample) === sampleIdentity(layer.sample) ? layer.pcm : null}
+        lastMidiNote={lastMidiNote}
+        update={update}
+        vocoder={
         <VocoderModulator score={score} sourceLane={draft.track} disabled={invalidSlice || blocked} onRoute={(carrier) => {
           const curves = { ...draft.curves };
           const automation = { ...draft.automation };

@@ -21,6 +21,7 @@ import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup, passPointerFocusProps } from '../../../lib/a11yKeyboard';
+import { formatDateTime } from '../../../lib/formatters';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -39,6 +40,8 @@ import {
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS, DAW_RESET_PANEL } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
+import { LaneColorPicker } from './DawLaneHeader';
+import { fitPxPerSec, MAX_PX_PER_SEC, MIN_PX_PER_SEC } from './DawTimeline';
 import { newCodeLane, newLane, SUPERCOLLIDER_STARTER, strudelStarter, synthStarter, tonejsStarter } from './dawLaneStarters.js';
 import { AiLanePanel } from './DawGeneratedLane';
 import DawRecordUpload from './DawRecordUpload';
@@ -63,7 +66,7 @@ import useDawSynthCompiler from './useDawSynthCompiler';
 
 const MIN_CLIP_SEC = 0.01;
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
-const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed' };
+const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed', conflict: 'Conflict' };
 const ICON_BTN = 'port-studio-btn min-w-7 px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const DAW_PANEL_META = [
   { id: 'transport', title: 'Transport', icon: Play },
@@ -144,6 +147,7 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
     <CommitSlider
       label={`${lane.name} ${label}`}
       value={lane.eq[key]}
+      defaultValue={0}
       min={-24}
       max={12}
       step={0.5}
@@ -172,6 +176,10 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
         <DawSynthBars key={`bars-${lane.id}-${synthTrack}`} lane={lane} track={track} bars={Math.max(1, Math.round(score.bars || 1))} onChange={(synthSource) => change({ synthSource })} />
       )}
       <CommitText id={`daw-lane-${lane.id}-name`} label="Name" value={lane.name} maxLength={200} onCommit={(name) => change({ name })} />
+      <div>
+        <span className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Color</span>
+        <LaneColorPicker laneName={lane.name} value={lane.color} onChange={(color) => change({ color })} />
+      </div>
       <div className="space-y-1">
         {band('lowDb', 'Low')}
         {band('midDb', 'Mid')}
@@ -233,6 +241,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const [selection, setSelection] = useState(null); // { laneId, clipId, synthTrack }
   const [snap, setSnap] = useState('beat');
   const [pxPerSec, setPxPerSec] = useState(40);
+  const [follow, setFollow] = useState(false);
+  const timelineRef = useRef(null);
   const [adding, setAdding] = useState(false);
   const [bouncing, setBouncing] = useState(false);
   const [sunoOpen, setSunoOpen] = useState(false);
@@ -279,6 +289,17 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     .map((lane) => [lane.id, live[lane.id]?.validated?.engineScore.seconds])
     .filter(([, seconds]) => seconds > 0)), [session, live]);
   const seconds = session ? arrangementSeconds(session, synthSeconds) : 0;
+  const handlePxPerSecChange = useCallback((next) => {
+    setFollow(false);
+    setPxPerSec(next);
+  }, []);
+  const fitTimeline = useCallback(() => {
+    const el = timelineRef.current;
+    if (!el || !(seconds > 0)) return;
+    setFollow(false);
+    setPxPerSec(fitPxPerSec(el, seconds));
+    el.scrollLeft = 0;
+  }, [seconds]);
   const lane = session?.lanes.find((candidate) => candidate.id === selection?.laneId) ?? null;
   const clip = lane?.clips.find((candidate) => candidate.id === selection?.clipId) ?? null;
   const saveRef = useSwapFocus(daw.save.status === 'error'); // "Retry save" goes away once it is pressed.
@@ -600,6 +621,10 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             pxPerSec={pxPerSec}
             snap={snap}
             selection={selection}
+            follow={follow}
+            onFollowChange={setFollow}
+            onPxPerSecChange={handlePxPerSecChange}
+            scrollContainerRef={timelineRef}
             onSelect={selectAndFocus}
             onOpenCode={openCodeForLane}
             onEdit={edit}
@@ -775,7 +800,15 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
         </div>
         <div className="w-24">
           <label htmlFor={`${prefix}-zoom`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Zoom</label>
-          <input id={`${prefix}-zoom`} type="range" min={4} max={200} step={1} value={pxPerSec} onChange={(event) => setPxPerSec(Number(event.target.value))} className="h-6 w-full" />
+          <input id={`${prefix}-zoom`} type="range" min={MIN_PX_PER_SEC} max={MAX_PX_PER_SEC} step={1} value={pxPerSec} onChange={(event) => handlePxPerSecChange(Number(event.target.value))} className="h-6 w-full" />
+        </div>
+        <div className="flex items-center gap-1 self-center">
+          <button type="button" className="port-studio-btn" onClick={fitTimeline} title="Fit full arrangement into timeline">
+            Fit
+          </button>
+          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={follow} onClick={() => setFollow((on) => !on)} title="Follow playhead during playback">
+            Follow
+          </button>
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1 self-center">
@@ -786,12 +819,20 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
           </button>
           <div ref={saveRef} role="group" aria-label="Save" className="flex items-center gap-1">
-            <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
+            <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : daw.save.status === 'conflict' ? 'text-port-warning' : 'text-port-text-muted'}`} title={daw.save.error}>
               {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
               {SAVE_LABELS[daw.save.status]}
             </span>
             {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
           </div>
+          {daw.lastExternalEdit && (
+            <span
+              className="rounded border border-port-border/80 bg-port-bg/80 px-1.5 py-0.5 text-[11px] text-port-text-muted"
+              title={`Last external edit (${daw.lastExternalEdit.op}) · ${formatDateTime(daw.lastExternalEdit.at)}`}
+            >
+              Edited by {daw.lastExternalEdit.client}
+            </span>
+          )}
           {/* Not `disabled`: the dialog that adds the last lane gives the keyboard back to this button. */}
           <button type="button" className="port-studio-btn port-studio-btn-primary" aria-disabled={laneFull} onClick={laneFull ? undefined : () => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
@@ -814,6 +855,35 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           />
         </div>
       </header>
+
+      {daw.conflict && (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-port-warning/40 bg-port-warning/10 px-3 py-1.5 text-xs text-port-text"
+        >
+          <span className="mr-auto">
+            {daw.conflict.lastExternalEdit
+              ? `Updated by ${daw.conflict.lastExternalEdit.client} while you had unsaved edits.`
+              : 'This project changed elsewhere while you had unsaved edits.'}
+          </span>
+          <button
+            type="button"
+            className="port-studio-btn"
+            disabled={daw.conflict.resolving}
+            onClick={() => { daw.loadLatest().catch(() => {}); }}
+          >
+            Load latest
+          </button>
+          <button
+            type="button"
+            className="port-studio-btn port-studio-btn-primary"
+            disabled={daw.conflict.resolving}
+            onClick={() => { daw.overwriteWithMine().catch(() => {}); }}
+          >
+            Overwrite with mine
+          </button>
+        </div>
+      )}
 
       <DawIntelScope target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>
         {workspace}

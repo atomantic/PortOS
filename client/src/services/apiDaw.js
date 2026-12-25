@@ -17,6 +17,9 @@ export const createDawSession = (body, options) => request('/daw/sessions', {
 export const patchDawSession = (id, body, options) => request(`/daw/sessions/${encodeURIComponent(id)}`, {
   ...options, method: 'PATCH', body: JSON.stringify(body),
 });
+export const applyDawEdits = (id, body, options) => request(`/daw/sessions/${encodeURIComponent(id)}/edits`, {
+  ...options, method: 'POST', body: JSON.stringify(body),
+});
 export const deleteDawSession = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}`, {
   ...options, method: 'DELETE',
 });

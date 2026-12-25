@@ -298,3 +298,28 @@ it('keeps the keyboard in the studio when the pressed button removes itself or h
   await press(named('Detach sample'));
   expect(named('Use Chimera voice')).toHaveFocus();
 });
+
+it('labels mapped piano-roll rows with chop numbers and persists cuts and choke through Apply', () => {
+  const sample = { origin: 'import', id: 'd'.repeat(64), root: 48, cuts: [0, 0.25, 0.5, 0.75, 1], choke: true };
+  const source = `export default song({ bpm: 120, bars: 1 }, { kit: note("48 49 50 51") });\n// @synth-studio ${JSON.stringify({
+    patches: [{ track: 'kit', layer: 0, sample }],
+  })}`;
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  const onChange = vi.fn();
+  render(<StudioRoll source={source} score={load(source)} focusLane="kit" onChange={onChange} />);
+
+  expect(screen.getByText('C3 · Chop 1')).toBeInTheDocument();
+  expect(screen.getByText('C#3 · Chop 2')).toBeInTheDocument();
+  expect(screen.getByText('D3 · Chop 3')).toBeInTheDocument();
+  expect(screen.getByText('D#3 · Chop 4')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Note 1 C3 · Chop 1/ })).toBeInTheDocument();
+
+  // Divide into 8 chops and verify Apply writes validated cuts + choke back to the score.
+  fireEvent.click(screen.getByRole('button', { name: '8' }));
+  expect(screen.getByText('G3 · Chop 8')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Apply to song'));
+  const saved = load(onChange.mock.calls[0][0]).tracks[0].layers[0].sample;
+  expect(saved.cuts).toHaveLength(9);
+  expect(saved.choke).toBe(true);
+  expect(saved.root).toBe(48);
+});

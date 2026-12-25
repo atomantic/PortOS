@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
-import { CommitNumber, CommitText } from './DawFields';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { CommitNumber, CommitSlider, CommitText } from './DawFields';
 
 /** Types into the field in the same turn it reaches the page, before React has run the mount's passive effects. */
 const editOnInsert = (element, text) => new Promise((resolve) => {
@@ -32,5 +33,31 @@ describe('DAW commit fields', () => {
     expect(input.value).toBe(typed);
     root.unmount();
     host.remove();
+  });
+});
+
+describe('CommitSlider double-click reset', () => {
+  afterEach(cleanup);
+
+  it('resets to defaultValue on double-click and commits once', () => {
+    const onCommit = vi.fn();
+    const onPreview = vi.fn();
+    render(<CommitSlider label="Lead level" value={-6} defaultValue={0} min={-60} max={12} step={0.5} onPreview={onPreview} onCommit={onCommit} />);
+    const slider = screen.getByRole('slider', { name: 'Lead level' });
+    fireEvent.doubleClick(slider);
+    expect(onPreview).toHaveBeenCalledWith(0);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(0);
+  });
+
+  it('does nothing on double-click when defaultValue is omitted or already equal', () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<CommitSlider label="Lead pan" value={0.5} min={-1} max={1} step={0.05} onCommit={onCommit} />);
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Lead pan' }));
+    expect(onCommit).not.toHaveBeenCalled();
+
+    rerender(<CommitSlider label="Lead pan" value={0} defaultValue={0} min={-1} max={1} step={0.05} onCommit={onCommit} />);
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Lead pan' }));
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

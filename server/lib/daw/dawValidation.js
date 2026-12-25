@@ -7,6 +7,13 @@ import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
 import { DAW_CODE_SOURCE_MAX, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+export const dawClientId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, 'Expected a valid client identifier');
+export const dawRevision = z.number().int().min(1);
+export const dawExternalEditSchema = z.strictObject({
+  client: dawClientId,
+  op: z.string().trim().min(1).max(80),
+  at: z.string().datetime(),
+});
 const id = z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
 const trackId = z.string().max(100).regex(TRACK_ID_RE);
 const title = z.string().trim().min(1).max(TITLE_MAX);
@@ -18,8 +25,14 @@ const hasRange = (r) => r.endSec - r.startSec >= 1 / DAW_SAMPLE_RATE;
 const rangeFields = { startSec: second, endSec: second };
 const range = z.strictObject(rangeFields).refine(hasRange, 'Range must span at least one sample');
 const color = z.string().max(40);
-const level = z.number().min(-24).max(12).default(0);
+const levelValue = z.number().min(-24).max(12);
+const level = levelValue.default(0);
 const eq = z.strictObject({ lowDb: level, midDb: level, highDb: level }).default({ lowDb: 0, midDb: 0, highDb: 0 });
+const eqPatch = z.strictObject({
+  lowDb: levelValue.optional(),
+  midDb: levelValue.optional(),
+  highDb: levelValue.optional(),
+}).refine((patch) => Object.keys(patch).length > 0, 'Provide an EQ band to update');
 const strip = {
   id, name: title, pan: z.number().min(-1).max(1).default(0), eq,
   muted: z.boolean().default(false), solo: z.boolean().default(false),
@@ -123,7 +136,135 @@ export const dawOpenTrackSchema = z.strictObject({ trackId, renderId: id.optiona
 const takeSource = dawOpenTrackSchema;
 export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
   .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
-export const dawPatchSchema = sessionFields.omit({ bounces: true }).partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');
+const patchableSessionFields = sessionFields.omit({ bounces: true }).partial();
+export const dawPatchSchema = patchableSessionFields.extend({
+  expectedRevision: dawRevision.optional(),
+  client: dawClientId.optional(),
+}).refine(
+  ({ expectedRevision: _expectedRevision, client: _client, ...patch }) => Object.keys(patch).length > 0,
+  'Provide a session field to update',
+);
+
+const laneAddSchema = lane.extend({ id: id.optional() });
+const hasFields = (omitKeys) => (value) => Object.keys(value).some((key) => !omitKeys.includes(key));
+
+const mixLaneOp = z.strictObject({
+  op: z.literal('mix-lane'),
+  laneId: id,
+  name: title.optional(),
+  color: color.nullable().optional(),
+  gainDb: z.number().min(-60).max(12).optional(),
+  pan: z.number().min(-1).max(1).optional(),
+  muted: z.boolean().optional(),
+  solo: z.boolean().optional(),
+  eq: eqPatch.optional(),
+  groupId: id.nullable().optional(),
+  duckByLaneId: id.nullable().optional(),
+  duckAmount: z.number().min(0).max(1).optional(),
+  synthMix: synthMix.nullable().optional(),
+}).refine(hasFields(['op', 'laneId']), 'Provide at least one lane field to update');
+
+const moveClipOp = z.strictObject({
+  op: z.literal('move-clip'),
+  laneId: id,
+  clipId: id,
+  startSec: second,
+  toLaneId: id.optional(),
+});
+
+const trimClipOp = z.strictObject({
+  op: z.literal('trim-clip'),
+  laneId: id,
+  clipId: id,
+  label: title.optional(),
+  startSec: second.optional(),
+  durationSec: span.optional(),
+  inSec: second.optional(),
+  outSec: second.optional(),
+  fadeInSec: second.optional(),
+  fadeOutSec: second.optional(),
+  gainDb: z.number().min(-60).max(12).optional(),
+  playbackRate: z.number().min(0.25).max(4).optional(),
+  loop: z.boolean().optional(),
+}).refine(hasFields(['op', 'laneId', 'clipId']), 'Provide at least one clip field to update');
+
+const splitClipOp = z.strictObject({
+  op: z.literal('split-clip'),
+  laneId: id,
+  clipId: id,
+  atSec: second,
+  newClipId: id.optional(),
+});
+
+const duplicateClipOp = z.strictObject({
+  op: z.literal('duplicate-clip'),
+  laneId: id,
+  clipId: id,
+  startSec: second.optional(),
+  newClipId: id.optional(),
+});
+
+const deleteClipOp = z.strictObject({
+  op: z.literal('delete-clip'),
+  laneId: id,
+  clipId: id,
+});
+
+const addLaneOp = z.strictObject({
+  op: z.literal('add-lane'),
+  lane: laneAddSchema,
+  index: z.number().int().min(0).max(32).optional(),
+});
+
+const removeLaneOp = z.strictObject({
+  op: z.literal('remove-lane'),
+  laneId: id,
+});
+
+const reorderLanesOp = z.strictObject({
+  op: z.literal('reorder-lanes'),
+  laneIds,
+});
+
+const updateGroupOp = z.strictObject({
+  op: z.literal('update-group'),
+  groupId: id,
+  name: title.optional(),
+  gainDb: levelValue.optional(),
+  pan: z.number().min(-1).max(1).optional(),
+  muted: z.boolean().optional(),
+  solo: z.boolean().optional(),
+  eq: eqPatch.optional(),
+}).refine(hasFields(['op', 'groupId']), 'Provide at least one group field to update');
+
+const updateMasterOp = z.strictObject({
+  op: z.literal('update-master'),
+  gainDb: levelValue.optional(),
+  limiterTruePeak: z.boolean().optional(),
+  targetLufs: z.number().min(-24).max(-6).nullable().optional(),
+  preserveDynamics: z.boolean().optional(),
+  eq: eqPatch.optional(),
+}).refine(hasFields(['op']), 'Provide at least one master field to update');
+
+export const dawEditOpSchema = z.discriminatedUnion('op', [
+  mixLaneOp,
+  moveClipOp,
+  trimClipOp,
+  splitClipOp,
+  duplicateClipOp,
+  deleteClipOp,
+  addLaneOp,
+  removeLaneOp,
+  reorderLanesOp,
+  updateGroupOp,
+  updateMasterOp,
+]);
+
+export const dawEditsSchema = z.strictObject({
+  expectedRevision: dawRevision,
+  client: dawClientId.optional(),
+  edits: z.array(dawEditOpSchema).min(1).max(64),
+});
 
 // `laneId` places one take as the only clip of an existing lane (a generated lane's
 // new take) instead of adding a lane, keeping that lane's kind, source and strip.

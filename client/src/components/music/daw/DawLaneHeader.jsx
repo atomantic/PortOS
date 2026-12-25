@@ -1,13 +1,58 @@
-/** One lane's header: engine badge, name, mute/solo, level, pan, live meter and removal. */
+/** One lane's header: engine badge, name, color swatch, reorder, mute/solo, level, pan, live meter and removal. */
 
 import { useEffect, useRef, useState } from 'react';
-import { Trash2 } from '../../icons';
+import { ChevronDown, ChevronUp, RotateCcw, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { LANE_KIND_LABELS, mapLane } from './dawArrangement.js';
 import { CommitSlider } from './DawFields';
 
 const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const REORDER_BTN = 'inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+
+export const LANE_COLOR_SWATCHES = [
+  { id: 'red', label: 'Red', value: '#ef4444' },
+  { id: 'orange', label: 'Orange', value: '#f97316' },
+  { id: 'amber', label: 'Amber', value: '#eab308' },
+  { id: 'green', label: 'Green', value: '#22c55e' },
+  { id: 'cyan', label: 'Cyan', value: '#06b6d4' },
+  { id: 'blue', label: 'Blue', value: '#3b82f6' },
+  { id: 'purple', label: 'Purple', value: '#a855f7' },
+  { id: 'pink', label: 'Pink', value: '#ec4899' },
+];
+
+/** Compact color swatch picker with a Reset action to restore the automatic palette color. */
+export function LaneColorPicker({ laneName, value, onChange }) {
+  return (
+    <div role="group" aria-label={`${laneName} color swatches`} className="flex flex-wrap items-center gap-1 pt-0.5">
+      {LANE_COLOR_SWATCHES.map((swatch) => {
+        const active = value === swatch.value;
+        return (
+          <button
+            key={swatch.id}
+            type="button"
+            aria-label={`Set ${laneName} color to ${swatch.label}`}
+            aria-pressed={active}
+            title={swatch.label}
+            className={`h-4 w-4 rounded-full border ${active ? 'border-port-text ring-1 ring-port-accent' : 'border-port-border/80'} pointer-coarse:h-7 pointer-coarse:w-7`}
+            style={{ backgroundColor: swatch.value }}
+            onClick={() => onChange(swatch.value)}
+          />
+        );
+      })}
+      <button
+        type="button"
+        className="inline-flex min-h-5 items-center gap-0.5 rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11"
+        disabled={!value}
+        aria-label={`Reset ${laneName} color`}
+        title="Reset to automatic palette color"
+        onClick={() => onChange(undefined)}
+      >
+        <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" /> Reset
+      </button>
+    </div>
+  );
+}
 
 function LaneMeter({ engine, laneId, color, playing }) {
   const ref = useRef(null);
@@ -54,20 +99,53 @@ export function RemoveLane({ lane, className, onEdit }) {
   );
 }
 
-export default function DawLaneHeader({ lane, color, engine, playing, groups, selected, onSelect, onEdit }) {
+export default function DawLaneHeader({
+  lane, color, engine, playing, groups, selected, onSelect, onEdit,
+  canMoveUp = false, canMoveDown = false, onMoveUp = null, onMoveDown = null,
+}) {
+  const [colorOpen, setColorOpen] = useState(false);
   const change = (fields) => onEdit((session) => mapLane(session, lane.id, () => fields));
   return (
     <div className={`space-y-1 p-2 ${selected ? 'bg-port-accent/10' : ''}`}>
       <div className="flex min-w-0 items-center gap-1.5">
-        <LaneMeter engine={engine} laneId={lane.id} color={color} playing={playing} />
-        <button type="button" className="min-w-0 flex-1 truncate text-left text-xs font-medium text-gray-100 hover:text-port-accent" title={lane.name} aria-pressed={selected} onClick={onSelect}>
+        <button
+          type="button"
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full hover:ring-1 hover:ring-port-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24"
+          aria-label={`Color for ${lane.name}`}
+          aria-expanded={colorOpen}
+          title="Change lane color"
+          onClick={() => setColorOpen((open) => !open)}
+        >
+          <LaneMeter engine={engine} laneId={lane.id} color={color} playing={playing} />
+        </button>
+        <button type="button" className="min-w-0 flex-1 truncate text-left text-xs font-medium text-port-text hover:text-port-accent" title={lane.name} aria-pressed={selected} onClick={onSelect}>
           {lane.name}
         </button>
-        <span className="shrink-0 rounded bg-port-border px-1 text-[9px] uppercase tracking-wide text-gray-300">{LANE_KIND_LABELS[lane.kind] ?? lane.kind}</span>
+        <span className="shrink-0 rounded bg-port-border px-1 text-[9px] uppercase tracking-wide text-port-text-muted">{LANE_KIND_LABELS[lane.kind] ?? lane.kind}</span>
       </div>
+      {colorOpen && (
+        <LaneColorPicker
+          laneName={lane.name}
+          value={lane.color}
+          onChange={(nextColor) => {
+            change({ color: nextColor });
+            setColorOpen(false);
+          }}
+        />
+      )}
       <div className="flex items-center gap-1">
         <button type="button" className={TOGGLE} aria-label={`Mute ${lane.name}`} aria-pressed={lane.muted} onClick={() => change({ muted: !lane.muted })}>M</button>
         <button type="button" className={TOGGLE} aria-label={`Solo ${lane.name}`} aria-pressed={lane.solo} onClick={() => change({ solo: !lane.solo })}>S</button>
+        {onMoveUp && onMoveDown && (
+          <div className="flex items-center gap-0.5">
+            <button type="button" className={REORDER_BTN} aria-label={`Move ${lane.name} up`} disabled={!canMoveUp} onClick={onMoveUp}>
+              <ChevronUp className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <button type="button" className={REORDER_BTN} aria-label={`Move ${lane.name} down`} disabled={!canMoveDown} onClick={onMoveDown}>
+              <ChevronDown className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {groups.length > 0 && (
           <select aria-label={`${lane.name} mix group`} className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1 text-[10px]"
             value={lane.groupId ?? ''} onChange={(event) => change({ groupId: event.target.value || null })}>
@@ -77,9 +155,9 @@ export default function DawLaneHeader({ lane, color, engine, playing, groups, se
         )}
         <RemoveLane lane={lane} className={`${TOGGLE} ml-auto`} onEdit={onEdit} />
       </div>
-      <CommitSlider label={`${lane.name} level`} value={lane.gainDb} min={-60} max={12} step={0.5}
+      <CommitSlider label={`${lane.name} level`} value={lane.gainDb} defaultValue={0} min={-60} max={12} step={0.5}
         format={(db) => `${db > 0 ? '+' : ''}${db}`} onCommit={(gainDb) => change({ gainDb })} />
-      <CommitSlider label={`${lane.name} pan`} value={lane.pan} min={-1} max={1} step={0.05}
+      <CommitSlider label={`${lane.name} pan`} value={lane.pan} defaultValue={0} min={-1} max={1} step={0.05}
         format={(pan) => (pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`)} onCommit={(pan) => change({ pan })} />
     </div>
   );

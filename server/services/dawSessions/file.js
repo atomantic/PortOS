@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createLwwRecordFileBackend } from '../../lib/lwwRecordStore.js';
-import { applySessionPatch, buildSession, sessionSummary } from './logic.js';
+import { applySessionPatch, buildSession, normalizeSessionRecord, sessionSummary } from './logic.js';
 
 const store = createLwwRecordFileBackend({
   kind: 'DAW session', filePath: join(PATHS.data, 'daw-sessions.json'), idPrefix: 'daw-', labelColumn: 'title',
-  orderBy: 'createdAt', emoji: '🎛️', build: buildSession, applyPatch: applySessionPatch, sanitize: (record) => record,
+  orderBy: 'createdAt', emoji: '🎛️', build: buildSession, applyPatch: applySessionPatch, sanitize: normalizeSessionRecord,
 });
 const write = createFileWriteQueue();
 

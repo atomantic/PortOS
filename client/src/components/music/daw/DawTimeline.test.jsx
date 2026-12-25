@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import DawTimeline, { HEADER_WIDTH_REM } from './DawTimeline';
+import DawTimeline, { fitPxPerSec, HEADER_WIDTH_REM } from './DawTimeline';
 
 afterEach(cleanup);
 
@@ -92,5 +92,126 @@ describe('DawTimeline ruler keys', () => {
     engine.position.mockReturnValue(15);
     await user.keyboard('{ArrowRight}');
     expect(onSeek).toHaveBeenLastCalledWith(14);
+  });
+});
+
+describe('DawTimeline navigation ergonomics (Fit, Follow, cursor zoom)', () => {
+  it('computes Fit pxPerSec clamped to valid zoom bounds', () => {
+    // Header is 14 rem = 224 px; container 1024 px -> 800 px track viewport.
+    const fakeContainer = { clientWidth: 1024, querySelector: () => ({ getBoundingClientRect: () => ({ width: 224 }) }) };
+    expect(fitPxPerSec(fakeContainer, 16)).toBe(50);
+    expect(fitPxPerSec(fakeContainer, 1000)).toBe(4); // clamped to MIN_PX_PER_SEC
+    expect(fitPxPerSec(fakeContainer, 1)).toBe(200); // clamped to MAX_PX_PER_SEC
+  });
+
+  it('tracks the playhead when Follow is enabled and disengages on manual scroll', () => {
+    const onFollowChange = vi.fn();
+    const engine = { position: vi.fn(() => 12), lanePeak: () => 0 };
+    render(
+      <DawTimeline session={baseSession()} seconds={16} sources={{}} engine={engine} playing
+        positionRevision={0} pxPerSec={100} snap="bar" selection={null}
+        follow onFollowChange={onFollowChange} onSelect={() => {}} onEdit={() => {}} onSeek={() => {}} />,
+    );
+    const area = document.querySelector('[data-daw-timeline]');
+    Object.defineProperty(area, 'clientWidth', { configurable: true, value: 624 }); // 400 px track viewport
+    const corner = area.querySelector('[data-daw-corner]');
+    corner.getBoundingClientRect = () => ({ width: 224 });
+
+    // Re-trigger with playhead at 12 s (1200 px > 400 px * 0.85)
+    cleanup();
+    const { container } = render(
+      <DawTimeline session={baseSession()} seconds={16} sources={{}} engine={engine} playing
+        positionRevision={1} pxPerSec={100} snap="bar" selection={null}
+        follow onFollowChange={onFollowChange} onSelect={() => {}} onEdit={() => {}} onSeek={() => {}} />,
+    );
+    const timeline = container.querySelector('[data-daw-timeline]');
+    // Manual scroll disengages Follow.
+    timeline.scrollLeft = 250;
+    fireEvent.scroll(timeline);
+    expect(onFollowChange).toHaveBeenCalledWith(false);
+  });
+
+  it('zooms around the pointer timestamp on Alt/Ctrl + wheel and disengages Follow', () => {
+    const onFollowChange = vi.fn();
+    let currentPx = 40;
+    function ZoomHarness() {
+      const [pxPerSec, setPxPerSec] = useState(40);
+      currentPx = pxPerSec;
+      return (
+        <DawTimeline session={baseSession()} seconds={16} sources={{}} engine={{ position: () => 0 }} playing={false}
+          positionRevision={0} pxPerSec={pxPerSec} snap="bar" selection={null}
+          follow onFollowChange={onFollowChange} onPxPerSecChange={setPxPerSec}
+          onSelect={() => {}} onEdit={() => {}} onSeek={() => {}} />
+      );
+    }
+    const { container } = render(<ZoomHarness />);
+    const timeline = container.querySelector('[data-daw-timeline]');
+    timeline.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 300 });
+    timeline.querySelector('[data-daw-corner]').getBoundingClientRect = () => ({ width: 224 });
+    timeline.scrollLeft = 100;
+
+    // Pointer at x = 424 (200 px into track => (100 + 200) / 40 = 7.5 s).
+    const wheelEvent = Object.assign(new Event('wheel', { bubbles: true, cancelable: true }), { deltaY: -100, ctrlKey: true, clientX: 424 });
+    fireEvent(timeline, wheelEvent);
+    expect(currentPx).toBeGreaterThan(40);
+    expect(onFollowChange).toHaveBeenCalledWith(false);
+    // The 7.5 s timestamp remains under pointerOffset 200 px.
+    expect(timeline.scrollLeft).toBeCloseTo(7.5 * currentPx - 200, 1);
+  });
+});
+
+describe('DawTimeline lane color picker and reordering', () => {
+  const makeLane = (id, name, extra = {}) => ({
+    id, name, kind: 'audio', gainDb: 0, pan: 0, muted: false, solo: false,
+    eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [], ...extra,
+  });
+
+  it('updates and resets a lane custom color', async () => {
+    const user = userEvent.setup();
+    let current = baseSession({ lanes: [makeLane('lane-1', 'Bass')] });
+    function ColorHarness() {
+      const [value, setValue] = useState(current);
+      current = value;
+      return <DawTimeline session={value} seconds={16} sources={{}} engine={{ position: () => 0, lanePeak: () => 0 }}
+        playing={false} positionRevision={0} pxPerSec={40} snap="bar" selection={null}
+        onSelect={() => {}} onEdit={setValue} onSeek={() => {}} />;
+    }
+    render(<ColorHarness />);
+
+    await user.click(screen.getByRole('button', { name: 'Color for Bass' }));
+    await user.click(screen.getByRole('button', { name: 'Set Bass color to Cyan' }));
+    expect(current.lanes[0].color).toBe('#06b6d4');
+
+    await user.click(screen.getByRole('button', { name: 'Color for Bass' }));
+    await user.click(screen.getByRole('button', { name: 'Reset Bass color' }));
+    expect(current.lanes[0].color).toBeUndefined();
+  });
+
+  it('reorders lanes up and down in one edit while preserving IDs and routing', async () => {
+    const user = userEvent.setup();
+    let current = baseSession({
+      lanes: [
+        makeLane('lane-1', 'Drums', { groupId: 'grp-1' }),
+        makeLane('lane-2', 'Bass', { duckByLaneId: 'lane-1', duckAmount: 0.5 }),
+      ],
+    });
+    const onEdit = vi.fn((updater) => { current = updater(current); });
+    function ReorderHarness() {
+      const [value, setValue] = useState(current);
+      current = value;
+      return <DawTimeline session={value} seconds={16} sources={{}} engine={{ position: () => 0, lanePeak: () => 0 }}
+        playing={false} positionRevision={0} pxPerSec={40} snap="bar" selection={{ laneId: 'lane-2', clipId: null, synthTrack: null }}
+        onSelect={() => {}} onEdit={(updater) => { onEdit(updater); setValue(updater); }} onSeek={() => {}} />;
+    }
+    render(<ReorderHarness />);
+
+    expect(screen.getByRole('button', { name: 'Move Drums up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Bass down' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Move Bass up' }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(current.lanes.map((l) => l.id)).toEqual(['lane-2', 'lane-1']);
+    expect(current.lanes[0].duckByLaneId).toBe('lane-1');
+    expect(current.lanes[1].groupId).toBe('grp-1');
   });
 });

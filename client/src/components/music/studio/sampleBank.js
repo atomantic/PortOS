@@ -95,6 +95,13 @@ export async function sampleAudio(sample) {
   return sample.origin === 'chimera' ? renderChimeraVoice(sample.phrase, { silent: true }) : originalSample(sample.id);
 }
 
+export async function loadSamplePcm(sample) {
+  if (!sample) return null;
+  if (sample.origin === 'library') return libraryPcm(sample);
+  const blob = await sampleAudio(sample);
+  return decode(await blob.arrayBuffer());
+}
+
 export async function resolveSamples(score) {
   const samples = new Map();
   let frames = 0;
