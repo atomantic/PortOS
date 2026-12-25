@@ -54,15 +54,12 @@ function AlbumPicker({ onPick, picking, onClose }) {
             <li key={album.id}>
               <button
                 type="button"
-                disabled={picking || album.count === 0}
+                disabled={picking}
                 onClick={() => onPick(album.id)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-port-border disabled:opacity-40"
+                className="min-h-11 w-full rounded-lg px-3 py-2 text-left hover:bg-port-border disabled:opacity-40"
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-sm text-port-text">{album.name}</span>
-                  {album.folder && <span className="block break-words text-xs text-port-text-muted">{album.folder}</span>}
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-port-text-muted">{formatCount(album.count)}</span>
+                <span className="block break-words text-sm text-port-text">{album.name}</span>
+                {album.folder && <span className="block break-words text-xs text-port-text-muted">{album.folder}</span>}
               </button>
             </li>
           ))}

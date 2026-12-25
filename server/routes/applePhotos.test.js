@@ -80,12 +80,12 @@ afterEach(() => Object.defineProperty(process, 'platform', { value: platform }))
 afterAll(() => cleanupTempDataRoots());
 
 describe('Apple Photos import', () => {
-  it('lists albums with their folder and item count', async () => {
-    photos.run = async () => ok('b\u001fTrips\u001fYears / 2024\u001f12\u001ea\u001fFavorites\u001f\u001f3\u001e');
+  it('lists albums with their folder', async () => {
+    photos.run = async () => ok('b\u001fTrips\u001fYears / 2024\u001ea\u001fFavorites\u001f\u001e');
     const { body } = await request(app).get(`${base}/albums`);
     expect(body.albums).toEqual([
-      { id: 'a', name: 'Favorites', folder: '', count: 3 },
-      { id: 'b', name: 'Trips', folder: 'Years / 2024', count: 12 },
+      { id: 'a', name: 'Favorites', folder: '' },
+      { id: 'b', name: 'Trips', folder: 'Years / 2024' },
     ]);
   });
 

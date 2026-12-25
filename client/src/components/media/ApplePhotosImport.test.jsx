@@ -30,8 +30,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   setStatus(null);
   api.listApplePhotosAlbums.mockResolvedValue({ albums: [
-    { id: 'a', name: 'Lake Trip', folder: 'Trips', count: 12 },
-    { id: 'b', name: 'Empty one', folder: '', count: 0 },
+    { id: 'a', name: 'Lake Trip', folder: 'Trips' },
+    { id: 'b', name: 'Garden', folder: '' },
   ] });
   api.importApplePhotosAlbum.mockResolvedValue({ run: running });
 });
@@ -43,7 +43,6 @@ describe('ApplePhotosImport', () => {
     await user.click(await screen.findByRole('button', { name: 'Import from Photos' }));
     const dialog = await screen.findByRole('dialog', { name: 'Import a Photos album' });
     const album = await within(dialog).findByRole('button', { name: /Lake Trip/ });
-    expect(within(dialog).getByRole('button', { name: /Empty one/ })).toBeDisabled();
     setStatus(running);
     await user.click(album);
     expect(api.importApplePhotosAlbum).toHaveBeenCalledWith('a', { silent: true });

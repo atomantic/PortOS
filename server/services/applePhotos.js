@@ -22,19 +22,16 @@ const EXPORT_TIMEOUT_MS = 15 * 60_000;
 const FIELD = '\u001f';
 const ROW = '\u001e';
 
-// Photos lists only top-level albums on the application, so folders are walked.
+// Photos lists only top-level albums on the application, so folders are walked. Ids and names are read a folder at
+// a time; item counts are left out because Photos answers those one album at a time, which takes far longer.
 const LIST_ALBUMS = `property fieldEnd : character id 31
 property rowEnd : character id 30
 
-on albumRows(theAlbums, folderPath)
+on albumRows(albumIds, albumNames, folderPath)
   set output to ""
-  tell application "Photos"
-    repeat with anAlbum in theAlbums
-      set albumId to id of anAlbum
-      set itemCount to count of media items in album id albumId
-      set output to output & albumId & my fieldEnd & (name of anAlbum) & my fieldEnd & folderPath & my fieldEnd & itemCount & my rowEnd
-    end repeat
-  end tell
+  repeat with n from 1 to count of albumIds
+    set output to output & (item n of albumIds) & fieldEnd & (item n of albumNames) & fieldEnd & folderPath & rowEnd
+  end repeat
   return output
 end albumRows
 
@@ -43,7 +40,7 @@ on folderRows(theFolders, parentPath)
   tell application "Photos"
     repeat with aFolder in theFolders
       set folderPath to parentPath & (name of aFolder)
-      set output to output & my albumRows(every album of aFolder, folderPath)
+      set output to output & my albumRows(id of every album of aFolder, name of every album of aFolder, folderPath)
       set output to output & my folderRows(every folder of aFolder, folderPath & " / ")
     end repeat
   end tell
@@ -53,10 +50,10 @@ end folderRows
 on run
   with timeout of 170 seconds
     tell application "Photos"
-      set topAlbums to every album
+      set topRows to my albumRows(id of every album, name of every album, "")
       set topFolders to every folder
     end tell
-    return my albumRows(topAlbums, "") & my folderRows(topFolders, "")
+    return topRows & my folderRows(topFolders, "")
   end timeout
 end run`;
 
@@ -116,12 +113,12 @@ async function runPhotosScript(script, args, options) {
   return stdout.replace(/\n$/, '');
 }
 
-/** Every regular album: `[{ id, name, folder, count }]`, by folder then name. */
+/** Every regular album: `[{ id, name, folder }]`, by folder then name. */
 export async function listPhotosAlbums() {
   const output = await runPhotosScript(LIST_ALBUMS, [], { timeoutMs: READ_TIMEOUT_MS });
   return output.split(ROW).filter(Boolean).map((row) => {
-    const [id, name, folder, count] = row.split(FIELD);
-    return { id, name, folder, count: Number(count) };
+    const [id, name, folder] = row.split(FIELD);
+    return { id, name, folder };
   }).sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
 }
 

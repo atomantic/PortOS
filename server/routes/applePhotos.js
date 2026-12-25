@@ -1,6 +1,6 @@
 /**
  *   GET  /api/media/apple-photos          → { supported, run }   (run: the active or last import, else null)
- *   GET  /api/media/apple-photos/albums   → { albums: [{ id, name, folder, count }] }   (opens Photos on the Mac)
+ *   GET  /api/media/apple-photos/albums   → { albums: [{ id, name, folder }] }   (opens Photos on the Mac)
  *   POST /api/media/apple-photos/import   → 202 { run }          (body: { albumId })
  *   POST /api/media/apple-photos/cancel   → 202 { ok, runId }    (body: { runId? })
  */
