@@ -16,6 +16,7 @@ import { isClaimableBy, buildClaim, buildRelease, isTargetedElsewhere } from '..
 import { releaseAppReviewMarker } from '../appActivity.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
+import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const ROOT_DIR = PATHS.root;
@@ -75,12 +76,16 @@ export function createAgentSpawnContext(task) {
     const { agentId, task: { id: taskId } } = context;
     emitLog('info', `⏭️ Agent ${agentId} stopped before launch: ${reason}`, { agentId, taskId });
     const warn = (step) => (err) => emitLog('warn', `Failed to ${step} of unlaunched agent ${agentId}: ${err.message}`, { agentId, taskId });
-    await import('./agentRunTracking.js')
-      .then(({ completeAgentRun }) => completeAgentRun(runId, '', 1, 0, { category: 'spawn-error', message: reason }, false))
-      .catch(warn('close the run'));
-    await import('../cos/cosAgentLifecycle.js')
-      .then(({ completeAgent }) => completeAgent(agentId, { success: false, error: reason }))
-      .catch(warn('complete the record'));
+    // Leave the spawn's Git scope before completing the record so `agent:completed`
+    // and any downstream dequeue/refill do not inherit a soon-to-close lifetime.
+    await outsideGitMutationLifetime(async () => {
+      await import('./agentRunTracking.js')
+        .then(({ completeAgentRun }) => completeAgentRun(runId, '', 1, 0, { category: 'spawn-error', message: reason }, false))
+        .catch(warn('close the run'));
+      await import('../cos/cosAgentLifecycle.js')
+        .then(({ completeAgent }) => completeAgent(agentId, { success: false, error: reason }))
+        .catch(warn('complete the record'));
+    });
   };
 
   context.blockAndBail = async ({ reason, category, infrastructureCode, emit = 'agent:error', emitPayload = {}, persist = true }) => {

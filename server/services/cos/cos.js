@@ -35,8 +35,11 @@ export async function init() {
   // Settles once every completion continuation started so far is done.
   let completionWork = Promise.resolve();
 
-  // When an agent completes, refill perpetual work then dequeue the next task
-  cosEvents.on('agent:completed', (agent) => {
+  // When an agent completes, refill perpetual work then dequeue the next task.
+  // Leave any triggering Git scope (e.g. retiring an unlaunched run inside
+  // workspace preparation) so completion work and the next dequeue do not run
+  // inside a closed lifetime.
+  cosEvents.on('agent:completed', (agent) => outsideGitMutationLifetime(() => {
     // Settle deterministic cleanup even for one-shot/failed runs. Then refill
     // before dequeue so unrelated idle work cannot take the newly freed slot.
     // Each phase owns its rejection because this is an event boundary.
@@ -72,13 +75,13 @@ export async function init() {
 
     handleJobAgentCompleted(agent).catch(err =>
       console.error(`❌ Failed to record job incident for agent ${agent?.id}: ${err.message}`));
-  });
+  }));
 
   // Record autonomous job execution only after the agent actually spawns.
   // Update lastRun BEFORE clearing the spawning guard to prevent a race where
   // a pending timer fires between clearSpawningJob and recordJobExecution,
   // sees no guard and stale lastRun, and spawns a duplicate agent.
-  cosEvents.on('job:spawned', async ({ jobId }) => {
+  cosEvents.on('job:spawned', ({ jobId }) => outsideGitMutationLifetime(async () => {
     await recordJobExecution(jobId).catch(err =>
       console.error(`❌ Failed to record job execution for ${jobId}: ${err.message}`)
     );
@@ -87,13 +90,13 @@ export async function init() {
     await registerSingleJobSchedule(jobId).catch(err =>
       console.error(`❌ Failed to re-register job schedule for ${jobId}: ${err.message}`)
     );
-  });
+  }));
 
-  cosEvents.on('job:spawn-failed', ({ jobId, reason, error }) =>
+  cosEvents.on('job:spawn-failed', ({ jobId, reason, error }) => outsideGitMutationLifetime(() =>
     handleJobSpawnFailed(jobId, reason, error).catch(err =>
       console.error(`❌ Failed to re-arm job schedule after spawn failure for ${jobId}: ${err.message}`)
     )
-  );
+  ));
 
   // Event-driven triggers: task/file changes → dequeueNextTask.
   // The task store (cosTaskStore.js) persists tasks and emits this event; the
@@ -142,13 +145,13 @@ export async function init() {
       // investigation can't spend a second auto-retry on a task that re-blocked.
       // The service no-ops for every other completed task, and each revive emits
       // its own `unblocked` above, which is what re-runs the dequeue.
-      setImmediate(() => retryTasksResolvedByInvestigation(data.task)
-        .catch(err => console.error(`❌ Auto-retry after investigation ${data.task?.id} failed: ${err.message}`)));
+      setImmediate(() => outsideGitMutationLifetime(() => retryTasksResolvedByInvestigation(data.task)
+        .catch(err => console.error(`❌ Auto-retry after investigation ${data.task?.id} failed: ${err.message}`))));
       // A failure-park investigation releases the scheduled task it was filed for.
       if (data.task.metadata?.scheduleFailurePark) {
-        setImmediate(() => import('../taskScheduleParkInvestigation.js')
+        setImmediate(() => outsideGitMutationLifetime(() => import('../taskScheduleParkInvestigation.js')
           .then(({ unparkAfterFailureParkInvestigation }) => unparkAfterFailureParkInvestigation(data.task))
-          .catch(err => console.error(`❌ Unpark after investigation ${data.task?.id} failed: ${err.message}`)));
+          .catch(err => console.error(`❌ Unpark after investigation ${data.task?.id} failed: ${err.message}`))));
       }
     }
   });
@@ -158,9 +161,9 @@ export async function init() {
   cosEvents.on('tasks:changed', (data) => {
     if (!isDaemonRunning() || data?.suppressCompletionWake || !data?.task) return;
     if (!isActiveTaskStatus(data.previousStatus) || isActiveTaskStatus(data.task.status)) return;
-    completionWork
+    outsideGitMutationLifetime(() => completionWork
       .then(() => (isHostShuttingDown() ? null : queueDependentsOfFinishedTask(data.task)))
-      .catch(err => console.error(`❌ Starting the tasks that wait for ${data.task.id} failed: ${err.message}`));
+      .catch(err => console.error(`❌ Starting the tasks that wait for ${data.task.id} failed: ${err.message}`)));
   });
 
   // A run that PortOS did itself is no task, and other tasks can wait for it too.
@@ -184,14 +187,16 @@ export async function init() {
 
   // Contributor remediation retains its forge hand-back when blocked. Ordinary
   // merge follow-ups stay in automated recovery rather than the human inbox.
-  cosEvents.on('tasks:changed', (data) => {
+  // Leave any triggering Git scope (e.g. a block written inside workspace prep)
+  // so async forge/git lookups do not fail after that scope closes.
+  cosEvents.on('tasks:changed', (data) => outsideGitMutationLifetime(() => {
     handBackBlockedPrRemediation(data)
       .catch(err => console.error(`❌ Blocked PR remediation hand-back failed for task ${data?.task?.id}: ${err.message}`));
     if (isDaemonRunning() && data?.type === 'internal' && data.task?.status === 'blocked') {
       import('../blockedSystemInvestigation.js').then(({ recoverBlockedSystemTask }) => recoverBlockedSystemTask(data.task.id))
         .catch(err => console.error(`❌ Blocked-system investigation recovery failed: ${err.message}`));
     }
-  });
+  }));
 
   // A critical health transition reaches the bell even when no CoS view is open.
   cosEvents.on('health:critical', (issues) => {

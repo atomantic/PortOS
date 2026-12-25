@@ -17,12 +17,16 @@
  * and cos.test.js exercises the real state helpers.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 
 const STATE_ERROR = 'corrupt cos-state.json';
 
 // Runs inside every scheduled cycle's first state read, i.e. in its async context.
-const probe = vi.hoisted(() => ({ run: null }));
+const probe = vi.hoisted(() => ({ run: null, handBack: null }));
+
+vi.mock('../blockedPrRemediation.js', () => ({
+  handBackBlockedPrRemediation: vi.fn(async (data) => probe.handBack?.(data)),
+}));
 
 vi.mock('./cosState.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -44,7 +48,18 @@ const { resolveTaskStatusTransition } = await import('../../lib/taskStatusTransi
 // wrapper's .catch settles on the microtask queue right after.
 const drainScheduled = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
 
+// Wire CoS listeners once for the file so every test passes both in isolation
+// and in the full suite. init() reads state at the end (mocked to reject),
+// after every listener is already attached.
+beforeAll(async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await init().catch(() => {});
+  errorSpy.mockRestore();
+});
+
 afterEach(() => {
+  probe.run = null;
+  probe.handBack = null;
   vi.restoreAllMocks();
 });
 
@@ -54,11 +69,6 @@ describe('scheduleDequeue — rejections stay inside the cycle (#5644)', () => {
     const onUnhandled = (reason) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    // init() registers the scheduler listeners, then reads state itself — that
-    // trailing read is the mocked rejection, so swallow it here. The listeners
-    // are already attached by then, which is what this test drives.
-    await init().catch(() => {});
 
     // Independent event sources, so a guard added to only one of them fails.
     cosEvents.emit('tasks:changed', { action: 'approved' });
@@ -84,7 +94,6 @@ describe('scheduleDequeue — rejections stay inside the cycle (#5644)', () => {
 describe('scheduled spawns leave the triggering Git scope (#25333)', () => {
   it('lets the dequeue and the immediate spawn run Git after the scope closed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await init().catch(() => {});
 
     const git = () => execGit(['--version'], process.cwd()).then(() => 'ran', err => err.code);
     const results = [];
@@ -96,10 +105,45 @@ describe('scheduled spawns leave the triggering Git scope (#25333)', () => {
       cosEvents.emit('tasks:changed', { action: 'added', type: 'user', task: { id: 'task-resolver', status: 'pending' } });
     });
 
-    // init() ran twice in this file, so each event reaches two listeners.
-    await vi.waitFor(() => expect(results).toHaveLength(4));
-    probe.run = null;
-    expect(results).toEqual(['ran', 'ran', 'ran', 'ran']);
+    await vi.waitFor(() => expect(results).toHaveLength(2));
+    expect(results).toEqual(['ran', 'ran']);
+    expect(await lateCall).toBe('GIT_MUTATION_LIFETIME_CLOSED');
+  });
+
+  it('lets agent:completed dequeue and blocked-task PR hand-back run Git after the scope closed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const git = () => execGit(['--version'], process.cwd()).then(() => 'ran', err => err.code);
+    const dequeueResults = [];
+    const handBackResults = [];
+    const afterScopeClosed = Promise.withResolvers();
+    probe.run = async () => { dequeueResults.push(await git()); };
+    probe.handBack = async () => {
+      // Wait until the enclosing Git mutation lifetime has closed so inheriting
+      // it causes execGit to reject with GIT_MUTATION_LIFETIME_CLOSED.
+      await afterScopeClosed.promise;
+      handBackResults.push(await git());
+    };
+
+    let lateCall;
+    await withGitMutationLifetime(async () => {
+      lateCall = new Promise(resolve => setImmediate(() => resolve(git())));
+      cosEvents.emit('agent:completed', { id: 'agent-refused', taskId: 'task-refused', result: { success: false } });
+      cosEvents.emit('tasks:changed', {
+        action: 'updated',
+        type: 'internal',
+        previousStatus: 'pending',
+        task: { id: 'task-pr', status: 'blocked', metadata: { prRemediationFollowUp: true } },
+      });
+    });
+    afterScopeClosed.resolve();
+
+    await vi.waitFor(() => {
+      expect(dequeueResults).toHaveLength(1);
+      expect(handBackResults).toHaveLength(1);
+    });
+    expect(dequeueResults).toEqual(['ran']);
+    expect(handBackResults).toEqual(['ran']);
     expect(await lateCall).toBe('GIT_MUTATION_LIFETIME_CLOSED');
   });
 });

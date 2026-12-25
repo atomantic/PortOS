@@ -6,6 +6,7 @@
  */
 
 import { cosEvents, emitLog } from './cos/cosEvents.js'
+import { outsideGitMutationLifetime } from '../lib/gitMutationLifetime.js'
 import { getLocalParts } from '../lib/timezone.js'
 import { recurrenceRuleSchema } from '../lib/recurrenceValidation.js'
 // Syntax/range validation is shared with every save boundary and the browser
@@ -441,23 +442,27 @@ function parseRecurrenceToNextRun(rule, from = new Date(), timezone = 'UTC', unt
 function createSafeTimer(callback, delayMs, eventId) {
   const clampedDelay = Math.min(delayMs, MAX_TIMEOUT)
 
+  // A scheduled timer is a future independent run, never part of a caller's
+  // in-flight Git mutation lifetime (for example `job:spawned` emitted during
+  // workspace preparation). Leave any active scope before arming the timer so
+  // the callback does not fire later inside a closed lifetime.
   if (delayMs <= MAX_TIMEOUT) {
     // Simple case - use regular setTimeout
-    const timerId = setTimeout(() => {
+    const timerId = outsideGitMutationLifetime(() => setTimeout(() => {
       activeTimers.delete(eventId)
       callback()
-    }, clampedDelay)
+    }, clampedDelay))
 
     return { timerId, type: 'simple' }
   }
 
   // Chain timeouts for longer delays
   const remaining = delayMs - MAX_TIMEOUT
-  const timerId = setTimeout(() => {
+  const timerId = outsideGitMutationLifetime(() => setTimeout(() => {
     // Schedule the next chunk
     const nextTimer = createSafeTimer(callback, remaining, eventId)
     activeTimers.set(eventId, nextTimer)
-  }, MAX_TIMEOUT)
+  }, MAX_TIMEOUT))
 
   return { timerId, type: 'chained', remaining }
 }
@@ -601,17 +606,22 @@ function scheduleNextRun(event) {
  * @param {Object} event - Event object
  */
 function runEventFloating(event) {
-  const joined = activeRuns.has(event.id)
-  runEvent(event).then(() => {
-    // A replacement timer consumed its slot while the previous registration
-    // was running. Only the still-current registration continues after the join.
-    if (!joined || scheduledEvents.get(event.id) !== event) return
-    // A one-shot replacement never ran its own handler (the join skipped it), so
-    // run it now; rearm() would deactivate it and kill a self-rearming chain.
-    if (event.type === 'once') runEventFloating(event)
-    else rearm(event)
-  }).catch(err => {
-    console.error(`❌ Event ${event.id} run failed: ${err.message}`)
+  // Detach from any caller's Git mutation lifetime (for example an already-due
+  // one-shot dispatched directly by scheduleNextRun) so async steps inside the
+  // handler do not fail with GIT_MUTATION_LIFETIME_CLOSED after that scope ends.
+  outsideGitMutationLifetime(() => {
+    const joined = activeRuns.has(event.id)
+    runEvent(event).then(() => {
+      // A replacement timer consumed its slot while the previous registration
+      // was running. Only the still-current registration continues after the join.
+      if (!joined || scheduledEvents.get(event.id) !== event) return
+      // A one-shot replacement never ran its own handler (the join skipped it), so
+      // run it now; rearm() would deactivate it and kill a self-rearming chain.
+      if (event.type === 'once') runEventFloating(event)
+      else rearm(event)
+    }).catch(err => {
+      console.error(`❌ Event ${event.id} run failed: ${err.message}`)
+    })
   })
 }
 

@@ -23,6 +23,7 @@ vi.mock('./cosJobScheduler.js', async importOriginal => ({
 }));
 
 import { recordJobExecution } from '../autonomousJobs.js';
+import { currentGitMutationLifetime, withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { init } from './cos.js';
 import { cosEvents } from './cosEvents.js';
 import { clearSpawningJob, handleJobSpawnFailed, registerSingleJobSchedule } from './cosJobScheduler.js';
@@ -86,4 +87,27 @@ it('forwards a failed dispatch to the scheduler', async () => {
 
   expect(callLog).toEqual(['failed']);
   expect(handleJobSpawnFailed).toHaveBeenCalledExactlyOnceWith(jobId, reason, error);
+});
+
+it('leaves a triggering Git mutation lifetime before re-arming scheduled jobs', async () => {
+  const observed = {};
+  registerSingleJobSchedule.mockImplementationOnce(async () => {
+    observed['job:spawned'] = currentGitMutationLifetime();
+  });
+  handleJobSpawnFailed.mockImplementationOnce(async () => {
+    observed['job:spawn-failed'] = currentGitMutationLifetime();
+  });
+
+  await withGitMutationLifetime(async () => {
+    cosEvents.emit('job:spawned', { jobId });
+    cosEvents.emit('job:spawn-failed', { jobId, reason: 'failed', error: 'boom' });
+  });
+  await setImmediate();
+
+  expect(registerSingleJobSchedule).toHaveBeenCalledTimes(1);
+  expect(handleJobSpawnFailed).toHaveBeenCalledTimes(1);
+  expect(observed).toStrictEqual({
+    'job:spawned': undefined,
+    'job:spawn-failed': undefined,
+  });
 });
