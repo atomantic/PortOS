@@ -21,7 +21,10 @@
  */
 
 import { acquireAudioSession, resumeAudioContext } from '../../../lib/audioContext.js';
-import { arrangementSeconds, audibleLaneIds, clipEnvelope, clipPlaySeconds, dbToGain, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
+import {
+  arrangementSeconds, audibleLaneIds, clipEnvelope, clipPlaySeconds, dbToGain,
+  evaluateAutomationCurve, hasActiveAutomation, synthTrackMixOf, synthTrackSilentNames,
+} from './dawArrangement.js';
 
 const START_LEAD_SEC = 0.03;
 // The next loop pass is scheduled this long before it starts, on the audio clock.
@@ -71,6 +74,54 @@ function createStrip(context) {
   merger.connect(gate);
   gate.connect(meter);
   return { input, eq, left, right, gate, meter, output: meter, target: null, scratch: new Float32Array(meter.fftSize) };
+}
+
+function expandPanPoints(points) {
+  const expanded = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const p0 = points[i];
+    expanded.push(p0);
+    const p1 = points[i + 1];
+    if (!p1 || p0.shape === 'hold') continue;
+    if ((p0.value < 0 && p1.value > 0) || (p0.value > 0 && p1.value < 0)) {
+      const ratio = (0 - p0.value) / (p1.value - p0.value);
+      expanded.push({ atSec: p0.atSec + ratio * (p1.atSec - p0.atSec), value: 0, shape: 'linear' });
+    }
+  }
+  return expanded;
+}
+
+function scheduleParamCurve(param, curve, from, at, until, mapValue, fallbackValue, cancelFrom = at) {
+  param.cancelScheduledValues?.(cancelFrom);
+  const pts = curve.points;
+  const startVal = evaluateAutomationCurve(curve, from, fallbackValue);
+  param.setValueAtTime(mapValue(startVal), at);
+  for (let i = 0; i < pts.length; i += 1) {
+    const point = pts[i];
+    if (point.atSec <= from || point.atSec > until) continue;
+    const prev = i > 0 ? pts[i - 1] : null;
+    const time = at + (point.atSec - from);
+    if (prev && prev.shape === 'linear') {
+      param.linearRampToValueAtTime(mapValue(point.value), time);
+    } else {
+      param.setValueAtTime(mapValue(point.value), time);
+    }
+  }
+  const nextIdx = pts.findIndex((point) => point.atSec > until);
+  if (nextIdx > 0) {
+    const prev = pts[nextIdx - 1];
+    if (prev.atSec < until && prev.shape === 'linear') {
+      const endVal = evaluateAutomationCurve(curve, until, fallbackValue);
+      param.linearRampToValueAtTime(mapValue(endVal), at + (until - from));
+    }
+  }
+}
+
+function clearStripAutomation(strip, cancelFrom = 0) {
+  strip.input.gain.cancelScheduledValues?.(cancelFrom);
+  strip.left.gain.cancelScheduledValues?.(cancelFrom);
+  strip.right.gain.cancelScheduledValues?.(cancelFrom);
+  strip.gate.gain.cancelScheduledValues?.(cancelFrom);
 }
 
 function applyStrip(strip, { gainDb = 0, pan = 0, eq }, open) {
@@ -125,6 +176,7 @@ export function createDawEngine({
   let held = 0;
   // Anchors map the audio clock to timeline seconds: the latest one already reached is current.
   let anchors = [];
+  let currentPass = null;
   let loopCount = 0;
   let timer = null;
   let releaseOutput = null;
@@ -159,6 +211,74 @@ export function createDawEngine({
     return context;
   };
 
+  const clearAllAutomation = (cancelFrom = 0) => {
+    if (master) {
+      clearStripAutomation(master.strip, cancelFrom);
+      master.gain.gain.cancelScheduledValues?.(cancelFrom);
+    }
+    for (const strip of groups.values()) clearStripAutomation(strip, cancelFrom);
+    for (const strip of strips.values()) clearStripAutomation(strip, cancelFrom);
+  };
+
+  const scheduleStripAutomation = (
+    strip, owner, open, from, at, until,
+    { includeGain = true, includePan = true, includeMute = true, gainParam = strip.input.gain, cancelFrom = at } = {},
+  ) => {
+    const immediate = cancelFrom <= context.currentTime;
+    if (includeGain) {
+      if (hasActiveAutomation(owner, 'gainDb')) {
+        scheduleParamCurve(gainParam, owner.automation.gainDb, from, at, until, dbToGain, owner.gainDb ?? 0, cancelFrom);
+      } else {
+        gainParam.cancelScheduledValues?.(cancelFrom);
+        if (immediate) gainParam.value = dbToGain(owner.gainDb ?? 0);
+      }
+    }
+    if (includePan) {
+      if (hasActiveAutomation(owner, 'pan')) {
+        const panCurve = { enabled: true, points: expandPanPoints(owner.automation.pan.points) };
+        scheduleParamCurve(strip.left.gain, panCurve, from, at, until, (pan) => 1 - Math.max(0, pan), owner.pan ?? 0, cancelFrom);
+        scheduleParamCurve(strip.right.gain, panCurve, from, at, until, (pan) => 1 + Math.min(0, pan), owner.pan ?? 0, cancelFrom);
+      } else {
+        strip.left.gain.cancelScheduledValues?.(cancelFrom);
+        strip.right.gain.cancelScheduledValues?.(cancelFrom);
+        if (immediate) {
+          const pan = owner.pan ?? 0;
+          strip.left.gain.value = 1 - Math.max(0, pan);
+          strip.right.gain.value = 1 + Math.min(0, pan);
+        }
+      }
+    }
+    if (includeMute) {
+      if (open && hasActiveAutomation(owner, 'muted')) {
+        scheduleParamCurve(strip.gate.gain, owner.automation.muted, from, at, until, (m) => (m === 1 ? 0 : 1), owner.muted ? 1 : 0, cancelFrom);
+      } else {
+        strip.gate.gain.cancelScheduledValues?.(cancelFrom);
+        if (immediate) strip.gate.gain.value = open ? 1 : 0;
+      }
+    }
+  };
+
+  const scheduleAutomation = (from, at, until, cancelFrom = at) => {
+    if (!context || !session || !master) return;
+    scheduleStripAutomation(master.strip, session.master, true, from, at, until, {
+      includeGain: true, includePan: true, includeMute: false, gainParam: master.gain.gain, cancelFrom,
+    });
+    for (const group of session.groups) {
+      const strip = groups.get(group.id);
+      if (!strip) continue;
+      const groupOpen = hasActiveAutomation(group, 'muted')
+        ? !group.automation.muted.points.every((point) => point.value === 1)
+        : !group.muted;
+      scheduleStripAutomation(strip, group, groupOpen, from, at, until, { cancelFrom });
+    }
+    const audible = audibleLaneIds(session);
+    for (const lane of session.lanes) {
+      const strip = strips.get(lane.id);
+      if (!strip) continue;
+      scheduleStripAutomation(strip, lane, audible.has(lane.id), from, at, until, { cancelFrom });
+    }
+  };
+
   const syncMix = () => {
     if (!context || !session) return;
     const { master: mix } = session;
@@ -181,7 +301,10 @@ export function createDawEngine({
     for (const group of session.groups) {
       if (!groups.has(group.id)) groups.set(group.id, createStrip(context));
       const strip = groups.get(group.id);
-      applyStrip(strip, group, !group.muted);
+      const groupOpen = hasActiveAutomation(group, 'muted')
+        ? !group.automation.muted.points.every((point) => point.value === 1)
+        : !group.muted;
+      applyStrip(strip, group, groupOpen);
       route(strip, master.trim);
     }
     for (const [id, strip] of strips) {
@@ -197,6 +320,13 @@ export function createDawEngine({
       applyStrip(strip, lane, audible.has(lane.id));
       route(strip, groups.get(lane.groupId)?.input ?? master.trim);
       applySynthMix(lane);
+    }
+    if (state === 'playing' && currentPass) {
+      const now = context.currentTime;
+      const from = position();
+      if (from < currentPass.until) {
+        scheduleAutomation(from, now, currentPass.until, now);
+      }
     }
   };
 
@@ -229,6 +359,8 @@ export function createDawEngine({
   }
 
   const stopVoices = () => {
+    currentPass = null;
+    clearAllAutomation(0);
     for (const entry of live.values()) entry.session.clearCues();
     for (const voice of voices) {
       voice.source.onended = null;
@@ -322,8 +454,10 @@ export function createDawEngine({
       return;
     }
     schedule(from, at, until);
-    anchors = [...anchors.slice(-1), { position: from, time: at }];
     const passEnd = at + (until - from);
+    currentPass = { from, at, until, passEnd };
+    scheduleAutomation(from, at, until, at);
+    anchors = [...anchors.slice(-1), { position: from, time: at }];
     const wake = Math.max(0, (passEnd - (looping ? LOOP_LOOKAHEAD_SEC : 0) - context.currentTime) * 1000);
     timer = setTimer(() => {
       timer = null;

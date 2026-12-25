@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
-  AudioLines, AudioWaveform, ChevronDown, Code2, Copy, Disc3, FileText, FolderOpen, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
+  Activity, AudioLines, AudioWaveform, ChevronDown, Code2, Copy, Disc3, FileText, FolderOpen, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
 } from '../../icons';
 import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
@@ -242,6 +242,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const [snap, setSnap] = useState('beat');
   const [pxPerSec, setPxPerSec] = useState(40);
   const [follow, setFollow] = useState(false);
+  const [automationMode, setAutomationMode] = useState(false);
   const timelineRef = useRef(null);
   const [adding, setAdding] = useState(false);
   const [bouncing, setBouncing] = useState(false);
@@ -558,6 +559,10 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
         return true;
       }
       if (mod || event.altKey) return false;
+      if (key === 'a') {
+        setAutomationMode((on) => !on);
+        return true;
+      }
       const focused = focusedClip();
       const target = focused ?? (clip && { lane, clip });
       if (!target) return false;
@@ -629,6 +634,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             onOpenCode={openCodeForLane}
             onEdit={edit}
             onSeek={seek}
+            automationMode={automationMode}
           />
         </div>
       ),
@@ -808,6 +814,9 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           </button>
           <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={follow} onClick={() => setFollow((on) => !on)} title="Follow playhead during playback">
             Follow
+          </button>
+          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={automationMode} onClick={() => setAutomationMode((on) => !on)} title="Toggle timeline automation (A)">
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" /> Automation
           </button>
         </div>
 

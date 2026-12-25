@@ -12,7 +12,10 @@ import { Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { newDawId } from './dawArrangement.js';
+import {
+  AUTOMATION_META, AUTOMATION_TARGETS, applyManualStripEdit,
+  hasOverriddenAutomation, newDawId, setAutomationEnabled,
+} from './dawArrangement.js';
 import { CommitSlider, CommitText } from './DawFields';
 import StudioButton from '../studio/StudioButton';
 import TakeComparison from '../studio/TakeComparison';
@@ -33,8 +36,9 @@ function EqBands({ name, eq, onCommit }) {
   );
 }
 
-function GroupStrip({ group, onChange, onRemove }) {
+function GroupStrip({ group, onChange, onReenable, onRemove }) {
   const [confirming, setConfirming] = useState(false);
+  const overridden = AUTOMATION_TARGETS.group.filter((target) => hasOverriddenAutomation(group, target));
   return (
     <li className="space-y-1 rounded border border-port-border p-2">
       <div className="flex flex-wrap items-end gap-2">
@@ -53,6 +57,21 @@ function GroupStrip({ group, onChange, onRemove }) {
         <CommitSlider label={`${group.name} pan`} value={group.pan} min={-1} max={1} step={0.05}
           format={(pan) => (pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`)} onCommit={(pan) => onChange({ pan })} />
       </div>
+      {overridden.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+          {overridden.map((target) => (
+            <button
+              key={target}
+              type="button"
+              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
+              aria-label={`Re-enable ${group.name} ${AUTOMATION_META[target].label} automation`}
+              onClick={() => onReenable(target)}
+            >
+              Re-enable {AUTOMATION_META[target].label}
+            </button>
+          ))}
+        </div>
+      )}
       <EqBands name={group.name} eq={group.eq} onCommit={(eq) => onChange({ eq })} />
     </li>
   );
@@ -63,10 +82,23 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
   const { master, groups } = session;
   // An undo can remove the bus that has the keyboard: the mixer takes over.
   const mixerRef = useSwapFocus(groups.length);
-  const setMaster = (fields) => onEdit((current) => ({ ...current, master: { ...current.master, ...fields } }));
-  const setGroup = (id, fields) => onEdit((current) => ({
-    ...current, groups: current.groups.map((group) => (group.id === id ? { ...group, ...fields } : group)),
+  const setMaster = (fields) => onEdit((current) => ({
+    ...current,
+    master: { ...current.master, ...applyManualStripEdit(current.master, fields) },
   }));
+  const reenableMaster = (target) => onEdit((current) => ({
+    ...current,
+    master: { ...current.master, ...setAutomationEnabled(current.master, target, true) },
+  }));
+  const setGroup = (id, fields) => onEdit((current) => ({
+    ...current,
+    groups: current.groups.map((group) => (group.id === id ? { ...group, ...applyManualStripEdit(group, fields) } : group)),
+  }));
+  const reenableGroup = (id, target) => onEdit((current) => ({
+    ...current,
+    groups: current.groups.map((group) => (group.id === id ? { ...group, ...setAutomationEnabled(group, target, true) } : group)),
+  }));
+  const masterOverridden = AUTOMATION_TARGETS.master.filter((target) => hasOverriddenAutomation(master, target));
   const addGroup = () => onEdit((current) => ({
     ...current,
     groups: [...current.groups, {
@@ -96,6 +128,21 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
           <div className="space-y-2">
             <h2 className="text-xs font-semibold text-port-text">Master</h2>
             <CommitSlider label="Master level" value={master.gainDb} min={-24} max={12} step={0.5} format={signedDb} onCommit={(gainDb) => setMaster({ gainDb })} />
+            {masterOverridden.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                {masterOverridden.map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
+                    aria-label={`Re-enable Master ${AUTOMATION_META[target].label} automation`}
+                    onClick={() => reenableMaster(target)}
+                  >
+                    Re-enable {AUTOMATION_META[target].label}
+                  </button>
+                ))}
+              </div>
+            )}
             <EqBands name="Master" eq={master.eq} onCommit={(eq) => setMaster({ eq })} />
             <div className="flex flex-wrap items-center gap-3 text-xs text-port-text">
               <label className="flex min-h-9 items-center gap-1.5">
@@ -128,7 +175,7 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
             {groups.length ? (
               <ul className="space-y-2">
                 {groups.map((group) => (
-                  <GroupStrip key={group.id} group={group} onChange={(fields) => setGroup(group.id, fields)} onRemove={() => removeGroup(group.id)} />
+                  <GroupStrip key={group.id} group={group} onChange={(fields) => setGroup(group.id, fields)} onReenable={(target) => reenableGroup(group.id, target)} onRemove={() => removeGroup(group.id)} />
                 ))}
               </ul>
             ) : <p className="text-xs text-port-text-muted">No buses. Add one, then route lanes to it from their headers.</p>}
