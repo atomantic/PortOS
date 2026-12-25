@@ -87,6 +87,16 @@ projects, create a new project, or import and export project bundles.
   **S** splits it at the playhead, **D** duplicates it after itself, and
   **Delete** removes it. A looped clip cannot be split. With the keyboard they
   act on the clip that has focus.
+- Drag from empty track space or Shift-drag from a clip to select a time range
+  across lanes. Hold Option or Alt to bypass snapping. When playback is idle,
+  the selection cues playback to its start.
+- **Duplicate range** (⌘/Ctrl+D) copies the selected clip material and gaps
+  immediately after the range in one undo step. If any selected lane has clips
+  in the destination, the entire edit is refused.
+- **Audition loop** (⌘/Ctrl+L) repeats the selection during playback without
+  editing the project loop or the undo history. Its dashed marker sits below
+  the project loop on the ruler. Toggle it off to continue playback from the
+  current position. Escape clears both the selection and audition loop.
 - Drag along the ruler to set the loop range and click it to seek. **Loop**
   beside the ruler starts a four-bar loop at the playhead, and the first and
   last bar selectors there change it by keyboard.

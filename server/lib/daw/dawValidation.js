@@ -4,7 +4,7 @@ import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
-import { DAW_AUTOMATION_MAX_POINTS, DAW_CODE_SOURCE_MAX, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
+import { DAW_AUTOMATION_MAX_POINTS, DAW_CODE_SOURCE_MAX, DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 export const dawClientId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, 'Expected a valid client identifier');
@@ -100,7 +100,7 @@ const lane = z.strictObject({
   groupId: id.nullish(), gainDb: laneGainValue.default(0),
   automation: laneAutomation.default({}),
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
-  clips: records(clip, 128).default([]),
+  clips: records(clip, DAW_MAX_CLIPS_PER_LANE).default([]),
   synthSource: synthSource.optional(),
   synthMix: synthMix.optional(),
   scSource: z.string().max(DAW_SUPERCOLLIDER_SOURCE_MAX).optional(),

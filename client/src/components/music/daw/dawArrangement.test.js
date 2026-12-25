@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyManualStripEdit, arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope,
-  deleteAutomationPoint, duplicateClip, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
+  deleteAutomationPoint, duplicateClip, duplicateTimeRange, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
   mapLane, moveAutomationPoint, pushHistory, redoHistory, rewriteHistory, sessionPatch,
   setAutomationEnabled, setClipRate, snapSeconds, splitClip, toggleAutomationPointShape,
   toggleClipLoop, trimClipEnd, trimClipStart, undoHistory, upsertAutomationPoint,
@@ -38,6 +38,41 @@ describe('tempo grid', () => {
     const s = session({ bars: 2, lanes: [lane('a', { clips: [clip({ startSec: 10, durationSec: 3 })] }), lane('b', { kind: 'synth' })] });
     expect(arrangementSeconds(s)).toBe(13);
     expect(arrangementSeconds(s, { b: 20 })).toBe(20);
+  });
+});
+
+describe('duplicateTimeRange', () => {
+  it('copies trimmed, rate-adjusted material and gaps across lanes in one undo step', () => {
+    const original = session({ lanes: [
+      lane('vocals', { clips: [clip({ startSec: 0, durationSec: 2, playbackRate: 2 })] }),
+      lane('keys', { clips: [clip({ startSec: 3, durationSec: 1, outSec: 2 })] }),
+      lane('bass', { clips: [clip({ startSec: 4 })] }),
+    ] });
+    const result = duplicateTimeRange(original, { laneIds: ['vocals', 'keys'], startSec: 1, endSec: 4 }, ids('v-copy', 'k-copy'));
+    expect(result.range).toEqual({ laneIds: ['vocals', 'keys'], startSec: 4, endSec: 7 });
+    expect(result.session.lanes[0].clips.at(-1)).toMatchObject({ id: 'v-copy', startSec: 4, durationSec: 1, inSec: 3, outSec: 5 });
+    expect(result.session.lanes[1].clips.at(-1)).toMatchObject({ id: 'k-copy', startSec: 6, durationSec: 1 });
+    expect(result.session.lanes[2]).toBe(original.lanes[2]);
+    expect(undoHistory(pushHistory(emptyHistory(original), result.session)).present).toBe(original);
+  });
+
+  it('refuses all lanes when a destination clip crosses the range edge', () => {
+    const original = session({ lanes: [lane('a', { clips: [clip({ durationSec: 1 })] }), lane('b', { clips: [clip()] })] });
+    const idFor = ids('first');
+    const result = duplicateTimeRange(original, { laneIds: ['a', 'b'], startSec: 1, endSec: 4 }, idFor);
+    expect(result).toEqual({ error: 'The destination range already contains clips on a selected lane.' });
+    expect(idFor()).toBe('first');
+  });
+
+  it('keeps the source phase when a selection starts inside a looping clip', () => {
+    const original = session({ lanes: [lane('drums', { clips: [
+      clip({ startSec: 0, durationSec: 5, inSec: 0, outSec: 2, loop: true, fadeInSec: 0, fadeOutSec: 0 }),
+    ] })] });
+    const result = duplicateTimeRange(original, { laneIds: ['drums'], startSec: 1, endSec: 6 }, ids('pickup', 'repeats'));
+    expect(result.session.lanes[0].clips.slice(1)).toMatchObject([
+      { id: 'pickup', startSec: 6, durationSec: 1, inSec: 1, outSec: 2, loop: false },
+      { id: 'repeats', startSec: 7, durationSec: 3, inSec: 0, outSec: 2, loop: true },
+    ]);
   });
 });
 
