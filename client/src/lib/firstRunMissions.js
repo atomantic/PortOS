@@ -50,6 +50,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     label: 'Creative studio',
     description: 'Start a story, universe, or production pipeline.',
     to: '/start-story',
+    layoutId: 'studio',
     icon: 'Clapperboard',
     domains: Object.freeze(['create', 'models']),
     hiddenDomains: hiddenDomainsFor(['create', 'models']),
@@ -59,6 +60,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     label: 'Personal knowledge',
     description: 'Capture thoughts into your inbox and notes.',
     to: '/brain/inbox',
+    layoutId: 'daily-focus',
     icon: 'Brain',
     domains: Object.freeze(['brain', 'calendar', 'health', 'identity']),
     hiddenDomains: hiddenDomainsFor(['brain', 'calendar', 'health', 'identity']),
@@ -68,6 +70,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     label: 'Run my machines',
     description: 'Launch and manage the apps on this install.',
     to: '/apps',
+    layoutId: 'ops',
     icon: 'Monitor',
     domains: Object.freeze(['devtools', 'models']),
     hiddenDomains: hiddenDomainsFor(['devtools', 'models']),
@@ -77,6 +80,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     label: 'Delegate work',
     description: 'Hand a task to the Chief of Staff agent queue.',
     to: '/cos/tasks',
+    layoutId: 'agent-watch',
     icon: 'ListChecks',
     domains: Object.freeze(['cos', 'comms', 'models']),
     hiddenDomains: hiddenDomainsFor(['cos', 'comms', 'models']),
@@ -102,6 +106,11 @@ export function parseFirstRunQueryParam(raw) {
 export function missionDomainMap(mission) {
   const visible = new Set(mission?.domains || []);
   return Object.fromEntries(OPTIONAL_NAV_DOMAIN_IDS.map((id) => [id, visible.has(id)]));
+}
+
+// Re-enable every optional sidebar domain in one atomic write.
+export function allNavDomainsEnabledMap() {
+  return Object.fromEntries(OPTIONAL_NAV_DOMAIN_IDS.map((id) => [id, true]));
 }
 
 export function getActiveMissionId(navDomains) {

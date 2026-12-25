@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, X } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
+import { TabPanel } from '../ui/TabPills';
 import { JobStage } from '../ui/JobProgress.jsx';
 import BrailleSpinner from '../BrailleSpinner';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
@@ -222,7 +223,7 @@ export default function LocalLlmLibraryView() {
 
   return (
     <ModelScanProvider>
-    <section id="llm-management-panel-library" role="tabpanel" aria-labelledby="llm-library-heading" className="space-y-4">
+    <TabPanel prefix="llm-management-panel" tabId="library" isolate={false} aria-labelledby="llm-library-heading" className="space-y-4">
       {downloads.length > 0 && (
         <div className="space-y-2" aria-label="Model downloads">
           {downloads.map((download) => {
@@ -363,7 +364,7 @@ export default function LocalLlmLibraryView() {
         onCancel={cancelDownloadConfirm}
         onConfirm={runDownloadConfirm}
       />
-    </section>
+    </TabPanel>
     </ModelScanProvider>
   );
 }

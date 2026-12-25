@@ -18,7 +18,7 @@ import {
   Sparkles, Terminal, Clapperboard, CloudCog, Key, SlidersHorizontal, Bot, FlaskConical,
 } from '../icons';
 import toast from '../ui/Toast';
-import TabPills, { tabButtonId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import BrailleSpinner from '../BrailleSpinner';
 import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
@@ -585,10 +585,10 @@ export function ImageGenTab({ onDirtyStateChange }) {
         controlsIdPrefix="media-settings-tabpanel"
       />
 
-      <div
-        id={`media-settings-tabpanel-${mediaTab}`}
-        role="tabpanel"
-        aria-labelledby={tabButtonId('media-settings-tabpanel', mediaTab)}
+      <TabPanel
+        prefix="media-settings-tabpanel"
+        tabId={mediaTab}
+        errorLabel={MEDIA_TABS.find((t) => t.id === mediaTab)?.label}
         className="space-y-5"
       >
         <ImageGenBackendSections
@@ -609,7 +609,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
           onStatusRecheck={checkStatus}
         />
         <ImageGenServiceSections mediaTab={mediaTab} form={form} />
-      </div>
+      </TabPanel>
 
       {/* Persistent global save + status bar — applies across every tab since
           Save persists the whole imageGen config. Test Connection probes the

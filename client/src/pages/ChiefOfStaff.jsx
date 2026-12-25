@@ -7,12 +7,15 @@ import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
-import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
-import { Crown, PanelLeftOpen } from '../components/icons';
+import { isRiggedAvatarStyle, useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
+import { Crown, PanelLeftOpen, PhoneOff } from '../components/icons';
 import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import Pill from '../components/ui/Pill';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
+import { useVoiceCallLive } from '../components/voice/VoiceWidgetGate';
+import { END_CALL_EVENT } from '../services/voiceVisibility';
 import { TABS } from '../components/cos/constants';
 import StateLabel from '../components/cos/StateLabel';
 import StatusIndicator from '../components/cos/StatusIndicator';
@@ -114,8 +117,21 @@ export default function ChiefOfStaff() {
     desktopPanelToggleRef.current?.focus();
   }, [desktopPanelCollapsed]);
 
+  // The dashboard puts the call where the avatar panel sits on every other tab,
+  // and carries the CoS status and controls in its own stats row.
+  const dashboard = activeTab === 'dashboard';
+  const voiceCallLive = useVoiceCallLive();
   // Verified animated records for the avatar selector and rigged playback (#5894).
-  const { records: riggedAvatars } = useAvatarCapabilities();
+  // Gate the fetch so /cos/dashboard and non-rigged views without the selector
+  // never issue unnecessary /api/avatar/rigged requests.
+  const needsRiggedAvatars = !loading && (activeTab === 'config' || (!dashboard && isRiggedAvatarStyle(avatarStyle)));
+  const {
+    records: riggedAvatars,
+    degraded: riggedAvatarsDegraded,
+    error: riggedAvatarsError,
+    loading: riggedAvatarsLoading,
+    refresh: refreshRiggedAvatars,
+  } = useAvatarCapabilities({ enabled: needsRiggedAvatars });
 
   // Redirect unknown tab IDs to the default tab — `routeTab !== tab` only
   // when the param failed validation and fell back.
@@ -134,12 +150,9 @@ export default function ChiefOfStaff() {
   );
 
   const statusKnown = typeof status?.running === 'boolean';
-  // The dashboard puts the call where the avatar panel sits on every other tab,
-  // and carries the CoS status and controls in its own stats row.
-  const dashboard = activeTab === 'dashboard';
-  const railCols = dashboard
-    ? 'cos-wide:grid-cols-[24rem_1fr]'
-    : desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]';
+  const railCols = desktopPanelCollapsed
+    ? 'cos-wide:grid-cols-[0px_1fr]'
+    : 'cos-wide:grid-cols-[320px_1fr]';
 
   // Keep the same <CosLiveStoreProvider><PageLayout> tree across loading -> loaded
   // so React reconciles the header and GroupedRouteTabsHeader in place instead of
@@ -174,7 +187,11 @@ export default function ChiefOfStaff() {
     <div className={`relative flex flex-col cos-wide:grid ${railCols} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
       {dashboard ? (
         <Suspense fallback={null}>
-          <CallRail />
+          <CallRail
+            desktopCollapsed={desktopPanelCollapsed}
+            onToggleDesktop={toggleDesktopPanel}
+            desktopToggleRef={desktopPanelToggleRef}
+          />
         </Suspense>
       ) : (
         <CosAgentPanel
@@ -191,16 +208,34 @@ export default function ChiefOfStaff() {
           on desktop (its chat pane owns the internal scroll); other tabs still
           grow this region and scroll here as before. */}
       <div className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden">
-        {desktopPanelCollapsed && !dashboard && (
+        {desktopPanelCollapsed && (
           <div className="hidden cos-wide:flex shrink-0 bg-port-bg items-center flex-wrap gap-3 px-3 lg:px-4 border-b border-port-border">
-            <button ref={desktopPanelToggleRef} type="button" onClick={toggleDesktopPanel} aria-label="Expand Chief of Staff panel"
-              className="min-h-[44px] flex items-center gap-2 px-2 text-sm text-port-text">
-              <PanelLeftOpen size={16} aria-hidden="true" /> {WORKSPACES.chiefOfStaff.label}
+            <button
+              ref={desktopPanelToggleRef}
+              type="button"
+              onClick={toggleDesktopPanel}
+              aria-label={dashboard ? 'Expand Call rail' : `Expand ${WORKSPACES.chiefOfStaff.label} panel`}
+              className="min-h-[44px] flex items-center gap-2 px-2 text-sm text-port-text"
+            >
+              <PanelLeftOpen size={16} aria-hidden="true" /> {dashboard ? 'Call' : WORKSPACES.chiefOfStaff.label}
             </button>
-            {statusKnown ? <>
+            {dashboard && voiceCallLive && (
+              <>
+                <Pill tone="success" size="xs" className="shrink-0">Live</Pill>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event(END_CALL_EVENT))}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-md border border-port-error/40 px-2 text-xs text-port-error transition-colors hover:bg-port-error/10 pointer-coarse:min-h-11"
+                >
+                  <PhoneOff size={13} aria-hidden="true" />
+                  Hang up
+                </button>
+              </>
+            )}
+            {!dashboard && (statusKnown ? <>
               <StatusIndicator running={status.running} paused={status.paused} />
               <StateLabel state={agentState} compact />
-            </> : activeTab !== 'config' && <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
+            </> : activeTab !== 'config' && <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />)}
           </div>
         )}
         <div className={`flex flex-1 min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden p-3 lg:p-4 ${activeTab === 'mind' ? '@container/cos' : ''}`}>
@@ -281,7 +316,18 @@ export default function ChiefOfStaff() {
               {(statusReadFailed || !status?.config) && <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
               {status?.config && (
                 <Suspense fallback={<TabLoadFallback label="configuration" />}>
-                  <ConfigTab config={status.config} onUpdate={fetchData} onEvaluate={handleForceEvaluate} avatarStyle={configAvatarStyle} setAvatarStyle={setAvatarStyle} riggedAvatars={riggedAvatars} />
+                  <ConfigTab
+                    config={status.config}
+                    onUpdate={fetchData}
+                    onEvaluate={handleForceEvaluate}
+                    avatarStyle={configAvatarStyle}
+                    setAvatarStyle={setAvatarStyle}
+                    riggedAvatars={riggedAvatars}
+                    riggedAvatarsDegraded={riggedAvatarsDegraded}
+                    riggedAvatarsError={riggedAvatarsError}
+                    riggedAvatarsLoading={riggedAvatarsLoading}
+                    onRetryRiggedAvatars={refreshRiggedAvatars}
+                  />
                 </Suspense>
               )}
             </>

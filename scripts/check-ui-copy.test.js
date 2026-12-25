@@ -99,13 +99,14 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
     expect(isAllowlisted('client/src/pages/ProcessesPage.jsx', 'PM2')).toBe(true);
     expect(isAllowlisted('client/src/components/CronSchedulePicker.jsx', 'cron')).toBe(true);
 
-    // Standard app creation, app management, and settings views are no longer exempt for PM2.
+    // General UI copy still uses friendly names; technical controls may name the exact manager.
     expect(isAllowlisted('client/src/pages/CreateApp.jsx', 'PM2')).toBe(false);
     expect(isAllowlisted('client/src/components/apps/tabs/ProcessesTab.jsx', 'PM2')).toBe(false);
     expect(isAllowlisted('client/src/components/apps/tabs/OverviewTab.jsx', 'PM2')).toBe(false);
     expect(isAllowlisted('client/src/components/apps/editAppTabs/CommandsTab.jsx', 'PM2')).toBe(false);
     expect(isAllowlisted('client/src/components/settings/MemoryManagement.jsx', 'PM2')).toBe(false);
-    expect(isAllowlisted('client/src/components/settings/RuntimeServersCard.jsx', 'PM2')).toBe(false);
+    expect(isAllowlisted('client/src/components/settings/RuntimeServersCard.jsx', 'PM2')).toBe(true);
+    expect(isAllowlisted('client/src/components/apps/editAppTabs/PortsTlsTab.jsx', 'PM2')).toBe(true);
 
     // Retired codenames have no allowlist anywhere.
     expect(isAllowlisted('client/src/pages/Shell.jsx', 'CoS')).toBe(false);

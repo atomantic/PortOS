@@ -66,10 +66,33 @@ export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
 // existing content wrapper can become the panel by swapping its tag. A null
 // `tabId` means the strip is not showing (a record kind with no tab bar), so
 // the wrapper stays a plain `div` rather than a panel naming a missing tab.
-export function TabPanel({ prefix, tabId, children, errorLabel, isolate = true, resetKey, ...rest }) {
-  if (tabId == null) return <div {...rest}>{children}</div>;
+export function TabPanel({
+  prefix,
+  tabId,
+  children,
+  errorLabel,
+  isolate = true,
+  resetKey,
+  ref,
+  id,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-label': ariaLabel,
+  ...rest
+}) {
+  if (tabId == null) return <div ref={ref} id={id} {...rest}>{children}</div>;
+  const resolvedId = id ?? (prefix != null ? tabPanelId(prefix, tabId) : undefined);
+  const resolvedLabelledBy = ariaLabelledBy !== undefined
+    ? (ariaLabelledBy || undefined)
+    : (ariaLabel !== undefined ? undefined : (prefix != null ? tabButtonId(prefix, tabId) : undefined));
   return (
-    <div {...rest} role="tabpanel" id={tabPanelId(prefix, tabId)} aria-labelledby={tabButtonId(prefix, tabId)}>
+    <div
+      {...rest}
+      ref={ref}
+      role="tabpanel"
+      id={resolvedId}
+      aria-labelledby={resolvedLabelledBy}
+      aria-label={ariaLabel}
+    >
       {isolate ? (
         <SectionErrorBoundary variant="panel" label={errorLabel} resetKey={resetKey ?? tabId}>
           {children}

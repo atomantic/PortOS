@@ -3,7 +3,7 @@ import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, GraduationCap, RefreshCw, Scale, Plug, BarChart3, Wrench } from '../icons';
 import { Link, useLocation, useNavigate, useParams } from '../../lib/router/index.js';
-import TabPills, { tabButtonId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import JevIntegrations from './JevIntegrations';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
@@ -215,10 +215,10 @@ export default function JevPanel() {
           {scoring && <button type="button" onClick={() => openView('try')} className="underline">Scoring in progress</button>}
         </div>
       )}
-      <div hidden={activeView !== 'integrations'} id="jev-task-integrations" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'integrations')}>
+      <TabPanel prefix="jev-task" tabId="integrations" resetKey={activeView} hidden={activeView !== 'integrations'}>
         <JevIntegrations registry={decisionStats?.registry} decisions={decisionStats?.decisions} status={statusError ? null : status} />
-      </div>
-      <div hidden={activeView !== 'setup'} id="jev-task-setup" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'setup')}>
+      </TabPanel>
+      <TabPanel prefix="jev-task" tabId="setup" resetKey={activeView} hidden={activeView !== 'setup'}>
         <div className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">Installation</h3>
@@ -292,8 +292,8 @@ export default function JevPanel() {
           ) : <p className="text-xs text-gray-400">Install downloads the pinned 4B model and its runtime.</p>}
         </div>
 
-      </div>
-      <div hidden={activeView !== 'results'} id="jev-task-results" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'results')}>
+      </TabPanel>
+      <TabPanel prefix="jev-task" tabId="results" resetKey={activeView} hidden={activeView !== 'results'}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Agreement with the chat model</h3>
           <p className="text-xs text-gray-400 max-w-2xl">
@@ -336,8 +336,8 @@ export default function JevPanel() {
           <Link to="/models/llms/abuse" className="text-xs text-port-accent hover:underline">Configure advanced content safety policies</Link>
         </div>
 
-      </div>
-      <div hidden={activeView !== 'training'} id="jev-task-training" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'training')}>
+      </TabPanel>
+      <TabPanel prefix="jev-task" tabId="training" resetKey={activeView} hidden={activeView !== 'training'}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Project-specific head</h3>
           <p className="text-xs text-gray-400 max-w-2xl">
@@ -473,8 +473,8 @@ export default function JevPanel() {
           {headError && <p role="alert" className="text-xs text-port-warning">{headError}</p>}
         </div>
 
-      </div>
-      <div hidden={activeView !== 'try'} id="jev-task-try" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'try')}>
+      </TabPanel>
+      <TabPanel prefix="jev-task" tabId="try" resetKey={activeView} hidden={activeView !== 'try'}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Try a decision</h3>
           <p className="text-xs text-gray-400">Give the {LOCAL_MODEL_ENGINES.jev.name} a text and at least two possible answers.</p>
@@ -549,7 +549,7 @@ export default function JevPanel() {
           </div>
           </div>}
         </div>
-      </div>
+      </TabPanel>
     </section>
   );
 }

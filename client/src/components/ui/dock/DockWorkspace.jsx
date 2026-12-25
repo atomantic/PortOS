@@ -24,7 +24,7 @@ import {
 } from '../../../lib/dockLayout.js';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { ChevronLeft, ChevronRight } from '../../icons';
-import TabPills, { tabButtonId, tabPanelId } from '../TabPills.jsx';
+import TabPills, { TabPanel, tabButtonId, tabPanelId } from '../TabPills.jsx';
 import DockPaneChrome from './DockPaneChrome.jsx';
 import DockSplitter from './DockSplitter.jsx';
 
@@ -362,6 +362,7 @@ export default function DockWorkspace({
             <TabPills
             variant="pills"
             size="xs"
+            mobileCompact={false}
             tabs={mobileTabs}
             activeTab={mobilePanelId}
             onChange={setMobilePanelId}
@@ -374,11 +375,12 @@ export default function DockWorkspace({
               const active = panel.id === mobilePanelId;
               const mounted = Boolean(panel.eager) || active || visitedIds.has(panel.id);
               return (
-                <div
+                <TabPanel
                   key={panel.id}
-                  role="tabpanel"
-                  id={tabPanelId(mobileIdPrefix, panel.id)}
-                  aria-labelledby={tabButtonId(mobileIdPrefix, panel.id)}
+                  prefix={mobileIdPrefix}
+                  tabId={panel.id}
+                  errorLabel={panel.title}
+                  resetKey={mobilePanelId}
                   hidden={!active}
                   inert={(locked && panel.id !== interactivePanelId) || undefined}
                   // A grid row has a definite height, which a panel that fills its pane (`h-full`) needs: the Film picture is 0px high without one.
@@ -390,7 +392,7 @@ export default function DockWorkspace({
                     </div>
                   )}
                   {mounted ? panel.content : null}
-                </div>
+                </TabPanel>
               );
             })}
           </div>
@@ -459,10 +461,11 @@ export default function DockWorkspace({
                   onEqualize={handleEqualize}
                 />
               )}
-              <div
-                role="tabpanel"
-                id={tabPanelId(idPrefix, panel.id)}
-                aria-labelledby={tabButtonId(idPrefix, panel.id)}
+              <TabPanel
+                prefix={idPrefix}
+                tabId={panel.id}
+                errorLabel={panel.title}
+                resetKey={visible ? panel.id : 'hidden'}
                 hidden={!visible}
                 inert={(locked && panel.id !== interactivePanelId) || undefined}
                 className={`port-dock-layer ${panel.className || ''}`}
@@ -476,7 +479,7 @@ export default function DockWorkspace({
                 <div className={panel.padless ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-0 flex-1 overflow-auto p-2.5'}>
                   {mounted ? panel.content : null}
                 </div>
-              </div>
+              </TabPanel>
               </Fragment>
             );
           })}

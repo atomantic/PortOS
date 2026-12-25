@@ -32,6 +32,8 @@ export const UI_COPY_ALLOWLIST = {
     'client/src/components/settings/LocalLlmRuntimesView.jsx',
   ],
   PM2: [
+    'client/src/components/apps/editAppTabs/PortsTlsTab.jsx',
+    'client/src/components/settings/RuntimeServersCard.jsx',
     'client/src/pages/ProcessesPage.jsx',
     'client/src/components/settings/LlamaServerCard.jsx',
     'client/src/components/settings/LocalLlmRuntimesView.jsx',

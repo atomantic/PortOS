@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
 import CollectionFilterSelect from './CollectionFilterSelect';
-import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import { assetUrl } from '../../lib/videoTimelineModel';
 import ListLoadError from '../ui/ListLoadError';
@@ -168,7 +168,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
         className="mb-2"
       />
 
-      <div role="tabpanel" id={tabPanelId(tabPrefix, libraryTab)} aria-labelledby={tabButtonId(tabPrefix, libraryTab)}>
+      <TabPanel prefix={tabPrefix} tabId={libraryTab}>
         {libraryTab !== 'audio' && (
           <CollectionFilterSelect
             ref={collectionRef}
@@ -270,7 +270,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
             )}
           </>
         )}
-      </div>
+      </TabPanel>
     </div>
   );
 }

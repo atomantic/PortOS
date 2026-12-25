@@ -417,7 +417,7 @@ export default function PostSessionLauncher({
       detail: [topRec.detail, topRec.practicedToday ? 'Already done today' : null].filter(Boolean).join(' · ') || null,
     }
     : (hasSessionDrills
-      ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full POST'}`, detail: null }
+      ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full assessment'}`, detail: null }
       : null);
 
   if (startBenchmark && !activeRun) {
@@ -605,7 +605,7 @@ export default function PostSessionLauncher({
               <Target size={16} className="mt-0.5 shrink-0" />
               <span>
                 {allowedReviewReps.length} skill{allowedReviewReps.length > 1 ? 's' : ''} due for a maintenance rep
-                {' '}— a Quick or Full POST session will mix {allowedReviewReps.length > 1 ? 'them' : 'it'} in: {allowedReviewReps.slice(0, 2).map(r => r.label).join(', ')}
+                {' '}— a quick or full session will mix {allowedReviewReps.length > 1 ? 'them' : 'it'} in: {allowedReviewReps.slice(0, 2).map(r => r.label).join(', ')}
               </span>
             </div>
           )}

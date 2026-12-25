@@ -3,7 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { AudioLines, Brain, EyeOff, Maximize2, PanelBottomClose, SlidersHorizontal, VolumeX, X } from '../icons';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import ChannelBrainPicker from './ChannelBrainPicker';
-import TabPills, { tabButtonId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 
@@ -160,7 +160,7 @@ export function SatPhoneSetup({
       {tabbed && (
         <TabPills tabs={SETUP_TABS} activeTab={tab} onChange={choose} size="xs" stretch ariaLabel="Voice setup" controlsIdPrefix="satphone" />
       )}
-      <div id="satphone-setup-brain" role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? tabButtonId('satphone', 'setup-brain') : undefined} hidden={!shown('setup-brain')}>
+      <TabPanel prefix="satphone" tabId={tabbed ? 'setup-brain' : null} id="satphone-setup-brain" resetKey={tab} hidden={!shown('setup-brain')}>
         <ChannelBrainPicker
           compact
           globalProvider={llmProvider}
@@ -168,10 +168,10 @@ export function SatPhoneSetup({
           residency={llmResidency}
           onGlobalSaved={onLlmSaved}
         />
-      </div>
-      <div id="satphone-setup-realtime" role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? tabButtonId('satphone', 'setup-realtime') : undefined} hidden={!shown('setup-realtime')}>
+      </TabPanel>
+      <TabPanel prefix="satphone" tabId={tabbed ? 'setup-realtime' : null} id="satphone-setup-realtime" resetKey={tab} hidden={!shown('setup-realtime')}>
         <RealtimeCallPanel compact />
-      </div>
+      </TabPanel>
     </div>
   );
 }

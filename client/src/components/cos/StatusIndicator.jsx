@@ -3,12 +3,12 @@ export const daemonStatusLabel = (running, paused = false) => (!running ? 'Stopp
 export default function StatusIndicator({ running, paused = false }) {
   const label = daemonStatusLabel(running, paused);
   const tone = !running
-    ? 'bg-gray-700 text-gray-400'
+    ? 'bg-port-card text-port-text border border-port-text-muted/60 font-medium'
     : paused
-      ? 'bg-port-warning/20 text-port-warning'
-      : 'bg-port-success/20 text-port-success';
+      ? 'bg-port-warning/20 text-port-warning border border-port-warning/40'
+      : 'bg-port-success/20 text-port-success border border-port-success/40';
   const dot = !running
-    ? 'bg-gray-500'
+    ? 'bg-port-text-muted'
     : paused
       ? 'bg-port-warning'
       : 'bg-port-success animate-pulse';

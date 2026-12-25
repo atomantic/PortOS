@@ -205,7 +205,7 @@ describe('PostSessionLauncher render (issue #2100)', () => {
     const onStart = vi.fn();
     renderLauncher({ onStart });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fixed Benchmark Brain Training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed benchmark' }));
 
     await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
     expect(getPostBenchmarkProtocol).toHaveBeenCalledWith({ silent: true });
@@ -411,7 +411,7 @@ describe('PostSessionLauncher render (issue #2100)', () => {
     renderLauncher({ onStart });
     await waitFor(() => expect(screen.getByText('Re-verify Multiplication')).toBeTruthy());
     fireEvent.click(screen.getByText('Re-verify Multiplication').closest('button'));
-    // A missing rep must NOT fall back to a normal Full POST.
+    // A missing rep must NOT fall back to a normal Full assessment.
     // Positive signal: the on-demand fetch (the second call after mount) ran;
     // then drain the promise chain that would have started the session.
     await waitFor(() => expect(getPostReviewReps).toHaveBeenCalledTimes(2));
@@ -443,15 +443,15 @@ describe('PostSessionLauncher render (issue #2100)', () => {
     const onStart = vi.fn();
     renderLauncher({ onStart, config: { ...baseConfig, sessionModules: [] } });
     await waitFor(() => expect(getPostRecommendations).toHaveBeenCalled());
-    // An explicit empty selection means "no composed sessions" — Full POST is
+    // An explicit empty selection means "no composed sessions" — Full assessment is
     // disabled (not silently including all drills), with an explanatory notice.
-    expect(screen.getByText('Full Brain Training').closest('button').disabled).toBe(true);
+    expect(screen.getByText('Full assessment').closest('button').disabled).toBe(true);
     expect(screen.getByText(/Session Composition excludes every enabled drill/i)).toBeTruthy();
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it('excludes LLM drills from Full POST when sessionModules omits llm-drills', async () => {
+  it('excludes LLM drills from Full assessment when sessionModules omits llm-drills', async () => {
     const onStart = vi.fn();
     renderLauncher({
       onStart,
@@ -462,7 +462,7 @@ describe('PostSessionLauncher render (issue #2100)', () => {
       },
     });
     await waitFor(() => expect(getPostRecommendations).toHaveBeenCalled());
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart).toHaveBeenCalledTimes(1);
     const drills = onStart.mock.calls[0][0].drills;
     expect(drills.some(d => d.type === 'wit-comeback')).toBe(false);
@@ -582,10 +582,10 @@ describe('PostSessionLauncher — Start card (issue #3249)', () => {
     renderLauncher();
     await waitFor(() => expect(screen.getByText('Up next')).toBeTruthy());
 
-    // Compare document order: the Full POST button must precede every panel it
+    // Compare document order: the Full assessment button must precede every panel it
     // used to sit below. Node.compareDocumentPosition returns FOLLOWING (4) when
     // the argument comes after the reference node.
-    const start = screen.getByText('Full Brain Training');
+    const start = screen.getByText('Full assessment');
     for (const label of ["Today's Status", 'Goals', 'Up next']) {
       const el = screen.getByText(label);
       expect(start.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -618,12 +618,12 @@ describe('PostSessionLauncher — Start card (issue #3249)', () => {
     expect(container.querySelectorAll('a[href="/post/memory/raven/spaced"]')).toHaveLength(2);
   });
 
-  it('falls back to a Full POST CTA when no recommendation loaded', async () => {
+  it('falls back to a Full assessment CTA when no recommendation loaded', async () => {
     const onStart = vi.fn();
     getPostRecommendations.mockResolvedValue({ recommendations: [] });
     renderLauncher({ onStart });
-    await waitFor(() => expect(screen.getByText('Start: Full POST')).toBeTruthy());
-    fireEvent.click(screen.getByText('Start: Full POST'));
+    await waitFor(() => expect(screen.getByText('Start: Full assessment')).toBeTruthy());
+    fireEvent.click(screen.getByText('Start: Full assessment'));
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStart.mock.calls[0][0].drills.length).toBeGreaterThan(1);
   });
@@ -693,8 +693,8 @@ describe('PostSessionLauncher topic gating (issue #3252)', () => {
   it('composes every llm-drills topic when no topics key is set (legacy config)', async () => {
     const onStart = vi.fn();
     renderWith(llmConfig(null), onStart);
-    await waitFor(() => expect(screen.getByText('Full Brain Training')).toBeTruthy());
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    await waitFor(() => expect(screen.getByText('Full assessment')).toBeTruthy());
+    fireEvent.click(screen.getByText('Full assessment'));
 
     const types = onStart.mock.calls[0][0].drills.map(d => d.type).sort();
     expect(types).toEqual(['bridge-word', 'pun-wordplay', 'what-if', 'wit-comeback']);
@@ -703,8 +703,8 @@ describe('PostSessionLauncher topic gating (issue #3252)', () => {
   it('composes ONLY wordplay drills when the sibling llm topics are switched off', async () => {
     const onStart = vi.fn();
     renderWith(llmConfig({ verbal: { enabled: false }, imagination: { enabled: false } }), onStart);
-    await waitFor(() => expect(screen.getByText('Full Brain Training')).toBeTruthy());
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    await waitFor(() => expect(screen.getByText('Full assessment')).toBeTruthy());
+    fireEvent.click(screen.getByText('Full assessment'));
 
     const types = onStart.mock.calls[0][0].drills.map(d => d.type).sort();
     expect(types).toEqual(['bridge-word', 'pun-wordplay']);
@@ -731,7 +731,7 @@ describe('PostSessionLauncher topic gating (issue #3252)', () => {
     expect(mathDrills.map(drill => drill.type)).toEqual(["powers"]);
   });
 
-  it('a disabled topic is excluded from Quick sessions too, not just Full POST', async () => {
+  it('a disabled topic is excluded from Quick sessions too, not just Full assessment', async () => {
     const onStart = vi.fn();
     // The Quick button only renders with ≥2 composable domains, so keep math in
     // alongside wordplay while verbal/imagination are switched off.
@@ -798,11 +798,11 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
     expect(onStart.mock.calls[0][0].drills.some(d => d.isReview && d.type === 'n-back')).toBe(true);
   });
 
-  it('mixes a due review rep into Full POST with isReview and reviewSkillId preserved', async () => {
+  it('mixes a due review rep into Full assessment with isReview and reviewSkillId preserved', async () => {
     const onStart = vi.fn();
     renderWith(twoDomainConfig(null), onStart);
     await waitFor(() => expect(screen.getByText(/due for a maintenance rep/)).toBeTruthy());
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
 
     const drills = onStart.mock.calls[0][0].drills;
     const review = drills.find(d => d.isReview && d.type === 'n-back');
@@ -813,7 +813,7 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
   it('drops the review rep — and its launcher nudge — when its topic is switched off', async () => {
     const onStart = vi.fn();
     renderWith(twoDomainConfig({ cognitive: { enabled: false } }), onStart);
-    await waitFor(() => expect(screen.getByText('Full Brain Training')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Full assessment')).toBeTruthy());
     expect(screen.queryByText(/due for a maintenance rep/)).toBeNull();
 
     fireEvent.click(await screen.findByRole('button', { name: /Quick 5 Min/ }));
@@ -822,7 +822,7 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
   });
 });
 
-describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST reviews', () => {
+describe('buildOneDrill and buildFullSessionDrills — rotation and Full assessment reviews', () => {
   const multiDomainConfig = {
     mentalMath: {
       enabled: true,
@@ -972,7 +972,7 @@ describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST re
 // The mirror the Practice Plan preview uses (composedSessionDrillTypes) gates on
 // the module-level `enabled` flag; the launcher used to ignore it for math only,
 // so a `mentalMath.enabled: false` config previewed as "no Mental Math" while a
-// Full POST still ran all five math drills.
+// Full assessment still ran all five math drills.
 describe('PostSessionLauncher honors the mentalMath module flag (issue #3252)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1000,8 +1000,8 @@ describe('PostSessionLauncher honors the mentalMath module flag (issue #3252)', 
         />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(screen.getByText('Full Brain Training')).toBeTruthy());
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    await waitFor(() => expect(screen.getByText('Full assessment')).toBeTruthy());
+    fireEvent.click(screen.getByText('Full assessment'));
 
     expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['n-back']);
   });
@@ -1059,7 +1059,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
       resolveMemoryItems(memoryItems);
     });
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'memory-sequence',
@@ -1088,7 +1088,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
       const onStart = vi.fn();
       const { unmount } = renderWith(memoryConfig({ sessionModules: ['mental-math', 'learn'], ...config }), onStart);
       await act(async () => {});
-      fireEvent.click(screen.getByText('Full Brain Training'));
+      fireEvent.click(screen.getByText('Full assessment'));
       // Quick needs two domains, so without Learn it is not offered at all.
       const quick = screen.queryByRole('button', { name: /Quick 5 Min/ });
       if (quick) fireEvent.click(quick);
@@ -1106,7 +1106,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['multiplication']);
   });
 
@@ -1121,7 +1121,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
   });
 
@@ -1130,7 +1130,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     const fullMemory = onStart.mock.calls[0][0].drills.find(d => d.domain === 'memory');
     expect(fullMemory?.config?.dueOnly).toBe(true);
 
@@ -1150,7 +1150,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
     // Quick requires two domains, so with memory not due it is not offered.
     expect(screen.queryByRole('button', { name: /Quick 5 Min/ })).toBeNull();
@@ -1161,7 +1161,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig({ sessionModules: ['mental-math'] }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
   });
 
@@ -1181,7 +1181,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'memory-element-flash')).toBe(false);
   });
 
@@ -1200,7 +1200,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'memory-element-flash',
@@ -1219,7 +1219,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'memory-sequence')).toBe(false);
   });
 
@@ -1232,7 +1232,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'memory-sequence',
@@ -1298,7 +1298,7 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy();
 
     // Learn stays out of composed sessions until due cards exist.
-    fireEvent.click(screen.getByText('Full Brain Training'));
+    fireEvent.click(screen.getByText('Full assessment'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'learn-cards')).toBe(false);
   });
 
@@ -1529,7 +1529,7 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     });
     await act(async () => {});
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full assessment' }));
     expect(onStart).not.toHaveBeenCalled();
 
     const alert = screen.getByRole('alert');
@@ -1539,7 +1539,7 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     expect(onStart).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full assessment' }));
     fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStart.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
@@ -1723,7 +1723,7 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
     expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
   });
 
-  it('ignores a deferred benchmark protocol response if the operator starts Full POST while it loads', async () => {
+  it('ignores a deferred benchmark protocol response if the operator starts Full assessment while it loads', async () => {
     let resolveProtocol;
     getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
       resolveProtocol = resolve;
@@ -1733,15 +1733,15 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
     renderLauncher({ onStart });
     await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
 
-    // Start loading the benchmark protocol, then immediately start Full POST before it resolves.
+    // Start loading the benchmark protocol, then immediately start Full assessment before it resolves.
     fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
     expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full Brain Training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full assessment' }));
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStart.mock.calls[0][0].benchmark).toBeUndefined();
 
-    // Late benchmark protocol resolution must be ignored and must not replace the Full POST run.
+    // Late benchmark protocol resolution must be ignored and must not replace the Full assessment run.
     await act(async () => {
       resolveProtocol(protocolFormB);
     });

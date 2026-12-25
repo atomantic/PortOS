@@ -11,6 +11,7 @@ const BIOME_CONFIG_FILES = [
   'lint-no-global-shadow.grit',
   'lint-no-random-uuid.grit',
   'lint-no-raw-react-lazy.grit',
+  'lint-no-raw-tabpanel.grit',
   'lint-no-raw-web-storage.grit',
   'lint-no-textarea-max-length.grit',
   'lint-no-view-interval.grit',
@@ -73,6 +74,9 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
       'fileURLToPath(import.meta.url);',
       'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+      '<div role="tabpanel">Panel</div>;',
+      "<section role={'tabpanel'}>Panel</section>;",
+      '<div role={active ? "tabpanel" : undefined}>Panel</div>;',
     ];
 
     const source = [
@@ -113,13 +117,17 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '`createElement(MyContext.Provider, { value }, children)`;',
       '// <MyContext.Provider value={value} /> createElement(MyContext.Provider, { value })',
       'fileURLToPath(new URL(file, dir));',
+      '<TabPanel prefix="demo" tabId="one">Panel</TabPanel>;',
+      '<div role="tablist">Tabs</div>;',
+      '"<div role=\\"tabpanel\\">Panel</div>";',
+      '// <div role="tabpanel">Panel</div>',
     ];
 
     const fixtureDir = join(root, 'src', 'components');
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key");\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />;\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');

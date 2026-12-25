@@ -90,7 +90,7 @@ describe('Settings — grouped navigation', () => {
     const navigation = screen.getByRole('navigation', { name: 'Settings sections' });
     const links = within(navigation);
     expect(links.queryByRole('tablist')).toBeNull();
-    expect(readGroupedTabs(navigation).map(([name]) => name)).toEqual(['Access', 'Agents', 'Integrations', 'Media', 'System']);
+    expect(readGroupedTabs(navigation).map(([name]) => name)).toEqual(['System', 'Access', 'Agents', 'Integrations', 'Media']);
     const general = links.getByRole('link', { name: 'General', current: 'page' });
     expect(general.closest('[role="group"]')).toHaveAccessibleName('System');
     expect(general).toHaveAttribute('href', '/settings/general');
@@ -108,7 +108,7 @@ describe('Settings — grouped navigation', () => {
   it('keeps the grouped phone select and its destinations', async () => {
     renderTab('/settings/general');
     const select = screen.getByRole('combobox', { name: 'Settings sections' });
-    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['Access', 'Agents', 'Integrations', 'Media', 'System']);
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['System', 'Access', 'Agents', 'Integrations', 'Media']);
     expect(select).toHaveValue('general');
     fireEvent.change(select, { target: { value: 'features' } });
     expect(await screen.findByTestId('instance-features-tab')).toBeInTheDocument();

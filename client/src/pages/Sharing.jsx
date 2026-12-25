@@ -45,7 +45,7 @@ import {
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 
 const emptyForm = () => ({ name: '', path: '', mode: 'inbox', displayNameOverride: '', bioOverride: '' });
@@ -125,10 +125,10 @@ export default function Sharing() {
     const activeTabLabel = SECTIONS.find((item) => item.id === section)?.label;
     return (
       <SharingHeader active={section}>
-        <div role="tabpanel" aria-labelledby="sharing-panel-heading">
+        <TabPanel tabId={section} isolate={false} aria-labelledby="sharing-panel-heading">
           <h2 id="sharing-panel-heading" className="sr-only">{activeTabLabel}</h2>
           {section === 'duplicates' ? <DuplicatesTab /> : <ConflictsTab />}
-        </div>
+        </TabPanel>
       </SharingHeader>
     );
   }
@@ -283,7 +283,7 @@ function SharingBuckets({ selectedId }) {
       {/* RouteTabsHeader passes no `controlsIdPrefix`, so the panel names
           itself with its own heading rather than an `aria-labelledby`
           borrowed from a tab id that doesn't exist (#7420). */}
-      <div role="tabpanel" aria-labelledby="sharing-panel-heading">
+      <TabPanel tabId="buckets" isolate={false} aria-labelledby="sharing-panel-heading">
       <h2 id="sharing-panel-heading" className="sr-only">Buckets</h2>
       <div className="flex justify-end mb-4">
         <button
@@ -503,7 +503,7 @@ function SharingBuckets({ selectedId }) {
                 className="mb-3"
               />
 
-              <div role="tabpanel" id={`bucket-panel-${activeTab}`} aria-labelledby={tabButtonId('bucket-panel', activeTab)}>
+              <TabPanel prefix="bucket-panel" tabId={activeTab} isolate={false}>
                 {activeTab === 'inbox' && (
                   <Inboxlist
                     bucket={selected}
@@ -528,12 +528,12 @@ function SharingBuckets({ selectedId }) {
                     armed={isRemoveArmed(selected.id)}
                   />
                 )}
-              </div>
+              </TabPanel>
             </div>
           )}
         </section>
       </div>
-      </div>
+      </TabPanel>
     </SharingHeader>
   );
 }

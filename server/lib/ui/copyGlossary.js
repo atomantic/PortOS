@@ -38,21 +38,21 @@ export const TABS = Object.freeze({
 });
 
 export const PROCESS_COPY = Object.freeze({
-  backgroundProcesses: 'Background Processes',
-  processName: 'Background Process Name',
-  processNames: 'Background Process Names (comma-separated)',
-  processNamesHelp: 'Names for background processes. Leave blank to auto-generate from app name.',
+  backgroundProcesses: 'Background Processes (PM2)',
+  processName: 'Background Process Name (PM2)',
+  processNames: 'Background Process Names (PM2, comma-separated)',
+  processNamesHelp: 'Names for PM2-managed processes. Leave blank to auto-generate from app name.',
   processId: 'Process ID',
   parentProcess: 'Parent Process',
   emptyState: 'No background processes reporting.',
   noProcessesFound: 'No background processes found',
-  statusUnavailableTooltip: 'Background process status could not be read — refresh to retry',
+  statusUnavailableTooltip: 'PM2 background process status could not be read — refresh to retry',
   memoryTooltip: 'Relative memory pressure across top background processes',
   devToolsBlurb: 'Background processes and running AI agents',
   saveBootList: 'Save startup list for reboot',
-  saveBootListTooltip: 'Save the currently running background services so they restart after a reboot',
-  startsAtBootTooltip: 'This background service is saved to restart automatically at boot',
-  whisperTranscriptionSubtitle: 'Background voice transcription service',
+  saveBootListTooltip: 'Run pm2 save to save the currently running PM2 services for reboot',
+  startsAtBootTooltip: 'This PM2 process is in the saved list replayed by pm2 resurrect at boot',
+  whisperTranscriptionSubtitle: 'Background voice transcription service (PM2: portos-whisper)',
 });
 
 export const SPEECH_COPY = Object.freeze({
@@ -70,7 +70,7 @@ export const KNOWLEDGE_COPY = Object.freeze({
 
 export const CREATIVE_COPY = Object.freeze({
   startingImagePlaceholder: 'my-image.png (from your saved images library)',
-  loraFolderLabel: 'your LoRA folder',
+  loraFolderLabel: 'data/loras/',
   visualDescriptorPlaceholder: 'consistent visual description (kept identical across shots)',
 });
 
@@ -143,7 +143,7 @@ export const BANNED_COPY_TERMS = Object.freeze({
     term: 'PM2',
     replacement: PROCESS_COPY.backgroundProcesses,
     pattern: /\bPM2\b/,
-    suggestion: `Use plain language (e.g. "${PROCESS_COPY.backgroundProcesses}", "background apps", or "managed services") instead of "PM2".`,
+    suggestion: `Use plain language (e.g. "${PROCESS_COPY.backgroundProcesses}", "background apps", or "managed services") for general copy; retain PM2 when it identifies the process manager in technical controls.`,
   }),
   cron: Object.freeze({
     term: 'cron',
@@ -197,6 +197,6 @@ export const BANNED_COPY_TERMS = Object.freeze({
     term: 'RawDataPath',
     replacement: 'plain-language folder description',
     pattern: /(?:^|[\s(`'"])\/?data\/[a-z0-9_.-]+(?:\/[a-z0-9_.*<>-]+)*/i,
-    suggestion: 'Describe the expected library or folder in plain language instead of exposing raw /data/ paths.',
+    suggestion: 'Use a plain-language folder description unless the exact location is needed to complete an action.',
   }),
 });

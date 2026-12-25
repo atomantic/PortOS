@@ -155,16 +155,67 @@ export function createServerUnreachableError(cause) {
   });
 }
 
+export function createRequestTimeoutError(timeoutMs, cause) {
+  const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+  return Object.assign(
+    new Error(`Request timed out after ${seconds}s — try again`, cause ? { cause } : undefined),
+    { code: 'REQUEST_TIMEOUT', status: 408, timeoutMs },
+  );
+}
+
 function mapFetchFailure(error, signal) {
-  if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'SERVER_UNREACHABLE') throw error;
+  if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'SERVER_UNREACHABLE' || error?.code === 'REQUEST_TIMEOUT') throw error;
   throw createServerUnreachableError(error);
 }
 
 // Leave HTTP responses intact for callers that read the body, headers or a
 // feature-specific status. Browser authentication uses the same-origin cookie.
+// Callers for proven safe reads may pass an explicit positive `timeoutMs` to
+// bound waiting for response headers; `callerSignal` stays linked through body
+// consumption so caller cancellation still aborts body reads.
 export function rawFetch(endpoint, options = {}) {
-  return fetch(`${API_BASE}${endpoint}`, { credentials: 'same-origin', ...options })
-    .catch((error) => mapFetchFailure(error, options.signal));
+  const { timeoutMs, signal: callerSignal, ...rest } = options;
+  const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
+
+  if (!hasTimeout) {
+    const fetchOptions = { credentials: 'same-origin', ...rest };
+    if (callerSignal !== undefined) fetchOptions.signal = callerSignal;
+    return fetch(`${API_BASE}${endpoint}`, fetchOptions)
+      .catch((error) => mapFetchFailure(error, callerSignal));
+  }
+
+  const timeoutController = new AbortController();
+  let timedOut = false;
+  let timer = null;
+
+  if (!callerSignal?.aborted) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      timeoutController.abort(createRequestTimeoutError(timeoutMs));
+    }, timeoutMs);
+  }
+
+  const signal = callerSignal
+    ? AbortSignal.any([callerSignal, timeoutController.signal])
+    : timeoutController.signal;
+
+  return fetch(`${API_BASE}${endpoint}`, {
+    credentials: 'same-origin',
+    ...rest,
+    signal,
+  }).then(
+    (response) => {
+      clearTimeout(timer);
+      return response;
+    },
+    (error) => {
+      clearTimeout(timer);
+      if (timedOut && !callerSignal?.aborted) {
+        throw createRequestTimeoutError(timeoutMs, error);
+      }
+      return mapFetchFailure(error, callerSignal);
+    },
+  );
 }
 
 async function performRequest(endpoint, options = {}) {
@@ -189,8 +240,9 @@ async function performRequest(endpoint, options = {}) {
     response = await rawFetch(endpoint, config);
     if (!response.ok) await throwApiError(response);
   } catch (err) {
-    // Cancellation belongs to the caller and has no toast.
-    if (config.signal?.aborted || err?.name === 'AbortError') throw err;
+    // Caller-initiated cancellation belongs to the caller and has no toast;
+    // timeout aborts carry `REQUEST_TIMEOUT` and surface normally.
+    if (config.signal?.aborted || (err?.name === 'AbortError' && err?.code !== 'REQUEST_TIMEOUT')) throw err;
     // Route database outages into the single inline DatabaseStatusBanner
     // instead of stacking identical error toasts across concurrent widgets.
     if (err.code === 'DATABASE_UNAVAILABLE') {

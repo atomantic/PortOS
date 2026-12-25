@@ -9,7 +9,13 @@ function usePcmUrl(pcm) {
   return useFileObjectUrl(file);
 }
 
-export default function useVoicePlayback({ take, render }, profile) {
+function disposeAudio(player) {
+  player.onended = player.onerror = player.ontimeupdate = player.onloadedmetadata = null;
+  player.pause();
+  player.removeAttribute('src');
+}
+
+export default function useVoicePlayback({ take, render }, profile, sessionKey) {
   const { samples, range: { start, end } } = take;
   const source = useMemo(() => samples?.subarray(start, end), [samples, start, end]);
   const original = usePcmUrl(source);
@@ -22,7 +28,23 @@ export default function useVoicePlayback({ take, render }, profile) {
   const [error, setError] = useState('');
   const audio = useRef(null);
   const progress = useRef(0);
-  const saved = profile?.sample.outputs.find(item => item.id === side);
+  const prevSessionKey = useRef(sessionKey);
+  useEffect(() => {
+    if (prevSessionKey.current === sessionKey) return;
+    prevSessionKey.current = sessionKey;
+    const activePlayer = audio.current;
+    if (activePlayer) {
+      audio.current = null;
+      disposeAudio(activePlayer);
+    }
+    progress.current = 0;
+    setPlaying(false);
+    setSide('edit');
+    setLoop(false);
+    setPosition(0);
+    setError('');
+  }, [sessionKey]);
+  const saved = profile?.sample?.outputs?.find(item => item.id === side);
   const url = saved ? sampleUrl(profile.id, `${saved.id}.wav`) : side === 'base' ? original : edited;
   const seek = fraction => {
     progress.current = fraction;
@@ -56,11 +78,11 @@ export default function useVoicePlayback({ take, render }, profile) {
     player.onerror = failed;
     player.play().catch(failed);
     return () => {
-      if (player.duration && !player.ended) progress.current = player.currentTime / player.duration;
-      audio.current = null;
-      player.onended = player.onerror = player.ontimeupdate = player.onloadedmetadata = null;
-      player.pause();
-      player.removeAttribute('src');
+      if (audio.current === player) {
+        if (player.duration && !player.ended) progress.current = player.currentTime / player.duration;
+        audio.current = null;
+      }
+      disposeAudio(player);
     };
   }, [playing, url]);
   useEffect(() => { if (audio.current) audio.current.loop = loop; }, [loop]);

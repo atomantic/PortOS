@@ -1,0 +1,20 @@
+language js
+
+// Use TabPanel from components/ui/TabPills so every tab panel gets
+// SectionErrorBoundary isolation and consistent tablist ARIA wiring.
+JsxAttribute(
+  name = `role`,
+  initializer = JsxAttributeInitializerClause(value = $value)
+) as $attr where {
+  $value <: or {
+    r"^[\"']tabpanel[\"']$",
+    JsxExpressionAttributeValue(expression = $expr) where {
+      $expr <: contains r"^[\"']tabpanel[\"']$"
+    }
+  },
+  register_diagnostic(
+    span = $attr,
+    message = "Do not render a raw role='tabpanel' element; use TabPanel from components/ui/TabPills so tab panels stay isolated with SectionErrorBoundary.",
+    severity = "error"
+  )
+}

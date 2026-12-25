@@ -233,7 +233,7 @@ export function GeneralTab() {
         <div className="flex flex-col sm:flex-row sm:items-end gap-2 sm:gap-3">
           <FormField
             label="Latitude (-90 to 90)"
-            className="flex-1 sm:max-w-[10rem]"
+            className="flex-1 sm:max-w-[13rem]"
             labelClassName="block text-xs text-gray-400 mb-1"
           >
             <input
@@ -249,7 +249,7 @@ export function GeneralTab() {
           </FormField>
           <FormField
             label="Longitude (-180 to 180)"
-            className="flex-1 sm:max-w-[10rem]"
+            className="flex-1 sm:max-w-[13rem]"
             labelClassName="block text-xs text-gray-400 mb-1"
           >
             <input

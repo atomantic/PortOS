@@ -497,7 +497,7 @@ export default function RuntimeServersCard({
         </button>
         <details className="text-xs text-gray-500">
           <summary className="min-h-[44px] content-center cursor-pointer">What is saved for reboot?</summary>
-          <p>llama.cpp, MTPLX, and Slotstream run as managed background services. Saving snapshots what is running now so it comes back after a reboot — this needs <code className="text-gray-400">npm run pm2:startup</code> to have been run once in a terminal, which is a privileged one-time step PortOS deliberately leaves to you. <span className="text-gray-400">MTPLX, Slotstream, Splash, mkserve and oMLX are deliberately left out of that snapshot</span>: MTPLX and Slotstream can start on demand; Splash, mkserve and oMLX are started here. This button does not change those running servers. Ollama and LM Studio manage their own launch-at-login.</p>
+          <p>llama.cpp, MTPLX, and Slotstream run as PM2-managed background services (<code className="text-gray-400">portos-llama-server</code>, <code className="text-gray-400">portos-mtplx</code>, <code className="text-gray-400">portos-slotstream</code>). Saving snapshots what is running now so it comes back after a reboot — this needs <code className="text-gray-400">npm run pm2:startup</code> to have been run once in a terminal, which is a privileged one-time step PortOS deliberately leaves to you. <span className="text-gray-400">MTPLX, Slotstream, Splash, mkserve and oMLX are deliberately left out of that snapshot</span>: MTPLX and Slotstream can start on demand; Splash, mkserve and oMLX are started here. This button does not change those running servers. Ollama and LM Studio manage their own launch-at-login.</p>
         </details>
       </div>
     </div>
