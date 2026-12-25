@@ -133,6 +133,21 @@ describe('GitHubReposTab repository missing from GitHub', () => {
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('not found on GitHub: example/demo')));
     expect(toast.success).not.toHaveBeenCalled();
   });
+
+  it('names the repositories a secret sync canceled after deletion', async () => {
+    api.syncGitHubSecret.mockResolvedValue({
+      synced: 3,
+      failed: 0,
+      errors: [],
+      skipped: [],
+      canceled: ['example/repo-4', 'example/repo-5'],
+    });
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sync to Repos' })[0]);
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Canceled after secret deletion: example/repo-4, example/repo-5')));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
 });
 
 describe('GitHubReposTab empty list after a sync', () => {

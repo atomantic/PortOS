@@ -38,19 +38,20 @@ const UNAVAILABLE_AUTH_STATUS = Object.freeze({
 const NPM_SECRET = 'NPM_TOKEN';
 
 // A sync that reached no repo, or only some, is not a success: say which.
-function notifySecretSync(label, { synced, failed, errors = [], skipped = [] }) {
+function notifySecretSync(label, { synced, failed, errors = [], skipped = [], canceled = [] }) {
   const skippedNote = skipped.length ? `. Skipped, not found on GitHub: ${skipped.join(', ')}` : '';
-  if (!failed && !synced && !skipped.length) {
+  const canceledNote = canceled.length ? `. Canceled after secret deletion: ${canceled.join(', ')}` : '';
+  if (!failed && !synced && !skipped.length && !canceled.length) {
     toast.warning(`${label}: no repo receives it yet. Select it on a repo in the Repositories list (NPM_TOKEN uses the NPM box), then Sync to Repos.`);
     return;
   }
   if (!failed) {
-    const notify = skipped.length ? toast.warning : toast.success;
-    notify(`${label}: synced to ${synced} repos${skippedNote}`);
+    const notify = (skipped.length || canceled.length) ? toast.warning : toast.success;
+    notify(`${label}: synced to ${synced} repos${skippedNote}${canceledNote}`);
     return;
   }
   const first = errors[0];
-  toast.warning(`${label}: synced to ${synced} repos, ${failed} failed${first ? `: ${first.repo}: ${first.error}` : ''}${skippedNote}`);
+  toast.warning(`${label}: synced to ${synced} repos, ${failed} failed${first ? `: ${first.repo}: ${first.error}` : ''}${skippedNote}${canceledNote}`);
 }
 
 export default function GitHubReposTab() {

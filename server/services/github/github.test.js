@@ -1486,3 +1486,772 @@ describe('GitHub repository sync account selection', () => {
     });
   });
 });
+
+describe('GitHub mutation concurrency and per-resource locking', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mock.spawn.mockReset();
+    rmSync(reposFile(), { force: true });
+    __resetGhCallBackoff();
+    __resetGhHealthCache();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const cachedRepo = (name, extra = {}) => ({
+    name,
+    fullName: `example-user/${name}`,
+    isArchived: false,
+    flags: {},
+    managedSecrets: [],
+    ...extra,
+  });
+
+  const seedAccount = (repos, secrets = {}) => seedRepos({
+    repos: Object.fromEntries(repos.map(r => [r.fullName, r])),
+    secrets,
+    lastRepoSync: null,
+    githubUser: 'example-user',
+  });
+
+  it('completes deleteSecret, removeMissingRepo, and setRepoArchived while a slow syncSecretToRepos is blocked at a completion barrier', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [
+        cachedRepo('secret-repo', { managedSecrets: ['SLOW_SECRET'] }),
+        cachedRepo('other-repo'),
+        cachedRepo('gone-repo', { missingFromRemote: '2026-01-01T00:00:00.000Z' }),
+      ],
+      {
+        SLOW_SECRET: { hasValue: true },
+        OTHER_SECRET: { hasValue: true },
+      },
+    );
+
+    let settings = { secrets: { SLOW_SECRET: 'slow-val', OTHER_SECRET: 'other-val' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const slowPushStarted = Promise.withResolvers();
+    const slowPushBarrier = Promise.withResolvers();
+    let slowPushCompleted = false;
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        slowPushStarted.resolve(child);
+        slowPushBarrier.promise.then(() => {
+          slowPushCompleted = true;
+          child.emit('close', 0);
+        });
+        return child;
+      }
+      if (args[0] === 'repo' && args[1] === 'archive') {
+        return childReturning('');
+      }
+      return childReturning('');
+    });
+
+    const slowSync = syncSecretToRepos('SLOW_SECRET');
+    await slowPushStarted.promise;
+
+    const [deleted, removed, archived] = await Promise.all([
+      deleteSecret('OTHER_SECRET'),
+      removeMissingRepo('example-user/gone-repo'),
+      setRepoArchived('example-user/other-repo', true),
+    ]);
+
+    // All three concurrent operations must finish before the slow secret push barrier is released.
+    expect(slowPushCompleted).toBe(false);
+    expect(deleted.name).toBe('OTHER_SECRET');
+    expect(removed).toEqual({ fullName: 'example-user/gone-repo' });
+    expect(archived).toMatchObject({ fullName: 'example-user/other-repo', isArchived: true });
+
+    slowPushBarrier.resolve();
+    await expect(slowSync).resolves.toMatchObject({ synced: 1, failed: 0 });
+    expect(slowPushCompleted).toBe(true);
+  });
+
+  it('coalesces concurrent syncRepos calls for the same account into one gh repo list subprocess', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount([]);
+
+    const listChild = hangingChild();
+    let repoListSpawns = 0;
+    const listStarted = Promise.withResolvers();
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'repo' && args[1] === 'list') {
+        repoListSpawns += 1;
+        listStarted.resolve();
+        return listChild;
+      }
+      return childReturning('');
+    });
+
+    const first = syncRepos();
+    const second = syncRepos();
+    await listStarted.promise;
+
+    // Give the second call a turn to complete its auth probe and join the in-flight sync.
+    await vi.waitFor(() => {
+      const apiCalls = mock.spawn.mock.calls.filter(([, args]) => args[0] === 'api').length;
+      expect(apiCalls).toBeGreaterThanOrEqual(1);
+    });
+
+    listChild.stdout.emit('data', Buffer.from(JSON.stringify([{
+      name: 'shared-repo',
+      nameWithOwner: 'example-user/shared-repo',
+      description: 'desc',
+      pushedAt: '2026-01-01T00:00:00Z',
+      isArchived: false,
+      isPrivate: false,
+      isFork: false,
+      parent: null,
+      licenseInfo: null,
+    }])));
+    listChild.emit('close', 0);
+
+    const [res1, res2] = await Promise.all([first, second]);
+    expect(repoListSpawns).toBe(1);
+    expect(res1).toEqual(res2);
+    expect(res1.repos['example-user/shared-repo']).toMatchObject({ fullName: 'example-user/shared-repo' });
+  });
+
+  it('persists concurrent setSecret calls for different secrets without lost updates and overlaps their gh pushes', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount([
+      cachedRepo('repo-a', { managedSecrets: ['SECRET_A'] }),
+      cachedRepo('repo-b', { managedSecrets: ['SECRET_B'] }),
+    ]);
+
+    // Simulate serialized read-modify-write in settings.js with async delay so
+    // non-atomic getSettings + updateSettings would drop one of the writes.
+    let settings = { secrets: {} };
+    let settingsQueue = Promise.resolve();
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation((mutate) => {
+      const next = settingsQueue.then(async () => {
+        const current = structuredClone(settings);
+        await new Promise((r) => setTimeout(r, 5));
+        settings = await mutate(current);
+        return settings;
+      });
+      settingsQueue = next.catch(() => {});
+      return next;
+    });
+
+    const pushChildren = new Map();
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        pushChildren.set(args[2], child);
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const setA = setSecret('SECRET_A', 'val-a');
+    const setB = setSecret('SECRET_B', 'val-b');
+
+    // Both secret pushes must start before either finishes (proving per-secret parallelism).
+    await vi.waitFor(() => {
+      expect(pushChildren.has('SECRET_A')).toBe(true);
+      expect(pushChildren.has('SECRET_B')).toBe(true);
+    });
+
+    pushChildren.get('SECRET_A').emit('close', 0);
+    pushChildren.get('SECRET_B').emit('close', 0);
+
+    await expect(Promise.all([setA, setB])).resolves.toEqual([
+      { synced: 1, failed: 0, errors: [], skipped: [] },
+      { synced: 1, failed: 0, errors: [], skipped: [] },
+    ]);
+
+    expect(mock.updateSettings).not.toHaveBeenCalled();
+    expect(settings.secrets).toEqual({ SECRET_A: 'val-a', SECRET_B: 'val-b' });
+    expect(Object.keys(persistedRepos().secrets).sort()).toEqual(['SECRET_A', 'SECRET_B']);
+  });
+
+  it('serializes concurrent setSecret/syncSecretToRepos calls for the same secret name', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [cachedRepo('repo-a', { managedSecrets: ['SAME_SECRET'] })],
+      { SAME_SECRET: { hasValue: true } },
+    );
+
+    let settings = { secrets: { SAME_SECRET: 'v0' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const secretChildren = [];
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        secretChildren.push(child);
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const first = setSecret('SAME_SECRET', 'v1');
+    const second = syncSecretToRepos('SAME_SECRET');
+
+    await vi.waitFor(() => expect(secretChildren).toHaveLength(1));
+    // While the first secret push is in flight, the second must not have spawned yet.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(secretChildren).toHaveLength(1);
+
+    secretChildren[0].emit('close', 0);
+    await vi.waitFor(() => expect(secretChildren).toHaveLength(2));
+    secretChildren[1].emit('close', 0);
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { synced: 1, failed: 0, errors: [], skipped: [] },
+      { synced: 1, failed: 0, errors: [], skipped: [] },
+    ]);
+  });
+
+  it('serializes concurrent setRepoArchived on the same repo in submission order while overlapping different repos', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount([cachedRepo('repo-a'), cachedRepo('repo-b')]);
+
+    const archiveCalls = [];
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'repo' && (args[1] === 'archive' || args[1] === 'unarchive')) {
+        const child = hangingChild();
+        archiveCalls.push({ cmd: args[1], repo: args[2], child });
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const firstA = setRepoArchived('example-user/repo-a', true);
+    const secondA = setRepoArchived('example-user/repo-a', false);
+    const firstB = setRepoArchived('example-user/repo-b', true);
+
+    // First call on repo-a and call on repo-b must overlap, while second call on repo-a waits.
+    await vi.waitFor(() => {
+      expect(archiveCalls.some((c) => c.repo === 'example-user/repo-a' && c.cmd === 'archive')).toBe(true);
+      expect(archiveCalls.some((c) => c.repo === 'example-user/repo-b' && c.cmd === 'archive')).toBe(true);
+    });
+    expect(archiveCalls.filter((c) => c.repo === 'example-user/repo-a')).toHaveLength(1);
+
+    // Finish repo-b and the first repo-a call; only then should the second repo-a call spawn.
+    archiveCalls.find((c) => c.repo === 'example-user/repo-b').child.emit('close', 0);
+    archiveCalls.find((c) => c.repo === 'example-user/repo-a' && c.cmd === 'archive').child.emit('close', 0);
+
+    await vi.waitFor(() => {
+      expect(archiveCalls.filter((c) => c.repo === 'example-user/repo-a')).toHaveLength(2);
+    });
+    const unarchiveA = archiveCalls.find((c) => c.repo === 'example-user/repo-a' && c.cmd === 'unarchive');
+    expect(unarchiveA).toBeTruthy();
+    unarchiveA.child.emit('close', 0);
+
+    const [resFirstA, resSecondA, resFirstB] = await Promise.all([firstA, secondA, firstB]);
+    expect(resFirstA.isArchived).toBe(true);
+    expect(resSecondA.isArchived).toBe(false);
+    expect(resFirstB.isArchived).toBe(true);
+    expect(persistedRepos().repos['example-user/repo-a'].isArchived).toBe(false);
+    expect(persistedRepos().repos['example-user/repo-b'].isArchived).toBe(true);
+  });
+
+  it('allows deleteSecret during an in-flight syncSecretToRepos for the same secret and skips stale lastSecretSync', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [cachedRepo('repo-a', { managedSecrets: ['SECRET_A'], lastSecretSync: null })],
+      { SECRET_A: { hasValue: true } },
+    );
+
+    let settings = { secrets: { SECRET_A: 'secret-val-a' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const pushStarted = Promise.withResolvers();
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        pushStarted.resolve(child);
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const syncPromise = syncSecretToRepos('SECRET_A');
+    const pushChild = await pushStarted.promise;
+
+    // Deleting SECRET_A while its sync is in flight must complete immediately before gh closes.
+    const deleteResult = await deleteSecret('SECRET_A');
+    expect(deleteResult.name).toBe('SECRET_A');
+    expect(persistedRepos().secrets.SECRET_A).toBeUndefined();
+    expect(settings.secrets.SECRET_A).toBeUndefined();
+
+    // Now finish the in-flight gh secret set; lastSecretSync must NOT be stamped for the deleted secret.
+    pushChild.emit('close', 0);
+    await expect(syncPromise).resolves.toMatchObject({ synced: 1, failed: 0 });
+    expect(persistedRepos().repos['example-user/repo-a'].lastSecretSync).toBeNull();
+    expect(persistedRepos().secrets.SECRET_A).toBeUndefined();
+  });
+
+  it('serializes deleteSecret and setSecret local mutations for the same key while keeping unrelated deletes unblocked', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [cachedRepo('repo-a', { managedSecrets: ['SECRET_A'] })],
+      { SECRET_A: { hasValue: true }, OTHER_SECRET: { hasValue: true } },
+    );
+
+    let settings = { secrets: { SECRET_A: 'v0', OTHER_SECRET: 'other-v0' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+
+    const setWriteEntered = Promise.withResolvers();
+    const releaseSetWrite = Promise.withResolvers();
+    let deleteSameEnteredSettings = false;
+
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      const probe = await mutate(structuredClone(settings));
+      const isSetA = probe.secrets?.SECRET_A === 'v1' && settings.secrets?.SECRET_A !== 'v1';
+      const isDeleteA = !Object.hasOwn(probe.secrets || {}, 'SECRET_A') && Object.hasOwn(settings.secrets || {}, 'SECRET_A');
+      if (isSetA) {
+        setWriteEntered.resolve();
+        await releaseSetWrite.promise;
+      } else if (isDeleteA) {
+        deleteSameEnteredSettings = true;
+      }
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      return childReturning('');
+    });
+
+    const setPromise = setSecret('SECRET_A', 'v1');
+    await setWriteEntered.promise;
+
+    // Overlapping delete for the same key must wait behind setSecret's local mutation phase,
+    // while an unrelated delete completes immediately.
+    const deleteSamePromise = deleteSecret('SECRET_A');
+    const deleteOtherResult = await deleteSecret('OTHER_SECRET');
+    expect(deleteOtherResult.name).toBe('OTHER_SECRET');
+    expect(settings.secrets.OTHER_SECRET).toBeUndefined();
+    expect(persistedRepos().secrets.OTHER_SECRET).toBeUndefined();
+    expect(deleteSameEnteredSettings).toBe(false);
+
+    // Release setSecret's settings write; both local phases run strictly in order without interleaving.
+    releaseSetWrite.resolve();
+    const [deleteSameResult, setOutcome] = await Promise.allSettled([deleteSamePromise, setPromise]);
+    expect(deleteSameResult.status).toBe('fulfilled');
+    expect(deleteSameEnteredSettings).toBe(true);
+    // Neither a hidden value in settings nor an orphaned hasValue record in github-repos.json may remain.
+    expect(settings.secrets.SECRET_A).toBeUndefined();
+    expect(persistedRepos().secrets.SECRET_A).toBeUndefined();
+    // If delete ran before fanout read settings, setSecret fails closed with SECRET_NOT_CONFIGURED;
+    // if fanout already started, lastSecretSync was skipped on the deleted secret.
+    if (setOutcome.status === 'rejected') {
+      expect(setOutcome.reason).toMatchObject({ status: 400, code: 'SECRET_NOT_CONFIGURED' });
+    }
+  });
+
+  it('fails closed in setSecret when an account switch occurs between persistence and fanout', async () => {
+    vi.stubEnv('GH_TOKEN', 'token-a');
+    seedRepos({
+      repos: {
+        'account-a/repo-a': {
+          name: 'repo-a',
+          fullName: 'account-a/repo-a',
+          isArchived: false,
+          flags: {},
+          managedSecrets: ['SHARED_KEY'],
+        },
+        'account-b/repo-b': {
+          name: 'repo-b',
+          fullName: 'account-b/repo-b',
+          isArchived: false,
+          flags: {},
+          managedSecrets: ['SHARED_KEY'],
+        },
+      },
+      secrets: {},
+      lastRepoSync: null,
+      githubUser: 'account-a',
+    });
+
+    let settings = { secrets: {} };
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const fanoutReadEntered = Promise.withResolvers();
+    const releaseFanoutRead = Promise.withResolvers();
+    mock.getSettings.mockImplementation(async () => {
+      fanoutReadEntered.resolve();
+      await releaseFanoutRead.promise;
+      return structuredClone(settings);
+    });
+
+    let secretPushSpawns = 0;
+    mock.spawn.mockImplementation((_command, args, opts) => {
+      const token = opts?.env?.GH_TOKEN;
+      if (args[0] === 'api') {
+        return childReturning(token === 'token-b' ? 'account-b' : 'account-a');
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        const owner = args[2];
+        return childReturning(JSON.stringify([{
+          name: owner === 'account-b' ? 'repo-b' : 'repo-a',
+          nameWithOwner: `${owner}/${owner === 'account-b' ? 'repo-b' : 'repo-a'}`,
+          description: '',
+          pushedAt: '2026-01-01T00:00:00Z',
+          isArchived: false,
+          isPrivate: false,
+          isFork: false,
+          parent: null,
+          licenseInfo: null,
+        }]));
+      }
+      if (args[0] === 'secret') {
+        secretPushSpawns += 1;
+        return childReturning('');
+      }
+      return childReturning('');
+    });
+
+    const setPromise = setSecret('SHARED_KEY', 'account-a-secret-value');
+    await fanoutReadEntered.promise;
+
+    // Switch active account to account-b and sync its repos between setSecret persistence and fanout.
+    vi.stubEnv('GH_TOKEN', 'token-b');
+    await syncRepos();
+    expect(persistedRepos().githubUser).toBe('account-b');
+
+    // Resume fanout; setSecret must retain account-a's pinned auth and fail closed instead of pushing to account-b.
+    releaseFanoutRead.resolve();
+    await expect(setPromise).rejects.toMatchObject({
+      status: 409,
+      code: 'GITHUB_ACCOUNT_MISMATCH',
+    });
+    expect(secretPushSpawns).toBe(0);
+  });
+
+  it('prevents a slow syncRepos from overwriting a newer setRepoArchived isArchived state', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount([cachedRepo('repo-a', { isArchived: false })]);
+
+    const listChild = hangingChild();
+    const listStarted = Promise.withResolvers();
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'repo' && args[1] === 'list') {
+        listStarted.resolve();
+        return listChild;
+      }
+      if (args[0] === 'repo' && args[1] === 'archive') {
+        return childReturning('');
+      }
+      return childReturning('');
+    });
+
+    const slowSync = syncRepos();
+    await listStarted.promise;
+
+    // Archive completes while the older repo listing is still in flight.
+    const archived = await setRepoArchived('example-user/repo-a', true);
+    expect(archived.isArchived).toBe(true);
+    expect(persistedRepos().repos['example-user/repo-a'].isArchived).toBe(true);
+
+    // Slow listing returns stale isArchived: false; cache must preserve the newer true state.
+    listChild.stdout.emit('data', Buffer.from(JSON.stringify([{
+      name: 'repo-a',
+      nameWithOwner: 'example-user/repo-a',
+      description: 'stale snapshot',
+      pushedAt: '2026-01-01T00:00:00Z',
+      isArchived: false,
+      isPrivate: false,
+      isFork: false,
+      parent: null,
+      licenseInfo: null,
+    }])));
+    listChild.emit('close', 0);
+
+    const syncResult = await slowSync;
+    expect(syncResult.repos['example-user/repo-a'].isArchived).toBe(true);
+    expect(persistedRepos().repos['example-user/repo-a'].isArchived).toBe(true);
+  });
+
+  it('prevents a slow syncRepos for account A from overwriting a newer syncRepos for account B', async () => {
+    vi.stubEnv('GH_TOKEN', 'token-a');
+    seedAccount([]);
+
+    const listAChild = hangingChild();
+    const listAStarted = Promise.withResolvers();
+    mock.spawn.mockImplementation((_command, args, opts) => {
+      const token = opts?.env?.GH_TOKEN;
+      if (args[0] === 'api') {
+        return childReturning(token === 'token-b' ? 'account-b' : 'account-a');
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        if (args[2] === 'account-a') {
+          listAStarted.resolve();
+          return listAChild;
+        }
+        return childReturning(JSON.stringify([{
+          name: 'repo-b',
+          nameWithOwner: 'account-b/repo-b',
+          description: 'b repo',
+          pushedAt: '2026-01-02T00:00:00Z',
+          isArchived: false,
+          isPrivate: false,
+          isFork: false,
+          parent: null,
+          licenseInfo: null,
+        }]));
+      }
+      return childReturning('');
+    });
+
+    const syncA = syncRepos();
+    await listAStarted.promise;
+
+    // Switch to account-b and complete a newer sync while account-a's listing is still pending.
+    vi.stubEnv('GH_TOKEN', 'token-b');
+    const syncB = await syncRepos();
+    expect(syncB.githubUser).toBe('account-b');
+    expect(persistedRepos().githubUser).toBe('account-b');
+
+    // Now finish account-a's older listing; it must fail closed and leave account-b active.
+    listAChild.stdout.emit('data', Buffer.from(JSON.stringify([{
+      name: 'repo-a',
+      nameWithOwner: 'account-a/repo-a',
+      description: 'a repo',
+      pushedAt: '2026-01-01T00:00:00Z',
+      isArchived: false,
+      isPrivate: false,
+      isFork: false,
+      parent: null,
+      licenseInfo: null,
+    }])));
+    listAChild.emit('close', 0);
+
+    await expect(syncA).rejects.toMatchObject({
+      status: 409,
+      code: 'GITHUB_ACCOUNT_MISMATCH',
+    });
+    expect(persistedRepos().githubUser).toBe('account-b');
+    expect(persistedRepos().repos['account-b/repo-b']).toMatchObject({ fullName: 'account-b/repo-b' });
+    expect(persistedRepos().repos['account-a/repo-a']).toBeUndefined();
+  });
+
+  it('bounds total concurrent gh secret set subprocesses across multiple secret keys', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [
+        cachedRepo('repo-1', { managedSecrets: ['SECRET_A'] }),
+        cachedRepo('repo-2', { managedSecrets: ['SECRET_A'] }),
+        cachedRepo('repo-3', { managedSecrets: ['SECRET_A'] }),
+        cachedRepo('repo-4', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-5', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-6', { managedSecrets: ['SECRET_B'] }),
+      ],
+      {
+        SECRET_A: { hasValue: true },
+        SECRET_B: { hasValue: true },
+      },
+    );
+
+    const settings = { secrets: { SECRET_A: 'val-a', SECRET_B: 'val-b' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+
+    const pendingChildren = [];
+    let activePushes = 0;
+    let maxActivePushes = 0;
+    let totalSpawns = 0;
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        activePushes += 1;
+        totalSpawns += 1;
+        maxActivePushes = Math.max(maxActivePushes, activePushes);
+        pendingChildren.push(child);
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const syncA = syncSecretToRepos('SECRET_A');
+    const syncB = syncSecretToRepos('SECRET_B');
+
+    // Wait until the global semaphore fills to CONCURRENCY (3), then confirm a 4th does not spawn.
+    await vi.waitFor(() => expect(pendingChildren).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(activePushes).toBe(3);
+    expect(maxActivePushes).toBe(3);
+
+    // Drain each child one by one, verifying concurrency never exceeds 3 across both keys.
+    let completed = 0;
+    while (completed < 6) {
+      await vi.waitFor(() => expect(pendingChildren.length).toBeGreaterThan(0));
+      const child = pendingChildren.shift();
+      activePushes -= 1;
+      completed += 1;
+      child.emit('close', 0);
+      expect(maxActivePushes).toBeLessThanOrEqual(3);
+    }
+
+    await expect(Promise.all([syncA, syncB])).resolves.toEqual([
+      { synced: 3, failed: 0, errors: [], skipped: [] },
+      { synced: 3, failed: 0, errors: [], skipped: [] },
+    ]);
+    expect(totalSpawns).toBe(6);
+    expect(maxActivePushes).toBe(3);
+  });
+
+  it('cancels queued secret pushes after deleteSecret returns while the first three pushes are held', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [
+        cachedRepo('repo-1', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-2', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-3', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-4', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+        cachedRepo('repo-5', { managedSecrets: ['SECRET_A'], lastSecretSync: null }),
+      ],
+      { SECRET_A: { hasValue: true } },
+    );
+
+    let settings = { secrets: { SECRET_A: 'secret-val-a' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const dispatched = [];
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        dispatched.push({ repo: args[4], child });
+        return child;
+      }
+      return childReturning('');
+    });
+
+    const syncPromise = syncSecretToRepos('SECRET_A');
+
+    // Hold the first three in-flight pushes while repo-4 and repo-5 remain queued.
+    await vi.waitFor(() => expect(dispatched).toHaveLength(3));
+    expect(dispatched.map((d) => d.repo)).toEqual([
+      'example-user/repo-1',
+      'example-user/repo-2',
+      'example-user/repo-3',
+    ]);
+
+    // Delete the secret before releasing the first three slots.
+    const deleteResult = await deleteSecret('SECRET_A');
+    expect(deleteResult.name).toBe('SECRET_A');
+    expect(settings.secrets.SECRET_A).toBeUndefined();
+    expect(persistedRepos().secrets.SECRET_A).toBeUndefined();
+
+    // Release all three held pushes; queued repo-4 and repo-5 must cancel without spawning gh.
+    for (const entry of dispatched) {
+      entry.child.emit('close', 0);
+    }
+
+    await expect(syncPromise).resolves.toEqual({
+      synced: 3,
+      failed: 0,
+      errors: [],
+      skipped: [],
+      canceled: ['example-user/repo-4', 'example-user/repo-5'],
+    });
+    expect(dispatched).toHaveLength(3);
+    for (const repoName of ['repo-1', 'repo-2', 'repo-3', 'repo-4', 'repo-5']) {
+      expect(persistedRepos().repos[`example-user/${repoName}`].lastSecretSync).toBeNull();
+    }
+  });
+
+  it('cancels secret pushes waiting on the shared semaphore when deleted before acquiring a permit', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedAccount(
+      [
+        cachedRepo('repo-b1', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-b2', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-b3', { managedSecrets: ['SECRET_B'] }),
+        cachedRepo('repo-a1', { managedSecrets: ['SECRET_A'] }),
+        cachedRepo('repo-a2', { managedSecrets: ['SECRET_A'] }),
+      ],
+      {
+        SECRET_A: { hasValue: true },
+        SECRET_B: { hasValue: true },
+      },
+    );
+
+    let settings = { secrets: { SECRET_A: 'val-a', SECRET_B: 'val-b' } };
+    mock.getSettings.mockImplementation(async () => structuredClone(settings));
+    mock.updateSettingsWith.mockImplementation(async (mutate) => {
+      settings = await mutate(structuredClone(settings));
+      return settings;
+    });
+
+    const dispatchedB = [];
+    const dispatchedA = [];
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] === 'api') return childReturning('example-user');
+      if (args[0] === 'secret') {
+        const child = hangingChild();
+        if (args[2] === 'SECRET_B') dispatchedB.push(child);
+        if (args[2] === 'SECRET_A') dispatchedA.push(child);
+        return child;
+      }
+      return childReturning('');
+    });
+
+    // Occupy all 3 global semaphore permits with SECRET_B first.
+    const syncB = syncSecretToRepos('SECRET_B');
+    await vi.waitFor(() => expect(dispatchedB).toHaveLength(3));
+
+    // Start SECRET_A so its tasks snapshot value/targets and queue behind the semaphore permits.
+    const syncA = syncSecretToRepos('SECRET_A');
+    await vi.waitFor(() => expect(mock.getSettings).toHaveBeenCalledTimes(2));
+    // Yield a macrotask so SECRET_A's tasks enter withSecretPushSlot's waiter queue.
+    await new Promise((r) => setTimeout(r, 15));
+    expect(dispatchedA).toHaveLength(0);
+
+    // Delete SECRET_A while its tasks are waiting on the semaphore, then release SECRET_B's permits.
+    await deleteSecret('SECRET_A');
+    for (const child of dispatchedB) {
+      child.emit('close', 0);
+    }
+
+    const [resA, resB] = await Promise.all([syncA, syncB]);
+    expect(dispatchedA).toHaveLength(0);
+    expect(resA).toEqual({
+      synced: 0,
+      failed: 0,
+      errors: [],
+      skipped: [],
+      canceled: ['example-user/repo-a1', 'example-user/repo-a2'],
+    });
+    expect(resB).toEqual({ synced: 3, failed: 0, errors: [], skipped: [] });
+  });
+});
