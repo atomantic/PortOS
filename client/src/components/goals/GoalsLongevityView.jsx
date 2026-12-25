@@ -4,6 +4,7 @@ import { Activity, Clock, Plus } from '../icons';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import LoadFailedState from '../ui/LoadFailedState';
+import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
@@ -15,9 +16,15 @@ import {
 } from '../../services/apiGoals.js';
 import { GOALS_LIST_PATH, GOALS_NEW_PATH } from './goalConstants';
 
+const toReadError = (reason) => (
+  reason instanceof Error ? reason : { message: typeof reason === 'string' ? reason : '' }
+);
+
 export default function GoalsLongevityView({ onRefresh }) {
   const [goalsData, setGoalsData] = useState(null);
   const [longevity, setLongevity] = useState(null);
+  const [longevityError, setLongevityError] = useState(null);
+  const [retryingLongevity, setRetryingLongevity] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [showBirthDate, setShowBirthDate] = useState(false);
@@ -28,29 +35,57 @@ export default function GoalsLongevityView({ onRefresh }) {
   // The stored date last copied into the input, so a refresh keeps a typed draft.
   const storedBirthDate = useRef('');
   // A slower earlier read must not overwrite a newer one.
-  const loadSeq = useRef(0);
+  const goalsLoadSeq = useRef(0);
+  const longevityLoadSeq = useRef(0);
 
   const loadData = useCallback(async ({ background = false } = {}) => {
-    const options = background ? { silent: true } : undefined;
-    const seq = ++loadSeq.current;
+    const goalsOptions = background ? { silent: true } : undefined;
+    const gSeq = ++goalsLoadSeq.current;
+    const lSeq = ++longevityLoadSeq.current;
     const [goalsResult, longevityResult] = await Promise.allSettled([
-      getGoals(options),
-      getLongevity(options),
+      getGoals(goalsOptions),
+      // Longevity read failures render inline via ListLoadError.
+      getLongevity({ silent: true }),
     ]);
-    if (seq !== loadSeq.current) return;
-    // A failed background refresh keeps the view already on screen.
-    if (!background) setLoadFailed(goalsResult.status === 'rejected');
-    if (goalsResult.status === 'fulfilled') {
-      setGoalsData(goalsResult.value);
-      if (background) setLoadFailed(false);
-      const stored = goalsResult.value?.birthDate || '';
-      if (stored !== storedBirthDate.current) {
-        storedBirthDate.current = stored;
-        setBirthDateInput(stored);
+    if (gSeq === goalsLoadSeq.current) {
+      // A failed background refresh keeps the view already on screen.
+      if (!background) setLoadFailed(goalsResult.status === 'rejected');
+      if (goalsResult.status === 'fulfilled') {
+        setGoalsData(goalsResult.value);
+        if (background) setLoadFailed(false);
+        const stored = goalsResult.value?.birthDate || '';
+        if (stored !== storedBirthDate.current) {
+          storedBirthDate.current = stored;
+          setBirthDateInput(stored);
+        }
       }
+      setLoading(false);
     }
-    if (longevityResult.status === 'fulfilled') setLongevity(longevityResult.value);
-    setLoading(false);
+    if (lSeq === longevityLoadSeq.current) {
+      if (longevityResult.status === 'fulfilled') {
+        setLongevity(longevityResult.value);
+        setLongevityError(null);
+      } else {
+        setLongevityError(toReadError(longevityResult.reason));
+      }
+      setRetryingLongevity(false);
+    }
+  }, []);
+
+  const retryLongevity = useCallback(async () => {
+    const lSeq = ++longevityLoadSeq.current;
+    setRetryingLongevity(true);
+    try {
+      const data = await getLongevity({ silent: true });
+      if (lSeq !== longevityLoadSeq.current) return;
+      setLongevity(data);
+      setLongevityError(null);
+    } catch (err) {
+      if (lSeq !== longevityLoadSeq.current) return;
+      setLongevityError(toReadError(err));
+    } finally {
+      if (lSeq === longevityLoadSeq.current) setRetryingLongevity(false);
+    }
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
@@ -133,7 +168,7 @@ export default function GoalsLongevityView({ onRefresh }) {
               <h2 className="font-medium text-port-text">Life Expectancy</h2>
             </div>
             <div className="flex flex-wrap gap-2">
-              {hasBirthDate && (
+              {hasBirthDate && !longevityError && (
                 <button
                   type="button"
                   onClick={handleDeriveLongevity}
@@ -185,14 +220,47 @@ export default function GoalsLongevityView({ onRefresh }) {
             </div>
           )}
 
+          {longevityError && hasLongevity && (
+            <ListLoadError
+              verb="refresh"
+              what="life expectancy estimate; showing last loaded values"
+              error={longevityError}
+              onRetry={retryLongevity}
+              retrying={retryingLongevity}
+              className="mb-3"
+            />
+          )}
+
           {goalsData?.birthDateUnreadable ? (
-            <p className="text-sm text-port-warning">
-              MortalLoom sync is on but its store could not be read, so your birth date is unknown right now.
-            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-port-warning">
+                MortalLoom sync is on but its store could not be read, so your birth date is unknown right now.
+              </p>
+              {longevityError && !hasLongevity && (
+                <ListLoadError
+                  verb="load"
+                  what="life expectancy estimate"
+                  error={longevityError}
+                  onRetry={retryLongevity}
+                  retrying={retryingLongevity}
+                />
+              )}
+            </div>
           ) : !hasBirthDate ? (
-            <p className="text-sm text-port-text-muted">
-              Set your birth date to enable mortality-aware goal urgency scoring. Your genome longevity and cardiovascular markers will adjust your estimated life expectancy.
-            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-port-text-muted">
+                Set your birth date to enable mortality-aware goal urgency scoring. Your genome longevity and cardiovascular markers will adjust your estimated life expectancy.
+              </p>
+              {longevityError && !hasLongevity && (
+                <ListLoadError
+                  verb="load"
+                  what="life expectancy estimate"
+                  error={longevityError}
+                  onRetry={retryLongevity}
+                  retrying={retryingLongevity}
+                />
+              )}
+            </div>
           ) : hasLongevity ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-port-bg rounded-lg p-3 text-center">
@@ -241,6 +309,14 @@ export default function GoalsLongevityView({ onRefresh }) {
                 </>
               )}
             </div>
+          ) : longevityError ? (
+            <ListLoadError
+              verb="load"
+              what="life expectancy estimate"
+              error={longevityError}
+              onRetry={retryLongevity}
+              retrying={retryingLongevity}
+            />
           ) : (
             <div className="flex items-center gap-2 text-sm text-port-text-muted">
               <Clock className="w-4 h-4" />
