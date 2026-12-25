@@ -104,6 +104,7 @@ export default function HumanoidAvatarEditor() {
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [backend, setBackend] = useState('auto');
+  const backendOfAvatar = (avatar) => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
   const [lastFeedback, setLastFeedback] = useState('');
@@ -135,14 +136,16 @@ export default function HumanoidAvatarEditor() {
         selectedIdRef.current = loadedAvatars[0].id;
         setSelectedId(loadedAvatars[0].id);
         replaceDraft(loadedAvatars[0].spec);
+        setBackend(backendOfAvatar(loadedAvatars[0]));
       } else if (presetsRes?.presets?.length) {
         // Seed a first avatar from the first preset so the user lands on a live 3D character.
         const initialPreset = presetsRes.presets.find((p) => p.spec?.style === 'realistic') || presetsRes.presets[0];
-        const created = await createHumanoidAvatar({ spec: initialPreset.spec, backend: 'auto' }, { silent: true });
+        const created = await createHumanoidAvatar({ spec: initialPreset.spec, backend: 'auto', allowDownload: false }, { silent: true });
         setAvatars([created.avatar]);
         selectedIdRef.current = created.avatar.id;
         setSelectedId(created.avatar.id);
         replaceDraft(created.avatar.spec);
+        setBackend(backendOfAvatar(created.avatar));
       }
     } catch (err) {
       toast.error(err?.message || 'Failed to load humanoid avatars');
@@ -169,6 +172,7 @@ export default function HumanoidAvatarEditor() {
     selectedIdRef.current = avatar.id;
     setSelectedId(avatar.id);
     replaceDraft(avatar.spec);
+    setBackend(backendOfAvatar(avatar));
     setDirty(false);
     setLastFeedback('');
   };
@@ -207,6 +211,7 @@ export default function HumanoidAvatarEditor() {
       const res = await updateHumanoidAvatar(avatarId, { spec: specToSave, backend }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, specToSave, res.avatar.spec);
+      setBackend(backendOfAvatar(res.avatar));
       toast.success(isMetaHuman ? 'Saved avatar details' : 'Rebuilt rigged humanoid GLB');
     } catch (err) {
       toast.error(err?.message || 'Failed to rebuild avatar');

@@ -58,9 +58,44 @@ function withModelUrl(record) {
   };
 }
 
-async function buildAndPersist(record, { dataDir = defaultAvatarsDir(), backend = 'auto', mhrAssetsDir, allowDownload } = {}) {
+function geometrySpecFingerprint(spec) {
+  const s = normalizeAvatarSpec(spec);
+  return JSON.stringify({
+    style: s.style,
+    body: s.body,
+    face: s.face,
+    skin: s.skin,
+    hair: s.hair,
+    outfit: s.outfit,
+  });
+}
+
+async function glbExists(glbPath) {
+  try {
+    const info = await stat(glbPath);
+    return info.isFile() && info.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function buildAndPersist(
+  record,
+  {
+    dataDir = defaultAvatarsDir(),
+    backend = 'auto',
+    mhrAssetsDir,
+    allowDownload,
+    allowFallback = true,
+  } = {},
+) {
   const chosenBackend = AVATAR_BACKENDS.includes(backend) ? backend : 'auto';
-  const built = await buildHumanoidAvatarGlb(record.spec, { backend: chosenBackend, mhrAssetsDir, allowDownload });
+  const built = await buildHumanoidAvatarGlb(record.spec, {
+    backend: chosenBackend,
+    mhrAssetsDir,
+    allowDownload,
+    allowFallback,
+  });
   const { dir, recordPath, glbPath } = avatarPaths(record.id, dataDir);
   await ensureDir(dir);
   await atomicWrite(glbPath, Buffer.from(built.glb));
@@ -68,6 +103,7 @@ async function buildAndPersist(record, { dataDir = defaultAvatarsDir(), backend 
     ...record,
     build: {
       backend: built.backendUsed,
+      requestedBackend: chosenBackend,
       license: built.license,
       skeleton: built.skeleton,
       boneCount: built.boneCount,
@@ -75,6 +111,9 @@ async function buildAndPersist(record, { dataDir = defaultAvatarsDir(), backend 
       portraitCamera: built.portraitCamera,
       byteLength: built.byteLength,
       builtAt: new Date().toISOString(),
+      ...(built.fallbackFrom
+        ? { fallbackFrom: built.fallbackFrom, fallbackReason: built.fallbackReason || 'MHR assets unavailable' }
+        : {}),
     },
   };
   await atomicWrite(recordPath, JSON.stringify(updated, null, 2));
@@ -170,7 +209,7 @@ export async function attachHumanoidAvatarToCast(
 }
 
 export async function createHumanoidAvatar(
-  { spec = {}, instructions = null, castIngredientId = null, attachToCast = false, backend = 'auto' } = {},
+  { spec = {}, instructions = null, castIngredientId = null, attachToCast = false, backend = 'auto', allowDownload: bodyAllowDownload } = {},
   { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
 ) {
   let mergedSpec = normalizeAvatarSpec(spec);
@@ -197,7 +236,14 @@ export async function createHumanoidAvatar(
     updatedAt: now,
   };
 
-  const { record } = await buildAndPersist(baseRecord, { dataDir, backend });
+  const effectiveAllowDownload = allowDownload !== undefined ? allowDownload : bodyAllowDownload;
+  const { record } = await buildAndPersist(baseRecord, {
+    dataDir,
+    backend,
+    mhrAssetsDir,
+    allowDownload: effectiveAllowDownload,
+    allowFallback: true,
+  });
 
   let attachedMedia = null;
   if (attachToCast && record.spec.castIngredientId) {
@@ -412,7 +458,7 @@ export async function importMetaHumanAvatar(
 
 export async function updateHumanoidAvatar(
   id,
-  { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = 'auto' } = {},
+  { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = undefined, allowDownload: bodyAllowDownload } = {},
   { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
 ) {
   const existing = await getHumanoidAvatar(id, { dataDir });
@@ -449,6 +495,10 @@ export async function updateHumanoidAvatar(
     nextSpec = mergeAvatarSpec(nextSpec, { castIngredientId });
   }
 
+  const prevRequested = existing.build?.requestedBackend || existing.build?.backend || 'auto';
+  const chosenBackend = backend !== undefined && AVATAR_BACKENDS.includes(backend) ? backend : prevRequested;
+  const effectiveAllowDownload = allowDownload !== undefined ? allowDownload : bodyAllowDownload;
+
   const nextRecord = {
     ...existing,
     spec: nextSpec,
@@ -457,13 +507,27 @@ export async function updateHumanoidAvatar(
   };
   delete nextRecord.modelUrl;
 
+  const { recordPath, glbPath } = avatarPaths(id, dataDir);
+  const geometryUnchanged = geometrySpecFingerprint(existing.spec) === geometrySpecFingerprint(nextSpec);
+  const backendUnchanged = chosenBackend === prevRequested;
+  const retryingFallbackDownload = Boolean(existing.build?.fallbackFrom) && effectiveAllowDownload === true;
+
   let record;
-  if (isMetaHuman) {
-    const { recordPath } = avatarPaths(id, dataDir);
+  if (isMetaHuman || (geometryUnchanged && backendUnchanged && !retryingFallbackDownload && (await glbExists(glbPath)))) {
+    // Imported MetaHuman GLBs and metadata-only edits keep the existing GLB intact.
     await atomicWrite(recordPath, JSON.stringify(nextRecord, null, 2));
     record = withModelUrl(nextRecord);
   } else {
-    ({ record } = await buildAndPersist(nextRecord, { dataDir, backend }));
+    // Never silently downgrade an existing MHR avatar to procedural on an offline edit.
+    const allowFallback = existing.build?.backend !== 'mhr' && chosenBackend === 'auto';
+    const built = await buildAndPersist(nextRecord, {
+      dataDir,
+      backend: chosenBackend,
+      mhrAssetsDir,
+      allowDownload: effectiveAllowDownload,
+      allowFallback,
+    });
+    record = built.record;
   }
 
   let attachedMedia = null;
