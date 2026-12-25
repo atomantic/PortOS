@@ -60,9 +60,10 @@ disabled and constructs the clients without linking or sending messages.
 
 ### Read Persistent Mind wake evidence for a CoS audit
 
-Run `node scripts/mind-wake-audit.js '<previous-audit-cursor>' --max-wakes 10`
-from the PortOS checkout. The optional count defaults to 10 and selects the oldest
-unreviewed wakes first. The result includes the last reviewed wake ID and end
+Run `node scripts/mind-wake-audit.js '<previous-audit-cursor>' --max-wakes 60`
+from the PortOS checkout. The optional count defaults to 60 (covering a full day
+at the default 30-minute Persistent Mind wake cadence with headroom) and selects
+the oldest unreviewed wakes first. The result includes the last reviewed wake ID and end
 time; the checkpoint never crosses an unreviewed wake, so backlog carries over.
 Use an authenticated local PortOS agent connection. The cursor is the exact
 `sequence:eventId` of the last reviewed trajectory event. To bootstrap, read the retained tail with

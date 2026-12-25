@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { collectMindWakeAudit } from './mind-wake-audit.js';
+import { collectMindWakeAudit, DEFAULT_MAX_WAKES } from './mind-wake-audit.js';
 
 const event = (sequence, kind, turnId, data = {}) => ({
   sequence, eventId: `event-${sequence}`, kind, turnId, at: new Date(sequence * 1000).toISOString(), data,
@@ -42,20 +42,31 @@ it('covers a paused wake followed by a completed wake', async () => {
   });
 });
 
-it('audits at most ten wakes by default and resumes with the oldest unreviewed wake', async () => {
-  const events = Array.from({ length: 12 }, (_, i) => [
+it('audits at most DEFAULT_MAX_WAKES (60) wakes by default and resumes with the oldest unreviewed wake', async () => {
+  expect(DEFAULT_MAX_WAKES).toBe(60);
+  const total = DEFAULT_MAX_WAKES + 2;
+  const events = Array.from({ length: total }, (_, i) => [
     event(2 + i * 2, 'mind.wake', `wake-${i}`),
     event(3 + i * 2, 'mind.turn.completed', `wake-${i}`),
   ]).flat();
   const getPage = async (cursor) => ({ events: events.filter(row => row.sequence > Number(cursor.split(':')[0])) });
   const first = await collectMindWakeAudit(getPage, { cursor: '1:event-1' });
-  expect(first).toMatchObject({ coverage: 'partial-progress', batchLimitReached: true, checkpoint: '21:event-21',
-    lastReviewedWake: { turnId: 'wake-9', endedAt: new Date(21000).toISOString() } });
-  expect(first.wakes).toHaveLength(10);
+  const lastInFirstBatchSeq = 1 + DEFAULT_MAX_WAKES * 2;
+  expect(first).toMatchObject({
+    coverage: 'partial-progress',
+    batchLimitReached: true,
+    checkpoint: `${lastInFirstBatchSeq}:event-${lastInFirstBatchSeq}`,
+    lastReviewedWake: { turnId: `wake-${DEFAULT_MAX_WAKES - 1}`, endedAt: new Date(lastInFirstBatchSeq * 1000).toISOString() },
+  });
+  expect(first.wakes).toHaveLength(DEFAULT_MAX_WAKES);
   const second = await collectMindWakeAudit(getPage, { cursor: first.checkpoint, maxWakes: 1 });
-  expect(second).toMatchObject({ coverage: 'partial-progress', checkpoint: '23:event-23', wakes: [{ turnId: 'wake-10' }] });
+  expect(second).toMatchObject({
+    coverage: 'partial-progress',
+    checkpoint: `${lastInFirstBatchSeq + 2}:event-${lastInFirstBatchSeq + 2}`,
+    wakes: [{ turnId: `wake-${DEFAULT_MAX_WAKES}` }],
+  });
   const third = await collectMindWakeAudit(getPage, { cursor: second.checkpoint, maxWakes: 1 });
-  expect(third).toMatchObject({ coverage: 'complete', batchLimitReached: false, wakes: [{ turnId: 'wake-11' }] });
+  expect(third).toMatchObject({ coverage: 'complete', batchLimitReached: false, wakes: [{ turnId: `wake-${DEFAULT_MAX_WAKES + 1}` }] });
 });
 
 it('does not advance across a counted wake whose final receipt is still missing', async () => {
