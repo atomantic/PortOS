@@ -6,7 +6,7 @@
     "properties": {
       "families": {
         "minItems": 1,
-        "maxItems": 7,
+        "maxItems": 8,
         "type": "array",
         "items": {
           "type": "string",
@@ -17,7 +17,8 @@
             "mind",
             "eidoverse",
             "recipes",
-            "voice"
+            "voice",
+            "commissions"
           ]
         }
       }

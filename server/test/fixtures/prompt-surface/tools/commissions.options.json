@@ -1,0 +1,10 @@
+{
+  "name": "commissions.options",
+  "description": "Inspect this install's allowed creative commission render backends, installed local image/video models, supported abilities/generation keys, sketch writer readiness, and Creative autonomy/budget status.",
+  "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

@@ -40,6 +40,7 @@ import {
 import { scrubEphemeralSecrets, scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
 import { loadState, saveState, withStateLock } from './cosState.js';
 import { continuityAdapterHandlers, continuityTools } from './tools/continuityTools.js';
+import { commissionAdapterHandlers, commissionTools } from './tools/commissionTools.js';
 import { xSavedAdapterHandlers, xSavedTools } from './tools/xSavedTools.js';
 import { mindMediaAdapterHandlers, mindMediaTools } from './tools/mindMediaTools.js';
 import { decideAdapterHandlers, decideTool } from './tools/decideTools.js';
@@ -124,6 +125,7 @@ const staticToolCatalog = [
   ...browserVaultTools,
   maintenanceRefreshTool,
   ...eidoverseTools,
+  ...commissionTools,
   ...continuityTools,
   ...xSavedTools,
   ...mindMediaTools,
@@ -184,6 +186,7 @@ const familyForTool = (tool) => {
   if (tool.recipe || tool.adapter?.kind === 'recipe-management' || tool.adapter?.kind === 'recipe') return 'recipes';
   if (tool.adapter?.kind === 'voice-tool') return 'voice';
   if (tool.name.startsWith('eidoverse.')) return 'eidoverse';
+  if (tool.name.startsWith('commissions.')) return 'commissions';
   return MIND_FAMILY_BY_TOOL_NAME[tool.name] || null;
 };
 
@@ -202,6 +205,7 @@ const normalizeToolCapabilities = (raw) => ({
   ...normalizePortosSemanticToolGrants(raw),
   delegateSandbox: raw?.delegateSandbox === true,
   createTasks: raw?.createTasks === true,
+  manageCreativeCommissions: raw?.manageCreativeCommissions === true,
   fileIssues: raw?.fileIssues === true,
   auditReports: raw?.auditReports === true,
   repairManagedMkserve: raw?.repairManagedMkserve === true,
@@ -584,6 +588,7 @@ const toggleToolFamilies = async (tool, args, context, authority) => {
 // Each handler is (tool, args, context, authority) => result.
 const ADAPTER_HANDLERS = {
   ...eidoverseAdapterHandlers,
+  ...commissionAdapterHandlers,
   ...mindAdapterHandlers,
   ...voiceAdapterHandlers,
   ...workspaceAdapterHandlers,

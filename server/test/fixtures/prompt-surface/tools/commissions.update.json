@@ -1,0 +1,549 @@
+{
+  "name": "commissions.update",
+  "description": "Edit an existing creative commission job by id (name, brief, schedule, generation, sketchSet, assignment, feedbackWindow, or enabled). Setting enabled to false pauses the commission and stops scheduled runs plus any in-flight Creative Director projects or queued sketch renders.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "targetAbility": {
+        "type": "string",
+        "enum": [
+          "video",
+          "image",
+          "music",
+          "music-video",
+          "series"
+        ]
+      },
+      "brief": {
+        "type": "object",
+        "properties": {
+          "intent": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "genre": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "styleSpec": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "constraints": {
+            "type": "object",
+            "properties": {
+              "universeId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "seriesId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "moodBoardId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "seedRefs": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "musicTaste": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "digital-twin"
+                  },
+                  "window": {
+                    "type": "string",
+                    "enum": [
+                      "week",
+                      "month"
+                    ]
+                  },
+                  "anchorCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "explorationPercent": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "musicEngineId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "musicModelId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "schedule": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DAILY",
+              "WEEKLY",
+              "CUSTOM",
+              "RECURRENCE"
+            ]
+          },
+          "atLocalTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weekdaysOnly": {
+            "type": "boolean"
+          },
+          "cron": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "recurrence": {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly-date",
+                  "monthly-weekday",
+                  "custom"
+                ]
+              },
+              "interval": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+              },
+              "weekdays": {
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                }
+              },
+              "weekday": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "dayOfMonth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31
+              },
+              "ordinal": {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "last"
+                ]
+              },
+              "anchorDate": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "cron": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "frequency"
+            ],
+            "additionalProperties": false
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "generation": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "standard",
+              "high"
+            ]
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ]
+          },
+          "targetDurationSeconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600
+          },
+          "durationMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual"
+            ]
+          },
+          "imageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "lengthSeconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600
+          },
+          "episodeCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "imageMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local",
+              "codex",
+              "grok",
+              "agy",
+              "fal",
+              "runway",
+              "gemini",
+              "higgsfield",
+              "google",
+              "external"
+            ]
+          },
+          "videoMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local",
+              "grok",
+              "fal",
+              "reactor",
+              "runway",
+              "gemini",
+              "higgsfield",
+              "google",
+              "vivix"
+            ]
+          },
+          "imageModelId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "videoModelId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sketchSet": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "clip": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "synth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "text": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              }
+            },
+            "additionalProperties": false
+          },
+          "imageMode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "codex",
+              "grok",
+              "agy",
+              "fal",
+              "runway",
+              "gemini",
+              "higgsfield",
+              "google",
+              "external"
+            ]
+          },
+          "clipMode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "grok",
+              "fal",
+              "reactor",
+              "runway",
+              "gemini",
+              "higgsfield",
+              "google",
+              "vivix"
+            ]
+          },
+          "sources": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "board",
+                "mashup",
+                "idea",
+                "unfinished"
+              ]
+            }
+          },
+          "explorePercent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "notes": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        },
+        "required": [
+          "counts"
+        ],
+        "additionalProperties": false
+      },
+      "assignment": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max",
+                  "ultra"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "feedbackWindow": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 50
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "write"
+}

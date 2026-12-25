@@ -1,0 +1,19 @@
+{
+  "name": "commissions.read",
+  "description": "Inspect one creative commission job by id, including its brief, schedule, generation settings, sketchSet, provider assignment, and bounded recent runs and feedback.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

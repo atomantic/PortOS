@@ -23,12 +23,12 @@ import {
   TOOL_ACTIVATION_LIMITS,
 } from './persistentMindToolActivation.js';
 
-export const PERSISTENT_MIND_CAPABILITIES_SCHEMA_VERSION = 15;
+export const PERSISTENT_MIND_CAPABILITIES_SCHEMA_VERSION = 16;
 // Every wire version this server still accepts on input. Installs upgrade on
 // their own schedule, so a browser bundle (or a route caller) pinned at an
 // older version must keep being able to toggle the grants it already knows
 // about; normalization always writes the current version forward.
-const ACCEPTED_CAPABILITIES_SCHEMA_VERSIONS = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+const ACCEPTED_CAPABILITIES_SCHEMA_VERSIONS = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
 export const PERSISTENT_MIND_TASK_MODEL_ALLOWLIST_LIMITS = Object.freeze({
   MAX_ENTRIES: 200,
@@ -107,6 +107,20 @@ export const PERSISTENT_MIND_TOOL_CATALOG = Object.freeze([
       'Configured app, provider, model, effort, mode, and completion policy are re-validated before queueing',
       'Implementation work runs through the normal isolated-worktree, autonomy, budget, review, CI, and PR gates',
       'Plan & File Issue requests use the existing issue-only planning contract',
+    ],
+  }),
+  Object.freeze({
+    id: 'commissions.manage',
+    capability: 'manageCreativeCommissions',
+    name: 'Manage creative commissions',
+    description: 'List, inspect, create, edit, pause, resume, delete, and trigger creative commission jobs on this install through the normal scheduler and delivery gates.',
+    kind: 'semantic-tools',
+    defaultEnabled: false,
+    guardrails: [
+      'Applies only to creative commission jobs on this install — no raw HTTP routes, shell, filesystem, or external publication',
+      'Mind-created commissions default to local render backends; auto and hosted/metered backends require explicit allow approval in Mind Media Policy, and hosted music engines are refused',
+      'Optional cognitive provider assignments require an enabled provider and honor the configured task model allowlist',
+      'Manual runs execute through the normal Creative autonomy mode and daily CoS budget gates; pausing or deleting stops scheduled runs and in-flight work',
     ],
   }),
   Object.freeze({
@@ -287,6 +301,7 @@ export const persistentMindCapabilitiesSchema = portosSemanticToolGrantsSchema.e
   delegateSandbox: z.boolean().optional(),
   sandboxDelegation: sandboxDelegationConfigSchema.optional(),
   createTasks: z.boolean().optional(),
+  manageCreativeCommissions: z.boolean().optional(),
   fileIssues: z.boolean().optional(),
   auditReports: z.boolean().optional(),
   repairManagedMkserve: z.boolean().optional(),
@@ -377,6 +392,7 @@ export function createDefaultPersistentMindCapabilities() {
     delegateSandbox: false,
     sandboxDelegation: { workers: [], evaluator: null },
     createTasks: false,
+    manageCreativeCommissions: false,
     fileIssues: false,
     auditReports: false,
     repairManagedMkserve: false,
@@ -446,6 +462,7 @@ export function normalizePersistentMindCapabilities(raw) {
     delegateSandbox: source.delegateSandbox === true,
     sandboxDelegation: normalizeSandboxDelegationConfig(source.sandboxDelegation),
     createTasks: source.createTasks === true,
+    manageCreativeCommissions: source.manageCreativeCommissions === true,
     fileIssues: source.fileIssues === true,
     auditReports: source.auditReports === true,
     repairManagedMkserve: source.repairManagedMkserve === true,

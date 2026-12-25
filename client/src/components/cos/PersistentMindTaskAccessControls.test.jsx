@@ -21,4 +21,22 @@ describe('PersistentMindTaskAccessControls', () => {
       createTasks: true, promoteEidoverseFoundations: true, installEidoverseControllers: true,
     });
   });
+
+  it('toggles creative commission management with a narrow capability patch', async () => {
+    updateCosConfig.mockResolvedValue({ persistentMindCapabilities: { manageCreativeCommissions: true } });
+    const onSaved = vi.fn();
+    render(
+      <MemoryRouter>
+        <PersistentMindTaskAccessControls capabilities={{ schemaVersion: 16, manageCreativeCommissions: false }} onSaved={onSaved} />
+      </MemoryRouter>,
+    );
+    const checkbox = screen.getByLabelText(/Allow mind to manage creative commissions/);
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(updateCosConfig).toHaveBeenCalledWith(
+      { persistentMindCapabilities: { manageCreativeCommissions: true } },
+      { silent: true },
+    ));
+    expect(onSaved).toHaveBeenCalledWith({ manageCreativeCommissions: true });
+  });
 });
