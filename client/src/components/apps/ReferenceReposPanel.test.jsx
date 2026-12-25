@@ -198,3 +198,40 @@ describe('ReferenceReposPanel batched backlog', () => {
     expect(screen.queryByRole('button', { name: /mark reviewed/i })).not.toBeInTheDocument();
   });
 });
+
+describe('ReferenceReposPanel tracker destination copy', () => {
+  it('describes GitHub proposals without PLAN.md slug prefixes', async () => {
+    api.getAppWorkTracker.mockResolvedValue({ resolved: 'github' });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals as GitHub issues \(labeled reference-watch\)/);
+    expect(summary).not.toHaveTextContent(/\[ref-watch-…\]/);
+  });
+
+  it('describes PLAN.md proposals with one slug-tagged prefix', async () => {
+    api.getAppWorkTracker.mockResolvedValue({ resolved: 'plan' });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals as slug-tagged \[ref-watch-…\] checklist items in PLAN\.md/);
+    expect(summary.textContent.match(/\[ref-watch-…\]/g)).toHaveLength(1);
+  });
+
+  it('describes JIRA proposals including the PLAN.md fallback', async () => {
+    api.getAppWorkTracker.mockResolvedValue({ resolved: 'jira' });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals as JIRA tickets \(labeled reference-watch\) for the claim-issue-jira flow to pick up, or slug-tagged \[ref-watch-…\] items in PLAN\.md for \/claim \/ plan-task if JIRA credentials are unavailable/);
+  });
+
+  it('uses neutral destination wording when the work tracker is unavailable', async () => {
+    api.getAppWorkTracker.mockRejectedValueOnce(new Error('offline'));
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals in this app’s configured work tracker/);
+    expect(summary).not.toHaveTextContent(/PLAN\.md/);
+  });
+});

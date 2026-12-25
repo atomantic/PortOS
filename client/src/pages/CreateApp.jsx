@@ -592,11 +592,11 @@ export default function CreateApp() {
                 <p className="text-sm text-white flex items-center gap-2">
                   <Wrench size={14} aria-hidden="true" /> Standardize PM2 config
                 </p>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-port-text-muted">
                   Writes an <code className="bg-port-bg px-1 rounded">ecosystem.config.cjs</code> into this
                   project and moves its ports there (a git backup branch is created first). Only do this for
                   apps you want PortOS to run under PM2 — skip it for Docker stacks, static sites, or anything
-                  you start another way. You can run it later from the Apps list.
+                  you start another way. You can run it later from the app’s Overview tab.
                 </p>
                 <label htmlFor="overwrite-ecosystem" className="flex items-start gap-2 text-xs text-gray-400">
                   <input

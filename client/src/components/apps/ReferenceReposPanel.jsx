@@ -41,13 +41,15 @@ const newCountLabel = (snapshot) => (snapshot.truncated
 function refWatchDestination(tracker) {
   switch (tracker) {
     case 'github':
-      return (<><code>[ref-watch-…]</code> GitHub issues (labeled <code>reference-watch</code>) for <code>/claim --issues</code> to pick up</>);
+      return (<>proposals as GitHub issues (labeled <code>reference-watch</code>) for <code>/claim --issues</code> to pick up</>);
     case 'gitlab':
-      return (<><code>[ref-watch-…]</code> GitLab issues (labeled <code>reference-watch</code>) for <code>/claim --issues</code> to pick up</>);
+      return (<>proposals as GitLab issues (labeled <code>reference-watch</code>) for <code>/claim --issues</code> to pick up</>);
     case 'jira':
-      return (<><code>[ref-watch-…]</code> JIRA tickets for the <code>claim-issue-jira</code> flow to pick up</>);
+      return (<>proposals as JIRA tickets (labeled <code>reference-watch</code>) for the <code>claim-issue-jira</code> flow to pick up, or slug-tagged <code>[ref-watch-…]</code> items in <code>PLAN.md</code> for <code>/claim</code> / <code>plan-task</code> if JIRA credentials are unavailable</>);
+    case 'plan':
+      return (<>proposals as slug-tagged <code>[ref-watch-…]</code> checklist items in <code>PLAN.md</code> for <code>/claim</code> / <code>plan-task</code> to pick up</>);
     default:
-      return (<><code>[ref-watch-…]</code> checklist items in <code>PLAN.md</code> for <code>/claim</code> / <code>plan-task</code> to pick up</>);
+      return (<>proposals in this app’s configured work tracker</>);
   }
 }
 
@@ -233,8 +235,8 @@ export default function ReferenceReposPanel({ appId, appName }) {
             <GitBranch size={14} /> Reference Repos
             {refreshing && <RefreshCw size={11} className="animate-spin text-gray-500" />}
           </h2>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Upstream repos {appName} watches for clean-room reimplementation. The <code className="text-port-accent">reference-watch</code> task runs on demand unless you schedule it in <Link to={`/apps/${encodeURIComponent(appId)}/automation`} className="text-port-accent hover:underline">Automation</Link>. Each run fetches each one, runs a security screen, and — for adoption-worthy commits — records slug-tagged <code>[ref-watch-…]</code> proposals in {refWatchDestination(workTracker)}. No source-code edits, no separate review file.
+          <p className="text-xs text-port-text-muted mt-0.5">
+            Upstream repos {appName} watches for clean-room reimplementation. The <code className="text-port-accent">reference-watch</code> task runs on demand unless you schedule it in <Link to={`/apps/${encodeURIComponent(appId)}/automation`} className="text-port-accent hover:underline">Automation</Link>. Each run fetches each one, runs a security screen, and — for adoption-worthy commits — records {refWatchDestination(workTracker)}. No source-code edits, no separate review file.
           </p>
         </div>
         <button
