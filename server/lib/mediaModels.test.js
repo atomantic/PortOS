@@ -287,12 +287,28 @@ describe('mediaModels registry', () => {
     expect(sulphur).toMatchObject({
       runtime: 'ltx2', ltxPipeline: 'distilled', steps: 8, guidance: 1,
       repo: 'MLXBits/sulphur-2-distill-mlx-q4', revision: 'd210a0937cac3464ef80c74806e886beddf19a8e',
-      supportedModes: ['text'], samplerLocked: true, supportsNegativePrompt: false,
+      supportedModes: ['text', 'image'], samplerLocked: true, supportsNegativePrompt: false,
     });
     expect(sulphur.repoFiles).toContain('transformer-distilled.safetensors');
     expect(sulphur.repoFiles).not.toContain('transformer-dev.safetensors');
     expect(sulphur.repoFiles.every((name) => /\.(?:safetensors|json)$/.test(name) && !name.includes('lora'))).toBe(true);
     expect(video.defaultMlx).not.toBe(sulphur.id);
+  });
+
+  it('upgrades existing pinned Sulphur installs without replacing repointed models', async () => {
+    const { loadMediaModels, reloadMediaModels } = await import('./mediaModels.js');
+    const installed = loadMediaModels();
+    const sulphur = installed.video.mlx.find(model => model.id === 'ltx23_sulphur_q4');
+    sulphur.supportedModes = ['text'];
+    sulphur.name = 'My Sulphur';
+    writeFileSync(registryFile, JSON.stringify(installed));
+    const upgraded = reloadMediaModels();
+    const model = upgraded.video.mlx.find(row => row.id === sulphur.id);
+    expect(model).toMatchObject({ name: 'My Sulphur', supportedModes: ['text', 'image'] });
+    model.revision = 'a'.repeat(40);
+    model.supportedModes = ['text'];
+    writeFileSync(registryFile, JSON.stringify(upgraded));
+    expect(reloadMediaModels().video.mlx.find(row => row.id === sulphur.id).supportedModes).toEqual(['text']);
   });
 
   it('ships LTX-2.5 MLX Q8 as a sibling runtime of the 2.3 dgrauet pin', async () => {
@@ -2014,6 +2030,7 @@ describe('video registry upgrade chain', () => {
       'upgradeMiniMaxH3OutputControls',
       'upgradeLtx25MlxUpstreamWeights',
       'upgradeLtx25AudioControls',
+      'upgradeSulphurImageMode',
       'upgradeFastMetalDownloadSizes',
       'upgradeFastH3V2RuntimeModes',
       'backfillRuntime',

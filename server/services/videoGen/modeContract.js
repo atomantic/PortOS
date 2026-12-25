@@ -169,7 +169,7 @@ export const VIDEO_MODE_GATED_RUNTIMES = new Set(Object.keys(VIDEO_MODE_CONTRACT
 
 const DISTILLED_LTX_CONTRACT = Object.freeze({
   codePrefix: 'LTX_DISTILLED',
-  modeCeiling: ['text'],
+  modeCeiling: ['text', 'image'],
   extraConditioningUnsupported: true,
 });
 
@@ -267,6 +267,9 @@ export const videoModeContractError = ({
   // profile that never declares 'fflf' (every wan22 profile today) keeps its
   // historical indifference to a stray last frame instead of gaining a new
   // rejection in a refactor.
+  if (requestedMode === 'image' && hasLastImage && codePrefix === 'LTX_DISTILLED') {
+    return fail('imageLastConflict', `${codePrefix}_I2V_LAST_IMAGE_CONFLICT`);
+  }
   if (allowedModes.includes('fflf')) {
     if (requestedMode === 'image' && hasLastImage) {
       return fail('imageLastConflict', `${codePrefix}_I2V_LAST_IMAGE_CONFLICT`);

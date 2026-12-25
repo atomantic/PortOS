@@ -554,6 +554,15 @@ const backfillShippedRevisions = (list, shippedEntries) => {
 
 const backfillMlxVideoRevisions = (list) => backfillShippedRevisions(list, DEFAULT_REGISTRY.video.mlx);
 
+// The pinned Sulphur Q4 weights have a verified native single-image path.
+const upgradeSulphurImageMode = (entries) => {
+  const shipped = DEFAULT_REGISTRY.video.mlx.find(entry => entry.id === 'ltx23_sulphur_q4');
+  return entries.map(entry => entry?.id === shipped.id && entry.repo === shipped.repo
+    && entry.revision === shipped.revision && entry.runtime === shipped.runtime
+    && entry.ltxPipeline === shipped.ltxPipeline && sameValues(entry.supportedModes, ['text'])
+    ? { ...entry, supportedModes: [...shipped.supportedModes] } : entry);
+};
+
 // The ordered load-time upgrade chain a video bucket's persisted entries run
 // through before the apply*/sanitize* decorators in `videoEntries` touch them.
 //
@@ -576,6 +585,7 @@ const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   // disclosure / speed-profile decorators, which only fill absent blocks.
   Object.freeze({ name: 'upgradeLtx25MlxUpstreamWeights', apply: upgradeLtx25MlxUpstreamWeights }),
   Object.freeze({ name: 'upgradeLtx25AudioControls', apply: upgradeLtx25AudioControls }),
+  Object.freeze({ name: 'upgradeSulphurImageMode', apply: upgradeSulphurImageMode, buckets: [VIDEO_BUCKET_MLX] }),
   // MUST stay ahead of `applyVideoDisclosures`, which only fills an ABSENT
   // disclosure block: this row corrects the stale `estimatedDownloadGb` inside
   // an already-persisted one, and the decorator would never revisit it.
