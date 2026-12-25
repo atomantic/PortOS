@@ -3,6 +3,8 @@ import { chromium } from 'playwright-core';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
 import { readLatestImageResponse } from './geminiWebDriver.js';
+import { parseQuotaDeferral } from '../../lib/image/imageQuotaSignal.js';
+import { checkGeminiComposerLimit, isGeminiBusyRefusal } from '../geminiWebSession.js';
 import { readLatestResponse } from '../videoGen/geminiWebDriver.js';
 
 /**
@@ -38,6 +40,49 @@ describe.skipIf(!canRun)('Gemini Web answer text in Chrome', () => {
     page = await fixture.browser.newPage();
   });
   afterAll(async () => { await fixture?.close(); });
+
+  it.each([
+    ['Limit reached · Resets 11:35 AM', 12 * 3600 + 15 * 60],
+    ['Limit resets at 11:35 PM', 15 * 60],
+    ['Limit resets at 12:00 AM', 40 * 60],
+    ['Limit reached · Resets 12:00 PM', 12 * 3600 + 40 * 60],
+  ])('reads the browser clock for %s and defers queued renders', async (banner, seconds) => {
+    const tab = await fixture.browser.newPage({ timezoneId: 'America/Los_Angeles' });
+    try {
+      await tab.clock.setFixedTime(new Date('2026-01-10T07:20:00Z'));
+      const ui = banner.startsWith('Limit reached')
+        ? `<div><span>${banner}</span><button>See usage</button></div>`
+        : `<button role="menuitem" disabled>Upgrade plan<span>${banner}</span></button>`;
+      await tab.setContent(`<div hidden>Limit resets at 1:00 AM</div>${ui}`);
+      const err = await checkGeminiComposerLimit(tab).catch(error => error);
+      expect(err).toMatchObject({ code: 'GEMINI_WEB_QUOTA_EXHAUSTED' });
+      expect(err.message).toContain(banner.split(' ').slice(-2).join(' '));
+      expect(isGeminiBusyRefusal(err)).toBe(false);
+      expect(parseQuotaDeferral(err.message)?.resetsInMs).toBe(seconds * 1000);
+    } finally {
+      await tab.close();
+    }
+  });
+
+  it('does not hold for another day while the reset minute is still displayed', async () => {
+    const tab = await fixture.browser.newPage({ timezoneId: 'UTC' });
+    try {
+      await tab.clock.setFixedTime(new Date('2026-01-10T11:35:14Z'));
+      await tab.setContent('<div>Limit reached · Resets 11:35 AM</div>');
+      const err = await checkGeminiComposerLimit(tab).catch(error => error);
+      expect(err.code).toBe('GEMINI_WEB_QUOTA_EXHAUSTED');
+      expect(parseQuotaDeferral(err.message)).toBeNull();
+    } finally {
+      await tab.close();
+    }
+  });
+
+  it('ignores old replies, hidden menus, prompts and ambiguous or invalid times', async () => {
+    await page.setContent('<model-response>Limit resets at 2:40 PM</model-response>'
+      + '<div hidden>Limit reached · Resets 3:01 AM</div><div role="textbox">Limit resets at 4:30 AM</div>'
+      + '<user-query>Limit resets at 3:01 AM</user-query><p>Limit resets at 11:35</p><p>Limit resets at 13:90 AM</p>');
+    await expect(checkGeminiComposerLimit(page)).resolves.toBeUndefined();
+  });
 
   it.each([['classic', CLASSIC], ['React island', ISLAND]])('reads only the words of a finished %s answer', async (_layout, answer) => {
     await page.setContent(`<!doctype html><html><body><model-response><p>An earlier answer</p></model-response>${answer}</body></html>`);

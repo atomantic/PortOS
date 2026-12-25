@@ -25,7 +25,7 @@ import { step } from '../musicVideo/publish/browser.js';
 import {
   describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL,
   MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RESPONSE_CHROME_SELECTOR, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS,
-  TOOLS_MENU_BUTTON, visibleToolChip,
+  openGeminiTools, visibleToolChip,
 } from '../geminiWebSession.js';
 
 export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal, isGeminiStuckTimeout } from '../geminiWebSession.js';
@@ -77,7 +77,7 @@ const withArticle = (noun) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 
 async function enableTool(page, tool) {
   if (await isToolChipActive(page, tool)) return;
-  await page.getByRole('button', { name: TOOLS_MENU_BUTTON }).first().click({ timeout: STEP_TIMEOUT_MS });
+  await openGeminiTools(page);
   const matcher = tool.menuPattern ?? tool.menuItem;
   await page.getByRole('menuitemcheckbox', { name: matcher })
     .or(page.getByRole('menuitem', { name: matcher }))

@@ -13,7 +13,7 @@ import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/pu
 import {
   describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, isToolChipActive, LABEL,
   MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RESPONSE_CHROME_SELECTOR, RETRIED_MARK, STEP_TIMEOUT_MS,
-  TOOLS_MENU_BUTTON, visibleToolChip,
+  openGeminiTools, visibleToolChip,
 } from '../geminiWebSession.js';
 import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
@@ -62,7 +62,7 @@ export async function checkPortosBrowserReady({
 
 async function enableImageTool(page, tool) {
   if (await isToolChipActive(page, tool)) return;
-  await page.getByRole('button', { name: TOOLS_MENU_BUTTON }).first().click({ timeout: STEP_TIMEOUT_MS });
+  await openGeminiTools(page);
   const item = page.getByRole('menuitemcheckbox', { name: CREATE_IMAGE_ITEM })
     .or(page.getByRole('menuitem', { name: CREATE_IMAGE_ITEM }))
     .first();

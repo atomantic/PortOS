@@ -95,8 +95,46 @@ async function openComposer(page) {
   return editor;
 }
 
-async function attachFiles(page, files, sourceClip) {
+// The composer and its upload menu can announce the reset before a chat turn
+// exists. Use the browser's local clock, including tomorrow's DST offset.
+const LIMIT_RESET = /^(?:limit reached\s*·\s*resets|limit resets at)\s+(0?[1-9]|1[0-2]):([0-5]\d)\s*([ap]m)$/i;
+
+export async function checkGeminiComposerLimit(page) {
+  const signal = await page.getByText(LIMIT_RESET).filter({ visible: true }).evaluateAll((elements, { pattern, ignore }) => {
+    const regex = new RegExp(pattern, 'i');
+    for (const el of elements) {
+      if (el.closest(ignore)) continue;
+      const match = regex.exec(el.textContent.trim());
+      if (!match) continue;
+      const [, hour, minute, period] = match;
+      const now = new Date();
+      const reset = new Date(now);
+      reset.setHours(Number(hour) % 12 + (period.toUpperCase() === 'PM' ? 12 : 0), Number(minute), 0, 0);
+      if (reset < now && now - reset >= 60_000) reset.setDate(reset.getDate() + 1);
+      return { clock: `${hour}:${minute} ${period.toUpperCase()}`, seconds: Math.ceil((reset - now) / 1000) };
+    }
+    return null;
+  }, {
+    pattern: LIMIT_RESET.source,
+    ignore: `${MODEL_RESPONSE_SELECTOR}, user-query, [data-testid="user-query"], [data-test-id="user-query"], [role="textbox"], [contenteditable="true"], nav`,
+  });
+  if (!signal) return;
+  // The queue already defers this backend on a reset duration. Never turn a
+  // banner still visible in the reset minute into a day-long cooldown.
+  const { seconds } = signal;
+  const duration = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((value, index) => value > 0 ? `${value}${'hms'[index]}` : '').join('');
+  const wait = seconds > 0 ? ` (quota will reset in ${duration})` : '';
+  throw fail('GEMINI_WEB_QUOTA_EXHAUSTED', `Gemini quota exhausted. Limit reached · Resets ${signal.clock}${wait}.`, 429);
+}
+
+export async function openGeminiTools(page) {
   await page.getByRole('button', { name: TOOLS_MENU_BUTTON }).first().click({ timeout: STEP_TIMEOUT_MS });
+  await checkGeminiComposerLimit(page);
+}
+
+async function attachFiles(page, files, sourceClip) {
+  await openGeminiTools(page);
   // Settled from the start: a failed click below closes the page, which rejects this waiter.
   const chooser = page.waitForEvent('filechooser', { timeout: STEP_TIMEOUT_MS }).then((value) => ({ chooser: value }), (error) => ({ error }));
   // Matched by role and name, not data-test-id: in the menu Gemini shows once Create video is on,
@@ -124,6 +162,7 @@ async function waitForSendReady(page) {
   await send.waitFor({ state: 'visible', timeout: UPLOAD_TIMEOUT_MS });
   const deadline = Date.now() + UPLOAD_TIMEOUT_MS;
   while (await send.getAttribute('aria-disabled') === 'true') {
+    await checkGeminiComposerLimit(page);
     if (Date.now() > deadline) throw new Error('the attachments did not finish uploading');
     await sleep(500);
   }
@@ -216,6 +255,7 @@ export async function runGeminiWebChat({
     await serializeBrowserOperation(async () => {
       if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
       if (reuse) {
+        await checkGeminiComposerLimit(tab);
         retriedText = await step(LABEL, 'press Retry', () => pressRetry(tab, readLatestResponse));
         if (retriedText !== null) {
           promptSent = true;
@@ -226,7 +266,9 @@ export async function runGeminiWebChat({
       }
       onPhase?.('open');
       const editor = await step(LABEL, 'open a new chat', () => openComposer(tab));
+      await checkGeminiComposerLimit(tab);
       await step(LABEL, `turn on ${tool.menuItem}`, () => ensureToolOn(tab, tool, enableTool));
+      await checkGeminiComposerLimit(tab);
       if (chooseOptions) await chooseOptions(tab);
       if (files.length) {
         onPhase?.('attach');
@@ -237,6 +279,7 @@ export async function runGeminiWebChat({
         await tab.keyboard.insertText(prompt);
       });
       if (chooseOptionsAfterPrompt) await chooseOptionsAfterPrompt(tab);
+      await checkGeminiComposerLimit(tab);
       const send = await step(LABEL, 'wait for the uploads', () => waitForSendReady(tab));
       await step(LABEL, `check ${tool.menuItem} is still on`, () => assertToolOn(tab, tool, enableTool));
       if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
@@ -253,6 +296,12 @@ export async function runGeminiWebChat({
     if (keepTabOnSuccess) keepTab = true;
     return { result, chatUrl: page.url() };
   } catch (err) {
+    // A menu can mount after the initial probe but before a disabled action times out.
+    if (!promptSent && !signal?.aborted && page && !page.isClosed?.() && ['PUBLISH_STEP_FAILED', 'GEMINI_WEB_TOOL_NOT_ACTIVE'].includes(err?.code)) {
+      await checkGeminiComposerLimit(page).catch((probe) => {
+        if (probe?.code === 'GEMINI_WEB_QUOTA_EXHAUSTED') throw probe;
+      });
+    }
     if (stopOnStuck && isGeminiStuckTimeout(err) && page && !page.isClosed?.()) {
       const stopped = await pressStopGeneration(page);
       err.context = { ...err.context, stopped };
