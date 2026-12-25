@@ -479,6 +479,37 @@ describe('what tells two videos apart', () => {
     render(<MediaCard item={normalizeImage(imageItem)} />);
     expect(screen.queryByTitle('Made')).not.toBeInTheDocument();
   });
+
+  it('shows the title and duration on cards and the title on gallery tiles for uploaded videos without frame metadata', () => {
+    const shortUpload = normalizeVideo({ id: 'up-short', filename: 'up-short.mp4', title: 'harbor.mp4', durationSec: 2.34, createdAt: '2026-01-02T15:04:00.000Z' });
+    const tinyUpload = normalizeVideo({ id: 'up-tiny', filename: 'up-tiny.mp4', title: 'blink.mp4', durationSec: 0.04 });
+    const longUpload = normalizeVideo({ id: 'up-long', filename: 'up-long.mp4', title: 'walk.mp4', durationSec: 125 });
+
+    const card = render(<MediaCard item={shortUpload} />);
+    expect(card.container.textContent).toContain('harbor.mp4');
+    expect(card.container.textContent).toContain('2.3s');
+    expect(card.container.textContent).not.toContain('(no prompt)');
+    card.unmount();
+
+    const tile = render(<MediaGalleryTile item={shortUpload} />);
+    const tileButton = tile.getByRole('button', { name: /^Preview/ });
+    expect(tileButton).toHaveAccessibleName('Preview video: harbor.mp4');
+    expect(tileButton).toHaveAttribute('title', `harbor.mp4\n${formatDateTime('2026-01-02T15:04:00.000Z')}`);
+    tile.unmount();
+
+    const tinyCard = render(<MediaCard item={tinyUpload} />);
+    expect(tinyCard.container.textContent).toContain('<0.1s');
+    tinyCard.unmount();
+
+    const longCard = render(<MediaCard item={longUpload} />);
+    expect(longCard.container.textContent).toContain('2:05');
+    longCard.unmount();
+
+    const shortCut = normalizeVideo({ id: 'cut-short', filename: 'cut-short.mp4', prompt: 'Timeline: Short', modelId: 'timeline', durationSec: 0.5 });
+    const shortCutCard = render(<MediaCard item={shortCut} />);
+    expect(shortCutCard.container.textContent).toContain('0.5s');
+    expect(shortCutCard.container.textContent).not.toContain('0:00');
+  });
 });
 
 describe('shared media-card file size', () => {

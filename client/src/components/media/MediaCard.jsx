@@ -8,13 +8,12 @@ import UnusedNote from './unused/UnusedNote';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from './AssetReferenceActions.jsx';
 import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
-import { historySourceDuration } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
-import { loraDisplayName } from './normalize';
-import { formatBytes, formatDateTime, formatDurationMs, formatDurationSec } from '../../lib/formatters';
+import { formatVideoDuration, loraDisplayName, mediaDisplayText, videoDisplayDuration } from './normalize';
+import { formatBytes, formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { tileAriaLabel } from './tileAriaLabel';
@@ -28,8 +27,8 @@ const PRIMARY_BTN = 'min-h-[44px] min-w-0 flex-1 px-2.5 rounded-lg text-xs font-
 const TONE = {
   accent: 'bg-port-accent/20 hover:bg-port-accent/40 text-port-accent',
   success: 'bg-port-success/20 hover:bg-port-success/40 text-port-success',
-  purple: 'bg-purple-600/20 hover:bg-purple-600/40 text-purple-300',
-  neutral: 'bg-port-border hover:bg-port-border/70 text-white',
+  purple: 'bg-port-accent-2/20 hover:bg-port-accent-2/40 text-port-accent-2-text',
+  neutral: 'bg-port-border hover:bg-port-border/70 text-port-text',
   danger: 'bg-port-error/20 hover:bg-port-error/40 text-port-error',
 };
 
@@ -182,7 +181,7 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
           fallbackVideoSrc={videoPreviewUrl} assetSrc={isVideo ? videoPreviewUrl : previewUrl}
           alt={prompt} className="w-full h-full object-cover" loading="lazy" />
       ) : (
-        <div className="w-full h-full flex items-center justify-center text-gray-600">
+        <div className="w-full h-full flex items-center justify-center text-port-text-subtle">
           {isVideo ? <Film className="w-10 h-10" /> : <ImageIcon className="w-10 h-10" />}
         </div>
       )}
@@ -212,14 +211,14 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
             >
               {/* The hit target stays 44px; the disc is smaller so a favorite
                   doesn't cover the render the way a full circle did. */}
-              <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning/90 text-black' : 'port-media-overlay-strong text-port-text-muted'}`}>
+              <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
                 <Star className={`w-3.5 h-3.5 ${starred ? 'fill-current' : ''}`} />
               </span>
             </button>
           )}
           {rating && (
             <span
-              className={`pointer-events-auto p-1 rounded-full text-white ${rating === 'good' ? 'bg-port-success/90' : 'bg-port-error/90'}`}
+              className={`pointer-events-auto p-1 rounded-full ${rating === 'good' ? 'bg-port-success text-port-on-success' : 'bg-port-error text-port-on-error'}`}
               title={rating === 'good' ? 'Rated good' : 'Rated bad'}
               role="img"
               aria-label={rating === 'good' ? 'Rated good' : 'Rated bad'}
@@ -229,7 +228,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           )}
           {hasNote && (
             <span
-              className="pointer-events-auto p-1 rounded-full bg-port-accent/80 text-port-on-accent"
+              className="pointer-events-auto p-1 rounded-full bg-port-accent text-port-on-accent"
               title="Has note"
               role="img"
               aria-label="Has note"
@@ -245,14 +244,14 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           them, and these badges are the only thing explaining "frame". */}
       <div className={`absolute right-1.5 flex flex-col items-end gap-0.5 pointer-events-none ${cornerControl ? 'top-10 pointer-coarse:top-14' : 'top-1.5'}`}>
         {[
-          item.verification?.verdict === 'pass' && { label: '✓ verified', cls: 'bg-port-success/80 text-white', title: item.verification.summary || 'Verified clean' },
-          item.verification?.verdict === 'fail' && { label: '⚠ defect', cls: 'bg-port-error/90 text-white', title: item.verification.summary || 'Defect detected' },
-          item.verification?.overridden && { label: 'override', cls: 'bg-purple-600/80 text-white', title: item.verification.overrideNotes || 'Operator override' },
-          item.stitchedFrom && { label: 'stitched', cls: 'bg-port-success/80 text-white' },
-          item.upscaledFrom && { label: '2×', cls: 'bg-port-accent/80 text-port-on-accent' },
-          item.trimmedFrom && { label: 'trimmed', cls: 'bg-port-border text-white', title: 'Starts at a later frame of another clip' },
-          item.handheldFrom && { label: 'handheld', cls: 'bg-port-border text-white', title: 'Another clip re-shot with handheld camera motion' },
-          item.extractedFromVideoId && { label: 'frame', cls: 'bg-port-warning/80 text-black', title: 'Extracted from video' },
+          item.verification?.verdict === 'pass' && { label: '✓ verified', cls: 'bg-port-success text-port-on-success', title: item.verification.summary || 'Verified clean' },
+          item.verification?.verdict === 'fail' && { label: '⚠ defect', cls: 'bg-port-error text-port-on-error', title: item.verification.summary || 'Defect detected' },
+          item.verification?.overridden && { label: 'override', cls: 'bg-port-accent-2 text-port-on-accent-2', title: item.verification.overrideNotes || 'Operator override' },
+          item.stitchedFrom && { label: 'stitched', cls: 'bg-port-success text-port-on-success' },
+          item.upscaledFrom && { label: '2×', cls: 'bg-port-accent text-port-on-accent' },
+          item.trimmedFrom && { label: 'trimmed', cls: 'bg-port-border text-port-text', title: 'Starts at a later frame of another clip' },
+          item.handheldFrom && { label: 'handheld', cls: 'bg-port-border text-port-text', title: 'Another clip re-shot with handheld camera motion' },
+          item.extractedFromVideoId && { label: 'frame', cls: 'bg-port-warning text-port-on-warning', title: 'Extracted from video' },
         ].filter(Boolean).map((b) => (
           <span key={b.label} title={b.title} className={`pointer-events-auto text-[9px] px-1 py-0.5 rounded ${b.cls}`}>{b.label}</span>
         ))}
@@ -264,34 +263,37 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
 function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
   const { modelId } = item;
   const madeAt = formatDateTime(item.createdAt, null);
+  const durationSec = isVideo ? videoDisplayDuration(item) : null;
+  // Assembled cuts and uploads/downloads without frame metadata show their duration; generated clips keep frames/fps.
+  const lengthChips = isAssembledVideo(item)
+    ? [formatVideoDuration(durationSec)]
+    : (item.numFrames || item.fps)
+      ? [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
+      : [formatVideoDuration(durationSec)];
   return (
     <>
       <div className="flex flex-wrap gap-1 text-[9px]">
         {modelId && <span className="px-1.5 py-0.5 bg-port-accent/20 text-port-accent rounded">{modelId}</span>}
-        {item.width && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.width}×{item.height}</span>}
+        {item.width && <span className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{item.width}×{item.height}</span>}
         {isVideo && isLowResVideo(item) && (
           <span title="Under 720p: upscale it before a 1080p render" className="px-1.5 py-0.5 bg-port-warning/20 text-port-warning rounded">low-res</span>
         )}
-        {item.steps && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.steps}st</span>}
-        {/* Renders of one film share their name, model and size: the length and the date below tell them apart. */}
-        {(isAssembledVideo(item)
-          ? [historySourceDuration(item) && formatDurationSec(historySourceDuration(item))]
-          : [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
-        ).filter(Boolean).map((text) => (
-          <span key={text} className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{text}</span>
+        {item.steps && <span className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{item.steps}st</span>}
+        {lengthChips.filter(Boolean).map((text) => (
+          <span key={text} className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{text}</span>
         ))}
         {madeAt && <span title="Made" className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{madeAt}</span>}
         {item.fileSizeBytes != null && (
-          <span title="Original file size" className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{formatBytes(item.fileSizeBytes)}</span>
+          <span title="Original file size" className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{formatBytes(item.fileSizeBytes)}</span>
         )}
-        {item.seed != null && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">seed {item.seed}</span>}
+        {item.seed != null && <span className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">seed {item.seed}</span>}
         {/* How long this render took, once the queue picked it up (see the
             renderMs contract in normalize.js). Absent renders no chip at all,
             rather than a placeholder, so the row stays scannable. */}
         {item.renderMs != null && (
           <span
             title="Render time — measured from when the queue started this job, so it excludes queue wait"
-            className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded inline-flex items-center gap-0.5"
+            className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded inline-flex items-center gap-0.5"
           >
             <Timer className="w-2.5 h-2.5" aria-hidden="true" />{formatDurationMs(item.renderMs)}
           </span>
@@ -302,14 +304,14 @@ function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
       {item.raw?.unused && <UnusedNote places={item.raw.unused} />}
       {Array.isArray(item.loraNames) && item.loraNames.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 text-[9px]" title={item.loraNames.map(loraDisplayName).join(', ')}>
-          <Wand2 className="w-2.5 h-2.5 text-purple-300 shrink-0" />
+          <Wand2 className="w-2.5 h-2.5 text-port-accent-2-text shrink-0" />
           {item.loraNames.slice(0, 2).map((fn) => (
-            <span key={fn} className="px-1.5 py-0.5 bg-purple-600/20 text-purple-300 rounded truncate max-w-[120px]">
+            <span key={fn} className="px-1.5 py-0.5 bg-port-accent-2/20 text-port-accent-2-text rounded truncate max-w-[120px]">
               {loraDisplayName(fn)}
             </span>
           ))}
           {item.loraNames.length > 2 && (
-            <span className="px-1.5 py-0.5 bg-purple-600/20 text-purple-300 rounded">+{item.loraNames.length - 2}</span>
+            <span className="px-1.5 py-0.5 bg-port-accent-2/20 text-port-accent-2-text rounded">+{item.loraNames.length - 2}</span>
           )}
         </div>
       )}
@@ -370,8 +372,7 @@ function MediaCard({
 }) {
   const { kind, downloadUrl } = item;
   // A title names a video that has no prompt (upload/download); it is display-only.
-  const { prompt: rawPrompt, title } = item;
-  const prompt = rawPrompt === '(no prompt)' && title ? title : rawPrompt;
+  const prompt = mediaDisplayText(item);
   const isVideo = kind === 'video';
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);
@@ -429,7 +430,7 @@ function MediaCard({
         <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} marksHidden={marksHidden} cornerControl={cornerControl} />
       </div>
       <div className="p-2 space-y-1.5">
-        <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>
+        <p className="text-[11px] text-port-text line-clamp-2" title={prompt}>{prompt}</p>
         <MediaCardMetadata item={item} isVideo={isVideo} hosts={hosts} usages={usages} hideActions={hideActions} />
         <MediaPendingDeleteNotice
           item={item}
@@ -449,7 +450,7 @@ function MediaCard({
         )}
         {!hideActions && pickingVertical && onMakeVertical && (
           <div role="group" aria-label="Vertical ratio" className="flex flex-wrap items-center gap-1 text-[11px]">
-            <span className="text-gray-400">Make vertical:</span>
+            <span className="text-port-text-muted">Make vertical:</span>
             {['9:16', '4:5', '1:1'].map((ratio) => (
               <button
                 key={ratio}

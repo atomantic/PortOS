@@ -132,7 +132,8 @@ vi.mock('../components/sharing/ShareToButton', () => ({
   default: () => null,
 }));
 
-vi.mock('../components/media/normalize', () => {
+vi.mock('../components/media/normalize', async (importOriginal) => {
+  const actual = await importOriginal();
   const normalizeImage = (i) => ({
     kind: 'image',
     key: `image:${i.filename}`,
@@ -149,6 +150,7 @@ vi.mock('../components/media/normalize', () => {
     ref: v.id,
   });
   return {
+    ...actual,
     normalizeImage,
     normalizeVideo,
     normalizeMediaRow: (row) => (row.kind === 'image' ? normalizeImage(row.data) : normalizeVideo(row.data)),

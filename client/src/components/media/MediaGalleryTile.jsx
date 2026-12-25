@@ -4,6 +4,7 @@ import MediaImage from '../MediaImage';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import HiddenMark from './HiddenMark';
 import { tileAriaLabel } from './tileAriaLabel';
+import { mediaDisplayText } from './normalize';
 import { formatDateTime } from '../../lib/formatters';
 
 /**
@@ -27,7 +28,8 @@ function MediaGalleryTile({
   marksHidden = false,
   aspectClass = 'aspect-square',
 }) {
-  const { kind, prompt, previewUrl, thumbnailUrl, downloadUrl } = item;
+  const { kind, previewUrl, thumbnailUrl, downloadUrl } = item;
+  const label = mediaDisplayText(item);
   const isVideo = kind === 'video';
   const videoPreviewUrl = isVideo && item.filename ? downloadUrl : undefined;
   const handleTileClick = onClick || (() => onPreview?.(item));
@@ -45,10 +47,10 @@ function MediaGalleryTile({
         // Shift extends a selection; without this the browser also marks the text in between.
         onMouseDown={(event) => { if (onClick && event.shiftKey) event.preventDefault(); }}
         onClick={(event) => handleTileClick(item, event)}
-        aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', prompt)}
+        aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', label)}
         aria-pressed={onClick ? Boolean(selected) : undefined}
         aria-describedby={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
-        title={[prompt, formatDateTime(item.createdAt, null)].filter(Boolean).join('\n') || undefined}
+        title={[label, formatDateTime(item.createdAt, null)].filter(Boolean).join('\n') || undefined}
         disabled={disabled}
         className="block w-full h-full disabled:cursor-not-allowed disabled:opacity-40"
       >
@@ -58,12 +60,12 @@ function MediaGalleryTile({
             fallbackSrc={kind === 'image' ? previewUrl : undefined}
             fallbackVideoSrc={videoPreviewUrl}
             assetSrc={isVideo ? videoPreviewUrl : previewUrl}
-            alt={prompt || (isVideo ? 'Generated video thumbnail' : 'Generated image')}
+            alt={label || (isVideo ? 'Generated video thumbnail' : 'Generated image')}
             className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02] ${item.pendingDelete ? 'opacity-50' : ''}`}
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-600">
+          <div className="w-full h-full flex items-center justify-center text-port-text-subtle">
             {isVideo ? <Film className="w-8 h-8" /> : <ImageIcon className="w-8 h-8" />}
           </div>
         )}
@@ -110,7 +112,7 @@ function MediaGalleryTile({
             aria-label={starred ? 'Unfavorite' : 'Favorite'}
             aria-pressed={starred}
           >
-            <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning/90 text-black' : 'port-media-overlay-strong text-port-text-muted'}`}>
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
               <Star className={`w-3.5 h-3.5 ${starred ? 'fill-current' : ''}`} />
             </span>
           </button>

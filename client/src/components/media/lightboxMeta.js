@@ -6,6 +6,7 @@ import { i2vReferenceModeLabel } from '../../lib/videoReferenceModes';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import { formatDateTime, formatDurationMs, formatBytes } from '../../lib/formatters';
 import { isLowResVideo } from '../../lib/videoResolution.js';
+import { formatVideoDuration, videoDisplayDuration } from './normalize.js';
 
 export function describeCleanedLineage(item) {
   if (item.upscaledFrom) {
@@ -132,6 +133,7 @@ export function buildLightboxMeta(item, isVideo) {
     ['Cleaned', describeCleanedLineage(item)],
     ['Look words', item.filmLookWords],
     ['Execution', describeImageExecution(item)],
+    ['Duration', isVideo ? formatVideoDuration(videoDisplayDuration(item)) : null],
     ['Frames', item.numFrames],
     ['FPS', item.fps],
     ['File size', item.fileSizeBytes != null ? formatBytes(item.fileSizeBytes) : null],
