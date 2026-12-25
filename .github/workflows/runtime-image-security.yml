@@ -17,6 +17,14 @@ on:
     paths:
       - docker-compose.yml
       - docker/**
+      - package.json
+      - client/package.json
+      - client/package-lock.json
+      - client/.npmrc
+      - server/package.json
+      - server/package-lock.json
+      - server/.npmrc
+      - scripts/trusted-rebuilds.js
       - scripts/runtime-image-security.js
       - server/lib/superColliderRuntime.js
       - .github/workflows/runtime-image-security.yml
@@ -135,7 +143,7 @@ jobs:
           docker pull "$TARGET_IMAGE_REF"
 
       - name: Create a docker-container BuildKit builder
-        if: matrix.target == 'supercollider'
+        if: matrix.target == 'supercollider' || matrix.target == 'umbrel'
         run: docker buildx create --name portos-buildx --driver docker-container --use --bootstrap
 
       - name: Restore SuperCollider build layers
@@ -153,6 +161,22 @@ jobs:
           PORTOS_SUPERCOLLIDER_BUILDX_CACHE_FROM: ${{ steps.supercollider-layers.outputs.cache-hit == 'true' && format('{0}/sc-buildx-cache', runner.temp) || '' }}
           PORTOS_SUPERCOLLIDER_BUILDX_CACHE_TO: ${{ steps.supercollider-layers.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && format('{0}/sc-buildx-cache', runner.temp) || '' }}
         run: node scripts/runtime-image-security.js build supercollider
+
+      - name: Restore Umbrel build layers
+        if: matrix.target == 'umbrel'
+        id: umbrel-layers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/umbrel-buildx-cache
+          key: umbrel-buildx-${{ matrix.arch }}-${{ hashFiles('docker/umbrel/Dockerfile', 'docker/umbrel/Dockerfile.dockerignore', 'docker/umbrel/entrypoint.sh', 'package.json', 'client/package.json', 'client/package-lock.json', 'client/.npmrc', 'server/package.json', 'server/package-lock.json', 'server/.npmrc', 'scripts/trusted-rebuilds.js') }}
+
+      - name: Build the Umbrel recipe
+        if: matrix.target == 'umbrel'
+        timeout-minutes: 45
+        env:
+          PORTOS_UMBREL_BUILDX_CACHE_FROM: ${{ steps.umbrel-layers.outputs.cache-hit == 'true' && format('{0}/umbrel-buildx-cache', runner.temp) || '' }}
+          PORTOS_UMBREL_BUILDX_CACHE_TO: ${{ steps.umbrel-layers.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && format('{0}/umbrel-buildx-cache', runner.temp) || '' }}
+        run: node scripts/runtime-image-security.js build umbrel
 
       - name: Resolve the inline npm pin
         if: matrix.target == 'eidoverse-rapier'
@@ -238,6 +262,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/sc-buildx-cache
           key: ${{ steps.supercollider-layers.outputs.cache-primary-key }}
+
+      - name: Save Umbrel build layers
+        if: matrix.target == 'umbrel' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.umbrel-layers.outputs.cache-hit != 'true'
+        # A cache write must never fail the job: a concurrent job can save the same key first (409).
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/umbrel-buildx-cache
+          key: ${{ steps.umbrel-layers.outputs.cache-primary-key }}
 
       - name: Save SBOM, scan and provenance
         if: always()

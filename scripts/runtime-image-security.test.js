@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,8 +7,10 @@ import { PINNED_DB_IMAGE } from './lib/dbImage.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import {
   SCAN_MATRIX,
+  UMBREL_RECIPE_INPUTS,
   UNAVAILABLE_TARGETS,
   deriveTargets,
+  extractExternalDockerfileBases,
   loadTargets,
   markActionable,
   planMatrix,
@@ -51,19 +53,63 @@ describe('target derivation from the recipes', () => {
     expect(targets.supercollider.baseImage).toMatch(/^debian:trixie-\S+@sha256:[0-9a-f]{64}$/);
     expect(targets.supercollider.recipeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(targets.supercollider.architectures).toEqual(['amd64', 'arm64']);
+    expect(targets.umbrel.baseImage).toMatch(/^node:26-trixie-slim@sha256:[0-9a-f]{64}$/);
+    expect(targets.umbrel.recipeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(targets.umbrel).toMatchObject({
+      id: 'umbrel',
+      kind: 'image',
+      architectures: ['amd64'],
+      recipe: 'docker/umbrel/Dockerfile',
+      imageRef: 'portos-umbrel-pilot:local',
+      expectedPackageTypes: ['deb', 'npm'],
+    });
     expect(targets['eidoverse-rapier'].recipeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(targets['eidoverse-rapier']).toMatchObject({ package: '@dimforge/rapier3d-compat', packageVersion: '0.14.0', declaredParent: 'eidoverse:render' });
   });
 
-  it('refuses a recipe that loses its digest pin instead of scanning a moving tag', () => {
-    const sources = {
-      compose: read('docker-compose.yml'),
-      supercolliderDockerfile: read('docker/supercollider/Dockerfile'),
-      eidoverseDockerfile: read('docker/eidoverse-video/Dockerfile'),
-      supercolliderRecipeFiles: [],
-    };
+  const baseSources = () => ({
+    compose: read('docker-compose.yml'),
+    supercolliderDockerfile: read('docker/supercollider/Dockerfile'),
+    eidoverseDockerfile: read('docker/eidoverse-video/Dockerfile'),
+    umbrelDockerfile: read('docker/umbrel/Dockerfile'),
+    supercolliderRecipeFiles: [],
+    umbrelRecipeFiles: UMBREL_RECIPE_INPUTS.map((name) => ({ name, content: read(name) })),
+  });
+
+  it('refuses a recipe that loses its digest pin or diverges across stages instead of scanning a moving tag', () => {
+    const sources = baseSources();
     expect(() => deriveTargets({ ...sources, compose: sources.compose.replace(/@sha256:[0-9a-f]{64}/, '') })).toThrow('not pinned by sha256 digest');
     expect(() => deriveTargets({ ...sources, supercolliderDockerfile: sources.supercolliderDockerfile.replace(/(ARG DEBIAN_IMAGE=\S+)@sha256:\S+/, '$1') })).toThrow('not pinned by sha256 digest');
+    expect(() => deriveTargets({ ...sources, umbrelDockerfile: sources.umbrelDockerfile.replace(/@sha256:[0-9a-f]{64}/, '') })).toThrow('not pinned by sha256 digest');
+    const secondStageUnpinned = sources.umbrelDockerfile.replace(/\nFROM ([^\s@]+)@sha256:[0-9a-f]{64}\n/, '\nFROM $1\n');
+    expect(() => deriveTargets({ ...sources, umbrelDockerfile: secondStageUnpinned })).toThrow('not pinned by sha256 digest');
+    const divergedDigest = `sha256:${'0'.repeat(64)}`;
+    const divergedUmbrel = sources.umbrelDockerfile.replace(/\nFROM ([^\s@]+)@sha256:[0-9a-f]{64}\n/, `\nFROM $1@${divergedDigest}\n`);
+    expect(() => deriveTargets({ ...sources, umbrelDockerfile: divergedUmbrel })).toThrow('different base image digests');
+  });
+
+  it('changes the Umbrel recipeHash when any lockfile, manifest, npmrc, trusted-rebuild, or entrypoint input changes and fails closed if any input is missing', () => {
+    const sources = baseSources();
+    const baselineHash = deriveTargets(sources).umbrel.recipeHash;
+
+    for (const inputPath of UMBREL_RECIPE_INPUTS) {
+      if (inputPath === 'docker/umbrel/Dockerfile') continue;
+      const mutatedFiles = sources.umbrelRecipeFiles.map((file) => (
+        file.name === inputPath ? { ...file, content: `${file.content}\n` } : file
+      ));
+      const mutatedHash = deriveTargets({ ...sources, umbrelRecipeFiles: mutatedFiles }).umbrel.recipeHash;
+      expect(mutatedHash, `editing ${inputPath} must change umbrel.recipeHash`).not.toBe(baselineHash);
+    }
+
+    // Explicit lockfile-only edit check with Dockerfile untouched.
+    const lockfileOnly = sources.umbrelRecipeFiles.map((file) => (
+      file.name === 'server/package-lock.json' ? { ...file, content: file.content.replace('"lockfileVersion": 3', '"lockfileVersion": 3 /* bump */') } : file
+    ));
+    expect(deriveTargets({ ...sources, umbrelRecipeFiles: lockfileOnly }).umbrel.recipeHash).not.toBe(baselineHash);
+
+    // Missing required input must fail closed instead of silently producing a partial hash.
+    const missingLockfile = sources.umbrelRecipeFiles.filter((file) => file.name !== 'server/package-lock.json');
+    expect(() => deriveTargets({ ...sources, umbrelRecipeFiles: missingLockfile })).toThrow('missing recipe input(s): server/package-lock.json');
   });
 });
 
@@ -74,6 +120,10 @@ describe('fail-closed evidence validation', () => {
     expect(() => validateSbom(sbomFor(['npm']), targets.pgvector)).toThrow('no deb packages');
     expect(() => validateSbom(sbomFor(['deb'], { distro: undefined }), targets.pgvector)).toThrow('no OS distro');
     expect(validateSbom(sbomFor(['deb', 'npm']), targets.pgvector)).toMatchObject({ packageCount: 2, packageTypes: ['deb', 'npm'] });
+    expect(() => validateSbom(sbomFor(['deb']), targets.umbrel)).toThrow('no npm packages');
+    expect(() => validateSbom(sbomFor(['npm']), targets.umbrel)).toThrow('no deb packages');
+    expect(() => validateSbom(sbomFor(['deb', 'npm'], { distro: undefined }), targets.umbrel)).toThrow('no OS distro');
+    expect(validateSbom(sbomFor(['deb', 'npm']), targets.umbrel)).toMatchObject({ packageCount: 2, packageTypes: ['deb', 'npm'] });
     expect(validateSbom({ ...sbomFor(['npm']), distro: undefined }, targets['eidoverse-rapier']).packageCount).toBe(1);
   });
 
@@ -95,6 +145,7 @@ describe('fail-closed evidence validation', () => {
   it('names a pgvector newest-digest reference derived from the pin, and no other target has one', () => {
     expect(targets.pgvector.latestImageRef).toBe('pgvector/pgvector:pg17');
     expect(targets.supercollider.latestImageRef).toBeUndefined();
+    expect(targets.umbrel.latestImageRef).toBeUndefined();
     expect(targets['eidoverse-rapier'].latestImageRef).toBeUndefined();
   });
 });
@@ -242,15 +293,34 @@ it.each([
   expect(argv.slice(0, argv.indexOf('--tag'))).toEqual(expectedArgv);
 });
 
+it.each([
+  [{ PORTOS_UMBREL_BUILDX_CACHE_FROM: '/restored-cache' }, ['buildx', 'build', '--load', '--cache-from', 'type=local,src=/restored-cache']],
+  [{ PORTOS_UMBREL_BUILDX_CACHE_TO: '/new-cache' }, ['buildx', 'build', '--load', '--cache-to', 'type=local,dest=/new-cache,mode=max']],
+  [{}, ['build']],
+])('uses the Umbrel build cache paths from the CLI environment (%j)', (env, expectedArgv) => {
+  expect(runCli(['build', 'umbrel'], env)).toBe(0);
+  const [docker, argv] = vi.mocked(execFileSync).mock.lastCall;
+  expect(docker).toBe('docker');
+  expect(argv.slice(0, argv.indexOf('--platform'))).toEqual(expectedArgv);
+  expect(argv).toContain('linux/amd64');
+  expect(argv).toContain('portos-umbrel-pilot:local');
+});
+
 describe('planMatrix and plan CLI', () => {
-  it('scans all 5 targets on schedule and workflow_dispatch', () => {
+  it('scans all 6 targets on schedule and workflow_dispatch', () => {
     for (const eventName of ['schedule', 'workflow_dispatch']) {
       expect(planMatrix({ eventName, changedFiles: ['docker-compose.yml'] })).toEqual(SCAN_MATRIX);
     }
   });
 
-  it('omits supercollider on pull requests that do not touch SuperCollider or scanner inputs', () => {
-    for (const changedFiles of [['docker-compose.yml'], ['docker/eidoverse-video/Dockerfile']]) {
+  it('omits supercollider and umbrel on pull requests that only touch unrelated or normal source files', () => {
+    for (const changedFiles of [
+      ['docker-compose.yml'],
+      ['docker/eidoverse-video/Dockerfile'],
+      ['server/routes/health.js'],
+      ['client/src/App.jsx'],
+      ['docs/README.md'],
+    ]) {
       const planned = planMatrix({ eventName: 'pull_request', changedFiles });
       expect(planned.map((r) => `${r.target}:${r.arch}`)).toEqual(['pgvector:amd64', 'pgvector:arm64', 'eidoverse-rapier:any']);
     }
@@ -260,13 +330,38 @@ describe('planMatrix and plan CLI', () => {
     'docker/supercollider/Dockerfile',
     'docker/supercollider/sclang_conf.yaml',
     'server/lib/superColliderRuntime.js',
+  ])('includes supercollider without umbrel on pull requests touching %s', (path) => {
+    const planned = planMatrix({ eventName: 'pull_request', changedFiles: [path] });
+    expect(planned.map((r) => `${r.target}:${r.arch}`)).toEqual([
+      'pgvector:amd64',
+      'pgvector:arm64',
+      'supercollider:amd64',
+      'supercollider:arm64',
+      'eidoverse-rapier:any',
+    ]);
+  });
+
+  it.each([
+    ...UMBREL_RECIPE_INPUTS,
+    'docker/umbrel/smoke-pilot.sh',
+  ])('includes umbrel without supercollider on pull requests touching %s', (path) => {
+    const planned = planMatrix({ eventName: 'pull_request', changedFiles: [path] });
+    expect(planned.map((r) => `${r.target}:${r.arch}`)).toEqual([
+      'pgvector:amd64',
+      'pgvector:arm64',
+      'umbrel:amd64',
+      'eidoverse-rapier:any',
+    ]);
+  });
+
+  it.each([
     'scripts/runtime-image-security.js',
     '.github/workflows/runtime-image-security.yml',
-  ])('includes supercollider on pull requests touching %s', (path) => {
+  ])('includes all 6 targets on pull requests touching %s', (path) => {
     expect(planMatrix({ eventName: 'pull_request', changedFiles: [path] })).toEqual(SCAN_MATRIX);
   });
 
-  it('fails safe to all 5 targets when pull-request diff files cannot be determined', () => {
+  it('fails safe to all 6 targets when pull-request diff files cannot be determined', () => {
     expect(planMatrix({ eventName: 'pull_request', changedFiles: null })).toEqual(SCAN_MATRIX);
   });
 
@@ -298,6 +393,14 @@ describe('workflow contract', () => {
     expect(workflow).not.toMatch(/(?:contents|actions|packages): write/);
     expect(read('.github/workflows/ci.yml')).not.toContain('runtime-image-security');
     for (const trigger of ['schedule:', 'workflow_dispatch:', 'pull_request:', '- docker/**', '- docker-compose.yml']) expect(workflow).toContain(trigger);
+    for (const inputPath of UMBREL_RECIPE_INPUTS) {
+      if (inputPath.startsWith('docker/')) continue;
+      expect(workflow, `pull_request.paths must include ${inputPath}`).toContain(`- ${inputPath}`);
+    }
+    const umbrelRestore = scanSteps.find((step) => step.startsWith('name: Restore Umbrel build layers\n'));
+    for (const inputPath of UMBREL_RECIPE_INPUTS) {
+      expect(umbrelRestore, `Umbrel layer cache key must hash ${inputPath}`).toContain(`'${inputPath}'`);
+    }
   });
 
   it('pins every action by full commit SHA and every scanner binary by version and archive checksum', () => {
@@ -350,13 +453,14 @@ describe('workflow contract', () => {
 
   // The runner's default `docker` driver cannot export the local layer cache,
   // and pull-request runs never export, so a missing builder can pass a PR.
-  it('creates a docker-container builder before every cached SuperCollider build', () => {
+  it('creates a docker-container builder before every cached SuperCollider and Umbrel build', () => {
     const create = 'run: docker buildx create --name portos-buildx --driver docker-container --use --bootstrap';
     for (const job of [jobs.scan, workflowJobs(read('.github/workflows/ci.yml'))['supercollider-live']]) {
       expect(job).toContain(create);
       expect(job.indexOf(create)).toBeLessThan(job.indexOf('PORTOS_SUPERCOLLIDER_BUILDX_CACHE_TO'));
     }
-    expect(jobs.scan).toContain(`if: matrix.target == 'supercollider'\n        ${create}`);
+    expect(jobs.scan.indexOf(create)).toBeLessThan(jobs.scan.indexOf('PORTOS_UMBREL_BUILDX_CACHE_TO'));
+    expect(jobs.scan).toContain(`if: matrix.target == 'supercollider' || matrix.target == 'umbrel'\n        ${create}`);
   });
 
   it('fails on scanner errors, validates before upload, and keeps the actionable-finding gate strict only off pull requests', () => {
@@ -365,8 +469,12 @@ describe('workflow contract', () => {
       'name: Save pinned syft and grype',
       'name: Save Grype vulnerability DB',
       'name: Save SuperCollider build layers',
+      'name: Save Umbrel build layers',
     ]);
-    expect(jobs.scan.match(/^ {8}continue-on-error: true$/gm)).toHaveLength(3);
+    const defaultBranchOnly = "github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
+    const umbrelSave = scanSteps.find((step) => step.startsWith('name: Save Umbrel build layers\n'));
+    expect(umbrelSave).toContain(`if: matrix.target == 'umbrel' && ${defaultBranchOnly} && steps.umbrel-layers.outputs.cache-hit != 'true'\n`);
+    expect(jobs.scan.match(/^ {8}continue-on-error: true$/gm)).toHaveLength(4);
     expect(jobs.scan).not.toContain('|| true');
     expect(jobs.scan).toContain('[ "$GITHUB_EVENT_NAME" != pull_request ] && args+=(--strict)');
     expect(jobs.scan).toContain('--latest-digests');
@@ -374,6 +482,56 @@ describe('workflow contract', () => {
     expect(jobs.scan.indexOf('Validate evidence and record provenance')).toBeLessThan(jobs.scan.indexOf('Save SBOM, scan and provenance'));
     expect(jobs.scan).toContain('if: always()');
     expect(jobs.unavailable).toContain('runtime-image-security.js unavailable');
+  });
+});
+
+describe('docker/*/Dockerfile coverage and digest-pin guard', () => {
+  const dockerDir = new URL('../docker', import.meta.url);
+  const dockerfiles = readdirSync(dockerDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(new URL(`../docker/${entry.name}/Dockerfile`, import.meta.url)))
+    .map((entry) => `docker/${entry.name}/Dockerfile`)
+    .sort();
+
+  const registeredRecipes = new Set([
+    ...Object.values(targets).map((target) => (target.recipe.startsWith('docker/') && !target.recipe.endsWith('/Dockerfile')
+      ? `${target.recipe}/Dockerfile`
+      : target.recipe)),
+    ...UNAVAILABLE_TARGETS.map((entry) => entry.recipe),
+  ]);
+  const unavailableRecipes = new Set(UNAVAILABLE_TARGETS.map((entry) => entry.recipe));
+
+  it('registers every docker/*/Dockerfile as either a scanned target or an unavailable target', () => {
+    expect(dockerfiles.length).toBeGreaterThan(0);
+    for (const dockerfile of dockerfiles) {
+      expect(registeredRecipes.has(dockerfile), `${dockerfile} is missing from both scanned targets and UNAVAILABLE_TARGETS`).toBe(true);
+    }
+  });
+
+  it('requires every repository-owned Dockerfile base image to carry a @sha256 digest pin', () => {
+    for (const dockerfile of dockerfiles) {
+      if (unavailableRecipes.has(dockerfile)) continue;
+      const externalBases = extractExternalDockerfileBases(read(dockerfile));
+      expect(externalBases.length, `${dockerfile}: expected at least one external FROM base image`).toBeGreaterThan(0);
+      for (const resolvedRef of externalBases) {
+        expect(resolvedRef, `${dockerfile}: base image ${resolvedRef} is missing a @sha256 digest pin`).toMatch(/@sha256:[0-9a-f]{64}$/);
+      }
+    }
+  });
+
+  it('catches alias-self-bypass FROM directives while still allowing legitimate multi-stage references', () => {
+    // Regression fixture: FROM busybox AS busybox must NOT skip the external base via its own alias.
+    const selfAliasBases = extractExternalDockerfileBases('FROM busybox AS busybox\nRUN true\n');
+    expect(selfAliasBases).toEqual(['busybox']);
+    expect(selfAliasBases[0]).not.toMatch(/@sha256:[0-9a-f]{64}$/);
+
+    // Legitimate multi-stage build: stage 2 references earlier alias `build` and is skipped.
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const multiStageBases = extractExternalDockerfileBases([
+      `FROM node:26-trixie-slim@${digest} AS build`,
+      'FROM build AS test',
+      'FROM scratch AS empty',
+    ].join('\n'));
+    expect(multiStageBases).toEqual([`node:26-trixie-slim@${digest}`]);
   });
 });
 
@@ -390,7 +548,7 @@ describe('Dependabot digest updates', () => {
 
   it('points at directories that exist and hold the pinned recipes', () => {
     expect(read('docker-compose.yml')).toContain('pgvector/pgvector:');
-    for (const dir of ['supercollider', 'eidoverse-video']) expect(read(`docker/${dir}/Dockerfile`)).toContain('FROM ');
+    for (const dir of ['supercollider', 'umbrel', 'eidoverse-video']) expect(read(`docker/${dir}/Dockerfile`)).toContain('FROM ');
   });
 
   it('covers root workflows and composite .github/actions/* in github-actions updates', () => {
