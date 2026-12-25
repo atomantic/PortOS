@@ -205,6 +205,7 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/image-gen/setup/moss-install',
       '/api/image-to-3d/targets/trellis2/install',
       '/api/voice/facetime/status',
+      '/api/voice/facetime/software',
       '/api/voice/avatar/status',
       '/api/local-llm/install/status',
       '/api/voice/realtime/status',
