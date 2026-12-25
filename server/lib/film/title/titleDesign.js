@@ -3,7 +3,7 @@
  *
  * The words and the timing stay on the shot's text (shotText.js); a design is only the code that draws them, so editing
  * a word never needs the agent again. The code is one `function render(ctx, env)` painting a transparent canvas. It is
- * generated, so it runs only in a sandboxed frame (the editor) or the composition browser (the check and the final cut),
+ * generated, so it runs only in the worker of titleWorker.js, in the editor's sandboxed frame or the composition browser,
  * never in this process. Browser-safe.
  */
 import { TITLE_CARD_FONT_FACES } from '../../musicVideo/musicVideoTitleCard.js';
@@ -31,7 +31,7 @@ const BANNED = [
   [/<\/?script|<!--/i, 'HTML'],
 ];
 
-/** Why this source can't be a design's code, in words the agent can act on; null when it can. Never runs the source. */
+/** Why this source can't be a design's code, in words the agent can act on; null when it can. Not a security boundary: titleWorker.js is. Never runs the source. */
 export function titleCodeProblem(code) {
   if (typeof code !== 'string' || !/\bfunction\s+render\s*\(/.test(code)) return 'The code must define function render(ctx, env).';
   if (code.length > TITLE_DESIGN_LIMITS.codeMax) return `The code is ${code.length} characters; the limit is ${TITLE_DESIGN_LIMITS.codeMax}.`;
@@ -78,7 +78,7 @@ export const finishingWithDesignsOff = (finishing) => (finishing?.shots ? { ...f
     ? { ...shot, textEffect: { ...shot.textEffect, design: { ...shot.textEffect.design, off: true } } } : shot])) } : finishing);
 
 /**
- * Page source of `paintTitleDesign(ctx, design, frame)`, shared by the editor's frame, the check and the final cut.
+ * Page source of `paintTitleDesign(ctx, design, frame)`, shared by every worker that draws a design (titleWorker.js).
  * A string rather than a function's `toString()`, so a minified client build draws the same pixels as the server.
  * `design` is `{ render, layers }` and lives as long as its page; `frame` is `{ title, subtitle, t, durationSec, width, height }`.
  */
@@ -97,7 +97,7 @@ function paintTitleDesign(ctx, design, frame) {
     fonts: TITLE_FONT_FAMILIES,
     random(seed) { const x = Math.sin((Number(seed) || 0) * 127.1 + 311.7) * 43758.5453123; return x - Math.floor(x); },
     layer(name, w = width, h = height) {
-      const canvas = design.layers[name] || (design.layers[name] = document.createElement('canvas'));
+      const canvas = design.layers[name] || (design.layers[name] = new OffscreenCanvas(1, 1));
       canvas.width = Math.max(1, Math.min(4096, Math.round(w)));
       canvas.height = Math.max(1, Math.min(4096, Math.round(h)));
       return canvas.getContext('2d');

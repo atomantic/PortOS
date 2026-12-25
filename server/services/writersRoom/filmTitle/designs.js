@@ -2,7 +2,8 @@
  * Direct an AI agent to design the title over a Film shot: show the exact request, run it, check the code, file the version.
  *
  * Every run starts from a click. It goes on without the page that started it, and the finished version lands in the
- * shot's saved finishing like any other edit. Runs in progress and failures live in memory: after a restart the shot
+ * shot's saved finishing like any other edit. The words are saved before the agent is asked, so a shot without text when
+ * the design arrives means someone removed it, and the design is dropped rather than bringing it back. Runs in progress and failures live in memory: after a restart the shot
  * simply has the versions it had before.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -30,6 +31,8 @@ import { buildTitleDesignPrompt, extractTitleCode, titleRepairPrompt } from './p
 const refuse = (message, status = 422, code = 'FILM_TITLE') => new ServerError(message, { status, code });
 const runs = new Map();
 const keyOf = (workId, draftId, shotId) => `${workId}:${draftId}:${shotId}`;
+
+const namedShot = (script, shotId) => filmScript(script).scenes.find((scene) => scene.sceneId === shotId && !scene.estimated);
 
 /** This work's designs in progress and last failures: `[{ shotId, draftId, status, stage, startedAt, message? }]`. */
 export const listTitleDesignRuns = (workId) => [...runs.values()].filter((run) => run.workId === workId).map(({ workId: _workId, ...run }) => run);
@@ -62,8 +65,8 @@ async function planDesign(workId, draftId, { shotId, text, subtitle, startSec, e
   const draft = manifest.drafts?.find((item) => item.id === draftId);
   if (!draft) throw notFound('Draft version');
   if (draftId !== manifest.activeDraftVersionId) throw refuse('Another version of this film is open now. Reload the film and try again.', 409, 'FILM_TITLE_STALE');
-  const shot = filmScript(body).scenes.find((scene) => scene.sceneId === shotId);
-  if (!shot || shot.estimated) throw refuse(`Shot ${shotId} is not a named [[SHOT]] in the saved script. Save the script and try again.`, 404, 'NOT_FOUND');
+  const shot = namedShot(body, shotId);
+  if (!shot) throw refuse(`Shot ${shotId} is not a named [[SHOT]] in the saved script. Save the script and try again.`, 404, 'NOT_FOUND');
   const saved = draft.finishing?.shots?.[shotId];
   const words = normalizeShotText({ ...SHOT_TEXT_DEFAULTS, ...saved?.textEffect, text, subtitle, startSec, endSec });
   if (!words) throw refuse('Write the title text first.');
@@ -123,11 +126,13 @@ async function design(run, plan, { brief, note, effort }) {
     }
     if (problem) throw refuse(`The design did not pass its check: ${problem}`);
     const version = { id: randomUUID(), code: answer.code, model: answer.model, createdAt: new Date().toISOString(), ...(note ? { note } : {}) };
-    await updateDraftShotFinishing(run.workId, run.draftId, run.shotId, (entry) => {
+    const filed = await updateDraftShotFinishing(run.workId, run.draftId, run.shotId, (entry, script) => {
+      const effect = entry?.textEffect;
+      if (!effect || (script !== null && !namedShot(script, run.shotId))) return undefined;
       // Words and timing edited while the agent worked are kept.
-      const effect = entry?.textEffect ?? plan.words;
       return { ...entry, textEffect: { ...effect, design: addTitleVersion(effect.design, version, brief || undefined) } };
     });
+    if (!filed) throw refuse('The title was removed while it was being designed, so the design was not added.', 409, 'FILM_TITLE_REMOVED');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -143,6 +148,9 @@ export async function startTitleDesign(workId, draftId, input) {
   let plan;
   try {
     plan = await planDesign(workId, draftId, input);
+    if (!plan.saved?.textEffect) {
+      await updateDraftShotFinishing(workId, draftId, input.shotId, (entry) => (entry?.textEffect ? undefined : { ...entry, textEffect: plan.words }));
+    }
   } catch (error) {
     runs.delete(key);
     throw error;

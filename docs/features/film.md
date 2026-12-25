@@ -76,8 +76,9 @@ shot's picture, and the Stage and the prepared MP4 cut show the same.
 sequences are designed. Write a direction, such as "thin serif letters drift
 into focus, hold, then burn away", and press **Design title**. **See what is
 sent** shows the exact request. The answer is a small drawing program, checked
-in an isolated browser before it is saved. **Change this version** revises the
-design in words. Up to six versions stay, and tapping one shows it. The words
+in an isolated browser before it is saved. It always runs in a worker that has
+no page, no network and no files. **Change this version** revises the design in
+words. A design that finishes after its text or shot was removed is dropped. Up to six versions stay, and tapping one shows it. The words
 and the timing stay editable without another request.
 
 **Simple style** has a font, look, size, color, nine places, an arrival (fade,

@@ -1,42 +1,46 @@
 /**
  * The sandboxed page a designed title is drawn in while editing: `titleFrameDoc(code)` for an `<iframe sandbox="allow-scripts">`,
- * and `loadTitleFaces()` for the typefaces it is sent. The page has an opaque origin and no network; the editor sends it
- * the words, the time and the font files, and it answers `ready` or `error`.
+ * and `loadTitleFaces()` for the typefaces it is sent. The page only holds a canvas and hands it to the worker the
+ * design's code runs in (titleWorker.js); the code never touches this page or the frame. The editor sends the words,
+ * the time and the font files, and the page answers `ready` or `error`.
  */
-import { TITLE_DESIGN_FONTS, TITLE_DESIGN_PAINTER_SOURCE, titleDesignExpression } from '../../../../../server/lib/film/title/titleDesign.js';
+import { TITLE_DESIGN_FONTS } from '../../../../../server/lib/film/title/titleDesign.js';
+import { TITLE_WORKER_POLICY, titleWorkerSource } from '../../../../../server/lib/film/title/titleWorker.js';
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
+const CSP = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; ${TITLE_WORKER_POLICY}; form-action 'none'; base-uri 'none'`;
 export const TITLE_FRAME_SOURCE = 'portos-title';
 
-// WebRTC ignores the page policy, so its constructors go before the design's code runs.
-const HOST = `
+const host = (code) => `
 const send = (type, message) => parent.postMessage({ source: '${TITLE_FRAME_SOURCE}', type, message }, '*');
-for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) try { Object.defineProperty(window, key, { value: undefined }); } catch {}
-addEventListener('error', (event) => send('error', String(event.message || 'The title could not be drawn.').slice(0, 300)));
-let design = null, frame = null;
-function draw() {
-  const canvas = document.getElementById('title');
-  const ctx = canvas.getContext('2d');
-  if (!frame || !design) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
-  paintTitleDesign(ctx, design, frame);
+const fail = (message) => send('error', String(message || 'The title could not be drawn.').slice(0, 300));
+let worker = null, drawing = false, next = null;
+// One frame at a time, always the latest: a slow design skips frames instead of falling behind.
+const draw = () => {
+  if (drawing || !next) return;
+  drawing = true;
+  worker.postMessage({ id: 1, design: 0, frame: next.frame });
+  next = null;
+};
+function start(faces) {
+  worker = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(titleWorkerSource([code])).replace(/</g, '\\u003c')}], { type: 'text/javascript' })));
+  drawing = true;
+  worker.onerror = (event) => fail(event.message);
+  worker.onmessage = ({ data }) => { drawing = false; if (data.error) fail(data.error); draw(); };
+  const canvas = document.getElementById('title').transferControlToOffscreen();
+  worker.postMessage({ faces, canvas }, [canvas]);
 }
 addEventListener('message', ({ source, data }) => {
   if (source !== parent || !data || data.source !== '${TITLE_FRAME_SOURCE}') return;
-  if (data.type === 'draw') { frame = data.frame; draw(); return; }
-  if (data.type !== 'fonts') return;
-  Promise.all(data.faces.map(({ family, bytes }) => {
-    const face = new FontFace(family, bytes, { weight: '100 900' });
-    document.fonts.add(face);
-    return face.load().catch(() => {});
-  })).then(() => { design = titleDesign(); draw(); }).catch((error) => send('error', String(error && error.message || error).slice(0, 300)));
-});`;
+  try {
+    if (data.type === 'fonts' && !worker) start(data.faces);
+    if (data.type === 'draw') { next = { frame: data.frame }; if (worker) draw(); }
+  } catch (error) { fail(error && error.message); }
+});
+send('ready');`;
 
-// The code is a script of its own, so a syntax error in it still leaves the page able to report one.
 export const titleFrameDoc = (code) => `<!doctype html><html style="color-scheme:light"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">
 <style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style></head><body><canvas id="title"></canvas>
-<script>${HOST}\n${TITLE_DESIGN_PAINTER_SOURCE}</script>
-<script>const titleDesign = () => (${titleDesignExpression(code)});</script>
-<script>send('ready');</script></body></html>`;
+<script>${host(code)}</script></body></html>`;
 
 let faces = null;
 

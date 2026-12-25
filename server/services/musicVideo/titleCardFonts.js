@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from '../../lib/musicVideo/musicVideoTitleCard.js';
-import { TITLE_DESIGN_FONTS, TITLE_DESIGN_PAINTER_SOURCE, titleDesignExpression } from '../../lib/film/title/titleDesign.js';
+import { titleDesignsSource } from '../../lib/film/title/titleWorker.js';
 
 const TITLE_CARD_FONTS_DIR = join(import.meta.dirname, 'titleCardFonts');
 
@@ -38,17 +38,16 @@ function lyricFontSources() {
   return lyricFaces;
 }
 
-// Generated title code reaches the page as static source: its CSP has no eval, and a syntax error fails the page loudly.
-const designSource = (codes) => (codes.length ? `${TITLE_DESIGN_PAINTER_SOURCE}
-  const titleDesignFonts = ${JSON.stringify(TITLE_DESIGN_FONTS.map(({ family }) => `700 40px "${family}"`))};
-  const titleDesigns = [${codes.map(titleDesignExpression).join(',\n')}];` : '');
-
-/** titleCardRuntimeSource with the bundled faces registered; `options` are its own (`untilSec`, `shotCards`). */
-export const titleCardRuntime = (card, { shotCards = [], ...options } = {}) => {
+/**
+ * titleCardRuntimeSource with the bundled faces registered; `options` are its own (`untilSec`, `shotCards`). A shot card
+ * with a design needs a page opened with `blobWorkers`; `probe` records the letters it draws in `__drawnText`.
+ */
+export const titleCardRuntime = (card, { shotCards = [], probe = false, ...options } = {}) => {
   const codes = [];
   const cards = shotCards.map(({ designCode, ...shotCard }) => (designCode ? { ...shotCard, design: codes.push(designCode) - 1 } : shotCard));
+  const fonts = cards.length ? { ...titleCardFontSources(), ...lyricFontSources() } : titleCardFontSources();
   return titleCardRuntimeSource(card, {
-    ...options, shotCards: cards, designSource: designSource(codes),
-    fonts: cards.length ? { ...titleCardFontSources(), ...lyricFontSources() } : titleCardFontSources(),
+    ...options, shotCards: cards, fonts,
+    designSource: codes.length ? titleDesignsSource(codes, { faces: fonts, probe }) : '',
   });
 };

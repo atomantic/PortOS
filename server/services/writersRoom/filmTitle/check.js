@@ -24,15 +24,6 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body styl
 globalThis.portosComposition = { async seek() {} };
 </script></body></html>`;
 
-/** Collects what the design draws; installed before its code. */
-const PROBE = `globalThis.__drawnText = new Set();
-for (const proto of [CanvasRenderingContext2D.prototype, globalThis.OffscreenCanvasRenderingContext2D && OffscreenCanvasRenderingContext2D.prototype].filter(Boolean)) {
-  for (const name of ['fillText', 'strokeText']) {
-    const draw = proto[name];
-    proto[name] = function (text, ...rest) { for (const letter of String(text).toLowerCase()) globalThis.__drawnText.add(letter); return draw.call(this, text, ...rest); };
-  }
-}`;
-
 const measure = (durationSec, words) => `(async () => {
   const at = (index) => (index + 0.5) / ${SAMPLES} * ${durationSec};
   const frame = async (index) => {
@@ -55,7 +46,7 @@ const measure = (durationSec, words) => `(async () => {
   for (const index of [${SAMPLES / 2}, 3, ${SAMPLES - 4}]) {
     if ((await frame(index)).sum !== frames[index].sum) { unstable = at(index); break; }
   }
-  const missing = [...new Set(${JSON.stringify(words).replace(/</g, '\\u003c')}.toLowerCase().replace(/\\s/g, ''))].filter((letter) => !__drawnText.has(letter));
+  const missing = [...new Set(${JSON.stringify(words).replace(/</g, '\\u003c')}.toLowerCase().replace(/\\s/g, ''))].filter((letter) => !globalThis.__drawnText?.has(letter));
   return { ink: frames.map((item) => item.ink), ms: frames.map((item) => item.ms), unstable, missing };
 })()`;
 
@@ -90,14 +81,15 @@ export async function checkTitleDesign(effect, { durationSec, aspect, signal }) 
     await mkdir(scratch, { recursive: true });
     await writeFile(join(scratch, 'index.html'), PAGE);
     page = await openComposition(directory, {
-      signal, ownedBrowser: true, isolation: 'required', contentSecurityPolicy: PREVIEW_PAGE_CSP, lockLoopback: true, mediaMode: 'code-only',
-      initScripts: [`globalThis.PORTOS_MV = { render: ${JSON.stringify(size)} };`, PROBE, titleCardRuntime(null, { shotCards: [{ ...card, startSec: 0, endSec: card.endSec - card.startSec }] })],
+      signal, ownedBrowser: true, isolation: 'required', contentSecurityPolicy: PREVIEW_PAGE_CSP, lockLoopback: true, mediaMode: 'code-only', blobWorkers: true,
+      initScripts: [`globalThis.PORTOS_MV = { render: ${JSON.stringify(size)} };`, titleCardRuntime(null, { probe: true, shotCards: [{ ...card, startSec: 0, endSec: card.endSec - card.startSec }] })],
     });
     return titleFrameProblem(await page.evaluate(measure(card.endSec - card.startSec, `${card.title}${card.extra}`), 'title check'));
   } catch (error) {
     signal?.throwIfAborted();
     // The design's own failure goes back to the agent; a browser that can't start is this machine's problem.
-    if (/^Composition script failed/.test(error.message)) return error.message.split('\n').slice(0, 3).join(' ').slice(0, 600);
+    const own = /Title design failed: ([^\n]+)/.exec(error.message);
+    if (own) return `The code failed while drawing: ${own[1]}`;
     if (/Runtime\.evaluate/.test(error.message)) return 'The code did not finish drawing its frames in time.';
     throw error;
   } finally {

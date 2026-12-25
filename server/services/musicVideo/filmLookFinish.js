@@ -432,7 +432,9 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
     }
     signal?.throwIfAborted();
     const openSvgPage = async (pageSignal) => {
-      const opened = await openComposition(directory, { signal: pageSignal, streamMedia: true, ownedBrowser: true, initScripts });
+      const opened = await openComposition(directory, {
+        signal: pageSignal, streamMedia: true, ownedBrowser: true, initScripts, blobWorkers: shotCards.some(({ designCode }) => designCode),
+      });
       await opened.send('Emulation.setDefaultBackgroundColorOverride', BLACK_BASE).catch(async (error) => {
         await opened.close().catch(() => {});
         throw error;

@@ -435,8 +435,9 @@ export const _titleCardTestHooks = Object.freeze({ titleCardAlpha, titleCardSlid
  * `fonts` maps a bundled family (TITLE_CARD_FONT_FACES) to its data URL; each is
  * registered with `document.fonts` up front and loads only when the card uses it.
  * `untilSec` (song seconds) stops the card being drawn from that time on, for a
- * page that plays past the end of the song. `designSource` defines `titleDesigns`, `titleDesignFonts` and
- * `paintTitleDesign` (lib/film/title/titleDesign.js) for shot cards that carry a `design` index into them.
+ * page that plays past the end of the song. `designSource` defines `titleDesigns`
+ * (lib/film/title/titleWorker.js) for shot cards that carry a `design` index into it; their frames are painted before
+ * the seek, which waits for them like it waits for fonts.
  */
 // A background page can defer document.fonts.load until Chrome's resource
 // timeout (minutes). After this, the frame draws with the fallback and later
@@ -489,15 +490,30 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
     const r = globalThis.PORTOS_MV && globalThis.PORTOS_MV.render;
     return { width: (r && r.width) || innerWidth || 1920, height: (r && r.height) || innerHeight || 1080 };
   };
+  // A designed title is painted in its worker; 'painted' is the frame draw() shows.
+  let painted = null;
+  const designFrame = () => {
+    const { width, height } = frame();
+    return { title: card.title, subtitle: card.extra, t: t - card.startSec, durationSec: card.endSec - card.startSec, width, height };
+  };
+  const paintDesign = () => {
+    const { design } = card, wanted = designFrame(), key = JSON.stringify([design, wanted]);
+    if (painted && painted.key === key) return null;
+    return titleDesigns.paint(design, wanted).then((bitmap) => {
+      if (painted) painted.bitmap.close();
+      painted = { key, bitmap };
+    });
+  };
   // Resolves once the card's faces are loaded, or after ${TITLE_CARD_FONT_WAIT_MS}ms so a
   // deferred font fetch cannot hold the frame. null when they already are
   // (the seek stays synchronous).
   const ready = () => {
+    if (card && card.design != null) return showing() ? paintDesign() : null;
     if (!card || !card.enabled || !document.fonts || !document.fonts.load) return null;
     if (fallbackFonts.has(card.font)) card = { ...card, font: 'sans' };
     const fontChoice = card.font;
     const { width, height } = frame();
-    const wanted = card.design != null ? titleDesignFonts : titleCardLayout(card, { width, height, measure: () => 0 }).map((line) => line.font);
+    const wanted = titleCardLayout(card, { width, height, measure: () => 0 }).map((line) => line.font);
     const pending = [];
     for (const font of wanted) {
       if (!fonts.has(font)) {
@@ -542,11 +558,11 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
       + (over ? ';right:auto;bottom:auto;background:transparent;overflow:visible' : '');
     topLayer(over);
     const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
     if (card.design != null) {
-      paintTitleDesign(ctx, titleDesigns[card.design], { title: card.title, subtitle: card.extra, t: t - card.startSec, durationSec: card.endSec - card.startSec, width, height });
+      if (painted) ctx.drawImage(painted.bitmap, 0, 0);
       return;
     }
-    ctx.clearRect(0, 0, width, height);
     drawTitleCard(ctx, card, t, { width, height });
   };
   const api = {

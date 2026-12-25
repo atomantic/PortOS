@@ -23,7 +23,12 @@ const settled = () => vi.waitFor(() => expect(listTitleDesignRuns('w1').some((ru
 beforeEach(() => {
   for (const mock of [mocks.run, mocks.check, mocks.store]) mock.mockReset();
   mocks.check.mockResolvedValue(null);
-  mocks.store.mockImplementation(async (_work, _draft, _shot, change) => change(mocks.work.manifest.drafts[0].finishing.shots.pier));
+  mocks.store.mockImplementation(async (_work, _draft, _shot, change) => {
+    const { shots } = mocks.work.manifest.drafts[0].finishing;
+    const changed = change(shots.pier, mocks.work.body);
+    if (changed) shots.pier = changed;
+    return Boolean(changed);
+  });
   mocks.work = {
     manifest: { id: 'w1', title: 'Example Film', activeDraftVersionId: 'd1', drafts: [{ id: 'd1', finishing: { shots: { pier: { prompt: 'Fog' } } } }] },
     body: 'EXT. PIER\n\n[[SHOT pier 6s]]\nA boat drifts.\n\n[[SHOT cabin 4s]]\nA door opens.',
@@ -47,8 +52,7 @@ describe('designing a film title', () => {
     writersRoomEvents.off('film-title', events);
     expect(mocks.run).toHaveBeenCalledTimes(1);
     expect(mocks.run.mock.calls[0][0]).toMatchObject({ prompt: preview.prompt, toolFree: true });
-    const saved = await mocks.store.mock.results[0].value;
-    expect(saved).toMatchObject({ prompt: 'Fog', textEffect: { text: 'Harbor Days', subtitle: 'A summer', design: { brief: 'Slow serif letters', versions: [{ code, model: 'model-1' }] } } });
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier).toMatchObject({ prompt: 'Fog', textEffect: { text: 'Harbor Days', subtitle: 'A summer', design: { brief: 'Slow serif letters', versions: [{ code, model: 'model-1' }] } } });
     expect(events.mock.calls.at(-1)[0]).toEqual({ workId: 'w1', runs: [] });
   });
 
@@ -60,14 +64,14 @@ describe('designing a film title', () => {
     await settled();
     expect(mocks.run.mock.calls[1][0].prompt).toContain('Nothing is drawn in the middle');
     expect(mocks.run.mock.calls[1][0].prompt).toContain('// first');
-    expect(await mocks.store.mock.results[0].value).toMatchObject({ textEffect: { text: 'Harbor Nights', design: { versions: [{ code }] } } });
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier).toMatchObject({ textEffect: { text: 'Harbor Nights', design: { versions: [{ code }] } } });
   });
 
-  it('saves nothing when the second answer fails too, and says why until it is dismissed', async () => {
+  it('files no design when the second answer fails too, and says why until it is dismissed', async () => {
     mocks.run.mockResolvedValue({ text: 'I cannot do that.', model: 'model-1' });
     await startTitleDesign('w1', 'd1', input);
     await settled();
-    expect(mocks.store).not.toHaveBeenCalled();
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect.design).toBeUndefined();
     expect(listTitleDesignRuns('w1')).toMatchObject([{ shotId: 'pier', status: 'failed', message: expect.stringContaining('no code block') }]);
     expect(dismissTitleDesignFailure('w1', 'd1', 'pier')).toEqual([]);
   });

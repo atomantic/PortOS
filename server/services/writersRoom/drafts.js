@@ -22,7 +22,7 @@ import { statMusicTrack } from '../pipeline/musicLibrary.js';
 import { nowIso, badRequest, notFound, wrDraftPath, queueWorkWrite } from './_shared.js';
 import { contentHash, buildSegmentIndex } from './textIndex.js';
 import {
-  announceWorkChanged, draftTextPending, getWork, getWorkWithBody, loadManifest, readActiveDraftText, readDraftFile, saveManifest,
+  announceWorkChanged, draftTextPending, getWork, getWorkWithBody, isDraftTextPending, loadManifest, readActiveDraftText, readDraftFile, saveManifest,
 } from './workManifest.js';
 
 export const ERR_DRAFT_CONFLICT = 'DRAFT_CONFLICT';
@@ -383,7 +383,8 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
 
 /**
  * Change one shot's finishing in place for work the server finishes itself (a designed title), after whatever the editor
- * saved meanwhile. `change(entry)` gets the shot's current finishing, null when it has none.
+ * saved meanwhile. `change(entry, script)` gets the shot's current finishing (null when it has none) and the version's saved
+ * text (null while a peer's text is still arriving). Returning undefined saves nothing. Resolves to whether it saved.
  */
 export function updateDraftShotFinishing(workId, draftId, shotId, change) {
   return queueWorkWrite(workId, async () => {
@@ -392,9 +393,13 @@ export function updateDraftShotFinishing(workId, draftId, shotId, change) {
     if (!draft) throw notFound('Draft version');
     const { filmLook = null, shots = {} } = draft.finishing ?? {};
     const { [shotId]: entry = null, ...others } = shots;
-    const cleaned = cleanShotFinishing(change(entry));
+    const script = await readDraftFile(workId, draftId);
+    const changed = change(entry, isDraftTextPending(draft, script) ? null : script);
+    if (changed === undefined) return false;
+    const cleaned = cleanShotFinishing(changed);
     draft.finishing = { ...draft.finishing, revision: randomUUID(), filmLook, shots: { ...others, ...(cleaned ? { [shotId]: cleaned } : {}) } };
-    return storeFinishing(workId, manifest, draft);
+    await storeFinishing(workId, manifest, draft);
+    return true;
   });
 }
 

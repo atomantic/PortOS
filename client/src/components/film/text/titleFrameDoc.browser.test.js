@@ -1,0 +1,70 @@
+// @vitest-environment node
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium } from 'playwright-core';
+import { resolveTestChrome } from '../../../../../scripts/lib/testChrome.js';
+import { canaryServer, escapingTitleCode } from '../../../../../server/lib/film/title/titleWorker.browser.test.fixture.js';
+import { titleCodeProblem } from '../../../../../server/lib/film/title/titleDesign.js';
+import { TITLE_FRAME_SOURCE, titleFrameDoc } from './titleFrameDoc.js';
+
+const chrome = resolveTestChrome();
+const SIZE = { width: 1920, height: 1080 };
+
+describe.skipIf(!chrome)('the editor frame of a designed title in a real browser', () => {
+  let browser;
+  let canary;
+  beforeAll(async () => {
+    canary = await canaryServer('<!doctype html><body style="margin:0;background:#000"></body>');
+    browser = await chromium.launch({ executablePath: chrome });
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+    await canary?.close();
+  });
+
+  /** Opens the frame as the editor does, draws one frame, and resolves to the page and the frame's messages. */
+  async function open(code) {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await page.goto(canary.origin);
+    await page.evaluate(({ doc, source, size }) => {
+      globalThis.messages = [];
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.style.cssText = 'border:0;width:640px;height:360px;color-scheme:light';
+      frame.srcdoc = doc;
+      addEventListener('message', ({ data }) => {
+        globalThis.messages.push(data);
+        if (data.type !== 'ready') return;
+        frame.contentWindow.postMessage({ source, type: 'fonts', faces: [] }, '*');
+        frame.contentWindow.postMessage({ source, type: 'draw', frame: { title: 'Private words', subtitle: '', t: 1, durationSec: 3, ...size } }, '*');
+      });
+      document.body.append(frame);
+    }, { doc: titleFrameDoc(code), source: TITLE_FRAME_SOURCE, size: SIZE });
+    return page;
+  }
+  const messages = (page) => page.evaluate(() => globalThis.messages);
+
+  it('draws the title and reports the code\'s own errors', async () => {
+    const page = await open('function render(ctx, env) { ctx.fillStyle = \'#fff\'; ctx.fillRect(0, 0, env.title.length * 100, env.height); }');
+    await expect.poll(async () => (await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 300 } })).equals(
+      await page.screenshot({ clip: { x: 450, y: 0, width: 190, height: 300 } }))).toBe(false);
+    expect(await messages(page)).toMatchObject([{ type: 'ready' }]);
+    await page.close();
+    for (const code of ['function render(ctx, env) { env.title.missing.part; }', 'function render(ctx, env) { env.title; } }']) {
+      const broken = await open(code);
+      await expect.poll(() => messages(broken)).toMatchObject([{ type: 'ready' }, { type: 'error' }]);
+      await broken.close();
+    }
+  }, 60_000);
+
+  it('gives the code no way to navigate or send the words anywhere, whatever size it waits for', async () => {
+    const code = escapingTitleCode(canary.origin, { height: SIZE.height, then: 'throw new Error(\'tried everything, document \' + typeof document);' });
+    // The source check cannot see it: only the runtime stops it.
+    expect(titleCodeProblem(code)).toBeNull();
+    const page = await open(code);
+    await expect.poll(() => messages(page)).toMatchObject([{ type: 'ready' }, { type: 'error', message: expect.stringContaining('tried everything, document undefined') }]);
+    await page.waitForTimeout(500);
+    expect(canary.hits).toEqual([]);
+    expect(page.frames().map((frame) => frame.url())).toEqual([`${canary.origin}/`, 'about:srcdoc']);
+    await page.close();
+  }, 60_000);
+});

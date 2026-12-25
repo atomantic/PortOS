@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
 
-import { barField, yuvFrame, barLeft, cardBox, expectSameBox, fieldLevels, TITLE_CARD } from './filmLookFinish.browser.test.fixture.js';
+import { canaryServer, escapingTitleCode } from '../../lib/film/title/titleWorker.browser.test.fixture.js';
+import { barField, CH, yuvFrame, barLeft, cardBox, expectSameBox, fieldLevels, TITLE_CARD } from './filmLookFinish.browser.test.fixture.js';
 
 const chrome = resolveTestChrome();
 // The pass launches its own headless browser: point that launch at the suite's Chrome.
@@ -26,6 +27,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
 const { PATHS } = await import('../../lib/paths.js');
 const { findFfmpeg, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
+const { titleCodeProblem } = await import('../../lib/film/title/titleDesign.js');
 const { filmLookPreset } = await import('../../lib/film/filmLook.js');
 const ffmpeg = await findFfmpeg();
 const canRun = browserSuiteCanRun('film look finishing pass', { Chrome: chrome, ffmpeg }, { onUnavailable: cleanupTempDataRoots });
@@ -147,22 +149,41 @@ describe.skipIf(!canRun)('film look finishing pass with real Chrome and ffmpeg',
     expectSameBox(cardBox(late), cardBox(early));
   }, 120000);
 
-  it('burns a shot\'s designed title into its own window of a film with no look', async () => {
+  /** Renders half a second with `code` as the shot's designed title in its middle; the cream pixels on a frame before, in and after it. */
+  async function designedTitle(name, code) {
     await mkdir(PATHS.data, { recursive: true });
-    const path = join(PATHS.data, 'designed-title.mp4');
+    const path = join(PATHS.data, `${name}.mp4`);
     barField(ffmpeg, path, 0.5);
-    const code = `function render(ctx, env) {
-      ctx.fillStyle = '#fff'; ctx.textBaseline = 'bottom'; ctx.font = '700 ' + 200 * env.u + 'px ' + env.fonts.sans;
-      ctx.fillText(env.title, env.safe.x, env.safe.y + env.safe.h);
-    }`;
     const textEffect = { text: 'Harbor', font: 'sans', position: 'center', entrance: 'fade', size: 70, entranceSec: 0.8, startSec: 0.125, endSec: 0.375, design: { active: 'a', versions: [{ id: 'a', code }] } };
-    const finished = await applyFilmLookFinish({ project: { scenes: [{ startSec: 0, endSec: 0.5, textEffect }] }, path, jobId: 'job-designed-title', useGpu: false, workers: 1 })
+    const finished = await applyFilmLookFinish({ project: { scenes: [{ startSec: 0, endSec: 0.5, textEffect }] }, path, jobId: `job-${name}`, useGpu: false, workers: 1 })
       .catch((error) => (error?.code === 'COMPOSITION_BROWSER_CODEC' && !process.env.PORTOS_REQUIRE_BROWSER_SUITES ? error.code : Promise.reject(error)));
-    if (finished === 'COMPOSITION_BROWSER_CODEC') return;
+    if (finished === 'COMPOSITION_BROWSER_CODEC') return null;
     expect(finished).toBe(true);
-    const drawn = [1, 5, 10].map((n) => cardBox(yuvFrame(ffmpeg, path, n)).count);
+    return [1, 5, 10].map((n) => cardBox(yuvFrame(ffmpeg, path, n)).count);
+  }
+  const DRAW_TITLE = `ctx.fillStyle = '#fff'; ctx.textBaseline = 'bottom'; ctx.font = '700 ' + 200 * env.u + 'px ' + env.fonts.sans;
+      ctx.fillText(env.title, env.safe.x, env.safe.y + env.safe.h);`;
+
+  it('burns a shot\'s designed title into its own window of a film with no look', async () => {
+    const drawn = await designedTitle('designed-title', `function render(ctx, env) { ${DRAW_TITLE} }`);
+    if (!drawn) return;
     expect(drawn[0]).toBe(0);
     expect(drawn[1]).toBeGreaterThan(300);
     expect(drawn[2]).toBe(0);
+  }, 120000);
+
+  it('gives a designed title no way to send the words anywhere from the render', async () => {
+    const canary = await canaryServer();
+    try {
+      const code = escapingTitleCode(canary.origin, { height: CH, then: DRAW_TITLE });
+      // The source check lets it through, so it is the runtime that stops it.
+      expect(titleCodeProblem(code)).toBeNull();
+      // Drawn after every attempt, so a title on screen means they all ran.
+      const drawn = await designedTitle('escaping-title', code);
+      if (drawn) expect(drawn[1]).toBeGreaterThan(300);
+      expect(canary.hits).toEqual([]);
+    } finally {
+      await canary.close();
+    }
   }, 120000);
 });
