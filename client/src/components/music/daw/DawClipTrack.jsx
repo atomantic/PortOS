@@ -12,7 +12,7 @@ import { CLIP_LABEL } from '../designerStyles';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { fitCanvas } from '../studio/studioCanvas';
 import {
-  barNumberAt, clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
+  barNumberAt, clipPassSeconds, clipPlaySeconds, mapClip, mapLane, moveClip, setClipFades, snapSeconds, splitClip, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { synthBufferKey, synthClip } from './dawAudioEngine.js';
 
@@ -95,7 +95,8 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
     if (!drag.moved && Math.abs(dx) < DRAG_SLOP_PX) return;
     const delta = dx / pxPerSec;
     const { origin } = drag;
-    const at = (seconds) => snapSeconds(seconds, session, snap);
+    const effectiveSnap = event.altKey ? 'off' : snap;
+    const at = (seconds) => snapSeconds(seconds, session, effectiveSnap);
     const sourceSeconds = sources[origin.audioFilename]?.seconds ?? null;
     const preview = {
       move: () => moveClip(origin, at(origin.startSec + delta)),
@@ -166,6 +167,17 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
                   aria-describedby={source?.status === 'loading' || source?.status === 'error' ? `${statusId}-${clip.id}` : undefined}
                   className="absolute inset-0 cursor-grab touch-pan-y text-left active:cursor-grabbing"
                   onPointerDown={begin(stored, 'move')}
+                  onDoubleClick={(event) => {
+                    if (stored.loop) return;
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const rawAt = stored.startSec + (event.clientX - rect.left) / pxPerSec;
+                    const atSec = snapSeconds(rawAt, session, event.altKey ? 'off' : snap);
+                    const parts = splitClip(stored, atSec);
+                    if (!parts) return;
+                    onEdit((current) => mapLane(current, lane.id, (l) => ({
+                      clips: l.clips.flatMap((c) => (c.id === stored.id ? parts : [c])),
+                    })));
+                  }}
                   // Enter, Space and assistive technology send detail 0; a pointer press is already handled above.
                   onClick={(event) => { if (event.detail === 0) onSelect(clip.id); }}
                 />

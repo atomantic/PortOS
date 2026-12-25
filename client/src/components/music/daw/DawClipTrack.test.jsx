@@ -74,3 +74,76 @@ describe('DawClipTrack clip activation', () => {
     expect(onSelect.mock.calls).toEqual([['clip-1']]);
   });
 });
+
+describe('DawClipTrack Option-free drag and double-click split', () => {
+  afterEach(cleanup);
+
+  // 120 BPM in 4/4: 1 beat = 0.5 s, 1 bar = 2 s.
+  const gridSession = { bpm: 120, timeSignature: [4, 4] };
+  const makeLane = (clipOverrides = {}) => ({
+    id: 'lane-1',
+    kind: 'audio',
+    clips: [{
+      id: 'clip-1', label: 'Take', audioFilename: 'take.wav', startSec: 2, durationSec: 4, inSec: 0, outSec: 4,
+      playbackRate: 1, loop: false, fadeInSec: 0, fadeOutSec: 0, gainDb: 0, ...clipOverrides,
+    }],
+  });
+
+  it('bypasses grid snapping while Alt/Option is held during move and trim', () => {
+    const currentLane = makeLane();
+    let edited = { lanes: [currentLane] };
+    const onEdit = vi.fn((fn) => { edited = fn(edited); });
+    const { container } = render(
+      <DawClipTrack lane={currentLane} color="#fff" session={gridSession} sources={{}} width={800}
+        pxPerSec={40} snap="bar" selectedClipId={null} onSelect={() => {}} onEdit={onEdit} onSeek={() => {}} />,
+    );
+    const clipBtn = screen.getByRole('button', { name: /^Clip Take, bar / });
+
+    // Move by +10 px (+0.25 s at 40 px/s) with altKey: bar snap would stay at 2 s, altKey keeps 2.25 s.
+    fireEvent.pointerDown(clipBtn, { button: 0, clientX: 80 });
+    fireEvent.pointerMove(clipBtn, { clientX: 90, altKey: true });
+    fireEvent.pointerUp(clipBtn, { clientX: 90, altKey: true });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(edited.lanes[0].clips[0].startSec).toBeCloseTo(2.25, 3);
+
+    // Trim right edge by -10 px (-0.25 s) with altKey: bar snap would keep 4 s, altKey trims to 3.75 s.
+    const rightEdge = container.querySelector('.right-0');
+    fireEvent.pointerDown(rightEdge, { button: 0, clientX: 240 });
+    fireEvent.pointerMove(rightEdge, { clientX: 230, altKey: true });
+    fireEvent.pointerUp(rightEdge, { clientX: 230, altKey: true });
+    expect(onEdit).toHaveBeenCalledTimes(2);
+    expect(edited.lanes[0].clips[0].durationSec).toBeCloseTo(3.75, 3);
+  });
+
+  it('splits a non-looped clip on double-click (snapped unless Alt is held) and ignores looped clips', () => {
+    const currentLane = makeLane();
+    let edited = { lanes: [currentLane] };
+    const onEdit = vi.fn((fn) => { edited = fn(edited); });
+    render(
+      <DawClipTrack lane={currentLane} color="#fff" session={gridSession} sources={{}} width={800}
+        pxPerSec={40} snap="beat" selectedClipId={null} onSelect={() => {}} onEdit={onEdit} onSeek={() => {}} />,
+    );
+    const clipBtn = screen.getByRole('button', { name: /^Clip Take, bar / });
+    clipBtn.getBoundingClientRect = () => ({ left: 100, top: 0, width: 160, height: 72, right: 260, bottom: 72 });
+
+    // Click at +66 px (+1.65 s into clip => 3.65 s timeline) with beat snap (0.5 s) -> snaps to 3.5 s.
+    fireEvent.doubleClick(clipBtn, { clientX: 166 });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(edited.lanes[0].clips).toHaveLength(2);
+    expect(edited.lanes[0].clips[0].durationSec).toBeCloseTo(1.5, 3);
+    expect(edited.lanes[0].clips[1].startSec).toBeCloseTo(3.5, 3);
+
+    // Looped clip cannot be split.
+    cleanup();
+    const loopedLane = makeLane({ loop: true });
+    const onLoopedEdit = vi.fn();
+    render(
+      <DawClipTrack lane={loopedLane} color="#fff" session={gridSession} sources={{}} width={800}
+        pxPerSec={40} snap="beat" selectedClipId={null} onSelect={() => {}} onEdit={onLoopedEdit} onSeek={() => {}} />,
+    );
+    const loopedBtn = screen.getByRole('button', { name: /^Clip Take, bar / });
+    loopedBtn.getBoundingClientRect = () => ({ left: 100, top: 0, width: 160, height: 72, right: 260, bottom: 72 });
+    fireEvent.doubleClick(loopedBtn, { clientX: 166 });
+    expect(onLoopedEdit).not.toHaveBeenCalled();
+  });
+});
