@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -26,7 +25,7 @@ vi.mock('../services/videoGen/history.js', () => ({
 }));
 
 const apiPath = '/api/video-gen/history/decoupled-history-id/gif';
-const fixture = fileURLToPath(new URL('../../client/src/components/musicVideo/short-clip.fixture.mp4', import.meta.url));
+const fixture = join(import.meta.dirname, '../../client/src/components/musicVideo/short-clip.fixture.mp4');
 
 beforeAll(async () => {
   videoDir = await mkdtemp(join(tmpdir(), 'portos-gif-test-'));

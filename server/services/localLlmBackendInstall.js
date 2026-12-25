@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { fileURLToPath } from 'node:url'
 import { commandExists } from '../lib/commandExists.js'
 import { ensureDir, pathExists, sleep } from '../lib/fileUtils.js'
 import { isBackend } from '../lib/localLlmCatalog.js'
@@ -143,7 +142,7 @@ async function installBackendRuntime(backend, label, emit, downloadHint) {
   // Linux Ollama: official install script.
   if (process.platform === 'linux') {
     emit('Installing Ollama via the official install script…')
-    const r = await runStreaming('bash', [fileURLToPath(new URL('../../scripts/install-ollama.sh', import.meta.url))], emit, BACKEND_INSTALL_TIMEOUT_MS)
+    const r = await runStreaming('bash', [join(import.meta.dirname, '../../scripts/install-ollama.sh')], emit, BACKEND_INSTALL_TIMEOUT_MS)
     if (!r.success) return { success: false, error: `Ollama install failed: ${r.error}. ${downloadHint}` }
     console.log('⬇️ Installed Ollama (linux script)')
     return { success: true, backend }
@@ -607,7 +606,7 @@ async function upgradeBackendRuntime(backend, label, emit, signal, assertIdle) {
   // Linux Ollama: the official install script is also the upgrade path.
   if (process.platform === 'linux' && backend === 'ollama') {
     emit('Upgrading Ollama via the official install script…')
-    const r = await runStreaming('bash', [fileURLToPath(new URL('../../scripts/install-ollama.sh', import.meta.url))], emit, BACKEND_INSTALL_TIMEOUT_MS)
+    const r = await runStreaming('bash', [join(import.meta.dirname, '../../scripts/install-ollama.sh')], emit, BACKEND_INSTALL_TIMEOUT_MS)
     if (!r.success) {
       console.error(`⚠️ Ollama upgrade (linux script) failed: ${r.error}`)
       return { success: false, error: `Ollama upgrade failed: ${r.error}. ${downloadHint}` }

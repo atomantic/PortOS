@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
@@ -30,7 +29,7 @@ describe.skipIf(!chrome)('Shell header reachability (#9710)', () => {
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
       optimizeDeps: { entries: ['src/pages/Shell.jsx'], include: ['react', 'react-dom/client'] },
-      root: fileURLToPath(new URL('../..', import.meta.url)),
+      root: join(import.meta.dirname, '../..'),
       plugins: [react(), {
         name: 'shell-browser-fixture',
         enforce: 'pre',

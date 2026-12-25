@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
@@ -12,7 +11,7 @@ import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../server/lib/t
 // checkout is a clean tree at LTX25_EXPECTED_REVISION — the repaired runtime
 // at ~/.portos/ltx-2.5-mlx, or one named by PORTOS_LTX25_TEST_PYTHON — and
 // skips otherwise (CI has no MLX runtime). No weights are read.
-const probe = fileURLToPath(new URL('./ltx25_guard_probe.py', import.meta.url));
+const probe = join(import.meta.dirname, './ltx25_guard_probe.py');
 const runtimes = readFileSync(new URL('../../server/services/videoGen/runtimeRegistry.js', import.meta.url), 'utf8');
 const pin = runtimes.match(/export const LTX25_EXPECTED_REVISION = '([a-f0-9]{40})'/)[1];
 

@@ -1,11 +1,11 @@
 // Exercise the dependency pins in _musicgen_dependencies.py through the generate_musicgen.py CLI.
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const contract = fileURLToPath(new URL('./_musicgen_dependencies_test.py', import.meta.url));
+const contract = join(import.meta.dirname, './_musicgen_dependencies_test.py');
 
 it.skipIf(!python)('loads a shipped MusicGen model and its dependencies from pinned snapshots', () => {
   expect(() => execFileSync(python, [contract], {

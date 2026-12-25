@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
 const numpyPython = resolveTestPython({ modules: ['numpy'] });
@@ -17,11 +17,11 @@ describe.skipIf(!python)('CTC Python transcript, Viterbi and checkpoint gate', (
   // Literal path reference: the CI test planner (path-contract index) selects this
   // suite for edits to the Python module only when a test names it (#15676).
   it('targets the production module', () => {
-    expect(existsSync(fileURLToPath(new URL('./align_lyrics_ctc.py', import.meta.url)))).toBe(true);
+    expect(existsSync(join(import.meta.dirname, './align_lyrics_ctc.py'))).toBe(true);
   });
 
   it('runs the production boundary checks without downloading or deserializing a model', () => {
-    expect(() => execFileSync(python, [fileURLToPath(new URL('./align_lyrics_ctc_test.py', import.meta.url))],
+    expect(() => execFileSync(python, [join(import.meta.dirname, './align_lyrics_ctc_test.py')],
       { timeout: PY_SUBPROCESS_TIMEOUT_MS, stdio: 'pipe', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })).not.toThrow();
   }, PY_TEST_TIMEOUT_MS);
 });

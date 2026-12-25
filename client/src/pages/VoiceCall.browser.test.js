@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -16,7 +15,7 @@ const chrome = resolveTestChrome();
 const avatarTarget = /^\d{1,5}$/.test(process.env.PORTOS_TEST_AVATAR_PORT ?? '')
   ? 'http://127.0.0.1:' + process.env.PORTOS_TEST_AVATAR_PORT : null;
 const avatarWav = avatarTarget && process.env.PORTOS_TEST_AVATAR_WAV ? readFileSync(process.env.PORTOS_TEST_AVATAR_WAV) : null;
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const root = join(import.meta.dirname, '../..');
 const config = {
   // Trigger-tier navigation answers a typed "open voice call" locally with spoken TTS, which
   // drives the speech avatar path without the server voice pipeline.

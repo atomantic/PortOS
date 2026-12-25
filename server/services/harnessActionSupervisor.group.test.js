@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from '../lib/childProcess.js';
 import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
 import { processAbsent } from '../lib/maintenanceDeferredUpdate.js';
@@ -17,7 +16,7 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))('harness superv
     roots.push(root);
     const admission = createMaintenanceAdmission(root);
     const owner = admission.harnessActions.reserve({ runtime: 'opencode', action: 'update', exclusive: true });
-    const script = fileURLToPath(new URL('./__fixtures__/harnessActionSupervisor.test.fixture.mjs', import.meta.url));
+    const script = join(import.meta.dirname, './__fixtures__/harnessActionSupervisor.test.fixture.mjs');
     const child = spawn(process.execPath, [script], { detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       env: { ...process.env, PORTOS_TEST_HARNESS_ROOT: root, PORTOS_TEST_HARNESS_OWNER: owner.id, PORTOS_TEST_HARNESS_SHORT: '1' } });
     const messages = [];
@@ -48,7 +47,7 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))('harness superv
     roots.push(root);
     const admission = createMaintenanceAdmission(root);
     const owner = admission.harnessActions.reserve({ runtime: 'opencode', action: 'update', exclusive: true });
-    const script = fileURLToPath(new URL('./__fixtures__/harnessActionSupervisor.test.fixture.mjs', import.meta.url));
+    const script = join(import.meta.dirname, './__fixtures__/harnessActionSupervisor.test.fixture.mjs');
     const child = spawn(process.execPath, [script], { detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       env: { ...process.env, PORTOS_TEST_HARNESS_ROOT: root, PORTOS_TEST_HARNESS_OWNER: owner.id } });
     let groupGone = false;

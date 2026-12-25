@@ -537,9 +537,8 @@ describe('World Builder scene', () => {
   });
 
   it('brings a starter copy an earlier PortOS shipped up to date, and refuses to assemble over an edited one until the person refreshes it', async () => {
-    const { fileURLToPath } = await import('node:url');
-    const OLD = fileURLToPath(new URL('../../services/worldBuilder/fixtures/world-starter-1/', import.meta.url));
-    const STARTER = fileURLToPath(new URL('../../services/film/py/world/', import.meta.url));
+    const OLD = join(import.meta.dirname, '../../services/worldBuilder/fixtures/world-starter-1/');
+    const STARTER = join(import.meta.dirname, '../../services/film/py/world/');
     const FILES = ['film.py', 'kit/layout.py', 'kit/stage.py'];
     const src = join(world.root, 'film-1', 'src');
     await request(app).post(`${BASE}/scene`).send({});
@@ -697,9 +696,8 @@ describe('World Builder scene', () => {
   });
 
   it('brings a starter an earlier PortOS shipped up to date before saving a direction it would ignore, and refuses over an edited one', async () => {
-    const { fileURLToPath } = await import('node:url');
-    const OLD = fileURLToPath(new URL('../../services/worldBuilder/fixtures/world-starter-2/', import.meta.url));
-    const STARTER = fileURLToPath(new URL('../../services/film/py/world/', import.meta.url));
+    const OLD = join(import.meta.dirname, '../../services/worldBuilder/fixtures/world-starter-2/');
+    const STARTER = join(import.meta.dirname, '../../services/film/py/world/');
     const FILES = ['film.py', 'kit/layout.py', 'kit/stage.py'];
     const src = join(world.root, 'film-1', 'src');
     await request(app).post(`${BASE}/scene`).send({});

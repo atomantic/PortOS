@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -42,7 +41,7 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
           entries: ['src/pages/PromptManager.jsx', 'src/components/prompts/*.jsx'],
           include: ['react-dom', 'react-dom/client'],
         },
-        root: fileURLToPath(new URL('../..', import.meta.url)),
+        root: join(import.meta.dirname, '../..'),
         plugins: [react(), {
           name: 'prompt-manager-browser-fixture',
           enforce: 'pre',

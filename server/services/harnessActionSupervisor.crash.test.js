@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { spawn } from '../lib/childProcess.js';
 import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
 import { processAbsent } from '../lib/maintenanceDeferredUpdate.js';
@@ -14,7 +13,7 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))('harness owner 
   it.each([true, false])('recovers a dead owner with pause-before-entry=%s', async beforeEntry => {
     const root = mkdtempSync(join(tmpdir(), 'harness-owner-crash-'));
     roots.push(root);
-    const script = fileURLToPath(new URL('./__fixtures__/harnessOwner.test.fixture.mjs', import.meta.url));
+    const script = join(import.meta.dirname, './__fixtures__/harnessOwner.test.fixture.mjs');
     const ownerProcess = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       env: { ...process.env, PORTOS_TEST_HARNESS_ROOT: root, PORTOS_TEST_HARNESS_PAUSE: beforeEntry ? '1' : '0' } });
     const messages = [];

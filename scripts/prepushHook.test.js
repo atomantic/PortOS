@@ -3,9 +3,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const HOOK = fileURLToPath(new URL('../.githooks/pre-push', import.meta.url));
+const HOOK = join(import.meta.dirname, '../.githooks/pre-push');
 const ZERO_SHA1 = '0'.repeat(40);
 const ZERO_SHA256 = '0'.repeat(64);
 const REMOTE_OID = '2'.repeat(40);

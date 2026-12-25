@@ -3,9 +3,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('./ci-warm-test-chrome.sh', import.meta.url));
+const script = join(import.meta.dirname, './ci-warm-test-chrome.sh');
 
 // Runs the real script against a fake browser tree; nothing reads the host's.
 function run({ layout, budget = '5', failure, timeoutAvailable = true }) {

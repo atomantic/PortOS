@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild } from './childProcess.js';
 import { readFile, realpath } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { createTailscaleServers, watchCertReload } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { createSidecarAuthGate } from '../lib/sidecarAuthGate.js';
@@ -15,11 +15,10 @@ import { PM2_BIN, execPm2, listProcessesStrict, DATA_DIR, INDEX_FILE, loadApps }
 const PUBLIC_FIX_FIELDS = ['sessionId', 'processName', 'appName', 'startTime', 'endTime', 'duration', 'staged', 'promoted', 'disposition', 'changedFiles', 'diffBytes'];
 
 const __filename = import.meta.filename;
-const __dirname = dirname(__filename);
 
 // UI markup lives in a sibling template file so this module stays mostly logic.
 // The served document is fully static, so load it once at startup.
-const UI_TEMPLATE_FILE = join(__dirname, 'ui.template.html');
+const UI_TEMPLATE_FILE = join(import.meta.dirname, 'ui.template.html');
 
 // An updater already running before the pull still carries the old PM2 list.
 async function retireLegacyDashboard() {

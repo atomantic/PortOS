@@ -4,7 +4,7 @@
  * button is offered only where that script can finish without a person.
  */
 
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { commandExists, linuxFfmpegPlan } from '../../scripts/ensure-ffmpeg.js';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { findFfmpeg, resetFfmpegCache } from '../lib/ffmpeg.js';
@@ -15,7 +15,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 
-const INSTALL_SCRIPT = fileURLToPath(new URL('../../scripts/ensure-ffmpeg.js', import.meta.url));
+const INSTALL_SCRIPT = join(import.meta.dirname, '../../scripts/ensure-ffmpeg.js');
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 const INSTALL_TIMEOUT_MS = 30 * 60 * 1000;
 

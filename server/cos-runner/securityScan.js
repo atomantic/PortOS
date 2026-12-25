@@ -2,7 +2,6 @@ import { mkdtemp, readFile, readdir, realpath, chmod } from 'node:fs/promises';
 import { join, relative, isAbsolute, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { spawn } from '../lib/childProcess.js';
 import { atomicWrite, ensureDir, writeFileGuarded, appendFileGuarded } from '../lib/fileCore.js';
 import { killProcessTree } from '../lib/bufferedSpawn.js';
@@ -13,7 +12,7 @@ import { cleanupSecurityScanGroup } from './securityScanRecovery.js';
 import { resolveInstalledSecurityScanner } from './securityScanCli.js';
 import { runnerAgentIdSchema } from './agentIdValidation.js';
 
-const CHILD = fileURLToPath(new URL('./securityScanChild.js', import.meta.url));
+const CHILD = join(import.meta.dirname, './securityScanChild.js');
 const ENV_KEYS = new Set(['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'CODEX_HOME']);
 const failure = (message, status = 409) => Object.assign(new Error(message), { status });
 

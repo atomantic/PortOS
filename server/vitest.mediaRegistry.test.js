@@ -3,15 +3,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 it.each(['run', 'skip', 'collection-failure'])('isolates boot imports and explicit fixtures when suites %s', (mode) => {
   const root = mkdtempSync(join(tmpdir(), 'media-setup-contract-'));
-  const setup = fileURLToPath(new URL('./vitest.setup.js', import.meta.url));
-  const environment = fileURLToPath(new URL('./test/mediaRegistryEnvironment.js', import.meta.url));
-  const consumer = fileURLToPath(new URL('./test/fixtures/mediaRegistryImport.js', import.meta.url));
-  const vitest = fileURLToPath(new URL('./node_modules/vitest/vitest.mjs', import.meta.url));
-  const vitestApi = fileURLToPath(new URL('./node_modules/vitest/dist/index.js', import.meta.url));
+  const setup = join(import.meta.dirname, './vitest.setup.js');
+  const environment = join(import.meta.dirname, './test/mediaRegistryEnvironment.js');
+  const consumer = join(import.meta.dirname, './test/fixtures/mediaRegistryImport.js');
+  const vitest = join(import.meta.dirname, './node_modules/vitest/vitest.mjs');
+  const vitestApi = join(import.meta.dirname, './node_modules/vitest/dist/index.js');
   const wrappedEnvironment = join(root, 'environment.mjs');
   writeFileSync(wrappedEnvironment, `
     import environment from ${JSON.stringify(environment)};

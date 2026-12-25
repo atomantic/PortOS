@@ -3,7 +3,7 @@
 
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { confirmWindowsProcessTreeExit } from '../server/lib/bufferedSpawn.js';
 import { collectTestDiagnostics } from './ci-test-diagnostics.js';
@@ -26,7 +26,7 @@ export async function watchTests(scope, {
   if (!['server', 'client'].includes(scope)) throw Error('Expected a server or client test workspace.');
   const root = env.PORTOS_CI_DIAGNOSTICS_DIR;
   if (!root) throw Error('CI test supervision requires durable diagnostics.');
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./run-ci-tests.js', import.meta.url)), scope], {
+  const child = spawn(process.execPath, [join(import.meta.dirname, './run-ci-tests.js'), scope], {
     detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: windows ? env : { ...env, PORTOS_CI_TEST_SUPERVISED_GROUP: '1' },
   });

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -27,7 +26,7 @@ import { buildAgentPrompt, buildLightContextPrompt } from '../agent/agentPromptB
 
 // The Do:Review procedure is bundled from the lib/slashdo submodule, which a linked claim
 // worktree does not have until `git submodule update --init lib/slashdo`.
-const hasSlashdoReview = existsSync(join(fileURLToPath(new URL('../../../lib/slashdo/src', import.meta.url)), 'transformer.js'));
+const hasSlashdoReview = existsSync(join(join(import.meta.dirname, '../../../lib/slashdo/src'), 'transformer.js'));
 
 const account = { id: 'example-account', host: 'github.com', login: 'example-owner' };
 const repo = 'example-owner/example-tool';

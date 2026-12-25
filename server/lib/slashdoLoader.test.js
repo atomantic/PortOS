@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const { fixtureRoot } = await vi.hoisted(async () => {
   const { mkdtempSync } = await import('node:fs');
@@ -16,7 +15,7 @@ vi.mock('./paths.js', async importOriginal => {
 import { loadSlashdoLib, loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody, managedClaudeSlashdoArgs, stageSlashdoDelegateIndex } from './slashdoLoader.js';
 import { requireSlashdoSubmoduleInCi } from './testHelper.js';
 
-const source = fileURLToPath(new URL('../../lib/slashdo/src', import.meta.url));
+const source = join(import.meta.dirname, '../../lib/slashdo/src');
 const hasSubmodule = existsSync(join(source, 'transformer.js'));
 requireSlashdoSubmoduleInCi(hasSubmodule);
 const fixtureOptions = { slashdoDir: fixtureRoot };
@@ -61,7 +60,7 @@ describe.skipIf(!hasSubmodule)('slashdo rendering adapter', () => {
 
   it('renders the bundled scoped review without rejecting it or enabling public edits', async () => {
     const { buildReviewLoopFollowUpSection } = await import('../services/promptSections/reviewLifecycle.js');
-    const root = fileURLToPath(new URL('../../lib/slashdo/', import.meta.url));
+    const root = join(import.meta.dirname, '../../lib/slashdo/');
     cpSync(join(root, 'lib'), join(fixtureRoot, 'lib'), { recursive: true });
     const recipe = readFileSync(new URL('../../lib/slashdo/lib/local-agent-review-loop.md', import.meta.url), 'utf8');
     write(join(fixtureRoot, 'lib/scoped-review.md'), recipe);
@@ -84,7 +83,7 @@ describe.skipIf(!hasSubmodule)('slashdo rendering adapter', () => {
   });
 
   it('delivers documented release topology and publication ownership through the staged bundle', async () => {
-    const root = fileURLToPath(new URL('../../lib/slashdo/', import.meta.url));
+    const root = join(import.meta.dirname, '../../lib/slashdo/');
     cpSync(join(root, 'lib'), join(fixtureRoot, 'lib'), { recursive: true });
     write(join(fixtureRoot, 'commands/do/release.md'), readFileSync(join(root, 'commands/do/release.md'), 'utf8'));
     const bundle = await loadSlashdoBundle('release', { ...fixtureOptions, stripFrontmatter: true });

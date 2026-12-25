@@ -1,9 +1,9 @@
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { normalizePath } from 'vite';
 import { navShellData } from './src/lib/navShellData.js';
 
-const manifestId = normalizePath(fileURLToPath(new URL('../server/lib/navManifest.js', import.meta.url)));
-const dataId = normalizePath(fileURLToPath(new URL('./src/lib/navShellData.js', import.meta.url)));
+const manifestId = normalizePath(join(import.meta.dirname, '../server/lib/navManifest.js'));
+const dataId = normalizePath(join(import.meta.dirname, './src/lib/navShellData.js'));
 
 export function projectNavShell() {
   return {

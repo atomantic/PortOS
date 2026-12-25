@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { sglangUnsupportedReason } from './sglangQwenRecipe.js';
 import { PORTS } from './ports.js';
@@ -41,7 +40,7 @@ describe('sglangUnsupportedReason', () => {
 });
 
 describe('documented SGLang Compose recipe', () => {
-  const doc = readFileSync(join(fileURLToPath(new URL('.', import.meta.url)), '../../docs/features/local-llm-runtimes.md'), 'utf8')
+  const doc = readFileSync(join(import.meta.dirname, '../../docs/features/local-llm-runtimes.md'), 'utf8')
     .replace(/\r\n/g, '\n');
   const section = doc.split('## SGLang on Hopper or Blackwell')[1]?.split('\n## ')[0];
   const yaml = section?.match(/```yaml\n([\s\S]*?)```/)?.[1];

@@ -1,11 +1,11 @@
 import { execFileSync } from '../../server/lib/childProcess.js';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./setup-trellis2-cuda.py', import.meta.url));
-const auditScript = fileURLToPath(new URL('./audit-trellis2-cuda.py', import.meta.url));
+const script = join(import.meta.dirname, './setup-trellis2-cuda.py');
+const auditScript = join(import.meta.dirname, './audit-trellis2-cuda.py');
 
 // Exercise the real install workflow with fake external processes and tiny archives.
 // Catches repair deleting weights, setup-time solving, unsupported-host mutation,

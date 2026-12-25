@@ -1,15 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
 const pillowPython = resolveTestPython({ modules: ['PIL'] });
-const commonContract = fileURLToPath(new URL('./_runner_common_test.py', import.meta.url));
-const commonScript = fileURLToPath(new URL('./_runner_common.py', import.meta.url));
-const qwenRunner = fileURLToPath(new URL('./z_image_turbo.py', import.meta.url));
-const runnerContract = fileURLToPath(new URL('./z_image_turbo_test.py', import.meta.url));
+const commonContract = join(import.meta.dirname, './_runner_common_test.py');
+const commonScript = join(import.meta.dirname, './_runner_common.py');
+const qwenRunner = join(import.meta.dirname, './z_image_turbo.py');
+const runnerContract = join(import.meta.dirname, './z_image_turbo_test.py');
 
 const exerciseGuard = `
 import importlib.util, json, sys

@@ -4,10 +4,9 @@ import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { cp, lstat, mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ServerError } from '../lib/errorHandler.js';
 
-const root = fileURLToPath(new URL('../fixtures/model-tests/sandbox/', import.meta.url));
+const root = join(import.meta.dirname, '../fixtures/model-tests/sandbox/');
 const verifier = 'codingTrialWorker.mjs';
 const maxSourceBytes = 64 * 1024;
 const checksum = (contents) => createHash('sha256').update(contents).digest('hex');

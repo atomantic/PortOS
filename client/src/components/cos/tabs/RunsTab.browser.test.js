@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -30,7 +29,7 @@ describe.skipIf(!chrome && !auditCdp)('run actions without hover', () => {
       launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
         configFile: false,
-        root: fileURLToPath(new URL('../../../..', import.meta.url)),
+        root: join(import.meta.dirname, '../../../..'),
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/components/cos/tabs/RunsTab.jsx'],

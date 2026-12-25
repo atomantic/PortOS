@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import react from '../../vite.react.js';
@@ -20,7 +19,7 @@ describe.skipIf(!chrome)('Late-loading controls in Chrome', () => {
         configFile: false,
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/pages/Browser.jsx', 'src/components/videoGen/VideoGenLaneSwitches.jsx'], include: ['react', 'react-dom/client'] },
-        root: fileURLToPath(new URL('../..', import.meta.url)),
+        root: join(import.meta.dirname, '../..'),
         plugins: [react(), {
           name: 'late-controls-fixture',
           resolveId(id) { if (id === '/late-controls.jsx') return '\0late-controls.jsx'; },

@@ -19,7 +19,6 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFi
 import { rm, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { resolveCondaExecutable } from '../../lib/condaEnv.js';
 import { findCommandOnPath, softwareInstallerEnv } from '../../lib/processEnv.js';
 import { createFeatureRuntimeDriver } from '../../lib/featureRuntimeDriver.js';
@@ -34,7 +33,7 @@ import {
   RIGGING_RUNTIME, RIGGING_SETUP_SCRIPT, isRiggingPlatformSupported, riggingOwnedPrefix, riggingOwnershipMarker,
 } from './runtime.js';
 
-const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const REPO_ROOT = join(import.meta.dirname, '../../../');
 const INSTALL_TIMEOUT_MS = 60 * 60 * 1000;
 export const RIGGING_RUNTIME_EVENT = 'software:rigging';
 

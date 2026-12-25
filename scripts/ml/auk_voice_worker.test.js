@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./auk_voice_worker.py', import.meta.url));
+const script = join(import.meta.dirname, './auk_voice_worker.py');
 
 // Run the resident protocol with synthetic audio dependencies, never a model or hardware.
 const fixture = String.raw`

@@ -11,7 +11,7 @@
  */
 import { copyFile, lstat, mkdir, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { launchDetached } from '../../lib/launchDetached.js';
 import { assertInsideWithoutSymlinks, blenderRefusal } from '../blenderWorkspace/containment.js';
 import {
@@ -30,7 +30,7 @@ import {
   blenderModelSrcDir, blenderModelWorkspaceDir, resolveBlenderModelBuildFile,
 } from './workspace.js';
 
-const STARTER_MODEL = fileURLToPath(new URL('./py/starter/model.py', import.meta.url));
+const STARTER_MODEL = join(import.meta.dirname, './py/starter/model.py');
 
 export async function requireBlenderModel(id) {
   assertBlenderModelId(id);

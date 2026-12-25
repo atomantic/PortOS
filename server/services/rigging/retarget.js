@@ -42,7 +42,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { rm, stat } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
@@ -74,7 +73,7 @@ import { failedAttemptPatch, isPublishedOnDisk } from '../imageTo3d/lastGoodResu
 export const RETARGET_DIR_NAME = 'retarget';
 export const RETARGETED_GLB_NAME = 'character.animated.glb';
 
-const WORKER_SCRIPT = fileURLToPath(new URL('./retargetWorker.py', import.meta.url));
+const WORKER_SCRIPT = join(import.meta.dirname, './retargetWorker.py');
 
 /**
  * The joints the head-zone cleanup is allowed to re-bind TO. Everything above the neck

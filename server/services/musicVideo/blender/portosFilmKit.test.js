@@ -6,11 +6,11 @@
  * film off the music.
  */
 import { describe, expect, it } from 'vitest';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { execFileSync } from '../../../lib/childProcess.js';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../../lib/testHelper.js';
 
-const PY_DIR = fileURLToPath(new URL('../../film/py/', import.meta.url));
+const PY_DIR = join(import.meta.dirname, '../../film/py/');
 const python = resolveTestPython();
 
 const song = {

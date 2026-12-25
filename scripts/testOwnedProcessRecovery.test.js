@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { STALE_ROOT_AGE_MS, killTestProcessesUnder, sweepOrphanedTestProcesses, sweepStaleRunRoots, waitForVitestWatchdog, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { processAncestors, readTestProcesses, testProcessRoot, testProcessSettlement } from './lib/testOwnedProcesses.js';
 import { isProcessAlive } from '../server/test/processAlive.js';
@@ -306,7 +305,7 @@ describe('test process ownership boundaries', () => {
   });
 
   it.skipIf(process.platform === 'win32')('darwin reader skips foreign-euid setuid rows on EPERM via PROC_PIDT_SHORTBSDINFO while keeping SZOMB terminal and failing closed on unreadable same-euid rows', () => {
-    const reader = fileURLToPath(new URL('./lib/darwinTestProcesses.py', import.meta.url));
+    const reader = join(import.meta.dirname, './lib/darwinTestProcesses.py');
     const python = process.platform === 'darwin' ? '/usr/bin/python3' : 'python3';
     const harness = `
 import ctypes, errno, importlib.util, json, struct, sys
@@ -447,7 +446,7 @@ print(json.dumps(rows))
   });
 
   it.skipIf(process.platform === 'win32')('darwin scoped reader skips older unrelated processes, retains structural descendant/pgid/detached checks, grows ENOMEM buffers, excludes itself, and fails closed when sysctl is unavailable', () => {
-    const reader = fileURLToPath(new URL('./lib/darwinTestProcesses.py', import.meta.url));
+    const reader = join(import.meta.dirname, './lib/darwinTestProcesses.py');
     const python = process.platform === 'darwin' ? '/usr/bin/python3' : 'python3';
     const harness = `
 import ctypes, errno, importlib.util, json, struct, sys
@@ -720,7 +719,7 @@ describe.skipIf(process.platform === 'win32')('real interrupted-run recovery', (
     const host = mkdtempSync(join(tmpdir(), 'recovery-exit-'));
     let childPid;
     try {
-      const module = fileURLToPath(new URL('./lib/vitestTempRoot.js', import.meta.url));
+      const module = join(import.meta.dirname, './lib/vitestTempRoot.js');
       const env = { ...process.env, TMPDIR: host, TMP: host, TEMP: host };
       delete env.PORTOS_TEST_TEMP_ROOT; delete env.VITEST_POOL_ID; delete env.VITEST_WORKER_ID;
       const owner = spawnSync(process.execPath, ['--input-type=module', '-e', `

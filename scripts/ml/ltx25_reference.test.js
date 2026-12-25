@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./ltx25_reference_test.py', import.meta.url));
+const script = join(import.meta.dirname, './ltx25_reference_test.py');
 
 describe.skipIf(!python)('LTX 2.5 reference sheet conditioning', () => {
   it('keeps the opening anchor, limits the adapter to stage one, and restores hooks', () => {

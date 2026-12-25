@@ -2,7 +2,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { audit } from './repo-health-audit.js';
 
@@ -206,8 +205,8 @@ describe('repository health CLI', () => {
     write('package.json', '{"type":"module"}');
     mkdirSync(join(root, 'scripts'));
     script = join(root, 'scripts/repo-health-audit.js');
-    cpSync(fileURLToPath(new URL('./repo-health-audit.js', import.meta.url)), script);
-    symlinkSync(fileURLToPath(new URL('./lib', import.meta.url)), join(root, 'scripts/lib'), 'junction');
+    cpSync(join(import.meta.dirname, './repo-health-audit.js'), script);
+    symlinkSync(join(import.meta.dirname, './lib'), join(root, 'scripts/lib'), 'junction');
     write('server/index.js', "import './missing.js';");
   });
 

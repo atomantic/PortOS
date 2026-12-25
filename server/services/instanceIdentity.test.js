@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 // Source of instanceIdentity.js, for a source-level assertion that doesn't
 // execute the module (avoids the vitest worker-teardown console-RPC flake
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 // can trigger). Split out of instances.test.js by #6836, which moved this
 // module's self-identity + file-I/O implementation out of services/instances.js.
 const INSTANCE_IDENTITY_SRC = readFileSync(
-  fileURLToPath(new URL('./instanceIdentity.js', import.meta.url)), 'utf8'
+  join(import.meta.dirname, './instanceIdentity.js'), 'utf8'
 );
 
 const { ensureDirMock, atomicWriteMock } = vi.hoisted(() => ({

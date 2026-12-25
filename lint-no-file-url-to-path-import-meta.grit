@@ -6,11 +6,11 @@ file(body = $body) where {
   $body <: contains (
     JsCallExpression(
       callee = or { `fileURLToPath`, `$_.fileURLToPath` },
-      arguments = JsCallArguments(args = [`import.meta.url`])
+      arguments = JsCallArguments(args = [or { `import.meta.url`, `new URL($_, import.meta.url)` }])
     ) as $call where {
       register_diagnostic(
         span = $call,
-        message = "Use import.meta.dirname or import.meta.filename instead of fileURLToPath(import.meta.url).",
+        message = "Use import.meta.dirname or import.meta.filename (with node:path join/resolve) instead of fileURLToPath(..., import.meta.url).",
         severity = "error"
       ),
       // Continue the subtree search after reporting this match.

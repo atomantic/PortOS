@@ -15,7 +15,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { addTask, reviveBlockedTask } from '../cos/cosTaskStore.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { buildTreatmentPrompt, buildEvaluatePrompt, buildPlanPrompt } from '../creativeDirectorPrompts.js';
@@ -124,7 +124,7 @@ async function buildTaskRecord(project, kind, scene, context) {
       throw error;
     });
     if (kind === 'treatment' || kind === 'plan') {
-      const submitScript = fileURLToPath(new URL('../../../scripts/submit-video-artifact.js', import.meta.url));
+      const submitScript = join(import.meta.dirname, '../../../scripts/submit-video-artifact.js');
       context += `\n\nLOCAL VIDEO OUTPUT HANDOFF (replaces the HTTP submission instructions above): Write the specified ${kind} JSON body to a file in your scratch workspace, then run node with these literal arguments: ${JSON.stringify([submitScript, project.id, attempt.id, kind, '<your-json-file>'])}. Use proper shell quoting for each argument. The helper validates the current authorized attempt, production revision, source revision, and artifact schema before persisting. A saved:true result completes the task. No HTTP calls or credentials are needed. Do not search for passwords, tokens, cookies, or sessions. Do not modify application code or project data directly. On a validation error fix the JSON and retry; on a retired attempt stop. All story context is supplied in this prompt.`;
     }
   }

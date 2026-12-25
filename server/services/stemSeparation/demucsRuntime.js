@@ -5,7 +5,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir, release } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
 import { anyAbortSignal } from '../../lib/requestAbort.js';
 import { isAppleSilicon } from '../../lib/platform.js';
@@ -13,7 +12,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { whichFirst } from '../../lib/processEnv.js';
 
-const LOCK = fileURLToPath(new URL('../../../scripts/ml/requirements/requirements-demucs.lock.txt', import.meta.url));
+const LOCK = join(import.meta.dirname, '../../../scripts/ml/requirements/requirements-demucs.lock.txt');
 const TIMEOUT = 45 * 60_000;
 const fail = (message, code = 'DEMUCS_INSTALL_FAILED') => new ServerError(message, { status: 503, code });
 const lockVersion = (text, name) => new RegExp(`^${name}==([^\\s;\\\\]+)`, 'm').exec(text)?.[1];

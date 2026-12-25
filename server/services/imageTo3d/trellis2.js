@@ -3,7 +3,6 @@
 import { existsSync } from 'node:fs';
 import { homedir, platform, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawn, execFile } from '../../lib/childProcess.js';
 import { rewriteGlbMaterialsOpaque } from './glbMaterials.js';
 import { getTarget } from './targets.js';
@@ -49,7 +48,7 @@ export function trellis2GenerateScript(base, exists = existsSync) {
 
 /** PortOS adapter that exposes the upstream exporter's supported 4K atlas size. */
 export function trellis2GenerateRunnerScript() {
-  return fileURLToPath(new URL('./trellis2GenerateRunner.py', import.meta.url));
+  return join(import.meta.dirname, './trellis2GenerateRunner.py');
 }
 
 /**

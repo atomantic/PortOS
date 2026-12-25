@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -24,7 +23,7 @@ describe.skipIf(!chrome)('help above glass cards and clipped scrollers', () => {
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
       optimizeDeps: { entries: ['src/components/ui/InfoTooltip.jsx', 'src/themes/portosThemes.js'], include: ['react', 'react-dom/client'] },
-      root: fileURLToPath(new URL('../../..', import.meta.url)),
+      root: join(import.meta.dirname, '../../..'),
       plugins: [react(), {
         name: 'tooltip-browser-fixture',
         resolveId(id) { if (id === '/tooltip-fixture.jsx') return '\0tooltip-fixture.jsx'; },

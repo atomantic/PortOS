@@ -5,7 +5,6 @@ const execFileAsync = promisify(execFile);
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
 import { cosWorkerBudget } from './lib/cosWorkerBudget.js';
@@ -93,7 +92,7 @@ describe('vitestCiPool', () => {
 it.concurrent.each([1, 2])('runs parallel units before exclusive, nonduplicated captures and cutover proofs with %i worker(s)', async maxWorkers => {
   const scratch = mkdtempSync(join(tmpdir(), 'portos-capture-schedule-'));
   const fixture = join(scratch, 'fixture');
-  const server = fileURLToPath(new URL('../server/', import.meta.url));
+  const server = join(import.meta.dirname, '../server/');
   try {
     mkdirSync(fixture);
     symlinkSync(join(server, 'node_modules'), join(fixture, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -160,7 +159,7 @@ it.concurrent.each([1, 2])('runs parallel units before exclusive, nonduplicated 
     // Hosted Linux shortens the one-at-a-time list; prove the full one on every host.
     delete env.CI;
     const config = join(scratch, 'vitest.config.js');
-    const baseConfig = fileURLToPath(new URL('../server/vitest.config.js', import.meta.url));
+    const baseConfig = join(import.meta.dirname, '../server/vitest.config.js');
     writeFileSync(config, `import config from ${JSON.stringify(baseConfig)};
 config.test.projects = config.test.projects.map(project => ({
   ...project,

@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { createDatabaseMaintenanceJournal } from './databaseMaintenanceJournal.js';
 import { createDatabaseWriterRegistry } from './databaseWriterRegistry.js';
 import { CUTOVER_PSQL_ARGS, STUB_DUMP_COMPLETE, installDatabaseStubs } from '../test/fixtures/databaseTransferStubs.js';
@@ -157,7 +157,7 @@ const isReleased = outcome => outcome.status === 0 && outcome.stdout.includes('R
 
 // Operator status: bounded stage evidence, never endpoints, paths or tokens.
 const status = () => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/database-maintenance.mjs', import.meta.url)), 'status'],
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, '../../scripts/database-maintenance.mjs'), 'status'],
     { env, encoding: 'utf8' });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).not.toMatch(/example\.invalid|example-password|maintenance-worker-/);
@@ -166,7 +166,7 @@ const status = () => {
 const controlDirFor = token => join(root, 'data', 'database-maintenance', 'worker-' + token);
 // The operator CLI's same-operation recovery, as a separate process.
 const recover = id => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/database-maintenance.mjs', import.meta.url)), 'recover', id],
+  const child = spawn(process.execPath, [join(import.meta.dirname, '../../scripts/database-maintenance.mjs'), 'recover', id],
     { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
   let stdout = '';
   let stderr = '';
@@ -183,7 +183,7 @@ const importsStarted = () => stubs.events().filter(line => line === 'import-star
 // archived) and each surrogate server.
 const tail = path => (existsSync(path) ? readFileSync(path, 'utf8').slice(-1_500) : '');
 function evidence() {
-  const operator = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/database-maintenance.mjs', import.meta.url)), 'status'],
+  const operator = spawnSync(process.execPath, [join(import.meta.dirname, '../../scripts/database-maintenance.mjs'), 'status'],
     { env, encoding: 'utf8', timeout: 10_000 });
   const completed = join(root, 'data', 'database-maintenance-completed');
   const controlParents = [join(root, 'data', 'database-maintenance'),

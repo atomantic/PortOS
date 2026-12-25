@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -9,7 +8,7 @@ import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/brow
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
-const root = fileURLToPath(new URL('../../..', import.meta.url));
+const root = join(import.meta.dirname, '../../..');
 
 // An eighty-shot film with an invented state, mounted without the hook: the panel only reads `board.blender`.
 // The first shot is three times as long as the rest, so the timeline has a proportion to get right.

@@ -2,12 +2,11 @@ import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { composeClaimIssuePrompt } from '../server/services/taskPromptDefaults/catalog/claim.js';
 import { resolveSwarmBlock } from '../server/services/cos/cosForgeClaimTemplates.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = join(import.meta.dirname, '../');
 
 const ghFixture = `#!/usr/bin/env node
 const { appendFileSync, existsSync } = require('node:fs');

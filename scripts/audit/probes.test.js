@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { FEATURE_AREAS, areasForFile } from '../../server/lib/featureAreas.js';
 import { indexStderrSources } from './logSources.js';
@@ -22,7 +21,7 @@ function write(path, text) {
 }
 
 function cli(command, ...args) {
-  const script = fileURLToPath(new URL(`./${command}.js`, import.meta.url));
+  const script = join(import.meta.dirname, `./${command}.js`);
   const output = execFileSync(process.execPath, [script, ...args], {
     cwd: root,
     env: { ...process.env, PORTOS_DATA_ROOT: '', PM2_HOME: root, ...(existsSync(join(root, 'src/bare.js')) && { PORTOS_AUDIT_SOURCE_FILES: 'src/bare.js' }) },

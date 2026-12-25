@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 const mocks = vi.hoisted(() => ({
   listWorkSummaries: vi.fn(),
@@ -29,7 +29,7 @@ const STATIC_ADAPTER_ICONS = ['Brain', 'Cpu', 'Package', 'History', 'HeartPulse'
 
 // The names ⌘K can render, read from the client map so the two cannot drift apart silently.
 async function clientIconNames() {
-  const source = await readFile(fileURLToPath(new URL('../../client/src/lib/searchSourceIcons.js', import.meta.url)), 'utf8');
+  const source = await readFile(join(import.meta.dirname, '../../client/src/lib/searchSourceIcons.js'), 'utf8');
   const body = source.match(/export const SEARCH_SOURCE_ICONS = \{([^}]*)\}/)?.[1] ?? '';
   return body.split(',').map((name) => name.trim()).filter(Boolean);
 }

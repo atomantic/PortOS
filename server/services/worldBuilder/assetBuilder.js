@@ -19,13 +19,13 @@
  * person's click, and the page says what the click runs.
  */
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { REFERENCE_SLOTS, REFERENCE_SLOT_LABELS } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { MAX_BUILD_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { conceptContext, sheetLines, subjectLines } from './reviewLoop.js';
 
-const STARTER_MODEL = fileURLToPath(new URL('../blenderModels/py/starter/model.py', import.meta.url));
+const STARTER_MODEL = join(import.meta.dirname, '../blenderModels/py/starter/model.py');
 // Candidates per view and map type the modeler is shown, newest first.
 const MODELER_MAPS_PER_TYPE = 3;
 const MAX_FINDINGS_SENT = 12;

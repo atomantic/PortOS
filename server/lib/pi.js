@@ -8,7 +8,7 @@
  * `cliChildEnv.js#composeProviderEnv`) passes the base URL, models and key, so PortOS never writes
  * Pi's user-owned `models.json`.
  */
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { PI_COMMAND, isPiCommand } from './aiToolkit/internal/pi.js';
 import { argvHasFlag, hasModelFlag, buildEffortArgs } from './provider/providerModels.js';
 
@@ -16,7 +16,7 @@ export { PI_COMMAND, isPiCommand } from './aiToolkit/internal/pi.js';
 
 /** Provider name the shipped endpoint extension registers (see pi/portosEndpointExtension.js). */
 export const PI_ENDPOINT_PROVIDER = 'portos-endpoint';
-export const PI_ENDPOINT_EXTENSION_PATH = fileURLToPath(new URL('./pi/portosEndpointExtension.js', import.meta.url));
+export const PI_ENDPOINT_EXTENSION_PATH = join(import.meta.dirname, './pi/portosEndpointExtension.js');
 
 /**
  * A Pi record pointed at an OpenAI-compatible `endpoint` rather than a

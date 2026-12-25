@@ -10,7 +10,6 @@ import { trackedFiles } from '../../../../scripts/lib/trackedFiles.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   MIN_NODE,
@@ -22,7 +21,7 @@ import {
   satisfiesVersionRequirement,
 } from '../../../../scripts/checkNodeVersion.js';
 
-const REPO_ROOT = join(fileURLToPath(new URL('../../../../', import.meta.url)));
+const REPO_ROOT = join(import.meta.dirname, '../../../../');
 const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
 

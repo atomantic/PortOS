@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
-import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
@@ -322,7 +321,7 @@ with tempfile.TemporaryDirectory() as tmp:
 // else runs it, so this wrapper is its only CI entry point.
 describe.skipIf(!pyBin)('generate_fastvideo_test.py argv-shape unit suite', () => {
   it('passes the unittest suite', () => {
-    expect(() => execFileSync(pyBin, [fileURLToPath(new URL('./generate_fastvideo_test.py', import.meta.url))], {
+    expect(() => execFileSync(pyBin, [join(import.meta.dirname, './generate_fastvideo_test.py')], {
       encoding: 'utf8', timeout: PY_SUBPROCESS_TIMEOUT_MS, stdio: 'pipe',
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
     })).not.toThrow();

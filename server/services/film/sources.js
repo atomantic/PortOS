@@ -7,16 +7,15 @@
 import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { blenderSourceFileKind } from '../../lib/musicVideo/musicVideoBlender.js';
 import { deleteSourceFile, presentSourceFiles, readSourceText, walkSourceTree, writeSourceText } from '../blenderWorkspace/sourceTree.js';
 import { assertInsideWithoutSymlinks, blenderRefusal, blenderSourceDirs, blenderSrcDir, blenderWorkspaceDir, resolveBlenderSourceFile } from './workspace.js';
 
 const STARTER_DIRS = Object.freeze({
-  film: fileURLToPath(new URL('./py/starter/', import.meta.url)),
-  showcase: fileURLToPath(new URL('./py/showcase/', import.meta.url)),
-  world: fileURLToPath(new URL('./py/world/', import.meta.url)),
+  film: join(import.meta.dirname, './py/starter/'),
+  showcase: join(import.meta.dirname, './py/showcase/'),
+  world: join(import.meta.dirname, './py/world/'),
 });
 
 /** Every film source file, sorted by path: `{ path, absolute, bytes, mtimeMs, kind }`. */

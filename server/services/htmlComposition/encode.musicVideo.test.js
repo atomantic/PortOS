@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 const { spawned } = vi.hoisted(() => ({ spawned: [] }));
@@ -67,9 +66,9 @@ describe('encodeComposition soundtrack and encode args', () => {
     // this vitest run. A nested vitest shares the suite temp root and deletes
     // it out from under the other shards.
     const scratch = mkdtempSync(join(tmpdir(), 'portos-encode-mem-'));
-    const script = fileURLToPath(new URL('./encode.musicVideo.memory-check.mjs', import.meta.url));
+    const script = join(import.meta.dirname, './encode.musicVideo.memory-check.mjs');
     const result = spawnSync(process.execPath, ['--expose-gc', script], {
-      cwd: fileURLToPath(new URL('../..', import.meta.url)),
+      cwd: join(import.meta.dirname, '../..'),
       encoding: 'utf8',
       timeout: 120000,
       env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: scratch, TEMP: scratch, TMP: scratch },

@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from '../lib/childProcess.js';
 import { createSecurityScanManager } from './securityScan.js';
@@ -47,7 +46,7 @@ it.skipIf(process.platform === 'win32')('reaps a real inherited worker after the
 
 it.skipIf(process.platform === 'win32')('waits for the durable-receipt handshake and kills its group on runner IPC loss', async () => {
   const marker = randomUUID();
-  const supervisor = fileURLToPath(new URL('./securityScanChild.js', import.meta.url));
+  const supervisor = join(import.meta.dirname, './securityScanChild.js');
   const fixture = startSupervisorFixture({ supervisor, root, marker });
   const { child, exit, owner } = fixture;
   owners.push(owner);

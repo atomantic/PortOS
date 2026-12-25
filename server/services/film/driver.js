@@ -11,7 +11,6 @@
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { requireTrustedLocalBlender, runBlenderDriverScript } from '../blenderWorkspace/worker.js';
 import { blenderRendersDir, blenderSongFile, blenderSrcDir, blenderWorkspaceDir } from './workspace.js';
@@ -19,7 +18,7 @@ import { BLENDER_NEEDS_TRUSTED_LOCAL } from './state.js';
 import { parseBlenderDriverLine } from './protocol.js';
 import { DESCRIBE_LIMITS, RENDER_LIMITS } from './limits.js';
 
-const PY_DIR = fileURLToPath(new URL('./py/', import.meta.url));
+const PY_DIR = join(import.meta.dirname, './py/');
 const DRIVER = 'portos_blender_driver.py';
 const KIT = 'portos_film';
 const MANIFEST_MAX_BYTES = 4 * 1024 * 1024;

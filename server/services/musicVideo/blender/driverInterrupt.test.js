@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { execFileSync } from '../../../lib/childProcess.js';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../../lib/testHelper.js';
 
 const python = resolveTestPython();
-const driver = fileURLToPath(new URL('../../film/py/portos_blender_driver.py', import.meta.url));
+const driver = join(import.meta.dirname, '../../film/py/portos_blender_driver.py');
 
 it.skipIf(!python)('a canceled Blender frame emits no traceback, and a resumed frame can finish atomically', () => {
   const script = `

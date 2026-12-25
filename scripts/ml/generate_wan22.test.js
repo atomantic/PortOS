@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
@@ -20,7 +19,7 @@ Path(sys.argv[sys.argv.index("--output") + 1]).write_text("rendered")
 print(json.dumps({"phase": "denoise", "step": 1, "total_steps": 1}))
 `);
     const output = join(root, 'output.mp4');
-    const script = fileURLToPath(new URL('./generate_wan22.py', import.meta.url));
+    const script = join(import.meta.dirname, './generate_wan22.py');
     const result = spawnSync(python, [
       script, '--model-repo', 'fixture', '--prompt', 'Fixture',
       '--width', '320', '--height', '256', '--output', output,

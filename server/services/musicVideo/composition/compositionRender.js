@@ -19,7 +19,6 @@
 
 import { join } from 'node:path';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { spawn } from '../../../lib/childProcess.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { findFfmpeg } from '../../../lib/ffmpeg.js';
@@ -28,7 +27,7 @@ import { killWithEscalation } from '../../../lib/killWithEscalation.js';
 import { buildTypographyDocument, LYRIC_FONT_FILE, TITLE_CARD_MONO_FONT_FILE, overlayWindows } from './composition.js';
 import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
-const sharedFont = (file) => fileURLToPath(new URL(`../documentTemplates/shared/fonts/${file}`, import.meta.url));
+const sharedFont = (file) => join(import.meta.dirname, `../documentTemplates/shared/fonts/${file}`);
 const LYRIC_FONT_SOURCE = sharedFont(LYRIC_FONT_FILE);
 
 export const COMPOSITION_SCRATCH_DIR = 'music-video-compositions';

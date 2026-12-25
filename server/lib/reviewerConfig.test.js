@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
@@ -878,8 +879,7 @@ describe('REVIEW_UNAVAILABLE_REPORTING_NOTE', () => {
 
   const readSite = async (site) => {
     const { readFile } = await import('node:fs/promises');
-    const { fileURLToPath } = await import('node:url');
-    const source = await readFile(fileURLToPath(new URL('../', import.meta.url)) + site, 'utf8');
+    const source = await readFile(join(import.meta.dirname, '../') + site, 'utf8');
     // The shared constant is itself a "do NOT post ... comment" sentence; drop
     // its interpolation so the scan sees only hand-written prose.
     return source.split('${REVIEW_UNAVAILABLE_REPORTING_NOTE}').join(' ');
@@ -905,9 +905,8 @@ describe('REVIEW_UNAVAILABLE_REPORTING_NOTE', () => {
     }
     // Stripped above, so assert the reference against the raw source.
     const { readFile } = await import('node:fs/promises');
-    const { fileURLToPath } = await import('node:url');
     for (const site of requiredReferences) {
-      const raw = await readFile(fileURLToPath(new URL('../', import.meta.url)) + site, 'utf8');
+      const raw = await readFile(join(import.meta.dirname, '../') + site, 'utf8');
       expect(raw, site).toContain('${REVIEW_UNAVAILABLE_REPORTING_NOTE}');
     }
   });

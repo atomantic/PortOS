@@ -3,10 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
-const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
+const SCRIPT = join(import.meta.dirname, './lib-catalog.js');
 
 // Shared by the real-tree cases so each module is read and parsed once. Temporary-directory and spawned cases never use it.
 const repoCache = new Map();

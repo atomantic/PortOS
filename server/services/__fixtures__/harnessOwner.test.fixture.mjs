@@ -1,11 +1,11 @@
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
 import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
 
 const root = process.env.PORTOS_TEST_HARNESS_ROOT;
 const admission = createMaintenanceAdmission(root);
 const owner = admission.harnessActions.reserve({ runtime: 'opencode', action: 'update', exclusive: true });
-const script = fileURLToPath(new URL('./harnessActionSupervisor.test.fixture.mjs', import.meta.url));
+const script = join(import.meta.dirname, './harnessActionSupervisor.test.fixture.mjs');
 const child = spawn(process.execPath, [script], { detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   env: { ...process.env, PORTOS_TEST_HARNESS_OWNER: owner.id, PORTOS_TEST_HARNESS_GRACE_MS: '1000' } });
 child.stdout.pipe(process.stdout, { end: false });

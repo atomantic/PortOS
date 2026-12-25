@@ -2,7 +2,6 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
@@ -290,7 +289,7 @@ module.exports = { apps: [makeApp('other-server')] };`);
   });
 
   it('keeps shipped helper calls and spreads editable without loading their imports', async () => {
-    const content = await readFile(fileURLToPath(new URL('../../../ecosystem.config.cjs', import.meta.url)), 'utf8');
+    const content = await readFile(join(import.meta.dirname, '../../../ecosystem.config.cjs'), 'utf8');
     await fixture(content, { apiPort: 5555, uiPort: 5555, devUiPort: 5554, pm2ProcessNames: ['portos-server', 'portos-ui'] });
     const result = await update({ apiPort: 7100, devUiPort: 7101, uiPort: 5555 });
     expect(result.status).toBe(200);

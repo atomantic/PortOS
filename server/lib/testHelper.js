@@ -10,13 +10,12 @@ import { execFileSync } from './childProcess.js';
 import { homedir } from 'node:os';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /** The `server/` root — the scan root for the source-guard helpers below. */
-export const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
+export const SERVER_DIR = join(import.meta.dirname, '..');
 
 /** The `client/src/` root — the scan root for the client-side source guards. */
-export const CLIENT_SRC_DIR = fileURLToPath(new URL('../../client/src/', import.meta.url));
+export const CLIENT_SRC_DIR = join(import.meta.dirname, '../../client/src/');
 
 function startServer(app) {
   return new Promise((resolve, reject) => {

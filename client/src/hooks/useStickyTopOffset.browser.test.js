@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import react from '../../vite.react.js';
@@ -9,7 +8,7 @@ import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browser
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const root = join(import.meta.dirname, '../..');
 const route = '/test/sticky-scroll-padding';
 const entry = '/sticky-scroll-padding-fixture.jsx';
 

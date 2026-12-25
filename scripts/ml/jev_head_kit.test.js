@@ -17,12 +17,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const scriptsDir = fileURLToPath(new URL('../', import.meta.url));
+const scriptsDir = join(import.meta.dirname, '../');
 const REVISION = 'pinned-revision';
 
 const HARNESS = `

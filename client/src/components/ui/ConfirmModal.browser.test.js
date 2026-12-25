@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import react from '../../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
@@ -20,7 +19,7 @@ describe.skipIf(!chrome)('confirmation layout inside a glass card', () => {
       launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
         configFile: false,
-        root: fileURLToPath(new URL('../../..', import.meta.url)),
+        root: join(import.meta.dirname, '../../..'),
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/components/ui/ConfirmModal.jsx'], include: ['react', 'react-dom/client'] },
         server: { host: '127.0.0.1', port: 0 },

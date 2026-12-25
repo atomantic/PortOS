@@ -1,6 +1,5 @@
 // Expose only the self-contained TRTC browser player, not the optional runtime's other files.
-import { basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
-export const playerScript = fileURLToPath(new URL('./node_modules/trtc-sdk-v5/trtc.js', import.meta.url));
+import { basename, join } from 'node:path';
+export const playerScript = join(import.meta.dirname, './node_modules/trtc-sdk-v5/trtc.js');
 // The parent directory is content-addressed by the optional-runtime installer.
 export const vendorRevision = basename(import.meta.dirname).slice('vivix-live-'.length);

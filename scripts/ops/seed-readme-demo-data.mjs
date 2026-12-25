@@ -19,9 +19,8 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const scriptDir = fileURLToPath(new URL('.', import.meta.url));
+const scriptDir = import.meta.dirname;
 const repoRoot = resolve(scriptDir, '..', '..');
 const referenceRoot = join(repoRoot, 'data.reference');
 

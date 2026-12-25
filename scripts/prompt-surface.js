@@ -18,11 +18,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const REPO_ROOT = join(import.meta.dirname, '..');
 export const DEFAULT_OUT_DIR = join(REPO_ROOT, 'server/test/fixtures/prompt-surface');
 export const PINNED_CLOCK = '2026-01-01T00:00:00.000Z';
 

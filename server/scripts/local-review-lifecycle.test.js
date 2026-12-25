@@ -2,14 +2,13 @@ import { afterEach, it, expect } from 'vitest';
 import { mkdtemp, rm, readFile, writeFile, mkdir, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { assertGitWorkSettled, execGit } from '../lib/execGit.js';
 import { localReviewLifecycle } from '../lib/localReviewLifecycle.js';
 
 const exec = promisify(execFile);
-const script = fileURLToPath(new URL('./local-review-lifecycle.mjs', import.meta.url));
+const script = join(import.meta.dirname, './local-review-lifecycle.mjs');
 let workflow;
 
 // A test deadline does not cancel its async body or its admitted Git work.

@@ -1,6 +1,5 @@
 // Expose the locked viewer assets, not the optional runtime's other files.
-import { basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
-export const vendorRoot = fileURLToPath(new URL('./node_modules/@novnc/novnc/', import.meta.url));
+import { basename, join } from 'node:path';
+export const vendorRoot = join(import.meta.dirname, './node_modules/@novnc/novnc/');
 // The parent directory is content-addressed by the optional-runtime installer.
 export const vendorRevision = basename(import.meta.dirname).slice('remote-desktop-'.length);

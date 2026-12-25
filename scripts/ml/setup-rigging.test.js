@@ -1,11 +1,11 @@
 import { execFileSync } from '../../server/lib/childProcess.js';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
 import { RIGGING_RUNTIME, RIGGING_SETUP_SCRIPT, resolveRiggingPython } from '../../server/services/rigging/runtime.js';
 
-const scripts = fileURLToPath(new URL('./', import.meta.url));
+const scripts = join(import.meta.dirname, './');
 const profile = JSON.parse(readFileSync(`${scripts}rigging-profile.json`, 'utf8'));
 const python = resolveTestPython();
 

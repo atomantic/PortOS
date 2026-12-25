@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -10,7 +9,7 @@ import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../../test/b
 import { resolveTestChrome } from '../../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
-const root = fileURLToPath(new URL('../../../..', import.meta.url));
+const root = join(import.meta.dirname, '../../../..');
 const clipFixture = readFileSync(new URL('../short-clip.fixture.mp4', import.meta.url));
 
 function songFixture() {

@@ -1,10 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./run_laya_mlx.py', import.meta.url));
+const script = join(import.meta.dirname, './run_laya_mlx.py');
 
 // Runs the real script in `serve` mode against a stand-in for the upstream
 // package: a tokenizer that counts characters, with a 100-token window and a

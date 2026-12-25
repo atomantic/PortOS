@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 const SEEDS = {
   'data.reference/providers.json': '../../../data.reference/providers.json',
@@ -19,7 +19,7 @@ const EXPECTED_MARKERS = {
 };
 
 describe.each(Object.entries(SEEDS))('%s local-runtime API presets', (_label, rel) => {
-  const providers = JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')).providers;
+  const providers = JSON.parse(readFileSync(join(import.meta.dirname, rel), 'utf8')).providers;
 
   it.each(Object.entries(EXPECTED_MARKERS))('%s declares %s', (id, marker) => {
     if (!providers[id]) return;

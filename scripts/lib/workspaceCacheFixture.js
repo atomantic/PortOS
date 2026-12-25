@@ -4,12 +4,12 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { createVitestTempFixture, runFixtureToCompletion } from './vitestTempRootFixture.js';
 import { WORKSPACE_TEST_CACHE_ROOTS } from '../../server/lib/workspaceTestCacheRoots.js';
 import { treeEntryPath, walkTreeSync } from '../../server/lib/walkTree.js';
 
-const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const REPO = join(import.meta.dirname, '../../');
 const link = (target, path) => {
   mkdirSync(dirname(path), { recursive: true });
   if (statSync(target).isDirectory()) {

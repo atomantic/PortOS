@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { pathWithin } from '../../../scripts/lib/pathWithin.js';
 import {
@@ -208,9 +208,9 @@ describe('title card fonts', () => {
     for (const id of Object.keys(TITLE_CARD_FONT_FACES)) expect(TITLE_CARD_FONTS).toContain(id);
     // pathWithin: the face file names come from the title-card module, so the test memo keys these
     // directories for them (a variable name in a URL could be any file, and the memo then refuses the suite).
-    const publishedDir = fileURLToPath(new URL('../../../client/public/fonts/title-card/', import.meta.url));
-    const faceDir = fileURLToPath(new URL('../../services/musicVideo/titleCardFonts/', import.meta.url));
-    const sharedDir = fileURLToPath(new URL('../../services/musicVideo/documentTemplates/shared/fonts/', import.meta.url));
+    const publishedDir = join(import.meta.dirname, '../../../client/public/fonts/title-card/');
+    const faceDir = join(import.meta.dirname, '../../services/musicVideo/titleCardFonts/');
+    const sharedDir = join(import.meta.dirname, '../../services/musicVideo/documentTemplates/shared/fonts/');
     for (const { file } of Object.values(TITLE_CARD_FONT_FACES)) {
       expect(readFileSync(pathWithin(publishedDir, file)).equals(readFileSync(pathWithin(faceDir, file)))).toBe(true);
     }

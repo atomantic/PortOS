@@ -1,14 +1,14 @@
 // test-memo: never — interpreter availability alone cannot prove the media case ran.
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { continuationContract } from '../../server/lib/video/videoContinuity.js';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const pyBin = resolveTestPython();
 const mediaPy = resolveTestPython({ modules: ['numpy'] }) || pyBin;
-const scripts = fileURLToPath(new URL('../', import.meta.url));
-const mlScripts = fileURLToPath(new URL('./', import.meta.url));
+const scripts = join(import.meta.dirname, '../');
+const mlScripts = join(import.meta.dirname, './');
 const run = (source, bin = pyBin) => execFileSync(bin, ['-c', `import sys\nsys.path[:0] = sys.argv[1:3]\n${source}`, mlScripts, scripts], {
   encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
 }).trim();

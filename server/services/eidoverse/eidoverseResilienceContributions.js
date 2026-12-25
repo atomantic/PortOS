@@ -15,9 +15,9 @@
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-const CONTRIBUTIONS_DIR = fileURLToPath(new URL('./eidoverseResilienceAssayFixtures/', import.meta.url));
+const CONTRIBUTIONS_DIR = join(import.meta.dirname, './eidoverseResilienceAssayFixtures/');
 
 // `*.failing.fixture.js` is exercised only by the assay's own test, never registered as promotable.
 const CONTRIBUTION_SUFFIX = '.contribution.js';

@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -11,7 +10,7 @@ import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { ASYNC_UTIL_TIMEOUT_MS } from '../test/timeouts.js';
 
 const chrome = resolveTestChrome();
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const root = join(import.meta.dirname, '../..');
 const usage = {
   totalSessions: 12, totalMessages: 120, totalTokens: { input: 12000, output: 4000 },
   last7Days: [], hourlyActivity: Array(24).fill(0), topProviders: [], topModels: [],

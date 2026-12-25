@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { chmodSync, lstatSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, copyFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnvFile, upsertEnvKey } from './envFile.js';
@@ -153,7 +152,7 @@ describe('interactive setup read failure', () => {
     const scriptsDir = join(dir, 'scripts');
     mkdirSync(join(scriptsDir, 'lib'), { recursive: true });
     for (const relative of ['setup-llm.js', 'lib/envFile.js', 'lib/envFile.cjs']) {
-      copyFileSync(fileURLToPath(new URL(`../${relative}`, import.meta.url)), join(scriptsDir, relative));
+      copyFileSync(join(import.meta.dirname, `../${relative}`), join(scriptsDir, relative));
     }
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
     const original = 'UNRELATED=synthetic-marker\n';
@@ -196,7 +195,7 @@ describe('local LLM setup backend precedence', () => {
     const scriptsDir = join(dir, 'scripts');
     mkdirSync(join(scriptsDir, 'lib'), { recursive: true });
     for (const relative of ['setup-llm.js', 'lib/envFile.js', 'lib/envFile.cjs']) {
-      copyFileSync(fileURLToPath(new URL(`../${relative}`, import.meta.url)), join(scriptsDir, relative));
+      copyFileSync(join(import.meta.dirname, `../${relative}`), join(scriptsDir, relative));
     }
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
     writeFileSync(envPath, `LLM_BACKEND=${saved}\nOTHER=keep\n`);

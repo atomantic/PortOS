@@ -15,7 +15,6 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { createFeatureRuntimeDriver } from '../../lib/featureRuntimeDriver.js';
 import { findCommandOnPath, softwareInstallerEnv } from '../../lib/processEnv.js';
@@ -28,7 +27,7 @@ import { voiceHome } from './config.js';
 
 export const FACETIME_SOFTWARE_EVENT = 'software:facetime';
 export const FACETIME_HELPER_NAME = 'facetime-ax-v2';
-const NATIVE_DIR = fileURLToPath(new URL('../../native/facetime-ax/', import.meta.url));
+const NATIVE_DIR = join(import.meta.dirname, '../../native/facetime-ax/');
 const HELPER_SOURCES = ['identityMatcher.swift', 'main.swift'].map((name) => join(NATIVE_DIR, name));
 const COMPILE_TIMEOUT_MS = 10 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;

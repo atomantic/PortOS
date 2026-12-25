@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { io } from '../../../server/lib/realtime/client.js';
 import { startRealtimeServer } from '../../test/fixtures/realtimeServer.js';
@@ -45,7 +45,7 @@ function readServerFrame(buf) {
 
 describe('realtimeServer native RFC 6455 test fixture', () => {
   it('imports zero third-party packages', () => {
-    const fixturePath = fileURLToPath(new URL('../../test/fixtures/realtimeServer.js', import.meta.url));
+    const fixturePath = join(import.meta.dirname, '../../test/fixtures/realtimeServer.js');
     const source = readFileSync(fixturePath, 'utf8');
     const specifiers = [...source.matchAll(/^\s*import\s+[\s\S]*?\s+from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
     expect(specifiers.length).toBeGreaterThan(0);

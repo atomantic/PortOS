@@ -4,15 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 // Uniquely catches diagnostics lost by a runner timeout or quiet CI reporting,
 // and proves observation neither replaces the original error nor waits on Chrome.
 it('retains bounded phase evidence with the original failure before suite teardown', () => {
   const root = mkdtempSync(join(tmpdir(), 'test-phase-contract-'));
-  const vitest = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
-  const api = fileURLToPath(new URL('../node_modules/vitest/dist/index.js', import.meta.url));
-  const diagnostics = fileURLToPath(new URL('../../lib/testPhaseDiagnostics.js', import.meta.url));
+  const vitest = join(import.meta.dirname, '../node_modules/vitest/vitest.mjs');
+  const api = join(import.meta.dirname, '../node_modules/vitest/dist/index.js');
+  const diagnostics = join(import.meta.dirname, '../../lib/testPhaseDiagnostics.js');
   const report = join(root, 'report.json');
   const cleanup = join(root, 'cleanup.json');
   try {

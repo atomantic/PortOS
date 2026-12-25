@@ -16,7 +16,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from '../../lib/childProcess.js';
 import { appendMissingModules, describeDegradedInstall } from './degradedInstall.js';
 import { rewriteGlbMaterialsOpaque } from './glbMaterials.js';
@@ -113,7 +112,7 @@ print(json.dumps({
  * The script applies the wheel lock before the hashed source packages (natten's
  * metadata imports torch), then rebuilds the vendored extensions against that ABI.
  */
-const SETUP_SCRIPT = fileURLToPath(new URL('../../../scripts/setup-pixal3d-mps.sh', import.meta.url));
+const SETUP_SCRIPT = join(import.meta.dirname, '../../../scripts/setup-pixal3d-mps.sh');
 
 /**
  * Build the idempotent install plan for the Apple port.

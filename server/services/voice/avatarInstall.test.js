@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const { installPinnedAppleUv, runStreamingCommand, spawnMock } = vi.hoisted(() => ({
@@ -167,7 +166,7 @@ describe('avatarInstall', () => {
   });
 
   it('keeps replaced audio and tensor packages out of the wheel closure', async () => {
-    const requirements = fileURLToPath(new URL('../../../scripts/ml/requirements/', import.meta.url));
+    const requirements = join(import.meta.dirname, '../../../scripts/ml/requirements/');
     for (const file of ['requirements-avatarforcing-mps.txt', 'requirements-avatarforcing-mps.lock.txt']) {
       const text = await readFile(join(requirements, file), 'utf8');
       expect(text).toMatch(/^numpy==/m);

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { applyRunnerSelection, vitestRunnerSelection } from '../scripts/vitestCiPool.js';
 import { DB_TEST_INCLUDE } from '../scripts/lib/dbTestFiles.js';
 import { bootstrapVitestTempRoot } from '../scripts/lib/vitestTempRoot.js';
@@ -41,12 +41,12 @@ process.env.NODE_ENV = 'test';
 const config = defineConfig({
   server: { watch: VITEST_WATCH_OPTIONS },
   // Anchor to the config, even when --root or the caller cwd differs.
-  cacheDir: fileURLToPath(new URL('./.cache/vitest-db', import.meta.url)),
+  cacheDir: join(import.meta.dirname, './.cache/vitest-db'),
   test: {
     // Vitest 5's module cache is separate from Vite cacheDir; dependencies may be shared by worktrees.
-    fsModuleCachePath: fileURLToPath(new URL('./.cache/vitest-db/modules', import.meta.url)),
+    fsModuleCachePath: join(import.meta.dirname, './.cache/vitest-db/modules'),
     // Environment teardown also owns collection-only/skipped suite fixtures.
-    environment: fileURLToPath(new URL('./test/mediaRegistryEnvironment.js', import.meta.url)),
+    environment: join(import.meta.dirname, './test/mediaRegistryEnvironment.js'),
     testTimeout: process.platform === 'win32' ? 30000 : 15000,
     // Vitest's 10 s default hook budget is below the schema rebuild, migrations
     // and pg_dump a DB fixture runs in beforeAll/beforeEach on a loaded host.
@@ -57,8 +57,8 @@ const config = defineConfig({
     disableConsoleIntercept: true,
     // Acquire the run lock and check PostgreSQL storage before any fixture setup.
     globalSetup: [
-      fileURLToPath(new URL('./test/dbRunExclusivity.js', import.meta.url)),
-      fileURLToPath(new URL('../scripts/vitestTempRootSetup.js', import.meta.url)),
+      join(import.meta.dirname, './test/dbRunExclusivity.js'),
+      join(import.meta.dirname, '../scripts/vitestTempRootSetup.js'),
     ],
     setupFiles: ['./vitest.setup.js'],
     // One file at a time — these suites assume exclusive access to their tables.

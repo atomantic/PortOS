@@ -425,7 +425,7 @@ describe('persistent database maintenance boundary', () => {
   it('keeps maintenance direction when invoked by a Docker-managed process', () => {
     copyEcosystemConfig(root);
     writeFileSync(join(root, '.env'), 'PGMODE=docker\nPGPORT=6543\nPGPORT_DOCKER=6544\n');
-    const cli = fileURLToPath(new URL('../../scripts/database-maintenance.mjs', import.meta.url));
+    const cli = join(import.meta.dirname, '../../scripts/database-maintenance.mjs');
     const env = { ...childEnv, PORTOS_DATA_ROOT: root, PGPORT: '6544',
       PORTOS_NATIVE_PGPORT: '6543', PGPORT_DOCKER: '6544',
       PGHOST: 'localhost', PGUSER: 'example', PGDATABASE: 'example_test', PGPASSWORD: 'example-only' };

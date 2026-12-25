@@ -8,11 +8,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { buildRunEvent } from '../../lib/agent/agentRunEvents.js';
 import { processStartedAt } from '../../lib/processIdentity.js';
 
-const SERVER = fileURLToPath(new URL('../../', import.meta.url));
+const SERVER = join(import.meta.dirname, '../../');
 const MIGRATIONS = join(SERVER, '../scripts/migrations');
 const LEDGER = readdirSync(MIGRATIONS).filter(name => /^\d.*\.js$/.test(name) && !name.endsWith('.test.js')).sort();
 const HOST = hostname().toLowerCase().replace(/[^\w.-]/g, '_') || 'unknown';

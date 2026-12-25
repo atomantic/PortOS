@@ -15,7 +15,6 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { formatClaimDependencyStatus } from '../server/services/claimDependencyLock.js';
 import { linkWorktreeDependencies } from '../server/services/worktreeManager.js';
 import { dependencyWorkspaces, inspectWorkspaceDependencies } from './lib/workspaceDependencies.js';
@@ -29,7 +28,7 @@ if (!sourceCheckout || !worktreePath || (mode && mode !== '--claim')) {
 
 try {
   const claim = mode === '--claim';
-  const portosRoot = fileURLToPath(new URL('../', import.meta.url));
+  const portosRoot = join(import.meta.dirname, '../');
   const verifyRootLockfile = claim && realpathSync(sourceCheckout) !== realpathSync(portosRoot);
   const dependencies = await linkWorktreeDependencies(resolve(sourceCheckout), resolve(worktreePath), { verifyRootLockfile });
   console.log(claim ? formatClaimDependencyStatus(dependencies) : `🔗 Linked dependencies into ${worktreePath}`);

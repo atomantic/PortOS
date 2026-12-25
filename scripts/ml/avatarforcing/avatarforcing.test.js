@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../../server/lib/testHelper.js';
 
 const numpyPython = resolveTestPython({ modules: ['numpy'] });
@@ -13,7 +12,7 @@ const numpyPython = resolveTestPython({ modules: ['numpy'] });
 if (process.env.CI_EXPECT_NUMPY_PYTHON === 'true' && !numpyPython) {
   throw new Error('no numpy-capable Python resolved but this CI job expected one (see the numpy venv step in ci.yml)');
 }
-const dir = fileURLToPath(new URL('.', import.meta.url));
+const dir = import.meta.dirname;
 describe.skipIf(!numpyPython)('AvatarForcing Python unit tests', () => {
   // Literal path references let the CI test planner select this suite for edits to the Python modules.
   it('targets the production modules', () => {

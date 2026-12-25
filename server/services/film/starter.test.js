@@ -1,6 +1,6 @@
 /** The shipped describe() must tile silent and non-frame-aligned soundtracks exactly. */
 import { expect, it } from 'vitest';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../lib/testHelper.js';
@@ -17,7 +17,7 @@ sys.modules['shots']=shots
 spec=importlib.util.spec_from_file_location('film',sys.argv[1]); film=importlib.util.module_from_spec(spec); spec.loader.exec_module(film)
 print(json.dumps([film.describe(types.SimpleNamespace(song={'durationSec':d,'analysis':{}},fps=24)) for d in (1,6.01)]))`;
   const { stdout } = await promisify(execFile)(resolveTestPython(), ['-c', bootstrap,
-    fileURLToPath(new URL('./py/starter/film.py', import.meta.url)), fileURLToPath(new URL('./py/', import.meta.url))], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+    join(import.meta.dirname, './py/starter/film.py'), join(import.meta.dirname, './py/')], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
   JSON.parse(stdout).forEach((raw, index) => {
     const timeline = { durationSec: [1, 6.01][index], fps: 24 };
     const checked = validateBlenderManifest(raw, timeline);

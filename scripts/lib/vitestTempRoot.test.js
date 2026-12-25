@@ -4,9 +4,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const VITEST = fileURLToPath(new URL('../../server/node_modules/vitest/vitest.mjs', import.meta.url));
+const VITEST = join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs');
 const scratch = mkdtempSync(join(tmpdir(), 'inherited-git-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 

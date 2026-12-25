@@ -4,7 +4,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, release, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isAppleSilicon } from '../../../lib/platform.js';
 import { whichFirst } from '../../../lib/processEnv.js';
@@ -12,10 +11,10 @@ import { runStreamingCommand } from '../../../lib/streamingSpawn.js';
 import { lyricTokens } from '../timedText.js';
 import { sliceWav, wavDurationSec } from './lyricAlignCore.js';
 
-const SCRIPT = fileURLToPath(new URL('../../../../scripts/ml/align_lyrics_ctc.py', import.meta.url));
+const SCRIPT = join(import.meta.dirname, '../../../../scripts/ml/align_lyrics_ctc.py');
 // Every transitive package, including a patched torch, is version- and hash-pinned;
 // pip resolves nothing at install time. Regeneration: the lock's header.
-const LOCK = fileURLToPath(new URL('../../../../scripts/ml/requirements/requirements-lyric-align.lock.txt', import.meta.url));
+const LOCK = join(import.meta.dirname, '../../../../scripts/ml/requirements/requirements-lyric-align.lock.txt');
 const MIN_MINOR = 11;
 const MAX_MINOR = 14;
 let provisioning = null;

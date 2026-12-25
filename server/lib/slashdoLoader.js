@@ -13,12 +13,12 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { readdir, readFile } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { atomicWrite } from './fileCore.js';
 import { tryReadFile } from './jsonIo.js';
 import { PATHS } from './paths.js';
 
-const DEFAULT_SLASHDO_DIR = fileURLToPath(new URL('../../lib/slashdo', import.meta.url));
+const DEFAULT_SLASHDO_DIR = join(import.meta.dirname, '../../lib/slashdo');
 const commandCache = new Map();
 const libCache = new Map();
 const stagedBodies = new Set();

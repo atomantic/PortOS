@@ -4,7 +4,6 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from '
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { scrubHomePath } from '../../lib/homePath.js';
@@ -28,7 +27,7 @@ const SDK_ENTRY = 'sdk.mjs';
 const SDK_FILES = ['package.json', 'package-lock.json', SDK_ENTRY, '.npmrc'];
 const flight = createSingleFlight();
 const require = createRequire(import.meta.url);
-const RUNTIME_SOURCE = fileURLToPath(new URL('../../runtimes/', import.meta.url));
+const RUNTIME_SOURCE = join(import.meta.dirname, '../../runtimes/');
 
 export function validateOptionalRuntimeLock(lock) {
   if (lock?.lockfileVersion !== 3 || !lock.packages?.['']) throw new Error('Invalid optional runtime package lock.');

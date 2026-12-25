@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 
-const clientRoot = fileURLToPath(new URL('../../client/', import.meta.url));
+const clientRoot = join(import.meta.dirname, '../../client/');
 const requireClient = createRequire(new URL('../../client/package.json', import.meta.url));
 const html = `<!doctype html><html><head><meta charset="utf-8">
 <style>html,body,#root{margin:0;width:100%;height:100%}canvas{display:block}</style>

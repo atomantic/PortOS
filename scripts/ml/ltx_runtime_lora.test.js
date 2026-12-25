@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
 
@@ -35,7 +34,7 @@ const python = candidates.find((candidate) => {
     return false;
   }
 }) || null;
-const testScript = fileURLToPath(new URL('./ltx_runtime_lora_test.py', import.meta.url));
+const testScript = join(import.meta.dirname, './ltx_runtime_lora_test.py');
 
 describe.skipIf(!python)('ltx_runtime_lora.py', () => {
   it('keeps quantized deltas, IC roles and reversible A2V stages across CPU, streamed and failure paths', () => {

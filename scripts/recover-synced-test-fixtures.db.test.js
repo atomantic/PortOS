@@ -2,14 +2,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { requireDbOrSkip } from '../server/lib/dbTestGate.js';
 
 const { Client } = createRequire(new URL('../server/package.json', import.meta.url))('pg');
-const script = fileURLToPath(new URL('./ops/recover-synced-test-fixtures.mjs', import.meta.url));
+const script = join(import.meta.dirname, './ops/recover-synced-test-fixtures.mjs');
 const connection = {
   database: 'portos_test', host: process.env.PGHOST || 'localhost',
   port: Number(process.env.PGPORT || 5432), user: process.env.PGUSER || 'portos',
