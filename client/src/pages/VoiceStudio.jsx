@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
+import PageHeader from '../components/PageHeader';
+import { AudioLines } from '../components/icons';
 import VoiceSampleStudio from '../components/voice/studio/VoiceSampleStudio';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -144,6 +146,7 @@ export default function VoiceStudio() {
 
   return (
     <VoiceSampleStudio
+      renderHeader={actions => <PageHeader icon={AudioLines} title="Voice Studio" compact actions={actions} />}
       mode={mode}
       workspaceContent={workspaceContent}
       profile={sampleProfile}

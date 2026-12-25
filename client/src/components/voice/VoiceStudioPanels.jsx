@@ -113,7 +113,7 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
           ))}
         </select>
         {savedDesigns.error ? (
-          <p className="text-xs text-port-text-muted">
+          <p role="status" className="text-xs text-port-text-muted">
             Saved directions unavailable.{' '}
             <button type="button" className="text-port-accent underline" onClick={savedDesigns.loadMore}>Retry</button>
           </p>

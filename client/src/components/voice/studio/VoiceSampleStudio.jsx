@@ -1,13 +1,14 @@
 // Docked voice creation workspace for local recording, synthesis, editing and export.
 
 import { useEffect, useRef, useState } from 'react';
-import { Link } from '../../../lib/router';
+import { Link, useNavigate } from '../../../lib/router';
 import useDockLayout from '../../../hooks/useDockLayout';
 import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 import PageHeader from '../../PageHeader';
 import { AudioLines, Plus, Wand2, Layers, SlidersHorizontal } from '../../icons';
 import DockWorkspace from '../../ui/dock/DockWorkspace';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu';
+import TabPills, { TabPanel } from '../../ui/TabPills';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import VoiceControls from './VoiceControls';
@@ -19,12 +20,18 @@ import useVoicePlayback from './useVoicePlayback';
 import { VOICE_DOCK, VOICE_PANELS } from './voiceDockLayout';
 import './voiceStudio.css';
 
+const EDITOR_MODE_TABS = [
+  { id: 'sample', label: 'Sample editor', icon: AudioLines, to: '/voices' },
+  { id: 'design', label: 'Design voice', icon: Wand2, to: '/voices/new' },
+];
+
 export default function VoiceSampleStudio(props) {
   const {
     profile,
     profileId,
     mode = 'sample',
     workspaceContent = null,
+    renderHeader,
     params,
     context = '',
     reference,
@@ -56,25 +63,21 @@ export default function VoiceSampleStudio(props) {
     prevConfirmSession.current = sessionKey;
     setConfirm(false);
   }, [sessionKey]);
+  const navigate = useNavigate();
   const isDesignMode = mode === 'design';
   const isSampleMode = mode === 'sample';
+  const activeModeTab = isSampleMode ? 'sample' : isDesignMode ? 'design' : null;
   const modeTabs = (
-    <nav aria-label="Editor modes" className="mb-3 flex items-center gap-5 border-b border-port-border">
-      <Link
-        to={`/voices${context}`}
-        aria-current={isSampleMode ? 'page' : undefined}
-        className={`pb-2 text-xs font-medium border-b-2 transition-colors ${isSampleMode ? 'border-port-accent text-port-accent' : 'border-transparent text-port-text-muted hover:text-port-text'}`}
-      >
-        Sample editor
-      </Link>
-      <Link
-        to={`/voices/new${context}`}
-        aria-current={isDesignMode ? 'page' : undefined}
-        className={`pb-2 text-xs font-medium border-b-2 transition-colors ${isDesignMode ? 'border-port-accent text-port-accent' : 'border-transparent text-port-text-muted hover:text-port-text'}`}
-      >
-        Design voice
-      </Link>
-    </nav>
+    <TabPills
+      tabs={EDITOR_MODE_TABS}
+      activeTab={activeModeTab}
+      onChange={tab => navigate(tab === 'design' ? `/voices/new${context}` : `/voices${context}`)}
+      size="sm"
+      mobileCompact={false}
+      ariaLabel="Editor modes"
+      controlsIdPrefix="voice-studio-mode"
+      className="mb-3"
+    />
   );
   const sampleEditorContent = take.samples ? <>
     <VoiceWaveform {...{ editor, player, profile }} />
@@ -87,7 +90,9 @@ export default function VoiceSampleStudio(props) {
   const content = {
     editor: <>
       {modeTabs}
-      {isSampleMode ? sampleEditorContent : workspaceContent}
+      <TabPanel prefix="voice-studio-mode" tabId={activeModeTab} errorLabel="Voice editor">
+        {isSampleMode ? sampleEditorContent : workspaceContent}
+      </TabPanel>
     </>,
     controls: <>
       {take.samples && <div ref={transportRef} className="vs-narrow sticky top-0 z-10 mb-3 border-b border-port-border bg-port-card pb-2">
@@ -113,8 +118,11 @@ export default function VoiceSampleStudio(props) {
       onApplyPreset={applyPreset} onFocusPanel={dock.showPanel} onResetLayout={() => { dock.resetLayout(); dock.showPanel('editor'); }}
       label="Voice Studio layout" buttonText="Layout" />}
   </>;
+  const header = renderHeader
+    ? renderHeader(actions)
+    : <PageHeader icon={AudioLines} title="Voice Studio" compact actions={actions} />;
   return <div className="voice-studio flex h-full min-h-0 min-w-0 flex-col overflow-y-auto">
-    <PageHeader icon={AudioLines} title="Voice Studio" compact actions={actions} />
+    {header}
     {refresh && <p role="alert" className="px-3 pb-2 text-sm text-port-warning">Couldn’t refresh this voice. Your open edit is still available.
       {' '}<button type="button" className="underline" onClick={refresh}>Retry</button></p>}
     {confirm && <InlineConfirmRow variant="separator" question="Discard this unsaved take and start over?"
