@@ -38,6 +38,7 @@ import {
   whisperActionSchema,
   voiceStudioProfilesQuerySchema,
 } from '../lib/voice/voiceValidation.js';
+import { studioRenderSchema, sampleCreateSchema, sampleOutputSchema, sampleOutputParamsSchema } from '../lib/voice/sampleValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
@@ -323,6 +324,36 @@ router.post('/studio/design', asyncHandler(async (req, res) => {
   const profile = await createStudioVoice(body);
   notifyStudio(req);
   res.status(201).json({ profile: publicProfile(profile) });
+}));
+router.post('/studio/render', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { text, ...options } = validateRequest(studioRenderSchema, req.body);
+  if (options.engine === 'qwen3-tts' && !(await listVoices(options.engine)).voices.some(v => v.voice === options.voice)) {
+    throw new ServerError('Choose an available Qwen3 voice.', { status: 400 });
+  }
+  const { wav } = await synthesize(text, { ...options, rate: 1 });
+  res.set('Cache-Control', 'private, no-store').type('audio/wav').send(wav);
+}));
+router.post('/studio/samples', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(sampleCreateSchema, req.body);
+  const { createSampleVoice } = await import('../services/voice/studioSamples.js');
+  const profile = await createSampleVoice(body);
+  notifyStudio(req);
+  res.status(201).json({ profile: publicProfile(profile) });
+}));
+router.post('/profiles/:id/outputs', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { id } = validateRequest(profileIdParamsSchema, req.params);
+  const body = validateRequest(sampleOutputSchema, req.body);
+  const { addSampleOutput } = await import('../services/voice/studioSamples.js');
+  res.status(201).json({ profile: publicProfile(await addSampleOutput(id, body)) });
+}));
+router.delete('/profiles/:id/outputs/:outputId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { id, outputId } = validateRequest(sampleOutputParamsSchema, req.params);
+  const { deleteSampleOutput } = await import('../services/voice/studioSamples.js');
+  res.json({ profile: publicProfile(await deleteSampleOutput(id, outputId)) });
 }));
 router.post('/profiles/:id/assign', asyncHandler(async (req, res) => {
   const { id } = validateRequest(profileIdParamsSchema, req.params);

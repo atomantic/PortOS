@@ -1,12 +1,27 @@
 /** Real PostgreSQL library/assignment round trip; run only via test:db. */
 import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { NEUTRAL_VOICE, SAMPLE_RATE } from '../../lib/voice/sampleControls.js';
+import { pcmToWavBuffer } from '../../lib/chiptuneRender.js';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 let root;
 let beforeRemove;
+let rejectCommit = false;
+vi.mock('../../lib/db.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, withTransaction: work => actual.withTransaction(async client => {
+    const result = await work(client);
+    if (rejectCommit) {
+      // The update succeeds. PostgreSQL only detects the duplicate when it commits.
+      await client.query('CREATE TEMP TABLE voice_commit_probe (n int UNIQUE DEFERRABLE INITIALLY DEFERRED) ON COMMIT DROP');
+      await client.query('INSERT INTO voice_commit_probe VALUES (1), (1)');
+    }
+    return result;
+  }) };
+});
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, rm: async (path, options) => {
@@ -68,6 +83,60 @@ afterAll(async () => {
   await close();
 });
 describe.runIf(runDb)('Voice Studio database contract', () => {
+  it('keeps the generator settings and refuses malformed WAVs or edits outside the source', async () => {
+    const { createSampleVoice, addSampleOutput } = await import('./studioSamples.js');
+    const generator = { engine: 'piper', voice: 'test-voice', text: 'Another line.' };
+    const base = pcmToWavBuffer(new Float32Array(9600).fill(0.2), { sampleRate: SAMPLE_RATE });
+    const baseBase64 = base.toString('base64');
+    const output = { label: 'First', settings: NEUTRAL_VOICE, start: 0, end: 9600, audioBase64: baseBase64 };
+    const request = { label: 'Reading', generator, baseBase64, output };
+    await expect(createSampleVoice({ ...request, baseBase64: base.subarray(0, -4).toString('base64') })).rejects.toMatchObject({ status: 400 });
+    const voice = await createSampleVoice(request);
+    ids.push(voice.id);
+    await expect(addSampleOutput(voice.id, { ...output, end: 4800 })).rejects.toMatchObject({ status: 400 });
+    await expect(addSampleOutput(voice.id, { ...output, start: 4800, end: 14400 })).rejects.toMatchObject({ status: 400 });
+    const read = await getVoiceProfile(voice.id);
+    expect(read.sample.generator).toEqual(generator);
+    expect(read.sample.outputs).toHaveLength(1);
+    await deleteVoiceProfile(voice.id);
+  });
+
+  it('reopens a sample, keeps concurrent edits, deletes a single WAV and withdraws the base with its AuK origin', async () => {
+    const { createSampleVoice, addSampleOutput, deleteSampleOutput } = await import('./studioSamples.js');
+    const { promoteVoiceProfile } = await import('./profiles.js');
+    const origin = await createStudioVoice({ label: 'Example', instructions: 'Warm', text: 'Example line' });
+    ids.push(origin.id);
+    const audio = frames => pcmToWavBuffer(new Float32Array(frames).fill(0.2), { sampleRate: SAMPLE_RATE }).toString('base64');
+    const baseBase64 = audio(9600);
+    const output = { label: 'First', settings: NEUTRAL_VOICE, start: 0, end: 4800, audioBase64: audio(4800) };
+    const voice = await createSampleVoice({ label: 'Test take', baseBase64, output, from: origin.id });
+    ids.push(voice.id);
+    const dir = join(root, voice.id, 'source');
+    await Promise.all(['Second', 'Third'].map(label => addSampleOutput(voice.id, { ...output, label })));
+    const read = await getVoiceProfile(voice.id);
+    expect(read.sample.outputs.map(item => item.label).sort()).toEqual(['First', 'Second', 'Third']);
+    expect(read.originProfileId).toBe(origin.id);
+    expect(read.sample.outputs[0].settings).toEqual(NEUTRAL_VOICE);
+    expect(await readFile(join(dir, 'base.wav'), 'base64')).toBe(baseBase64);
+    const path = join(dir, `${read.sample.outputs[0].id}.wav`);
+    expect(await readFile(path, 'base64')).toBe(output.audioBase64);
+    rejectCommit = true;
+    try {
+      await expect(deleteSampleOutput(voice.id, read.sample.outputs[0].id)).rejects.toMatchObject({ code: '23505' });
+    } finally {
+      rejectCommit = false;
+    }
+    expect((await getVoiceProfile(voice.id)).sample.outputs).toEqual(read.sample.outputs);
+    expect(await readFile(path, 'base64')).toBe(output.audioBase64);
+    await deleteSampleOutput(voice.id, read.sample.outputs[0].id);
+    await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await getVoiceProfile(voice.id)).sample.outputs).toHaveLength(2);
+    await expect(promoteVoiceProfile(voice.id)).rejects.toMatchObject({ status: 409 });
+    await deleteVoiceProfile(origin.id);
+    expect(await getVoiceProfile(voice.id)).toBeNull();
+    await expect(access(dir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('allows multiple unbound voices and atomically serializes competing assignments', async () => {
     const first = await createStudioVoice({ label: 'Example first', instructions: 'Warm alto', text: 'Hello there.' }); ids.push(first.id);
     const second = await createStudioVoice({ label: 'Example second', instructions: 'Low tenor', text: 'Hello there.' }); ids.push(second.id);

@@ -175,7 +175,7 @@ export const STACKED_CLARITY_THRESHOLD = 0.55;
 // In-place iterative radix-2 Cooley–Tukey FFT over parallel real/imag arrays
 // (length must be a power of two). Decimation-in-time with an initial
 // bit-reversal permutation — the textbook form, kept tiny and dependency-free.
-const fftInPlace = (re, im) => {
+export const fftInPlace = (re, im) => {
   const n = re.length;
   // Bit-reversal permutation.
   for (let i = 1, j = 0; i < n; i++) {

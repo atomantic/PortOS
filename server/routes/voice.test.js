@@ -1,3 +1,4 @@
+import { NEUTRAL_VOICE } from '../lib/voice/sampleControls.js';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
@@ -6,6 +7,7 @@ const { request } = await import('../lib/testHelper.js');
 // Shrink the upload cap so an oversized clone body fits express.json's default limit.
 vi.mock('../lib/uploadLimits.js', async (importActual) => ({ ...(await importActual()), MAX_BASE64_UPLOAD_BYTES: 8 }));
 vi.mock('../services/voice/aukRuntime.js', () => ({ cancelAukSetup: vi.fn() }));
+vi.mock('../services/voice/studioSamples.js', () => ({ createSampleVoice: vi.fn(), addSampleOutput: vi.fn(), deleteSampleOutput: vi.fn() }));
 vi.mock('../services/voice/studio.js', () => ({ createStudioVoice: vi.fn(), assignStudioVoice: vi.fn() }));
 vi.mock('../services/voice/realtimeInstall.js', () => ({
   realtimeInstallStatus: vi.fn(() => ({ supported: true, phase: 'idle' })),
@@ -906,6 +908,51 @@ describe('Voice Routes', () => {
 });
 
 describe('Voice Studio HTTP contract', () => {
+  it('renders only the requested engine and its public controls, without saving a candidate', async () => {
+    const endpoint = '/api/voice/studio/render';
+    const app = buildApp();
+    tts.synthesize.mockResolvedValue({ wav: Buffer.from('example') });
+    tts.listVoices.mockResolvedValue({ voices: [{ voice: 'warm-narrator' }] });
+    const line = 'Example line';
+    for (const controls of [{ engine: 'piper', voice: 'example' }, { engine: 'auk', instructions: 'Warm', seed: 6 },
+      { engine: 'qwen3-tts', voice: 'warm-narrator' }]) {
+      const response = await request(app).post(endpoint).send({ text: line, ...controls });
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toContain('audio/wav');
+      expect(tts.synthesize).toHaveBeenLastCalledWith(line, { ...controls, rate: 1 });
+    }
+    for (const bad of [{ engine: 'other' }, { engine: 'piper', referenceAudio: 'example.wav' },
+      { engine: 'qwen3-tts', voice: 'missing' }]) {
+      expect((await request(app).post(endpoint).send({ text: line, voice: 'example', ...bad })).status).toBe(400);
+    }
+    expect(tts.synthesize).toHaveBeenCalledTimes(3);
+  });
+  it('validates sample edits, clips and identifiers and emits only an invalidation', async () => {
+    const samples = await import('../services/voice/studioSamples.js');
+    const emit = vi.fn();
+    const app = buildApp({ io: recordingOperatorIo(emit) });
+    const endpoint = '/api/voice/studio/samples';
+    const id = '225e25b6-7033-43ad-8d3d-157bb14db676';
+    const output = { label: 'Air', audioBase64: 'fixture', settings: NEUTRAL_VOICE, start: 0, end: 4800 };
+    const body = { label: 'Base', baseBase64: 'fixture', output };
+    const invalid = { ...body, output: { ...output, settings: { ...output.settings, formant: 7 } } };
+    expect((await request(app).post(endpoint).send(invalid)).status).toBe(400);
+    expect((await request(app).post(endpoint).send({ ...body, filename: '../output.wav' })).status).toBe(400);
+    expect(samples.createSampleVoice).not.toHaveBeenCalled();
+    samples.createSampleVoice.mockResolvedValue({ id });
+    expect((await request(app).post(endpoint).send(body)).status).toBe(201);
+    expect(samples.createSampleVoice).toHaveBeenCalledWith(body);
+    const outputs = `/api/voice/profiles/${id}/outputs`;
+    samples.addSampleOutput.mockResolvedValue({ id });
+    expect((await request(app).post(outputs).send(output)).status).toBe(201);
+    expect(samples.addSampleOutput).toHaveBeenCalledWith(id, output);
+    samples.deleteSampleOutput.mockResolvedValue({ id });
+    expect((await request(app).delete(`${outputs}/base.wav`)).status).toBe(400);
+    expect((await request(app).delete(`${outputs}/${id}`)).status).toBe(200);
+    expect(samples.deleteSampleOutput).toHaveBeenCalledExactlyOnceWith(id, id);
+    expect(emit.mock.calls.filter(([name]) => name !== 'error:occurred')).toEqual(Array(3).fill(['voice-studio:changed', {}]));
+    expect(emit.mock.calls.filter(([name]) => name === 'error:occurred')).toHaveLength(3);
+  });
   it('returns the current runtime status after canceling setup', async () => {
     const { cancelAukSetup } = await import('../services/voice/aukRuntime.js');
     const status = { supported: true, ready: false, state: 'canceled', stage: 'Setup canceled', error: null };

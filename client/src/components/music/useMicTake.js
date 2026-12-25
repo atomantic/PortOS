@@ -21,7 +21,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
  * @param {number} [options.maxMs] - stop by itself after this long.
  */
 export default function useMicTake({ constraints = true, save, run, capture, onDrop, maxMs }) {
-  const [recording, setRecording] = useState(null); // { startedAt }
+  const [recording, setRecording] = useState(null); // { startedAt, stream }
   const [take, setTake] = useState(null); // { blob, stamp, ...capture() } until it is saved
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false); // The browser is asking for the microphone.
@@ -132,7 +132,7 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
       recorder.start();
       recorderRef.current = recorder;
       setElapsed(0);
-      setRecording({ startedAt: Date.now() });
+      setRecording({ startedAt: Date.now(), stream });
     } catch (err) {
       closeMicrophone();
       setError(err?.name === 'NotAllowedError' ? 'Allow microphone access in the browser to record.' : err?.message || 'Could not open the microphone');
@@ -156,7 +156,7 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
   };
 
   return {
-    supported, recording: Boolean(recording), take, unsaved, saving: Boolean(take) && saving,
+    supported, recording: Boolean(recording), stream: recording?.stream, take, unsaved, saving: Boolean(take) && saving,
     opening, tried, elapsed, error, hold, guard, start, stop, retry, discard,
   };
 }

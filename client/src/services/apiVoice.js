@@ -99,3 +99,11 @@ export const listStudioVoices = ({ cursor, limit = 30 } = {}, options) => {
   return api.get(`/voice/studio/profiles?${params}`, options);
 };
 export const getStudioVoice = (id, options) => api.get(`/voice/profiles/${encodeURIComponent(id)}`, options);
+export const createSampleVoice = (payload, options) => api.post('/voice/studio/samples', payload, options);
+export const addSampleOutput = (id, payload, options) => api.post(
+  `/voice/profiles/${encodeURIComponent(id)}/outputs`, payload, options,
+);
+export const deleteSampleOutput = (id, outputId, options) => api.delete(
+  `/voice/profiles/${encodeURIComponent(id)}/outputs/${encodeURIComponent(outputId)}`, options,
+);
+export const renderStudioBase = (payload, options) => api.post('/voice/studio/render', payload, { ...options, responseType: 'arraybuffer' });

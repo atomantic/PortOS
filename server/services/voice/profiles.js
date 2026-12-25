@@ -23,6 +23,7 @@ import { PATHS } from '../../lib/paths.js';
 import { writeFileGuarded } from '../../lib/fileUtils.js';
 import { createFileWorkFence, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { storedSampleSchema } from '../../lib/voice/sampleValidation.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
 export const VOICE_PROFILE_ENGINES = new Set(['kokoro', 'piper', 'qwen3-tts', 'auk']);
@@ -146,7 +147,10 @@ export function sanitizeVoiceProfile(raw) {
   const id = trimTo(raw.id, 80);
   const universeId = trimTo(raw?.binding?.universeId, MAX_ID);
   const characterId = trimTo(raw?.binding?.characterId, MAX_ID);
-  const kind = VOICE_PROFILE_KINDS.has(raw.kind) ? raw.kind : 'preset';
+  // Sample projects never register a synthesizer or a selectable TTS preset.
+  const sample = raw.kind === 'sample' ? storedSampleSchema.safeParse(raw.sample) : null;
+  if (sample && (!sample.success || raw.library !== true)) return null;
+  const kind = sample ? 'sample' : VOICE_PROFILE_KINDS.has(raw.kind) ? raw.kind : 'preset';
   const engine = VOICE_PROFILE_ENGINES.has(raw.engine)
     ? raw.engine
     : (parsePresetVoiceId(raw.voiceId)?.engine || 'kokoro');
@@ -168,7 +172,8 @@ export function sanitizeVoiceProfile(raw) {
     originProfileId: PROFILE_ID_RE.test(raw.originProfileId || '') ? raw.originProfileId : null,
     label: trimTo(raw.label, MAX_LABEL) || null,
     kind,
-    engine,
+    engine: sample ? 'sample' : engine,
+    ...(sample && { sample: sample.data }),
     voiceId,
     modelRevision: trimTo(raw.modelRevision, MAX_REVISION) || (engine === 'qwen3-tts' ? 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign' : 'configured-preset'),
     sourceAssets: sanitizeSourceAssets(raw.sourceAssets),
@@ -364,6 +369,7 @@ async function promoteAtomically(profileId, buildProfile) {
   const id = profileId ?? randomUUID();
   return queueVoiceProfileLifecycle(id, async () => {
     const current = profileId == null ? null : await getVoiceProfileRequired(id);
+    if (current?.kind === 'sample') throw new ServerError('Audio samples cannot be promoted to a speech engine.', { status: 409 });
     const next = await buildProfile(current, current?.id ?? id);
     const { universeId, characterId } = next.binding;
     return withTransaction(async (client) => {

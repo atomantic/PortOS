@@ -1,0 +1,111 @@
+.voice-studio {
+  --vs-line: rgb(var(--port-border) / 0.8);
+  --vs-ink: rgb(var(--port-accent));
+  --vs-wash: rgb(var(--port-accent) / 0.08);
+}
+
+.voice-studio .vs-label {
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+.voice-studio .vs-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--port-control-border);
+  border-radius: var(--port-dock-control-radius);
+  background: rgb(var(--port-bg) / 0.7);
+  color: rgb(var(--port-text));
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.voice-studio .vs-source,
+.voice-studio .vs-wave {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--vs-line);
+  border-radius: var(--port-dock-radius);
+  background:
+    linear-gradient(var(--vs-wash) 1px, transparent 1px) center / 100% 25%,
+    linear-gradient(90deg, var(--vs-wash) 1px, transparent 1px) center / 5% 100%,
+    radial-gradient(ellipse at 50% 30%, rgb(var(--port-accent-2) / 0.1), transparent 75%),
+    rgb(var(--port-bg) / 0.65);
+}
+
+.voice-studio .vs-source {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(15rem, 36vh, 28rem);
+  text-align: center;
+  padding: 1rem 0.6rem 1.5rem;
+}
+
+.voice-studio .vs-wave {
+  height: clamp(6rem, 16vh, 14rem);
+}
+
+.voice-studio .vs-wave:focus-within {
+  outline: 2px solid var(--vs-ink);
+}
+
+.voice-studio .port-studio-btn[aria-pressed="true"] {
+  color: rgb(var(--port-accent-text));
+  border-color: rgb(var(--port-accent) / 0.6);
+  background: rgb(var(--port-accent) / 0.13);
+}
+
+.voice-studio .vs-fader input {
+  display: block;
+  appearance: none;
+  height: 1rem;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+  /* The theme applies an important solid background to every input. */
+  background: linear-gradient(to right, var(--port-control-border) var(--from), var(--vs-ink) var(--from) var(--to), var(--port-control-border) var(--to)) center / 100% 3px no-repeat !important;
+  accent-color: var(--vs-ink);
+}
+
+.voice-studio .vs-fader input::-webkit-slider-thumb {
+  appearance: none;
+  border: 2px solid rgb(var(--port-bg));
+  box-shadow: 0 0 0 1px var(--vs-ink);
+  background: var(--vs-ink);
+  height: 0.875rem;
+  width: 0.875rem;
+  border-radius: 50%;
+}
+
+.voice-studio .vs-fader input::-moz-range-thumb {
+  background: var(--vs-ink);
+  border: 2px solid rgb(var(--port-bg));
+  box-shadow: 0 0 0 1px var(--vs-ink);
+  border-radius: 50%;
+}
+
+.voice-studio :is(.port-btn, .port-studio-btn) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .voice-studio .vs-field { font-size: 1rem; }
+  .voice-studio .port-studio-btn { min-width: 2.75rem; }
+  .voice-studio .vs-fader input { height: 2.75rem; }
+}
+
+.voice-studio .port-dock-layer .vs-narrow {
+  display: none;
+}
