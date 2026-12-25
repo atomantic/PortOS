@@ -41,6 +41,47 @@ export default function PostStartCard({
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
+      {/* Mode toggle — quiet segmented control at the top of the card governing the starts below */}
+      <div className="space-y-1.5">
+        <div
+          role="group"
+          aria-label="Session mode"
+          className="flex items-center gap-1 rounded-lg border border-port-border bg-port-bg/70 p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={mode === 'test'}
+            onClick={() => setMode('test')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              mode === 'test'
+                ? 'bg-port-card text-port-text border border-port-border shadow-xs'
+                : 'border border-transparent text-port-text-muted hover:text-port-text'
+            }`}
+          >
+            <Zap size={13} aria-hidden="true" />
+            Test
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'train'}
+            onClick={() => setMode('train')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              mode === 'train'
+                ? 'bg-port-card text-port-text border border-port-border shadow-xs'
+                : 'border border-transparent text-port-text-muted hover:text-port-text'
+            }`}
+          >
+            <Dumbbell size={13} aria-hidden="true" />
+            Train
+          </button>
+        </div>
+        <p className="text-xs text-port-text-muted">
+          {mode === 'train'
+            ? 'Training mode: immediate feedback, hints on wrong answers. Not scored.'
+            : 'Test mode: timed drills with scoring. Saved to history.'}
+        </p>
+      </div>
+
       {/* Composition-excludes-everything notice — the start buttons are
           disabled because Session Composition filtered out all enabled drills. */}
       {compositionExcludesAll && (
@@ -136,45 +177,6 @@ export default function PostStartCard({
           {benchmarkError && <p role="alert" className="text-xs text-port-error">{benchmarkError}</p>}
         </div>
       )}
-
-      {/* Mode toggle — quiet segmented control on the same card as the starts it governs */}
-      <div
-        role="group"
-        aria-label="Session mode"
-        className="flex items-center gap-1 rounded-lg border border-port-border bg-port-bg/70 p-1"
-      >
-        <button
-          type="button"
-          aria-pressed={mode === 'test'}
-          onClick={() => setMode('test')}
-          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-            mode === 'test'
-              ? 'bg-port-card text-port-text border border-port-border shadow-xs'
-              : 'border border-transparent text-port-text-muted hover:text-port-text'
-          }`}
-        >
-          <Zap size={13} aria-hidden="true" />
-          Test
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'train'}
-          onClick={() => setMode('train')}
-          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-            mode === 'train'
-              ? 'bg-port-card text-port-text border border-port-border shadow-xs'
-              : 'border border-transparent text-port-text-muted hover:text-port-text'
-          }`}
-        >
-          <Dumbbell size={13} aria-hidden="true" />
-          Train
-        </button>
-      </div>
-      <p className="text-xs text-gray-500">
-        {mode === 'train'
-          ? 'Training mode: immediate feedback, hints on wrong answers. Not scored.'
-          : 'Test mode: timed drills with scoring. Saved to history.'}
-      </p>
 
       {/* Conditions — optional session metadata, collapsed by default so it
           can't push the start buttons below the fold. Values are held in

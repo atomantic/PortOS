@@ -502,6 +502,164 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(preview.drills['doubling-chain'].to).toBe(live.adaptive.to);
     expect(preview.drills['doubling-chain'].reason).toBe(live.adaptive.reason);
   });
+
+  it('getAdaptivePreview matches resolveDrillConfig for progressive math ladders in normal and soft recovery states', async () => {
+    // Normal state at rung 2 (stamped floorLevel 2, accuracy above recovery bar).
+    mockState({
+      sessions: [{
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 2, steps: 8 },
+          accuracy: 0.75,
+          completion: 1,
+          questions: [],
+        })),
+      }],
+    });
+    const [normalPreview, normalLive] = await Promise.all([
+      getAdaptivePreview(),
+      resolveDrillConfig('doubling-chain', { steps: 8 }),
+    ]);
+    expect(normalLive.progression.level).toBe(2);
+    expect(normalLive.progression.floorLevel).toBe(2);
+    expect(normalLive.progression.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: false });
+    expect(normalPreview.drills['doubling-chain'].level).toBe(normalLive.progression.level);
+    expect(normalPreview.drills['doubling-chain'].value).toBe(normalLive.config.steps);
+    expect(normalPreview.drills['doubling-chain'].recovery).toEqual(normalLive.progression.recovery);
+
+    // Recovery state at rung 2 (3 runs at <= 50% accuracy -> steps down to rung 1 / 6 steps, floorLevel remains 2).
+    mockState({
+      sessions: [{
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 2, steps: 8 },
+          accuracy: 0.4,
+          completion: 1,
+          questions: [],
+        })),
+      }],
+    });
+    const [recoveryPreview, recoveryLive] = await Promise.all([
+      getAdaptivePreview(),
+      resolveDrillConfig('doubling-chain', { steps: 8 }),
+    ]);
+    expect(recoveryLive.progression.level).toBe(1);
+    expect(recoveryLive.progression.floorLevel).toBe(2);
+    expect(recoveryLive.config.steps).toBe(6);
+    expect(recoveryLive.progression.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+    expect(recoveryPreview.drills['doubling-chain'].level).toBe(recoveryLive.progression.level);
+    expect(recoveryPreview.drills['doubling-chain'].floorLevel).toBe(recoveryLive.progression.floorLevel);
+    expect(recoveryPreview.drills['doubling-chain'].value).toBe(recoveryLive.config.steps);
+    expect(recoveryPreview.drills['doubling-chain'].recovery).toEqual(recoveryLive.progression.recovery);
+  });
+
+  it('exercises full soft-recovery loop via generated drills: failure at earned rung -> generated easier drills -> successes -> earned-rung re-probe (pass & fail backoff)', async () => {
+    const makeTask = (config, accuracy) => ({
+      module: 'mental-math',
+      type: 'doubling-chain',
+      config: { ...config },
+      accuracy,
+      completion: 1,
+      questions: [],
+    });
+
+    // Learner previously mastered rung 1, then failed 3 runs at earned rung 2.
+    const baseSessions = [
+      {
+        date: today,
+        tasks: Array.from({ length: 3 }, () => makeTask({ level: 1, steps: 6 }, 0.95)),
+      },
+      {
+        date: today,
+        tasks: Array.from({ length: 3 }, () => makeTask({ level: 2, steps: 8 }, 0.3)),
+      },
+    ];
+    mockState({ sessions: baseSessions });
+
+    // Step 1: generator enters recovery and serves rung 1 (6 steps) while preserving floorLevel 2.
+    const r1 = await resolveDrillConfig('doubling-chain', {});
+    expect(r1.config).toEqual({ level: 1, steps: 6 });
+    expect(r1.progression.floorLevel).toBe(2);
+    expect(r1.progression.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+
+    // Step 2: complete 2 generated rung-1 drills successfully -> still serves rung 1 (no premature ping-pong).
+    const afterTwoSuccesses = [
+      ...baseSessions,
+      { date: today, tasks: [makeTask(r1.config, 0.95)] },
+      { date: today, tasks: [makeTask(r1.config, 0.95)] },
+    ];
+    mockState({ sessions: afterTwoSuccesses });
+    const r2 = await resolveDrillConfig('doubling-chain', {});
+    expect(r2.config).toEqual({ level: 1, steps: 6 });
+    expect(r2.progression.floorLevel).toBe(2);
+    expect(r2.progression.recovery.active).toBe(true);
+
+    // Step 3: complete 3rd generated rung-1 drill successfully -> generator serves earned rung-2 re-probe!
+    const afterThreeSuccesses = [
+      ...afterTwoSuccesses,
+      { date: today, tasks: [makeTask(r2.config, 0.95)] },
+    ];
+    mockState({ sessions: afterThreeSuccesses });
+    const [probePreview, probeLive] = await Promise.all([
+      getAdaptivePreview(),
+      resolveDrillConfig('doubling-chain', {}),
+    ]);
+    expect(probeLive.config).toEqual({ level: 2, steps: 8 });
+    expect(probeLive.progression.floorLevel).toBe(2);
+    expect(probeLive.progression.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: true });
+    expect(probePreview.drills['doubling-chain'].level).toBe(2);
+    expect(probePreview.drills['doubling-chain'].recovery).toEqual(probeLive.progression.recovery);
+
+    // Step 4A (probe succeeds at 80%): stays on rung 2 even though cumulative 30-day accuracy is still 42.5% (<= 50%).
+    mockState({
+      sessions: [
+        ...afterThreeSuccesses,
+        { date: today, tasks: [makeTask(probeLive.config, 0.8)] },
+      ],
+    });
+    const afterProbePass = await resolveDrillConfig('doubling-chain', {});
+    expect(afterProbePass.config).toEqual({ level: 2, steps: 8 });
+    expect(afterProbePass.progression.floorLevel).toBe(2);
+    expect(afterProbePass.progression.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: false });
+
+    // Step 4B (probe fails at 40%): returns to rung 1 and backs off required recovery successes to 6 (preventing rapid oscillation).
+    const afterProbeFailSessions = [
+      ...afterThreeSuccesses,
+      { date: today, tasks: [makeTask(probeLive.config, 0.4)] },
+    ];
+    mockState({ sessions: afterProbeFailSessions });
+    const backToRecovery = await resolveDrillConfig('doubling-chain', {});
+    expect(backToRecovery.config).toEqual({ level: 1, steps: 6 });
+    expect(backToRecovery.progression.floorLevel).toBe(2);
+    expect(backToRecovery.progression.recovery.active).toBe(true);
+
+    // 3 more rung-1 successes after the failed probe still hold at rung 1 (backoff requires 6).
+    const afterThreeMore = [
+      ...afterProbeFailSessions,
+      { date: today, tasks: Array.from({ length: 3 }, () => makeTask(backToRecovery.config, 0.95)) },
+    ];
+    mockState({ sessions: afterThreeMore });
+    const stillBackedOff = await resolveDrillConfig('doubling-chain', {});
+    expect(stillBackedOff.config).toEqual({ level: 1, steps: 6 });
+    expect(stillBackedOff.progression.floorLevel).toBe(2);
+    expect(stillBackedOff.progression.recovery.active).toBe(true);
+
+    // 6 total rung-1 successes after the failed probe unlock the next earned rung-2 re-probe.
+    mockState({
+      sessions: [
+        ...afterThreeMore,
+        { date: today, tasks: Array.from({ length: 3 }, () => makeTask(stillBackedOff.config, 0.95)) },
+      ],
+    });
+    const nextProbe = await resolveDrillConfig('doubling-chain', {});
+    expect(nextProbe.config).toEqual({ level: 2, steps: 8 });
+    expect(nextProbe.progression.floorLevel).toBe(2);
+    expect(nextProbe.progression.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: true });
+  });
 });
 
 // =============================================================================

@@ -94,6 +94,126 @@ describe('createProgression — accuracy-only ladder', () => {
     expect(p.resolveLevel({ 0: m }).level).toBe(1);
     expect(p.resolveLevel({ 0: m, 1: m }).level).toBe(2);
   });
+
+  it('resolveLevel keeps floorLevel on aged-out evidence, steps down one rung on sustained <=50% accuracy, and returns once accuracy recovers', () => {
+    // Evidence aged out -> holds at earned floor without triggering recovery.
+    const agedOut = p.resolveLevel({}, {}, 2);
+    expect(agedOut.level).toBe(2);
+    expect(agedOut.floorLevel).toBe(2);
+    expect(agedOut.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: false });
+
+    // Below minSamples -> does not step down yet.
+    const tooFew = p.resolveLevel({ 2: { samples: 2, accuracy: 0.3 } }, {}, 2);
+    expect(tooFew.level).toBe(2);
+    expect(tooFew.floorLevel).toBe(2);
+    expect(tooFew.recovery.active).toBe(false);
+
+    // Sustained low accuracy (<= 50% across >= minSamples) -> temporary one-rung step-down, floorLevel preserved.
+    const boundary = p.resolveLevel({ 2: { samples: 3, accuracy: 0.5 } }, {}, 2);
+    expect(boundary.level).toBe(1);
+    expect(boundary.floorLevel).toBe(2);
+    expect(boundary.atHardest).toBe(false);
+    expect(boundary.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+
+    // Never steps below rung 0.
+    const atZero = p.resolveLevel({ 0: { samples: 4, accuracy: 0.25 } }, {}, 0);
+    expect(atZero.level).toBe(0);
+    expect(atZero.floorLevel).toBe(0);
+    expect(atZero.recovery.active).toBe(false);
+
+    // Accuracy recovers above 50% -> returns to the main rung with floorLevel intact.
+    const recovered = p.resolveLevel({ 2: { samples: 4, accuracy: 0.65 } }, {}, 2);
+    expect(recovered.level).toBe(2);
+    expect(recovered.floorLevel).toBe(2);
+    expect(recovered.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: false });
+  });
+
+  it('re-probes the earned rung after post-failure recovery successes, holds on probe pass, and backs off on probe failure', () => {
+    const mkStats = (l1Runs, l2Runs) => {
+      const agg = (runs) => {
+        const samples = runs.reduce((s, r) => s + r.samples, 0);
+        const correct = runs.reduce((s, r) => s + r.samples * r.accuracy, 0);
+        return { samples, accuracy: samples ? correct / samples : 0, runs };
+      };
+      return { 1: agg(l1Runs), 2: agg(l2Runs) };
+    };
+
+    // Pre-promotion rung-1 mastery (orders 0..2) must NOT bypass recovery once rung 2 fails (orders 3..5).
+    const preL1 = [
+      { order: 0, samples: 1, accuracy: 0.95 },
+      { order: 1, samples: 1, accuracy: 0.95 },
+      { order: 2, samples: 1, accuracy: 0.95 },
+    ];
+    const failL2 = [
+      { order: 3, samples: 1, accuracy: 0.3 },
+      { order: 4, samples: 1, accuracy: 0.3 },
+      { order: 5, samples: 1, accuracy: 0.3 },
+    ];
+    const entered = p.resolveLevel(mkStats(preL1, failL2), {}, 2);
+    expect(entered.level).toBe(1);
+    expect(entered.floorLevel).toBe(2);
+    expect(entered.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+
+    // 2 successful post-failure rung-1 runs are not yet enough (needs minSamples = 3).
+    const twoL1 = [
+      ...preL1,
+      { order: 6, samples: 1, accuracy: 0.95 },
+      { order: 7, samples: 1, accuracy: 0.95 },
+    ];
+    const stillRecovering = p.resolveLevel(mkStats(twoL1, failL2), {}, 2);
+    expect(stillRecovering.level).toBe(1);
+    expect(stillRecovering.floorLevel).toBe(2);
+    expect(stillRecovering.recovery.active).toBe(true);
+    expect(stillRecovering.recovery.reprobe).toBe(false);
+
+    // 3rd successful post-failure rung-1 run clears the bar -> bounded re-probe at earned rung 2.
+    const threeL1 = [...twoL1, { order: 8, samples: 1, accuracy: 0.95 }];
+    const reprobe = p.resolveLevel(mkStats(threeL1, failL2), {}, 2);
+    expect(reprobe.level).toBe(2);
+    expect(reprobe.floorLevel).toBe(2);
+    expect(reprobe.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: true });
+
+    // Branch A: passing the rung-2 probe (> 50%) stays on rung 2 even though cumulative 30-day average is still <= 50% (0.425).
+    const passedProbe = p.resolveLevel(
+      mkStats(threeL1, [...failL2, { order: 9, samples: 1, accuracy: 0.8 }]),
+      {},
+      2,
+    );
+    expect(passedProbe.level).toBe(2);
+    expect(passedProbe.floorLevel).toBe(2);
+    expect(passedProbe.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: false });
+
+    // Branch B: failing the rung-2 probe (<= 50%) returns to rung 1 and doubles required recovery practice (6 runs) to avoid oscillation.
+    const failedProbeL2 = [...failL2, { order: 9, samples: 1, accuracy: 0.4 }];
+    const backToRecovery = p.resolveLevel(mkStats(threeL1, failedProbeL2), {}, 2);
+    expect(backToRecovery.level).toBe(1);
+    expect(backToRecovery.floorLevel).toBe(2);
+    expect(backToRecovery.recovery.active).toBe(true);
+
+    // 3 more rung-1 successes after the failed probe are NOT enough (backoff requires 6).
+    const backoffThreeL1 = [
+      ...threeL1,
+      { order: 10, samples: 1, accuracy: 0.95 },
+      { order: 11, samples: 1, accuracy: 0.95 },
+      { order: 12, samples: 1, accuracy: 0.95 },
+    ];
+    const holdingBackoff = p.resolveLevel(mkStats(backoffThreeL1, failedProbeL2), {}, 2);
+    expect(holdingBackoff.level).toBe(1);
+    expect(holdingBackoff.floorLevel).toBe(2);
+    expect(holdingBackoff.recovery.active).toBe(true);
+
+    // Reaching 6 post-probe rung-1 successes unlocks the next bounded re-probe at rung 2.
+    const backoffSixL1 = [
+      ...backoffThreeL1,
+      { order: 13, samples: 1, accuracy: 0.95 },
+      { order: 14, samples: 1, accuracy: 0.95 },
+      { order: 15, samples: 1, accuracy: 0.95 },
+    ];
+    const secondReprobe = p.resolveLevel(mkStats(backoffSixL1, failedProbeL2), {}, 2);
+    expect(secondReprobe.level).toBe(2);
+    expect(secondReprobe.floorLevel).toBe(2);
+    expect(secondReprobe.recovery).toEqual({ active: false, fromLevel: null, thresholdAccuracy: 0.5, reprobe: true });
+  });
 });
 
 describe('cognitive ladders', () => {
@@ -185,6 +305,17 @@ describe('cognitive ladders', () => {
     }, 0);
     expect(fast.level).toBe(1);
     expect(fast.decision.action).toBe('promote');
+  });
+
+  it('resolveCognitiveProgression steps down one rung with recover decision on sustained <=50% accuracy', () => {
+    const r = resolveCognitiveProgression('n-back', {
+      2: { samples: 3, accuracy: 0.45, avgResponseMs: 0 },
+    }, 2);
+    expect(r.level).toBe(1);
+    expect(r.floorLevel).toBe(2);
+    expect(r.config).toEqual({ n: 2, stimulusMs: 2500 });
+    expect(r.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+    expect(r.decision).toEqual({ action: 'recover', reasons: ['accuracy'] });
   });
 
   it('resolveCognitiveProgression is null for a non-laddered type', () => {

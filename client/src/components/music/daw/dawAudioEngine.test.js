@@ -129,6 +129,35 @@ const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 const decodeInto = async (engine, key, seconds) => engine.setBuffer(key, await engine.decode({ seconds }));
 
 describe('createDawEngine', () => {
+  it('overrides the project loop for audition and continues linearly at the live position on release', async () => {
+    const savedLoop = { startSec: 2, endSec: 5 };
+    const lanes = [lane('vox', { clips: [clip()] })];
+    const { engine, context, timers, states } = setup(lanes, { loopRange: savedLoop, bars: 4 });
+    await decodeInto(engine, 'a.wav', 10);
+    await engine.start();
+
+    engine.setAuditionLoop({ startSec: 3, endSec: 4 });
+    expect(engine.position()).toBe(3);
+    expect(context().sources.at(-1).stoppedAt).toBeCloseTo(1);
+    context().currentTime = 0.95;
+    timers.at(-1).fn(); // the next pass is scheduled in advance
+    context().currentTime = 1.25;
+    expect(engine.position()).toBeCloseTo(3.25);
+
+    engine.setAuditionLoop(null);
+    expect(engine.position()).toBeCloseTo(3.25);
+    expect(context().sources.at(-1).started).toEqual({ when: 1.25, offset: 2.25 });
+    expect(context().sources.at(-1).stoppedAt).toBeCloseTo(4);
+    expect(engine.isPlaying()).toBe(true);
+    expect(states.every((state) => state.playing)).toBe(true);
+    expect(savedLoop).toEqual({ startSec: 2, endSec: 5 });
+
+    engine.stop();
+    engine.seek(3);
+    await engine.resume();
+    expect(context().sources.at(-1).stoppedAt).toBeCloseTo(3.28);
+  });
+
   it('starts each clip on the shared clock at its offset and stops it where it ends', async () => {
     const { engine, context, states } = setup([lane('vox', { clips: [clip()] }), lane('bass', { clips: [clip({ id: 'b', audioFilename: 'b.wav', startSec: 0, inSec: 0, outSec: 3, durationSec: 3 })] })]);
     await decodeInto(engine, 'a.wav', 10);

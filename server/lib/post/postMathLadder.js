@@ -46,7 +46,7 @@ const MATH_LADDERS = Object.fromEntries(
       describeLevel: (level) => describeMathRung(type, values[level]),
       mastery: MATH_LADDER_MASTERY_DEFAULTS,
     });
-    return [type, { type, field: spec.field, values, progression }];
+    return [type, { type, field: spec.field, min: spec.min, max: spec.max, values, progression }];
   }),
 );
 
@@ -63,8 +63,9 @@ export function mathLadderLevelConfig(type, level) {
 
 /**
  * Map a persisted task config back to its rung index: prefer an explicit
- * stamped `level`, else fall back to matching the exact knob value so legacy
- * tasks without `level` still attribute cleanly.
+ * stamped `level`, else match the exact knob value, and finally fall back to
+ * the nearest in-bounds rung so legacy default configs still attribute cleanly.
+ * Out-of-bounds values return null.
  */
 export function mathLadderLevelForConfig(type, config) {
   const ladder = MATH_LADDERS[type];
@@ -75,7 +76,19 @@ export function mathLadderLevelForConfig(type, config) {
   const value = config[ladder.field];
   if (!Number.isFinite(value)) return null;
   const idx = ladder.values.indexOf(value);
-  return idx >= 0 ? idx : null;
+  if (idx >= 0) return idx;
+  if (value < ladder.min || value > ladder.max) return null;
+  let bestIdx = 0;
+  let bestDist = Math.abs(ladder.values[0] - value);
+  for (let i = 1; i < ladder.values.length; i++) {
+    const dist = Math.abs(ladder.values[i] - value);
+    // Strict `<` breaks equidistant ties conservatively toward the easier rung.
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
 }
 
 /**

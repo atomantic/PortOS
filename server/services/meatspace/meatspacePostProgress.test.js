@@ -2,18 +2,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Route file reads by path so getPostProgress sees sessions, the training log,
 // and memory items independently (all share the same mocked fileUtils).
-const state = { sessions: [], training: [], memoryItems: [] };
+const state = { sessions: [], training: [], memoryItems: [], morse: null, morseError: null };
 
 vi.mock('../../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   PATHS: { data: '/tmp/test-data', meatspace: '/tmp/test-meatspace' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  unreadableStoreError: (file) => Object.assign(new Error(`Unreadable JSON file: ${file}`), { code: 'UNREADABLE_STORE' }),
   readJSONFile: vi.fn((path, defaultValue) => {
     if (typeof path === 'string') {
       if (path.includes('post-sessions')) return Promise.resolve({ sessions: state.sessions });
       if (path.includes('post-training-log')) return Promise.resolve({ entries: state.training });
       if (path.includes('memory-items')) return Promise.resolve({ items: state.memoryItems });
+      if (path.includes('post-morse-progress')) {
+        if (state.morseError) return Promise.reject(state.morseError);
+        if (state.morse !== null) return Promise.resolve(state.morse);
+      }
     }
     return Promise.resolve(defaultValue);
   }),
@@ -27,7 +32,18 @@ vi.mock('../settings.js', () => ({
   getSettings: () => Promise.resolve(settingsState),
 }));
 
-import { getPostProgress, getMasteredSkills, getMathLaddersProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
+import {
+  getPostProgress,
+  getMasteredSkills,
+  getMathLaddersProgress,
+  getMultiplicationLevelStats,
+  getPowersLevelStats,
+  getMathLadderLevelStats,
+  getCognitiveLevelStats,
+  benchmarkCompatibility,
+  POST_BENCHMARK_PROTOCOL,
+} from './meatspacePost.js';
+import { getSessionSkillContext } from './postProgress.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -43,6 +59,8 @@ beforeEach(() => {
   state.sessions = [];
   state.training = [];
   state.memoryItems = [];
+  state.morse = null;
+  state.morseError = null;
   settingsState.timezone = 'UTC';
 });
 
@@ -235,7 +253,22 @@ describe('getPostProgress bucketing', () => {
     expect(p.mastery.powers).toHaveProperty('level');
     expect(p.mastery.powers).toHaveProperty('floorLevel');
     expect(p.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
+    expect(p.mastery.morse).toEqual({ level: 2, maxLevel: 41, levelSet: false });
     expect(p.mastery.delayedRecall90).toEqual({ reviews: 0, recallPct: null });
+  });
+
+  it('populates mastery.morse from post-morse-progress.json and degrades only mastery.morse to null when unreadable', async () => {
+    state.morse = { kochLevel: 11, settings: { wpm: 20 }, rounds: [] };
+    const readable = await getPostProgress({ days: 30 });
+    expect(readable.mastery.morse).toEqual({ level: 11, maxLevel: 41, levelSet: true });
+
+    state.morse = null;
+    state.morseError = new Error('corrupt post-morse-progress.json');
+    const degraded = await getPostProgress({ days: 30 });
+    expect(degraded.mastery.morse).toBeNull();
+    expect(degraded.mastery.multiplication).toHaveProperty('level');
+    expect(degraded.mastery.powers).toHaveProperty('level');
+    expect(degraded.mastery.cognitive).toBeTypeOf('object');
   });
 
   it('derives appliedNumeracy level and floorLevel from mastered difficulty rungs', async () => {
@@ -367,6 +400,334 @@ describe('getPostProgress bucketing', () => {
     const ladders = await getMathLaddersProgress();
     expect(ladders['doubling-chain'].floorLevel).toBe(1);
     expect(ladders['doubling-chain'].level).toBe(1);
+  });
+
+  it('attributes unstamped legacy math ladder runs to nearest rungs without raising floorLevel, while stamped runs raise floorLevel', async () => {
+    const legacyTask = (type, config, accuracy = 0.95) => ({
+      module: 'mental-math',
+      type,
+      config,
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      totalCount: 6,
+    });
+    const session = {
+      date: todayStr(),
+      durationMs: 60000,
+      score: 95,
+      tasks: [
+        legacyTask('doubling-chain', { steps: 8 }),
+        legacyTask('serial-subtraction', { steps: 10 }),
+        legacyTask('estimation', { tolerancePct: 10 }),
+      ],
+    };
+    state.sessions = [session];
+
+    const [doubling, subtraction, estimation] = await Promise.all([
+      getMathLadderLevelStats('doubling-chain'),
+      getMathLadderLevelStats('serial-subtraction'),
+      getMathLadderLevelStats('estimation'),
+    ]);
+    expect(doubling.floorLevel).toBe(0);
+    expect(doubling.stats[2]).toMatchObject({ samples: 1, accuracy: 0.95 });
+    expect(subtraction.floorLevel).toBe(0);
+    expect(subtraction.stats[2]).toMatchObject({ samples: 1, accuracy: 0.95 });
+    expect(estimation.floorLevel).toBe(0);
+    expect(estimation.stats[3]).toMatchObject({ samples: 1, accuracy: 0.95 });
+
+    // getSessionSkillContext attributes legacy default runs as practiced skills.
+    const skillCtx = getSessionSkillContext(session);
+    expect(skillCtx.practicedSkillIds).toEqual(expect.arrayContaining([
+      'math:doubling-chain:L2',
+      'math:serial-subtraction:L2',
+      'math:estimation:L3',
+    ]));
+
+    // Stamped progressive runs still raise floorLevel.
+    state.sessions.push({
+      date: todayStr(),
+      durationMs: 60000,
+      score: 95,
+      tasks: [legacyTask('doubling-chain', { level: 2, steps: 8 })],
+    });
+    const stampedDoubling = await getMathLadderLevelStats('doubling-chain');
+    expect(stampedDoubling.floorLevel).toBe(2);
+    expect(stampedDoubling.stats[2].samples).toBe(2);
+  });
+
+  it('emits config.difficulty for mastered Applied Numeracy rungs in getMasteredSkills', async () => {
+    const numeracyTask = (difficulty, accuracy = 0.9) => ({
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      config: { difficulty },
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+    });
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        // Level 1 unmastered (only 2 samples) -> excluded
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.9),
+        // Level 2 mastered (3 samples >= 0.8 accuracy) -> included with config: { difficulty: 2 }
+        numeracyTask(2, 0.9),
+        numeracyTask(2, 0.85),
+        numeracyTask(2, 0.95),
+        // Level 3 mastered (3 samples >= 0.8 accuracy) -> included with config: { difficulty: 3 }
+        numeracyTask(3, 0.85),
+        numeracyTask(3, 0.9),
+        numeracyTask(3, 0.9),
+      ],
+    }];
+
+    const skills = await getMasteredSkills();
+    const numeracySkills = skills.filter(s => s.kind === 'applied-numeracy');
+    expect(numeracySkills).toEqual([
+      {
+        skillId: 'applied-numeracy:D2',
+        kind: 'applied-numeracy',
+        label: 'Applied Numeracy level 2',
+        drillType: 'applied-numeracy',
+        module: 'mental-math',
+        config: { difficulty: 2 },
+      },
+      {
+        skillId: 'applied-numeracy:D3',
+        kind: 'applied-numeracy',
+        label: 'Applied Numeracy level 3',
+        drillType: 'applied-numeracy',
+        module: 'mental-math',
+        config: { difficulty: 3 },
+      },
+    ]);
+  });
+
+  it('enrolls mastered peak rungs across multiplication, powers, math-ladder, and cognitive ladders while excluding unmastered rungs and preserving floorLevel on failed peak review', async () => {
+    const mulQuestions = Array.from({ length: 12 }, () => ({ prompt: '111 x 222', answered: 24642, correct: true, responseMs: 2000 }));
+    const powersQuestions = Array.from({ length: 12 }, () => ({ prompt: '3^6', answered: 729, correct: true, responseMs: 2000 }));
+    const mathTask = (type, config, accuracy = 0.95) => ({
+      module: 'mental-math',
+      type,
+      config,
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      totalCount: 6,
+    });
+    const cogTask = (type, level, accuracy = 0.95) => ({
+      module: 'cognitive',
+      type,
+      config: { level },
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      avgResponseMs: 1500,
+      totalCount: 16,
+      questions: [{ prompt: '1', answered: 1, correct: true, responseMs: 1500 }],
+    });
+
+    state.sessions = [{
+      date: daysAgo(2),
+      durationMs: 120000,
+      score: 95,
+      tasks: [
+        // Multiplication peak rung (L7 = [3, 3]) mastered
+        { module: 'mental-math', type: 'multiplication', config: { level: 7, factors: [3, 3] }, score: 95, questions: mulQuestions },
+        // Powers peak rung (L4 = split-exponent) mastered
+        { module: 'mental-math', type: 'powers', config: { level: 4, technique: 'split-exponent' }, score: 95, questions: powersQuestions },
+        // Math-ladder doubling-chain peak rung (L6 = 16 steps) mastered
+        mathTask('doubling-chain', { level: 6, steps: 16 }, 0.95),
+        mathTask('doubling-chain', { level: 6, steps: 16 }, 0.95),
+        mathTask('doubling-chain', { level: 6, steps: 16 }, 0.95),
+        // Math-ladder estimation at peak rung (L6 = ±3% tolerance) reached but NOT mastered (only 1 sample)
+        mathTask('estimation', { level: 6, tolerancePct: 3 }, 0.95),
+        // Cognitive schulte-table peak rung (L2 = 6x6) mastered
+        cogTask('schulte-table', 2, 0.95),
+        cogTask('schulte-table', 2, 0.95),
+        cogTask('schulte-table', 2, 0.95),
+        // Cognitive n-back at non-peak rung L1 (unmastered, 1 sample)
+        cogTask('n-back', 1, 0.95),
+      ],
+    }];
+
+    const skills = await getMasteredSkills();
+    expect(skills).toEqual(expect.arrayContaining([
+      expect.objectContaining({ skillId: 'multiplication:L7', kind: 'multiplication', level: 7, factors: [3, 3] }),
+      expect.objectContaining({ skillId: 'powers:L4', kind: 'powers', level: 4, config: { technique: 'split-exponent' } }),
+      expect.objectContaining({ skillId: 'math:doubling-chain:L6', kind: 'math-ladder', level: 6, config: { steps: 16 } }),
+      expect.objectContaining({ skillId: 'cognitive:schulte-table:L2', kind: 'cognitive', level: 2, config: { size: 6 } }),
+    ]));
+    // Unmastered peak rung and non-peak unmastered rung must stay excluded.
+    expect(skills.some(s => s.skillId === 'math:estimation:L6')).toBe(false);
+    expect(skills.some(s => s.skillId === 'cognitive:n-back:L1')).toBe(false);
+
+    // Failed peak-rung maintenance reviews must never demote floorLevel.
+    state.sessions.push({
+      date: todayStr(),
+      durationMs: 60000,
+      score: 30,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 7, factors: [3, 3], review: true, reviewSkillId: 'multiplication:L7' },
+          score: 20,
+          questions: Array.from({ length: 5 }, () => ({ prompt: '111 x 222', answered: 1, correct: false, responseMs: 5000 })),
+        },
+        mathTask('doubling-chain', { level: 6, steps: 16, review: true, reviewSkillId: 'math:doubling-chain:L6' }, 0.2),
+        cogTask('schulte-table', 2, 0.2),
+      ],
+    });
+    const p = await getPostProgress({ days: 90 });
+    expect(p.mastery.multiplication.floorLevel).toBe(7);
+    expect(p.mastery.multiplication.level).toBe(7);
+    expect(p.mastery.mathLadders['doubling-chain'].floorLevel).toBe(6);
+    expect(p.mastery.mathLadders['doubling-chain'].level).toBe(6);
+    expect(p.mastery.cognitive['schulte-table'].floorLevel).toBe(2);
+    expect(p.mastery.cognitive['schulte-table'].level).toBe(2);
+  });
+
+  it('propagates backdated now and timezone to all four windowed difficulty ladders and caps buckets at todayStr', async () => {
+    settingsState.timezone = 'America/Los_Angeles';
+    // Wall clock is far in the future so wall-clock windowing would age out 2026-08-20.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'));
+    // Explicit `now` is 2026-08-29 23:55 PDT (already 2026-08-30 in UTC).
+    const backdatedNow = new Date('2026-08-30T06:55:00.000Z');
+
+    const mulQuestions = Array.from({ length: 12 }, () => q(true, 1500));
+    const powersL0Questions = Array.from({ length: 12 }, () => ({ prompt: '2^3', answered: 8, correct: true, responseMs: 1500 }));
+    const doublingTask = (level, steps) => ({
+      module: 'mental-math',
+      type: 'doubling-chain',
+      config: { level, steps },
+      score: 95,
+      accuracy: 0.95,
+      completion: 1,
+      totalCount: 6,
+    });
+    const schulteTask = (level) => ({
+      module: 'cognitive',
+      type: 'schulte-table',
+      config: { level },
+      score: 95,
+      accuracy: 0.95,
+      completion: 1,
+      avgResponseMs: 1800,
+      totalCount: 16,
+      questions: [{ prompt: '1', answered: 1, correct: true, responseMs: 1800 }],
+    });
+    const l0Tasks = [
+      { module: 'mental-math', type: 'multiplication', config: { level: 0 }, score: 95, questions: mulQuestions },
+      { module: 'mental-math', type: 'powers', config: { level: 0 }, score: 95, questions: powersL0Questions },
+      doublingTask(0, 6),
+      doublingTask(0, 6),
+      doublingTask(0, 6),
+      schulteTask(0),
+      schulteTask(0),
+      schulteTask(0),
+    ];
+
+    // In-window relative to 2026-08-29 PDT (would age out under Dec 20 wall clock).
+    state.sessions = [
+      {
+        date: '2026-08-20',
+        durationMs: 60000,
+        score: 95,
+        tasks: l0Tasks,
+      },
+    ];
+
+    const inWindow = await getPostProgress({ days: 30, now: backdatedNow });
+
+    expect(inWindow.mastery.multiplication).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.powers).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.mathLadders['doubling-chain']).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.mathLadders['doubling-chain'].levels[0].mastered).toBe(true);
+    expect(inWindow.mastery.cognitive['schulte-table']).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.cognitive['schulte-table'].levels[0].mastered).toBe(true);
+
+    // Future relative to 2026-08-29 PDT: must not enter windowed mastery buckets.
+    state.sessions = [
+      {
+        date: '2026-08-30',
+        durationMs: 60000,
+        score: 95,
+        tasks: l0Tasks,
+      },
+    ];
+
+    const futureOnly = await getPostProgress({ days: 30, now: backdatedNow });
+
+    expect(futureOnly.mastery.multiplication).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.powers).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.mathLadders['doubling-chain']).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.mathLadders['doubling-chain'].levels[0].samples).toBe(0);
+    expect(futureOnly.mastery.cognitive['schulte-table']).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.cognitive['schulte-table'].levels[0].samples).toBe(0);
+  });
+
+  it('falls back to wall-clock time on invalid now and preserves all-time floorLevel in ladder stats helpers', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-30T12:00:00.000Z'));
+
+    const history = {
+      sessions: [
+        // Older than 30 days -> outside window, still sets all-time floorLevel = 2.
+        {
+          date: '2026-05-01',
+          durationMs: 60000,
+          score: 90,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', config: { level: 2 }, score: 90, questions: [q(true, 1500)] },
+            { module: 'mental-math', type: 'powers', config: { level: 2 }, score: 90, questions: [{ prompt: '2^11', answered: 2048, correct: true, responseMs: 1500 }] },
+            { module: 'mental-math', type: 'doubling-chain', config: { level: 2, steps: 10 }, score: 90, accuracy: 0.9, completion: 1, totalCount: 10 },
+            { module: 'cognitive', type: 'schulte-table', config: { level: 2 }, score: 90, accuracy: 0.9, completion: 1, avgResponseMs: 2000, totalCount: 16 },
+          ],
+        },
+        // Inside 30-day window relative to 2026-08-30.
+        {
+          date: '2026-08-25',
+          durationMs: 60000,
+          score: 95,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', config: { level: 0 }, score: 95, questions: [q(true, 1200)] },
+            { module: 'mental-math', type: 'powers', config: { level: 0 }, score: 95, questions: [{ prompt: '2^3', answered: 8, correct: true, responseMs: 1200 }] },
+            { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 4 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 4 },
+            { module: 'cognitive', type: 'schulte-table', config: { level: 0 }, score: 95, accuracy: 0.95, completion: 1, avgResponseMs: 1800, totalCount: 16 },
+          ],
+        },
+      ],
+      training: [],
+    };
+
+    const opts = { now: 'not-a-valid-date', timezone: 'UTC' };
+    const [mul, powers, math, cog] = await Promise.all([
+      getMultiplicationLevelStats(30, history, opts),
+      getPowersLevelStats(30, history, opts),
+      getMathLadderLevelStats('doubling-chain', 30, history, opts),
+      getCognitiveLevelStats('schulte-table', 30, history, opts),
+    ]);
+
+    expect(mul.floorLevel).toBe(2);
+    expect(mul.stats[0]?.samples).toBe(1);
+    expect(mul.stats[2]).toBeUndefined();
+
+    expect(powers.floorLevel).toBe(2);
+    expect(powers.stats[0]?.samples).toBe(1);
+    expect(powers.stats[2]).toBeUndefined();
+
+    expect(math.floorLevel).toBe(2);
+    expect(math.stats[0]?.samples).toBe(1);
+    expect(math.stats[2]).toBeUndefined();
+
+    expect(cog.floorLevel).toBe(2);
+    expect(cog.stats[0]?.samples).toBe(1);
+    expect(cog.stats[2]).toBeUndefined();
   });
 });
 

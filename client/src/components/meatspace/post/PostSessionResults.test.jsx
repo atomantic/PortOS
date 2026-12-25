@@ -353,3 +353,71 @@ describe('PostSessionResults saved acknowledgement (#9459)', () => {
     expect(history.container.querySelector('table').textContent).toBe(liveTable);
   });
 });
+
+describe('PostSessionResults untimed weak-drill practice', () => {
+  it('offers Practice untimed for the lowest-scoring drill below 70% after a scored session and invokes onPracticeDrill', async () => {
+    const saveSession = vi.fn().mockResolvedValue({ id: 'session-weak' });
+    const onPracticeDrill = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({
+            saveSession,
+            drillResults: [
+              { type: 'multiplication', score: 65, questions: [] },
+              { type: 'applied-numeracy', score: 50, questions: [] },
+              { type: 'stroop', score: 85, questions: [] },
+            ],
+          })}
+          conditions={{}}
+          onSaved={() => {}}
+          onPracticeDrill={onPracticeDrill}
+        />
+      );
+    });
+
+    expect(screen.getByText('Applied Numeracy scored 50%')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(onPracticeDrill).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'applied-numeracy',
+      score: 50,
+    }));
+  });
+
+  it('hides Practice untimed when all drills score 70% or higher or during training runs', async () => {
+    const onPracticeDrill = vi.fn();
+    const { rerender } = render(
+      <PostSessionResults
+        session={makeSession({
+          state: 'saved',
+          drillResults: [
+            { type: 'applied-numeracy', score: 70, questions: [] },
+            { type: 'stroop', score: 90, questions: [] },
+          ],
+        })}
+        conditions={{}}
+        onSaved={() => {}}
+        onPracticeDrill={onPracticeDrill}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+
+    rerender(
+      <PostSessionResults
+        session={makeSession({
+          state: 'saved',
+          isTraining: true,
+          drillResults: [{ type: 'applied-numeracy', score: 40, questions: [] }],
+        })}
+        conditions={{}}
+        onSaved={() => {}}
+        onPracticeDrill={onPracticeDrill}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+  });
+});

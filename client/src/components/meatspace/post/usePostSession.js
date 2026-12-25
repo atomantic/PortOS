@@ -222,6 +222,16 @@ function isStaleComposedMemoryError(drillSpec, err) {
   );
 }
 
+function buildBenchmarkDrillDescriptor(benchmark, taskIndex) {
+  if (!benchmark) return null;
+  return {
+    protocolId: benchmark.protocolId,
+    protocolVersion: benchmark.protocolVersion,
+    formId: benchmark.formId,
+    taskIndex,
+  };
+}
+
 // States: idle → loading → drilling → between-drills → complete → saving → saved
 const STATES = {
   IDLE: 'idle',
@@ -419,7 +429,14 @@ export function usePostSession() {
     while (activeDrills.length > 0) {
       const first = activeDrills[0];
       let staleSkip = false;
-      const drill = await generatePostDrill(first.type, first.config, first.providerId, first.model, { silent: true }).catch(err => {
+      const benchmarkDescriptor = buildBenchmarkDrillDescriptor(effectiveBenchmark, 0);
+      const drill = await generatePostDrill(
+        first.type,
+        first.config,
+        first.providerId,
+        first.model,
+        { silent: true, ...(benchmarkDescriptor && { benchmark: benchmarkDescriptor }) },
+      ).catch(err => {
         if (runGenerationRef.current !== generation) return null;
         if (isStaleComposedMemoryError(first, err)) {
           staleSkip = true;
@@ -608,7 +625,14 @@ export function usePostSession() {
     while (nextIndex < activeDrills.length) {
       const next = activeDrills[nextIndex];
       let staleSkip = false;
-      const drill = await generatePostDrill(next.type, next.config, next.providerId, next.model, { silent: true }).catch(err => {
+      const benchmarkDescriptor = buildBenchmarkDrillDescriptor(benchmark, nextIndex);
+      const drill = await generatePostDrill(
+        next.type,
+        next.config,
+        next.providerId,
+        next.model,
+        { silent: true, ...(benchmarkDescriptor && { benchmark: benchmarkDescriptor }) },
+      ).catch(err => {
         if (runGenerationRef.current !== generation) return null;
         if (isStaleComposedMemoryError(next, err)) {
           staleSkip = true;
@@ -649,7 +673,7 @@ export function usePostSession() {
     setSessionScore(computeSessionScoreFromResults(drillResults));
     setState(STATES.COMPLETE);
     return true;
-  }, [currentDrillIndex, drills, drillResults]);
+  }, [currentDrillIndex, drills, drillResults, benchmark]);
 
   const timeExpired = useCallback(() => {
     if (state !== STATES.DRILLING || !currentDrill) return;

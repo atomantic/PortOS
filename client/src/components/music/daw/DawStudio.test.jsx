@@ -90,6 +90,7 @@ vi.mock('./dawAudioEngine.js', async (importOriginal) => {
       engine.current = {
         setSession: vi.fn(), setBuffer: vi.fn(), decode: vi.fn(async () => ({ duration: 8, length: 8, numberOfChannels: 1, getChannelData: () => new Float32Array(8) })),
         start: vi.fn(async () => {}), resume: vi.fn(async () => {}), pause: vi.fn(), stop: vi.fn(), seek: vi.fn(),
+        isPlaying: vi.fn(() => false), setAuditionLoop: vi.fn(),
         position: vi.fn(() => 3), loops: () => 0, analyser: () => null, setTrackLevel: vi.fn(), trackPeaks: () => [0],
         lanePeak: () => 0, synthTrackPeak: () => 0, dispose: vi.fn(),
         setLiveSynth: vi.fn(async () => true), liveSynth: vi.fn(() => ({ setRemix: vi.fn(), trackPeaks: () => [0] })),
@@ -152,6 +153,52 @@ describe('<DawStudio>', () => {
   // module's import inside a test's own timeout. Load it once up front. The mocks above still apply, and
   // importing the module creates no audio engine: the engine count in the library test still proves that.
   beforeAll(() => import('./DawWorkspace'));
+
+  it('selects across lanes, auditions without saving, and duplicates with one undo', async () => {
+    const saved = session();
+    const vocal = saved.lanes[0];
+    saved.lanes.push({ ...vocal, id: 'lane-keys', name: 'Keys', clips: [
+      { ...vocal.clips[0], id: 'clip-keys', startSec: 4, durationSec: 2, outSec: 2, label: 'Keys take' },
+    ] });
+    await openSession(saved);
+    const timeline = screen.getByRole('group', { name: 'Timeline' });
+    const [firstLane, secondLane] = timeline.querySelectorAll('[data-daw-lane-id]');
+    const track = firstLane.querySelector('[data-daw-range-track]');
+    const pxPerSec = Number.parseFloat(track.style.width) / 16;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: 224 });
+    vi.spyOn(firstLane, 'getBoundingClientRect').mockReturnValue({ bottom: 100 });
+    vi.spyOn(secondLane, 'getBoundingClientRect').mockReturnValue({ bottom: 180 });
+    const drag = (origin, from, to, modifier = {}) => {
+      fireEvent.pointerDown(origin, { button: 0, pointerId: 1, clientX: 224 + from * pxPerSec, clientY: 60, ...modifier });
+      fireEvent.pointerMove(timeline, { pointerId: 1, clientX: 224 + to * pxPerSec, clientY: 140, ...modifier });
+      fireEvent.pointerUp(timeline, { pointerId: 1, clientX: 224 + to * pxPerSec, clientY: 140, ...modifier });
+    };
+
+    drag(track, 0.3, 6.1);
+    expect(timeline.querySelectorAll('[data-time-selection]')).toHaveLength(2);
+    expect(engine.current.seek).toHaveBeenLastCalledWith(0.5);
+    const clipButton = firstLane.querySelector('[data-clip-id] button');
+    drag(clipButton, 2.25, 6.25, { shiftKey: true, altKey: true });
+    expect(engine.current.seek).toHaveBeenLastCalledWith(2.25);
+
+    fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
+    expect(engine.current.setAuditionLoop).toHaveBeenLastCalledWith(expect.objectContaining({ startSec: 2.25, endSec: 6.25 }));
+    expect(timeline.querySelector('[data-audition-loop]')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    expect(patchDawSession).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(engine.current.setAuditionLoop).toHaveBeenLastCalledWith(null);
+    expect(timeline.querySelector('[data-time-selection]')).toBeNull();
+    expect(timeline.querySelector('[data-audition-loop]')).toBeNull();
+
+    drag(track, 0, 6);
+    fireEvent.keyDown(window, { key: 'd', metaKey: true });
+    expect(timeline.querySelectorAll('[data-clip-id]')).toHaveLength(4);
+    expect(engine.current.seek).toHaveBeenLastCalledWith(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(timeline.querySelectorAll('[data-clip-id]')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+  });
 
   beforeEach(() => {
     window.localStorage.clear();
