@@ -153,6 +153,10 @@ const assertRouteClosures = (outDir, preloads) => {
   }
 };
 
+const resolved = viteConfig({ command: 'build', mode: 'production' });
+// A build config loads one plugin on demand; left running, that import can outlive this file.
+await Promise.all(resolved.plugins.flat(Infinity));
+
 describe('vite chunk groups', () => {
   // The regression: a group regex naming a package that is not installed matches
   // nothing, so the named chunk quietly stops capturing what its comment claims.
@@ -208,7 +212,6 @@ describe('vite chunk groups', () => {
   });
 
   it('passes every CHUNK_GROUPS field and inlineCommonChunks config through to rolldown', () => {
-    const resolved = viteConfig({ command: 'build', mode: 'production' });
     const { preserveEntrySignatures, output } = resolved.build.rolldownOptions;
     const { groups, experimentalInlineCommonChunks } = output.codeSplitting;
     expect(preserveEntrySignatures).toBe(false);
@@ -307,7 +310,6 @@ describe('vite chunk groups', () => {
   });
 
   it('preserves module execution order when a group opts out of recursive capture', () => {
-    const resolved = viteConfig({ command: 'build', mode: 'production' });
     expect(CHUNK_GROUPS.some((group) => group.includeDependenciesRecursively === false)).toBe(true);
     expect(resolved.build.rolldownOptions.output.strictExecutionOrder).toBe(true);
   });
@@ -371,7 +373,6 @@ describe('vite chunk groups', () => {
   // Cold boot is HTTP/1.1 (six connections per origin). Shared helpers must
   // coalesce, and the lazy vendor chunks must stay out of index.html (#17620).
   it('ranks vendor groups above app-initial and has no shared-app merge group', () => {
-    const resolved = viteConfig({ command: 'build', mode: 'production' });
     const { minSize, groups } = resolved.build.rolldownOptions.output.codeSplitting;
     expect(minSize).toBe(15_000);
     const initial = groups.find((group) => group.name === 'app-initial');

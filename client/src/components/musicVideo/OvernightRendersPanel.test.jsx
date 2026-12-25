@@ -21,7 +21,7 @@ const models = [{ id: 'ltx', name: 'LTX 2.5', runtime: 'ltx25' }, { id: 'wan', n
 beforeEach(() => vi.clearAllMocks());
 
 describe('overnight renders panel', () => {
-  it('offers only shots with a start frame and reference models, and queues the picked pairs with a run window', async () => {
+  it('offers only shots with a start frame and reference models, and queues the picked pairs', async () => {
     render(<OvernightRendersPanel project={project} models={models} />);
     expect(screen.queryByText('Wan')).toBeNull();
     fireEvent.click(screen.getByLabelText('Shot 1'));
@@ -30,7 +30,6 @@ describe('overnight renders panel', () => {
     await waitFor(() => expect(api.queueOvernightRenders).toHaveBeenCalled());
     const body = api.queueOvernightRenders.mock.calls[0][0];
     expect(body).toMatchObject({ projectId: 'mv-1', sceneIds: ['s1'], modelIds: ['ltx'] });
-    expect(Date.parse(body.stopBy)).toBeGreaterThan(Date.parse(body.startAt));
   });
 
   // 23:30 is inside the default 23:00 to 07:00 window: waiting for the next 23:00 would lose the night.

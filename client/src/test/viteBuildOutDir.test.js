@@ -20,8 +20,10 @@ describe('Vite build output directory', () => {
     expect(resolveBuildOutDir({ PORTOS_CLIENT_BUILD_OUT_DIR: '/scratch/stage' }, CLIENT_DIR)).toBe('/scratch/stage');
   });
 
-  it('wires the resolved directory into build.outDir', () => {
+  it('wires the resolved directory into build.outDir', async () => {
     const config = viteConfig({ command: 'build', mode: 'production' });
+    // A build config loads one plugin on demand; left running, that import can outlive this file.
+    await Promise.all(config.plugins.flat(Infinity));
     expect(config.build.outDir).toBe(resolveBuildOutDir(process.env, CLIENT_DIR));
   });
 
