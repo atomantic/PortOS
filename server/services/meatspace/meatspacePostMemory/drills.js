@@ -44,8 +44,8 @@ export function selectMasteryWeighted(candidates, count, getStat) {
 
   const pickedMastered = shuffle(mastered)
     .sort((a, b) => {
-      const timeA = Date.parse(a.stat?.lastPracticed ?? '') || 0;
-      const timeB = Date.parse(b.stat?.lastPracticed ?? '') || 0;
+      const timeA = Date.parse(a.stat?.lastPracticed || a.stat?.masteredAt || '') || 0;
+      const timeB = Date.parse(b.stat?.lastPracticed || b.stat?.masteredAt || '') || 0;
       if (timeA !== timeB) return timeA - timeB;
       return windowedAccuracy(a.stat).accuracy - windowedAccuracy(b.stat).accuracy;
     })

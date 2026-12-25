@@ -627,6 +627,7 @@ export const memoryItemUpdateSchema = z.object({
     elements: z.record(z.object({
       correct: z.number().int().min(0),
       attempts: z.number().int().min(0),
+      lastPracticed: z.string().nullable().optional(),
       recent: z.array(z.union([z.literal(0), z.literal(1)])).max(10).optional(),
       masteredAt: z.string().optional(),
       masterySource: z.enum(['verified', 'attested']).optional(),

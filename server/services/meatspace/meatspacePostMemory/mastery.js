@@ -225,12 +225,16 @@ function statForRecallResult(item, result, defaultChunkId = null) {
 }
 
 function hasDelayedRecallInterval(item, stat, now) {
-  const candidates = [stat?.lastPracticed, stat?.masteredAt, item?.schedule?.lastReviewed]
+  const unitTimestamps = [stat?.lastPracticed, stat?.masteredAt]
     .map(ts => Date.parse(ts ?? ''))
     .filter(Number.isFinite);
-  const referenceMs = candidates.length
-    ? Math.max(...candidates)
-    : Date.parse(item?.updatedAt ?? '');
+  let referenceMs;
+  if (unitTimestamps.length) {
+    referenceMs = Math.max(...unitTimestamps);
+  } else {
+    const lastReviewedMs = Date.parse(item?.schedule?.lastReviewed ?? '');
+    referenceMs = Number.isFinite(lastReviewedMs) ? lastReviewedMs : Date.parse(item?.updatedAt ?? '');
+  }
   if (!Number.isFinite(referenceMs)) return false;
   return now.getTime() - referenceMs >= DELAYED_RECALL_MIN_INTERVAL_MS;
 }

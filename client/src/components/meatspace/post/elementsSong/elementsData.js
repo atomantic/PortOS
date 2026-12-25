@@ -54,6 +54,8 @@ function bucketAccuracy(buckets) {
 
 const ELEMENT_MASTERY_MIN_ATTEMPTS = 3;
 const ELEMENT_MASTERY_TARGET_ACCURACY = 0.8;
+const ELEMENT_FLASH_MAINTENANCE_SHARE = 0.2;
+const DELAYED_RECALL_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 // Mirror the server's decay-aware mastery gate for every Elements UI surface.
 // Recent answers take precedence; cumulative counts remain the legacy fallback.
@@ -96,12 +98,78 @@ export function recommendedElementsMode(mastery) {
   return 'element-flash';
 }
 
-// Element [symbol, info] entries ordered weakest-mastery-first, so both the
-// study deck and the flash quiz surface the least-known elements first.
+// Element [symbol, info] entries ordered weakest-mastery-first, so the passive
+// study deck surfaces the least-known elements first.
 export function weakestFirstElements(elementMap, mastery) {
   return shuffle(Object.entries(elementMap)).sort((a, b) => {
     const progressA = elementMasteryProgress(mastery.elements?.[a[0]]);
     const progressB = elementMasteryProgress(mastery.elements?.[b[0]]);
     return progressA.accuracy - progressB.accuracy;
   });
+}
+
+function masteredSortTime(stat) {
+  const practicedMs = Date.parse(stat?.lastPracticed ?? '');
+  if (Number.isFinite(practicedMs)) return practicedMs;
+  const masteredMs = Date.parse(stat?.masteredAt ?? '');
+  return Number.isFinite(masteredMs) ? masteredMs : 0;
+}
+
+function isDelayedRecallReady(stat, nowMs) {
+  if (!Number.isFinite(nowMs)) return false;
+  const timestamps = [stat?.lastPracticed, stat?.masteredAt]
+    .map(ts => Date.parse(ts ?? ''))
+    .filter(Number.isFinite);
+  const referenceMs = timestamps.length ? Math.max(...timestamps) : 0;
+  return nowMs - referenceMs >= DELAYED_RECALL_MIN_INTERVAL_MS;
+}
+
+/**
+ * Select up to `count` [symbol, info] entries for Element Flash, mirroring the
+ * server's 20% maintenance share: reserves 20% of the deck (3 of 15 cards) for
+ * mastered elements when both mastered and unmastered pools are non-empty.
+ * Mastered candidates at least 24 hours old are prioritized first, ordered by
+ * oldest `lastPracticed` (falling back to `masteredAt` or 0).
+ */
+export function selectElementFlashDeck(elementMap, mastery, count = 15, now = new Date()) {
+  const entries = Object.entries(elementMap || {});
+  const targetCount = Math.min(count, entries.length);
+  if (targetCount <= 0) return [];
+
+  const elements = mastery?.elements || {};
+  const unmastered = [];
+  const mastered = [];
+  for (const entry of entries) {
+    const stat = elements[entry[0]] || null;
+    const progress = elementMasteryProgress(stat);
+    if (progress.mastered) mastered.push({ entry, stat, progress });
+    else unmastered.push({ entry, stat, progress });
+  }
+
+  const desiredMaintenance = mastered.length > 0 && unmastered.length > 0 && targetCount >= 2
+    ? Math.min(mastered.length, targetCount - 1, Math.max(1, Math.floor(targetCount * ELEMENT_FLASH_MAINTENANCE_SHARE)))
+    : 0;
+  const unmasteredTake = Math.min(unmastered.length, targetCount - desiredMaintenance);
+  const masteredTake = Math.min(mastered.length, targetCount - unmasteredTake);
+
+  const pickedUnmastered = shuffle(unmastered)
+    .sort((a, b) => a.progress.accuracy - b.progress.accuracy)
+    .slice(0, unmasteredTake)
+    .map(item => item.entry);
+
+  const nowMs = now instanceof Date ? now.getTime() : Number(now);
+  const pickedMastered = shuffle(mastered)
+    .sort((a, b) => {
+      const readyA = isDelayedRecallReady(a.stat, nowMs);
+      const readyB = isDelayedRecallReady(b.stat, nowMs);
+      if (readyA !== readyB) return readyA ? -1 : 1;
+      const timeA = masteredSortTime(a.stat);
+      const timeB = masteredSortTime(b.stat);
+      if (timeA !== timeB) return timeA - timeB;
+      return a.progress.accuracy - b.progress.accuracy;
+    })
+    .slice(0, masteredTake)
+    .map(item => item.entry);
+
+  return [...pickedUnmastered, ...pickedMastered];
 }
