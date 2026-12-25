@@ -1,6 +1,7 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { Download, Film, Image as ImageIcon } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 export default function ImageGenPreview({ generation, onSendToVideo }) {
   const {
@@ -17,8 +18,9 @@ export default function ImageGenPreview({ generation, onSendToVideo }) {
 
   return (
     <div className="min-w-0 bg-port-card border border-port-border rounded-xl p-3 sm:p-4 space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-medium text-gray-400 uppercase tracking-wide">Preview</h2>
+        {generating && <RenderPracticeOffer />}
         {result && !generating && (
           <a href={result.path} download className="flex items-center gap-1 text-xs text-port-accent hover:underline">
             <Download className="w-3 h-3" /> Download

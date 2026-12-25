@@ -18,6 +18,7 @@ import { Plus, Loader2, Trash2, Save, ImageIcon, Sparkles, X, ArrowUp, ArrowDown
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
@@ -376,6 +377,7 @@ export default function AlbumsManager() {
                     <button type="button" onClick={() => setGalleryOpen(true)} disabled={isGenerating} title="Pick a gallery image, or upload one from this device" className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50">
                       <ImageIcon size={14} /> Choose or upload
                     </button>
+                    {isGenerating && <RenderPracticeOffer />}
                   </div>
                 </div>
               </div>

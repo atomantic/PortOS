@@ -1,12 +1,33 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+
+const generateImage = vi.fn();
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
 
 vi.mock('./ArtistPicker', () => ({ default: () => <div data-testid="artist-picker" /> }));
 vi.mock('./AlbumTrackPicker', () => ({ default: () => <div data-testid="track-picker" /> }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: () => null }));
 vi.mock('../ui/Toast');
 vi.mock('../../hooks/useMediaJobProgress', () => ({ default: () => ({ status: 'idle' }) }));
+vi.mock('../../services/apiImageVideo.js', () => ({
+  generateImage: (...a) => generateImage(...a),
+}));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...a) => postMock.getInstanceFeatures(...a),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...a) => postMock.getPostStats(...a),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...a) => postMock.reportPostFunnelStep(...a),
+}));
 
 const listAlbums = vi.fn();
 const createAlbum = vi.fn();
@@ -43,6 +64,10 @@ const renderAt = async (path) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
   listTrackSummaries.mockResolvedValue([]);
 });
 afterEach(cleanup);
@@ -94,5 +119,44 @@ describe('<AlbumsManager> save', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Typed during create' } });
     await act(async () => { finish(); });
     expect(screen.getByLabelText('Description')).toHaveValue('Typed during create');
+  });
+});
+
+describe('<AlbumsManager> RenderPracticeOffer', () => {
+  beforeEach(() => {
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+    generateImage.mockResolvedValue({ jobId: 'cover-job-1' });
+  });
+
+  it('shows RenderPracticeOffer while cover generation is active and hides it when idle', async () => {
+    listAlbums.mockResolvedValue([ALBUM]);
+    await renderAt('/music/albums/album-1');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate cover/i }));
+    });
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    const url = new URL(link.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music/albums/album-1' });
+    expect(postMock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+  });
+
+  it.each([
+    ['POST is disabled', () => postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] })],
+    ['POST is already completed today', () => postMock.getPostStats.mockResolvedValue({ completedToday: true })],
+    ['offer was dismissed today', () => localStorage.setItem('portos.post.renderOfferHidden', new Date().toDateString())],
+  ])('omits RenderPracticeOffer during cover generation when %s', async (_label, arrange) => {
+    arrange();
+    listAlbums.mockResolvedValue([ALBUM]);
+    await renderAt('/music/albums/album-1');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate cover/i }));
+    });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });

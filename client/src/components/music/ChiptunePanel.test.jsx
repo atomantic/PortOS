@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import ChiptunePanel from './ChiptunePanel';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { getApps } from '../../services/apiApps.js';
@@ -41,13 +43,23 @@ vi.mock('../../services/apiSystem.js', () => ({
   patchSettingsSlice: vi.fn(),
 }));
 
-const { getShellSettings, getActiveProvider } = vi.hoisted(() => ({
+const { getShellSettings, getActiveProvider, getInstanceFeatures, getPostStats, reportPostFunnelStep } = vi.hoisted(() => ({
   getShellSettings: vi.fn(),
   getActiveProvider: vi.fn(),
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
 }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSettings: getShellSettings,
+  getInstanceFeatures: (...a) => getInstanceFeatures(...a),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...a) => getPostStats(...a),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...a) => reportPostFunnelStep(...a),
 }));
 vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -73,8 +85,11 @@ const pending = () => new Promise(() => {});
 
 describe('ChiptunePanel', () => {
   beforeEach(() => {
-  localStorage.clear();
+    localStorage.clear();
     vi.clearAllMocks();
+    __resetInstanceFeatureCache();
+    getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+    getPostStats.mockResolvedValue({ completedToday: false });
     audio.playing = false;
     audio.position = 0;
     audio.loopSec = 0;
@@ -358,6 +373,49 @@ describe('ChiptunePanel', () => {
       rerender(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
       await waitFor(() => expect(screen.queryByRole('slider', { name: /intensity/i })).toBeNull());
       expect(audio.getIntensity?.()).toBe(1);
+    });
+  });
+
+  describe('RenderPracticeOffer', () => {
+    beforeEach(() => {
+      getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+      getPostStats.mockResolvedValue({ completedToday: false });
+    });
+
+    it('renders RenderPracticeOffer while composing a score and hides it when idle', async () => {
+      generateTrackChiptune.mockReturnValue(pending());
+      render(<MemoryRouter initialEntries={['/music/tracks/track-1']}><ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} /></MemoryRouter>);
+      const composeBtn = await screen.findByRole('button', { name: /revise score/i });
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+      fireEvent.click(composeBtn);
+      const link = await screen.findByRole('link', { name: 'One-minute drill' });
+      expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+      const url = new URL(link.getAttribute('href'), 'http://localhost');
+      expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music/tracks/track-1' });
+      expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+    });
+
+    it('renders RenderPracticeOffer while rendering a take', async () => {
+      renderTrackChiptune.mockReturnValue(pending());
+      render(<MemoryRouter initialEntries={['/music/tracks/track-1']}><ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} /></MemoryRouter>);
+      const renderBtn = await screen.findByRole('button', { name: /render take/i });
+      fireEvent.click(renderBtn);
+
+      await screen.findByRole('link', { name: 'One-minute drill' });
+      expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+      expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+    });
+
+    it('omits RenderPracticeOffer when POST is disabled, completed today, or dismissed today', async () => {
+      localStorage.setItem('portos.post.renderOfferHidden', new Date().toDateString());
+      renderTrackChiptune.mockReturnValue(pending());
+      render(<MemoryRouter initialEntries={['/music/tracks/track-1']}><ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole('button', { name: /render take/i }));
+      await waitFor(() => expect(screen.getByRole('button', { name: /rendering/i })).toBeInTheDocument());
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+      expect(reportPostFunnelStep).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,6 +1,7 @@
 /** Queued/rendering status strip with elapsed time and cancel for MusicGenPanel. */
 
 import { formatDurationSec } from '../../lib/formatters.js';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { renderHint, renderStatusLabel } from './musicGenLabels.js';
 
@@ -14,7 +15,10 @@ export default function MusicGenerationStatus({ activeJob, activeJobId, generati
         </span>
       </div>
       <ProgressBar label="Music generation progress" track="border" className="mt-2" />
-      <p className="mt-1.5 text-[11px] text-gray-500">{renderHint(generationEngine)}</p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2">
+        <p className="text-[11px] text-gray-500">{renderHint(generationEngine)}</p>
+        <RenderPracticeOffer />
+      </div>
       {activeJobId ? <button type="button" onClick={onCancel} className="mt-2 text-[11px] text-port-warning hover:text-white">Cancel render</button> : null}
     </div>
   );
