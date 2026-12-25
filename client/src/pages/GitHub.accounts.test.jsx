@@ -513,10 +513,10 @@ describe('GitHub accounts tab', () => {
     await act(async () => {});
     fireEvent.click(screen.getByLabelText('Trust everyone on this instance'));
     expect(screen.getByLabelText('Trust every bot on this instance too').checked).toBe(true);
-    expect(screen.queryByLabelText('Trusted bots')).toBeNull();
+    expect(screen.queryByLabelText('Trusted authors')).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Trust every bot on this instance too'));
-    fireEvent.change(screen.getByLabelText('Trusted bots'), { target: { value: 'Example-App[bot]\nother-app[bot], ' } });
+    fireEvent.change(screen.getByLabelText('Trusted authors'), { target: { value: 'Example-App[bot]\nother-app[bot], ' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add account' }).at(-1));
 
     expect(mock.createGitHubAccount).toHaveBeenCalledWith(expect.objectContaining({

@@ -92,8 +92,20 @@ export const githubNotificationPullRequestActionSchema = z.object({
 
 // A GitHub App's login, as the forge reports it for a Bot actor.
 const GITHUB_BOT_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?\[bot\]$/;
-const githubTrustedBotsSchema = z.array(z.string().trim().regex(GITHUB_BOT_LOGIN_RE, 'Use a bot login such as example-app[bot]'))
-  .max(50).transform((logins) => [...new Set(logins.map((login) => login.toLowerCase()))]);
+// Trusted authors: a bot login (`example-app[bot]`, or `app/example-app` as
+// GitHub shows app authors on pull requests) or a human login.
+const GITHUB_APP_SLUG_RE = /^app\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?)$/i;
+const GITHUB_HUMAN_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const normalizeTrustedAuthor = (login) => {
+  const trimmed = login.trim().replace(/^@/, '');
+  const app = GITHUB_APP_SLUG_RE.exec(trimmed);
+  return (app ? `${app[1]}[bot]` : trimmed).toLowerCase();
+};
+const githubTrustedBotsSchema = z.array(z.string().trim().max(120))
+  .max(50)
+  .transform((logins) => [...new Set(logins.map(normalizeTrustedAuthor))])
+  .refine((logins) => logins.every((login) => GITHUB_BOT_LOGIN_RE.test(login) || GITHUB_HUMAN_LOGIN_RE.test(login)),
+    'Use a GitHub login, or a bot login such as example-app[bot]');
 
 export const githubAccountCreateSchema = z.object({
   label: z.string().trim().max(80).optional(),

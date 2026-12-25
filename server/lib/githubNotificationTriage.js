@@ -73,10 +73,14 @@ export function computeThreadTrust({ actorLogin, actorType = null, ownLogins = [
   if (trustInstanceUsers === true && actorType === 'User') return 'trusted';
   // The `[bot]` suffix is reserved for GitHub Apps and the forge must report
   // the actor as a Bot, so a human cannot borrow a listed login.
+  const listed = Array.isArray(trustedBots) && trustedBots.some((login) => lower(login) === actor);
   if (actorType === 'Bot') {
     if (trustInstanceUsers === true && trustInstanceBots !== false) return 'trusted';
-    if (Array.isArray(trustedBots) && trustedBots.some((login) => lower(login) === actor)) return 'trusted';
+    if (listed) return 'trusted';
   }
+  // A listed human author counts as trusted. A `[bot]` login is only ever
+  // trusted as a forge-reported Bot, so a human cannot borrow a listed app.
+  if (listed && actorType !== 'Bot' && !actor.endsWith('[bot]')) return 'trusted';
   return 'outside';
 }
 
@@ -179,7 +183,7 @@ export function decisionFromVerdict(verdict) {
 // A learned rule replays the operator's own choice for a repo, reason and
 // actor; it never overrides a spam signal, a security alert or an invitation.
 const LEARNED_DECISIONS = Object.freeze(['surface', 'suggest-done', 'suggest-mute']);
-const PINNED_RULES = new Set(['spam-signal', 'security-alert', 'invitation-never-accepted', 'deployment-approval']);
+const PINNED_RULES = new Set(['spam-signal', 'security-alert', 'invitation-never-accepted', 'deployment-approval', 'finished-thread']);
 /** Triage rules no learned or automation rule may override. */
 export const PINNED_TRIAGE_RULES = Object.freeze([...PINNED_RULES]);
 const ACTION_LESSONS = Object.freeze({ done: 'suggest-done', unsubscribe: 'suggest-done', mute: 'suggest-mute', reopen: 'surface', resubscribe: 'surface' });

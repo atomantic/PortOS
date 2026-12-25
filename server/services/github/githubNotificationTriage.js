@@ -388,23 +388,28 @@ export async function retriageOpenThreads(accountId) {
 }
 
 // A PR's merge readiness changes without any notification (the base moves, a
-// check finishes), so open PR threads are re-read on a slow cadence. GitHub
-// computes mergeability lazily: a read can answer `unknown` and start the
-// computation, which the next pass picks up.
+// check finishes), and a PR or issue can be merged or closed without any new
+// notification activity at all, so open PR and issue threads are re-read on a
+// slow cadence. GitHub computes mergeability lazily: a read can answer
+// `unknown` and start the computation, which the next pass picks up.
 const STATUS_REFRESH_MS = 10 * 60 * 1000;
 const MAX_STATUS_REFRESH_PER_RUN = 20;
 
 /**
- * Re-read the state, draft and merge readiness of open pull-request threads
- * whose status is older than STATUS_REFRESH_MS. A PR found merged or closed
- * is queued for re-triage so its finished rule applies. Returns the count of
- * rows whose status changed.
+ * Re-read the state, draft and merge readiness of open pull-request and issue
+ * threads whose status is older than STATUS_REFRESH_MS. A PR or issue found
+ * merged or closed is finished: its decision becomes `suggest-mark-read`
+ * (rule `finished-thread`) right here, so the inbox and the Actions "GitHub
+ * alerts" drop it and the automation marks it done, without waiting for a
+ * separate re-triage pass (which a learned "surface" rule or the triage cap
+ * could undo or delay). Returns the count of rows whose status changed.
  */
 export async function refreshOpenPullRequestStatus(account, env, { now = Date.now() } = {}) {
   const cutoff = new Date(now - STATUS_REFRESH_MS).toISOString();
   const { rows } = await query(
     `SELECT * FROM github_notifications WHERE account_id = $1 AND state = 'open' AND NOT suspect
-       AND subject_type = 'PullRequest' AND evidence->>'subjectState' = 'open'
+       AND subject_type IN ('PullRequest', 'Issue')
+       AND COALESCE(evidence->>'subjectState', 'open') = 'open'
        AND (COALESCE(evidence->>'statusCheckedAt', '') < $2
          OR (reason = 'review_requested' AND NOT (evidence ? 'reviewAudience')))
      ORDER BY evidence->>'statusCheckedAt' ASC NULLS FIRST, gh_updated_at DESC LIMIT ${MAX_STATUS_REFRESH_PER_RUN}`,
@@ -426,15 +431,26 @@ export async function refreshOpenPullRequestStatus(account, env, { now = Date.no
     const reviewAudience = await readReviewAudience(row, account, reader, subject);
     if (reviewAudience) status.reviewAudience = reviewAudience;
     const audienceMoved = reviewAudience && (row.evidence?.reviewAudience?.audience ?? null) !== reviewAudience.audience;
-    const finished = Boolean(subject) && status.subjectState !== 'open';
+    const finished = Boolean(subject) && ['merged', 'closed'].includes(status.subjectState);
     const moved = Boolean(subject) && ['subjectState', 'subjectDraft', 'mergeState'].some((key) => (row.evidence?.[key] ?? null) !== status[key]);
+    // A hand-off keeps its decision: its resolve task reports back on it.
+    const finish = finished && row.decision !== 'handed-off';
+    if (finish) Object.assign(status, { rule: 'finished-thread' });
     // Only the status keys change, and only on the row as read.
     const { rowCount } = await query(
       `UPDATE github_notifications SET evidence = evidence || $3::jsonb,
-         triaged_for = CASE WHEN $4::boolean THEN NULL ELSE triaged_for END, updated_at = NOW()
+         decision = CASE WHEN $4::boolean THEN 'suggest-mark-read' ELSE decision END,
+         updated_at = NOW()
        WHERE account_id = $1 AND thread_id = $2 AND evidence = $5::jsonb`,
-      [account.id, row.thread_id, toPgJson(status), finished, toPgJson(row.evidence)],
+      [account.id, row.thread_id, toPgJson(status), finish, toPgJson(row.evidence)],
     );
+    if (rowCount && finish && row.decision !== 'suggest-mark-read') {
+      await query(
+        `INSERT INTO github_notification_events (account_id, thread_id, actor, kind, detail)
+         VALUES ($1, $2, 'automation', 'triaged', $3::jsonb)`,
+        [account.id, row.thread_id, toPgJson({ decision: 'suggest-mark-read', rule: 'finished-thread', mode: account.mode })],
+      ).catch(() => {});
+    }
     return rowCount && (moved || audienceMoved) ? 1 : 0;
   });
   return changes.reduce((sum, n) => sum + n, 0);

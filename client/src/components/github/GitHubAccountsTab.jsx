@@ -171,8 +171,8 @@ function AccountForm({ form, setForm, onSubmit, onCancel, saving, submitLabel })
         </div>
       )}
       {!trustsAllBots(form) && (
-        <FormField label="Trusted bots" hint="One bot login per line, such as example-app[bot]. Only these GitHub Apps count as trusted; every other bot's comments are treated as outside content.">
-          <textarea value={form.trustedBotsText} onChange={setField('trustedBotsText')} rows={3} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="example-app[bot]" className={`${inputClass} font-mono`} />
+        <FormField label="Trusted authors" hint="One GitHub login per line. A bot login ends in [bot], such as google-labs-stitch[bot] (app/google-labs-stitch also works). Listed authors' pull requests and issues count as trusted instead of Outside, so they are not sent to the screened Untrusted:Review lane. Collaborators with write access are trusted without being listed.">
+          <textarea value={form.trustedBotsText} onChange={setField('trustedBotsText')} rows={3} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="google-labs-stitch[bot]" className={`${inputClass} font-mono`} />
         </FormField>
       )}
       <div className="flex flex-wrap gap-2">

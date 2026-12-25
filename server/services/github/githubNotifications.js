@@ -334,7 +334,10 @@ export async function syncAllNotifications(options = {}) {
 // The inbox holds unread open threads, whatever their decision. The operator
 // can clear finished or read threads in one tap without teaching a rule.
 const FINISHED_SQL = `decision IN (${FINISHED_DECISIONS.map((decision) => `'${decision}'`).join(', ')})`;
-const FINISHED_OPEN_SQL = `state = 'open' AND NOT suspect AND ${FINISHED_SQL}`;
+// A subject the status refresh found merged or closed is finished too, even
+// when its decision was kept (a hand-off) or predates the refresh.
+const NOT_FINISHED_SUBJECT_SQL = `COALESCE(evidence->>'subjectState', '') NOT IN ('merged', 'closed')`;
+const FINISHED_OPEN_SQL = `state = 'open' AND NOT suspect AND (${FINISHED_SQL} OR NOT (${NOT_FINISHED_SUBJECT_SQL}))`;
 const CLEARABLE_SQL = `state = 'open' AND NOT suspect AND (${FINISHED_SQL} OR NOT unread)`;
 // Each mark-done is one gh call; the rest wait for the next sync.
 const MAX_AUTO_DONE_PER_RUN = 50;
@@ -461,7 +464,7 @@ export async function listActionableNotifications({ limit = 100 } = {}) {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const { rows } = await query(
     `SELECT * FROM github_notifications WHERE account_id = ANY($1::text[]) AND ${OPEN_UNREAD_SQL}
-       AND NOT COALESCE(${FINISHED_SQL}, FALSE) AND ${VISIBLE_SQL}
+       AND NOT COALESCE(${FINISHED_SQL}, FALSE) AND ${NOT_FINISHED_SUBJECT_SQL} AND ${VISIBLE_SQL}
      ORDER BY gh_updated_at DESC, account_id, thread_id LIMIT $2`,
     [accounts.map((account) => account.id), limit],
   );

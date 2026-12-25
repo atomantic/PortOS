@@ -22,6 +22,11 @@ export function notificationPullRequestView(account, row) {
   const target = notificationPullRequestTarget(account, row);
   if (!target || row.state !== 'open' || row.suspect || ['closed', 'merged'].includes(row.evidence?.subjectState)) return null;
   const trusted = ['yours', 'trusted'].includes(row.trust);
+  // A bot the operator listed as a trusted author is reviewed like any other
+  // trusted author; GitHub-native bots trusted by default keep the screened lane.
+  const actor = typeof row.evidence?.actor === 'string' ? row.evidence.actor.toLowerCase() : null;
+  const listedAuthor = Boolean(actor) && Array.isArray(account.trustedBots)
+    && account.trustedBots.some((login) => typeof login === 'string' && login.toLowerCase() === actor);
   const agentsAllowed = account.trust !== 'private' || account.allowAgents === true;
   return {
     number: target.number,
@@ -30,6 +35,6 @@ export function notificationPullRequestView(account, row) {
     doReviewEligible: agentsAllowed && trusted,
     // Native bots are trusted inbox actors, but the app's PR reviewer still
     // screens their dependency patches through its external-contributor lane.
-    reviewEligible: agentsAllowed && row.evidence?.repoManaged === true && (!trusted || row.evidence?.actorType === 'Bot'),
+    reviewEligible: agentsAllowed && row.evidence?.repoManaged === true && (!trusted || (row.evidence?.actorType === 'Bot' && !listedAuthor)),
   };
 }

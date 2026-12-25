@@ -140,9 +140,17 @@ describe('GitHub accounts API', () => {
     await request(app).put(`/api/github/accounts/${created.body.id}`).send({ trustedBots: ['other-app[bot]'] });
     expect(retriageOpenThreads).toHaveBeenCalledTimes(1);
 
-    for (const trustedBots of [['octocat'], ['-x[bot]'], ['a b[bot]'], 'example-app[bot]']) {
+    for (const trustedBots of [['-x[bot]'], ['a b[bot]'], ['bad/login'], 'example-app[bot]']) {
       expect((await request(app).put(`/api/github/accounts/${created.body.id}`).send({ trustedBots })).status).toBe(400);
     }
+  });
+
+  it('accepts trusted authors: human logins, bot logins and app/<slug>, stored normalized', async () => {
+    const created = await request(app).post('/api/github/accounts').send({ host: 'github.example.com' });
+    const saved = await request(app).put(`/api/github/accounts/${created.body.id}`)
+      .send({ trustedBots: ['app/Google-Labs-Stitch', '@Friendly-Dev', 'other-app[bot]', 'friendly-dev'] });
+    expect(saved.status).toBe(200);
+    expect(saved.body.trustedBots).toEqual(['google-labs-stitch[bot]', 'friendly-dev', 'other-app[bot]']);
   });
 
   it('rejects hosts and logins that are not plain identifiers', async () => {

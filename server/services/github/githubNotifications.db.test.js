@@ -2045,4 +2045,38 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     expect(await tablesHolding(account.id)).toEqual([]);
     expect(await tablesHolding(other.id)).toEqual([...ACCOUNT_KEYED_TABLES]);
   });
+
+  it('finishes a pull request merged and an issue closed after triage, with no new notification, so neither alerts', async () => {
+    const forge = {
+      'repos/octocat/hello/pulls/9801': { author: 'google-labs-stitch[bot]', authorType: 'Bot', association: 'CONTRIBUTOR', state: 'open', merged: false, mergeableState: 'blocked' },
+      'repos/octocat/hello/issues/9802': { author: 'someone', authorType: 'User', association: 'NONE', state: 'open' },
+    };
+    mockGh(args => githubListing(args, [
+      thread('9801', { reason: 'mention' }),
+      thread('9802', { reason: 'mention', type: 'Issue', url: 'https://api.github.com/repos/octocat/hello/issues/9802' }),
+    ]), forge);
+    await syncAccountNotifications(account.id, { automate: false });
+    expect((await getNotification(account.id, '9801')).subjectStatus).toMatchObject({ state: 'open', mergeState: 'blocked' });
+    const alerting = async () => (await listActionableNotifications()).filter(row => row.accountId === account.id).map(row => row.threadId).sort();
+    expect(await alerting()).toEqual(['9801', '9802']);
+
+    // Both finish on GitHub without touching the notification thread.
+    forge['repos/octocat/hello/pulls/9801'] = { ...forge['repos/octocat/hello/pulls/9801'], state: 'closed', merged: true, mergeableState: 'unknown' };
+    forge['repos/octocat/hello/issues/9802'] = { ...forge['repos/octocat/hello/issues/9802'], state: 'closed' };
+    await refreshOpenPullRequestStatus(account, {}, { now: Date.now() + 11 * 60_000 });
+    expect(await getNotification(account.id, '9801')).toMatchObject({ decision: 'suggest-mark-read', subjectStatus: { state: 'merged' } });
+    expect(await getNotification(account.id, '9802')).toMatchObject({ decision: 'suggest-mark-read', subjectStatus: { state: 'closed' } });
+    expect(await alerting()).toEqual([]);
+  });
+
+  it('treats a listed bot author as trusted, matching the [bot] login', async () => {
+    account = await updateAccount(account.id, { trustedBots: ['google-labs-stitch[bot]'] });
+    mockGh(args => githubListing(args, [thread('9811', { reason: 'mention' }), thread('9812', { reason: 'mention' })]), {
+      'repos/octocat/hello/pulls/9811': { author: 'google-labs-stitch[bot]', authorType: 'Bot', association: 'CONTRIBUTOR', state: 'open', merged: false },
+      'repos/octocat/hello/pulls/9812': { author: 'other-app[bot]', authorType: 'Bot', association: 'NONE', state: 'open', merged: false },
+    });
+    await syncAccountNotifications(account.id, { automate: false });
+    expect((await getNotification(account.id, '9811')).trust).toBe('trusted');
+    expect((await getNotification(account.id, '9812')).trust).toBe('outside');
+  });
 });
