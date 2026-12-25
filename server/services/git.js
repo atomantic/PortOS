@@ -6,7 +6,6 @@ export { parseStatus, extractAgentSummary } from '../lib/gitOutputParsers.js';
 export { isAncestorOfOriginDefault } from './git/branchEvidence.js';
 export {
   parseGitRemote,
-  parseGitHubOwnerFromRemote,
   pickGhAccountForOwner,
   detectForgeCli,
   parsePullRequestUrl

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { buildTaskTelemetryContext, computeLatencySplit, recordFailureSignature, recordEnvironmentalFailure, shouldDivertToEnvironmental, ENVIRONMENTAL_ERROR_CATEGORIES } from './metrics.js';
+import { buildTaskTelemetryContext, computeLatencySplit, recordFailureSignature, recordEnvironmentalFailure, shouldDivertToEnvironmental } from './metrics.js';
 import { SKIP_LEARNING_VERDICT } from '../../lib/learningVerdict.js';
 
 // buildTaskTelemetryContext + recordFailureSignature are the pure telemetry
@@ -438,49 +438,6 @@ describe('computeLatencySplit (#2329)', () => {
     const out = computeLatencySplit({ startedAt: S, completedAt: C, createdAt: S, durationMs: 250000 });
     expect(out.queueMs).toBe(0);
     expect(out.source.queue).toBe('measured');
-  });
-});
-
-describe('ENVIRONMENTAL_ERROR_CATEGORIES (issue #2618)', () => {
-  it('contains exactly the environmental/infrastructure categories from both classifier vocabularies', () => {
-    expect([...ENVIRONMENTAL_ERROR_CATEGORIES].sort()).toEqual([
-      'auth',
-      'auth-error',
-      'billing-error',
-      'claude-error',
-      // The provider CLI never started — its own config file was invalid.
-      'cli-config-invalid',
-      'connection',
-      'forbidden',
-      // #3358: a PR-shaped run we could not verify because `gh` couldn't reach
-      // the forge. The agent's own miss (`pr-missing`) is deliberately NOT here.
-      'forge-unreachable',
-      'model-not-available',
-      'model-not-found',
-      'model-not-supported',
-      'network-error',
-      'rate-limit',
-      'startup-failure',
-      'usage-limit'
-    ]);
-  });
-
-  it('deliberately excludes categories that can be genuine task/model signal', () => {
-    // timeout / process-killed: a task too big for its tier legitimately times
-    // out or blows resource limits; unknown / api-error: could be anything,
-    // including a task-induced bad request — excluding them from learning would
-    // blind routing to real signal. server-error / spawn-error: their classifier
-    // regexes match ordinary task output ("Internal Server Error" from a failing
-    // app test, "command not found" from a broken build), so treating them as
-    // environmental would hide genuine failures from the rate.
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('timeout')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('unknown')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('process-killed')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('api-error')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('server-error')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('spawn-error')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('test-failure')).toBe(false);
-    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has(null)).toBe(false);
   });
 });
 

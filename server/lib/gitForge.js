@@ -1,6 +1,6 @@
 // Helpers for resolving forge (GitHub/GitLab) identity from git remote and PR/MR URLs.
 //
-// `parseGitRemote`, `parseGitHubOwnerFromRemote`, `pickGhAccountForOwner`, `detectForgeCli`,
+// `parseGitRemote`, `pickGhAccountForOwner`, `detectForgeCli`,
 // `parsePullRequestUrl` — GitHub/GitLab remote + PR/MR URL parsers and forge/account selectors used by
 // `git.js`. No child-process or network access; the one non-pure edge is `parseGitRemote`, which
 // canonicalizes a personal SSH `Host` alias via a cached synchronous `~/.ssh/config` read
@@ -31,14 +31,6 @@ export function parseGitRemote(url) {
   const https = url.match(/^https?:\/\/([^/]+)\/([^/]+)\/.+?(?:\.git)?$/);
   if (https) return { host: https[1], owner: https[2] };
   return null;
-}
-
-/**
- * Back-compat: returns just the owner login when the remote is on github.com.
- */
-export function parseGitHubOwnerFromRemote(url) {
-  const parsed = parseGitRemote(url);
-  return parsed?.host === 'github.com' ? parsed.owner : null;
 }
 
 /**

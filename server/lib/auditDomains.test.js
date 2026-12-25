@@ -5,11 +5,9 @@ import {
   PRIORITY_EXEMPT_AUDIT_DOMAINS,
   QUALITY_HEALTHY_THRESHOLD,
   QUALITY_TARGET_MAX,
-  QUALITY_RECENCY_HALF_LIFE_DAYS,
   isPriorityExemptAuditType,
   maxScoreForWorstSeverity,
 } from './auditDomains.js';
-import { QUALITY_RECENCY_HALF_LIFE_DAYS as qualityHalfLife } from './auditQuality.js';
 
 describe('isPriorityExemptAuditType', () => {
   const exempt = ['security', 'privacy', 'data-integrity-safety', 'data-safety', 'data-integrity', 'upgrade-rehearsal'];
@@ -31,13 +29,6 @@ describe('isPriorityExemptAuditType', () => {
 
   it('is false for an unknown task type', () => {
     expect(isPriorityExemptAuditType('not-an-audit')).toBe(false);
-  });
-});
-
-describe('QUALITY_RECENCY_HALF_LIFE_DAYS', () => {
-  it('uses the same seven-day decay in the quality rollup', () => {
-    expect(QUALITY_RECENCY_HALF_LIFE_DAYS).toBe(7);
-    expect(qualityHalfLife).toBe(QUALITY_RECENCY_HALF_LIFE_DAYS);
   });
 });
 

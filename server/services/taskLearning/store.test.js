@@ -19,7 +19,7 @@ function getTempRoot() {
 // test here is pure. Re-rooting PATHS keeps it off the real data/cos tree.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => getTempRoot() }));
-import { extractTaskType, calculateDurationETA, classifyUntypedTask, isSandboxedTaskType, EXTERNAL_UNTYPED_TASK_TYPE, appendRecentOutcome, computeWindowedStats, computeEffectiveSuccessRate, isSkipCandidate, EFFECTIVE_RATE_MIN_WINDOW_SAMPLES, RECENT_OUTCOMES_CAP, DEFAULT_WINDOW_MAX_COUNT, loadLearningData, saveLearningData, clearLearningCache, executionDurationKey, executionKeyPrefix, executionKeyPrefixOf, EXECUTION_BUCKET_CAP } from './store.js';
+import { extractTaskType, calculateDurationETA, classifyUntypedTask, isSandboxedTaskType, EXTERNAL_UNTYPED_TASK_TYPE, appendRecentOutcome, computeWindowedStats, computeEffectiveSuccessRate, isSkipCandidate, EFFECTIVE_RATE_MIN_WINDOW_SAMPLES, RECENT_OUTCOMES_CAP, DEFAULT_WINDOW_MAX_COUNT, loadLearningData, saveLearningData, clearLearningCache, executionDurationKey, executionKeyPrefix, executionKeyPrefixOf, EXECUTION_BUCKET_CAP, ENVIRONMENTAL_ERROR_CATEGORIES } from './store.js';
 import { resetTaskTypeLearning } from './reset.js';
 import { EXECUTION_EFFORT_NONE } from '../../lib/executionDurationKey.js';
 
@@ -575,5 +575,48 @@ describe('execution duration keys and bounding (#8001)', () => {
       expect(kept).not.toContain('t4|p|m|low');
       expect(kept).toContain('t5|p|m|low');
     });
+  });
+});
+
+describe('ENVIRONMENTAL_ERROR_CATEGORIES (issue #2618)', () => {
+  it('contains exactly the environmental/infrastructure categories from both classifier vocabularies', () => {
+    expect([...ENVIRONMENTAL_ERROR_CATEGORIES].sort()).toEqual([
+      'auth',
+      'auth-error',
+      'billing-error',
+      'claude-error',
+      // The provider CLI never started — its own config file was invalid.
+      'cli-config-invalid',
+      'connection',
+      'forbidden',
+      // #3358: a PR-shaped run we could not verify because `gh` couldn't reach
+      // the forge. The agent's own miss (`pr-missing`) is deliberately NOT here.
+      'forge-unreachable',
+      'model-not-available',
+      'model-not-found',
+      'model-not-supported',
+      'network-error',
+      'rate-limit',
+      'startup-failure',
+      'usage-limit'
+    ]);
+  });
+
+  it('deliberately excludes categories that can be genuine task/model signal', () => {
+    // timeout / process-killed: a task too big for its tier legitimately times
+    // out or blows resource limits; unknown / api-error: could be anything,
+    // including a task-induced bad request — excluding them from learning would
+    // blind routing to real signal. server-error / spawn-error: their classifier
+    // regexes match ordinary task output ("Internal Server Error" from a failing
+    // app test, "command not found" from a broken build), so treating them as
+    // environmental would hide genuine failures from the rate.
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('timeout')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('unknown')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('process-killed')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('api-error')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('server-error')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('spawn-error')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has('test-failure')).toBe(false);
+    expect(ENVIRONMENTAL_ERROR_CATEGORIES.has(null)).toBe(false);
   });
 });

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseGitRemote,
-  parseGitHubOwnerFromRemote,
   pickGhAccountForOwner,
   detectForgeCli,
   parsePullRequestUrl
@@ -30,24 +29,6 @@ describe('parseGitRemote', () => {
     expect(parseGitRemote(undefined)).toBeNull();
     expect(parseGitRemote('github.com:atomantic/PortOS')).toBeNull();
     expect(parseGitRemote('git@github.com:noslash')).toBeNull();
-  });
-});
-
-describe('parseGitHubOwnerFromRemote (back-compat wrapper)', () => {
-  it('returns owner only for github.com hosts', () => {
-    expect(parseGitHubOwnerFromRemote('git@github.com:atomantic/PortOS.git')).toBe('atomantic');
-    expect(parseGitHubOwnerFromRemote('https://github.com/atomantic/PortOS')).toBe('atomantic');
-  });
-
-  it('returns null for non-github hosts', () => {
-    expect(parseGitHubOwnerFromRemote('git@gitlab.com:foo/bar.git')).toBeNull();
-    expect(parseGitHubOwnerFromRemote('https://bitbucket.org/foo/bar')).toBeNull();
-  });
-
-  it('returns null for empty or malformed input', () => {
-    expect(parseGitHubOwnerFromRemote('')).toBeNull();
-    expect(parseGitHubOwnerFromRemote(null)).toBeNull();
-    expect(parseGitHubOwnerFromRemote('git@github.com:noslash')).toBeNull();
   });
 });
 

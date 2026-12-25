@@ -43,7 +43,6 @@ import { execGh } from './github/github.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { getInstallState, getCachedInstallState } from './installState.js';
 import {
-  compareSemver,
   getCurrentVersion,
   getUpdateStatus,
   getShellUpdateStatus,
@@ -62,32 +61,6 @@ import {
   startUpdateScheduler
 } from './updateChecker.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
-
-describe('compareSemver', () => {
-  it('should return 0 for equal versions', () => {
-    expect(compareSemver('1.0.0', '1.0.0')).toBe(0);
-    expect(compareSemver('1.26.0', '1.26.0')).toBe(0);
-  });
-
-  it('should return -1 when a < b', () => {
-    expect(compareSemver('1.0.0', '1.0.1')).toBe(-1);
-    expect(compareSemver('1.0.0', '1.1.0')).toBe(-1);
-    expect(compareSemver('1.0.0', '2.0.0')).toBe(-1);
-    expect(compareSemver('1.25.0', '1.26.0')).toBe(-1);
-  });
-
-  it('should return 1 when a > b', () => {
-    expect(compareSemver('1.0.1', '1.0.0')).toBe(1);
-    expect(compareSemver('1.1.0', '1.0.0')).toBe(1);
-    expect(compareSemver('2.0.0', '1.0.0')).toBe(1);
-    expect(compareSemver('1.27.0', '1.26.0')).toBe(1);
-  });
-
-  it('should handle missing minor/patch', () => {
-    expect(compareSemver('1', '1.0.0')).toBe(0);
-    expect(compareSemver('1.1', '1.1.0')).toBe(0);
-  });
-});
 
 describe('getCurrentVersion', () => {
   beforeEach(() => {

@@ -203,9 +203,6 @@ function editsFromAcceptRequest({ comment, find, replace, edits }) {
   return [];
 }
 
-// Re-exported for compatibility; the implementation is shared with the client preview.
-export { locateFindSpan };
-
 // Shape one manuscript section response from a freshly-written stage.
 const sectionFrom = (issue, stageId, stage) => ({
   issueId: issue.id,

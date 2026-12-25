@@ -20,7 +20,7 @@ import {
 import { PII_PATTERNS } from '../../lib/piiRedactionPatterns.js';
 import { detectImmediateFallbackSignal } from '../../lib/aiToolkit/errorDetection.js';
 import { API_ACCESS_ERROR_CATEGORIES } from './agentErrorAnalysis.js';
-import { ENVIRONMENTAL_ERROR_CATEGORIES } from '../taskLearning/metrics.js';
+import { ENVIRONMENTAL_ERROR_CATEGORIES } from '../taskLearning/store.js';
 import { getConfig } from '../cos/cosState.js';
 import { addTask, updateTask, getAllTasks } from '../cos/cosTaskStore.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';

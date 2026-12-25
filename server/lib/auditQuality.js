@@ -5,7 +5,7 @@
 
 import { z } from './schema/index.js';
 import { createHash } from 'node:crypto';
-import { CONSOLIDATED_AUDIT_DOMAINS, MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX, QUALITY_SCORE_BANDS, QUALITY_RECENCY_HALF_LIFE_DAYS, auditDomainFor, isPriorityExemptAuditType, maxScoreForWorstSeverity } from './auditDomains.js';
+import { CONSOLIDATED_AUDIT_DOMAINS, MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX, QUALITY_SCORE_BANDS, auditDomainFor, isPriorityExemptAuditType, maxScoreForWorstSeverity } from './auditDomains.js';
 import { AUDIT_DEFINITIONS, isAuditTaskType, normalizeAuditTaskType } from './auditCatalog.js';
 import { safeJSONParse } from './jsonIo.js';
 
@@ -430,7 +430,6 @@ export const QUALITY_WINDOW_RUNS = 1;
 
 /** A score at or above this is healthy; below it the category has real debt. */
 export { QUALITY_HEALTHY_THRESHOLD };
-export { QUALITY_RECENCY_HALF_LIFE_DAYS };
 
 function normalizeSliceText(value) {
   if (typeof value !== 'string') return null;
