@@ -56,6 +56,20 @@ export const COMPOSE_PATH = 'docker-compose.yml';
 export const EIDOVERSE_RECIPE_PATH = 'docker/eidoverse-video/Dockerfile';
 export const UMBREL_RECIPE_PATH = 'docker/umbrel/Dockerfile';
 export const UMBREL_IMAGE = 'portos-umbrel-pilot:local';
+/** Recipe and dependency inputs that determine the built Umbrel image inventory. */
+export const UMBREL_RECIPE_INPUTS = Object.freeze([
+  UMBREL_RECIPE_PATH,
+  'docker/umbrel/Dockerfile.dockerignore',
+  'docker/umbrel/entrypoint.sh',
+  'package.json',
+  'client/package.json',
+  'client/package-lock.json',
+  'client/.npmrc',
+  'server/package.json',
+  'server/package-lock.json',
+  'server/.npmrc',
+  'scripts/trusted-rebuilds.js',
+]);
 export const EVIDENCE_SCHEMA = 1;
 
 const DIGEST_RE = /@sha256:[0-9a-f]{64}$/;
@@ -83,12 +97,17 @@ const SUPERCOLLIDER_TRIGGER_PATHS = new Set([
   ...SCANNER_TRIGGER_PATHS,
 ]);
 
+const UMBREL_TRIGGER_PATHS = new Set([
+  ...UMBREL_RECIPE_INPUTS,
+  ...SCANNER_TRIGGER_PATHS,
+]);
+
 export function touchesSuperCollider(changedFiles) {
   return changedFiles.some((file) => file.startsWith('docker/supercollider/') || SUPERCOLLIDER_TRIGGER_PATHS.has(file));
 }
 
 export function touchesUmbrel(changedFiles) {
-  return changedFiles.some((file) => file.startsWith('docker/umbrel/') || SCANNER_TRIGGER_PATHS.has(file));
+  return changedFiles.some((file) => file.startsWith('docker/umbrel/') || UMBREL_TRIGGER_PATHS.has(file));
 }
 
 /**
@@ -127,10 +146,56 @@ const lineValue = (text, re, label, recipe) => {
 };
 
 /**
- * Derive every scan target from the recipe sources.
- * @param {{compose: string, supercolliderDockerfile: string, eidoverseDockerfile: string, umbrelDockerfile: string, supercolliderRecipeFiles: {name: string, content: string}[]}} sources
+ * Deterministic SHA-256 over a multi-file recipe (sorted by relative path,
+ * CRLF normalized to LF, null-byte delimited).
+ * @param {{name: string, content: string}[]} files
  */
-export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDockerfile, umbrelDockerfile, supercolliderRecipeFiles }) {
+export function hashRecipeFiles(files) {
+  const hash = createHash('sha256');
+  for (const { name, content } of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+    hash.update(`${name}\0${String(content).replace(/\r\n?/g, '\n')}\0`);
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * Extract every external FROM base image reference from a Dockerfile, resolving
+ * global ARG defaults and skipping `scratch` or previously defined stage aliases.
+ * Stage aliases are recorded AFTER checking the current FROM source so a
+ * self-aliased external image (`FROM busybox AS busybox`) is never skipped.
+ */
+export function extractExternalDockerfileBases(content) {
+  const args = new Map();
+  const stageAliases = new Set();
+  const externalBases = [];
+  for (const rawLine of String(content ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const argMatch = line.match(/^ARG\s+([A-Za-z_][A-Za-z0-9_]*)=(\S+)/);
+    if (argMatch) {
+      args.set(argMatch[1], argMatch[2]);
+      continue;
+    }
+    const fromMatch = line.match(/^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i);
+    if (!fromMatch) continue;
+    const [, rawRef, alias] = fromMatch;
+    const refLower = rawRef.toLowerCase();
+    const isInternalOrScratch = stageAliases.has(refLower) || refLower === 'scratch';
+    if (alias) stageAliases.add(alias.toLowerCase());
+    if (isInternalOrScratch) continue;
+    const resolvedRef = rawRef.replace(
+      /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
+      (full, braced, bare) => args.get(braced ?? bare) ?? full,
+    );
+    externalBases.push(resolvedRef);
+  }
+  return externalBases;
+}
+
+/**
+ * Derive every scan target from the recipe sources.
+ * @param {{compose: string, supercolliderDockerfile: string, eidoverseDockerfile: string, umbrelDockerfile?: string, supercolliderRecipeFiles: {name: string, content: string}[], umbrelRecipeFiles: {name: string, content: string}[]}} sources
+ */
+export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDockerfile, umbrelDockerfile, supercolliderRecipeFiles, umbrelRecipeFiles }) {
   const {
     SUPERCOLLIDER_IMAGE,
     SUPERCOLLIDER_RECIPE_DIR,
@@ -149,7 +214,14 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
   const [, parent] = lineValue(eidoverseDockerfile, /^FROM\s+(\S+)/m, 'the FROM parent', EIDOVERSE_RECIPE_PATH);
   const [, rapierName, rapierVersion] = lineValue(eidoverseDockerfile, /\bnpm:(@[^\s@/]+\/[^\s@]+|[^\s@/]+)@(\d[^\s]*)/, 'the inline npm pin', EIDOVERSE_RECIPE_PATH);
 
-  const umbrelFroms = [...String(umbrelDockerfile ?? '').matchAll(/^FROM\s+(?:--platform=\S+\s+)?(\S+)/gm)].map((match) => match[1]);
+  const umbrelFilesByName = new Map((umbrelRecipeFiles ?? []).map((file) => [file.name, file.content]));
+  if (umbrelDockerfile !== undefined) umbrelFilesByName.set(UMBREL_RECIPE_PATH, umbrelDockerfile);
+  const missingUmbrelInputs = UMBREL_RECIPE_INPUTS.filter((name) => !umbrelFilesByName.has(name));
+  if (missingUmbrelInputs.length > 0) {
+    throw new Error(`${UMBREL_RECIPE_PATH}: missing recipe input(s): ${missingUmbrelInputs.join(', ')}`);
+  }
+  const effectiveUmbrelDockerfile = umbrelFilesByName.get(UMBREL_RECIPE_PATH);
+  const umbrelFroms = [...String(effectiveUmbrelDockerfile ?? '').matchAll(/^FROM\s+(?:--platform=\S+\s+)?(\S+)/gm)].map((match) => match[1]);
   if (umbrelFroms.length < 2) throw new Error(`${UMBREL_RECIPE_PATH}: expected build and runtime FROM stages`);
   for (const ref of umbrelFroms) {
     if (!DIGEST_RE.test(ref)) throw new Error(`${UMBREL_RECIPE_PATH}: ${ref} is not pinned by sha256 digest`);
@@ -158,6 +230,7 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
   if (umbrelFroms.some((ref) => ref !== umbrelBaseImage)) {
     throw new Error(`${UMBREL_RECIPE_PATH}: FROM stages use different base image digests (${umbrelFroms.join(', ')})`);
   }
+  const normalizedUmbrelFiles = UMBREL_RECIPE_INPUTS.map((name) => ({ name, content: umbrelFilesByName.get(name) }));
 
   return {
     pgvector: {
@@ -187,7 +260,8 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
       kind: 'image',
       architectures: ['amd64'],
       recipe: UMBREL_RECIPE_PATH,
-      recipeHash: createHash('sha256').update(umbrelDockerfile.replace(/\r\n?/g, '\n')).digest('hex'),
+      recipeInputs: [...UMBREL_RECIPE_INPUTS],
+      recipeHash: hashRecipeFiles(normalizedUmbrelFiles),
       imageRef: UMBREL_IMAGE,
       baseImage: umbrelBaseImage,
       expectedPackageTypes: ['deb', 'npm'],
@@ -214,12 +288,14 @@ export function loadTargets(root = REPO_ROOT) {
   const supercolliderRecipeFiles = readdirSync(scDir, { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => ({ name: entry.name, content: readFileSync(join(scDir, entry.name), 'utf8') }));
+  const umbrelRecipeFiles = UMBREL_RECIPE_INPUTS.map((name) => ({ name, content: read(name) }));
   return deriveTargets({
     compose: read(COMPOSE_PATH),
     supercolliderDockerfile: read(`${SUPERCOLLIDER_RECIPE_DIR}/Dockerfile`),
     eidoverseDockerfile: read(EIDOVERSE_RECIPE_PATH),
     umbrelDockerfile: read(UMBREL_RECIPE_PATH),
     supercolliderRecipeFiles,
+    umbrelRecipeFiles,
   });
 }
 
@@ -421,7 +497,12 @@ export function verifyRun({ target, arch, sbomPath, scanPath, outDir, strict = f
     ref: def.kind === 'image'
       ? { image: def.imageRef, imageId, repoDigests: repoDigests ? repoDigests.split(',').filter(Boolean) : [], baseImage: def.baseImage ?? null }
       : { package: `${def.package}@${def.packageVersion}` },
-    recipe: { path: def.recipe, sha256: def.recipeHash ?? null, debianSnapshot: def.debianSnapshot ?? null },
+    recipe: {
+      path: def.recipe,
+      sha256: def.recipeHash ?? null,
+      debianSnapshot: def.debianSnapshot ?? null,
+      ...(def.recipeInputs ? { inputs: def.recipeInputs } : {}),
+    },
     sbom,
     latest: latestResult ? { ref: latestResult.ref, digest: latestResult.digest, newer: latestResult.newer } : null,
     scan: { grypeVersion: scan.grypeVersion, db: scan.db, dbStatus: dbStatusPath ? readJson(dbStatusPath) : null, counts: scan.counts },

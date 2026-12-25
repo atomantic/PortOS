@@ -346,11 +346,17 @@ Scheduled runs, manual dispatches and fail-safe unknown diffs scan all six
 targets. Pull requests skip the heavy SuperCollider and Umbrel image builds
 unless the diff touches their respective recipe or runtime inputs
 (`docker/supercollider/**` or `server/lib/superColliderRuntime.js` for
-SuperCollider; `docker/umbrel/**` for Umbrel) or the scanner script/workflow
+SuperCollider; `docker/umbrel/**`, `package.json`, `client/package.json`,
+`client/package-lock.json`, `client/.npmrc`, `server/package.json`,
+`server/package-lock.json`, `server/.npmrc`, or `scripts/trusted-rebuilds.js`
+for Umbrel) or the scanner script/workflow
 (`scripts/runtime-image-security.js`,
-`.github/workflows/runtime-image-security.yml`). BuildKit layer caches for
-both built targets are saved only on default-branch non-PR runs with
-`continue-on-error: true`.
+`.github/workflows/runtime-image-security.yml`). Normal source-only PRs do
+not start the workflow. The Umbrel `recipeHash` hashes those same Dockerfile,
+manifest, lockfile, `.npmrc`, `trusted-rebuilds.js`, and entrypoint inputs so
+dependency-only changes invalidate older security evidence. BuildKit layer
+caches for both built targets are saved only on default-branch non-PR runs
+with `continue-on-error: true`.
 
 Scanner errors and invalid or incomplete SBOMs fail the workflow (including
 OS distro metadata and both `deb` and `npm` package coverage for `umbrel`).
