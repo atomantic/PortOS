@@ -8,9 +8,10 @@ export const mediaDisplayText = (item) => {
   return prompt === '(no prompt)' && item?.title ? item.title : prompt;
 };
 
-/** Human-readable clip length: tenths of a second under a minute (so sub-second clips never show 0:00), M:SS at a minute or longer. */
+/** Human-readable clip length: tenths of a second under a minute (with <0.1s for sub-0.05s clips), M:SS at a minute or longer. */
 export const formatVideoDuration = (seconds) => {
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (seconds < 0.05) return '<0.1s';
   if (seconds < 59.95) return `${seconds.toFixed(1)}s`;
   return formatDurationSec(seconds < 60 ? 60 : seconds);
 };

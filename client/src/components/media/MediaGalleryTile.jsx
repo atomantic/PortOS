@@ -65,7 +65,7 @@ function MediaGalleryTile({
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-600">
+          <div className="w-full h-full flex items-center justify-center text-port-text-subtle">
             {isVideo ? <Film className="w-8 h-8" /> : <ImageIcon className="w-8 h-8" />}
           </div>
         )}
@@ -112,7 +112,7 @@ function MediaGalleryTile({
             aria-label={starred ? 'Unfavorite' : 'Favorite'}
             aria-pressed={starred}
           >
-            <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning/90 text-black' : 'port-media-overlay-strong text-port-text-muted'}`}>
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center port-media-overlay-item ${starred ? 'bg-port-warning/90 text-port-on-warning' : 'port-media-overlay-strong text-port-text-muted'}`}>
               <Star className={`w-3.5 h-3.5 ${starred ? 'fill-current' : ''}`} />
             </span>
           </button>
