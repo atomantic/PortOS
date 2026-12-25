@@ -159,7 +159,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
     };
     const staged = new Map();
     const mixInputs = [];
-    let lastClipEnd = 0;
+    const renderedLanes = [];
     for (const [index, lane] of lanes.entries()) {
       signal.throwIfAborted();
       progress(jobId, 0.65 * index / lanes.length, `Rendering lane ${index + 1} of ${lanes.length}`);
@@ -180,7 +180,8 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
         });
         clips = [{ audioFilename: synthPath, startSec: 0, inSec: 0, outSec: durationSeconds, durationSec: durationSeconds, gainDb: 0, playbackRate: 1 }];
       }
-      const plan = planDawLaneGraph({ ...lane, clips });
+      const renderedLane = { ...lane, clips };
+      const plan = planDawLaneGraph(renderedLane);
       const inputs = [];
       for (const filename of plan.inputs) {
         if (!synthPath && !staged.has(filename)) {
@@ -193,14 +194,14 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
       const path = `lane${index}.wav`;
       await encode([...inputs, '-filter_complex', plan.graph, '-map', '[out]', ...floatWav, path]);
       mixInputs.push('-i', path);
-      lastClipEnd = Math.max(lastClipEnd, ...clips.map((clip) => clip.startSec + clip.durationSec));
+      renderedLanes.push(renderedLane);
     }
 
-    const mixSession = { ...session, lanes, range: options.range, stems: options.scope === 'stems' };
-    const plan = planDawMixGraph(mixSession, { fullEndSec: lastClipEnd });
+    const mixSession = { ...session, lanes: renderedLanes, range: options.range, stems: options.scope === 'stems' };
+    const plan = planDawMixGraph(mixSession);
     const { args: impulseInputs, afirOptions } = await stageReverbInputs({ impulses: plan.impulses, scratch, bin, signal });
     const { graph, range, stems } = afirOptions && afirOptions !== 'irnorm=-1'
-      ? planDawMixGraph(mixSession, { fullEndSec: lastClipEnd, afirOptions }) : plan;
+      ? planDawMixGraph(mixSession, { afirOptions }) : plan;
     const durationSec = range.endSec - range.startSec;
     const { format } = options;
     const base = `daw-${randomUUID()}`;

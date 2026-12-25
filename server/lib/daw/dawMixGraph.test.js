@@ -219,7 +219,7 @@ describe('DAW aux returns', () => {
       groups: [{ id: 'g', name: 'Group', gainDb: -3, sends: { echo: 0.5 } }],
       returns: [bus('room', { gainDb: -6 }), bus('echo', { effect: delay, sends: { room: 1 } })],
     });
-    const plan = planDawMixGraph({ ...arrangement, stems: true }, { fullEndSec: 4 });
+    const plan = planDawMixGraph({ ...arrangement, stems: true });
     expect(plan.stems).toEqual([
       { id: 'g', kind: 'group', label: '[stem0]' }, { id: 'b', kind: 'lane', label: '[stem1]' },
       { id: 'echo', kind: 'return', label: '[stem2]' }, { id: 'room', kind: 'return', label: '[stem3]' },
@@ -229,7 +229,7 @@ describe('DAW aux returns', () => {
     expect(plan.graph).toContain('volume=0.25[tap0]');
     expect(plan.graph).toContain('volume=0.75[tap1]');
     expect(plan.graph).toContain('[tap0][tap1][tap2]amix=inputs=3');
-    expect(plan.graph).toContain('adelay=14400S:all=1[return0_delay0]');
+    expect(plan.graph).toContain('adelay=14400S:all=1,asplit=3[return0_base]');
     expect(plan.graph).toContain('pan=stereo|c0=c1|c1=c0,volume=0.5,adelay=14400S');
     expect(plan.graph).toContain('[tap3]anull[return1_sum]');
     expect(plan.graph).toContain('afir=dry=1:wet=1:irnorm=-1');
@@ -238,4 +238,17 @@ describe('DAW aux returns', () => {
     const exact = { startSec: 0.3, endSec: 1 };
     expect(planDawMixGraph({ ...arrangement, range: exact }).range).toEqual(exact);
   });
+
+  it('ends a full bounce at the latest audible routed endpoint', () => {
+    const routing = {
+      bpm: 120,
+      lanes: [lane('a', { groupId: 'g' }), lane('unrelated', { clips: [{ ...clip, startSec: 20 }] })],
+      groups: [{ id: 'g', name: 'Group', sends: { echo: 1 } }],
+      returns: [bus('room'), bus('echo', { effect: delay, sends: { room: 0.5 } })],
+    };
+    expect(planDawMixGraph(session(routing)).range.endSec).toBe(23);
+    const solo = session({ ...routing, returns: [bus('room', { solo: true }), routing.returns[1]] });
+    expect(planDawMixGraph(solo).range.endSec).toBeCloseTo(4 + 14 * 0.25 + 0.03 + 0.6, 4);
+  });
+
 });
