@@ -26,11 +26,6 @@ import { isSkipLearningVerdict, toValidationVerdict } from '../../lib/learningVe
 // without a full agent-archive scan.
 const MAX_SIGNATURE_SAMPLES = 10;
 
-// ENVIRONMENTAL_ERROR_CATEGORIES lives in store.js (the leaf module); it is
-// re-exported here for back-compat.
-export { ENVIRONMENTAL_ERROR_CATEGORIES };
-
-
 /**
  * Record an environmental failure into `data.environmentalFailures` (issue
  * #2618). Pure — mutates and returns `data`. Mirrors the `errorPatterns` bucket
@@ -152,10 +147,6 @@ export function shouldDivertToEnvironmental(outcomeSuccess, category, origin) {
   if (!ENVIRONMENTAL_ERROR_CATEGORIES.has(category)) return false;
   return origin == null || DIVERTIBLE_ORIGINS.has(origin);
 }
-
-// `purgeEnvironmentalFailuresForType` lives in the reset leaf (`reset.js`, issue
-// #5916); re-exported here for back-compat.
-export { purgeEnvironmentalFailuresForType } from './reset.js';
 
 /**
  * Milliseconds between two ISO timestamps. Pure. Returns null (not 0) when

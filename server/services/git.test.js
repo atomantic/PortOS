@@ -73,7 +73,7 @@ describe('git.js exports the helpers the agent resume path calls', () => {
   it('exposes every function agentWorktreeCleanup.resolveResumePointer uses', async () => {
     const git = await vi.importActual('./git.js');
     const gitForge = await vi.importActual('../lib/gitForge.js');
-    for (const name of ['parseGitRemote', 'parseGitHubOwnerFromRemote', 'pickGhAccountForOwner', 'detectForgeCli', 'parsePullRequestUrl']) {
+    for (const name of ['parseGitRemote', 'pickGhAccountForOwner', 'detectForgeCli', 'parsePullRequestUrl']) {
       expect(git[name], `git.${name} must re-export gitForge.${name}`).toBe(gitForge[name]);
     }
     for (const name of [

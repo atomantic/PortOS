@@ -14,11 +14,6 @@ import { getInstallState, getCachedInstallState } from './installState.js';
 import { execGh } from './github/github.js';
 import { schedule } from './eventScheduler.js';
 
-// Re-exported for back-compat: callers/tests historically import compareSemver
-// from this module. The implementation now lives in lib/versionUtils.js so the
-// local-LLM update detector can share it.
-export { compareSemver };
-
 const UPDATE_FILE = join(PATHS.data, 'update.json');
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const STARTUP_DELAY_MS = 10 * 1000; // 10 seconds

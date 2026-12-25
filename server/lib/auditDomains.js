@@ -32,9 +32,6 @@ export function maxScoreForWorstSeverity(worstSeverity) {
   return 45;
 }
 
-/** Legacy export retained for compatibility. Quality scores use the newest qualifying run directly. */
-export const QUALITY_RECENCY_HALF_LIFE_DAYS = 7;
-
 // Fold scheduled work into domains. Historical measurements retain their original series IDs.
 export const CONSOLIDATED_AUDIT_DOMAINS = Object.freeze({
   'architecture-maintainability': {

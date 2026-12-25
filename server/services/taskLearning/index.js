@@ -30,7 +30,8 @@ export {
   EFFECTIVE_RATE_MIN_WINDOW_SAMPLES,
   RECENT_OUTCOMES_CAP,
   DEFAULT_WINDOW_MAX_COUNT,
-  DEFAULT_WINDOW_MAX_AGE_MS
+  DEFAULT_WINDOW_MAX_AGE_MS,
+  ENVIRONMENTAL_ERROR_CATEGORIES
 } from './store.js';
 
 export {
@@ -38,8 +39,7 @@ export {
   buildTaskTelemetryContext,
   computeLatencySplit,
   recordFailureSignature,
-  recordEnvironmentalFailure,
-  ENVIRONMENTAL_ERROR_CATEGORIES
+  recordEnvironmentalFailure
 } from './metrics.js';
 
 export {
