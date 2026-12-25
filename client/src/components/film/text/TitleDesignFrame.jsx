@@ -20,18 +20,23 @@ export default function TitleDesignFrame({ code, title, subtitle = '', window: s
   useFittedFrame(node, ratio);
 
   useEffect(() => {
+    let current = true;
     setProblem(null);
     const receive = ({ source, data }) => {
       if (!node.current || source !== node.current.contentWindow || data?.source !== TITLE_FRAME_SOURCE) return;
       if (data.type === 'error') setProblem(String(data.message));
       if (data.type !== 'ready') return;
       loadTitleFaces().then((faces) => {
+        if (!current) return;
         node.current?.contentWindow?.postMessage({ source: TITLE_FRAME_SOURCE, type: 'fonts', faces }, '*');
         setReady(code);
       });
     };
     globalThis.addEventListener('message', receive);
-    return () => globalThis.removeEventListener('message', receive);
+    return () => {
+      current = false;
+      globalThis.removeEventListener('message', receive);
+    };
   }, [code]);
 
   useEffect(() => {
