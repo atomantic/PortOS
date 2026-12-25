@@ -428,9 +428,47 @@ it('confines an untrusted Claude image read while preserving configured authenti
   await flushMicrotasks();
 });
 
+it('confines an untrusted Antigravity image read with session deny settings and trailing --print prompt', async () => {
+  const { prepareCliVisionRun } = await import('./visionCli.js');
+  prepareCliVisionRun.mockResolvedValueOnce({
+    invocation: {
+      command: 'agy',
+      args: ['--model', 'gemini-4-neon', '--dangerously-skip-permissions', '--add-dir', '/example/outside', '--print'],
+      stdin: 'Inspect "vision-1.png" in the current directory.',
+      cwd: TEST_WORKSPACE,
+    },
+    cleanup: async () => {},
+  });
+  const child = makeChild();
+  spawn.mockReturnValueOnce(child);
+  await executeCliRun({
+    runId: 'restricted-agy-image',
+    provider: { id: 'antigravity-cli', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] },
+    prompt: 'Inspect this image',
+    workspacePath: TEST_WORKSPACE,
+    screenshots: ['frame.png'],
+    toolFree: true,
+  });
+  const [cmd, args, options] = spawn.mock.calls[0];
+  expect(cmd).toBe('agy');
+  expect(args).not.toContain('--dangerously-skip-permissions');
+  expect(args).not.toContain('--add-dir');
+  expect(args).toContain('--disable-slash-commands');
+  const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+  expect(settings.permissions.deny).toEqual(expect.arrayContaining(['command(*)', 'write_file(*)', 'mcp(*)']));
+  expect(args.slice(-2)).toEqual(['--print', 'Inspect "vision-1.png" in the current directory.']);
+  expect(child.stdin.write).not.toHaveBeenCalled();
+  expect(options.cwd).toBe(TEST_WORKSPACE);
+  child.stdout.emit('data', Buffer.from('A staged image'));
+  child.emit('close', 0);
+  await flushMicrotasks();
+});
+
 it.each([
   ['claude', { id: 'claude-code', command: 'claude' }, '--dangerously-skip-permissions'],
   ['codex', { id: 'codex', command: 'codex' }, '--dangerously-bypass-approvals-and-sandbox'],
+  ['grok', { id: 'grok-cli', command: 'grok' }, '--always-approve'],
+  ['agy', { id: 'antigravity-cli', command: 'agy' }, '--dangerously-skip-permissions'],
 ])('strips a saved %s approval bypass from a tool-free image read', async (_name, base, bypass) => {
   const child = makeChild();
   spawn.mockReturnValueOnce(child);

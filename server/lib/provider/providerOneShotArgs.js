@@ -107,10 +107,11 @@ export function isToolFreeOneShotProvider(provider) {
 
 /**
  * A one-shot over untrusted text that must look at a staged image file (#15576).
- * Vendors that read images with a file tool (claude, grok) keep only that read
- * tool; codex attaches with `-i` under its read-only sandbox; an API provider
- * sends the image inline. Returns null when the vendor has no such posture, so
- * the caller fails closed rather than running with every tool on.
+ * Vendors that read images with a file tool (claude, grok, agy) keep only read
+ * access to the staged dir (denying writes, commands, MCP and network); codex
+ * attaches with `-i` under its read-only sandbox; an API provider sends the
+ * image inline. Returns null when the vendor has no such posture, so the caller
+ * fails closed rather than running with every tool on.
  *
  * @param {object} provider - provider record (type, command)
  * @param {string[]} [args] - the built vision argv

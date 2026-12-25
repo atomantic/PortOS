@@ -24,8 +24,9 @@ const isReadToolVisionReviewer = (provider) => provider?.type === 'cli' && !isCo
   && isVisionCapableCliProvider(provider) && isAuthoringOneShotProvider(provider) && canReadImagesOneShot(provider);
 /**
  * A vision-capable CLI that can show a staged image with no host authority (#15576, #21495): the hub's
- * `toolFree` argv keeps only the vendor's read tool or its read-only sandbox. A vendor with no such
- * posture (agy/antigravity, opencode, ...) is refused rather than run with its tools on.
+ * `toolFree` argv keeps only the vendor's read tool (Claude, Grok, Antigravity) or its read-only
+ * sandbox (Codex). A vendor with no such posture (opencode, kimi, ...) is refused rather than run
+ * with its tools on.
  */
 export const canShowImagesToolFree = (provider) => provider?.type === 'cli' && isVisionCapableCliProvider(provider) && canReadImagesOneShot(provider);
 export const canReviewImages = (provider) => (provider?.type === 'api' && isToolFreeOneShotProvider(provider))

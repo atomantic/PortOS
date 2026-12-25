@@ -147,7 +147,7 @@ export async function executeProviderRunOnce({
       && !isVisionCapableCliProvider(provider)
       && !isVisionCapableCodexTuiProvider(provider)) {
     throw new ServerError(
-      'The selected provider cannot receive image attachments. Choose Codex, Claude Code, or a vision API provider.',
+      'The selected provider cannot receive image attachments. Choose Codex, Claude Code, Grok, Antigravity, or a vision API provider.',
       { status: 422, code: 'VISION_PROVIDER_UNSUPPORTED' },
     );
   }

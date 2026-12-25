@@ -334,11 +334,58 @@ describe('promptFromMedia', () => {
     })).rejects.toMatchObject({ code: 'NOT_VISION_CAPABLE', status: 400 });
   });
 
-  it('refuses an agy CLI (no tool-free image-read mode) without running it', async () => {
-    providers.getProviderById.mockResolvedValue({ id: 'agy', name: 'Antigravity', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'], enabled: true });
-    await expect(promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: 'agy' }))
-      .rejects.toMatchObject({ code: 'NOT_VISION_CAPABLE', status: 400 });
-    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+  it('runs an agy CLI through the tool-free hub for image and video media', async () => {
+    const agyProvider = { id: 'antigravity-cli', name: 'Antigravity CLI', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'], enabled: true };
+    providers.getProviderById.mockResolvedValue(agyProvider);
+    fileUtils.resolveGalleryImage.mockReturnValueOnce('/mock/images/still.png');
+    promptRunner.runPromptThroughProvider.mockResolvedValueOnce({
+      text: JSON.stringify({ imagePrompt: 'golden light over coastal cliffs', imageNegativePrompt: '', rationale: 'Warm light.' }),
+      model: 'gemini-4-neon-medium',
+    });
+
+    const imageResult = await promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: 'antigravity-cli', model: 'gemini-4-neon-medium' });
+    expect(imageResult.imagePrompt).toContain('coastal cliffs');
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+      provider: agyProvider,
+      screenshots: ['/mock/images/still.png'],
+      toolFree: true,
+      allowFallback: false,
+    }));
+
+    ffmpeg.extractEvaluationFrames.mockResolvedValueOnce(['frame-1.jpg', 'frame-2.jpg']);
+    promptRunner.runPromptThroughProvider.mockResolvedValueOnce({
+      text: JSON.stringify({ videoPrompt: 'slow dolly across foggy pines', videoNegativePrompt: '', rationale: 'Steady motion.' }),
+      model: 'gemini-4-neon-medium',
+    });
+
+    const videoResult = await promptFromMedia({ sourceKind: 'video', filename: 'clip.mp4', targets: ['video'], providerId: 'antigravity-cli', model: 'gemini-4-neon-medium' });
+    expect(videoResult.mediaKind).toBe('video');
+    expect(videoResult.videoPrompt).toContain('foggy pines');
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenLastCalledWith(expect.objectContaining({
+      provider: agyProvider,
+      screenshots: ['/mock/video-thumbnails/frame-1.jpg', '/mock/video-thumbnails/frame-2.jpg'],
+      toolFree: true,
+      allowFallback: false,
+    }));
+  });
+
+  it('runs a grok CLI through the tool-free hub for image media', async () => {
+    const grokProvider = { id: 'grok-cli', name: 'Grok Build CLI', type: 'cli', command: 'grok', args: [], enabled: true };
+    providers.getProviderById.mockResolvedValue(grokProvider);
+    fileUtils.resolveGalleryImage.mockReturnValueOnce('/mock/images/still.png');
+    promptRunner.runPromptThroughProvider.mockResolvedValueOnce({
+      text: JSON.stringify({ imagePrompt: 'neon rain across wet asphalt', imageNegativePrompt: '', rationale: 'High-contrast glow.' }),
+      model: 'grok-4.7',
+    });
+
+    const result = await promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: 'grok-cli', model: 'grok-4.7' });
+    expect(result.imagePrompt).toContain('wet asphalt');
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+      provider: grokProvider,
+      screenshots: ['/mock/images/still.png'],
+      toolFree: true,
+      allowFallback: false,
+    }));
   });
 
   it('404s a missing provider instead of silently swapping', async () => {

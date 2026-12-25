@@ -460,10 +460,24 @@ describe('Vision Test Service', () => {
       expect(runPromptThroughProvider).not.toHaveBeenCalled();
     });
 
-    it('refuses an agy CLI (no tool-free image-read mode) without running it', async () => {
-      getProviderById.mockResolvedValue({ id: 'agy', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] });
+    it('routes an agy CLI through the tool-free hub with verified host control', async () => {
+      const agy = { id: 'antigravity-cli', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] };
+      getProviderById.mockResolvedValue(agy);
+      runPromptThroughProvider.mockResolvedValue({ text: 'A blue square' });
+      const res = await describeImageDataUrlDetailed({
+        dataUrl: DATA_URL, prompt: 'caption', providerId: 'antigravity-cli', hasHostControl: async () => true,
+      });
+      expect(res.text).toBe('A blue square');
+      expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+        provider: agy, toolFree: true, allowFallback: false,
+        source: 'vision-describe', screenshots: [expect.stringContaining('vision-input.png')],
+      }));
+    });
+
+    it('refuses a CLI with no tool-free image-read mode without running it', async () => {
+      getProviderById.mockResolvedValue({ id: 'opencode', type: 'cli', command: 'opencode', args: ['run'] });
       await expect(describeImageDataUrlDetailed({
-        dataUrl: DATA_URL, prompt: 'caption', providerId: 'agy', hasHostControl: async () => true,
+        dataUrl: DATA_URL, prompt: 'caption', providerId: 'opencode', hasHostControl: async () => true,
       })).rejects.toMatchObject({ status: 400, code: 'NOT_VISION_CAPABLE' });
       expect(runPromptThroughProvider).not.toHaveBeenCalled();
     });

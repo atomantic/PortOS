@@ -1,15 +1,15 @@
 /**
- * CLI vision invocation building (codex / claude-code with vision).
+ * CLI vision invocation building (codex / claude-code / grok / agy with vision).
  *
- * CLI providers read a prompt from stdin and images from FILES. This module stages the
- * images and builds the per-provider argv; it never spawns. Every CLI vision run goes
+ * CLI providers read a prompt from stdin (or `--print` for agy) and images from FILES. This module
+ * stages the images and builds the per-provider argv; it never spawns. Every CLI vision run goes
  * through `runner.js` (via `runPromptThroughProvider` with `screenshots`), which applies the
  * hub's `toolFree` image-read posture (#15576).
  *
  * Attachment conventions (mirrors `imageGen/codex.js` for codex):
  *   - codex:  `codex exec -i <file> '<prompt>'`.
- *   - others (claude-code): the images are written into a fresh temp dir that becomes the
- *     spawn cwd, and the stdin prompt references them by basename.
+ *   - others (claude-code, grok, agy): the images are written into a fresh temp dir that becomes
+ *     the spawn cwd, and the prompt references them by basename.
  */
 
 import { rm, mkdtemp, copyFile } from 'node:fs/promises';

@@ -143,7 +143,8 @@ import {
   grokToolFreeArgs,
   grokImageReadArgs,
   piToolFreeArgs,
-  codexReadOnlyOneShotArgs
+  codexReadOnlyOneShotArgs,
+  antigravityImageReadArgs,
 } from './providerOneShotRecipes.js';
 
 /**
@@ -382,6 +383,7 @@ const ANTIGRAVITY = {
   cliArgs: antigravityCliArgs,
   preparePrompt: prepareAntigravityPrompt,
   spawnArgs: defaultSpawnArgs(antigravityCliArgs, ANTIGRAVITY_COMMAND),
+  toolFreeOneShot: { matchCommand: isAntigravityCommand, imageReadArgs: antigravityImageReadArgs },
   publicReview: {
     // Plan mode is not an explicit empty-tool contract.
     [PUBLIC_REVIEW_ACTIONS_POSTURE]: {
