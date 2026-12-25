@@ -369,6 +369,160 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     ]);
   });
 
+  it('selects client/server lint in quick pregate for client Biome config and GritQL plugin edits without running unrelated linters', () => {
+    write('scripts/run-ci-lint.js', `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync('.cache/lint-env.json', JSON.stringify({
+        mode: process.env.CI_LINT_MODE,
+        files: JSON.parse(process.env.CI_LINT_FILES || '[]'),
+      }));
+    `);
+    write('client/biome.jsonc', '{}\n');
+    write('client/lint-no-random-uuid.grit', 'language js\n');
+    git('add', '--all');
+    git('commit', '-qm', 'client lint config fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    mkdirSync(join(fixture.root, '.cache'), { recursive: true });
+
+    for (const file of ['client/biome.jsonc', 'client/lint-no-random-uuid.grit']) {
+      write(file, file.endsWith('.jsonc') ? '{ /* edited */ }\n' : 'language js // edited\n');
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check, client/server lint.');
+      expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
+        mode: 'files',
+        files: [file],
+      });
+      git('checkout', '--', file);
+    }
+  });
+
+  it('selects ruff over tracked and untracked eligible Python files in quick pregate when ruff.toml changes', () => {
+    write('scripts/run-ci-lint.js', 'export {};\n');
+    write('scripts/ml/sample.py', 'x = 1\n');
+    git('add', '--all');
+    git('commit', '-qm', 'ruff config fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    mkdirSync(join(fixture.root, '.cache'), { recursive: true });
+    write('ruff.toml', `${readFileSync(join(fixture.root, 'ruff.toml'), 'utf8')}\n# edited\n`);
+    write('scripts/ml/untracked_helper.py', 'y = 2\n');
+
+    const preload = `
+      import childProcess from 'node:child_process';
+      import { appendFileSync } from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'fixture-ruff') {
+          appendFileSync('.cache/ruff-calls', JSON.stringify([command, ...args]) + '\\n');
+          return { status: 0, stdout: 'ruff 0.17.6\\n' };
+        }
+        return spawnSync(command, args, ...options);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base], {
+      cwd: fixture.root, encoding: 'utf8', env: {
+        ...process.env, RUFF_BIN: 'fixture-ruff',
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('python lint (ruff) passed');
+    const calls = readFileSync(join(fixture.root, '.cache/ruff-calls'), 'utf8').trim().split('\n').map(JSON.parse);
+    expect(calls[0]).toEqual(['fixture-ruff', '--version']);
+    expect(calls[1].slice(0, 5)).toEqual(['fixture-ruff', 'check', '--no-cache', '--config', join(fixture.root, 'ruff.toml')]);
+    expect(calls[1]).toContain('scripts/ml/sample.py');
+    expect(calls[1]).toContain('scripts/ml/untracked_helper.py');
+
+    // When pinned ruff is unavailable, pregate reports ruff in uncovered suites instead of passing silently.
+    const missing = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base], {
+      cwd: fixture.root, encoding: 'utf8', env: { ...process.env, RUFF_BIN: '/no/such/ruff' },
+    });
+    expect(missing.status, missing.stderr).toBe(0);
+    expect(missing.stdout).toContain('CI will also run: ruff');
+    expect(missing.stdout).toContain('Not run here');
+  });
+
+  it('preserves staged lint config deletions in quick pregate while continuing to skip deleted source files', () => {
+    write('scripts/run-ci-lint.js', `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync('.cache/lint-env.json', JSON.stringify({
+        mode: process.env.CI_LINT_MODE,
+        files: JSON.parse(process.env.CI_LINT_FILES || '[]'),
+      }));
+    `);
+    write('lint-no-file-url-to-path-import-meta.grit', 'language js\n');
+    write('client/biome.jsonc', '{}\n');
+    write('client/lint-no-random-uuid.grit', 'language js\n');
+    write('client/src/Deleted.jsx', 'export default function Deleted() { return null; }\n');
+    write('server/lib/deleted.js', 'export const deleted = true;\n');
+    write('scripts/ml/sample.py', 'x = 1\n');
+    write('scripts/ml/deleted.py', 'y = 2\n');
+    git('add', '--all');
+    git('commit', '-qm', 'staged delete lint fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    mkdirSync(join(fixture.root, '.cache'), { recursive: true });
+
+    // Staged deletion of source files alone must still skip lint completely.
+    git('rm', '-q', 'client/src/Deleted.jsx', 'server/lib/deleted.js', 'scripts/ml/deleted.py');
+    const sourcesOnly = run();
+    expect(sourcesOnly.status, sourcesOnly.stderr).toBe(0);
+    expect(sourcesOnly.stdout).toContain('Pregate passed: hidden-content scan, import case check.');
+    expect(existsSync(join(fixture.root, '.cache/lint-env.json'))).toBe(false);
+
+    // Staged deletion of Biome/Grit configs must reach run-ci-lint while keeping deleted sources out.
+    for (const configFile of [
+      'lint-no-file-url-to-path-import-meta.grit',
+      'client/biome.jsonc',
+      'client/lint-no-random-uuid.grit',
+    ]) {
+      git('rm', '-q', configFile);
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check, client/server lint.');
+      expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
+        mode: 'files',
+        files: [configFile],
+      });
+      git('reset', '-q', 'HEAD', '--', configFile);
+      git('checkout', '--', configFile);
+    }
+
+    // Staged deletion of ruff.toml must reach ruff (or report it uncovered when absent) without deleted .py files.
+    git('rm', '-q', 'ruff.toml');
+    const preload = `
+      import childProcess from 'node:child_process';
+      import { appendFileSync } from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'fixture-ruff') {
+          appendFileSync('.cache/ruff-delete-calls', JSON.stringify([command, ...args]) + '\\n');
+          return { status: 0, stdout: 'ruff 0.17.6\\n' };
+        }
+        return spawnSync(command, args, ...options);
+      };
+      syncBuiltinESMExports();
+    `;
+    const ruffDeleted = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base], {
+      cwd: fixture.root, encoding: 'utf8', env: {
+        ...process.env, RUFF_BIN: 'fixture-ruff',
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+      },
+    });
+    expect(ruffDeleted.status, ruffDeleted.stderr).toBe(0);
+    expect(ruffDeleted.stdout).toContain('python lint (ruff) passed');
+    expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
+      mode: 'files',
+      files: ['ruff.toml'],
+    });
+    const ruffCalls = readFileSync(join(fixture.root, '.cache/ruff-delete-calls'), 'utf8').trim().split('\n').map(JSON.parse);
+    expect(ruffCalls[0]).toEqual(['fixture-ruff', '--version']);
+    expect(ruffCalls[1]).toContain('scripts/ml/sample.py');
+    expect(ruffCalls[1]).not.toContain('scripts/ml/deleted.py');
+  });
+
   it.each(['committed', 'staged', 'unstaged', 'untracked'])(
     'rejects %s hidden content without changing files or staging state', (state) => {
       const path = state === 'untracked' ? 'docs/untracked note.md' : trackedPath;

@@ -1,11 +1,15 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildCiTestPlan } from '../ci-test-plan.js';
+import { touchesClientLintConfig, touchesLintConfig } from '../run-ci-lint.js';
+import { FULL_TRIGGER_RULES } from './ciPlanRiskRules.js';
 import {
   EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH, getAlwaysRunTests,
-  sourceReferencePattern,
+  isLintConfig, isLintSurface, sourceReferencePattern,
 } from './ciPlanRules.js';
+import { pythonLintSelected, shellLintSelected, workflowLintSelected } from './pregateStages.js';
+import { touchesRuffConfig } from './ruff.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
@@ -186,6 +190,93 @@ describe('lint', () => {
     'client/dist/index.js', 'client/node_modules/pkg/index.js', 'shell/ghostty.sh', 'docs/README.md',
   ])('leaves %s alone', (path) => {
     expect(planFor([path]).lint).toEqual({ mode: 'skip', files: [] });
+  });
+
+  it('keeps every lint config in FULL_TRIGGER_RULES aligned with isLintSurface and its owning linter selectors', () => {
+    const lintRule = FULL_TRIGGER_RULES.find(({ reason }) => reason === 'lint configuration changed');
+    expect(lintRule).toBeDefined();
+
+    const realLintConfigs = [
+      'biome.jsonc',
+      'biome.rules.jsonc',
+      'client/biome.jsonc',
+      'client/lint-no-global-shadow.grit',
+      'client/lint-no-random-uuid.grit',
+      'client/lint-no-raw-react-lazy.grit',
+      'client/lint-no-raw-web-storage.grit',
+      'client/lint-no-textarea-max-length.grit',
+      'client/lint-no-view-interval.grit',
+      'client/lint-react-legacy-apis.grit',
+      'client/lint-use-shared-number-formatters.grit',
+      'client/lint-use-shared-progress-bar.grit',
+      'lint-no-file-url-to-path-import-meta.grit',
+      'lint-no-raw-pm2-jlist.grit',
+      'ruff.toml',
+      'server/biome.jsonc',
+      'server/lint-glab-list-flags.grit',
+      'server/lint-pg-json.grit',
+      'server/lint-promise-tail.grit',
+    ];
+    for (const path of realLintConfigs) expect(existsSync(join(REPO_ROOT, path)), path).toBe(true);
+
+    // Cover both every real lint config and synthetic paths for each branch of FULL_TRIGGER_RULES.
+    const candidates = [
+      ...realLintConfigs,
+      'client/custom-rule.grit',
+      'lint-custom-root.grit',
+      'server/lint-custom-server.grit',
+    ];
+
+    for (const path of candidates) {
+      expect(lintRule.re.test(path), path).toBe(true);
+      expect(isLintConfig(path), path).toBe(true);
+      expect(isLintSurface(path), path).toBe(true);
+
+      const filesPlan = { lint: { mode: 'files', files: [path] }, shellLint: false };
+      const selectsClient = touchesClientLintConfig([path]);
+      const selectsServer = touchesLintConfig([path]);
+      const selectsRuff = pythonLintSelected(filesPlan);
+
+      // Every lint config triggers at least one owning linter and never triggers workflow/shell linters.
+      expect(selectsClient || selectsServer || selectsRuff, path).toBe(true);
+      expect(workflowLintSelected(filesPlan), path).toBe(false);
+      expect(shellLintSelected(filesPlan), path).toBe(false);
+
+      if (path === 'ruff.toml') {
+        expect(selectsRuff, path).toBe(true);
+        expect(touchesRuffConfig([path]), path).toBe(true);
+        expect(selectsClient, path).toBe(false);
+        expect(selectsServer, path).toBe(false);
+      } else if (path.startsWith('client/')) {
+        expect(selectsClient, path).toBe(true);
+        expect(selectsServer, path).toBe(false);
+        expect(selectsRuff, path).toBe(false);
+      } else if (path === 'biome.rules.jsonc' || /^lint-[^/]+\.grit$/.test(path)) {
+        expect(selectsClient, path).toBe(true);
+        expect(selectsServer, path).toBe(true);
+        expect(selectsRuff, path).toBe(false);
+      } else {
+        expect(selectsServer, path).toBe(true);
+        expect(selectsClient, path).toBe(false);
+        expect(selectsRuff, path).toBe(false);
+      }
+    }
+
+    // Every shared config or GritQL plugin referenced from client/biome.jsonc must expand client lint.
+    const clientBiome = readFileSync(join(REPO_ROOT, 'client/biome.jsonc'), 'utf8');
+    const sharedRefs = [...clientBiome.matchAll(/"\.\.\/([^"]+\.(?:jsonc|grit))"/g)].map((match) => match[1]);
+    expect(sharedRefs).toEqual(expect.arrayContaining(['biome.rules.jsonc', 'lint-no-file-url-to-path-import-meta.grit']));
+    for (const ref of sharedRefs) {
+      expect(isLintConfig(ref), ref).toBe(true);
+      expect(isLintSurface(ref), ref).toBe(true);
+      expect(touchesClientLintConfig([ref]), ref).toBe(true);
+      expect(touchesLintConfig([ref]), ref).toBe(true);
+    }
+
+    // Source files are lintable targets, not lint configs (deleted sources must stay skipped).
+    for (const source of ['client/src/pages/Sample.jsx', 'server/lib/sample.js', 'scripts/ml/_runner_common.py', '.github/workflows/ci.yml']) {
+      expect(isLintConfig(source), source).toBe(false);
+    }
   });
 });
 

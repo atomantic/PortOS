@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   PYTHON_FILE_RE,
+  RUFF_CONFIG_RE,
   RUFF_SHA256_LINUX_AMD64,
   RUFF_VERSION,
   parseRuffVersion,
   probeRuff,
   selectPythonFiles,
+  touchesRuffConfig,
 } from './lib/ruff.js';
 import { archiveName, archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installRuff, verifySha256 } from './install-ruff.js';
 import { allPythonFiles, resolveTargets } from './run-ruff.js';
@@ -184,6 +186,30 @@ describe('Python file selection', () => {
         ]),
       },
     })).toEqual(['server/services/rigging/autoSkinWorker.py']);
+
+    expect(RUFF_CONFIG_RE.test('ruff.toml')).toBe(true);
+    expect(RUFF_CONFIG_RE.test('server/ruff.toml')).toBe(false);
+    expect(touchesRuffConfig(['ruff.toml'])).toBe(true);
+    expect(touchesRuffConfig(['scripts/ml/_runner_common.py'])).toBe(false);
+    expect(resolveTargets({
+      env: {
+        CI_LINT_MODE: 'files',
+        CI_LINT_FILES: JSON.stringify(['ruff.toml']),
+      },
+    })).toEqual(allPythonFiles());
+
+    const untracked = 'scripts/ml/untracked_preview.py';
+    expect(resolveTargets({
+      env: {
+        CI_LINT_MODE: 'files',
+        CI_LINT_FILES: JSON.stringify([
+          'ruff.toml',
+          untracked,
+          'scripts/ml/_runner_common.py',
+          'scripts/fixtures/ruff/undefined-name.py',
+        ]),
+      },
+    })).toEqual([...new Set([...allPythonFiles(), untracked])].sort());
   });
 
   it('takes explicit positional paths relative to cwd for the known-bad fixture proof', () => {

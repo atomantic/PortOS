@@ -5,7 +5,7 @@ import { MACOS_NATIVE_TESTS } from './ciPlanRules.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
 import { probeShellcheck, selectShellFiles } from './shellcheck.js';
-import { RUFF_VERSION, probeRuff, selectPythonFiles } from './ruff.js';
+import { RUFF_VERSION, probeRuff, selectPythonFiles, touchesRuffConfig } from './ruff.js';
 import { resolveTestChrome } from './testChrome.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { runStage } from './pregateProcessGroup.js';
@@ -96,9 +96,10 @@ export function shellLintSelected(plan) {
     || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0));
 }
 
-/** Does the plan lint any eligible Python file? A full plan lints them all. */
+/** Does the plan lint any eligible Python file or Ruff config? A full plan lints them all. */
 export function pythonLintSelected(plan) {
-  return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectPythonFiles(plan.lint.files).length > 0);
+  return plan.lint.mode === 'full'
+    || (plan.lint.mode === 'files' && (selectPythonFiles(plan.lint.files).length > 0 || touchesRuffConfig(plan.lint.files)));
 }
 
 /** The command that runs exactly these client suites from the client workspace. */

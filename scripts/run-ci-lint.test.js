@@ -15,6 +15,7 @@ import {
   selectClientFiles,
   selectServerFiles,
   selectSharedFiles,
+  touchesClientLintConfig,
   touchesLintConfig,
 } from './run-ci-lint.js';
 
@@ -137,7 +138,7 @@ describe('CI lint runner', () => {
     expect(buildLintArgs({ mode: 'full' })).toEqual(['lint', '--error-on-warnings', '.']);
   });
 
-  it('lints only the changed files in files mode, tolerating unmatched paths', () => {
+  it('lints only the changed files in files mode, tolerating unmatched paths, unless client lint config changed', () => {
     expect(buildLintArgs({
       mode: 'files',
       clientFiles: ['src/pages/Dashboard.jsx', 'src/lib/uuid.js'],
@@ -148,6 +149,11 @@ describe('CI lint runner', () => {
       'src/pages/Dashboard.jsx',
       'src/lib/uuid.js',
     ]);
+    expect(buildLintArgs({
+      mode: 'files',
+      clientFiles: ['src/pages/Dashboard.jsx'],
+      configChanged: true,
+    })).toEqual(['lint', '--error-on-warnings', '.']);
   });
 
   it('keeps client/src, client/public, client/test JavaScript and owned root client/*.js, stripping the workspace prefix', () => {
@@ -238,7 +244,16 @@ describe('CI lint runner', () => {
     ]) {
       expect(touchesLintConfig([cfg]), cfg).toBe(true);
     }
-    expect(touchesLintConfig(['server/services/a.js', 'scripts/a.js', 'client/biome.jsonc'])).toBe(false);
+    for (const cfg of [
+      'client/biome.jsonc',
+      'client/lint-no-random-uuid.grit',
+      'biome.rules.jsonc',
+      'lint-no-file-url-to-path-import-meta.grit',
+    ]) {
+      expect(touchesClientLintConfig([cfg]), cfg).toBe(true);
+    }
+    expect(touchesClientLintConfig(['client/src/App.jsx', 'server/biome.jsonc', 'server/lint-pg-json.grit', 'biome.jsonc', 'ruff.toml'])).toBe(false);
+    expect(touchesLintConfig(['server/services/a.js', 'scripts/a.js', 'client/biome.jsonc', 'client/lint-no-random-uuid.grit'])).toBe(false);
 
     expect(buildServerLintArgs({ mode: 'files', serverFiles: ['services/a.js'] })).toEqual([
       'lint', '--error-on-warnings', '--max-diagnostics=20', '--no-errors-on-unmatched', 'services/a.js',
@@ -300,6 +315,29 @@ describe('CI lint runner', () => {
         `shared:${JSON.stringify(SHARED_LINT_ARGS)}`,
         'Running runtime lint fixtures.',
       ]);
+
+      for (const clientCfg of ['client/biome.jsonc', 'client/lint-no-random-uuid.grit']) {
+        const clientConfigEdit = run([clientCfg]);
+        expect(clientConfigEdit.status, clientConfigEdit.stderr).toBe(0);
+        expect(stdoutLines(clientConfigEdit.stdout), clientCfg).toEqual([
+          'Running client lint (whole tree).',
+          'client:["lint","--error-on-warnings","."]',
+        ]);
+      }
+
+      for (const sharedCfg of ['biome.rules.jsonc', 'lint-no-file-url-to-path-import-meta.grit']) {
+        const sharedConfigEdit = run([sharedCfg]);
+        expect(sharedConfigEdit.status, sharedConfigEdit.stderr).toBe(0);
+        expect(stdoutLines(sharedConfigEdit.stdout), sharedCfg).toEqual([
+          'Running client lint (whole tree).',
+          'client:["lint","--error-on-warnings","."]',
+          'Running server lint (whole tree).',
+          `server:${JSON.stringify(SERVER_LINT_ARGS)}`,
+          'Running scripts, lib, autofixer, and browser lint.',
+          `shared:${JSON.stringify(SHARED_LINT_ARGS)}`,
+          'Running runtime lint fixtures.',
+        ]);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

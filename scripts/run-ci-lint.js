@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
+  CLIENT_LINT_CONFIG_RE,
   CLIENT_LINT_RE,
   SERVER_LINT_CONFIG_RE,
   SERVER_LINT_FILE_RE,
@@ -49,6 +50,11 @@ export function selectSharedFiles(repoFiles) {
   return repoFiles.filter((path) => SHARED_LINT_FILE_RE.test(path));
 }
 
+/** True when a changed-file list touches a client or shared Biome config or GritQL plugin. */
+export function touchesClientLintConfig(repoFiles) {
+  return repoFiles.some((path) => CLIENT_LINT_CONFIG_RE.test(path));
+}
+
 /** True when a changed-file list touches a server or repo-root Biome config or GritQL plugin. */
 export function touchesLintConfig(repoFiles) {
   return repoFiles.some((path) => SERVER_LINT_CONFIG_RE.test(path));
@@ -63,12 +69,12 @@ export const SERVER_LINT_ARGS = [...SERVER_LINT_BASE, '.'];
 export const SHARED_LINT_ARGS = [...SERVER_LINT_BASE, 'scripts', 'lib', 'autofixer', 'browser', 'ecosystem.config.cjs'];
 
 /** Build the Biome argv for a client lint run. Pure, so the CI matrix is testable. */
-export function buildLintArgs({ mode, clientFiles = [] }) {
+export function buildLintArgs({ mode, clientFiles = [], configChanged = false }) {
   // `--error-on-warnings` holds the client's documented lint policy: every rule is
   // 'error' or off, never 'warn'. Biome defaults many rules to warn, so a rule
   // added later without an explicit severity would otherwise slip through CI.
   const base = ['lint', '--error-on-warnings'];
-  if (mode === 'full') return [...base, '.'];
+  if (mode === 'full' || configChanged) return [...base, '.'];
   // The CI plan excludes deleted paths. A remaining path can still be excluded
   // by biome.jsonc's `files.includes`, which can leave Biome with no files.
   return [...base, '--no-errors-on-unmatched', ...clientFiles];
@@ -113,9 +119,11 @@ async function main() {
   const clientFiles = selectClientFiles(repoFiles);
   const serverFiles = selectServerFiles(repoFiles);
   const sharedFiles = selectSharedFiles(repoFiles);
+  const clientConfigChanged = touchesClientLintConfig(repoFiles);
   const configChanged = touchesLintConfig(repoFiles);
+  const fullClientTree = mode === 'full' || clientConfigChanged;
   const fullServerTree = mode === 'full' || configChanged;
-  const lintClient = mode === 'full' || clientFiles.length > 0;
+  const lintClient = fullClientTree || clientFiles.length > 0;
   const lintServer = fullServerTree || serverFiles.length > 0;
   const lintShared = fullServerTree || sharedFiles.length > 0;
   const lintRuntimeFixtures = fullServerTree || repoFiles.includes(RUNTIME_LINT_FIXTURE);
@@ -134,10 +142,12 @@ async function main() {
 
   const checks = [];
   if (lintClient) {
-    const scope = mode === 'files' ? ` (${clientFiles.length} file(s))` : '';
+    const heading = fullClientTree
+      ? (mode === 'full' ? 'Running client lint in full mode.' : 'Running client lint (whole tree).')
+      : `Running client lint in files mode (${clientFiles.length} file(s)).`;
     checks.push({
-      heading: `Running client lint in ${mode} mode${scope}.`,
-      result: runBiome(buildLintArgs({ mode, clientFiles }), join(repoRoot, 'client')),
+      heading,
+      result: runBiome(buildLintArgs({ mode, clientFiles, configChanged: clientConfigChanged }), join(repoRoot, 'client')),
     });
   }
   if (lintServer) {
