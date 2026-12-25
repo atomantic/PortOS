@@ -133,6 +133,7 @@ export default function VoiceStudio() {
         characterId={characterId}
         character={character}
         putProfile={putProfile}
+        onProfileChanged={profile => { detail.updateData(profile); putProfile(); }}
       />
     );
   } else if (!selected && !library.loading && !library.error) {

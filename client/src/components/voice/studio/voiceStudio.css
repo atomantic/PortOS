@@ -25,6 +25,32 @@
   color: rgb(var(--port-text));
   font-size: 0.875rem;
   line-height: 1.25rem;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.voice-studio .vs-field:focus {
+  outline: none;
+  border-color: var(--vs-ink);
+  box-shadow: 0 0 0 1px rgb(var(--port-accent) / 0.25);
+}
+
+.voice-studio .vs-mod-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.5rem;
+  border: 1px solid rgb(var(--port-accent) / 0.35);
+  border-radius: 9999px;
+  background: rgb(var(--port-accent) / 0.1);
+  color: rgb(var(--port-text));
+  font-size: 0.7rem;
+  line-height: 1.2;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.voice-studio .vs-mod-chip:hover:not(:disabled) {
+  border-color: rgb(var(--port-accent) / 0.7);
+  background: rgb(var(--port-accent) / 0.18);
 }
 
 .voice-studio .vs-source,
@@ -104,6 +130,7 @@
   .voice-studio .vs-field { font-size: 1rem; }
   .voice-studio .port-studio-btn { min-width: 2.75rem; }
   .voice-studio .vs-fader input { height: 2.75rem; }
+  .voice-studio .vs-mod-chip { min-height: 2.75rem; padding-inline: 0.75rem; }
 }
 
 .voice-studio .port-dock-layer .vs-narrow {

@@ -255,6 +255,10 @@ export const profileIdParamsSchema = z.object({
   id: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,79}$/),
 }).strict();
 
+export const voiceProfilePatchSchema = z.object({
+  label: z.string().trim().min(1).max(160),
+}).strict();
+
 export const studioDesignSchema = z.object({
   label: z.string().trim().min(1).max(160),
   instructions: z.string().trim().min(1).max(2000),

@@ -16,7 +16,7 @@ import { loadSample } from '../components/voice/studio/sampleAudio';
 import { NEUTRAL_VOICE } from '../../../server/lib/voice/sampleControls.js';
 vi.mock('../services/apiVoice', () => ({
   listStudioVoices: vi.fn(), getStudioVoice: vi.fn(), getVoiceStudioStatus: vi.fn(), setupVoiceStudio: vi.fn(), cancelVoiceStudioSetup: vi.fn(), unloadVoiceStudio: vi.fn(),
-  designStudioVoice: vi.fn(), assignStudioVoice: vi.fn(),
+  designStudioVoice: vi.fn(), assignStudioVoice: vi.fn(), renameStudioVoice: vi.fn(), renameSampleOutput: vi.fn(),
 }));
 vi.mock('../services/apiUniverseBuilder', () => ({ listUniverseNames: vi.fn().mockResolvedValue([{ id: 'u1', name: 'Example Universe' }]), getUniverse: vi.fn() }));
 vi.mock('../components/ui/Toast');
@@ -69,6 +69,66 @@ describe('Voice Studio', () => {
     expect(await screen.findByLabelText('Voice preview')).toBeInTheDocument();
     expect(api.designStudioVoice).toHaveBeenCalledWith(expect.objectContaining({ pitchSemitones: -3, instructions: 'Warm alto' }), { silent: true });
     expect(api.assignStudioVoice).not.toHaveBeenCalled();
+  });
+  it('renames a saved sample voice and its saved output take directly in the studio', async () => {
+    const sampleProfile = {
+      id: 'sample-1',
+      label: 'Microphone take',
+      library: true,
+      engine: 'sample',
+      approval: { status: 'approved' },
+      sample: {
+        frames: 4800,
+        outputs: [{ id: 'out-1', label: 'Adam', frames: 4800, start: 0, end: 4800, settings: { ...NEUTRAL_VOICE } }],
+      },
+    };
+    const renamedProfile = { ...sampleProfile, label: 'Adam' };
+    const renamedOutputProfile = {
+      ...renamedProfile,
+      sample: {
+        ...renamedProfile.sample,
+        outputs: [{ ...sampleProfile.sample.outputs[0], label: 'Natural take' }],
+      },
+    };
+    loadSample.mockResolvedValue({
+      samples: new Float32Array([0.1, 0.2, 0.3, 0.4]),
+      baseWav: new ArrayBuffer(16),
+    });
+    api.listStudioVoices
+      .mockResolvedValueOnce({ items: [sampleProfile], total: 1, nextCursor: null })
+      .mockResolvedValueOnce({ items: [renamedProfile], total: 1, nextCursor: null })
+      .mockResolvedValue({ items: [renamedOutputProfile], total: 1, nextCursor: null });
+    api.getStudioVoice.mockResolvedValue({ profile: sampleProfile });
+    api.renameStudioVoice.mockResolvedValue({ profile: renamedProfile });
+    api.renameSampleOutput.mockResolvedValue({ profile: renamedOutputProfile });
+
+    open('/voices/sample-1');
+    const voiceName = await screen.findByLabelText('Voice name');
+    expect(voiceName).toHaveValue('Microphone take');
+
+    fireEvent.change(voiceName, { target: { value: 'Adam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(api.renameStudioVoice).toHaveBeenCalledWith('sample-1', 'Adam', { silent: true }));
+    expect(await screen.findByText(/Saving variations under/)).toHaveTextContent('Adam');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Adam' }));
+    const outputInput = screen.getByLabelText('Rename output Adam');
+    fireEvent.change(outputInput, { target: { value: 'Natural take' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name for Adam' }));
+    await waitFor(() => expect(api.renameSampleOutput).toHaveBeenCalledWith('sample-1', 'out-1', 'Natural take', { silent: true }));
+    expect(await screen.findByText('Natural take')).toBeInTheDocument();
+  });
+  it('renames a saved AuK library voice from its profile panel', async () => {
+    const renamed = { ...profile, label: 'Rocket Raccoon Prime' };
+    api.renameStudioVoice.mockResolvedValue({ profile: renamed });
+    open('/voices/voice-1');
+    const voiceName = await screen.findByLabelText('Voice name');
+    expect(voiceName).toHaveValue('Example voice');
+    fireEvent.change(voiceName, { target: { value: 'Rocket Raccoon Prime' } });
+    fireEvent.keyDown(voiceName, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(api.renameStudioVoice).toHaveBeenCalledWith('voice-1', 'Rocket Raccoon Prime', { silent: true }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save name' })).not.toBeInTheDocument());
   });
   it('shows a ready runtime without offering setup or repair', async () => {
     open('/voices');

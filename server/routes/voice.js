@@ -33,13 +33,14 @@ import {
   fineTuneJobParamsSchema,
   fineTunePromoteSchema,
   profileIdParamsSchema,
+  voiceProfilePatchSchema,
   studioDesignSchema,
   studioAssignmentSchema,
   voiceTestBodySchema,
   whisperActionSchema,
   voiceStudioProfilesQuerySchema,
 } from '../lib/voice/voiceValidation.js';
-import { studioRenderSchema, sampleCreateSchema, sampleOutputSchema, sampleOutputParamsSchema } from '../lib/voice/sampleValidation.js';
+import { studioRenderSchema, sampleCreateSchema, sampleOutputSchema, sampleOutputPatchSchema, sampleOutputParamsSchema } from '../lib/voice/sampleValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
@@ -56,6 +57,7 @@ import {
   listVoiceProfiles,
   listStudioProfiles,
   getVoiceProfileRequired,
+  renameVoiceProfile,
   parsePresetVoiceId,
   promotePresetProfile,
   createVoiceDesignCandidate,
@@ -304,6 +306,12 @@ router.get('/profiles/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(profileIdParamsSchema, req.params);
   res.json({ profile: publicProfile(await getVoiceProfileRequired(id)) });
 }));
+router.patch('/profiles/:id', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { id } = validateRequest(profileIdParamsSchema, req.params);
+  const body = validateRequest(voiceProfilePatchSchema, req.body ?? {});
+  res.json({ profile: publicProfile(await renameVoiceProfile(id, body)) });
+}));
 router.get('/studio/status', asyncHandler(async (_req, res) => {
   const { getAukStatus } = await import('../services/voice/aukRuntime.js');
   res.json(await getAukStatus());
@@ -355,6 +363,13 @@ router.post('/profiles/:id/outputs', asyncHandler(async (req, res) => {
   const body = validateRequest(sampleOutputSchema, req.body);
   const { addSampleOutput } = await import('../services/voice/studioSamples.js');
   res.status(201).json({ profile: publicProfile(await addSampleOutput(id, body)) });
+}));
+router.patch('/profiles/:id/outputs/:outputId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { id, outputId } = validateRequest(sampleOutputParamsSchema, req.params);
+  const body = validateRequest(sampleOutputPatchSchema, req.body ?? {});
+  const { renameSampleOutput } = await import('../services/voice/studioSamples.js');
+  res.json({ profile: publicProfile(await renameSampleOutput(id, outputId, body)) });
 }));
 router.delete('/profiles/:id/outputs/:outputId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

@@ -249,6 +249,39 @@ export async function getVoiceProfileRequired(id) {
 }
 
 /**
+ * Rename any stored voice profile (sample project, library voice, or character snapshot) atomically.
+ */
+export async function renameVoiceProfile(id, { label } = {}) {
+  const profileId = trimTo(id, 80);
+  if (!PROFILE_ID_RE.test(profileId)) {
+    throw new ServerError('Voice profile not found', { status: 404, code: 'VOICE_PROFILE_NOT_FOUND' });
+  }
+  const cleanLabel = trimTo(label, MAX_LABEL);
+  if (!cleanLabel) {
+    throw new ServerError('Voice name is required', { status: 400, code: 'VOICE_PROFILE_INVALID_LABEL' });
+  }
+  return queueVoiceProfileLifecycle(profileId, () => withTransaction(async (client) => {
+    const { rows } = await client.query('SELECT data FROM voice_profiles WHERE id = $1 FOR UPDATE', [profileId]);
+    const current = sanitizeVoiceProfile(rows[0]?.data);
+    if (!current) {
+      throw new ServerError('Voice profile not found', { status: 404, code: 'VOICE_PROFILE_NOT_FOUND' });
+    }
+    if (current.label === cleanLabel) return current;
+    const next = sanitizeVoiceProfile({
+      ...current,
+      label: cleanLabel,
+      version: current.version + 1,
+      updatedAt: timestamp(),
+    });
+    await client.query(
+      'UPDATE voice_profiles SET data = $2::jsonb, updated_at = $3 WHERE id = $1',
+      [profileId, toPgJson(next), next.updatedAt],
+    );
+    return next;
+  }));
+}
+
+/**
  * Withdraw a profile and the Voice Studio copies that name it as their origin.
  * Rendered dialogue audio already shipped in projects lives elsewhere.
  */

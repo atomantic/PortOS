@@ -2,7 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { NEUTRAL_VOICE, MAX_SAMPLE_SECONDS } from '../../../../../server/lib/voice/sampleControls.js';
-import { addSampleOutput, createSampleVoice, deleteSampleOutput, deleteVoiceProfile, renderStudioBase } from '../../../services/apiVoice';
+import {
+  addSampleOutput,
+  createSampleVoice,
+  deleteSampleOutput,
+  deleteVoiceProfile,
+  renameSampleOutput,
+  renameStudioVoice,
+  renderStudioBase,
+} from '../../../services/apiVoice';
 import useMounted from '../../../hooks/useMounted';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import useMicTake from '../../music/useMicTake';
@@ -12,6 +20,7 @@ import useVoiceRender from './useVoiceRender';
 
 const MIC = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 const options = { silent: true };
+const hydrateSettings = raw => ({ ...NEUTRAL_VOICE, ...raw });
 
 function createInitialDraft(initialGenerator, reference) {
   return {
@@ -37,6 +46,7 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
   const patch = fields => setDraft(current => ({ ...current, ...fields }));
   const [generator, setGenerator] = useState(initialGenerator);
   const [name, setName] = useState(reference?.label || '');
+  const syncedLabelRef = useRef(reference?.label || '');
   const [range, setRange] = useState({ start: 0, end: 0 });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -51,12 +61,21 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
     setRecording(null);
     setDraft(createInitialDraft(initialGenerator, reference));
     setGenerator(initialGenerator);
-    setName(reference?.label || '');
+    const nextLabel = reference?.label || '';
+    syncedLabelRef.current = nextLabel;
+    setName(nextLabel);
     setRange({ start: 0, end: 0 });
     setBusy('');
     setError('');
     setAttempt(0);
   }, [sessionKey, initialGenerator, reference]);
+  useEffect(() => {
+    const incoming = reference?.label || '';
+    if (!reference || incoming === syncedLabelRef.current) return;
+    const previous = syncedLabelRef.current;
+    syncedLabelRef.current = incoming;
+    setName(current => (current === previous ? incoming : current));
+  }, [reference?.id, reference?.label, reference]);
   useEffect(() => () => {
     importControllerRef.current?.abort();
     importControllerRef.current = null;
@@ -127,7 +146,7 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
   }
   const initial = profile?.sample?.outputs?.[0];
   const take = useBaseTake(reference, initial, generator, sessionKey);
-  const [settings, setSettings] = useState(() => initial?.settings ?? recipe?.settings ?? NEUTRAL_VOICE);
+  const [settings, setSettings] = useState(() => hydrateSettings(initial?.settings ?? recipe?.settings));
   const [label, setLabel] = useState('');
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -137,7 +156,7 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
   useEffect(() => {
     if (prevSessionKey.current === sessionKey) return;
     prevSessionKey.current = sessionKey;
-    setSettings(initial?.settings ?? recipe?.settings ?? NEUTRAL_VOICE);
+    setSettings(hydrateSettings(initial?.settings ?? recipe?.settings));
     setLabel('');
     setDirty(false);
     setSaved(false);
@@ -152,9 +171,9 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
   const outputs = profile?.sample?.outputs ?? [];
   const outputName = label.trim() || `Take ${outputs.length + 1}`;
 
-  const change = next => { setSettings(next); setDirty(true); };
+  const change = next => { setSettings(hydrateSettings(next)); setDirty(true); };
   const recall = output => {
-    setSettings(output.settings);
+    setSettings(hydrateSettings(output.settings));
     take.setRange({ start: output.start, end: output.end });
     setDirty(false);
     setLabel('');
@@ -176,8 +195,10 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
       if (action === 'delete') onDeleted();
       else if (profile) onChanged(result.profile);
       else onCreated(result.profile);
+      return result?.profile;
     } catch (err) {
       if (mounted.current && generationRef.current === gen) setError(err.message);
+      return null;
     } finally {
       if (lockRef.current === gen) lockRef.current = null;
       if (mounted.current && generationRef.current === gen) setBusy('');
@@ -192,9 +213,33 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
         output, from: reference?.id, generator: take.generator }, options);
     });
   };
-  return { take, settings, render, label, outputName, outputs, guard, busy, error, change, save, recall,
+  const renameVoice = nextName => {
+    const clean = (nextName ?? take.name).trim();
+    if (!profile) {
+      take.setName(nextName ?? '');
+      return Promise.resolve(null);
+    }
+    if (!clean) {
+      take.setName(profile.label || '');
+      return Promise.resolve(null);
+    }
+    take.setName(clean);
+    if (clean === (profile.label || '')) return Promise.resolve(profile);
+    return mutate('rename', () => renameStudioVoice(profile.id, clean, options));
+  };
+  const renameOutput = (outputId, nextLabel) => {
+    const clean = nextLabel.trim();
+    if (!profile || !clean) return Promise.resolve(null);
+    const existing = outputs.find(item => item.id === outputId);
+    if (!existing || existing.label === clean) return Promise.resolve(profile);
+    return mutate('rename-output', () => renameSampleOutput(profile.id, outputId, clean, options));
+  };
+  return {
+    take, settings, render, label, outputName, outputs, guard, busy, error,
+    change, save, recall, renameVoice, renameOutput,
     changeLabel: value => { setLabel(value); setDirty(true); },
     trim: range => { take.setRange(range); setDirty(true); },
     remove: id => mutate('remove', () => deleteSampleOutput(profile.id, id, options)),
-    deleteVoice: () => mutate('delete', () => deleteVoiceProfile(profile.id, options)) };
+    deleteVoice: () => mutate('delete', () => deleteVoiceProfile(profile.id, options)),
+  };
 }

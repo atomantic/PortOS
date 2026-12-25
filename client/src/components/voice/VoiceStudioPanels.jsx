@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AudioLines, Loader2, ArrowLeft, Check, SlidersHorizontal } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
@@ -9,8 +9,16 @@ import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useMounted from '../../hooks/useMounted';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
+import { commitOnEnter } from '../../lib/a11yKeyboard';
 import { listVoiceDesigns } from '../../services/apiCatalog';
-import { setupVoiceStudio, cancelVoiceStudioSetup, unloadVoiceStudio, designStudioVoice, assignStudioVoice } from '../../services/apiVoice';
+import {
+  setupVoiceStudio,
+  cancelVoiceStudioSetup,
+  unloadVoiceStudio,
+  designStudioVoice,
+  assignStudioVoice,
+  renameStudioVoice,
+} from '../../services/apiVoice';
 import { formatCount } from '../../lib/formatters';
 
 const DESCRIPTION_LIMIT = 2000;
@@ -187,14 +195,31 @@ function VoiceAssignment({ profile, universeId, character, onAssigned }) {
 
 export function VoiceLibraryPanel({ library, profileId, context, onPick, docked }) {
   const profiles = library.items;
+  const [filter, setFilter] = useState('');
+  const needle = filter.trim().toLowerCase();
+  const visible = needle
+    ? profiles.filter(profile => `${profile.label || ''} ${profile.voiceId || ''} ${profile.engine || ''}`.toLowerCase().includes(needle))
+    : profiles;
   return (
     <section aria-label="Voice library" className={docked ? 'min-w-0 space-y-2' : 'min-w-0 rounded border border-port-border p-3 space-y-2 @[760px]:col-start-1 @[760px]:row-start-1'}>
       {library.loading && <p role="status">Loading voice library…</p>}
       <h2 className="font-semibold">{docked ? 'Voices' : 'Library'} <span className="text-port-text-muted">({formatCount(library.total ?? profiles.length)})</span></h2>
+      {(profiles.length >= 4 || filter) && (
+        <input
+          type="search"
+          aria-label="Filter voices"
+          placeholder="Filter voices…"
+          value={filter}
+          maxLength={120}
+          onChange={e => setFilter(e.target.value)}
+          className="vs-field !mt-0"
+        />
+      )}
       {!library.loading && !library.error && !profiles.length && <p className="text-sm text-port-text-muted">No voices yet. Save an output or design a character voice to keep it here.</p>}
-      {profiles.map(profile => <Link key={profile.id} to={`/voices/${encodeURIComponent(profile.id)}${context}`} onClick={onPick}
+      {profiles.length > 0 && !visible.length && <p className="text-xs text-port-text-muted">No loaded voices match “{filter.trim()}”.</p>}
+      {visible.map(profile => <Link key={profile.id} to={`/voices/${encodeURIComponent(profile.id)}${context}`} onClick={onPick}
         aria-current={profile.id === profileId ? 'page' : undefined}
-        className={`block rounded border p-3 break-words ${profile.id === profileId ? 'border-port-accent bg-port-accent/10' : 'border-port-border hover:border-port-accent/50'}`}>
+        className={`block rounded border p-3 break-words transition-colors ${profile.id === profileId ? 'border-port-accent bg-port-accent/10' : 'border-port-border hover:border-port-accent/50'}`}>
         <span className="block text-sm font-medium">{profile.label || profile.voiceId}</span>
         <span className="text-xs text-port-text-muted">{profile.engine === 'sample' ? 'Sample · Editable' : `${profile.engine} · ${profile.library ? 'Library voice' : 'Character snapshot'}`}</span>
       </Link>)}
@@ -203,10 +228,63 @@ export function VoiceLibraryPanel({ library, profileId, context, onPick, docked 
   );
 }
 
-export function VoiceProfilePanel({ selected, params, universeId, characterId, character, putProfile }) {
+export function VoiceProfilePanel({ selected, params, universeId, characterId, character, putProfile, onProfileChanged }) {
+  const savedName = selected.label || selected.voiceId || '';
+  const [name, setName] = useState(savedName);
+  const [renameError, setRenameError] = useState('');
+  useEffect(() => {
+    setName(savedName);
+    setRenameError('');
+  }, [selected.id, savedName]);
+  const [commitName, renaming] = useAsyncAction(async nextValue => {
+    const clean = (nextValue ?? name).trim();
+    if (!clean) {
+      setName(savedName);
+      return;
+    }
+    setName(clean);
+    if (clean === savedName) return;
+    setRenameError('');
+    try {
+      const result = await renameStudioVoice(selected.id, clean, { silent: true });
+      if (onProfileChanged) onProfileChanged(result.profile);
+      else putProfile();
+    } catch (err) {
+      setRenameError(err.message);
+    }
+  });
+  const dirtyName = Boolean(name.trim() && name.trim() !== savedName);
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold break-words">{selected.label || selected.voiceId}</h2>
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1 basis-40">
+            <label htmlFor="profile-voice-name" className="vs-label">Voice name</label>
+            <input
+              id="profile-voice-name"
+              className="vs-field"
+              maxLength={160}
+              value={name}
+              disabled={renaming}
+              onChange={e => setName(e.target.value)}
+              onBlur={() => commitName(name)}
+              onKeyDown={commitOnEnter}
+            />
+          </div>
+          {dirtyName && (
+            <button
+              type="button"
+              className="port-btn port-btn-primary min-h-9 gap-1.5"
+              disabled={renaming}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => commitName(name)}
+            >
+              <Check size={14} /> {renaming ? 'Saving…' : 'Save name'}
+            </button>
+          )}
+        </div>
+        {renameError && <p role="alert" className="text-xs text-port-error">{renameError}</p>}
+      </div>
       {selected.sourceAssets?.[0] && <div className="space-y-2">
         <CaptionedAudio
           controls

@@ -112,6 +112,16 @@ export async function addSampleOutput(id, output) {
   });
 }
 
+export function renameSampleOutput(id, outputId, { label }) {
+  return editOutputs(id, ({ outputs }, update) => {
+    const clean = label.trim();
+    const index = outputs.findIndex(output => output.id === outputId);
+    if (index < 0) throw new ServerError('Voice output not found.', { status: 404 });
+    const next = outputs.map((output, i) => (i === index ? { ...output, label: clean } : output));
+    return update(next);
+  });
+}
+
 export function deleteSampleOutput(id, outputId) {
   return editOutputs(id, ({ outputs }, update) => {
     const remaining = outputs.filter(output => output.id !== outputId);
