@@ -2,12 +2,11 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isStaleShippedHelper, isUpgradableLayeredEngine } from './compositionDocumentRead.js';
 import { layeredPreviewPlaybackSource, layeredPreviewSourceKey } from './previewPlaybackRuntime.js';
 
-const ROOT = fileURLToPath(new URL('../documentTemplates', import.meta.url));
-const SHARED_BROWSER_ROOT = fileURLToPath(new URL('../../../lib/musicVideo', import.meta.url));
+const ROOT = join(import.meta.dirname, '../documentTemplates');
+const SHARED_BROWSER_ROOT = join(import.meta.dirname, '../../../lib/musicVideo');
 const ENGINE_SHA256 = 'c62a9f135910494632b7e4ce17b3093356e8e85d66f60300c08056439ee1ac45';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const read = (directory, name) => readFile(join(directory, name));

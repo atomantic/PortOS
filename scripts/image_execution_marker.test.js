@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseImageExecutionMarker } from '../server/services/imageGen/local.js';
 
-const scriptsDir = fileURLToPath(new URL('./ml/', import.meta.url));
+const scriptsDir = join(import.meta.dirname, './ml/');
 
 describe('local image execution marker', () => {
   const emitMarker = (requestedDevice, effectiveDevice, placement) => {

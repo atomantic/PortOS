@@ -18,7 +18,6 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { REQUIRED_DB_EXTENSIONS } from './db/extensions.js';
 import { RETIRED_TABLES } from './retiredFeatures.js';
 import { FTS_PAYLOAD_FIELDS } from './catalog/catalogTypes.js';
@@ -28,7 +27,7 @@ import {
 
 const INIT_SQL = readFileSync(INIT_DB_SQL_PATH, 'utf8');
 const BASE_SQL = readFileSync(INIT_DB_BASE_PATH, 'utf8');
-const DB_MIGRATIONS_DIR = fileURLToPath(new URL('../scripts/db-migrations', import.meta.url));
+const DB_MIGRATIONS_DIR = join(import.meta.dirname, '../scripts/db-migrations');
 const CUTOVER_DROP_SQL_PATH = join(DB_MIGRATIONS_DIR, '_cutover-drop-retired-tables.sql');
 
 // Frozen inventory: every table ever shipped in init-db.sql must remain declared,

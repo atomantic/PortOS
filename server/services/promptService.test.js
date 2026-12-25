@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // The toolkit singleton is the only thing buildPrompt reaches out to. Stubbing
@@ -22,7 +22,7 @@ vi.mock('../lib/aiToolkitState.js', () => ({
 }));
 
 vi.mock('../lib/fileUtils.js', () => ({
-  PATHS: { data: fileURLToPath(new URL('../../data.reference/', import.meta.url)) },
+  PATHS: { data: join(import.meta.dirname, '../../data.reference/') },
 }));
 
 const { buildPrompt, previewPrompt } = await import('./promptService.js');

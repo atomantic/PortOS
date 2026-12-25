@@ -3,7 +3,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawn } from '../../lib/childProcess.js';
 import { resolveCondaEnvPython } from '../../lib/condaEnv.js';
 import { rewriteGlbMaterialsOpaque } from './glbMaterials.js';
@@ -55,7 +54,7 @@ function cudaSourceRoot(base, exists = existsSync) {
 
 /** Both Install and Repair rebuild only the private environment, retaining model assets. */
 export function installTrellis2Cuda({ base, onEvent, env, spawnImpl = spawn } = {}) {
-  const script = fileURLToPath(new URL('../../../scripts/ml/setup-trellis2-cuda.py', import.meta.url));
+  const script = join(import.meta.dirname, '../../../scripts/ml/setup-trellis2-cuda.py');
   return runInstallSteps({
     steps: [{ stage: 'bootstrap', command: 'python3', args: [script, trellis2CudaRoot(base)] }],
     label: LABEL,
@@ -69,7 +68,7 @@ export function installTrellis2Cuda({ base, onEvent, env, spawnImpl = spawn } = 
 
 /** PortOS's own generate entrypoint (upstream ships only a hard-coded `example.py`). */
 export function trellis2CudaGenerateRunnerScript() {
-  return fileURLToPath(new URL('./trellis2CudaGenerateRunner.py', import.meta.url));
+  return join(import.meta.dirname, './trellis2CudaGenerateRunner.py');
 }
 
 /**

@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -24,7 +23,7 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
       optimizeDeps: { entries: ['src/components/CmdKSearch.jsx'], include: ['react', 'react-dom/client'] },
-      root: fileURLToPath(new URL('../..', import.meta.url)),
+      root: join(import.meta.dirname, '../..'),
       plugins: [react(), {
         name: 'palette-browser-fixture',
         resolveId(id) { if (id === '/palette-fixture.jsx') return '\0palette-fixture.jsx'; },

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { applyRunnerSelection, vitestCaptureProjects, vitestCiPool, vitestRunnerSelection } from '../scripts/vitestCiPool.js';
 import { bootstrapVitestTempRoot } from '../scripts/lib/vitestTempRoot.js';
 import { VITEST_WATCH_OPTIONS } from '../scripts/lib/vitestWatch.js';
@@ -35,12 +35,12 @@ const runnerSelection = vitestRunnerSelection();
 const config = defineConfig({
   server: { watch: VITEST_WATCH_OPTIONS },
   // Anchor to the config, even when --root or the caller cwd differs.
-  cacheDir: fileURLToPath(new URL('./.cache/vitest', import.meta.url)),
+  cacheDir: join(import.meta.dirname, './.cache/vitest'),
   test: {
     // Vitest 5's module cache is separate from Vite cacheDir; dependencies may be shared by worktrees.
-    fsModuleCachePath: fileURLToPath(new URL('./.cache/vitest/modules', import.meta.url)),
+    fsModuleCachePath: join(import.meta.dirname, './.cache/vitest/modules'),
     // Environment teardown also owns collection-only/skipped suite fixtures.
-    environment: fileURLToPath(new URL('./test/mediaRegistryEnvironment.js', import.meta.url)),
+    environment: join(import.meta.dirname, './test/mediaRegistryEnvironment.js'),
     ...vitestCiPool(),
     // Both values belong to the outer launcher. A fixture's nested Vitest
     // inherits its served directory but workers below clear its selection.
@@ -131,7 +131,7 @@ const config = defineConfig({
     setupFiles: ['./vitest.setup.js'],
     // Runs once in the main process before workers start and after the run; removes
     // what is left in RUN_TEMP_ROOT (#9032).
-    globalSetup: [fileURLToPath(new URL('../scripts/vitestTempRootSetup.js', import.meta.url))],
+    globalSetup: [join(import.meta.dirname, '../scripts/vitestTempRootSetup.js')],
   }
 });
 

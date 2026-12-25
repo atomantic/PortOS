@@ -1,11 +1,11 @@
 // Run the owned PyTorch ZIP checkpoint reader's contract (_musicgen_weights_test.py).
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython({ modules: ['numpy'] });
-const contract = fileURLToPath(new URL('./_musicgen_weights_test.py', import.meta.url));
+const contract = join(import.meta.dirname, './_musicgen_weights_test.py');
 
 it.skipIf(!python)('reads PyTorch ZIP checkpoints and refuses unsafe ones without torch', () => {
   expect(() => execFileSync(python, [contract], {

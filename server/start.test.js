@@ -3,12 +3,12 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createDatabaseMaintenanceJournal } from './lib/databaseMaintenanceJournal.js';
 
 const execFileAsync = promisify(execFile);
-const entry = fileURLToPath(new URL('./start.js', import.meta.url));
+const entry = join(import.meta.dirname, './start.js');
 const application = new URL('./index.js', import.meta.url).href;
 const source = { mode: 'native', host: 'localhost', port: 5432, user: 'example', database: 'example_test' };
 const target = { ...source, mode: 'docker', port: 5561 };

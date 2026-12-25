@@ -3,7 +3,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { isClientBrowserSuite } from './browserSuites.js';
 import { workspaceOf } from './workspaceTests.js';
@@ -50,8 +49,8 @@ export function vitestShardSlice(files, { repoRoot, scope, index, count, path = 
   return hashed.slice(start, end).map(({ rel }) => rel);
 }
 
-export const SERVER_SHARD_OWNERS_PATH = fileURLToPath(new URL('./serverShardOwners.generated.json', import.meta.url));
-export const CLIENT_SHARD_OWNERS_PATH = fileURLToPath(new URL('./clientShardOwners.generated.json', import.meta.url));
+export const SERVER_SHARD_OWNERS_PATH = nodePath.join(import.meta.dirname, './serverShardOwners.generated.json');
+export const CLIENT_SHARD_OWNERS_PATH = nodePath.join(import.meta.dirname, './clientShardOwners.generated.json');
 const DEFAULT_REPO_ROOT = nodePath.resolve(nodePath.dirname(SERVER_SHARD_OWNERS_PATH), '../..');
 
 /**

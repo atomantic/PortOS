@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import react from '../../../vite.react.js';
@@ -9,7 +8,7 @@ import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/brow
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
-const root = fileURLToPath(new URL('../../..', import.meta.url));
+const root = join(import.meta.dirname, '../../..');
 const route = '/music-video/example/publish';
 const entry = '/music-video-focus-fixture.jsx';
 const layout = 'src/components/musicVideo/MusicVideoLayout.jsx';

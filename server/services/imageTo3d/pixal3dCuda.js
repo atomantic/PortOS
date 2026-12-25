@@ -3,7 +3,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawn } from '../../lib/childProcess.js';
 import { resolveCondaEnvPython } from '../../lib/condaEnv.js';
 import { rewriteGlbMaterialsOpaque } from './glbMaterials.js';
@@ -76,7 +75,7 @@ export function isPixal3dCudaInstalled({ base, exists = existsSync, env } = {}) 
 
 /** Rebuild only this lane's private environment, preserving downloaded model assets. */
 export function installPixal3dCuda({ base, onEvent, env, spawnImpl = spawn } = {}) {
-  const script = fileURLToPath(new URL('../../../scripts/ml/setup-pixal3d-cuda.py', import.meta.url));
+  const script = join(import.meta.dirname, '../../../scripts/ml/setup-pixal3d-cuda.py');
   return runInstallSteps({
     steps: [{ stage: 'bootstrap', command: 'python3', args: [script, pixal3dRoot(base)] }],
     label: LABEL,

@@ -38,7 +38,7 @@
  * links there for those two instead of re-probing them here.
  */
 
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { grokUnifiedTarget, isGrokUnifiedBanner, managedGrokCommand } from '../../lib/grokUnifiedRuntime.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
@@ -79,7 +79,7 @@ export const NPM_GLOBAL_INSTALL_FLAGS = Object.freeze([
 
 /** The host tool each install kind shells out through. */
 const INSTALL_TOOL = Object.freeze({ npm: 'npm', script: 'curl' });
-const GROK_INSTALLER = fileURLToPath(new URL('./installGrokUnified.js', import.meta.url));
+const GROK_INSTALLER = join(import.meta.dirname, './installGrokUnified.js');
 const grokInstallerCommand = () => ({ command: process.execPath, args: [GROK_INSTALLER] });
 const hasGrokUnifiedInstall = (runtime) => runtime?.vendor === 'grok' && Boolean(grokUnifiedTarget());
 const isManagedGrok = (runtime) => hasGrokUnifiedInstall(runtime) && Boolean(managedGrokCommand());

@@ -1,5 +1,4 @@
 // Request or continue a manual update attempt after an interrupted self-update.
-import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { createMaintenanceJournal } from '../server/lib/maintenanceJournal.js';
@@ -7,7 +6,7 @@ import { continueManualUpdateRecovery } from './lib/manualUpdateRecovery.mjs';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
 export async function requestManualUpdate({ args = process.argv.slice(2),
-  root = resolve(fileURLToPath(new URL('..', import.meta.url))), directory, launch,
+  root = resolve(import.meta.dirname, '..'), directory, launch,
   emit = (step, status, message) => console.log(`STEP:${step}:${status}:${message}`) } = {}) {
   const [id, extra] = args;
   if (extra) throw new Error('Use --request or the attempt shown on the manual update confirmation page.');

@@ -32,14 +32,13 @@
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, posix, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
 import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SCRIPT_CATALOG_DIRS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, isCatalogScriptFile, leadingCommentLines, moduleSummary, scriptHeaderLines, scriptSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 export { exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
-const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const ROOT = resolve(import.meta.dirname, '..');
 
 // Test data and vendored code are not reusable helpers.
 const EXCLUDED_DIR_NAMES = new Set(['fixtures', '__fixtures__', 'node_modules']);

@@ -4,14 +4,13 @@ import { spawn } from 'node:child_process';
 import { accessSync, appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { dependencyHash, npmConfigHash, readDependencyHashes, writeDependencyHashes } from './lib/dependencyReceipts.js';
 import { dependencyWorkspaces, hasLinkedDependencies, inspectWorkspaceDependencies } from './lib/workspaceDependencies.js';
 import { PM2_BIN, PM2_PRIVACY_KEYS } from './lib/pm2Resolve.js';
 import { clearDependencyReconcilePending, pendingReconcilePath } from './lib/dependencyReconcile.js';
 import { prepareWindowsSafeSpawn, resolveWindowsExecutable } from '../server/lib/aiToolkit/internal/windowsSafeSpawn.js';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = join(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const updateId = process.env.PORTOS_DEFERRED_UPDATE_ID;
 const peerId = process.env.PORTOS_PEER_UPDATE_OPERATION_ID;

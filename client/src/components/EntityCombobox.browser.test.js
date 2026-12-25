@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import react from '../../vite.react.js';
@@ -23,7 +22,7 @@ describe.skipIf(!chrome)('EntityCombobox browser focus', () => {
         configFile: false,
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/components/EntityCombobox.jsx'], include: ['react-dom/client'] },
-        root: fileURLToPath(new URL('../..', import.meta.url)),
+        root: join(import.meta.dirname, '../..'),
         plugins: [react(), {
           name: 'entity-combobox-fixture',
           resolveId(id) { if (id === '/entity-combobox-fixture.jsx') return '\0entity-combobox-fixture.jsx'; },

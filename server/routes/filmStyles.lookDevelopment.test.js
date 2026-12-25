@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -40,7 +40,7 @@ app.use('/api/film-styles', filmStylesRoutes);
 app.use(errorMiddleware);
 const preview = (body) => request(app).post('/api/film-styles/look-development/preview').send(body);
 
-const SKILL = fileURLToPath(new URL('../../.agents/skills/portos-look-development/SKILL.md', import.meta.url));
+const SKILL = join(import.meta.dirname, '../../.agents/skills/portos-look-development/SKILL.md');
 const skillExamples = () => [...readFileSync(SKILL, 'utf8').matchAll(/```json look-preview\n(.+)\n```/g)].map(([, json]) => JSON.parse(json));
 
 beforeEach(() => vi.clearAllMocks());

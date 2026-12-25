@@ -9,7 +9,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES, isClientBrowserSuite } from './browserSuites.js';
 import { isGateToolingTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRules.js';
@@ -20,7 +19,7 @@ import { baseName, factoryMockKeys, specifierKey, suitesWithStaleMocks } from '.
 import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
 
-const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const REPO_ROOT = join(import.meta.dirname, '../..');
 
 /** Suites one changed source may add through a differently named import or mock, per hop. */
 export const RELATED_SUITE_CAP = 25;

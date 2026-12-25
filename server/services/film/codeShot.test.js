@@ -3,7 +3,6 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { createFakeBlender } from '../musicVideo/blender/__blenderFixture.js';
@@ -115,7 +114,7 @@ function writeCode(owner) {
 }
 
 describe('describeNeedsBlender', () => {
-  const starter = fileURLToPath(new URL('./py/starter', import.meta.url));
+  const starter = join(import.meta.dirname, './py/starter');
   const workspaceFor = (src) => {
     const root = mkdtempSync(join(tmpdir(), 'portos-code-film-'));
     symlinkSync(src, join(root, 'src'));

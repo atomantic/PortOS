@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 // A restarted server with recovery pending must not reach its application
 // graph: start.js resumes recovery first and refuses boot unless it completes.
 describe('restart with pending restore recovery', () => {
-  const startScript = fileURLToPath(new URL('../start.js', import.meta.url));
+  const startScript = join(import.meta.dirname, '../start.js');
   const childEnv = { ...process.env };
   delete childEnv.VITEST;
 

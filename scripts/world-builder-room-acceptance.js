@@ -27,7 +27,6 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runBlenderModelDriver } from '../server/services/blenderModels/driver.js';
 import { buildBlenderModelReport, collectBlenderModelFacts } from '../server/services/blenderModels/report.js';
@@ -39,7 +38,7 @@ import { WORLD_SCENE_FPS, checkSceneLayout, worldSceneSchema } from '../server/l
 import { planBeats } from '../server/lib/worldBuilder/sceneBeats.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const FIXTURE_DIR = fileURLToPath(new URL('./fixtures/world-builder-room/', import.meta.url));
+const FIXTURE_DIR = join(import.meta.dirname, './fixtures/world-builder-room/');
 const SHARED_MODEL_FILES = ['room_parts.py'];
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 

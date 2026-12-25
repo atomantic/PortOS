@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -17,7 +16,7 @@ describe.skipIf(!chrome)('reference video framing', () => {
       launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
         cacheDir: join(temp, 'vite'), configFile: false,
-        root: fileURLToPath(new URL('../../..', import.meta.url)),
+        root: join(import.meta.dirname, '../../..'),
         optimizeDeps: { entries: ['src/components/catalog/CatalogReferenceLibrary.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'reference-video-fixture',

@@ -2,9 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const ROOT = join(import.meta.dirname, '../..');
 // Server modules import script modules, so the copy holds those too.
 const SOURCE_ROOTS = ['server', 'lib', 'scripts'];
 const NOT_COPIED = /^(?:lib\/slashdo$|scripts\/(?:fixtures|ml)\/)|\.test\.jsx?$/;

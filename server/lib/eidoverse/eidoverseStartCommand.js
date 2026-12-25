@@ -1,11 +1,11 @@
 // Builds and upgrades the managed Eidoverse start command so it always loads the PortOS preload.
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { parseCommandArgs } from '../commandSecurity.js';
 
 const PRELOAD_FILE = 'eidoverseSequencerPreload.js';
 // Names the preload had before: stored commands and running processes from an older PortOS still carry them.
 const RETIRED_PRELOAD_FILES = ['eidoverseLoopbackPreload.js'];
-export const EIDOVERSE_LOOPBACK_PRELOAD = fileURLToPath(new URL(`./${PRELOAD_FILE}`, import.meta.url));
+export const EIDOVERSE_LOOPBACK_PRELOAD = join(import.meta.dirname, `./${PRELOAD_FILE}`);
 
 const baseName = (token) => String(token ?? '').split(/[\\/]/).at(-1);
 const isBun = (token) => /^bun(?:\.exe)?$/i.test(baseName(token));

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 import { importRunner, pyBin, runPython, script } from './generate_ltx2.test.fixture.js';
@@ -354,7 +354,7 @@ for line in stderr.getvalue().splitlines():
 // else runs it, so this wrapper is its only CI entry point.
 describe.skipIf(!pyBin)('generate_ltx2_teacache_test.py unit suite', () => {
   it('passes the unittest suite', () => {
-    expect(() => execFileSync(pyBin, [fileURLToPath(new URL('./generate_ltx2_teacache_test.py', import.meta.url))], {
+    expect(() => execFileSync(pyBin, [join(import.meta.dirname, './generate_ltx2_teacache_test.py')], {
       encoding: 'utf8', timeout: PY_SUBPROCESS_TIMEOUT_MS, stdio: 'pipe',
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
     })).not.toThrow();

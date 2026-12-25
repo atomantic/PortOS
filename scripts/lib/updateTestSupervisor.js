@@ -2,7 +2,6 @@
 
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /** Run the real admission supervisor against a synthetic script and private data. */
 // `attemptTraceDir` records, per launch ticket, how the update child closed and the
@@ -11,7 +10,7 @@ export function installUpdateTestSupervisor(repo, { standalone = false, traceDir
   writeFileSync(join(repo, '.portos-disposable-root'), '');
   mkdirSync(join(repo, 'scripts'), { recursive: true });
   if (standalone) {
-    const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
+    const sourceRoot = join(import.meta.dirname, '../../');
     const copied = new Set();
     const copyModule = source => {
       if (copied.has(source)) return;

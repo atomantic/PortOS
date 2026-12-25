@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -20,7 +19,7 @@ import { motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../lib/mu
 vi.mock('../lib/fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-greybox-render-') }));
 vi.mock('./browserService.js', () => ({ loadConfig: async () => ({ chromePath: resolveTestChrome() }) }));
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+const root = join(import.meta.dirname, '../../');
 const client = join(root, 'client');
 const clientBundler = resolveClientBundler(root);
 const chrome = resolveTestChrome();

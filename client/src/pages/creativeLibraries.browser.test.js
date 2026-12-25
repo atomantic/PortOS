@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -10,7 +9,7 @@ import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 
 vi.setConfig({ testTimeout: 90000 });
 const chrome = resolveTestChrome();
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const root = join(import.meta.dirname, '../..');
 
 // The phone top bar `Layout` puts above every page: two 6px paddings, a 44px control and its border.
 const TOP_BAR = 57;

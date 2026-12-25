@@ -4,7 +4,6 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { tmpdir, platform, arch } from 'node:os';
 import { runNpm, toRunnerPath } from './run-ci-tests.js';
 import { BROWSER_FIDELITY_FILES, browserTestProfileArgs, assertBrowserProfileExecuted } from './lib/browserTestProfiles.js';
@@ -13,7 +12,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { sweepStaleRunRoots, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { safeFailureReason } from './lib/fidelityDiagnostic.js';
 
-const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+const repoRoot = join(import.meta.dirname, '../');
 
 function gh(args, input) {
   try { return execFileSync('gh', args, { encoding: 'utf8', input, timeout: 15000, maxBuffer: 2 * 1024 * 1024 }); }

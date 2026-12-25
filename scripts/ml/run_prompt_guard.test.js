@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 import { normalizeModelAbuseGuardResult } from '../../server/lib/modelAbuseGuard.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./run_prompt_guard.py', import.meta.url));
+const script = join(import.meta.dirname, './run_prompt_guard.py');
 
 describe.skipIf(!python)('Prompt Guard Python wire contract', () => {
   it('classifies every token in overlapping batched windows without the broken overflow API', () => {

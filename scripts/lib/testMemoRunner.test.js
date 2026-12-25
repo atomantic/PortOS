@@ -4,7 +4,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   LOCAL_MAX_ENTRIES_PER_TEST,
@@ -33,7 +32,7 @@ import { browserTestProfileArgs } from './browserTestProfiles.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
 import { FILES, TESTS, recordTestMemo, writeRepo } from './testMemoRunner.testFixtures.js';
 
-const repoRootDir = fileURLToPath(new URL('../..', import.meta.url));
+const repoRootDir = join(import.meta.dirname, '../..');
 
 it.each([
   ['ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers', 0, true],

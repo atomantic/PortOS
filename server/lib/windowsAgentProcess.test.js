@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { DISPOSABLE_ROOT_MARKER } from './dataRoot.js';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots, ownTestBodies } from './mockPathsDataRoot.js';
@@ -107,7 +107,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows release-agent boun
     beforeAll(async () => {
       await mkdir(PATHS.data, { recursive: true });
       observer = join(PATHS.data, 'containment-observer.exe');
-      const source = fileURLToPath(new URL('../test/fixtures/windowsContainmentObserver.cs', import.meta.url));
+      const source = join(import.meta.dirname, '../test/fixtures/windowsContainmentObserver.cs');
       const quote = path => "'" + path.replaceAll("'", "''") + "'";
       const status = await new Promise(resolve => execFile(windowsPowerShell51Path(), ['-NoProfile', '-NonInteractive', '-Command',
         `$ErrorActionPreference='Stop'; Add-Type -Path ${quote(source)} -OutputAssembly ${quote(observer)} -OutputType ConsoleApplication`],

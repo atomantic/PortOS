@@ -5,7 +5,6 @@ import { posix, resolve } from 'node:path';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpecifiers, resolveModuleCandidates } from './lib/moduleGraph.js';
 import { auditBundle } from './lib/repoHealthBundle.js';
@@ -386,7 +385,7 @@ if (!isMainThread && parentPort && workerData?.paths) {
     if (values['fail-on'] && values.section && values.section !== 'hygiene') {
       throw new Error('--fail-on unreferenced requires the hygiene section.');
     }
-    const report = await audit(fileURLToPath(new URL('..', import.meta.url)), values.section);
+    const report = await audit(resolve(import.meta.dirname, '..'), values.section);
     console.log(values.json ? JSON.stringify(report, null, 2) : markdown(report));
     if (Object.values(report).some((section) => section.status === 'error')
       || report.hygiene?.staleDeclarations?.length

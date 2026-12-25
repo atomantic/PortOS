@@ -2,13 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 import { normalizeJevScores } from '../../server/lib/jev.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./run_jev.py', import.meta.url));
+const script = join(import.meta.dirname, './run_jev.py');
 
 // Synthetic tokenizer/model doubles exercise the shipped Python runner without
 // downloading 9 GB of weights or invoking a provider in the test suite.

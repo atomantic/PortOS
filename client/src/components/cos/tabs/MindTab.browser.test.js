@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import react from '../../../../vite.react.js';
@@ -20,7 +19,7 @@ beforeAll(async () => {
     launchOptions: { executablePath: chrome },
     viteConfig: temp => ({
       configFile: false,
-      root: fileURLToPath(new URL('../../../..', import.meta.url)),
+      root: join(import.meta.dirname, '../../../..'),
       cacheDir: join(temp, 'vite-cache'),
       optimizeDeps: { entries: ['src/components/cos/tabs/MindTab.jsx'], include: ['react', 'react-dom/client'] },
       plugins: [react(), {

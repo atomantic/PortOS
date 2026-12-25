@@ -1,10 +1,10 @@
 import { execFileSync } from '../../server/lib/childProcess.js';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./setup-pixal3d-cuda.py', import.meta.url));
+const script = join(import.meta.dirname, './setup-pixal3d-cuda.py');
 
 // Real Install/Repair orchestration with tiny source archives and fake processes.
 const boundary = String.raw`

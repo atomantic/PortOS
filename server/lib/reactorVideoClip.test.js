@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   REACTOR_MAX_PROMPT_LENGTH, REACTOR_CLIP_FPS, REACTOR_MIN_CLIP_SECONDS,
@@ -81,7 +81,7 @@ describe('reactorVideoClip', () => {
 // the picker no longer offers.
 describe('reactorVideoClip renderer mirror', () => {
   it('matches the canvas table in scripts/ml/reactor-render.py', async () => {
-    const source = await readFile(fileURLToPath(new URL('../../scripts/ml/reactor-render.py', import.meta.url)), 'utf8');
+    const source = await readFile(join(import.meta.dirname, '../../scripts/ml/reactor-render.py'), 'utf8');
     const table = source.match(/^CANVASES = \{(.+)\}$/m);
     expect(table, 'CANVASES table not found in scripts/ml/reactor-render.py').toBeTruthy();
     const entries = [...table[1].matchAll(/"([^"]+)": \((\d+), (\d+)\)/g)]

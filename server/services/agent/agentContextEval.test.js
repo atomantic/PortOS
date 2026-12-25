@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as contextMcp from './agentContextMcp.js';
 import { runAgentContextEval } from './agentContextEval.js';
 
-const fixturePath = fileURLToPath(new URL('../../test/fixtures/agent-context-eval.json', import.meta.url));
+const fixturePath = join(import.meta.dirname, '../../test/fixtures/agent-context-eval.json');
 const loadSuite = async () => JSON.parse(await readFile(fixturePath, 'utf8'));
 
 describe('agentContextEval', () => {

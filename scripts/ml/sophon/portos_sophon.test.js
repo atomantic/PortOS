@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./portos_sophon.py', import.meta.url));
+const script = join(import.meta.dirname, './portos_sophon.py');
 
 // Load the sidecar against a stand-in for the Sophon Mac engine: no model, microphone or GPU. The stand-in Session keeps the
 // engine's own barge-in decision (Session._onset in adventists-ai/sophon-realtime mac/engine.py, Apache-2.0) so the test

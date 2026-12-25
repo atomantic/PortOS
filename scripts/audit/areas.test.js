@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 describe('areas audit', () => {
@@ -38,7 +38,7 @@ describe('areas audit', () => {
   });
 
   it('runs the command an audit prompt prints: P3 leaves the output, and a bad id prints no inventory', () => {
-    const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./areas.js', import.meta.url)), ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const run = (...args) => spawnSync(process.execPath, [join(import.meta.dirname, './areas.js'), ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 
     const narrowed = run('--inventory', '--p0=brain', '--p3=docker-containment');
     expect(narrowed.status, narrowed.stderr).toBe(0);

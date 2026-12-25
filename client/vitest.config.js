@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from './vite.react.js';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { bootstrapVitestTempRoot } from '../scripts/lib/vitestTempRoot.js';
 import { VITEST_WATCH_OPTIONS } from '../scripts/lib/vitestWatch.js';
 import { CLIENT_TEST_EXCLUDE, CLIENT_TEST_INCLUDE, clientBrowserExcludes } from '../scripts/lib/workspaceTests.js';
@@ -14,7 +14,7 @@ const RUN_TEMP_ROOT = bootstrapVitestTempRoot();
 const config = defineConfig({
   server: { watch: VITEST_WATCH_OPTIONS, fs: { allow: CLIENT_FS_ALLOW } },
   // Anchor to the config, even when --root or the caller cwd differs.
-  cacheDir: fileURLToPath(new URL('./.cache/vitest', import.meta.url)),
+  cacheDir: join(import.meta.dirname, './.cache/vitest'),
   plugins: [react()],
   resolve: {
     // Share Three.js without bypassing its package exports with a directory alias.
@@ -22,8 +22,8 @@ const config = defineConfig({
   },
   test: {
     // Vitest 5's module cache is separate from Vite cacheDir; dependencies may be shared by worktrees.
-    fsModuleCachePath: fileURLToPath(new URL('./.cache/vitest/modules', import.meta.url)),
-    globalSetup: [fileURLToPath(new URL('../scripts/vitestTempRootSetup.js', import.meta.url))],
+    fsModuleCachePath: join(import.meta.dirname, './.cache/vitest/modules'),
+    globalSetup: [join(import.meta.dirname, '../scripts/vitestTempRootSetup.js')],
     env: {
       TMPDIR: RUN_TEMP_ROOT,
       TMP: RUN_TEMP_ROOT,

@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -34,7 +33,7 @@ describe.skipIf(!chrome)('Brain inbox capture geometry', () => {
           entries: ['src/components/brain/tabs/InboxTab.jsx'],
           include: ['react-dom/client'],
         },
-        root: fileURLToPath(new URL('../../../..', import.meta.url)),
+        root: join(import.meta.dirname, '../../../..'),
         plugins: [react(), {
           name: 'inbox-browser-fixture',
           enforce: 'pre',

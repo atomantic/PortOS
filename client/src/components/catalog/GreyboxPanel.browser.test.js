@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../vite.react.js';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
@@ -23,7 +22,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       launchOptions: { executablePath: chrome, args: ['--enable-unsafe-swiftshader'] },
       viteConfig: temp => ({
         configFile: false, cacheDir: join(temp, 'vite-cache'),
-        root: fileURLToPath(new URL('../../..', import.meta.url)),
+        root: join(import.meta.dirname, '../../..'),
         resolve: { dedupe: ['three'] },
         optimizeDeps: { entries: ['src/components/catalog/GreyboxPanel.jsx', 'src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client', 'three'] },
         plugins: [react(), {

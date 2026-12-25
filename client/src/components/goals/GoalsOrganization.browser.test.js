@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../../vite.react.js';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
@@ -25,7 +24,7 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
       cacheDir: join(temp, 'vite-cache'),
       // Pre-bundle only what this fixture renders, not the whole app's graph.
       optimizeDeps: { entries: ['src/components/goals/GoalsListView.jsx', 'src/components/goals/GoalsTreeView.jsx'], include: ['react', 'react-dom/client'] },
-      root: fileURLToPath(new URL('../../..', import.meta.url)),
+      root: join(import.meta.dirname, '../../..'),
       plugins: [react(), {
         name: 'goals-browser-fixture',
         enforce: 'pre',

@@ -3,10 +3,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { workflowJobs } from './lib/workflowJobs.js';
 
-const script = fileURLToPath(new URL('./ci-install-containment-tools.sh', import.meta.url));
+const script = join(import.meta.dirname, './ci-install-containment-tools.sh');
 
 function run({ mode = 'available', testStatus = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ci-containment-tools-'));
@@ -119,7 +118,7 @@ describe.skipIf(process.platform === 'win32')('CI Linux containment prerequisite
   });
 
   it('keeps the native Linux job gated on the same containment suites', () => {
-    const workflow = readFileSync(fileURLToPath(new URL('../.github/workflows/ci.yml', import.meta.url)), 'utf8');
+    const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8');
     const job = workflowJobs(workflow)['linux-containment'];
     expect(job).toContain('run: bash scripts/ci-install-containment-tools.sh npm test --prefix server -- --run');
     for (const test of [

@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
-const testScript = fileURLToPath(new URL('./reactor_render_test.py', import.meta.url));
+const testScript = join(import.meta.dirname, './reactor_render_test.py');
 
 describe.skipIf(!python)('Reactor stream capture lifecycle', () => {
   it('captures decoder tails, rejects incomplete streams, and reaps cancelled encoders offline', () => {

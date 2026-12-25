@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -12,7 +11,7 @@ import { isVitestRunner } from '../lib/runtimeEnv.js';
 import { canonicalizePath, isPathAtOrInsideDir } from '../lib/pathContainment.js';
 
 const run = promisify(execFile);
-const helperSource = fileURLToPath(new URL('../native/mortalloom-sync/main.swift', import.meta.url));
+const helperSource = join(import.meta.dirname, '../native/mortalloom-sync/main.swift');
 const SHA = /^[a-f0-9]{64}$/;
 const KEEP = 12;
 export const MORTALLOOM_MAX_BYTES = 32 * 1024 * 1024;

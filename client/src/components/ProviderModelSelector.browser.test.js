@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -29,7 +28,7 @@ describe.skipIf(!chrome)('ProviderModelSelector compact row reflows to its conta
         configFile: false,
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/components/ProviderModelSelector.jsx'], include: ['react', 'react-dom/client'] },
-        root: fileURLToPath(new URL('../..', import.meta.url)),
+        root: join(import.meta.dirname, '../..'),
         plugins: [react(), {
           name: 'provider-model-selector-fixture',
           resolveId(id) { if (id === '/pms-fixture.jsx') return '\0pms-fixture.jsx'; },

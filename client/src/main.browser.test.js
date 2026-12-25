@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import react from '../vite.react.js';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
@@ -51,7 +50,7 @@ describe.skipIf(!chrome)('React root crash reporting', () => {
       viteConfig: temp => ({
         configFile: false,
         cacheDir: join(temp, 'vite-cache'),
-        root: fileURLToPath(new URL('..', import.meta.url)),
+        root: join(import.meta.dirname, '..'),
         optimizeDeps: { entries: ['src/main.jsx'] },
         server: { host: '127.0.0.1', port: 0 },
         plugins: [react(), {

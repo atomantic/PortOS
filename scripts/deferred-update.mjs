@@ -2,7 +2,6 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { resolve, join, basename, isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline/promises';
@@ -15,7 +14,7 @@ import { isCompletedLocalClaim, isEmptyLegacyMediaJob, isValidPersistedMediaJob,
 import { parseCommandArgs } from '../server/lib/commandSecurity.js';
 import { offerManualUpdateRecovery } from './lib/manualUpdateRecovery.mjs';
 
-const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const root = resolve(import.meta.dirname, '..');
 // The running server holds this lock for each of its writes, and a busy disk makes one slow. Unlike the
 // server, this process has nothing else to do, so it waits 10 seconds before it gives the update up.
 const journal = createMaintenanceJournal(undefined, { lockRetryAttempts: 2000 });

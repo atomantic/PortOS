@@ -13,12 +13,12 @@
  * ZERO external dependencies — see githubOutput.js.
  */
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { pathWithin } from './pathWithin.js';
 import { expandLocalActions, workflowJobs } from './workflowJobs.js';
 
 const CI_WORKFLOW = new URL('../../.github/workflows/ci.yml', import.meta.url);
-const ACTIONS_DIR = fileURLToPath(new URL('../../.github/actions/', import.meta.url));
+const ACTIONS_DIR = join(import.meta.dirname, '../../.github/actions/');
 const ACTIONS_PREFIX = '.github/actions/';
 
 /** @returns {Record<string, string>} job id → expanded job body */

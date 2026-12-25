@@ -5,11 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { provisionTestDatabase } from './setup-db-test.mjs';
 import { describeSetupFailure } from './setupDbTestFailure.mjs';
 
-const SCRIPT = fileURLToPath(new URL('./setup-db-test.mjs', import.meta.url));
+const SCRIPT = join(import.meta.dirname, './setup-db-test.mjs');
 
 async function fakeProvisioning(onTestFinished, { unobservable, lowWal } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'db-test-storage-'));

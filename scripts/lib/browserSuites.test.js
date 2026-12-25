@@ -1,6 +1,5 @@
 import nodeFs from 'node:fs';
 import nodePath from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EXCLUSIVE_CAPTURE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES, browserShardSlice, FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
@@ -9,7 +8,7 @@ import { listRepositoryFiles } from './testMemoRunner.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createFactsCache } from './testMemo/factsCache.js';
 
-const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const repoRoot = nodePath.join(import.meta.dirname, '../..');
 
 const shards = (files, count) => Array.from({ length: count }, (_, i) => browserShardSlice(files, { index: i + 1, count }));
 

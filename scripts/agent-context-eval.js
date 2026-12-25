@@ -3,9 +3,8 @@
 
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const repoRoot = resolve(import.meta.dirname, '..');
 const defaultFixture = resolve(repoRoot, 'server/test/fixtures/agent-context-eval.json');
 
 const parseArgs = (args) => {

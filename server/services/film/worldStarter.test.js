@@ -8,15 +8,14 @@ import { expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../lib/testHelper.js';
 import { blenderFilmProblems, validateBlenderManifest } from './manifest.js';
 import { WORLD_SCENE_FPS, WORLD_SCENE_SECONDS } from '../../lib/worldBuilder/sceneLayout.js';
 
-const PY = fileURLToPath(new URL('./py/', import.meta.url));
-const WORLD = fileURLToPath(new URL('./py/world/', import.meta.url));
+const PY = join(import.meta.dirname, './py/');
+const WORLD = join(import.meta.dirname, './py/world/');
 
 const SCRIPT = `
 import json, sys, random

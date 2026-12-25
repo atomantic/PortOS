@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
 
 // Stdlib-only: the runtime is faked, so this runs on any interpreter.
 const python = resolveTestPython();
-const testScript = fileURLToPath(new URL('./generate_ltx2_ic_lora_test.py', import.meta.url));
+const testScript = join(import.meta.dirname, './generate_ltx2_ic_lora_test.py');
 
 describe.skipIf(!python)('generate_ltx2.py IC-LoRA runner', () => {
   it('enforces the reference contract and routes adapters around merge-and-requantize', () => {

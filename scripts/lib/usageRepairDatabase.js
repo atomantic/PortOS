@@ -1,7 +1,6 @@
 /** Run a local usage repair with the install's configured PostgreSQL endpoint. */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PATHS } from '../../server/lib/fileUtils.js';
 import { parseEnvFile } from './envFile.js';
 import databaseSettings from './databaseSettings.cjs';
@@ -28,7 +27,7 @@ export async function withUsageRepairDatabase({ root, dataDir, activeDataDir }, 
   }
 }
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const ROOT = join(import.meta.dirname, '../..');
 
 function argValue(argv, name) {
   const index = argv.indexOf(name);

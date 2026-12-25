@@ -3,11 +3,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { getFeatureArea } from '../lib/featureAreas.js';
 
-const script = fileURLToPath(new URL('./complexity-report.js', import.meta.url));
+const script = join(import.meta.dirname, './complexity-report.js');
 const tempDirs = [];
 
 afterEach(() => {

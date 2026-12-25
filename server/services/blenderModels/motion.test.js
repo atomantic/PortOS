@@ -10,7 +10,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from '../../lib/childProcess.js';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../lib/testHelper.js';
-import { fileURLToPath } from 'node:url';
 import { BLENDER_MODEL_DRIVER_PREFIX, parseBlenderModelDriverLine } from './protocol.js';
 import { buildBlenderModelReport, collectBlenderModelFacts } from './report.js';
 
@@ -136,7 +135,7 @@ describe.skipIf(!hasPython)('the sweep plan', () => {
   const plan = (controls, moved) => {
     const script = `import json, sys
 sys.dont_write_bytecode = True
-sys.path.insert(0, ${JSON.stringify(fileURLToPath(new URL('./py', import.meta.url)))})
+sys.path.insert(0, ${JSON.stringify(join(import.meta.dirname, './py'))})
 import portos_model_poses as poses
 job = json.load(sys.stdin)
 controls, skipped = poses.clean_controls(job["controls"], {"lid", "clip"})
@@ -177,7 +176,7 @@ print(json.dumps({"skipped": skipped, "scopes": list(poses.control_scopes(contro
 });
 
 const testPython = resolveTestPython();
-const MODELS_PY = fileURLToPath(new URL('./py', import.meta.url));
+const MODELS_PY = join(import.meta.dirname, './py');
 const BLENDER = ['/Applications/Blender.app/Contents/MacOS/Blender', '/usr/bin/blender'].find((path) => existsSync(path));
 
 describe('portos_bake_only exclusion in motion rigging and sweep', () => {

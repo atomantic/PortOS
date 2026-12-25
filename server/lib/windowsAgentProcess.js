@@ -16,7 +16,6 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { accessSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { z } from './schema/index.js';
 import { PATHS } from './fileUtils.js';
 import { execFile, spawn } from './childProcess.js';
@@ -41,8 +40,8 @@ const failureSchema = z.object({ version: z.literal(1), code: z.number().int(), 
 const supervised = () => ['win32', 'linux', 'darwin'].includes(process.platform);
 // Each helper spelled out whole: a URL built from a chosen name hides which file it is from the test memo.
 const POSIX_SUPERVISOR = process.platform === 'darwin'
-  ? fileURLToPath(new URL('./darwinAgentSupervisor.py', import.meta.url))
-  : fileURLToPath(new URL('./linuxAgentSupervisor.py', import.meta.url));
+  ? join(import.meta.dirname, './darwinAgentSupervisor.py')
+  : join(import.meta.dirname, './linuxAgentSupervisor.py');
 const directory = agentId => join(PATHS.cos, 'process-settlement', idSchema.parse(agentId));
 const unavailable = (reason, failure) => {
   // Allowlisted record/stage names and a numeric code only, so a hold can be

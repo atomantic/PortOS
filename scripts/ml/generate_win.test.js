@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
-const script = fileURLToPath(new URL('./generate_win.py', import.meta.url));
+const script = join(import.meta.dirname, './generate_win.py');
 const pyBin = resolveTestPython();
 const pin = 'e58e28c39631af4d1468ee57a853764e11c1d37e';
 const stockRepo = 'Lightricks/LTX-Video-0.9.5';

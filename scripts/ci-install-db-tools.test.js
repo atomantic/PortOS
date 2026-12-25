@@ -3,12 +3,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { PINNED_DB_IMAGE, PINNED_DB_MAJOR, readPinnedDbMajor } from './lib/dbImage.js';
 
-const script = fileURLToPath(new URL('./ci-install-db-tools.sh', import.meta.url));
+const script = join(import.meta.dirname, './ci-install-db-tools.sh');
 const PACKAGE_FILE = 'libcodec2_1_amd64.deb';
 const PACKAGE_BYTES = 'verified package';
 const COMPANION_FILE = 'libcodec2-extra_1_amd64.deb';

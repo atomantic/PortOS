@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
 import { execFile, fork } from '../../lib/childProcess.js';
 import { streamResumableDownload } from '../../lib/downloadPreflight.js';
 import { PATHS } from '../../lib/paths.js';
@@ -88,7 +87,7 @@ async function startNativeDaemon({ install, signal }) {
   signal.throwIfAborted();
   await prepareDataDir();
   const name = `portos-signal-${randomUUID()}`;
-  const supervisor = fileURLToPath(new URL('./signalNativeProcess.js', import.meta.url));
+  const supervisor = join(import.meta.dirname, './signalNativeProcess.js');
   const args = signalNativeDockerArgs({
     name, uid: process.getuid(), gid: process.getgid(), executable: NATIVE_EXECUTABLE, dataDir: DATA_DIR,
   });
@@ -151,7 +150,7 @@ async function startDaemon({ install, signal }) {
   // Keep the address short even for deeply nested installs. Only this process's user can reach it.
   const directory = await mkdtemp('/tmp/portos-signal-');
   const path = join(directory, 'rpc');
-  const supervisor = fileURLToPath(new URL('./signalDaemonProcess.js', import.meta.url));
+  const supervisor = join(import.meta.dirname, './signalDaemonProcess.js');
   const child = fork(supervisor, [EXECUTABLE, DATA_DIR, directory], {
     env, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });

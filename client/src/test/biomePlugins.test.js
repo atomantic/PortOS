@@ -72,6 +72,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className="h-2 rounded-full overflow-hidden"><span style={{ width: `${percent}%` }} /></div>;',
       '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
       'fileURLToPath(import.meta.url);',
+      'fileURLToPath(new URL("./fixture.js", import.meta.url));',
     ];
 
     const source = [
@@ -111,7 +112,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '"<MyContext.Provider value={value}>{children}</MyContext.Provider>";',
       '`createElement(MyContext.Provider, { value }, children)`;',
       '// <MyContext.Provider value={value} /> createElement(MyContext.Provider, { value })',
-      'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+      'fileURLToPath(new URL(file, dir));',
     ];
 
     const fixtureDir = join(root, 'src', 'components');
@@ -142,6 +143,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       [
         'fileURLToPath(import.meta.url);',
         'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+        'fileURLToPath(new URL(file, dir));',
       ].join('\n'),
     );
     const testFileResult = spawnSync(process.execPath, [
@@ -152,7 +154,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     const { diagnostics: testFileDiagnostics } = JSON.parse(testFileResult.stdout);
     expect(testFileDiagnostics.map(({ category, severity, location }) => [
       category, severity, location?.start?.line,
-    ])).toEqual([['plugin', 'error', 1]]);
+    ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2]]);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

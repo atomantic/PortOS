@@ -8,7 +8,6 @@
  */
 import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { stripDebugMallocEnv, whichFirst, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { createLineReader } from '../../lib/streamLines.js';
@@ -16,7 +15,7 @@ import { DESCRIBE_LIMITS } from './limits.js';
 import { parseBlenderDriverLine } from './protocol.js';
 import { blenderRefusal, blenderScratchDir, blenderSrcDir } from './workspace.js';
 
-const PY_DIR = fileURLToPath(new URL('./py/', import.meta.url));
+const PY_DIR = join(import.meta.dirname, './py/');
 const DESCRIBE_SCRIPT = join(PY_DIR, 'portos_film_describe.py');
 const SCAN_SCRIPT = join(PY_DIR, 'portos_film_import_scan.py');
 const IMPORT_SCAN_TIMEOUT_MS = 10_000;

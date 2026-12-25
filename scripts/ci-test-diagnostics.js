@@ -2,7 +2,6 @@
 import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { constants, homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { reportWindowsCrashDiagnostics } from './ci-windows-crash-diagnostics.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { writeStepSummary } from './lib/githubOutput.js';
@@ -20,7 +19,7 @@ export function vitestChildRecord(phase, code, signal) {
   return { phase, code, signal };
 }
 
-const repoRoot = fileURLToPath(new URL('../', import.meta.url)).replace(/\\/g, '/');
+const repoRoot = join(import.meta.dirname, '../').replace(/\\/g, '/');
 
 // Publish repository identities only; never expose a runner's private paths.
 export function diagnosticTestFile(value) {

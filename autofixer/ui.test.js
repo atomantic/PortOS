@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
-import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { hashPassword, hashToken } from '../lib/portosAuthCore.js';
 
@@ -146,7 +145,7 @@ describe('Autofixer process-control authority', () => {
   it('retires only the legacy dashboard from this checkout during startup', async () => {
     harness.listProcessesStrict.mockResolvedValue([
       { name: 'portos-autofixer-ui', pm_id: 8, pm2_env: { pm_exec_path: '/example/other-install/autofixer/ui.js' } },
-      { name: 'portos-autofixer-ui', pm_id: 9, pm2_env: { pm_exec_path: fileURLToPath(new URL('./ui.js', import.meta.url)) } },
+      { name: 'portos-autofixer-ui', pm_id: 9, pm2_env: { pm_exec_path: join(import.meta.dirname, './ui.js') } },
     ]);
     await loadUi();
     expect(harness.execPm2.mock.calls).toEqual([[['delete', '9']], [['save']]]);

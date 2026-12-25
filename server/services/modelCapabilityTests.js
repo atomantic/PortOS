@@ -42,7 +42,6 @@
 
 import { cp, readdir, rm, } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { pathWithin } from '../../lib/pathWithin.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, ensureDir, sha256File } from '../lib/fileUtils.js';
@@ -68,7 +67,7 @@ import { ollamaBadgeCapabilities } from './localLlm.js';
 import * as ollamaManager from './ollamaManager.js';
 import { indexResults, saveResult, capabilityResultKey, loadResults } from './modelCapabilityTestStore.js';
 
-const FIXTURES = fileURLToPath(new URL('../fixtures/model-tests/', import.meta.url));
+const FIXTURES = join(import.meta.dirname, '../fixtures/model-tests/');
 const VISION_FIXTURE_SVG = join(FIXTURES, 'vision', 'bicycle-bench.svg');
 const SANDBOX_FIXTURE = join(FIXTURES, 'sandbox', 'cart-totals');
 

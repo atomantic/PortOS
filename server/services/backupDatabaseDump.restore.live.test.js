@@ -21,7 +21,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE_MAINTENANCE_SCHEMA_SQL, databaseMaintenanceSchemaHealthy } from '../lib/databaseMaintenanceSchema.js';
 import { inspectDatabaseDump, prepareDatabaseReplay, SNAPSHOT_PG_DUMP_FLAGS } from './backupDatabaseDump.js';
@@ -170,7 +169,7 @@ it.skipIf(!LIVE)('cutover retires destination-only usage tables atomically and p
   const source = await scratchDatabase();
   const target = await scratchDatabase();
   const env = { ...process.env, PGPASSWORD: connection.password, PORTOS_DUMP_DIR: directory };
-  const script = fileURLToPath(new URL('../../scripts/db.sh', import.meta.url));
+  const script = join(import.meta.dirname, '../../scripts/db.sh');
   const transfer = (action, db, ...args) => run('bash', [script, action, '--endpoint',
     connection.host, String(connection.port), connection.user, db, ...args], { env }).trim();
   const sql = (db, statement) => run('psql', ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1',
@@ -204,7 +203,7 @@ it.skipIf(!LIVE)('cutover retires destination-only usage tables atomically and p
   // retired tables, preserving everything written since the transfer.
   sql(target, `${retired} UPDATE public.memories SET content = 'after cutover'`);
   expect(() => sql(target, preflight)).toThrow(/native_usage_/);
-  const repair = fileURLToPath(new URL(`../scripts/db-migrations/${migration}`, import.meta.url));
+  const repair = join(import.meta.dirname, `../scripts/db-migrations/${migration}`);
   transfer('import', target, repair);
   expect(records(target)).toBe(`after cutover\n${migration}`);
   sql(target, preflight);

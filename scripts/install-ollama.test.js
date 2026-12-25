@@ -4,9 +4,8 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('./install-ollama.sh', import.meta.url));
+const script = join(import.meta.dirname, './install-ollama.sh');
 
 const ARCHIVE = 'fake-archive-bytes';
 const sha = (text) => createHash('sha256').update(text).digest('hex');

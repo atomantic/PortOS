@@ -2,10 +2,9 @@
 
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { installUpdateTestSupervisor } from './updateTestSupervisor.js';
 
-const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
+const sourceRoot = join(import.meta.dirname, '../../');
 
 /** Use the actual POSIX launch shim with an updater that reports fixture effects. */
 export function installAdmittedUpdateFixture(root, effect) {

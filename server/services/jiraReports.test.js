@@ -3,7 +3,6 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import express from '../lib/http/index.js';
@@ -49,7 +48,7 @@ afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
 describe('scheduled Jira report receipt', () => {
   const appId = 'example-app';
-  const script = fileURLToPath(new URL('../../scripts/jira-status-report.js', import.meta.url));
+  const script = join(import.meta.dirname, '../../scripts/jira-status-report.js');
   const run = promisify(execFile);
 
   async function requestReceipt(router) {

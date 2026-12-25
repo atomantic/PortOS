@@ -2,7 +2,6 @@ import { execFileSync } from '../../lib/childProcess.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { trellis2GenerateRunnerScript } from './trellis2.js';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../lib/testHelper.js';
@@ -13,7 +12,7 @@ import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from 
 // "Command failed" (see resolveTestPython).
 
 const pyBin = resolveTestPython();
-const FILL_HOLES_SCRIPT = fileURLToPath(new URL('./trellis2RestoreFillHoles.py', import.meta.url));
+const FILL_HOLES_SCRIPT = join(import.meta.dirname, './trellis2RestoreFillHoles.py');
 
 // A stand-in for the two upstream modules the adapter patches. Records what it was
 // called with and models the one behaviour that matters: `to_glb` decimates down to

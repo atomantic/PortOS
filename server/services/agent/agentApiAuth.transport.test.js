@@ -2,7 +2,6 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { extractToken } from '../../../lib/portosAuthCore.js';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 import * as pty from 'node-pty';
@@ -35,7 +34,7 @@ describe('agent API credential transport', () => {
     const provider = { id: 'codex-tui', command: 'codex' };
     // The repository root, from this file: the fixture runs `scripts/portos-api.js`
     // there whatever directory Vitest was started in.
-    const cwd = fileURLToPath(new URL('../../..', import.meta.url));
+    const cwd = join(import.meta.dirname, '../../..');
     // The server sends a delta; the durable runner bases it on its own env.
     const delta = composeProviderEnv({ before: agentEnv, provider });
     const env = buildCliChildEnv({ before: delta, provider: cliProviderAuthDescriptor(provider), cwd });

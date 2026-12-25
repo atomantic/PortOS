@@ -1,6 +1,5 @@
 // The MediaLightbox browser fixture, shared by the two suites that drive it.
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -15,7 +14,7 @@ export function startLightboxFixture(chrome) {
       // Pre-bundle only what this fixture renders, not the whole app's graph.
       optimizeDeps: { entries: ['src/components/media/MediaLightbox.jsx'], include: ['react', 'react-dom/client'] },
       configFile: false,
-      root: fileURLToPath(new URL('../..', import.meta.url)),
+      root: join(import.meta.dirname, '../..'),
       plugins: [react(), {
         name: 'lightbox-browser-fixture',
         resolveId(id) { if (id === '/lightbox-fixture.jsx') return '\0lightbox-fixture.jsx'; },

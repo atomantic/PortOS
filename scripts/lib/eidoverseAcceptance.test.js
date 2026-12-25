@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { hostVerdict, assertVideo, inspectGeometry, toneRatio, assertContainment } from './eidoverseAcceptance.js';
 import { syntheticSong } from '../fixtures/eidoverseAcceptanceScene.js';
 import { acceptanceExitCode } from '../eidoverse-acceptance.js';
@@ -73,7 +72,7 @@ describe('acceptance evidence guards (synthetic validator tests, never runtime a
     const root = mkdtempSync(join(tmpdir(), 'eido-acceptance-validator-'));
     try {
       const report = join(root, 'report.json');
-      const script = fileURLToPath(new URL('../eidoverse-acceptance.js', import.meta.url));
+      const script = join(import.meta.dirname, '../eidoverse-acceptance.js');
       expect(() => execFileSync(process.execPath, [script, '--preflight', '--report', report], {
         env: { PATH: '/no-acceptance-tools', NODE_ENV: 'test' }, stdio: 'pipe', timeout: 5000,
       })).toThrow();
@@ -87,7 +86,7 @@ describe('acceptance evidence guards (synthetic validator tests, never runtime a
     const root = mkdtempSync(join(tmpdir(), 'eido-acceptance-modes-'));
     try {
       const report = join(root, 'report.json');
-      const script = fileURLToPath(new URL('../eidoverse-acceptance.js', import.meta.url));
+      const script = join(import.meta.dirname, '../eidoverse-acceptance.js');
       expect(() => execFileSync(process.execPath, [script, '--preflight', '--live', '--report', report], {
         env: { PATH: '/no-acceptance-tools', NODE_ENV: 'test' }, stdio: 'pipe', timeout: 5000,
       })).toThrow();

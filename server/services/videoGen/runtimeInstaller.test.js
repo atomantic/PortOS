@@ -33,9 +33,9 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
 }));
 
 vi.mock('../../lib/setupScript/setupScriptRunner.js', async () => {
-  const { fileURLToPath } = await import('node:url');
+  const { join: joinPath } = await import('node:path');
   return {
-    SETUP_IMAGE_VIDEO_SCRIPT: fileURLToPath(new URL('../../../scripts/setup-image-video.sh', import.meta.url)),
+    SETUP_IMAGE_VIDEO_SCRIPT: joinPath(import.meta.dirname, '../../../scripts/setup-image-video.sh'),
     spawnSetupScript: vi.fn(),
     stopSetupScript: vi.fn(),
   };

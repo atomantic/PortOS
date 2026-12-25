@@ -114,7 +114,7 @@ export async function withSharedImageEffects(files) {
     if (!/\.(?:html?|m?js)$/i.test(file.rel) || (file.size ?? file.data?.length ?? 0) > LYRIC_TYPE_SCAN_MAX) continue;
     const text = file.data ? file.data.toString('utf8') : await readFile(file.abs, 'utf8');
     if (!/\bmusicVideoImageEffects\.js\b/.test(text)) continue;
-    const abs = fileURLToPath(new URL('../../../lib/musicVideo/musicVideoImageEffects.js', import.meta.url));
+    const abs = join(import.meta.dirname, '../../../lib/musicVideo/musicVideoImageEffects.js');
     return [...files, { rel: 'musicVideoImageEffects.js', abs, size: (await stat(abs)).size }];
   }
   return files;
@@ -127,7 +127,7 @@ export async function withSharedDocumentPainters(files) {
     if (!/\.(?:html?|m?js)$/i.test(file.rel) || (file.size ?? file.data?.length ?? 0) > LYRIC_TYPE_SCAN_MAX) continue;
     const text = file.data ? file.data.toString('utf8') : await readFile(file.abs, 'utf8');
     if (!/\bmusicVideoDocumentPainters\.js\b/.test(text)) continue;
-    const abs = fileURLToPath(new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url));
+    const abs = join(import.meta.dirname, '../../../lib/musicVideo/musicVideoDocumentPainters.js');
     return [...files, { rel: 'musicVideoDocumentPainters.js', abs, size: (await stat(abs)).size }];
   }
   return files;

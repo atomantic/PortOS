@@ -37,7 +37,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { rm, stat } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile, sha256File } from '../../lib/fileUtils.js';
@@ -64,7 +63,7 @@ export const RIG_STAGING_DIR_NAME = '.staging';
 export const RIGGED_GLB_NAME = 'character.rigged.glb';
 export const RIG_REPORT_NAME = 'character.rig.json';
 
-const WORKER_SCRIPT = fileURLToPath(new URL('./autoSkinWorker.py', import.meta.url));
+const WORKER_SCRIPT = join(import.meta.dirname, './autoSkinWorker.py');
 
 /**
  * Every path one rig run touches, derived from the record id and the run id alone —

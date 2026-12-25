@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
@@ -22,7 +21,7 @@ describe.skipIf(!chrome).each(['idea', 'universeAesthetic', 'production'])('Stor
     fixture = await startBrowserFixture({ name: 'story-workspace', createServer, chromium,
       launchOptions: { executablePath: chrome }, viteConfig: temp => ({
         configFile: false,
-        root: fileURLToPath(new URL('../..', import.meta.url)),
+        root: join(import.meta.dirname, '../..'),
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: { entries: ['src/pages/StoryBuilder.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {

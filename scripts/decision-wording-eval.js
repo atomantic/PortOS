@@ -43,7 +43,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { DATA_ROOT_ENV } from '../server/lib/dataRoot.js';
 import { DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA } from '../server/lib/decisionEngineSettings.js';
@@ -262,7 +261,7 @@ export async function openProductionScreen({ installRoot = null }) {
 }
 
 const readShippedFixtures = () => JSON.parse(readFileSync(
-  fileURLToPath(new URL('../server/test/fixtures/decision-wording-eval.json', import.meta.url)), 'utf8'));
+  join(import.meta.dirname, '../server/test/fixtures/decision-wording-eval.json'), 'utf8'));
 
 const shortRevision = (revision) => (typeof revision === 'string' && revision ? revision.slice(0, 8) : null);
 

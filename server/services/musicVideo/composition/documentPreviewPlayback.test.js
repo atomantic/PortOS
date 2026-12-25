@@ -3,7 +3,6 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 vi.mock('./compositionDocumentRead.js', () => ({
   isUpgradableLayeredEngine: bytes => bytes.toString().startsWith('// older shipped engine'),
@@ -15,7 +14,7 @@ import { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequ
 import * as documentPainters from '../../../lib/musicVideo/musicVideoDocumentPainters.js';
 
 const roots = [];
-const templates = fileURLToPath(new URL('../documentTemplates', import.meta.url));
+const templates = join(import.meta.dirname, '../documentTemplates');
 afterAll(async () => { await Promise.all(roots.map(root => rm(root, { recursive: true, force: true }))); });
 async function staged() {
   const root = await mkdtemp(join(tmpdir(), 'preview-playback-contract-')); roots.push(root);

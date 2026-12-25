@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
@@ -113,7 +112,7 @@ describe.skipIf(!executablePath)('X draft media browser lifecycle', () => {
           include: ['react', 'react-dom/client'],
         },
         configFile: false,
-        root: fileURLToPath(new URL('../..', import.meta.url)),
+        root: join(import.meta.dirname, '../..'),
         plugins: [react(), {
           name: 'x-draft-media-fixture',
           resolveId(id) {

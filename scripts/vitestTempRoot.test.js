@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createVitestTempFixture, runWatchConfigRestart } from './lib/vitestTempRootFixture.js';
 import { ORPHAN_SCAN_STAMP, STALE_ROOT_AGE_MS, killTestBrowsersUnder, sweepStaleRunRoots, terminatePid, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { ownTestBodies, recordTempRootOwner } from '../server/lib/mockPathsDataRoot.js';
@@ -290,7 +289,7 @@ describe.skipIf(process.platform === 'win32')('orphaned test browser sweep', () 
 });
 
 describe('npm debug log containment', () => {
-  const repo = fileURLToPath(new URL('../', import.meta.url));
+  const repo = join(import.meta.dirname, '../');
   it.each(['server/vitest.config.js', 'server/vitest.config.db.js', 'client/vitest.config.js'])(
     '%s disables npm log files for workers',
     config => {

@@ -4,8 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const SCRIPT = fileURLToPath(new URL('../../scripts/write-completion-sentinel.mjs', import.meta.url));
-import { fileURLToPath } from 'node:url';
+const SCRIPT = join(import.meta.dirname, '../../scripts/write-completion-sentinel.mjs');
 import { buildSentinelWriteSteps } from './completionFlows.js';
 import { parseSentinelPayload } from '../../lib/agent/agentSentinel.js';
 import { evaluateAuditQualityReport } from '../../lib/auditQuality.js';

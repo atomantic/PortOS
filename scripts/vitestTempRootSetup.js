@@ -7,13 +7,12 @@
  */
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isWorktreeRoot } from '../server/lib/dataRoot.js';
 import { treeEntryPath, walkTreeSync } from '../server/lib/walkTree.js';
 import { HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
 import { OWNER_FILE, isOwnedByAnotherRun, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
 
-const CODE_ROOT = fileURLToPath(new URL('../', import.meta.url));
+const CODE_ROOT = join(import.meta.dirname, '../');
 
 /** Fail the run for something no test reports; `vitestRunDiagnostics.js` records it, so the memo stores nothing. */
 function failOutsideTests() {

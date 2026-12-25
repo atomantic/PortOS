@@ -6,7 +6,6 @@ const execFileAsync = promisify(execFile);
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   listRepositoryFiles,
@@ -25,7 +24,7 @@ import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
 import { listWorkspaceTests, toRepoPath } from './workspaceTests.js';
 import { numpyVenvSuites } from '../run-ci-tests.js';
 
-const repoRootDir = fileURLToPath(new URL('../..', import.meta.url));
+const repoRootDir = nodePath.join(import.meta.dirname, '../..');
 
 describe('test inventory and sharding', () => {
   it('hashes the forward-slashed root-relative path on every platform, like Vitest', () => {

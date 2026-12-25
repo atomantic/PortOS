@@ -4,15 +4,15 @@
  * server writes into the timeline matches what the plan expects.
  */
 import { expect, it } from 'vitest';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../lib/testHelper.js';
 import { validateBlenderManifest, blenderFilmProblems } from './manifest.js';
 import { buildShowcaseData, showcaseDurationSec } from '../codeAnimation/showcase.js';
 
-const PY = fileURLToPath(new URL('./py/', import.meta.url));
-const SHOWCASE = fileURLToPath(new URL('./py/showcase/', import.meta.url));
+const PY = join(import.meta.dirname, './py/');
+const SHOWCASE = join(import.meta.dirname, './py/showcase/');
 
 const lamp = { name: 'Lamp', cameras: [
   { id: 'c1', label: 'Front', view: 'front', orbit: null },

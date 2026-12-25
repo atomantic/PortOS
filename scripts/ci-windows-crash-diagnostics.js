@@ -1,9 +1,9 @@
 // Report bounded Windows native crash evidence for a CI test run.
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { bufferedSpawn } from '../server/lib/bufferedSpawn.js';
 import { writeStepSummary } from './lib/githubOutput.js';
 
-const scriptPath = fileURLToPath(new URL('./ci-windows-crash-diagnostics.ps1', import.meta.url));
+const scriptPath = join(import.meta.dirname, './ci-windows-crash-diagnostics.ps1');
 const unavailable = 'Windows native crash diagnostics unavailable (query failed or invalid response).';
 
 // Event messages, paths, machine names and dump contents can contain private

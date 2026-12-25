@@ -4,14 +4,13 @@ import { createServer, request as httpRequest } from 'node:http';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome } from '../../../lib/browserSuiteGate.js';
 import { startOwnedBrowserFixture } from '../../../test/browserFixture.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from '../staticPlayerFiles.js';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
+const here = import.meta.dirname;
 const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('fableloom static player', { Chrome: chrome });
 const HASH = 'a'.repeat(64);

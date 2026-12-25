@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createProviderService } from './providers.js';
 
 // Temp dir, NOT a cwd-rooted one — see providerStatus.test.js (#3823).
@@ -139,7 +138,7 @@ describe('Claude Ollama (ollama-backed) model refresh', () => {
       vi.stubGlobal('fetch', fetchModels);
       const seeded = createProviderService({
         dataDir: TEST_DATA_DIR,
-        sampleFile: fileURLToPath(new URL('../../../data.reference/providers.json', import.meta.url)),
+        sampleFile: join(import.meta.dirname, '../../../data.reference/providers.json'),
       });
 
       expect(await seeded.testProvider('ollama')).toMatchObject({

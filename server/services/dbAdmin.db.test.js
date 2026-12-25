@@ -30,7 +30,6 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { importDumpFile, _importReplayFile } from './dbAdmin.js';
 
 const TABLE = 'import_abort_probe';
@@ -87,7 +86,7 @@ describe.skipIf(!runDb)('importDumpFile abort rolls back the interrupted import 
       expect(refused.stderr).toContain('must be owner of extension vector');
       const imports = [file => importDumpFile(file, PORT, { ...process.env })];
       if (process.platform !== 'win32') imports.push(async file => {
-        const child = spawnSync('bash', [fileURLToPath(new URL('../../scripts/db.sh', import.meta.url)),
+        const child = spawnSync('bash', [join(import.meta.dirname, '../../scripts/db.sh'),
           'import', '--endpoint', POOL_CONFIG.host, String(POOL_CONFIG.port), POOL_CONFIG.user, POOL_CONFIG.database, file], {
           env: { ...process.env, PGPASSWORD: POOL_CONFIG.password }, encoding: 'utf8', timeout: 15_000,
         });

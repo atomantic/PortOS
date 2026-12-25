@@ -7,13 +7,12 @@ import { expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execFileSync } from '../../lib/childProcess.js';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../lib/testHelper.js';
 
-const PY = fileURLToPath(new URL('./py/', import.meta.url));
+const PY = join(import.meta.dirname, './py/');
 const SHOWCASE = join(PY, 'showcase');
-const MODELS_PY = fileURLToPath(new URL('../blenderModels/py/', import.meta.url));
+const MODELS_PY = join(import.meta.dirname, '../blenderModels/py/');
 const BLENDER = ['/Applications/Blender.app/Contents/MacOS/Blender', '/usr/bin/blender'].find(path => existsSync(path));
 const python = resolveTestPython();
 

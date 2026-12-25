@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 import {
@@ -9,7 +9,7 @@ import {
 } from '../../server/lib/modelAbuseGuard.js';
 
 const python = resolveTestPython();
-const script = fileURLToPath(new URL('./run_guard_candidate.py', import.meta.url));
+const script = join(import.meta.dirname, './run_guard_candidate.py');
 
 // Synthetic tokenizer and model doubles exercise the shipped worker without
 // downloading weights. `TOKENS` is the length of the token stream every text
