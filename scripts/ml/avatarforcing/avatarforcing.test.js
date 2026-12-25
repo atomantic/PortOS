@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../../server/lib/testHelper.js';
 
 const numpyPython = resolveTestPython({ modules: ['numpy'] });
@@ -16,7 +17,7 @@ const dir = import.meta.dirname;
 describe.skipIf(!numpyPython)('AvatarForcing Python unit tests', () => {
   // Literal path references let the CI test planner select this suite for edits to the Python modules.
   it('targets the production modules', () => {
-    for (const name of ['audio_io.py', 'weights.py', 'motion.py', 'wav2vec2.py', 'tensor_file.py']) expect(existsSync(`${dir}${name}`), name).toBe(true);
+    for (const name of ['audio_io.py', 'weights.py', 'motion.py', 'wav2vec2.py', 'tensor_file.py']) expect(existsSync(join(dir, name)), name).toBe(true);
   });
 
   it('passes the offline Python unit tests', () => {
