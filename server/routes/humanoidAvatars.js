@@ -3,7 +3,9 @@ import { stat } from 'node:fs/promises';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
+import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { MAX_VOICE_RIG_BYTES } from '../lib/voice/riggedAvatar.js';
 import {
   AVATAR_BACKENDS,
   AVATAR_PRESENTATIONS,
@@ -42,6 +44,10 @@ router.get('/presets', asyncHandler(async (_req, res) => {
     defaultSpec: DEFAULT_AVATAR_SPEC,
     presets: AVATAR_PRESETS,
     metahumanLicenseNotice: METAHUMAN_LICENSE_NOTICE,
+    limits: {
+      maxBase64UploadBytes: MAX_BASE64_UPLOAD_BYTES,
+      maxLocalImportBytes: MAX_VOICE_RIG_BYTES,
+    },
     options: {
       styles: AVATAR_STYLES,
       presentations: AVATAR_PRESENTATIONS,

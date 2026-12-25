@@ -170,6 +170,39 @@ describe('metahumanImport', () => {
     expect(() => parseGlb(evilGlb)).toThrow(/no external URI/i);
   });
 
+  it('rejects malformed GLB where POSITION accessor count exceeds embedded buffer before allocation', () => {
+    // 12 bytes = only 1 VEC3 float, but accessor claims count = 2 (24 bytes required)
+    const bin = new Uint8Array(12);
+    const doc = {
+      asset: { version: '2.0' },
+      scenes: [{ nodes: [0] }],
+      scene: 0,
+      nodes: [{ name: 'FaceMesh', mesh: 0 }],
+      meshes: [{
+        name: 'FaceMesh',
+        primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 0 }] }],
+        weights: [0],
+        extras: { targetNames: ['eyeBlinkLeft'] },
+      }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 12 }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 2, type: 'VEC3' }],
+      buffers: [{ byteLength: 12 }],
+    };
+    const badGlb = serializeGlb(doc, bin);
+    expect(() => parseGlb(badGlb)).toThrow(/exceeds its embedded buffer/i);
+    expect(() => normalizeMetaHumanGlb(badGlb)).toThrow(/exceeds its embedded buffer/i);
+  });
+
+  it('distinguishes blink-only morphs as partial rather than voiceLipSyncReady', () => {
+    const rawGlb = buildSyntheticMetaHumanGlb({ morphNames: ['eyeBlinkLeft', 'eyeBlinkRight'] });
+    const res = normalizeMetaHumanGlb(rawGlb);
+    expect(res.voiceLipSyncReady).toBe(false);
+    expect(res.lipSyncStatus).toBe('partial');
+    expect(res.warnings.some((w) => /partial/i.test(w))).toBe(true);
+    // Final GLB still strictly passes PortOS's voice rig contract
+    expect(inspectVoiceRigGlb(res.glb).morphCount).toBe(2 + RIG_MOUTH_TARGETS.length);
+  });
+
   it('detectSkeleton handles partial rigs cleanly', () => {
     const { doc } = parseGlb(buildSyntheticMetaHumanGlb({ bones: ['pelvis', 'spine_01', 'head', 'upperarm_l'] }));
     const skel = detectSkeleton(doc);

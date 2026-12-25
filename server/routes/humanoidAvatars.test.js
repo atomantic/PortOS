@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { JSON_BODY_LIMIT, MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 
 const mockService = {
   listHumanoidAvatars: vi.fn(),
@@ -20,7 +21,7 @@ const { default: humanoidAvatarsRouter } = await import('./humanoidAvatars.js');
 
 const buildApp = () => {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use('/api/humanoid-avatars', humanoidAvatarsRouter);
   app.use(errorMiddleware);
   return app;
@@ -41,6 +42,7 @@ describe('/api/humanoid-avatars routes', () => {
     expect(res.body.options.styles).toEqual(['realistic', 'stylized']);
     expect(res.body.options.backends).toContain('metahuman');
     expect(res.body.metahumanLicenseNotice).toContain('Created with MetaHuman (Epic)');
+    expect(res.body.limits.maxBase64UploadBytes).toBe(MAX_BASE64_UPLOAD_BYTES);
   });
 
   it('creates and lists humanoid avatars', async () => {
@@ -89,6 +91,16 @@ describe('/api/humanoid-avatars routes', () => {
       dataBase64: 'Z2xURg==',
       name: 'Nova',
     }));
+  });
+
+  it('rejects oversized base64 uploads at the production JSON_BODY_LIMIT boundary with 413', async () => {
+    // JSON_BODY_LIMIT is 55 MiB; a payload exceeding it fails cleanly with 413 before service execution
+    const oversized = 'A'.repeat(56 * 1024 * 1024);
+    const res = await request(app)
+      .post('/api/humanoid-avatars/import-metahuman')
+      .send({ filename: 'huge.glb', dataBase64: oversized });
+    expect(res.status).toBe(413);
+    expect(mockService.importMetaHumanAvatar).not.toHaveBeenCalled();
   });
 
   it('forwards natural-language instruct and attach-cast actions', async () => {

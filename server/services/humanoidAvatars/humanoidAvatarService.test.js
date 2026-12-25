@@ -223,9 +223,24 @@ describe('humanoidAvatarService', () => {
       { sourcePath: fbxPath, allowLocalPath: true },
       { dataDir, convertFbxFn },
     );
-    expect(convertFbxFn).toHaveBeenCalledWith(fbxPath);
+    expect(convertFbxFn).toHaveBeenCalledWith(fbxPath, { allowExternalTextures: true });
     expect(imported.avatar.build.backend).toBe('metahuman');
     expect(imported.importReport.sourceFormat).toBe('fbx');
     expect(imported.avatar.spec.name).toBe('exported mh');
+
+    // Browser FBX upload passes allowExternalTextures: false so host images cannot be read
+    convertFbxFn.mockClear();
+    const uploadedFbx = await importMetaHumanAvatar(
+      {
+        filename: 'browser_upload.fbx',
+        dataBase64: Buffer.from('synthetic-fbx').toString('base64'),
+      },
+      { dataDir, convertFbxFn },
+    );
+    expect(uploadedFbx.avatar.build.backend).toBe('metahuman');
+    expect(convertFbxFn).toHaveBeenCalledWith(
+      expect.stringMatching(/input\.fbx$/),
+      expect.objectContaining({ allowExternalTextures: false }),
+    );
   });
 });

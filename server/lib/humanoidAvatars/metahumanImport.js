@@ -8,7 +8,7 @@
  */
 
 import { SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
-import { MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
+import { inspectVoiceRigGlb, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { METAHUMAN_LICENSE_LABEL, METAHUMAN_LICENSE_NOTICE } from './humanoidAvatarSpec.js';
 
 const GLB_MAGIC = 0x46546c67; // 'glTF'
@@ -17,7 +17,11 @@ const CHUNK_JSON = 0x4e4f534a; // 'JSON'
 const CHUNK_BIN = 0x004e4942; // 'BIN\0'
 const GLTF_FLOAT = 5126;
 
+const COMPONENT_BYTES = Object.freeze({ 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 });
+const ACCESSOR_SHAPES = Object.freeze({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 });
 const CANONICAL_JOINTS = Object.freeze(Object.keys(SKELETON_BONE_MAPPINGS.mixamo));
+const SPEECH_MOUTH_TARGETS = Object.freeze(RIG_MOUTH_TARGETS.filter((t) => !t.startsWith('eyes_closed_')));
+const MIN_SPEECH_TARGETS_FOR_LIP_SYNC = 4;
 
 /**
  * MetaHuman / Unreal Engine skeleton bone aliases mapped to PortOS's 17 canonical
@@ -116,7 +120,6 @@ const normalizeKey = (name) => String(name || '').trim().toLowerCase().replace(/
 
 const stripBonePrefix = (name) => {
   let cleaned = String(name || '').trim();
-  // Strip common DCC / RigLogic namespace prefixes: "DHIbody:pelvis", "Armature|spine_01", "root/pelvis"
   const lastSep = Math.max(cleaned.lastIndexOf(':'), cleaned.lastIndexOf('|'), cleaned.lastIndexOf('/'));
   if (lastSep >= 0) cleaned = cleaned.slice(lastSep + 1);
   return cleaned;
@@ -131,8 +134,51 @@ const classifyMorphName = (name) => {
 };
 
 /**
+ * Validate dense, bounded bufferViews and accessors so a small malformed GLB
+ * cannot request huge allocations via inflated accessor counts or out-of-range offsets.
+ */
+function validateBoundedAccessors(doc, binByteLength) {
+  if (!Array.isArray(doc.buffers) || doc.buffers.length !== 1
+    || !Number.isSafeInteger(doc.buffers[0]?.byteLength) || doc.buffers[0].byteLength <= 0
+    || doc.buffers[0].byteLength > binByteLength) {
+    throw new Error('GLB must contain one valid embedded buffer.');
+  }
+  if (!Array.isArray(doc.bufferViews) || !Array.isArray(doc.accessors)) {
+    throw new Error('GLB is missing bufferViews or accessors.');
+  }
+  const declaredBufferLen = doc.buffers[0].byteLength;
+  for (const bv of doc.bufferViews) {
+    const offset = bv?.byteOffset ?? 0;
+    if (bv?.buffer !== 0 || !Number.isSafeInteger(offset) || offset < 0
+      || !Number.isSafeInteger(bv.byteLength) || bv.byteLength <= 0
+      || offset + bv.byteLength > declaredBufferLen) {
+      throw new Error('Invalid embedded buffer view.');
+    }
+  }
+  for (const acc of doc.accessors) {
+    const component = COMPONENT_BYTES[acc?.componentType];
+    const shape = ACCESSOR_SHAPES[acc?.type];
+    const bv = doc.bufferViews[acc?.bufferView];
+    if (!component || !shape || !bv || acc.sparse || !Number.isSafeInteger(acc.count) || acc.count <= 0) {
+      throw new Error('GLB requires dense, bounded accessors.');
+    }
+    const element = acc.type.startsWith('MAT')
+      ? Math.ceil((Math.sqrt(shape) * component) / 4) * 4 * Math.sqrt(shape)
+      : component * shape;
+    const stride = bv.byteStride ?? element;
+    const offset = acc.byteOffset ?? 0;
+    if (!Number.isSafeInteger(stride) || stride < element
+      || !Number.isSafeInteger(offset) || offset < 0
+      || offset + stride * (acc.count - 1) + element > bv.byteLength) {
+      throw new Error('GLB accessor exceeds its embedded buffer.');
+    }
+  }
+}
+
+/**
  * Parse and security-validate a binary glTF 2.0 (.glb) buffer.
- * Rejects external/data/blob URIs and malformed chunks before any downstream use.
+ * Rejects external/data/blob URIs, malformed chunks, and unbounded accessors
+ * before any downstream inspection or allocation.
  */
 export function parseGlb(input) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -177,24 +223,25 @@ export function parseGlb(input) {
     }
   }
 
-  let bin = new Uint8Array(0);
-  if (jsonEnd < bytes.byteLength) {
-    if (jsonEnd + 8 > bytes.byteLength) throw new Error('Invalid GLB binary chunk header.');
-    const binLen = view.getUint32(jsonEnd, true);
-    const binType = view.getUint32(jsonEnd + 4, true);
-    if (binType !== CHUNK_BIN || binLen % 4 !== 0 || jsonEnd + 8 + binLen !== bytes.byteLength) {
-      throw new Error('Invalid GLB binary chunk.');
-    }
-    const declaredBufLen = doc.buffers?.[0]?.byteLength;
-    if (Number.isSafeInteger(declaredBufLen) && declaredBufLen > binLen) {
-      throw new Error('GLB buffer byteLength exceeds embedded binary chunk.');
-    }
-    bin = bytes.slice(jsonEnd + 8, jsonEnd + 8 + (declaredBufLen || binLen));
+  if (jsonEnd + 8 > bytes.byteLength) {
+    throw new Error('GLB must contain an embedded binary chunk.');
   }
+  const binLen = view.getUint32(jsonEnd, true);
+  const binType = view.getUint32(jsonEnd + 4, true);
+  if (binType !== CHUNK_BIN || binLen % 4 !== 0 || jsonEnd + 8 + binLen !== bytes.byteLength) {
+    throw new Error('Invalid GLB binary chunk.');
+  }
+  const declaredBufLen = doc.buffers?.[0]?.byteLength;
+  if (!Number.isSafeInteger(declaredBufLen) || declaredBufLen <= 0 || declaredBufLen > binLen || binLen - declaredBufLen > 3) {
+    throw new Error('GLB buffer byteLength does not match embedded binary chunk.');
+  }
+  const bin = bytes.slice(jsonEnd + 8, jsonEnd + 8 + declaredBufLen);
 
   if (!Array.isArray(doc.meshes) || doc.meshes.length === 0 || !Array.isArray(doc.nodes)) {
     throw new Error('GLB contains no mesh data.');
   }
+
+  validateBoundedAccessors(doc, bin.byteLength);
 
   return { doc, bin };
 }
@@ -217,6 +264,9 @@ export function serializeGlb(doc, binBytes) {
   const binChunkLen = hasBin ? bin.byteLength + binPad : 0;
 
   const totalLen = 12 + 8 + jsonChunkLen + (hasBin ? 8 + binChunkLen : 0);
+  if (totalLen > MAX_VOICE_RIG_BYTES) {
+    throw new Error('Normalized GLB exceeds the 128 MiB size limit.');
+  }
   const out = new Uint8Array(totalLen);
   const view = new DataView(out.buffer);
   view.setUint32(0, GLB_MAGIC, true);
@@ -310,6 +360,22 @@ function extractMeshTargetNames(mesh) {
   return [];
 }
 
+function sanitizeTargetNames(names) {
+  const used = new Set();
+  return names.map((raw, idx) => {
+    let clean = String(raw || `target_${idx}`).replace(/[^a-z0-9_]/gi, '_').slice(0, 120);
+    if (!clean) clean = `target_${idx}`;
+    let candidate = clean;
+    let suffix = 1;
+    while (used.has(candidate)) {
+      candidate = `${clean.slice(0, 112)}_${suffix}`;
+      suffix += 1;
+    }
+    used.add(candidate);
+    return candidate;
+  });
+}
+
 /**
  * Inspect all meshes for ARKit 52, MetaHuman CTRL_expressions, or OpenXR face
  * morph targets and build a mapping to PortOS's 19 `RIG_MOUTH_TARGETS`.
@@ -348,6 +414,7 @@ export function detectFaceMorphs(doc) {
     }
 
     const matchedCount = Object.keys(mappedMorphs).length;
+    const mappedSpeechCount = SPEECH_MOUTH_TARGETS.filter((t) => Object.hasOwn(mappedMorphs, t)).length;
     if (!best || matchedCount > best.matchedCount) {
       const morphFormat = formats.size === 0
         ? 'none'
@@ -357,6 +424,7 @@ export function detectFaceMorphs(doc) {
         meshName: mesh.name || `mesh_${meshIndex}`,
         sourceMorphCount: targetNames.length,
         matchedCount,
+        mappedSpeechCount,
         morphFormat,
         mappedMorphs,
         mappedIndices,
@@ -370,6 +438,7 @@ export function detectFaceMorphs(doc) {
     meshName: null,
     sourceMorphCount: 0,
     matchedCount: 0,
+    mappedSpeechCount: 0,
     morphFormat: 'none',
     mappedMorphs: {},
     mappedIndices: {},
@@ -411,6 +480,28 @@ function estimatePortraitCamera(doc) {
   };
 }
 
+function validateFacePrimitives(doc, primitives, expectedTargetCount) {
+  if (!Array.isArray(primitives) || primitives.length === 0) return false;
+  for (const prim of primitives) {
+    const posIdx = prim?.attributes?.POSITION;
+    const posAcc = Number.isInteger(posIdx) ? doc.accessors[posIdx] : null;
+    if (!posAcc || posAcc.type !== 'VEC3' || posAcc.componentType !== GLTF_FLOAT || posAcc.count <= 0) {
+      return false;
+    }
+    if (!Array.isArray(prim.targets) || prim.targets.length !== expectedTargetCount) {
+      return false;
+    }
+    for (const target of prim.targets) {
+      const tIdx = target?.POSITION;
+      const tAcc = Number.isInteger(tIdx) ? doc.accessors[tIdx] : null;
+      if (!tAcc || tAcc.type !== 'VEC3' || tAcc.componentType !== GLTF_FLOAT || tAcc.count !== posAcc.count) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * Inspect a MetaHuman GLB and wire all 19 OpenXR speech morph targets
  * (`RIG_MOUTH_TARGETS`) onto the detected face mesh so PortOS's voice lip-sync
@@ -430,31 +521,42 @@ export function normalizeMetaHumanGlb(inputBytes) {
 
   let outputGlb = inputBytes instanceof Uint8Array ? inputBytes : new Uint8Array(inputBytes);
   let voiceLipSyncReady = false;
+  let lipSyncStatus = 'none';
   let morphCount = 0;
 
   if (faceInfo.meshIndex >= 0 && faceInfo.matchedCount > 0) {
     const nextDoc = structuredClone(doc);
     const mesh = nextDoc.meshes[faceInfo.meshIndex];
-    const existingNames = [...extractMeshTargetNames(mesh)];
+    const existingNames = sanitizeTargetNames(extractMeshTargetNames(mesh));
     const primitives = Array.isArray(mesh.primitives) ? mesh.primitives : [];
 
-    // Ensure every primitive has a targets array aligned with existingNames.
-    const validPrims = primitives.filter((p) => Array.isArray(p?.targets) && p.targets.length === existingNames.length);
-    if (validPrims.length === primitives.length && primitives.length > 0) {
+    if (validateFacePrimitives(nextDoc, primitives, existingNames.length)) {
+      const padStart = (4 - (bin.byteLength % 4)) % 4;
+      const missingOpenXr = RIG_MOUTH_TARGETS.filter((name) => !existingNames.includes(name));
+      const needsZeroDelta = missingOpenXr.some((name) => !Number.isInteger(faceInfo.mappedIndices[name]));
+
+      // Pre-compute exact zero-delta bytes BEFORE allocating so we enforce the 128 MiB cap first.
+      const uniqueVertexCounts = new Set();
+      if (needsZeroDelta) {
+        for (const prim of primitives) {
+          uniqueVertexCounts.add(nextDoc.accessors[prim.attributes.POSITION].count);
+        }
+      }
+      let extraBytesNeeded = padStart;
+      for (const count of uniqueVertexCounts) {
+        extraBytesNeeded += count * 3 * 4;
+      }
+      if (bin.byteLength + extraBytesNeeded > MAX_VOICE_RIG_BYTES) {
+        throw new Error('Normalized MetaHuman GLB would exceed the 128 MiB size limit.');
+      }
+
       const extraBinChunks = [];
       let nextBinOffset = bin.byteLength;
-      // Align appended zero-delta chunks on 4-byte boundary.
-      const padStart = (4 - (nextBinOffset % 4)) % 4;
       if (padStart > 0) {
         extraBinChunks.push(new Uint8Array(padStart));
         nextBinOffset += padStart;
       }
 
-      if (!Array.isArray(nextDoc.bufferViews)) nextDoc.bufferViews = [];
-      if (!Array.isArray(nextDoc.accessors)) nextDoc.accessors = [];
-
-      // Cache one zero-delta VEC3 accessor per vertex count so unmapped OpenXR targets
-      // (like tongue_up when an ARKit export omits it) share minimal bytes.
       const zeroAccessorByCount = new Map();
       const getZeroPositionAccessor = (vertexCount) => {
         if (zeroAccessorByCount.has(vertexCount)) return zeroAccessorByCount.get(vertexCount);
@@ -479,12 +581,11 @@ export function normalizeMetaHumanGlb(inputBytes) {
       };
 
       const nextNames = [...existingNames];
-      const nextWeights = Array.isArray(mesh.weights)
+      const nextWeights = Array.isArray(mesh.weights) && mesh.weights.length === existingNames.length
         ? [...mesh.weights]
         : existingNames.map(() => 0);
 
-      for (const openXrName of RIG_MOUTH_TARGETS) {
-        if (nextNames.includes(openXrName)) continue;
+      for (const openXrName of missingOpenXr) {
         const srcIdx = faceInfo.mappedIndices[openXrName];
         nextNames.push(openXrName);
         nextWeights.push(0);
@@ -493,10 +594,8 @@ export function normalizeMetaHumanGlb(inputBytes) {
           if (Number.isInteger(srcIdx) && prim.targets[srcIdx]) {
             prim.targets.push({ ...prim.targets[srcIdx] });
           } else {
-            const posIdx = prim?.attributes?.POSITION;
-            const vertexCount = Number.isInteger(posIdx) ? nextDoc.accessors[posIdx]?.count : 0;
-            const zeroAcc = getZeroPositionAccessor(vertexCount || 1);
-            prim.targets.push({ POSITION: zeroAcc });
+            const vertexCount = nextDoc.accessors[prim.attributes.POSITION].count;
+            prim.targets.push({ POSITION: getZeroPositionAccessor(vertexCount) });
           }
         }
       }
@@ -516,11 +615,25 @@ export function normalizeMetaHumanGlb(inputBytes) {
         nextBin = merged;
       }
 
-      outputGlb = serializeGlb(nextDoc, nextBin);
-      voiceLipSyncReady = true;
+      const candidateGlb = serializeGlb(nextDoc, nextBin);
+      // Validate the exact final GLB against PortOS's strict voice rig validator.
+      inspectVoiceRigGlb(candidateGlb);
+      outputGlb = candidateGlb;
       morphCount = RIG_MOUTH_TARGETS.length;
+
+      const hasJaw = Object.hasOwn(faceInfo.mappedMorphs, 'jaw_drop');
+      if (hasJaw && faceInfo.mappedSpeechCount >= MIN_SPEECH_TARGETS_FOR_LIP_SYNC) {
+        voiceLipSyncReady = true;
+        lipSyncStatus = 'ready';
+      } else {
+        voiceLipSyncReady = false;
+        lipSyncStatus = 'partial';
+        warnings.push(
+          `Only ${faceInfo.mappedSpeechCount}/${SPEECH_MOUTH_TARGETS.length} speech mouth morphs matched${hasJaw ? '' : ' (missing jaw_drop)'}; voice lip sync is partial.`,
+        );
+      }
     } else {
-      warnings.push('Face mesh morph target counts were inconsistent; kept original GLB without OpenXR remapping.');
+      warnings.push('Face mesh morph target accessors were inconsistent; kept original GLB without OpenXR remapping.');
     }
   } else {
     warnings.push('No ARKit 52, MetaHuman, or OpenXR face blendshapes detected; voice lip sync will be inactive.');
@@ -542,6 +655,7 @@ export function normalizeMetaHumanGlb(inputBytes) {
     mappedMorphs: faceInfo.mappedMorphs,
     unmappedOpenXrTargets: faceInfo.unmappedOpenXrTargets,
     voiceLipSyncReady,
+    lipSyncStatus,
     portraitCamera: estimatePortraitCamera(doc),
     warnings,
   };

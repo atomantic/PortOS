@@ -28,6 +28,7 @@ const SECTIONS = [
 ];
 
 const METAHUMAN_LICENSE_NOTICE = 'Created with MetaHuman (Epic). Use under the Unreal Engine EULA; not for AI training.';
+const DEFAULT_MAX_UPLOAD_BYTES = 41 * 1024 * 1024;
 
 const formatLabel = (value) => String(value || '').replace(/_/g, ' ');
 
@@ -212,6 +213,13 @@ export default function HumanoidAvatarEditor() {
         ...(mhCastId ? { castIngredientId: mhCastId } : {}),
       };
       if (mhFile) {
+        const maxUploadBytes = presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES;
+        if (mhFile.size > maxUploadBytes) {
+          const maxMiB = Math.floor(maxUploadBytes / (1024 * 1024));
+          setMhError(`File exceeds the ${maxMiB} MiB browser upload limit. Use the local file path option below for larger exports.`);
+          setBusy(false);
+          return;
+        }
         payload.filename = mhFile.name;
         payload.dataBase64 = await readFileAsBase64(mhFile);
       } else {
@@ -410,7 +418,9 @@ export default function HumanoidAvatarEditor() {
             </div>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-gray-400">Upload exported MetaHuman (.glb or .fbx)</span>
+              <span className="text-[11px] text-gray-400">
+                Upload exported MetaHuman (.glb or .fbx, up to {Math.floor((presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES) / (1024 * 1024))} MiB)
+              </span>
               <input
                 type="file"
                 accept=".glb,.fbx"
@@ -603,7 +613,10 @@ export default function HumanoidAvatarEditor() {
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-port-warning">
-                    <AlertTriangle size={11} /> No face morphs detected for lip sync
+                    <AlertTriangle size={11} />{' '}
+                    {selectedAvatar.build.lipSyncStatus === 'partial'
+                      ? 'Partial face morphs (lip sync incomplete)'
+                      : 'No face morphs detected for lip sync'}
                   </span>
                 )}
               </div>
