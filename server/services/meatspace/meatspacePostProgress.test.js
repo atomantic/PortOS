@@ -27,7 +27,17 @@ vi.mock('../settings.js', () => ({
   getSettings: () => Promise.resolve(settingsState),
 }));
 
-import { getPostProgress, getMasteredSkills, getMathLaddersProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
+import {
+  getPostProgress,
+  getMasteredSkills,
+  getMathLaddersProgress,
+  getMultiplicationLevelStats,
+  getPowersLevelStats,
+  getMathLadderLevelStats,
+  getCognitiveLevelStats,
+  benchmarkCompatibility,
+  POST_BENCHMARK_PROTOCOL,
+} from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -367,6 +377,145 @@ describe('getPostProgress bucketing', () => {
     const ladders = await getMathLaddersProgress();
     expect(ladders['doubling-chain'].floorLevel).toBe(1);
     expect(ladders['doubling-chain'].level).toBe(1);
+  });
+
+  it('propagates backdated now and timezone to all four windowed difficulty ladders and caps buckets at todayStr', async () => {
+    settingsState.timezone = 'America/Los_Angeles';
+    // Wall clock is far in the future so wall-clock windowing would age out 2026-08-20.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'));
+    // Explicit `now` is 2026-08-29 23:55 PDT (already 2026-08-30 in UTC).
+    const backdatedNow = new Date('2026-08-30T06:55:00.000Z');
+
+    const mulQuestions = Array.from({ length: 12 }, () => q(true, 1500));
+    const powersL0Questions = Array.from({ length: 12 }, () => ({ prompt: '2^3', answered: 8, correct: true, responseMs: 1500 }));
+    const doublingTask = (level, steps) => ({
+      module: 'mental-math',
+      type: 'doubling-chain',
+      config: { level, steps },
+      score: 95,
+      accuracy: 0.95,
+      completion: 1,
+      totalCount: 6,
+    });
+    const schulteTask = (level) => ({
+      module: 'cognitive',
+      type: 'schulte-table',
+      config: { level },
+      score: 95,
+      accuracy: 0.95,
+      completion: 1,
+      avgResponseMs: 1800,
+      totalCount: 16,
+      questions: [{ prompt: '1', answered: 1, correct: true, responseMs: 1800 }],
+    });
+    const l0Tasks = [
+      { module: 'mental-math', type: 'multiplication', config: { level: 0 }, score: 95, questions: mulQuestions },
+      { module: 'mental-math', type: 'powers', config: { level: 0 }, score: 95, questions: powersL0Questions },
+      doublingTask(0, 6),
+      doublingTask(0, 6),
+      doublingTask(0, 6),
+      schulteTask(0),
+      schulteTask(0),
+      schulteTask(0),
+    ];
+
+    // In-window relative to 2026-08-29 PDT (would age out under Dec 20 wall clock).
+    state.sessions = [
+      {
+        date: '2026-08-20',
+        durationMs: 60000,
+        score: 95,
+        tasks: l0Tasks,
+      },
+    ];
+
+    const inWindow = await getPostProgress({ days: 30, now: backdatedNow });
+
+    expect(inWindow.mastery.multiplication).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.powers).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.mathLadders['doubling-chain']).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.mathLadders['doubling-chain'].levels[0].mastered).toBe(true);
+    expect(inWindow.mastery.cognitive['schulte-table']).toMatchObject({ level: 1, floorLevel: 0 });
+    expect(inWindow.mastery.cognitive['schulte-table'].levels[0].mastered).toBe(true);
+
+    // Future relative to 2026-08-29 PDT: must not enter windowed mastery buckets.
+    state.sessions = [
+      {
+        date: '2026-08-30',
+        durationMs: 60000,
+        score: 95,
+        tasks: l0Tasks,
+      },
+    ];
+
+    const futureOnly = await getPostProgress({ days: 30, now: backdatedNow });
+
+    expect(futureOnly.mastery.multiplication).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.powers).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.mathLadders['doubling-chain']).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.mathLadders['doubling-chain'].levels[0].samples).toBe(0);
+    expect(futureOnly.mastery.cognitive['schulte-table']).toMatchObject({ level: 0, floorLevel: 0 });
+    expect(futureOnly.mastery.cognitive['schulte-table'].levels[0].samples).toBe(0);
+  });
+
+  it('falls back to wall-clock time on invalid now and preserves all-time floorLevel in ladder stats helpers', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-30T12:00:00.000Z'));
+
+    const history = {
+      sessions: [
+        // Older than 30 days -> outside window, still sets all-time floorLevel = 2.
+        {
+          date: '2026-05-01',
+          durationMs: 60000,
+          score: 90,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', config: { level: 2 }, score: 90, questions: [q(true, 1500)] },
+            { module: 'mental-math', type: 'powers', config: { level: 2 }, score: 90, questions: [{ prompt: '2^11', answered: 2048, correct: true, responseMs: 1500 }] },
+            { module: 'mental-math', type: 'doubling-chain', config: { level: 2, steps: 10 }, score: 90, accuracy: 0.9, completion: 1, totalCount: 10 },
+            { module: 'cognitive', type: 'schulte-table', config: { level: 2 }, score: 90, accuracy: 0.9, completion: 1, avgResponseMs: 2000, totalCount: 16 },
+          ],
+        },
+        // Inside 30-day window relative to 2026-08-30.
+        {
+          date: '2026-08-25',
+          durationMs: 60000,
+          score: 95,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', config: { level: 0 }, score: 95, questions: [q(true, 1200)] },
+            { module: 'mental-math', type: 'powers', config: { level: 0 }, score: 95, questions: [{ prompt: '2^3', answered: 8, correct: true, responseMs: 1200 }] },
+            { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 4 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 4 },
+            { module: 'cognitive', type: 'schulte-table', config: { level: 0 }, score: 95, accuracy: 0.95, completion: 1, avgResponseMs: 1800, totalCount: 16 },
+          ],
+        },
+      ],
+      training: [],
+    };
+
+    const opts = { now: 'not-a-valid-date', timezone: 'UTC' };
+    const [mul, powers, math, cog] = await Promise.all([
+      getMultiplicationLevelStats(30, history, opts),
+      getPowersLevelStats(30, history, opts),
+      getMathLadderLevelStats('doubling-chain', 30, history, opts),
+      getCognitiveLevelStats('schulte-table', 30, history, opts),
+    ]);
+
+    expect(mul.floorLevel).toBe(2);
+    expect(mul.stats[0]?.samples).toBe(1);
+    expect(mul.stats[2]).toBeUndefined();
+
+    expect(powers.floorLevel).toBe(2);
+    expect(powers.stats[0]?.samples).toBe(1);
+    expect(powers.stats[2]).toBeUndefined();
+
+    expect(math.floorLevel).toBe(2);
+    expect(math.stats[0]?.samples).toBe(1);
+    expect(math.stats[2]).toBeUndefined();
+
+    expect(cog.floorLevel).toBe(2);
+    expect(cog.stats[0]?.samples).toBe(1);
+    expect(cog.stats[2]).toBeUndefined();
   });
 });
 
