@@ -167,6 +167,7 @@ describe('PostTab saved-run routing (#4441)', () => {
         timeLimitSec: 120,
       }],
       training: true,
+      overwrite: true,
     });
     expect(screen.getByTestId('loc').textContent).toBe('/post/session/run');
   });
