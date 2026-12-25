@@ -321,15 +321,16 @@ describe('Layout — manifest-derived sidebar structure', () => {
     }
 
     const digitalTwinTabs = [
-      'overview', 'identity', 'personas', 'goals', 'taste',
+      'overview', 'identity', 'personas', 'taste',
       'documents', 'import', 'accounts', 'interview', 'autobiography', 'enrich',
       'test', 'personality', 'voice', 'appearance', 'avatar-bio',
-      'export', 'legacy', 'time-capsule'
+      'export'
     ];
     for (const tab of digitalTwinTabs) {
       const p = `/digital-twin/${tab}`;
       expect(NAV_PRESENTATION[p], `missing destination icon for digital twin tab ${p}`).toBeDefined();
     }
+    expect(NAV_PRESENTATION['/goals/longevity'], 'missing destination icon for /goals/longevity').toBeDefined();
 
     const messageTabs = ['inbox', 'drafts', 'imessage', 'signal', 'contacts', 'sync', 'config'];
     for (const tab of messageTabs) {

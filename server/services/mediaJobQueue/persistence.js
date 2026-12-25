@@ -421,14 +421,14 @@ async function restorePersistedJob(persisted) {
     const receipt = j.durabilityPending;
     const permit = maintenance.recoverOwned('media', j.id);
     archive.push(j);
-    stageTerminalTransition(j, target => Object.assign(target, receipt), () => permit.run(async () => {
+    stageTerminalTransition(j, target => Object.assign(target, receipt), () => trackTerminalOperation(permit.run(async () => {
       videoHolds.recordTerminal(j);
       videoHolds.updateQueued(queue);
       await announceTerminalTransition(j);
       // A receipt proves completion, not remote executor teardown or input
       // cleanup. finish deliberately retains any uncertain ownership.
       await permit.finish();
-    }));
+    })));
     return {};
   }
   // Old builds may have persisted a queued reattachment or a running observer.

@@ -404,7 +404,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       const text = 'Line one';
       await page.getByLabel('Line to speak').fill(text);
       await page.setViewportSize({ width: 390, height: 800 });
-      await page.getByRole('tab', { name: 'Editor' }).waitFor();
+      await page.getByRole('tab', { name: 'Editor', exact: true }).waitFor();
       expect(await page.getByLabel('Line to speak').inputValue()).toBe(text);
       expect(renders).toEqual([]);
       await button('Generate base').click();
