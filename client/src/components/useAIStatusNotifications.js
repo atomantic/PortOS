@@ -23,21 +23,17 @@ import { subscribeSocketEvent } from '../hooks/useSocketEvent';
  *
  * UX rules:
  *   - Each op id maps to one toast; phases mutate the same toast.
- *   - "Silent" ops (callers that didn't pass `op`/`opLabel`) only render
- *     toasts when something user-visible happens: model loading, model loaded,
- *     errors, or calls that take longer than a couple seconds.
- *   - Non-silent ops render from the start so the user sees feedback for
- *     explicit actions (Generate Summary, etc.) even on fast calls.
- *   - Every failure toasts at once, by itself, with the real reason, also for
- *     silent ops: the user started them (goal phases, check-ins).
+ *   - Only explicit foreground ops (`silent: false`, `localOnly: false`) render
+ *     global toasts; silent/background and local-only ops are ignored across
+ *     every phase (they still reach `ai:status` subscribers and server logs).
+ *   - Foreground ops render from the start so the user sees live progress,
+ *     model loads, completion, and errors for explicit actions.
  */
 export function useAIStatusNotifications() {
-  // Per-op state: { silent, opened, slowTimer? }
-  const opsRef = useRef(new Map());
+  // Foreground op IDs that have opened a loading toast.
+  const openedOpsRef = useRef(new Set());
 
   useEffect(() => {
-    const SLOW_CALL_MS = 2500;
-
     const phaseIcon = {
       start: '🤖',
       'model:loading': '📦',
@@ -47,59 +43,29 @@ export function useAIStatusNotifications() {
     };
 
     const showLoading = (event) => {
-      const state = opsRef.current.get(event.id) || { silent: false };
-      // Once a toast is opened, the deferred slow-call timer is no longer needed —
-      // letting it fire later would re-show a stale start message and clobber
-      // the model:loading/model:loaded toast we just opened.
-      if (state.slowTimer) {
-        clearTimeout(state.slowTimer);
-        state.slowTimer = undefined;
-      }
-      state.opened = true;
-      opsRef.current.set(event.id, state);
+      openedOpsRef.current.add(event.id);
       toast.loading(event.message, { id: event.id, icon: phaseIcon[event.phase] || '🤖' });
     };
 
     const handleStatus = (event) => {
-      if (event.localOnly) return;
-      const state = opsRef.current.get(event.id) || { silent: !!event.silent, opened: false };
-      opsRef.current.set(event.id, state);
+      if (!event || event.localOnly || event.silent) return;
 
-      if (event.phase === 'start') {
-        if (!state.silent) showLoading(event);
-        // For silent ops, defer toast until something user-visible happens or
-        // until the call exceeds SLOW_CALL_MS.
-        else if (!state.opened) {
-          state.slowTimer = setTimeout(() => {
-            const cur = opsRef.current.get(event.id);
-            if (cur && !cur.opened) {
-              showLoading({ id: event.id, message: event.message, phase: 'start' });
-            }
-          }, SLOW_CALL_MS);
-        }
-        return;
-      }
-
-      if (event.phase === 'model:loading' || event.phase === 'model:loaded') {
-        // Always surface model load events regardless of silent flag — these
-        // are the ones the user is most likely to be waiting on.
+      if (event.phase === 'start' || event.phase === 'model:loading' || event.phase === 'model:loaded') {
         showLoading(event);
         return;
       }
 
       if (event.phase === 'complete') {
-        if (state.slowTimer) clearTimeout(state.slowTimer);
-        if (state.opened) {
+        if (openedOpsRef.current.has(event.id)) {
           // Update the existing toast to a brief success that auto-dismisses.
           toast.success(event.message, { id: event.id, duration: 2500 });
         }
-        opsRef.current.delete(event.id);
+        openedOpsRef.current.delete(event.id);
         return;
       }
 
       if (event.phase === 'error') {
-        if (state.slowTimer) clearTimeout(state.slowTimer);
-        opsRef.current.delete(event.id);
+        openedOpsRef.current.delete(event.id);
         toast.error(event.message || 'AI call failed', { id: event.id, duration: 6000, icon: '✕' });
       }
     };
@@ -107,10 +73,7 @@ export function useAIStatusNotifications() {
     const stopAiStatus = subscribeSocketEvent('ai:status', handleStatus);
     return () => {
       stopAiStatus();
-      for (const s of opsRef.current.values()) {
-        if (s.slowTimer) clearTimeout(s.slowTimer);
-      }
-      opsRef.current.clear();
+      openedOpsRef.current.clear();
     };
   }, []);
 }
