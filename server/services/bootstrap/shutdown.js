@@ -210,6 +210,8 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
         .catch((err) => logBootstrapFailure('❌ Realtime voice shutdown failed', err)),
       Promise.resolve().then(() => runShutdownHook('aukRuntime:stop'))
         .catch((err) => logBootstrapFailure('❌ AuK worker shutdown failed', err)),
+      Promise.resolve().then(() => runShutdownHook('sqliteWorker:stop'))
+        .catch((err) => logBootstrapFailure('❌ SQLite worker shutdown failed', err)),
       hasShutdownHook('voiceFineTuning:stop')
         ? withGrace('Voice fine-tune stop', FINE_TUNE_STOP_GRACE_MS, ({ finish, finishWithError }) => {
             Promise.resolve(runShutdownHook('voiceFineTuning:stop')).then(

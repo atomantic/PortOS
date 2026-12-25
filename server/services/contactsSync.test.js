@@ -6,6 +6,18 @@ import { homedir } from 'node:os';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 let tempDataRoot = createTempDataRoot('portos-contacts-test-');
+const workerCalls = vi.hoisted(() => []);
+
+vi.mock('../lib/sqliteWorker.js', async (orig) => {
+  const actual = await orig();
+  return {
+    ...actual,
+    runSqliteWorker: (op, payload) => {
+      workerCalls.push({ op, dbPath: payload?.dbPath });
+      return actual.runSqliteWorker(op, payload);
+    },
+  };
+});
 
 vi.mock('../lib/fileUtils.js', async (orig) => {
   const actual = await orig();
@@ -287,18 +299,21 @@ describe('contactsSync cache security and erasure (#18130)', () => {
 
     const closeSpy = vi.spyOn(DatabaseSync.prototype, 'close');
     try {
+      workerCalls.length = 0;
       const setup = await checkSetup();
       expect(setup.ok).toBe(true);
       expect(setup.sourceCount).toBe(2);
       expect(setup.rawContactRows).toBe(3);
-      expect(closeSpy).toHaveBeenCalledTimes(2);
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(workerCalls.filter((c) => c.op === 'contacts:readAddressBookDb')).toHaveLength(2);
 
-      closeSpy.mockClear();
+      workerCalls.length = 0;
       const sync = await runSync();
       expect(sync.ok).toBe(true);
       expect(sync.contactCount).toBe(3);
       expect(sync.sourceCount).toBe(2);
-      expect(closeSpy).toHaveBeenCalledTimes(2);
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(workerCalls.filter((c) => c.op === 'contacts:readAddressBookDb')).toHaveLength(2);
     } finally {
       closeSpy.mockRestore();
     }

@@ -10,7 +10,6 @@
  * - Machine-local cache in data/contacts-cache.json (not federated).
  * - LLM-free. Pure normalize + index; Tribe wins over Contacts on resolve.
  */
-import { DatabaseSync } from 'node:sqlite';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -21,6 +20,7 @@ import { scrubHomePath } from '../lib/homePath.js';
 import { identityFromHandle, normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
 import { fullDiskAccessDetails } from '../lib/fullDiskAccess.js';
 import { createMutex } from '../lib/asyncMutex.js';
+import { runSqliteWorker } from '../lib/sqliteWorker.js';
 
 const DEFAULT_AB_ROOT = '~/Library/Application Support/AddressBook';
 const CACHE_FILE = 'contacts-cache.json';
@@ -260,85 +260,15 @@ function isPermissionError(err) {
 }
 
 /**
- * Read one AddressBook DB into raw contact groups (pre-normalize).
- * Groups phones/emails by owner Z_PK.
+ * Read one AddressBook DB into raw contact groups (pre-normalize) on the shared
+ * SQLite worker thread. Groups phones/emails by owner Z_PK.
  */
-export function readAddressBookDb(dbPath) {
-  let db;
-  try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
-  } catch (err) {
-    return { ok: false, path: dbPath, error: err?.message || String(err), permission: isPermissionError(err), contacts: [] };
-  }
-  try {
-    // Presence check — older/empty DBs may lack phone tables.
-    const tables = db.prepare(
-      `SELECT name FROM sqlite_master WHERE type='table' AND name IN ('ZABCDRECORD','ZABCDPHONENUMBER','ZABCDEMAILADDRESS')`,
-    ).all().map((r) => r.name);
-    if (!tables.includes('ZABCDRECORD')) {
-      return { ok: true, path: dbPath, contacts: [], empty: true };
-    }
-
-    const records = db.prepare(
-      `SELECT Z_PK AS pk, ZUNIQUEID AS unique_id,
-              ZFIRSTNAME AS first_name, ZLASTNAME AS last_name,
-              ZMIDDLENAME AS middle_name, ZNICKNAME AS nickname,
-              ZORGANIZATION AS organization, ZNAME AS name
-         FROM ZABCDRECORD`,
-    ).all();
-
-    const phonesByOwner = new Map();
-    if (tables.includes('ZABCDPHONENUMBER')) {
-      const phoneRows = db.prepare(
-        `SELECT ZOWNER AS owner, ZFULLNUMBER AS full_number FROM ZABCDPHONENUMBER WHERE ZFULLNUMBER IS NOT NULL AND ZFULLNUMBER <> ''`,
-      ).all();
-      for (const r of phoneRows) {
-        const list = phonesByOwner.get(r.owner) || [];
-        list.push(String(r.full_number));
-        phonesByOwner.set(r.owner, list);
-      }
-    }
-
-    const emailsByOwner = new Map();
-    if (tables.includes('ZABCDEMAILADDRESS')) {
-      const emailRows = db.prepare(
-        `SELECT ZOWNER AS owner, ZADDRESS AS address FROM ZABCDEMAILADDRESS WHERE ZADDRESS IS NOT NULL AND ZADDRESS <> ''`,
-      ).all();
-      for (const r of emailRows) {
-        const list = emailsByOwner.get(r.owner) || [];
-        list.push(String(r.address));
-        emailsByOwner.set(r.owner, list);
-      }
-    }
-
-    const contacts = [];
-    for (const r of records) {
-      const phones = phonesByOwner.get(r.pk) || [];
-      const emails = emailsByOwner.get(r.pk) || [];
-      // Skip group-ish rows with no contact data (many ZABCDRECORD rows are groups/meta).
-      if (!r.first_name && !r.last_name && !r.organization && !r.nickname && !r.name
-        && phones.length === 0 && emails.length === 0) {
-        continue;
-      }
-      contacts.push({
-        id: r.unique_id || `ab:${scrubHomePath(dbPath)}:${r.pk}`,
-        uniqueId: r.unique_id || `ab:${r.pk}`,
-        firstName: r.first_name,
-        lastName: r.last_name,
-        middleName: r.middle_name,
-        nickname: r.nickname,
-        organization: r.organization,
-        name: r.name,
-        phones,
-        emails,
-      });
-    }
-    return { ok: true, path: dbPath, contacts };
-  } catch (err) {
-    return { ok: false, path: dbPath, error: err?.message || String(err), permission: isPermissionError(err), contacts: [] };
-  } finally {
-    try { db?.close(); } catch { /* noop */ }
-  }
+export async function readAddressBookDb(dbPath, { countOnly = false } = {}) {
+  return runSqliteWorker('contacts:readAddressBookDb', {
+    dbPath,
+    scrubbedPath: scrubHomePath(dbPath),
+    countOnly,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -426,7 +356,7 @@ function scrubSyncValue(value) {
  * `doRunSync` so a full sync never opens and parses the same SQLite files twice
  * (or three times for the largest source) synchronously on the event loop.
  */
-async function scanAddressBookSources() {
+async function scanAddressBookSources({ countOnly = false } = {}) {
   const root = addressBookRoot();
   let paths = [];
   try {
@@ -460,7 +390,7 @@ async function scanAddressBookSources() {
       if (n > best.n) best = { path: p, n };
     } catch { /* skip */ }
   }
-  const probe = readAddressBookDb(best.path);
+  const probe = await readAddressBookDb(best.path, { countOnly });
   if (!probe.ok) {
     return scrubSyncValue({
       ok: false,
@@ -475,10 +405,10 @@ async function scanAddressBookSources() {
   const errors = [];
   let totalRaw = 0;
   for (const p of paths) {
-    const r = p === best.path ? probe : readAddressBookDb(p);
+    const r = p === best.path ? probe : await readAddressBookDb(p, { countOnly });
     if (r.ok) {
       lists.push(r.contacts);
-      totalRaw += r.contacts.length;
+      totalRaw += r.rawContactCount ?? r.contacts.length;
     } else {
       errors.push({ path: p, error: r.error });
     }
@@ -498,7 +428,7 @@ async function scanAddressBookSources() {
  * Setup check — discover DBs and attempt a read of the first one. Never throws.
  */
 export async function checkSetup() {
-  const scan = await scanAddressBookSources();
+  const scan = await scanAddressBookSources({ countOnly: true });
   if (!scan.ok) return scrubSyncValue(scan);
   return scrubSyncValue({
     ok: true,
