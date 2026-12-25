@@ -873,7 +873,7 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     api.getCosAgents.mockReturnValueOnce(new Promise(resolve => { resolveAgents = resolve; }));
     api.getCosStatus.mockReturnValue(new Promise(() => {}));
     fireEvent.click(openGroupedTab(screen.getByRole('navigation', { name: 'Chief of Staff sections' }), 'Agents'));
-    expect(await screen.findByText('Loading active agents…')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading active agents' })).toBeInTheDocument();
     expect(screen.queryByText(/No active agents/)).toBeNull();
     await act(async () => resolveAgents([agent]));
     expect(await screen.findByText('Example active work')).toBeInTheDocument();
