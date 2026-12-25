@@ -18,6 +18,9 @@ describe('Feature Agent schedule summaries', () => {
   it('keeps the legacy summary and includes configured quiet windows', () => {
     const first = { start: '22:00', end: '07:00' };
     expect(describeFeatureAgentSchedule({ mode: 'continuous' })).toBe('Continuous');
+    expect(describeFeatureAgentSchedule({ mode: 'continuous', pauseBetweenRunsMs: 0 })).toBe('Continuous (no delay)');
+    expect(describeFeatureAgentSchedule({ mode: 'continuous', pauseBetweenRunsMs: 300000 })).toBe('Continuous (5m delay)');
+    expect(describeFeatureAgentSchedule({ mode: 'continuous', pauseBetweenRunsMs: 30000 })).toBe('Continuous (30s delay)');
     expect(describeFeatureAgentSchedule({ mode: 'interval', timezone: 'America/Los_Angeles', quietHours: [first] }))
       .toBe('Interval · America/Los_Angeles · Quiet 22:00–07:00');
     expect(describeFeatureAgentSchedule({ mode: 'cron', cronExpression: '0 9 * * *', quietHours: [first, { start: '10:00', end: '15:00' }] }))

@@ -310,6 +310,50 @@ describe('triggerFeatureAgent', () => {
     }
   });
 
+  it('immediately wakes on completion when continuous pauseBetweenRunsMs is 0 and honors multi-minute delays', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const wake = vi.fn();
+    cosEvents.on('cos:dequeue-requested', wake);
+    try {
+      writeFileSync(dataPath(), JSON.stringify({
+        version: 1,
+        agents: [{ ...agent, schedule: { mode: 'continuous', pauseBetweenRunsMs: 0 } }]
+      }));
+      await startFeatureAgentSchedule();
+      const first = await triggerFeatureAgent(agent.id);
+      const firstDone = new Promise(resolve => cosEvents.once('feature-agent:run-complete', resolve));
+      cosEvents.emit('agent:completed', {
+        id: 'agent-zero-delay', taskId: first.taskId, metadata: runMetadata, result: { success: true }
+      });
+      await expect(firstDone).resolves.toMatchObject({ status: 'completed' });
+      // 0ms delay must not fall back to the 60s default: the agent is due immediately.
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledOnce());
+
+      wake.mockClear();
+      await updateFeatureAgent(agent.id, { schedule: { mode: 'continuous', pauseBetweenRunsMs: 5 * 60000 } });
+      wake.mockClear();
+      const second = await triggerFeatureAgent(agent.id);
+      const secondDone = new Promise(resolve => cosEvents.once('feature-agent:run-complete', resolve));
+      cosEvents.emit('agent:completed', {
+        id: 'agent-five-min', taskId: second.taskId, metadata: runMetadata, result: { success: true }
+      });
+      await expect(secondDone).resolves.toMatchObject({ status: 'completed' });
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(5 * 60000 - 1);
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+    } finally {
+      stopFeatureAgentSchedule();
+      cosEvents.off('cos:dequeue-requested', wake);
+      vi.useRealTimers();
+    }
+  });
+
   it('wakes at the saved local cron time, not immediately or during an existing run', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date('2026-12-11T16:59:55Z'));

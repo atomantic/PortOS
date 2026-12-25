@@ -1858,6 +1858,41 @@ describe('createWorktree upstream safety (#4172)', () => {
 
   });
 
+  it('retries fetch origin once after clearing an abandoned ref lock', async () => {
+    let fetches = 0;
+    clearStaleGitLockMock.mockReturnValueOnce('/repo/.git/refs/remotes/origin/main.lock');
+    const baseImpl = execGitMock.getMockImplementation();
+    execGitMock.mockImplementation((args, cwd, opts) => {
+      if (args[0] === 'fetch' && args[1] === 'origin') {
+        fetches += 1;
+        if (fetches === 1) return Promise.reject(new Error("fatal: Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists."));
+      }
+      return baseImpl(args, cwd, opts);
+    });
+
+    await createWorktree('agent-lock', '/repo', 'task-lock');
+
+    expect(fetches).toBe(2);
+    expect(getDefaultBranchMock).toHaveBeenCalledWith('/repo', { allowRemote: true });
+  });
+
+  it('treats a benign concurrent fetch ref race as a fresh fetch', async () => {
+    const baseImpl = execGitMock.getMockImplementation();
+    execGitMock.mockImplementation((args, cwd, opts) => {
+      if (args[0] === 'fetch' && args[1] === 'origin') {
+        return Promise.reject(new Error(
+          "error: cannot lock ref 'refs/remotes/origin/main': is at 1111111111111111111111111111111111111111 but expected 0000000000000000000000000000000000000000\n"
+          + ' ! 0000000..1111111  main -> origin/main  (unable to update local ref)'
+        ));
+      }
+      return baseImpl(args, cwd, opts);
+    });
+
+    await createWorktree('agent-race', '/repo', 'task-race');
+
+    expect(getDefaultBranchMock).toHaveBeenCalledWith('/repo', { allowRemote: true });
+  });
+
   it.each([
     ['issue-42', 'cos/sys-1/issue-42/agent-plan'],
     ['', 'cos/sys-1/agent-plan'],

@@ -47,11 +47,22 @@ const SCHEDULE_LABELS = {
   cron: 'Calendar schedule',
 };
 
+function formatContinuousSchedule(pauseBetweenRunsMs) {
+  if (typeof pauseBetweenRunsMs !== 'number' || !Number.isFinite(pauseBetweenRunsMs) || pauseBetweenRunsMs < 0) {
+    return SCHEDULE_LABELS.continuous;
+  }
+  if (pauseBetweenRunsMs === 0) return 'Continuous (no delay)';
+  if (pauseBetweenRunsMs % 60000 === 0) return `Continuous (${pauseBetweenRunsMs / 60000}m delay)`;
+  return `Continuous (${Math.round(pauseBetweenRunsMs / 1000)}s delay)`;
+}
+
 export function describeFeatureAgentSchedule(schedule) {
-  const { mode, cronExpression, timezone, quietHours } = schedule ?? {};
+  const { mode, cronExpression, timezone, quietHours, pauseBetweenRunsMs } = schedule ?? {};
   const segments = [mode === 'cron' && cronExpression
     ? describeCron(cronExpression) || cronExpression
-    : SCHEDULE_LABELS[mode] || 'Continuous'];
+    : mode === 'continuous' || !mode
+      ? formatContinuousSchedule(pauseBetweenRunsMs)
+      : SCHEDULE_LABELS[mode] || SCHEDULE_LABELS.continuous];
   if (timezone && (mode === 'cron' || quietHours?.length)) segments.push(timezone);
   if (quietHours?.length === 1) {
     const [{ start, end }] = quietHours;

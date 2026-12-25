@@ -459,9 +459,10 @@ const ensureLatestTails = new Map();
  * uncommitted work remains.
  *
  * @param {string} dir - Git repository directory
+ * @param {{ allowRebase?: boolean }} [options] - Set `allowRebase: false` to fast-forward only without rebasing diverged local commits
  * @returns {{ success: boolean, branch: string, conflict: boolean, error: string|null }}
  */
-export async function ensureLatest(dir) {
+export async function ensureLatest(dir, { allowRebase = true } = {}) {
   const gitCheck = await execGit(['rev-parse', '--is-inside-work-tree'], dir, { ignoreExitCode: true });
   if (gitCheck.exitCode === 128
     && /^fatal: not a git repository \(or any (?:of the parent directories|parent up to mount point)/im.test(gitCheck.stderr || '')) {
@@ -470,13 +471,13 @@ export async function ensureLatest(dir) {
   if (gitCheck.exitCode !== 0 || gitCheck.stdout.trim() !== 'true') {
     throw new Error(gitCheck.stderr?.trim() || 'Could not verify Git working tree');
   }
-  return withCheckoutMutation(dir, () => ensureLatestAdmitted(dir));
+  return withCheckoutMutation(dir, () => ensureLatestAdmitted(dir, { allowRebase }));
 }
 
-function ensureLatestAdmitted(dir) {
+function ensureLatestAdmitted(dir, options) {
   const key = resolve(dir);
   const prev = ensureLatestTails.get(key) || Promise.resolve();
-  const run = prev.catch(() => {}).then(() => ensureLatestUnserialized(dir));
+  const run = prev.catch(() => {}).then(() => ensureLatestUnserialized(dir, options));
   const tail = run.catch(() => {});
   ensureLatestTails.set(key, tail);
   tail.then(() => { if (ensureLatestTails.get(key) === tail) ensureLatestTails.delete(key); });
@@ -492,11 +493,14 @@ function summarizeRebaseConflict({ stdout = '', stderr = '' } = {}) {
   return (keep.length ? keep : lines.filter(l => !l.startsWith('hint:')).slice(0, 3)).join('; ') || 'rebase failed';
 }
 
-async function ensureLatestUnserialized(dir) {
+async function ensureLatestUnserialized(dir, { allowRebase = true } = {}) {
   // A rebase left in progress is someone's (a person's, or an agent resolving a
   // conflict) — never start a second one on top of it, and never abort it.
   if (await rebaseInProgress(dir)) {
     const branch = await getBranch(dir).catch(() => null);
+    if (!allowRebase) {
+      return { success: true, branch, conflict: false, error: null, skipped: 'rebase-in-progress' };
+    }
     return {
       success: false,
       branch,
@@ -587,6 +591,10 @@ async function ensureLatestUnserialized(dir) {
   }
 
   if (dirty.recovered) return reportSharedCheckoutMergeFailure(dir, currentBranch, dirty.behind, mergeResult);
+
+  if (!allowRebase) {
+    return { success: true, branch: currentBranch, conflict: false, error: null, skipped: 'diverged' };
+  }
 
   // Fast-forward failed — local branch has diverged. Try rebase.
   const rebaseResult = await execGit(['rebase', target], dir, { ignoreExitCode: true });

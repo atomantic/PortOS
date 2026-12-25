@@ -69,13 +69,16 @@ async function deferForGitConflict({ task, workspacePath, resolvedAppName, pullR
  * @returns {Promise<object|null>} the deferred outcome on an unresolvable conflict, else null
  */
 export async function pullSharedCheckout({ task, workspacePath, resolvedAppName, wantsWorktree }) {
+  const isFeatureAgentRun = isTruthyMeta(task.metadata?.featureAgentRun);
   // Isolated tasks fetch their base in createWorktree; never rebase the
   // shared checkout as a side effect of preparing a separate workspace.
+  // Feature Agents still fast-forward the source checkout before creating
+  // their worktree so changes pushed from another machine land locally too.
   // The conflict-resolution task works on the very checkout that won't pull;
   // gating it on a clean pull would defer it forever.
-  const pullResult = wantsWorktree ? { skipped: 'isolated-task' }
+  const pullResult = (wantsWorktree && !isFeatureAgentRun) ? { skipped: 'isolated-task' }
     : isTruthyMeta(task.metadata?.gitConflictResolution) ? { skipped: 'git-conflict-resolver' }
-    : await ensureLatest(workspacePath).catch(err => {
+    : await (wantsWorktree ? ensureLatest(workspacePath, { allowRebase: false }) : ensureLatest(workspacePath)).catch(err => {
       emitLog('warn', `⚠️ Pre-task git pull failed for ${workspacePath}: ${err.message}`, { taskId: task.id, workspace: workspacePath });
       return { success: false, error: err.message };
     });
@@ -88,6 +91,10 @@ export async function pullSharedCheckout({ task, workspacePath, resolvedAppName,
   } else if (pullResult.skipped) {
     emitLog('debug', `Pre-task git pull skipped: ${pullResult.skipped}`, { taskId: task.id, workspace: workspacePath });
   } else if (pullResult.conflict) {
+    if (wantsWorktree) {
+      emitLog('warn', `⚠️ Pre-task git pull skipped: ${pullResult.error}`, { taskId: task.id, workspace: workspacePath });
+      return null;
+    }
     return deferForGitConflict({ task, workspacePath, resolvedAppName, pullResult });
   } else if (pullResult.success && !pullResult.upToDate) {
     emitLog('info', `📥 Pulled latest for ${resolvedAppName || 'workspace'} (branch: ${pullResult.branch})`, {
