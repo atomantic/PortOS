@@ -118,7 +118,7 @@ export default function QueuesPanel() {
         </div>
       )}
 
-      <MediaJobsQueue className="min-h-[120px]" />
+      <MediaJobsQueue className="min-h-[120px]" practiceOffer />
 
       <section className="rounded-2xl border border-port-border bg-port-card p-4 sm:p-5">
         <div className="flex items-center justify-between gap-3">

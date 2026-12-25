@@ -365,7 +365,12 @@ function ActiveProcessingWidget() {
     appOperations, runningJobs, gpu, ollama, hasTimedActivity,
   } = deriveProcessingSummary(snapshot, status, telemetry);
   const now = useTimeTick(1000, { enabled: visible && hasTimedActivity });
-  const hasActiveRenderWork = runningJobs > 0 || imageTo3d.length > 0;
+  const hasActiveRenderWork =
+    runningJobs > 0
+    || imageTo3d.length > 0
+    || (agents?.active ?? 0) > 0
+    || (llm?.active ?? 0) > 0
+    || Boolean(mind?.thinking);
   const laneSlots = useMemo(() => {
     const agentActive = (agents?.active ?? 0) > 0;
     const agentQueued = (agents?.queued ?? 0) > 0;

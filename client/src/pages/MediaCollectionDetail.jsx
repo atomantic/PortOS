@@ -469,8 +469,8 @@ function MediaCollectionDetailContent() {
         page.refresh();
       }} />
 
-      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
-      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer />
 
       {selectMode && (
         <CollectionSelectToolbar

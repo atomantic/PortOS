@@ -178,7 +178,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
       <VideoUpscaleDrawer item={upscaleSource} onClose={() => setUpscaleSource(null)} onUpscaled={(video) => {
         if (upscaleSource?.key === currentRender.current) setUpscaledVideo(video);
       }} />
-      <MediaJobsQueue kind="video-upscale" />
+      <MediaJobsQueue kind="video-upscale" practiceOffer />
     </>
   );
 }

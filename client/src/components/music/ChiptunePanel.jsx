@@ -21,6 +21,7 @@ import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultMo
 import { pickedSelection } from '../../lib/providers/providerModels';
 import useMounted from '../../hooks/useMounted';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import { buildChiptuneSchedule, createChiptunePlayer, scoreHasIntensityLayers } from '../../lib/chiptunePlayback.js';
 import { formatTimecode } from '../../lib/formatters';
 import { generateTrackChiptune, renderTrackChiptune, publishTrackChiptune } from '../../services/apiTracks.js';
@@ -319,6 +320,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
             Start fresh (ignore current score)
           </label>
         ) : null}
+        {generating && <RenderPracticeOffer />}
       </div>
 
       {summary ? (
@@ -354,6 +356,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
             >
               <Gamepad2 size={14} /> Publish to app…
             </button>
+            {rendering && <RenderPracticeOffer />}
           </div>
 
           {/* Preview position. The bar is decorative (aria-hidden) — the

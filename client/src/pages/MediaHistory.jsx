@@ -773,8 +773,8 @@ export default function MediaHistory() {
         refresh();
       }} />}
 
-      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
-      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer />
 
       {loading && items.length === 0 ? (
         <PageSkeleton header="none" label="Loading media" layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />

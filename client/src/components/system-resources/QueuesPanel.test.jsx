@@ -22,11 +22,15 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 const api = vi.hoisted(() => ({
   getCosTasks: vi.fn(),
   forceSpawnTask: vi.fn(),
+  mediaJobsQueueProps: null,
 }));
 
 vi.mock('../../services/apiAgents.js', () => ({ getCosTasks: api.getCosTasks, forceSpawnTask: api.forceSpawnTask }));
 vi.mock('../media/MediaJobsQueue.jsx', () => ({
-  default: () => <div>Media queue</div>,
+  default: (props) => {
+    api.mediaJobsQueueProps = props;
+    return <div>Media queue</div>;
+  },
 }));
 
 const QueuesPanel = (await import('./QueuesPanel.jsx')).default;
@@ -101,6 +105,13 @@ describe('QueuesPanel', () => {
     expect(screen.queryByRole('button', { name: 'Run task user/42 now' })).not.toBeInTheDocument();
     expect(countCard('Agent pending')).toBe('0');
     expect(countCard('Agent running')).toBe('1');
+  });
+
+  it('enables practiceOffer on its MediaJobsQueue mount', async () => {
+    api.getCosTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [] } });
+    renderPanel();
+    await screen.findByText('No pending agent tasks.');
+    expect(api.mediaJobsQueueProps).toEqual(expect.objectContaining({ practiceOffer: true }));
   });
 });
 
