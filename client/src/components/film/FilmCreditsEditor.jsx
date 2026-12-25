@@ -41,6 +41,7 @@ export default function FilmCreditsEditor({ shot, title, project, frame, onClose
         <div className="flex justify-end gap-2">
           <button type="button" className="port-studio-btn" disabled={saving} onClick={onClose}>Cancel</button>
           <button type="button" className="port-studio-btn port-studio-btn-primary"
+            aria-describedby={error ? id('error') : undefined}
             disabled={saving || Boolean(blocked) || (custom ? !artworkImageId : !creditsOutroSeconds(credits))}
             onClick={save}>{saving ? 'Saving credits…' : 'Save credits'}</button>
         </div>
@@ -77,7 +78,7 @@ export default function FilmCreditsEditor({ shot, title, project, frame, onClose
           }} />
         </Suspense>}
         {blocked && <p className="text-xs text-port-text-muted">{blocked}</p>}
-        {error && <FormAlert>{error}</FormAlert>}
+        {error && <FormAlert id={id('error')}>{error}</FormAlert>}
       </fieldset>
     </Drawer>
   );
