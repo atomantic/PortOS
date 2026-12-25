@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-obsidian-cache-');
@@ -323,7 +323,7 @@ describe('unified VaultIndex cache', () => {
   it('propagates inaccessible subdirectory readdir errors to strict readers and getVaultFolders while searchVaultMetadata returns partial failedRead', async () => {
     const actualFs = await vi.importActual('node:fs/promises');
     readdirSpy.mockImplementation((dirPath, ...rest) => {
-      if (typeof dirPath === 'string' && dirPath.endsWith('/wiki')) {
+      if (typeof dirPath === 'string' && basename(dirPath) === 'wiki') {
         return Promise.reject(Object.assign(new Error('subdir denied'), { code: 'EACCES' }));
       }
       return actualFs.readdir(dirPath, ...rest);
@@ -363,5 +363,69 @@ describe('unified VaultIndex cache', () => {
 
     const impostor = await getNote(vaultId, 'impostor.md', { includeBacklinks: true });
     expect(impostor.backlinks).toEqual([]);
+  });
+
+  it('uses a prefix-only, folder-scoped cold scan for scanVault({ folder }) so unrelated unreadable notes do not block healthy folders', async () => {
+    const actualIcloud = await vi.importActual('../lib/icloudFile.js');
+    const actualFs = await vi.importActual('node:fs/promises');
+    mkdirSync(join(VAULT_DIR, 'other'), { recursive: true });
+    writeFileSync(join(VAULT_DIR, 'other', 'broken.md'), '# Broken\n');
+
+    readIfMaterializedSpy.mockImplementation((filePath, opts) => {
+      if (basename(filePath) === 'index.md' || basename(filePath) === 'broken.md') {
+        return Promise.reject(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+      }
+      return actualIcloud.readIfMaterialized(filePath, opts);
+    });
+    readdirSpy.mockImplementation((dirPath, ...rest) => {
+      if (typeof dirPath === 'string' && basename(dirPath) === 'other') {
+        return Promise.reject(Object.assign(new Error('other dir denied'), { code: 'EACCES' }));
+      }
+      return actualFs.readdir(dirPath, ...rest);
+    });
+
+    // Cold folder-scoped scan skips unrelated dirs/notes and reads only the 8KB prefix for wiki/guide.md
+    const result = await scanVault(vaultId, { folder: 'wiki' });
+    expect(result.notes.map(n => n.path)).toEqual(['wiki/guide.md']);
+    expect(result.total).toBe(1);
+    expect(result.skippedUnavailable).toBe(0);
+
+    // Only root and wiki were walked (empty-dir and other were skipped)
+    expect(readdirSpy).toHaveBeenCalledTimes(2);
+    // Only wiki/guide.md was read, using the prefixBytes window
+    expect(readIfMaterializedSpy).toHaveBeenCalledTimes(1);
+    expect(readIfMaterializedSpy).toHaveBeenCalledWith(
+      join(VAULT_DIR, 'wiki', 'guide.md'),
+      expect.objectContaining({ prefixBytes: 2048 * 4 })
+    );
+
+    // An unreadable note inside the requested folder still propagates its error
+    readIfMaterializedSpy.mockImplementation((filePath, opts) => {
+      if (basename(filePath) === 'guide.md') {
+        return Promise.reject(Object.assign(new Error('wiki denied'), { code: 'EACCES' }));
+      }
+      return actualIcloud.readIfMaterialized(filePath, opts);
+    });
+    await expect(scanVault(vaultId, { folder: 'wiki' })).rejects.toMatchObject({ code: 'EACCES' });
+  });
+
+  it('allows scanVault({ folder }) to succeed when sharing an in-flight full build that hits an unrelated unreadable note', async () => {
+    const actualIcloud = await vi.importActual('../lib/icloudFile.js');
+    readIfMaterializedSpy.mockImplementation((filePath, opts) => {
+      if (basename(filePath) === 'index.md') {
+        return Promise.reject(Object.assign(new Error('root note denied'), { code: 'EACCES' }));
+      }
+      return actualIcloud.readIfMaterialized(filePath, opts);
+    });
+
+    const [search, folderScan] = await Promise.all([
+      searchVaultMetadata('guide', 10),
+      scanVault(vaultId, { folder: 'wiki' }),
+    ]);
+
+    expect(search.records.map(r => r.path)).toEqual(['wiki/guide.md']);
+    expect(search.failedRead).toMatchObject({ reason: { code: 'EACCES' } });
+    expect(folderScan.notes.map(n => n.path)).toEqual(['wiki/guide.md']);
+    expect(folderScan.total).toBe(1);
   });
 });

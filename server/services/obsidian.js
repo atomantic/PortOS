@@ -220,6 +220,9 @@ const NOTE_EVICTED = {
 // results, so the UI can say "N notes not downloaded yet" instead of "none".
 const newSkipTally = () => ({ count: 0 });
 
+const isNoteInFolder = (noteFolder, folder) => noteFolder === folder || noteFolder.startsWith(`${folder}/`);
+const isDirOnFolderPath = (dirRel, folder) => isNoteInFolder(dirRel, folder) || folder.startsWith(`${dirRel}/`);
+
 /**
  * Scan a vault for markdown files using the shared in-memory vault index.
  * Full content is loaded on individual note reads.
@@ -229,16 +232,31 @@ export async function scanVault(vaultId, { folder } = {}) {
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const index = await getVaultIndex(vault);
-  const inFolder = (noteFolder) => noteFolder === folder || noteFolder.startsWith(`${folder}/`);
-  const notes = folder
-    ? index.scanNotes.filter(note => inFolder(note.folder))
-    : index.scanNotes.slice();
-  const skippedUnavailable = folder
-    ? index.unread.filter(note => inFolder(note.folder)).length
-    : index.skippedUnavailable;
+  if (folder) {
+    // Reuse an already warm or in-flight VaultIndex, scoping any non-eviction
+    // errors to the requested folder so an unrelated unreadable note never
+    // blocks browsing a healthy folder.
+    const cached = vaultIndexCache.get(vault.id);
+    if (cached?.path === vault.path && cached.expires > Date.now()) {
+      const index = await cached.promise;
+      const scopedDirError = index.dirErrors.find(err => isDirOnFolderPath(err.folder, folder));
+      if (scopedDirError) throw scopedDirError.reason;
+      const scopedFileError = index.unreadable.find(note => isNoteInFolder(note.folder, folder));
+      if (scopedFileError) throw scopedFileError.reason;
+      const notes = index.scanNotes.filter(note => isNoteInFolder(note.folder, folder));
+      const skippedUnavailable = index.unread.filter(note => isNoteInFolder(note.folder, folder)).length;
+      return { vault, notes, total: notes.length, skippedUnavailable };
+    }
 
-  return { vault, notes, total: notes.length, skippedUnavailable };
+    // On a cold cache, perform a prefix-only, folder-scoped scan so unrelated
+    // directories and unreadable notes outside `folder` are never touched.
+    const { notes, skippedUnavailable } = await scanFolderPrefix(vault.path, folder);
+    return { vault, notes, total: notes.length, skippedUnavailable };
+  }
+
+  const index = await getVaultIndex(vault);
+  const notes = index.scanNotes.slice();
+  return { vault, notes, total: notes.length, skippedUnavailable: index.skippedUnavailable };
 }
 
 /**
@@ -249,10 +267,71 @@ export async function scanVault(vaultId, { folder } = {}) {
  */
 const METADATA_WINDOW = 2048;
 
+async function collectFolderFiles(rootPath, currentPath, folder, files) {
+  const entries = await readdir(currentPath, { withFileTypes: true });
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+    const fullPath = join(currentPath, entry.name);
+
+    if (entry.isDirectory()) {
+      const dirRel = relativeNotePath(rootPath, fullPath);
+      if (isDirOnFolderPath(dirRel, folder)) {
+        await collectFolderFiles(rootPath, fullPath, folder, files);
+      }
+    } else if (entry.isFile() && extname(entry.name) === '.md') {
+      const relativePath = relativeNotePath(rootPath, fullPath);
+      const noteFolder = noteFolderOf(relativePath);
+      if (isNoteInFolder(noteFolder, folder)) {
+        files.push({
+          fullPath,
+          relativePath,
+          noteName: basename(entry.name, '.md'),
+          noteFolder
+        });
+      }
+    }
+  }
+}
+
+async function scanFolderPrefix(vaultPath, folder) {
+  const files = [];
+  await collectFolderFiles(vaultPath, vaultPath, folder, files);
+
+  const skipped = newSkipTally();
+  const entries = await mapWithConcurrency(files, VAULT_INDEX_READ_CONCURRENCY, async (file) => {
+    // 4 bytes/code unit upper bound, so the decoded slice matches a full read.
+    const fd = await readNoteContent(file.fullPath, skipped, { prefixBytes: METADATA_WINDOW * 4 });
+    if (fd === null) return null;
+    const stats = await stat(file.fullPath);
+    const header = fd.length > METADATA_WINDOW ? fd.slice(0, METADATA_WINDOW) : fd;
+    const { frontmatter, tags } = parseNoteMetadata(header);
+    return {
+      modifiedMs: stats.mtime.getTime(),
+      note: {
+        path: file.relativePath,
+        name: file.noteName,
+        folder: file.noteFolder,
+        size: stats.size,
+        createdAt: stats.birthtime.toISOString(),
+        modifiedAt: stats.mtime.toISOString(),
+        tags,
+        ...noteLinkNames(frontmatter),
+        hasFrontmatter: !!frontmatter
+      }
+    };
+  });
+
+  const scanEntries = entries.filter(Boolean);
+  scanEntries.sort((a, b) => b.modifiedMs - a.modifiedMs);
+  return { notes: scanEntries.map(entry => entry.note), skippedUnavailable: skipped.count };
+}
+
 async function collectVaultEntries(rootPath, currentPath, files, folders, errorRef) {
   const entries = await readdir(currentPath, { withFileTypes: true }).catch((error) => {
     if (currentPath !== rootPath) {
       errorRef.dirError ??= error;
+      errorRef.dirErrors.push({ folder: relativeNotePath(rootPath, currentPath), reason: error });
       errorRef.failedRead ??= { reason: error };
       return [];
     }
@@ -281,7 +360,7 @@ async function collectVaultEntries(rootPath, currentPath, files, folders, errorR
 async function buildVaultIndex(vaultPath) {
   const files = [];
   const folders = [];
-  const errorRef = { dirError: null, failedRead: undefined };
+  const errorRef = { dirError: null, dirErrors: [], failedRead: undefined };
   await collectVaultEntries(vaultPath, vaultPath, files, folders, errorRef);
   folders.sort();
 
@@ -382,7 +461,7 @@ async function buildVaultIndex(vaultPath) {
       continue;
     }
     if (outcome.status === 'failed') {
-      unreadable.push({ path: outcome.path, name: outcome.name, folder: outcome.folder });
+      unreadable.push({ path: outcome.path, name: outcome.name, folder: outcome.folder, reason: outcome.reason });
       fileError ??= outcome.reason;
       failedRead ??= { reason: outcome.reason };
       continue;
@@ -451,9 +530,11 @@ async function buildVaultIndex(vaultPath) {
     graphEdges,
     backlinksByTarget,
     unread,
+    unreadable,
     skippedUnavailable: unread.length,
     failedRead,
     dirError: errorRef.dirError,
+    dirErrors: errorRef.dirErrors,
     nonEvictionError: errorRef.dirError ?? fileError
   };
 }
