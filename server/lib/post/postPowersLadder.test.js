@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { powersBreakdown } from '../../../client/src/lib/powersBreakdown.js';
 import {
   ALL_POWERS_PAIRS,
-  MAX_POWERS_LEVEL,
   POWERS_TECHNIQUES,
   powersPoolForLevel,
   powersTechniqueForPair,
@@ -14,7 +13,7 @@ describe('powers ladder', () => {
     expect(powersPoolForLevel(0)).toEqual(
       ALL_POWERS_PAIRS.filter(pair => pair.technique === 'recall-2')
     );
-    for (let level = 1; level <= MAX_POWERS_LEVEL; level += 1) {
+    for (let level = 1; level <= POWERS_TECHNIQUES.length - 1; level += 1) {
       const previous = powersPoolForLevel(level - 1);
       const current = powersPoolForLevel(level);
       expect(current.length).toBeGreaterThan(previous.length);
@@ -38,7 +37,8 @@ describe('powers ladder', () => {
   });
 
   it('has a multi-step client teaching breakdown for every generated pair', () => {
-    expect(POWERS_TECHNIQUES).toHaveLength(MAX_POWERS_LEVEL + 1);
+    const maxLevel = POWERS_TECHNIQUES.length - 1;
+    expect(POWERS_TECHNIQUES).toHaveLength(maxLevel + 1);
     for (const pair of ALL_POWERS_PAIRS) {
       const breakdown = powersBreakdown(pair.base, pair.exponent);
       expect(breakdown.technique).toBe(pair.technique);

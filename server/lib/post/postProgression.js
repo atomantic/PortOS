@@ -309,7 +309,7 @@ export const COGNITIVE_LADDER_TYPES = Object.keys(COGNITIVE_LADDERS);
 // ladder shape is fixed, so build once).
 const cognitiveProgressions = {};
 
-export function cognitiveProgression(type) {
+function cognitiveProgression(type) {
   const ladder = COGNITIVE_LADDERS[type];
   if (!ladder) return null;
   if (!cognitiveProgressions[type]) {

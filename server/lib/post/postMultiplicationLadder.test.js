@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   MULTIPLICATION_LADDER,
-  MAX_MULTIPLICATION_LEVEL,
   MASTERY_DEFAULTS,
   clampMultiplicationLevel,
   ladderFactors,
@@ -31,7 +30,7 @@ describe('multiplication ladder shape', () => {
 describe('clampMultiplicationLevel', () => {
   it('clamps into range and coerces non-integers to 0', () => {
     expect(clampMultiplicationLevel(-5)).toBe(0);
-    expect(clampMultiplicationLevel(999)).toBe(MAX_MULTIPLICATION_LEVEL);
+    expect(clampMultiplicationLevel(999)).toBe(MULTIPLICATION_LADDER.length - 1);
     expect(clampMultiplicationLevel(2)).toBe(2);
     expect(clampMultiplicationLevel('x')).toBe(0);
     expect(clampMultiplicationLevel(undefined)).toBe(0);
@@ -107,7 +106,7 @@ describe('resolveMultiplicationLevel', () => {
       stats[i] = { samples: 20, accuracy: 1, avgResponseMs: 1000 };
     }
     const r = resolveMultiplicationLevel(stats);
-    expect(r.level).toBe(MAX_MULTIPLICATION_LEVEL);
+    expect(r.level).toBe(MULTIPLICATION_LADDER.length - 1);
     expect(r.atHardest).toBe(true);
     expect(r.currentMastered).toBe(true);
   });
@@ -138,7 +137,7 @@ describe('resolveMultiplicationLevel', () => {
 
   it('clamps an out-of-range floor into the ladder', () => {
     const r = resolveMultiplicationLevel({}, {}, 999);
-    expect(r.level).toBe(MAX_MULTIPLICATION_LEVEL);
-    expect(r.floorLevel).toBe(MAX_MULTIPLICATION_LEVEL);
+    expect(r.level).toBe(MULTIPLICATION_LADDER.length - 1);
+    expect(r.floorLevel).toBe(MULTIPLICATION_LADDER.length - 1);
   });
 });

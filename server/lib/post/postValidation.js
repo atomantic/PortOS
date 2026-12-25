@@ -30,7 +30,7 @@ const masteryKeySchema = z.string().refine((key) => !POLLUTING_KEYS.has(key), 'r
 // Superseded by `postConditionsSchema` below — kept only so historical session
 // records (and any client that still sends it) remain valid; the launcher no
 // longer writes free-text values here.
-export const postTagsSchema = z.record(z.string().max(200));
+const postTagsSchema = z.record(z.string().max(200));
 
 // Structured session conditions (issue #4442): fixed enums instead of free
 // text so values are filterable/comparable across sessions, plus an optional
@@ -358,7 +358,7 @@ const llmDrillTypeConfigSchema = z.object({
 // effort here must never make an existing POST screen start spending tokens:
 // callers still have to set `enabled: true`, and the default config keeps it
 // false.
-export const postRhetoricEvaluatorConfigSchema = z.object({
+const postRhetoricEvaluatorConfigSchema = z.object({
   enabled: z.boolean().optional(),
   providerId: z.string().trim().max(300).nullable().optional(),
   model: z.string().trim().max(300).nullable().optional(),

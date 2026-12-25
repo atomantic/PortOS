@@ -54,10 +54,6 @@ export function isMathLadderType(type) {
   return Object.hasOwn(MATH_LADDERS, type);
 }
 
-export function mathLadderValues(type) {
-  return MATH_LADDERS[type]?.values ?? null;
-}
-
 export function mathLadderLevelConfig(type, level) {
   const ladder = MATH_LADDERS[type];
   if (!ladder) return {};

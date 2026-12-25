@@ -70,7 +70,7 @@ export const POST_UNSUPPORTED_DRILL_TYPES = [];
 // `postMemoryText.js`; Element Flash is backed by the built-in periodic-table
 // item. Keep the launcher and Practice Plan preview from advertising a drill
 // that would make generation return null.
-export function memoryItemSupportsDrill(item, drillType) {
+function memoryItemSupportsDrill(item, drillType) {
   if (drillType === 'memory-sequence') return sequenceStarts(item?.content?.lines).length > 0;
   if (drillType === 'memory-fill-blank') return fillBlankLines(item?.content?.lines).length > 0;
   if (drillType === 'memory-element-flash') return item?.id === 'elements-song';
@@ -245,7 +245,7 @@ export const MODULE_LABELS = {
 };
 
 /** Whether a coarse module passes the `sessionModules` composition filter. */
-export function isModuleInSession(config, module) {
+function isModuleInSession(config, module) {
   const sm = Array.isArray(config?.sessionModules) ? config.sessionModules : null;
   // null = legacy/absent → all modules allowed; an explicit array (INCLUDING an
   // empty one) is honored as-is.
