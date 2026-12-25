@@ -6,9 +6,9 @@ Released: 2026-12-25
 
 - **Chief of Staff Weekly Digest is retired.** The Weekly Digest moved to its own tab in v10.0.0. This release removes the tab and its API. Saved digests stay on disk and can be deleted from **Data Manager → Retired feature data**.
 - **FableLoom removes Hold rotation.** Hold loops always play in order. The saved setting remains in story records, sync and exports for older installs and players.
-- **Music video commissions remove Image backend and Local image model.** Existing commissions still open, save and run. New music video commissions cannot set those fields.
+- **Music video commissions remove Image backend and Local image model.** Existing commissions still open and run. Saving one in v11 drops both settings.
 - **The `PORTOS_TORCH_CUDA_INDEX` setting is retired.** The CUDA installer ignores it and uses the cu126 index. Existing installs need no action.
-- To keep using the Weekly Digest or retain the old settings, stay on v10.0.0, fork PortOS and use **Update from Fork As-Is**.
+- To keep using the Weekly Digest or retain the old settings, stay on v10.0.0. If you use **Update from Fork As-Is**, keep the fork's update branch at v10.0.0.
 
 ## Highlights
 
@@ -38,7 +38,7 @@ Released: 2026-12-25
 ## Fixed
 
 - Retrying hosted renders in the supported Film, Music Video, FableLoom and Creative Commission workflows recovers a previously submitted clip when the provider still has it.
-- Updating an app waits for active maintenance and names the work it is waiting for.
+- A waiting PortOS automatic update names the work holding it up.
 - FableLoom refreshes structure and readiness checks after story edits, explains when a live scene takes no answer, and accepts typed answers in older stories.
 - Media History and Timeline preserve more of your scroll position, selection and keyboard focus while moving between lists, collections, viewers and editors.
 - Hiding media offers Undo, and failed image notes and edited prompts can be recovered from the viewer.
