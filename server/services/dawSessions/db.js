@@ -3,11 +3,12 @@ import { createLwwRecordDbBackend } from '../../lib/lwwRecordStore.js';
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { applySessionPatch, buildSession } from './logic.js';
+import { applySessionPatch, buildSession, normalizeSessionRecord } from './logic.js';
 
 export const { list, get, create, createIfAbsent, update, remove } = createLwwRecordDbBackend({
   kind: 'DAW session', table: 'daw_sessions', idPrefix: 'daw-', labelColumn: 'title',
   orderBy: 'created_at', emoji: '🎛️', build: buildSession, applyPatch: applySessionPatch,
+  sanitize: normalizeSessionRecord, sanitizeOnRead: true,
   acceptsTransactionClient: true,
 });
 

@@ -134,11 +134,20 @@ function setupReviewBridge() {
 
 function setupRecordBridge() {
   // Bounded invalidations only: records remain behind their existing HTTP gates.
-  const forward = ({ recordKind, recordId, origin, deleted }) => {
+  const forward = ({ recordKind, recordId, origin, deleted, meta }) => {
     const channel = RECORD_KIND_CHANNELS[recordKind];
     if (!channel) return;
     if (recordKind === 'writersRoomWork') {
       emitToOperators(channel, { workId: recordId, draftId: null, part: deleted ? 'deleted' : 'all' });
+      return;
+    }
+    if (recordKind === 'dawSession') {
+      emitToOperators(channel, {
+        id: recordId,
+        ...(Number.isInteger(meta?.revision) && meta.revision >= 1 ? { revision: meta.revision } : {}),
+        ...(deleted ? { deleted: true } : {}),
+        ...(meta?.lastExternalEdit ? { lastExternalEdit: meta.lastExternalEdit } : {}),
+      });
       return;
     }
     // `origin`: the socket whose own write this was; that tab already applied the reply.

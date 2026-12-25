@@ -21,6 +21,7 @@ import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup, passPointerFocusProps } from '../../../lib/a11yKeyboard';
+import { formatDateTime } from '../../../lib/formatters';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -63,7 +64,7 @@ import useDawSynthCompiler from './useDawSynthCompiler';
 
 const MIN_CLIP_SEC = 0.01;
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
-const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed' };
+const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed', conflict: 'Conflict' };
 const ICON_BTN = 'port-studio-btn min-w-7 px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const DAW_PANEL_META = [
   { id: 'transport', title: 'Transport', icon: Play },
@@ -786,12 +787,20 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
           </button>
           <div ref={saveRef} role="group" aria-label="Save" className="flex items-center gap-1">
-            <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
+            <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : daw.save.status === 'conflict' ? 'text-port-warning' : 'text-port-text-muted'}`} title={daw.save.error}>
               {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
               {SAVE_LABELS[daw.save.status]}
             </span>
             {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
           </div>
+          {daw.lastExternalEdit && (
+            <span
+              className="rounded border border-port-border/80 bg-port-bg/80 px-1.5 py-0.5 text-[11px] text-port-text-muted"
+              title={`Last external edit (${daw.lastExternalEdit.op}) · ${formatDateTime(daw.lastExternalEdit.at)}`}
+            >
+              Edited by {daw.lastExternalEdit.client}
+            </span>
+          )}
           {/* Not `disabled`: the dialog that adds the last lane gives the keyboard back to this button. */}
           <button type="button" className="port-studio-btn port-studio-btn-primary" aria-disabled={laneFull} onClick={laneFull ? undefined : () => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
@@ -814,6 +823,35 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           />
         </div>
       </header>
+
+      {daw.conflict && (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-port-warning/40 bg-port-warning/10 px-3 py-1.5 text-xs text-port-text"
+        >
+          <span className="mr-auto">
+            {daw.conflict.lastExternalEdit
+              ? `Updated by ${daw.conflict.lastExternalEdit.client} while you had unsaved edits.`
+              : 'This project changed elsewhere while you had unsaved edits.'}
+          </span>
+          <button
+            type="button"
+            className="port-studio-btn"
+            disabled={daw.conflict.resolving}
+            onClick={() => { daw.loadLatest().catch(() => {}); }}
+          >
+            Load latest
+          </button>
+          <button
+            type="button"
+            className="port-studio-btn port-studio-btn-primary"
+            disabled={daw.conflict.resolving}
+            onClick={() => { daw.overwriteWithMine().catch(() => {}); }}
+          >
+            Overwrite with mine
+          </button>
+        </div>
+      )}
 
       <DawIntelScope target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>
         {workspace}

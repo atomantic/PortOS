@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applySessionPatch, buildSession } from './logic.js';
+import {
+  applySessionEdits, applySessionPatch, buildSession, createSessionMutation, normalizeSessionRecord, sessionRevision, summarizeEditOp,
+} from './logic.js';
 
 const SUBMISSION = {
   style: 'warm analog drums',
@@ -72,5 +74,118 @@ describe('applySessionPatch keeps the server-owned Suno submission record', () =
   it('keeps full control for a server-side function change (recordSubmission)', () => {
     const recorded = applySessionPatch(makeSession(), recordOn('ingredient-a'));
     expect(recorded.ingredients.find((item) => item.id === 'ingredient-a')).toMatchObject(SUBMISSION);
+  });
+});
+
+const clipFixture = (id = 'clip-1', extra = {}) => ({
+  id, label: 'Verse', audioFilename: 'verse.wav',
+  startSec: 2, durationSec: 4, inSec: 0, outSec: 4,
+  fadeInSec: 0.25, fadeOutSec: 0.5, gainDb: 0, playbackRate: 1, loop: false,
+  ...extra,
+});
+
+const richSession = () => buildSession({
+  title: 'Collab mix',
+  groups: [{ id: 'grp-1', name: 'Drums Bus', gainDb: 0, pan: 0 }],
+  lanes: [
+    { id: 'lane-1', name: 'Vox', kind: 'audio', groupId: 'grp-1', clips: [clipFixture('clip-1')] },
+    { id: 'lane-2', name: 'Bass', kind: 'audio', clips: [] },
+  ],
+}, { id: 'daw-collab', now: '2026-12-01T00:00:00.000Z' });
+
+describe('DAW session revisions and client attribution', () => {
+  it('starts new sessions at revision 1 and normalizes legacy records without revision', () => {
+    const created = makeSession();
+    expect(created.revision).toBe(1);
+    const { revision: _omitted, ...legacy } = created;
+    expect(sessionRevision(legacy)).toBe(1);
+    expect(normalizeSessionRecord(legacy)).toMatchObject({ id: 'daw-test', revision: 1 });
+    expect(normalizeSessionRecord({ ...legacy, lastExternalEdit: { client: 'bad client!' } })).not.toHaveProperty('lastExternalEdit');
+  });
+
+  it('increments revision on every committed patch and rejects stale expectedRevision with 409', () => {
+    const v1 = makeSession();
+    const v2 = applySessionPatch(v1, createSessionMutation({ bpm: 128 }, { expectedRevision: 1, editClient: 'claude-code', editOp: 'patch' }));
+    expect(v2.revision).toBe(2);
+    expect(v2.bpm).toBe(128);
+    expect(v2.lastExternalEdit).toMatchObject({ client: 'claude-code', op: 'patch', at: expect.any(String) });
+
+    expect(() => applySessionPatch(v2, createSessionMutation({ bpm: 132 }, { expectedRevision: 1 }))).toThrowError(
+      expect.objectContaining({ status: 409, code: 'REVISION_CONFLICT', context: { revision: 2, expectedRevision: 1 } }),
+    );
+
+    // Server-side function mutation preserves lastExternalEdit while incrementing revision.
+    const v3 = applySessionPatch(v2, (current) => ({ bars: current.bars + 4 }));
+    expect(v3.revision).toBe(3);
+    expect(v3.lastExternalEdit).toEqual(v2.lastExternalEdit);
+
+    // Unattributed client patch clears lastExternalEdit.
+    const v4 = applySessionPatch(v3, createSessionMutation({ bpm: 124 }, { expectedRevision: 3, clearExternalEdit: true }));
+    expect(v4.revision).toBe(4);
+    expect(v4.lastExternalEdit).toBeUndefined();
+  });
+
+  it('summarizes single and multi-op edit labels cleanly', () => {
+    expect(summarizeEditOp([{ op: 'mix-lane' }])).toBe('mix-lane');
+    expect(summarizeEditOp([{ op: 'mix-lane' }, { op: 'move-clip' }, { op: 'update-master' }])).toBe('mix-lane (+2)');
+  });
+});
+
+describe('applySessionEdits granular operations', () => {
+  it('applies all 11 edit operations atomically across lanes, clips, groups, and master', () => {
+    const s = richSession();
+    const edited = applySessionPatch(s, createSessionMutation(
+      (current) => applySessionEdits(current, [
+        { op: 'mix-lane', laneId: 'lane-1', gainDb: -3, pan: -0.25, eq: { lowDb: -2 }, muted: false, solo: true, duckByLaneId: 'lane-2', duckAmount: 0.4 },
+        { op: 'move-clip', laneId: 'lane-1', clipId: 'clip-1', startSec: 4 },
+        { op: 'trim-clip', laneId: 'lane-1', clipId: 'clip-1', fadeInSec: 0.1, gainDb: -1.5 },
+        { op: 'split-clip', laneId: 'lane-1', clipId: 'clip-1', atSec: 5.5, newClipId: 'clip-1b' },
+        { op: 'duplicate-clip', laneId: 'lane-1', clipId: 'clip-1b', newClipId: 'clip-1c' },
+        { op: 'move-clip', laneId: 'lane-1', clipId: 'clip-1c', startSec: 1, toLaneId: 'lane-2' },
+        { op: 'delete-clip', laneId: 'lane-1', clipId: 'clip-1b' },
+        { op: 'add-lane', lane: { id: 'lane-3', name: 'Keys', kind: 'synth', clips: [] }, index: 1 },
+        { op: 'reorder-lanes', laneIds: ['lane-2', 'lane-3', 'lane-1'] },
+        { op: 'update-group', groupId: 'grp-1', gainDb: -2, eq: { highDb: 1.5 } },
+        { op: 'update-master', gainDb: -1, targetLufs: -14, eq: { midDb: 0.5 } },
+      ]),
+      { expectedRevision: 1, editClient: 'studio-agent', editOp: 'mix-lane (+10)' },
+    ));
+
+    expect(edited.revision).toBe(2);
+    expect(edited.lastExternalEdit).toMatchObject({ client: 'studio-agent', op: 'mix-lane (+10)' });
+    expect(edited.lanes.map((l) => l.id)).toEqual(['lane-2', 'lane-3', 'lane-1']);
+    const vox = edited.lanes.find((l) => l.id === 'lane-1');
+    expect(vox).toMatchObject({ gainDb: -3, pan: -0.25, solo: true, duckByLaneId: 'lane-2', duckAmount: 0.4, eq: { lowDb: -2, midDb: 0, highDb: 0 } });
+    expect(vox.clips).toHaveLength(1);
+    expect(vox.clips[0]).toMatchObject({ id: 'clip-1', startSec: 4, durationSec: 1.5, inSec: 0, outSec: 1.5, fadeInSec: 0.1, fadeOutSec: 0, gainDb: -1.5 });
+    const bass = edited.lanes.find((l) => l.id === 'lane-2');
+    expect(bass.clips.map((c) => [c.id, c.startSec, c.durationSec])).toEqual([['clip-1c', 1, 2.5]]);
+    expect(edited.groups[0]).toMatchObject({ id: 'grp-1', gainDb: -2, eq: { lowDb: 0, midDb: 0, highDb: 1.5 } });
+    expect(edited.master).toMatchObject({ gainDb: -1, targetLufs: -14, eq: { lowDb: 0, midDb: 0.5, highDb: 0 } });
+
+    // Clearing duckByLaneId then removing the referenced lane succeeds atomically.
+    const removed = applySessionPatch(edited, createSessionMutation(
+      (current) => applySessionEdits(current, [
+        { op: 'mix-lane', laneId: 'lane-1', duckByLaneId: null, duckAmount: 0 },
+        { op: 'remove-lane', laneId: 'lane-2' },
+      ]),
+      { expectedRevision: 2 },
+    ));
+    expect(removed.lanes.map((l) => l.id)).toEqual(['lane-3', 'lane-1']);
+  });
+
+  it('rejects invalid splits, bad lane reorders, missing targets, and routing violations without mutating input', () => {
+    const s = richSession();
+    const snapshot = structuredClone(s);
+
+    expect(() => applySessionEdits(s, [{ op: 'split-clip', laneId: 'lane-1', clipId: 'clip-1', atSec: 2 }])).toThrow(/strictly inside/);
+    expect(() => applySessionEdits(s, [{ op: 'reorder-lanes', laneIds: ['lane-1'] }])).toThrow(/every existing lane/);
+    expect(() => applySessionEdits(s, [{ op: 'delete-clip', laneId: 'lane-1', clipId: 'missing' }])).toThrowError(expect.objectContaining({ status: 404 }));
+    expect(() => applySessionEdits(s, [{ op: 'update-group', groupId: 'missing', gainDb: -2 }])).toThrowError(expect.objectContaining({ status: 404 }));
+    expect(() => applySessionPatch(s, (current) => applySessionEdits(current, [
+      { op: 'mix-lane', laneId: 'lane-1', duckByLaneId: 'lane-2' },
+      { op: 'mix-lane', laneId: 'lane-2', duckByLaneId: 'lane-1' },
+    ]))).toThrowError(expect.objectContaining({ status: 400 }));
+    expect(s).toEqual(snapshot);
   });
 });
