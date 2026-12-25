@@ -390,6 +390,73 @@ describe('reportMainHealth', () => {
     expect(writes()[0].body.body).toContain(FULL_TIER_BODY);
   });
 
+  it('queries event=schedule runs when page 1 holds only push runs and the failed schedule run, deduplicating already-checked schedule runs', async () => {
+    const pushRun = run({ id: 499, run_number: 99, head_sha: 'c'.repeat(40), event: 'push', conclusion: 'success' });
+    const olderFullGreen = run({ id: 420, run_number: 20, head_sha: BASE, event: 'schedule', conclusion: 'success' });
+    const scheduleRed = run({ run_number: 100, run_attempt: 2, event: 'schedule' });
+    const { fetchImpl, calls, writes } = stubFetch({
+      '/actions/workflows/ci.yml/runs?branch=main&per_page=100&event=schedule': { workflow_runs: [scheduleRed, olderFullGreen] },
+      ...redRoutes([], scheduleRed, [pushRun]),
+      '/actions/runs/420/attempts/1/jobs': FULL_GREEN_JOBS,
+    });
+    const result = await reportMainHealth({
+      env: { ...RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl,
+    });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(result.report).toContain('Last green run: #420');
+    expect(result.report).toContain('#21 Break Windows');
+    expect(writes()[0].body.body).toContain(`${BASE}...${HEAD}`);
+    expect(writes()[0].body.body).toContain(FULL_TIER_BODY);
+    expect(calls.filter(({ url }) => url.includes('event=schedule'))).toHaveLength(1);
+
+    // A non-full schedule run already checked on page 1 must not have its jobs re-fetched during the fallback pass.
+    const scheduleWithoutFullGate = run({ id: 498, run_number: 98, head_sha: 'd'.repeat(40), event: 'schedule', conclusion: 'success' });
+    const { fetchImpl: dedupFetch, calls: dedupCalls, writes: dedupWrites } = stubFetch({
+      '/actions/workflows/ci.yml/runs?branch=main&per_page=100&event=schedule': { workflow_runs: [scheduleRed, scheduleWithoutFullGate, olderFullGreen] },
+      ...redRoutes([], scheduleRed, [pushRun, scheduleWithoutFullGate]),
+      '/actions/runs/498/attempts/1/jobs': PUSH_GREEN_JOBS,
+      '/actions/runs/420/attempts/1/jobs': FULL_GREEN_JOBS,
+    });
+    const dedupResult = await reportMainHealth({
+      env: { ...RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl: dedupFetch,
+    });
+    expect(dedupResult).toMatchObject({ action: 'created', syncFailed: false });
+    expect(dedupResult.report).toContain('Last green run: #420');
+    expect(dedupWrites()[0].body.body).toContain(`${BASE}...${HEAD}`);
+    expect(dedupCalls.filter(({ url }) => url.includes('/actions/runs/498/attempts/1/jobs'))).toHaveLength(1);
+  });
+
+  it('fails closed to an unknown range when the fallback event=schedule query fails or has unreadable jobs', async () => {
+    const pushRun = run({ id: 499, run_number: 99, head_sha: 'c'.repeat(40), event: 'push', conclusion: 'success' });
+    const scheduleRed = run({ run_number: 100, run_attempt: 2, event: 'schedule' });
+    const { fetchImpl: queryFailFetch, writes: queryFailWrites } = stubFetch({
+      '/actions/workflows/ci.yml/runs?branch=main&per_page=100&event=schedule': null,
+      ...redRoutes([], scheduleRed, [pushRun]),
+    });
+    const queryFailResult = await reportMainHealth({
+      env: { ...RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl: queryFailFetch,
+    });
+    expect(queryFailResult).toMatchObject({ action: 'created', syncFailed: false });
+    expect(queryFailResult.report).toContain('suspect range is unknown');
+    expect(queryFailWrites()[0].body.body).toContain('Commit range: unknown');
+
+    const unreadableScheduleGreen = run({ id: 450, run_number: 50, head_sha: 'd'.repeat(40), event: 'schedule', conclusion: 'success' });
+    const olderFullGreen = run({ id: 420, run_number: 20, head_sha: BASE, event: 'schedule', conclusion: 'success' });
+    const { fetchImpl: unreadableJobsFetch, calls: unreadableCalls, writes: unreadableWrites } = stubFetch({
+      '/actions/workflows/ci.yml/runs?branch=main&per_page=100&event=schedule': { workflow_runs: [scheduleRed, unreadableScheduleGreen, olderFullGreen] },
+      ...redRoutes([], scheduleRed, [pushRun]),
+      '/actions/runs/450/attempts/1/jobs': null,
+      '/actions/runs/420/attempts/1/jobs': FULL_GREEN_JOBS,
+    });
+    const unreadableResult = await reportMainHealth({
+      env: { ...RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl: unreadableJobsFetch,
+    });
+    expect(unreadableResult).toMatchObject({ action: 'created', syncFailed: false });
+    expect(unreadableResult.report).toContain('suspect range is unknown');
+    expect(unreadableWrites()[0].body.body).toContain('Commit range: unknown');
+    expect(unreadableCalls.some(({ url }) => url.includes('/actions/runs/420/'))).toBe(false);
+  });
+
   it('skips an earlier green scoped push when finding the bisect base for a red push, and fails closed if unreadable', async () => {
     const scopedGreenPush = run({ id: 495, run_number: 9, head_sha: 'c'.repeat(40), event: 'push', conclusion: 'success' });
     const earlierPushGreen = run({ id: 490, run_number: 8, head_sha: BASE, event: 'push', conclusion: 'success' });
