@@ -60,9 +60,9 @@ describe('instance feature registry', () => {
     expect(resolveNavDomains({ navDomains: 'broken' }).every((domain) => domain.enabled === false)).toBe(true);
   });
 
-  it('keeps CoS task templates opt-in by default', () => {
+  it('keeps Chief of Staff task templates opt-in by default', () => {
     expect(INSTANCE_FEATURES.find((feature) => feature.id === 'cos-task-templates')).toMatchObject({
-      label: 'CoS task templates',
+      label: 'Chief of Staff task templates',
       defaultEnabled: false,
     });
   });

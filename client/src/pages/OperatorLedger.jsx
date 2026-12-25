@@ -11,6 +11,17 @@ const EMPTY_FILTERS = { type: '', actor: '', success: '', target: '', range: '' 
 const EMPTY_OPTIONS = { types: [], actors: [] };
 const FIELD_CLASS = 'min-h-[44px] w-full min-w-0 rounded-lg border border-port-border bg-port-bg px-3 text-white';
 const BUTTON_CLASS = 'min-h-[44px] rounded-lg border border-port-border bg-port-card px-3 text-sm text-port-accent hover:border-port-accent hover:text-white disabled:opacity-50';
+const PRIMARY_BUTTON_CLASS = 'port-btn port-btn-primary min-h-[44px]';
+
+const appliedFilters = (value) => ({ ...value, target: value.target.trim() });
+
+const filtersDiffer = (left, right) => {
+  const appliedLeft = appliedFilters(left);
+  const appliedRight = appliedFilters(right);
+  return Object.keys(EMPTY_FILTERS).some((key) => appliedLeft[key] !== appliedRight[key]);
+};
+
+const filtersActive = (value) => Object.values(value).some(Boolean);
 
 function LedgerFilter({ id, label, children }) {
   return (
@@ -51,7 +62,7 @@ function LedgerEntry({ event }) {
           className={`${BUTTON_CLASS} shrink-0`}
           onClick={() => setExpanded(open => !open)}
         >
-          Details
+          {expanded ? 'Hide details' : 'Details'}
         </button>
       </div>
       <div id={detailsId} hidden={!expanded} className="mt-3 space-y-2 rounded-lg bg-port-bg p-3 text-sm text-gray-300">
@@ -108,9 +119,15 @@ export default function OperatorLedger() {
   };
   const applyFilters = (event) => {
     event.preventDefault();
-    setFilters({ ...draft, target: draft.target.trim() });
+    setFilters(appliedFilters(draft));
   };
-  const filtered = Object.values(filters).some(Boolean);
+  const resetFilters = () => {
+    setDraft(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
+  };
+  const filtered = filtersActive(filters);
+  const canReset = filtersActive(draft) || filtered;
+  const draftDiffers = filtersDiffer(draft, filters);
 
   return (
     <div className="@container space-y-4">
@@ -149,7 +166,12 @@ export default function OperatorLedger() {
             <option value="30d">Last 30 days</option>
           </select>
         </LedgerFilter>
-        <button type="submit" className={BUTTON_CLASS}>Apply filters</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="submit" className={draftDiffers ? PRIMARY_BUTTON_CLASS : BUTTON_CLASS}>Apply filters</button>
+          {canReset && (
+            <button type="button" className={BUTTON_CLASS} onClick={resetFilters}>Reset</button>
+          )}
+        </div>
       </form>
 
       <div className="rounded-xl border border-port-border bg-port-card">
@@ -159,9 +181,12 @@ export default function OperatorLedger() {
           <p role="status" className="p-6 text-center text-gray-400">Loading operator actions…</p>
         ))}
         {loaded && items.length === 0 && (
-          <p className="p-6 text-center text-gray-400">
-            {filtered ? 'No operator actions match these filters.' : 'No operator actions recorded yet'}
-          </p>
+          <div className="space-y-3 p-6 text-center text-gray-400">
+            <p>{filtered ? 'No operator actions match these filters.' : 'No operator actions recorded yet'}</p>
+            {filtered && (
+              <button type="button" className={BUTTON_CLASS} onClick={resetFilters}>Reset</button>
+            )}
+          </div>
         )}
         {items.length > 0 && (
           <ul aria-label="Operator actions" className="divide-y divide-port-border">

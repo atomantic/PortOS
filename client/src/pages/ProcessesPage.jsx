@@ -1,6 +1,7 @@
 import { useMemo, useCallback } from 'react';
 import { useMatch, useNavigate } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import { Activity, Cpu, Save } from '../components/icons';
 import ProcessesTab from '../components/apps/tabs/ProcessesTab';
 import toast from '../components/ui/Toast';
@@ -10,7 +11,7 @@ import { useAsyncAction } from '../hooks/useAsyncAction.js';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
 import EmptyState from '../components/EmptyState';
-import TabPills, { TabPanel } from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import AgentsPage from './AgentsPage';
@@ -23,30 +24,54 @@ const TABS = buildPageNavTabs(getPageNavTabs('processes'), {
 export function ProcessesPage() {
   const navigate = useNavigate();
   const agents = useMatch('/devtools/processes/agents');
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PageHeader icon={Activity} title="Processes" />
-      <TabPills
-        tabs={TABS}
-        activeTab={agents ? 'agents' : 'pm2'}
-        onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
-        ariaLabel="Process views"
-        controlsIdPrefix="processes-panel"
-        mobileCompact
-      />
-      <TabPanel prefix="processes-panel" tabId={agents ? 'agents' : 'pm2'} className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
-        {agents ? <AgentsPage /> : <Pm2Processes />}
-      </TabPanel>
-    </div>
-  );
-}
-
-function Pm2Processes() {
+  const activeTab = agents ? 'agents' : 'pm2';
   const [savePm2List, saving] = useAsyncAction(async () => {
     await saveRuntimeStartupList({ silent: true });
     toast.success('PM2 process list saved');
   });
+  return (
+    <PageLayout
+      header={(
+        <PageHeader
+          icon={Activity}
+          title="Processes"
+          actions={agents ? null : (
+            <button
+              type="button"
+              onClick={savePm2List}
+              disabled={saving}
+              className="port-btn port-btn-primary sm:px-4 flex gap-2 sm:text-base"
+            >
+              <Save size={16} className={saving ? 'animate-pulse' : ''} />
+              {saving ? 'Saving...' : 'PM2 Save'}
+            </button>
+          )}
+        />
+      )}
+      navigation={(
+        <TabPills
+          tabs={TABS}
+          activeTab={activeTab}
+          onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
+          ariaLabel="Process views"
+          controlsIdPrefix="processes-panel"
+          mobileCompact
+          className="shrink-0 px-3 sm:px-4"
+        />
+      )}
+      bodyKey={activeTab}
+      bodyProps={{
+        role: 'tabpanel',
+        id: `processes-panel-${activeTab}`,
+        'aria-labelledby': tabButtonId('processes-panel', activeTab),
+      }}
+    >
+      {agents ? <AgentsPage /> : <Pm2Processes />}
+    </PageLayout>
+  );
+}
 
+function Pm2Processes() {
   const fetchApps = useCallback(async () => {
     const list = await getApps({ silent: true });
     return Array.isArray(list) ? list : [];
@@ -69,17 +94,6 @@ function Pm2Processes() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={savePm2List}
-          disabled={saving}
-          className="port-btn port-btn-primary sm:px-4 flex gap-2 sm:text-base"
-        >
-          <Save size={16} className={saving ? 'animate-pulse' : ''} />
-          {saving ? 'Saving...' : 'PM2 Save'}
-        </button>
-      </div>
       {appsState === 'error' && (
         <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} />
       )}

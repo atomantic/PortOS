@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
@@ -290,6 +290,203 @@ describe('ApiExplorer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('OpenAPI spec unavailable');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('/api/voice/public/synthesize')).toBeInTheDocument();
+  });
+
+  const expectMobileField = (element) => {
+    expect(element.className).toContain('text-base');
+    expect(element.className).toContain('sm:text-sm');
+    expect(element.className).toContain('min-h-[44px]');
+    expect(element.className).toContain('sm:min-h-0');
+    expect(element.className).toContain('w-full');
+  };
+
+  it('links API access settings to the in-app settings path', async () => {
+    renderPage('/api-reference/catalog');
+    const link = screen.getByRole('link', { name: 'API access settings' });
+    expect(link).toHaveAttribute('href', '/settings/api-access');
+    expect(link.className).toContain('inline-flex');
+    expect(link.className).toContain('min-h-[44px]');
+    expect(link.className).toContain('sm:min-h-0');
+    expect(screen.queryByRole('button', { name: 'API access settings' })).toBeNull();
+    expect(await screen.findByText('2050')).toBeTruthy();
+  });
+
+  it('clears catalog search and selects, including from the empty state', async () => {
+    renderPage('/api-reference/catalog');
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeTruthy();
+    expect(screen.getByText('Spec version').parentElement.className).toContain('col-span-2');
+    expect(screen.getByText('Spec version').parentElement.className).toContain('md:col-span-1');
+    const search = screen.getByPlaceholderText('Search method, path, summary, or domain');
+    const method = screen.getByRole('combobox', { name: 'Method' });
+    const domain = screen.getByRole('combobox', { name: 'Domain' });
+    const contract = screen.getByRole('combobox', { name: 'Contract' });
+    expectMobileField(search);
+    expectMobileField(method);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'restart' } });
+    fireEvent.change(method, { target: { value: 'POST' } });
+    fireEvent.change(domain, { target: { value: 'apps' } });
+    fireEvent.change(contract, { target: { value: 'generated' } });
+    expect(screen.queryByText('/api/cos/mind/tools')).toBeNull();
+    expect(screen.getByText('/api/apps/:id/restart')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('/api/cos/mind/tools')).toBeTruthy();
+    expect(screen.getByText('/api/apps')).toBeTruthy();
+    expect(search).toHaveValue('');
+    expect(method).toHaveValue('all');
+    expect(domain).toHaveValue('all');
+    expect(contract).toHaveValue('all');
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'no-such-operation' } });
+    const empty = screen.getByText('No operations match these filters.').parentElement;
+    expect(within(empty).getByRole('button', { name: 'Clear filters' })).toBeTruthy();
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('/api/cos/mind/tools')).toBeTruthy();
+    expect(search).toHaveValue('');
+  });
+
+  it('clears REST reference filters without leaving the selected surface', async () => {
+    renderPage('/api-reference/rest');
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeTruthy();
+    const search = screen.getByPlaceholderText('Search method, path, summary, or tag');
+    const method = screen.getByRole('combobox', { name: 'Method' });
+    expectMobileField(search);
+    expectMobileField(method);
+    fireEvent.change(method, { target: { value: 'POST' } });
+    fireEvent.change(search, { target: { value: 'restart' } });
+    expect(screen.queryByText('/api/cos/mind/tools')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('/api/cos/mind/tools')).toBeTruthy();
+    expect(method).toHaveValue('all');
+    expect(screen.getByRole('button', { name: 'Internal' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
+    expect(await screen.findByText('/api/voice/public/synthesize')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Search method, path, summary, or tag'), { target: { value: 'missing' } });
+    const empty = screen.getByText('No operations match these filters.').parentElement;
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('/api/voice/public/synthesize')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Exposed' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByPlaceholderText('Search method, path, summary, or tag')).toHaveValue('');
+  });
+
+  it('clears event catalog filters from the bar and the empty state', async () => {
+    renderPage('/api-reference/events');
+    expect(await screen.findByText('cos:mind:event')).toBeTruthy();
+    expect(screen.getByText('Spec version').parentElement.className).toContain('col-span-2');
+    expect(screen.getByText('Spec version').parentElement.className).toContain('md:col-span-1');
+    const search = screen.getByPlaceholderText('Search event, summary, or domain');
+    const direction = screen.getByRole('combobox', { name: 'Direction' });
+    const domain = screen.getByRole('combobox', { name: 'Domain' });
+    const contract = screen.getByRole('combobox', { name: 'Contract' });
+    expectMobileField(search);
+    expectMobileField(direction);
+    fireEvent.change(direction, { target: { value: 'client-to-server' } });
+    fireEvent.change(domain, { target: { value: 'cos' } });
+    fireEvent.change(contract, { target: { value: 'modeled' } });
+    expect(screen.queryByText('cos:mind:event')).toBeNull();
+    const empty = screen.getByText('No events match these filters.').parentElement;
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('cos:mind:event')).toBeTruthy();
+    expect(search).toHaveValue('');
+    expect(direction).toHaveValue('all');
+    expect(domain).toHaveValue('all');
+    expect(contract).toHaveValue('all');
+
+    fireEvent.change(search, { target: { value: 'mind' } });
+    expect(screen.getByText('cos:mind:event')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
+  it('filters agent tools by name, provider, description, grant, and scope', async () => {
+    const tool = (name, providerName, description, granted) => ({
+      name, providerName, description, granted,
+      input_schema: { type: 'object', properties: {} },
+      policy: { sideEffect: granted ? 'read' : 'supervised-write' },
+    });
+    const mindCatalog = {
+      stats: { total: 4, granted: 2 },
+      tools: [
+        tool('cos.create-task', 'cos_create_task', 'Queue a bounded task.', false),
+        tool('brain.search', 'brain_search', 'Search the memory index.', true),
+        tool('recipe.project-check', 'recipe_project_check', 'Read a project check-in.', true),
+        tool('files.write', 'files_write', 'Write a managed file.', false),
+      ],
+    };
+    const agentCatalog = {
+      stats: { total: 2, granted: 1 },
+      tools: [
+        tool('recipe.project-check', 'recipe_project_check', 'Read a project check-in.', true),
+        tool('files.write', 'files_write', 'Write a managed file.', false),
+      ],
+    };
+    api.getCosToolCatalog.mockImplementation(({ scope }) => Promise.resolve(scope === 'agent' ? agentCatalog : mindCatalog));
+
+    renderPage('/api-reference/tools');
+    expect(await screen.findByText('cos.create-task')).toBeTruthy();
+    expect(screen.getByText('brain.search')).toBeTruthy();
+    expect(screen.getByText('recipe.project-check')).toBeTruthy();
+    expect(screen.getByText('files.write')).toBeTruthy();
+    expect(screen.getByText('4 matching tools')).toBeTruthy();
+    const search = screen.getByPlaceholderText('Search name, provider, or description');
+    const grant = screen.getByRole('combobox', { name: 'Grant' });
+    const scope = screen.getByRole('combobox', { name: 'Scope' });
+    expectMobileField(search);
+    expectMobileField(grant);
+    expectMobileField(scope);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'memory' } });
+    expect(screen.getByText('brain.search')).toBeTruthy();
+    expect(screen.queryByText('cos.create-task')).toBeNull();
+    expect(screen.getByText('1 matching tools')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    fireEvent.change(search, { target: { value: 'files_write' } });
+    expect(screen.getByText('files.write')).toBeTruthy();
+    expect(screen.queryByText('brain.search')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    fireEvent.change(search, { target: { value: 'check-in' } });
+    expect(screen.getByText('recipe.project-check')).toBeTruthy();
+    expect(screen.queryByText('files.write')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('4 matching tools')).toBeTruthy();
+
+    fireEvent.change(grant, { target: { value: 'disabled' } });
+    expect(screen.getByText('cos.create-task')).toBeTruthy();
+    expect(screen.getByText('files.write')).toBeTruthy();
+    expect(screen.queryByText('brain.search')).toBeNull();
+    expect(screen.queryByText('recipe.project-check')).toBeNull();
+    fireEvent.change(grant, { target: { value: 'granted' } });
+    expect(screen.getByText('brain.search')).toBeTruthy();
+    expect(screen.getByText('recipe.project-check')).toBeTruthy();
+    expect(screen.queryByText('cos.create-task')).toBeNull();
+    fireEvent.change(scope, { target: { value: 'mcp' } });
+    expect(screen.getByText('recipe.project-check')).toBeTruthy();
+    expect(screen.queryByText('brain.search')).toBeNull();
+    expect(screen.queryByText('files.write')).toBeNull();
+    fireEvent.change(grant, { target: { value: 'all' } });
+    fireEvent.change(scope, { target: { value: 'mind-only' } });
+    expect(screen.getByText('cos.create-task')).toBeTruthy();
+    expect(screen.getByText('brain.search')).toBeTruthy();
+    expect(screen.queryByText('recipe.project-check')).toBeNull();
+    expect(screen.queryByText('files.write')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(grant).toHaveValue('all');
+    expect(scope).toHaveValue('all');
+    expect(screen.getByText('files.write')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'no-such-tool' } });
+    const empty = screen.getByText('No tools match these filters.').parentElement;
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('4 matching tools')).toBeTruthy();
+    expect(search).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
   it('recovers EventCatalogView and AgentToolsView via LoadFailedState Retry', async () => {
