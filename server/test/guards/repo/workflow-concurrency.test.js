@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
@@ -203,6 +203,55 @@ case "$method $endpoint" in
 esac
 `;
 
+/** True on GitHub Actions Ubuntu runners where bash and jq are expected to be present. */
+function isHostedUbuntuRun(platform = process.platform, env = process.env) {
+  return platform === 'linux' && env.GITHUB_ACTIONS === 'true';
+}
+
+/** True when a CLI tool is executable on PATH. */
+function hasCommand(cmd, env = process.env) {
+  const result = spawnSync(cmd, ['--version'], { encoding: 'utf8', env });
+  return !result.error && result.status === 0;
+}
+
+/**
+ * Determine whether the POSIX bash/jq shell integration harness can run on this host,
+ * and whether missing tools should fail closed (hosted Ubuntu CI) or skip cleanly
+ * (native Windows and local developer environments without optional jq).
+ */
+function evaluateShellIntegrationSupport({
+  platform = process.platform,
+  env = process.env,
+  probe = hasCommand,
+} = {}) {
+  const requireTools = isHostedUbuntuRun(platform, env);
+  if (platform === 'win32') {
+    return {
+      canRun: false,
+      requireTools: false,
+      missingTools: [],
+      reason: 'POSIX shell/jq integration harness is skipped on native Windows',
+    };
+  }
+  const missingTools = ['bash', 'jq'].filter((tool) => !probe(tool, env));
+  if (missingTools.length > 0) {
+    return {
+      canRun: false,
+      requireTools,
+      missingTools,
+      reason: `missing required tool(s) for auto-reviewer shell integration tests: ${missingTools.join(', ')}`,
+    };
+  }
+  return {
+    canRun: true,
+    requireTools,
+    missingTools: [],
+    reason: '',
+  };
+}
+
+const SHELL_INTEGRATION_SUPPORT = evaluateShellIntegrationSupport();
+
 /** Execute the extracted auto-reviewer.yml run script against the validating `gh` shim and real `jq`. */
 function runAutoReviewerScript(script, {
   action = 'synchronize',
@@ -223,7 +272,7 @@ function runAutoReviewerScript(script, {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${tempDir}:${process.env.PATH ?? ''}`,
+        PATH: `${tempDir}${delimiter}${process.env.PATH ?? ''}`,
         REPO: 'atomantic/PortOS',
         PR_NUMBER: '42',
         ACTION: action,
@@ -324,99 +373,158 @@ describe('auto-reviewer.yml workflow guards', () => {
     );
   });
 
-  it('requests picodot on synchronize when paginated reviews (>100) end in CHANGES_REQUESTED', () => {
-    const page1 = [
-      { user: { login: 'picodot' }, state: 'APPROVED' },
-      { user: null, state: 'COMMENTED' },
-      ...Array.from({ length: 98 }, () => ({ user: { login: 'other-reviewer' }, state: 'COMMENTED' })),
-    ];
-    const page2 = [{ user: { login: 'picodot' }, state: 'CHANGES_REQUESTED' }];
-    const result = runAutoReviewerScript(runScript, {
-      action: 'synchronize',
-      reviewsJson: JSON.stringify([page1, page2]),
-    });
+  it('skips shell/jq integration on Windows or hosts without jq, but requires both tools on hosted Ubuntu', () => {
+    const allTools = () => true;
+    const bashOnly = (cmd) => cmd === 'bash';
+    const noTools = () => false;
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.calls).toEqual([
-      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
-      'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
-    ]);
+    expect(evaluateShellIntegrationSupport({
+      platform: 'win32',
+      env: { GITHUB_ACTIONS: 'true' },
+      probe: allTools,
+    })).toMatchObject({ canRun: false, requireTools: false, missingTools: [] });
+
+    expect(evaluateShellIntegrationSupport({
+      platform: 'darwin',
+      env: {},
+      probe: bashOnly,
+    })).toMatchObject({ canRun: false, requireTools: false, missingTools: ['jq'] });
+
+    expect(evaluateShellIntegrationSupport({
+      platform: 'darwin',
+      env: {},
+      probe: allTools,
+    })).toMatchObject({ canRun: true, requireTools: false, missingTools: [] });
+
+    expect(evaluateShellIntegrationSupport({
+      platform: 'linux',
+      env: {},
+      probe: bashOnly,
+    })).toMatchObject({ canRun: false, requireTools: false, missingTools: ['jq'] });
+
+    expect(evaluateShellIntegrationSupport({
+      platform: 'linux',
+      env: { GITHUB_ACTIONS: 'true' },
+      probe: bashOnly,
+    })).toMatchObject({ canRun: false, requireTools: true, missingTools: ['jq'] });
+
+    expect(evaluateShellIntegrationSupport({
+      platform: 'linux',
+      env: { GITHUB_ACTIONS: 'true' },
+      probe: noTools,
+    })).toMatchObject({ canRun: false, requireTools: true, missingTools: ['bash', 'jq'] });
+
+    expect(evaluateShellIntegrationSupport({
+      platform: 'linux',
+      env: { GITHUB_ACTIONS: 'true' },
+      probe: allTools,
+    })).toMatchObject({ canRun: true, requireTools: true, missingTools: [] });
   });
 
-  it('does not re-request picodot on synchronize after approval', () => {
-    const page1 = [{ user: { login: 'picodot' }, state: 'CHANGES_REQUESTED' }];
-    const page2 = [{ user: { login: 'picodot' }, state: 'APPROVED' }];
-    const result = runAutoReviewerScript(runScript, {
-      action: 'synchronize',
-      reviewsJson: JSON.stringify([page1, page2]),
+  if (SHELL_INTEGRATION_SUPPORT.requireTools) {
+    it('has bash and jq available on hosted Ubuntu runners', () => {
+      expect(
+        SHELL_INTEGRATION_SUPPORT.missingTools,
+        SHELL_INTEGRATION_SUPPORT.reason,
+      ).toEqual([]);
     });
+  }
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.calls).toEqual([
-      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
-    ]);
-  });
-
-  it('requests picodot on synchronize when no review exists yet and picodot is not requested (concurrency coalescing)', () => {
-    for (const reviewsJson of ['[]', '[[]]', JSON.stringify([[{ user: { login: 'other' }, state: 'COMMENTED' }]])]) {
+  describe.skipIf(!SHELL_INTEGRATION_SUPPORT.canRun)('auto-reviewer.yml shell/jq runtime behavior', () => {
+    it('requests picodot on synchronize when paginated reviews (>100) end in CHANGES_REQUESTED', () => {
+      const page1 = [
+        { user: { login: 'picodot' }, state: 'APPROVED' },
+        { user: null, state: 'COMMENTED' },
+        ...Array.from({ length: 98 }, () => ({ user: { login: 'other-reviewer' }, state: 'COMMENTED' })),
+      ];
+      const page2 = [{ user: { login: 'picodot' }, state: 'CHANGES_REQUESTED' }];
       const result = runAutoReviewerScript(runScript, {
         action: 'synchronize',
-        reviewsJson,
-        requestedJson: JSON.stringify({ users: [{ login: 'someone-else' }], teams: [] }),
+        reviewsJson: JSON.stringify([page1, page2]),
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.calls).toEqual([
+        'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+        'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+      ]);
+    });
+
+    it('does not re-request picodot on synchronize after approval', () => {
+      const page1 = [{ user: { login: 'picodot' }, state: 'CHANGES_REQUESTED' }];
+      const page2 = [{ user: { login: 'picodot' }, state: 'APPROVED' }];
+      const result = runAutoReviewerScript(runScript, {
+        action: 'synchronize',
+        reviewsJson: JSON.stringify([page1, page2]),
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.calls).toEqual([
+        'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+      ]);
+    });
+
+    it('requests picodot on synchronize when no review exists yet and picodot is not requested (concurrency coalescing)', () => {
+      for (const reviewsJson of ['[]', '[[]]', JSON.stringify([[{ user: { login: 'other' }, state: 'COMMENTED' }]])]) {
+        const result = runAutoReviewerScript(runScript, {
+          action: 'synchronize',
+          reviewsJson,
+          requestedJson: JSON.stringify({ users: [{ login: 'someone-else' }], teams: [] }),
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.calls).toEqual([
+          'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+          'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
+          'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+        ]);
+      }
+    });
+
+    it('does not duplicate request on synchronize when no review exists yet and picodot is already requested', () => {
+      const result = runAutoReviewerScript(runScript, {
+        action: 'synchronize',
+        reviewsJson: '[[]]',
+        requestedJson: JSON.stringify({ users: [{ login: 'picodot' }], teams: [] }),
       });
 
       expect(result.status, result.stderr).toBe(0);
       expect(result.calls).toEqual([
         'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
         'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
-        'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
       ]);
-    }
-  });
-
-  it('does not duplicate request on synchronize when no review exists yet and picodot is already requested', () => {
-    const result = runAutoReviewerScript(runScript, {
-      action: 'synchronize',
-      reviewsJson: '[[]]',
-      requestedJson: JSON.stringify({ users: [{ login: 'picodot' }], teams: [] }),
     });
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.calls).toEqual([
-      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
-      'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
-    ]);
-  });
+    it('requests picodot directly on opened and ready_for_review', () => {
+      for (const action of ['opened', 'ready_for_review']) {
+        const result = runAutoReviewerScript(runScript, { action });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.calls).toEqual([
+          'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+        ]);
+      }
+    });
 
-  it('requests picodot directly on opened and ready_for_review', () => {
-    for (const action of ['opened', 'ready_for_review']) {
-      const result = runAutoReviewerScript(runScript, { action });
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.calls).toEqual([
-        'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+    it('propagates gh api failures via pipefail without posting a review request', () => {
+      const reviewsFailure = runAutoReviewerScript(runScript, {
+        action: 'synchronize',
+        reviewsExit: 1,
+      });
+      expect(reviewsFailure.status).not.toBe(0);
+      expect(reviewsFailure.calls).toEqual([
+        'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
       ]);
-    }
-  });
 
-  it('propagates gh api failures via pipefail without posting a review request', () => {
-    const reviewsFailure = runAutoReviewerScript(runScript, {
-      action: 'synchronize',
-      reviewsExit: 1,
+      const requestedFailure = runAutoReviewerScript(runScript, {
+        action: 'synchronize',
+        reviewsJson: '[[]]',
+        requestedExit: 1,
+      });
+      expect(requestedFailure.status).not.toBe(0);
+      expect(requestedFailure.calls).toEqual([
+        'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+        'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
+      ]);
     });
-    expect(reviewsFailure.status).not.toBe(0);
-    expect(reviewsFailure.calls).toEqual([
-      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
-    ]);
-
-    const requestedFailure = runAutoReviewerScript(runScript, {
-      action: 'synchronize',
-      reviewsJson: '[[]]',
-      requestedExit: 1,
-    });
-    expect(requestedFailure.status).not.toBe(0);
-    expect(requestedFailure.calls).toEqual([
-      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
-      'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
-    ]);
   });
 });
