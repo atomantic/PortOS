@@ -267,8 +267,7 @@ describe('Timeline clip library playback (#26655)', () => {
       />,
     );
     const clipsMore = screen.getByRole('button', { name: 'Show more (9 remaining)' });
-    expect(clipsMore.className).toContain('w-full');
-    expect(clipsMore.className).toContain('border');
+    expect(clipsMore).toHaveClass('port-btn', 'port-btn-secondary', 'w-full', 'min-h-[44px]');
     fireEvent.click(clipsMore);
     expect(loadMore).toHaveBeenCalledTimes(1);
 
@@ -287,6 +286,6 @@ describe('Timeline clip library playback (#26655)', () => {
       />,
     );
     const stillsMore = screen.getByRole('button', { name: 'Show more (9 remaining)' });
-    expect(stillsMore.className).toBe(clipsMore.className);
+    expect(stillsMore).toHaveClass('port-btn', 'port-btn-secondary', 'w-full', 'min-h-[44px]');
   });
 });

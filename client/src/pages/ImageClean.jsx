@@ -424,7 +424,7 @@ export default function ImageClean() {
       />
       <div className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
       <div className="space-y-6">
-        <p className="text-gray-500 text-xs">
+        <p className="text-port-text-muted text-xs">
           <span className="text-port-warning">Note:</span>{' '}
           the metadata and median/sharpen passes do NOT defeat SynthID — gpt-image / Imagen / Gemini renders stay detectable by their
           vendor watermark checkers (e.g.{' '}
@@ -448,11 +448,11 @@ export default function ImageClean() {
           onDragOver={handleDrag}
           onDrop={handleDrop}
         >
-          <Upload size={40} className={`mx-auto mb-4 ${dragActive ? 'text-port-accent' : 'text-gray-500'}`} />
-          <p className="text-white mb-2">
+          <Upload size={40} className={`mx-auto mb-4 ${dragActive ? 'text-port-accent' : 'text-port-text-muted'}`} />
+          <p className="text-port-text mb-2">
             {dragActive ? 'Drop image here' : 'Drag and drop an image here'}
           </p>
-          <p className="text-gray-500 text-sm mb-4">PNG, JPEG, or WebP</p>
+          <p className="text-port-text-muted text-sm mb-4">PNG, JPEG, or WebP</p>
           <FilePickerButton
             accept={IMAGE_ACCEPT}
             onChange={(e) => handleFile(e.target.files?.[0])}
@@ -469,8 +469,8 @@ export default function ImageClean() {
           <div className="bg-port-card border border-port-border rounded-lg p-4">
             <div className="flex items-center gap-2 mb-3">
               <Sparkles size={16} className="text-port-accent" />
-              <span className="text-sm font-medium text-white">Pipeline steps</span>
-              <span className="text-xs text-gray-500">run in order: metadata → median/sharpen → diffusion</span>
+              <span className="text-sm font-medium text-port-text">Pipeline steps</span>
+              <span className="text-xs text-port-text-muted">run in order: metadata → median/sharpen → diffusion</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {STEP_DEFS.map(({ key, label, hint }) => (
@@ -488,8 +488,8 @@ export default function ImageClean() {
                     className="mt-1 accent-port-accent"
                   />
                   <span>
-                    <span className="block text-sm text-white">{label}</span>
-                    <span className="block text-xs text-gray-500">{hint}</span>
+                    <span className="block text-sm text-port-text">{label}</span>
+                    <span className="block text-xs text-port-text-muted">{hint}</span>
                   </span>
                 </label>
               ))}
@@ -501,7 +501,7 @@ export default function ImageClean() {
             <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
               <div className="flex items-center gap-2">
                 <Zap size={16} className="text-port-accent" />
-                <span className="text-sm font-medium text-white">Diffusion sub-mode</span>
+                <span className="text-sm font-medium text-port-text">Diffusion sub-mode</span>
               </div>
               {/* Sub-mode selector — GPU FLUX round-trip (hardware-gated) vs CPU resize-squeeze. */}
               <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${!regen?.available ? 'items-start' : ''}`}>
@@ -552,7 +552,7 @@ export default function ImageClean() {
                 <div className="space-y-3 border-t border-port-border pt-3">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                     <div className="flex items-center gap-2 flex-1">
-                      <label htmlFor="strength" className="text-xs text-gray-500 whitespace-nowrap">Denoise strength</label>
+                      <label htmlFor="strength" className="text-xs text-port-text-muted whitespace-nowrap">Denoise strength</label>
                       <input
                         id="strength"
                         type="range"
@@ -564,10 +564,10 @@ export default function ImageClean() {
                         disabled={busy}
                         className="flex-1 accent-port-accent"
                       />
-                      <span className="text-xs text-gray-400 w-10 text-right">{strength.toFixed(2)}</span>
+                      <span className="text-xs text-port-text-muted w-10 text-right">{strength.toFixed(2)}</span>
                     </div>
                     <div className="flex items-center gap-2 flex-1">
-                      <label htmlFor="max-mp" className="text-xs text-gray-500 whitespace-nowrap">Max render MP</label>
+                      <label htmlFor="max-mp" className="text-xs text-port-text-muted whitespace-nowrap">Max render MP</label>
                       <input
                         id="max-mp"
                         type="number"
@@ -578,11 +578,11 @@ export default function ImageClean() {
                         placeholder="2.0 (default)"
                         onChange={(e) => setMaxMp(e.target.value)}
                         disabled={busy}
-                        className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white"
+                        className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-port-text"
                       />
                     </div>
                   </div>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-port-text-muted">
                     A universal resolution-squeeze (~0.9×) is applied automatically as a second disruption vector, then the render is upscaled back to source dimensions.
                   </p>
                   {overBudget && (
@@ -612,36 +612,36 @@ export default function ImageClean() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Brush size={16} className="text-port-accent" />
-                  <span className="text-sm font-medium text-white">Ignore zone (preserve region)</span>
+                  <span className="text-sm font-medium text-port-text">Ignore zone (preserve region)</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => setMaskTool('brush')}
-                    className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-colors ${maskTool === 'brush' ? 'border-port-accent text-port-accent bg-port-accent/10' : 'border-port-border text-gray-400 hover:text-white'}`}
+                    className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-colors ${maskTool === 'brush' ? 'border-port-accent text-port-accent bg-port-accent/10' : 'border-port-border text-port-text-muted hover:text-port-text'}`}
                   >
                     <Brush size={12} /> Brush
                   </button>
                   <button
                     onClick={() => setMaskTool('rect')}
-                    className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-colors ${maskTool === 'rect' ? 'border-port-accent text-port-accent bg-port-accent/10' : 'border-port-border text-gray-400 hover:text-white'}`}
+                    className={`px-2 py-1 rounded text-xs flex items-center gap-1 border transition-colors ${maskTool === 'rect' ? 'border-port-accent text-port-accent bg-port-accent/10' : 'border-port-border text-port-text-muted hover:text-port-text'}`}
                   >
                     <Square size={12} /> Rectangle
                   </button>
                   <button
                     onClick={() => { painterRef.current?.undo(); }}
-                    className="px-2 py-1 rounded text-xs flex items-center gap-1 border border-port-border text-gray-400 hover:text-white transition-colors"
+                    className="px-2 py-1 rounded text-xs flex items-center gap-1 border border-port-border text-port-text-muted hover:text-port-text transition-colors"
                   >
                     <Undo2 size={12} /> Undo
                   </button>
                   <button
                     onClick={() => { painterRef.current?.clear(); if (original?.file) autoRun(original.file, steps, diffusionMode, { skipMask: true }); }}
-                    className="px-2 py-1 rounded text-xs flex items-center gap-1 border border-port-border text-gray-400 hover:text-white transition-colors"
+                    className="px-2 py-1 rounded text-xs flex items-center gap-1 border border-port-border text-port-text-muted hover:text-port-text transition-colors"
                   >
                     <X size={12} /> Clear
                   </button>
                 </div>
               </div>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-port-text-muted">
                 Paint the regions the diffusion pass should NOT alter (comic dialog, faces, fine text).
                 After the pass, the original pixels are composited back into these regions with a feathered edge.
                 <span className="text-port-warning"> Heads up:</span> a preserved region keeps its original SynthID locally — a deliberate per-region quality-vs-disruption tradeoff.
@@ -657,7 +657,7 @@ export default function ImageClean() {
               </div>
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                 <div className="flex items-center gap-2 flex-1">
-                  <label htmlFor="brush-size" className="text-xs text-gray-500 whitespace-nowrap">Brush size</label>
+                  <label htmlFor="brush-size" className="text-xs text-port-text-muted whitespace-nowrap">Brush size</label>
                   <input
                     id="brush-size"
                     type="range"
@@ -667,10 +667,10 @@ export default function ImageClean() {
                     onChange={(e) => setBrushSize(Number(e.target.value))}
                     className="flex-1 accent-port-accent"
                   />
-                  <span className="text-xs text-gray-400 w-10 text-right">{brushSize}px</span>
+                  <span className="text-xs text-port-text-muted w-10 text-right">{brushSize}px</span>
                 </div>
                 <div className="flex items-center gap-2 flex-1">
-                  <label htmlFor="feather" className="text-xs text-gray-500 whitespace-nowrap">Feather</label>
+                  <label htmlFor="feather" className="text-xs text-port-text-muted whitespace-nowrap">Feather</label>
                   <input
                     id="feather"
                     type="range"
@@ -680,7 +680,7 @@ export default function ImageClean() {
                     onChange={(e) => setFeather(Number(e.target.value))}
                     className="flex-1 accent-port-accent"
                   />
-                  <span className="text-xs text-gray-400 w-10 text-right">{feather}px</span>
+                  <span className="text-xs text-port-text-muted w-10 text-right">{feather}px</span>
                 </div>
                 <button
                   onClick={() => { if (original?.file) runClean(original.file, steps, diffusionMode); }}
@@ -696,8 +696,8 @@ export default function ImageClean() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
               <div className="px-4 py-2 border-b border-port-border flex items-center justify-between">
-                <span className="text-sm font-medium text-white">Before</span>
-                <span className="text-xs text-gray-500">
+                <span className="text-sm font-medium text-port-text">Before</span>
+                <span className="text-xs text-port-text-muted">
                   {formatBytes(original.size)}
                   {original.width && original.height && (
                     <> · {original.width}×{original.height} · {megapixels(original.width, original.height).toFixed(1)}MP</>
@@ -711,8 +711,8 @@ export default function ImageClean() {
 
             <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
               <div className="px-4 py-2 border-b border-port-border flex items-center justify-between">
-                <span className="text-sm font-medium text-white">After</span>
-                {result && <span className="text-xs text-gray-500">{formatBytes(result.sizeAfter)}</span>}
+                <span className="text-sm font-medium text-port-text">After</span>
+                {result && <span className="text-xs text-port-text-muted">{formatBytes(result.sizeAfter)}</span>}
               </div>
               <div className="p-4 flex items-center justify-center bg-port-bg/50 min-h-[200px]">
                 {busy && gpuJobId && (
@@ -741,7 +741,7 @@ export default function ImageClean() {
                   </div>
                 )}
                 {!busy && !result && !cleanFailure && (
-                  <span className="text-gray-600 text-sm">Select steps to clean</span>
+                  <span className="text-port-text-muted text-sm">Select steps to clean</span>
                 )}
               </div>
             </div>
@@ -750,26 +750,26 @@ export default function ImageClean() {
           {result && (
             <div className="bg-port-card border border-port-border rounded-lg p-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <div className="text-xs text-gray-500 uppercase tracking-wide">Format</div>
-                <div className="text-white font-medium">{result.format}</div>
+                <div className="text-xs text-port-text-muted uppercase tracking-wide">Format</div>
+                <div className="text-port-text font-medium">{result.format}</div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 uppercase tracking-wide">Dimensions</div>
-                <div className="text-white font-medium">
+                <div className="text-xs text-port-text-muted uppercase tracking-wide">Dimensions</div>
+                <div className="text-port-text font-medium">
                   {result.width && result.height ? `${result.width}×${result.height}` : '—'}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 uppercase tracking-wide">Size delta</div>
-                <div className="text-white font-medium">
+                <div className="text-xs text-port-text-muted uppercase tracking-wide">Size delta</div>
+                <div className="text-port-text font-medium">
                   {sizeDelta >= 0 ? '+' : '−'}{formatBytes(Math.abs(sizeDelta))}{' '}
-                  <span className="text-xs text-gray-500">({sizeDeltaPct}%)</span>
+                  <span className="text-xs text-port-text-muted">({sizeDeltaPct}%)</span>
                 </div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 uppercase tracking-wide">C2PA</div>
+                <div className="text-xs text-port-text-muted uppercase tracking-wide">C2PA</div>
                 <div className={`font-medium flex items-center gap-1 ${
-                  result.c2paStripped ? 'text-port-success' : result.c2paPresent ? 'text-port-warning' : 'text-gray-400'
+                  result.c2paStripped ? 'text-port-success' : result.c2paPresent ? 'text-port-warning' : 'text-port-text-muted'
                 }`}>
                   {result.c2paStripped && <ShieldCheck size={14} />}
                   {result.c2paStripped ? 'Stripped' : result.c2paPresent ? 'Present (kept)' : 'None found'}
@@ -780,13 +780,13 @@ export default function ImageClean() {
 
           {result?.steps?.length > 0 && (
             <div className="bg-port-card border border-port-border rounded-lg p-4">
-              <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Per-step report</div>
+              <div className="text-xs text-port-text-muted uppercase tracking-wide mb-2">Per-step report</div>
               <ul className="space-y-1 text-sm">
                 {result.steps.map((s) => (
                   <li key={s.step} className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${s.status === 'applied' ? 'bg-port-success' : 'bg-gray-600'}`} />
-                    <span className="text-white capitalize">{s.step}</span>
-                    <span className="text-gray-500">— {s.status}{s.detail ? ` (${s.detail})` : ''}</span>
+                    <span className={`w-2 h-2 rounded-full ${s.status === 'applied' ? 'bg-port-success' : 'bg-port-text-muted'}`} />
+                    <span className="text-port-text capitalize">{s.step}</span>
+                    <span className="text-port-text-muted">— {s.status}{s.detail ? ` (${s.detail})` : ''}</span>
                     {s.status === 'applied' && (
                       <span className={`text-xs px-1.5 py-0.5 rounded ${s.lossless ? 'bg-port-success/15 text-port-success' : 'bg-port-warning/15 text-port-warning'}`}>
                         {s.lossless ? 'lossless' : 'lossy'}
@@ -815,7 +815,7 @@ export default function ImageClean() {
               <button
                 onClick={saveToGallery}
                 disabled={saving || !!savedFilename}
-                className="px-4 py-2 bg-port-card border border-port-border hover:border-port-accent/50 text-gray-300 rounded-lg transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="port-btn port-btn-secondary gap-2"
               >
                 <Save size={16} />
                 {savedFilename ? 'Saved to gallery' : saving ? 'Saving…' : 'Save to gallery'}
@@ -823,7 +823,7 @@ export default function ImageClean() {
             )}
             <button
               onClick={handleReset}
-              className="px-4 py-2 bg-port-card border border-port-border hover:border-port-accent/50 text-gray-300 rounded-lg transition-colors"
+              className="port-btn port-btn-secondary"
             >
               Choose another image
             </button>
