@@ -335,6 +335,7 @@ vi.mock('../components/imageGen/LoraPicker', () => ({
   },
 }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: () => null }));
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 vi.mock('../components/media/ResolutionField', () => ({
   default: (props) => {
     state.resolutionFieldProps = props;

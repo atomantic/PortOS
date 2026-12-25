@@ -473,8 +473,8 @@ export default function VideoGen() {
       />
 
       <MediaJobsQueue kind="video" hideWhenEmpty practiceOffer={!run.generating} />
-      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
-      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer={!run.generating} />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer={!run.generating} />
 
       <VideoGenGallery
         {...history.gallery}

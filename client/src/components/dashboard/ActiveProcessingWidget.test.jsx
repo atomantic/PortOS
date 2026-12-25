@@ -401,6 +401,18 @@ describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
       extras: { imageTo3d: [{ id: 'model-1', name: 'Example mesh' }] },
       activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
     }],
+    ['active CoS agents', {
+      agents: { active: 1, queued: 0 },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+    ['active LLM jobs', {
+      llm: { trusted: true, active: 1, runs: [{ runId: 'run-1', providerId: 'ollama', model: 'example:7b', source: 'cos', startedAt: new Date().toISOString() }] },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+    ['a thinking Persistent Mind', {
+      mind: { trusted: true, thinking: true, queued: 0, thinkingSince: new Date().toISOString() },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
   ])('shows one RenderPracticeOffer when %s are present', async (_label, patch) => {
     mockGetSystemActivity.mockResolvedValue({ ...idle, ...patch });
     renderWidget();
@@ -415,17 +427,18 @@ describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
 
   it.each([
     ['idle', idle],
-    ['only non-render work is active', {
+    ['only app operations are active', {
       ...idle,
-      agents: { active: 1, queued: 0 },
-      mind: { trusted: true, thinking: true, queued: 0, thinkingSince: new Date().toISOString() },
-      activity: { idle: false, activeCount: 2, queuedCount: 0, blockers: [] },
+      appOperations: [{ appId: 'example', appName: 'Example App', type: 'update' }],
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
     }],
     ['only queued jobs are present', {
       ...idle,
       jobs: [{ id: 'image-q', kind: 'image', status: 'queued', position: 1, params: { prompt: 'Queued image' } }],
       renders: [{ id: 'r-q', kind: 'film', noun: 'film job', to: '/music-video/mv-example', queued: true }],
-      activity: { idle: false, activeCount: 0, queuedCount: 2, blockers: [] },
+      agents: { active: 0, queued: 2 },
+      mind: { trusted: true, thinking: false, queued: 1 },
+      activity: { idle: false, activeCount: 0, queuedCount: 5, blockers: [] },
     }],
   ])('hides RenderPracticeOffer when %s', async (_label, snapshot) => {
     mockGetSystemActivity.mockResolvedValue(snapshot);
