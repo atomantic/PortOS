@@ -196,13 +196,15 @@ function cosProbeWarnings({ cosStatus, cosPendingTaskIds, cosAgents }) {
 function diskWarnings({ disk, dataDisk, sameFilesystem, thresholds }) {
   // Concurrent probes may sample a shared volume on either side of a threshold.
   // Keep one legacy warning identity and use the more severe available reading.
+  const usage = (value) => value.immediateUsagePercent ?? value.usagePercent;
+  const label = (value, prefix) => value.immediateUsagePercent == null ? prefix : `${prefix} (before reclaiming space)`;
   const warningDisk = sameFilesystem === true && disk && dataDisk
-    ? (disk.usagePercent >= dataDisk.usagePercent ? disk : dataDisk) : disk;
+    ? (usage(disk) >= usage(dataDisk) ? disk : dataDisk) : disk;
   const warnings = [];
-  if (warningDisk) warnings.push(diskThresholdWarning('disk', 'Disk', warningDisk.usagePercent, thresholds));
+  if (warningDisk) warnings.push(diskThresholdWarning('disk', label(warningDisk, 'Disk'), usage(warningDisk), thresholds));
   // Preserve the root warning identity and its saved dismissals on a shared volume.
   if (dataDisk && !(sameFilesystem === true && disk)) {
-    warnings.push(diskThresholdWarning('data-disk', 'Runtime data disk', dataDisk.usagePercent, thresholds));
+    warnings.push(diskThresholdWarning('data-disk', label(dataDisk, 'Runtime data disk'), usage(dataDisk), thresholds));
   }
   return warnings.filter(Boolean);
 }
@@ -406,7 +408,7 @@ const withFormattedBytes = (fs) => fs && {
   totalFormatted: (fs.capacityKind ? formatFinderCapacity : formatBytes)(fs.total),
   usedFormatted: (fs.capacityKind ? formatFinderCapacity : formatBytes)(fs.used),
   freeFormatted: (fs.capacityKind ? formatFinderCapacity : formatBytes)(fs.free),
-  ...(fs.capacityKind ? { capacityKind: fs.capacityKind, immediateFree: fs.immediateFree, immediateFreeFormatted: formatFinderCapacity(fs.immediateFree) } : {})
+  ...(fs.capacityKind ? { capacityKind: fs.capacityKind, immediateFree: fs.immediateFree, immediateUsagePercent: fs.immediateUsagePercent, immediateFreeFormatted: formatFinderCapacity(fs.immediateFree) } : {})
 };
 
 function topProcesses(pm2Processes) {

@@ -1,5 +1,6 @@
 /** Finder-style available storage for health reporting. macOS may reclaim
  * snapshots and caches, whereas statfs reports only immediately free blocks.
+ *
  * Write admission and emergency disk reserves must still use statfs.
  */
 import { runCliBounded } from './runCliBounded.js';
@@ -41,6 +42,7 @@ export function parseHealthCapacity(stats, available) {
     ...raw, free, used, freeBytes: free, usedBytes: used,
     usagePercent: Math.round(used / raw.total * 100),
     immediateFree: raw.free,
+    immediateUsagePercent: raw.usagePercent,
     capacityKind: 'macos-important',
   };
 }

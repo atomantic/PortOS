@@ -10,7 +10,7 @@ describe('health volume capacity', () => {
   });
   it('reports reclaimable capacity for the health gauge, while retaining immediate free blocks', () => {
     expect(parseHealthCapacity(stats, 468)).toMatchObject({
-      total: 4000, used: 3532, free: 468, usagePercent: 88, immediateFree: 24, capacityKind: 'macos-important',
+      total: 4000, used: 3532, free: 468, usagePercent: 88, immediateFree: 24, immediateUsagePercent: 99, capacityKind: 'macos-important',
     });
     expect(parseHealthCapacity(stats, null)).toMatchObject({ free: 24, usagePercent: 99 });
     expect(parseHealthCapacity(null, 468)).toBeNull();
