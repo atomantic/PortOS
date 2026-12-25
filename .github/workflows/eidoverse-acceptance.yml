@@ -79,11 +79,14 @@ jobs:
 
       - name: Per-criterion report (never turn unavailable into green)
         if: always()
+        env:
+          SOURCE_REVIEW_OUTCOME: ${{ steps.source_review.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
         run: |
           if test -f "$EIDOVERSE_REPORT"; then
-            if test '${{ steps.source_review.outcome }}' = failure; then
+            if test "$SOURCE_REVIEW_OUTCOME" = failure; then
               node scripts/eidoverse-acceptance.js --source-unavailable --report "$EIDOVERSE_REPORT"
-            elif test '${{ steps.build.outcome }}' = failure; then
+            elif test "$BUILD_OUTCOME" = failure; then
               node scripts/eidoverse-acceptance.js --build-failed --report "$EIDOVERSE_REPORT"
             else
               node scripts/eidoverse-acceptance.js --summary --report "$EIDOVERSE_REPORT"

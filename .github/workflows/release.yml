@@ -143,9 +143,9 @@ jobs:
       - name: Generate changelog
         id: changelog
         if: steps.release-check.outputs.exists == 'false'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          VERSION="${{ needs.version.outputs.version }}"
-
           # .changelog/RELEASE.md holds only the notes of the release being cut
           # and is overwritten per release; GitHub Releases is the archive. A
           # file for another version is a release-preparation defect, so
