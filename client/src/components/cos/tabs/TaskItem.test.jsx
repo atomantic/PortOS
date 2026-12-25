@@ -1276,10 +1276,10 @@ describe('TaskItem blocked modal heading and status touch target', () => {
     expect(screen.queryByRole('heading', { level: 3, name: 'Mark Task as Blocked' })).not.toBeInTheDocument();
   });
 
-  it('gives the status toggle a button type and a coarse-pointer 44px hit area', () => {
+  it('gives the status toggle a button type and 24px fine / 44px coarse hit areas', () => {
     render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
     const toggle = screen.getByRole('button', { name: new RegExp(`^Task ${task.id}\\. Status:`) });
     expect(toggle).toHaveAttribute('type', 'button');
-    expect(toggle).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11', 'inline-flex', 'items-center', 'justify-center');
+    expect(toggle).toHaveClass('port-hit-target-24', 'pointer-coarse:min-h-11', 'pointer-coarse:min-w-11', 'inline-flex', 'items-center', 'justify-center');
   });
 });
