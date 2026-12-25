@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { submitPostSession, getMultiplicationProgress, getPostSessions, deriveTaskAccuracy, deriveTaskCompletion } from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
+import { loadPostHistory } from './postSessionHistory.js';
 import { resolveDrillConfig, getAdaptivePreview, getAdaptiveSignal } from './meatspacePostAdaptive.js';
 
 // Mock file I/O so submitPostSession tests stay pure. Shared by meatspacePost.js
@@ -881,5 +882,162 @@ describe('getPostStats / submitPostSession — timezone-correct day boundary (is
       tasks: [{ module: 'mental-math', type: 'doubling-chain', questions: [] }],
     });
     expect(session.date).toBe('2026-07-15');
+  });
+});
+
+describe('getAdaptivePreview — shared history single-load regression', () => {
+  const today = new Date().toISOString().split('T')[0];
+
+  function sampleHistoryState(configOverride = { adaptive: { enabled: true } }) {
+    const sessions = [{
+      id: 'sess-1',
+      date: today,
+      startedAt: `${today}T10:00:00.000Z`,
+      score: 88,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'multiplication',
+          score: 92,
+          accuracy: 0.95,
+          completion: 1,
+          config: { level: 0 },
+          questions: Array.from({ length: 14 }, () => ({ answered: 1, correct: true, responseMs: 2200 })),
+        },
+        {
+          module: 'mental-math',
+          type: 'powers',
+          score: 90,
+          accuracy: 0.95,
+          completion: 1,
+          config: { level: 1 },
+          questions: Array.from({ length: 14 }, () => ({ prompt: '3^4', answered: 81, correct: true, responseMs: 1200 })),
+        },
+        ...Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          score: 90,
+          accuracy: 0.95,
+          completion: 1,
+          config: { level: 0, steps: 4 },
+          questions: [],
+        })),
+        ...Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'serial-subtraction',
+          score: 88,
+          accuracy: 0.95,
+          completion: 1,
+          config: { level: 0, steps: 5 },
+          questions: [],
+        })),
+        ...Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'estimation',
+          score: 85,
+          accuracy: 0.95,
+          completion: 1,
+          config: { level: 0, tolerancePct: 20 },
+          questions: [],
+        })),
+        ...Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'applied-numeracy',
+          score: 86,
+          accuracy: 0.9,
+          completion: 1,
+          config: { difficulty: 1 },
+          questions: [],
+        })),
+      ],
+    }];
+    const training = [{
+      id: 'tr-1',
+      date: today,
+      timestamp: `${today}T11:00:00.000Z`,
+      module: 'mental-math',
+      drillType: 'doubling-chain',
+      questionCount: 8,
+      correctCount: 8,
+      accuracy: 1,
+      completion: 1,
+      totalMs: 10000,
+    }];
+
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions });
+      if (p.includes('post-training-log')) return Promise.resolve({ entries: training });
+      if (p.includes('post-config')) return Promise.resolve(configOverride);
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  function countStoreReads() {
+    const paths = readJSONFile.mock.calls.map(([path]) => String(path));
+    return {
+      sessionsReads: paths.filter((p) => p.includes('post-sessions')).length,
+      trainingReads: paths.filter((p) => p.includes('post-training-log')).length,
+    };
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('scans sessions and training once when called with no arguments across all 6 progressive math drills', async () => {
+    sampleHistoryState({ adaptive: { enabled: true } });
+
+    const preview = await getAdaptivePreview();
+    const { sessionsReads, trainingReads } = countStoreReads();
+
+    expect(sessionsReads).toBe(1);
+    expect(trainingReads).toBe(1);
+    expect(Object.keys(preview.drills)).toEqual([
+      'doubling-chain',
+      'serial-subtraction',
+      'multiplication',
+      'powers',
+      'estimation',
+      'applied-numeracy',
+    ]);
+    expect(preview.drills.multiplication.ladder).toBe(true);
+    expect(preview.drills.multiplication.level).toBe(1);
+    expect(preview.drills.powers.ladder).toBe(true);
+    expect(preview.drills.powers.level).toBe(2);
+    expect(preview.drills['applied-numeracy'].ladder).toBe(true);
+    expect(preview.drills['applied-numeracy'].difficulty).toBe(2);
+    expect(preview.drills['doubling-chain'].ladder).toBe(true);
+    expect(preview.drills['doubling-chain'].level).toBe(1);
+    expect(preview.drills['serial-subtraction'].ladder).toBe(true);
+    expect(preview.drills['serial-subtraction'].level).toBe(1);
+    expect(preview.drills.estimation.ladder).toBe(true);
+    expect(preview.drills.estimation.level).toBe(1);
+  });
+
+  it('reuses a caller-supplied history snapshot with zero extra store scans and exact output parity', async () => {
+    const manualConfig = {
+      adaptive: { enabled: true },
+      mentalMath: {
+        drillTypes: {
+          multiplication: { progressive: false, maxDigits: 2 },
+          'doubling-chain': { progressive: false, steps: 8 },
+          'applied-numeracy': { progressive: false, difficulty: 2 },
+        },
+      },
+    };
+
+    for (const cfg of [{ adaptive: { enabled: true } }, manualConfig]) {
+      vi.clearAllMocks();
+      sampleHistoryState(cfg);
+      const unsharedPreview = await getAdaptivePreview();
+
+      vi.clearAllMocks();
+      sampleHistoryState(cfg);
+      const history = await loadPostHistory();
+      expect(countStoreReads()).toEqual({ sessionsReads: 1, trainingReads: 1 });
+
+      const sharedPreview = await getAdaptivePreview(history);
+      expect(countStoreReads()).toEqual({ sessionsReads: 1, trainingReads: 1 });
+      expect(sharedPreview).toEqual(unsharedPreview);
+    }
   });
 });

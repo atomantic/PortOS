@@ -22,6 +22,7 @@ import {
   getCognitiveLevelStats,
 } from './postProgress.js';
 import { getPostStats } from './meatspacePostStats.js';
+import { loadPostHistory } from './postSessionHistory.js';
 
 const PREVIEW_MATH_TYPES = [...Object.keys(ADAPTIVE_SPECS), APPLIED_NUMERACY_DRILL_TYPE];
 
@@ -190,10 +191,13 @@ export async function resolveDrillConfig(type, requestedConfig = {}) {
  * math drill, mirroring `resolveDrillConfig`'s exact branch order so the config
  * UI always matches what live generation will run.
  */
-export async function getAdaptivePreview() {
-  const config = await getPostConfig();
+export async function getAdaptivePreview(history) {
+  const [config, postHistory] = await Promise.all([
+    getPostConfig(),
+    history ?? loadPostHistory(),
+  ]);
   const enabled = !!config?.adaptive?.enabled;
-  const stats = await getPostStats(ADAPTIVE_DEFAULTS.windowDays);
+  const stats = await getPostStats(ADAPTIVE_DEFAULTS.windowDays, postHistory);
   const savedDrills = config?.mentalMath?.drillTypes || {};
 
   const drills = {};
@@ -201,23 +205,23 @@ export async function getAdaptivePreview() {
     const drillCfg = savedDrills[type] || {};
     const progressive = drillCfg.progressive !== false;
     if (type === 'multiplication' && progressive) {
-      drills[type] = { ladder: true, ...(await getMultiplicationProgress()) };
+      drills[type] = { ladder: true, ...(await getMultiplicationProgress(postHistory)) };
       continue;
     }
     if (type === 'powers' && progressive) {
-      drills[type] = { ladder: true, ...(await getPowersProgress()) };
+      drills[type] = { ladder: true, ...(await getPowersProgress(postHistory)) };
       continue;
     }
     if (type === APPLIED_NUMERACY_DRILL_TYPE) {
       if (progressive) {
-        drills[type] = { ladder: true, ...(await getAppliedNumeracyProgress()) };
+        drills[type] = { ladder: true, ...(await getAppliedNumeracyProgress(postHistory)) };
       } else {
         drills[type] = adaptDrillConfig(type, drillCfg, buildAdaptiveSignalFromStats(stats, type));
       }
       continue;
     }
     if (isMathLadderType(type) && progressive) {
-      drills[type] = { ladder: true, ...(await getMathLadderProgress(type)) };
+      drills[type] = { ladder: true, ...(await getMathLadderProgress(type, postHistory)) };
       continue;
     }
     const signal = buildAdaptiveSignalFromStats(stats, type);

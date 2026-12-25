@@ -327,7 +327,7 @@ router.get('/post/review/reps', asyncHandler(async (req, res) => {
  * so the config UI can show what Adaptive will do before a session starts.
  */
 router.get('/post/adaptive-preview', asyncHandler(async (req, res) => {
-  const preview = await getAdaptivePreview();
+  const preview = await getAdaptivePreview(await loadPostHistory());
   res.json(preview);
 }));
 

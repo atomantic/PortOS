@@ -46,6 +46,7 @@ vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: vi.fn(async () 
 
 import { getPostStats } from '../services/meatspace/meatspacePostStats.js';
 import { getPostRecommendations } from '../services/meatspace/meatspacePostRecommendations.js';
+import { getAdaptivePreview } from '../services/meatspace/meatspacePostAdaptive.js';
 import * as postService from '../services/meatspace/meatspacePost.js';
 import * as trainingService from '../services/meatspace/meatspacePostTraining.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -125,6 +126,7 @@ describe('POST history route query budget', () => {
     postService.getCognitiveProgress.mockResolvedValue({ ready: true });
     trainingService.getTrainingStats.mockResolvedValue({ ready: true });
     getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    getAdaptivePreview.mockResolvedValue({ enabled: true, drills: {} });
   });
 
   const expectOneSnapshot = () => {
@@ -138,6 +140,7 @@ describe('POST history route query budget', () => {
     ['/cognitive-progress', () => postService.getCognitiveProgress],
     ['/training/stats', () => trainingService.getTrainingStats],
     ['/recommendations', () => getPostRecommendations],
+    ['/adaptive-preview', () => getAdaptivePreview],
   ])('loads one scored/training snapshot for GET %s', async (path, service) => {
     const res = await request(app).get(`/api/meatspace/post${path}`);
     expect(res.status).toBe(200);
