@@ -143,6 +143,10 @@ const isLearnPracticeEnabled = (postConfig) => (
   && postConfig?.learn?.enabled !== false
   && postConfig?.learn?.drillTypes?.['learn-cards']?.enabled !== false
 );
+const isMorseEnabled = (postConfig) => (
+  isTopicEnabled(postConfig, 'morse')
+  && postConfig?.morse?.enabled !== false
+);
 const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
 const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
 
@@ -168,9 +172,50 @@ const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
   return base;
 };
 
+const pickMorseDifficulty = (entry, postConfig) => {
+  if (entry === undefined) return null;
+  const hasEntry = Boolean(entry && typeof entry === 'object');
+  const base = hasEntry
+    ? {
+      level: finite(entry.level) ? entry.level : null,
+      maxLevel: finite(entry.maxLevel) ? entry.maxLevel : null,
+      levelSet: typeof entry.levelSet === 'boolean' ? entry.levelSet : null,
+    }
+    : {
+      level: null,
+      maxLevel: null,
+      levelSet: null,
+    };
+  if (hasReadablePostConfig(postConfig) && !isMorseEnabled(postConfig)) {
+    return {
+      status: 'disabled',
+      ...base,
+    };
+  }
+  if (!hasEntry) {
+    return {
+      status: 'unavailable',
+      reason: 'morse-progress-read-failed',
+      ...base,
+    };
+  }
+  if (isPostConfigUnavailable(postConfig)) {
+    return {
+      status: 'unavailable',
+      reason: postConfig?.reason || 'post-config-read-failed',
+      ...base,
+    };
+  }
+  return {
+    status: 'ok',
+    ...base,
+  };
+};
+
 /**
  * Current ladder levels and anti-demotion floors across multiplication,
- * powers, applied numeracy, numeric math ladders, and laddered cognitive drills.
+ * powers, applied numeracy, numeric math ladders, laddered cognitive drills,
+ * and Morse Koch progression.
  */
 export function summarizeDifficulty(mastery, postConfig) {
   const mathLadders = {};
@@ -195,6 +240,7 @@ export function summarizeDifficulty(mastery, postConfig) {
     appliedNumeracy: pickLadderLevel(mastery?.appliedNumeracy, postConfig, 'mentalMath', 'applied-numeracy'),
     mathLadders,
     cognitive,
+    morse: pickMorseDifficulty(mastery?.morse, postConfig),
   };
 }
 

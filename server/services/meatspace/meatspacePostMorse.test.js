@@ -20,6 +20,7 @@ vi.mock('../settings.js', () => ({
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import {
   appendMorseRound,
+  getMorseDifficultySummary,
   getMorseProgress,
   setKochLevel,
   DEFAULT_KOCH_LEVEL,
@@ -305,5 +306,44 @@ describe('corrupt progress file is never reset to an empty store', () => {
     readJSONFile.mockResolvedValue({ kochLevel: 4, settings: null, rounds: { corrupt: true } });
     await expect(appendMorseRound({ mode: 'copy', items: [] })).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
     expect(atomicWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe('getMorseDifficultySummary', () => {
+  it('returns the default Koch level and levelSet:false on a fresh install without extra fields', async () => {
+    const summary = await getMorseDifficultySummary();
+    expect(summary).toEqual({
+      level: DEFAULT_KOCH_LEVEL,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: false,
+    });
+    expect(readJSONFile).toHaveBeenCalledWith(
+      expect.stringContaining('post-morse-progress.json'),
+      { kochLevel: null, settings: null, rounds: [] },
+      { allowArray: false, strict: true },
+    );
+  });
+
+  it('returns the stored Koch level with levelSet:true and omits rounds/settings', async () => {
+    readJSONFile.mockResolvedValue({
+      kochLevel: 14,
+      settings: { wpm: 20, farnsworthWpm: 15, toneHz: 650 },
+      rounds: [{ id: 'r1', items: [{ sent: 'K', guessed: 'M', correct: false }] }],
+    });
+    const summary = await getMorseDifficultySummary();
+    expect(summary).toEqual({ level: 14, maxLevel: MAX_KOCH_LEVEL, levelSet: true });
+  });
+
+  it('clamps out-of-range stored Koch levels', async () => {
+    readJSONFile.mockResolvedValue({ kochLevel: 99, settings: null, rounds: [] });
+    expect(await getMorseDifficultySummary()).toEqual({ level: MAX_KOCH_LEVEL, maxLevel: MAX_KOCH_LEVEL, levelSet: true });
+  });
+
+  it('throws on corrupt JSON or invalid root shape', async () => {
+    readJSONFile.mockRejectedValueOnce(new SyntaxError('Unexpected token'));
+    await expect(getMorseDifficultySummary()).rejects.toThrow('Unexpected token');
+
+    readJSONFile.mockResolvedValueOnce(42);
+    await expect(getMorseDifficultySummary()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
   });
 });

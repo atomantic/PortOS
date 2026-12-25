@@ -389,3 +389,101 @@ it('renders disabled labels for disabled ladders/modules and an unavailable warn
   expect(screen.getByText('Memory recall checks: Disabled in Brain Training config.')).toBeTruthy();
   expect(screen.getByText('Disabled in Brain Training config.')).toBeTruthy();
 });
+
+it('renders Morse Koch difficulty in the difficulty grid and beside morse-* drill rows across ok, disabled, and unavailable states', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  // Active Koch level with morse-copy, morse-head-copy, and morse-send drill rows.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 30,
+      domains: [],
+      drills: [
+        { drill: 'morse-copy', recentScore: 88, priorScore: 80, change: 8, recentDays: 3 },
+        { drill: 'morse-head-copy', recentScore: 76, priorScore: 72, change: 4, recentDays: 2 },
+        { drill: 'morse-send', recentScore: 92, priorScore: null, change: null, recentDays: 1 },
+      ],
+      difficulty: {
+        morse: { status: 'ok', level: 12, maxLevel: 41, levelSet: true },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+  const activeView = renderTab();
+  await screen.findByText('Difficulty ladders');
+  expect(statCard('morse')).toEqual({ value: 'Koch 12/41', hint: 'Koch ladder' });
+  for (const drill of ['morse-copy', 'morse-head-copy', 'morse-send']) {
+    expect(screen.getByText(drill).closest('li')?.textContent).toContain('Koch 12/41');
+  }
+  activeView.unmount();
+
+  // Fresh install (levelSet: false).
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 0,
+      domains: [],
+      drills: [],
+      difficulty: {
+        morse: { status: 'ok', level: 2, maxLevel: 41, levelSet: false },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+  const freshView = renderTab();
+  await screen.findByText('Difficulty ladders');
+  expect(statCard('morse')).toEqual({ value: 'Koch 2/41', hint: 'Default Koch start' });
+  freshView.unmount();
+
+  // Disabled Morse retains config hint and inline Disabled label.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 0,
+      domains: [],
+      drills: [{ drill: 'morse-copy', recentScore: 85, priorScore: null, change: null, recentDays: 1 }],
+      difficulty: {
+        morse: { status: 'disabled', level: 12, maxLevel: 41, levelSet: true },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+  const disabledView = renderTab();
+  await screen.findByText('Difficulty ladders');
+  expect(statCard('morse')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
+  expect(screen.getByText('morse-copy').closest('li')?.textContent).toContain('Disabled');
+  disabledView.unmount();
+
+  // Unreadable Morse progress store distinguishes Morse store failure from config failure.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 0,
+      domains: [],
+      drills: [{ drill: 'morse-copy', recentScore: 85, priorScore: null, change: null, recentDays: 1 }],
+      difficulty: {
+        morse: { status: 'unavailable', reason: 'morse-progress-read-failed', level: null, maxLevel: null, levelSet: null },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+  renderTab();
+  await screen.findByText('Difficulty ladders');
+  expect(statCard('morse')).toEqual({ value: '—', hint: 'Morse progress unavailable' });
+  expect(screen.getByText('morse-copy').closest('li')?.textContent).toContain('Unavailable');
+});

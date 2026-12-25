@@ -86,6 +86,7 @@ describe('summarizeDifficulty', () => {
         'serial-subtraction': { level: 1, floorLevel: 1 },
       },
       cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
+      morse: null,
     });
 
     expect(summarizeDifficulty({ appliedNumeracy: { level: null, floorLevel: null } })).toEqual({
@@ -94,6 +95,7 @@ describe('summarizeDifficulty', () => {
       appliedNumeracy: { level: null, floorLevel: null },
       mathLadders: {},
       cognitive: {},
+      morse: null,
     });
   });
 
@@ -148,6 +150,7 @@ describe('summarizeDifficulty', () => {
         'n-back': { status: 'ok', level: 0, floorLevel: 0 },
         'task-switching': { status: 'disabled', level: 0, floorLevel: 0 },
       },
+      morse: null,
     });
 
     expect(summarizeDifficulty(mastery, { status: 'unavailable', reason: 'post-config-read-failed' })).toEqual({
@@ -164,6 +167,7 @@ describe('summarizeDifficulty', () => {
         'n-back': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'task-switching': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
       },
+      morse: null,
     });
   });
 
@@ -214,6 +218,7 @@ describe('summarizeDifficulty', () => {
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'disabled', level: 2, floorLevel: 1 },
       },
+      morse: null,
     });
 
     // Per-drill progressive switch turned off while topics and drill enabled flags stay on.
@@ -248,6 +253,62 @@ describe('summarizeDifficulty', () => {
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'ok', level: 2, floorLevel: 1 },
       },
+      morse: null,
+    });
+  });
+
+  it('summarizes Morse Koch difficulty across fresh, active, disabled, and unreadable states', () => {
+    const freshMastery = { morse: { level: 2, maxLevel: 41, levelSet: false, settings: { wpm: 20 } } };
+    const activeMastery = { morse: { level: 12, maxLevel: 41, levelSet: true, rounds: [{ sent: 'K' }] } };
+
+    // Fresh install (enabled by default).
+    expect(summarizeDifficulty(freshMastery, { morse: { enabled: true } }).morse).toEqual({
+      status: 'ok',
+      level: 2,
+      maxLevel: 41,
+      levelSet: false,
+    });
+
+    // Active progress drops any extra fields (settings/rounds) and reports ok.
+    expect(summarizeDifficulty(activeMastery, { topics: { morse: { enabled: true } }, morse: { enabled: true } }).morse).toEqual({
+      status: 'ok',
+      level: 12,
+      maxLevel: 41,
+      levelSet: true,
+    });
+
+    // Disabled via topics.morse.enabled === false retains last known level.
+    expect(summarizeDifficulty(activeMastery, { topics: { morse: { enabled: false } }, morse: { enabled: true } }).morse).toEqual({
+      status: 'disabled',
+      level: 12,
+      maxLevel: 41,
+      levelSet: true,
+    });
+
+    // Disabled via postConfig.morse.enabled === false retains last known level.
+    expect(summarizeDifficulty(activeMastery, { topics: { morse: { enabled: true } }, morse: { enabled: false } }).morse).toEqual({
+      status: 'disabled',
+      level: 12,
+      maxLevel: 41,
+      levelSet: true,
+    });
+
+    // Unreadable Morse progress store reports morse-progress-read-failed.
+    expect(summarizeDifficulty({ morse: null }, { morse: { enabled: true } }).morse).toEqual({
+      status: 'unavailable',
+      reason: 'morse-progress-read-failed',
+      level: null,
+      maxLevel: null,
+      levelSet: null,
+    });
+
+    // Unreadable POST config reports post-config-read-failed while retaining readable Koch level.
+    expect(summarizeDifficulty(activeMastery, { status: 'unavailable', reason: 'post-config-read-failed' }).morse).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+      level: 12,
+      maxLevel: 41,
+      levelSet: true,
     });
   });
 });
@@ -670,6 +731,7 @@ describe('buildPortosMetricsReport', () => {
         'Secret custom math': { level: 5, floorLevel: 5 },
       },
       cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
+      morse: { level: 9, maxLevel: 41, levelSet: true, secretConfusion: 'K->M' },
       memoryItems: [{ id: 'm1', title: 'Top Secret Memory Title', overallPct: 80, dueCount: 1 }],
       reviews: {
         windowDays: 90,
@@ -728,6 +790,7 @@ describe('buildPortosMetricsReport', () => {
               'serial-subtraction': { level: 1, floorLevel: 0 },
             },
             cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
+            morse: { status: 'ok', level: 9, maxLevel: 41, levelSet: true },
           },
           benchmark: {
             protocolId: 'post-foundation-battery',
@@ -771,6 +834,8 @@ describe('buildPortosMetricsReport', () => {
       'Secret custom math',
       'Secret benchmark domain',
       'Secret exposure domain',
+      'secretConfusion',
+      'K->M',
     ]) {
       expect(serialized).not.toContain(forbidden);
     }
