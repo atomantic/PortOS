@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
-import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Wrench, Archive, ArchiveRestore, Download, Tag, AlertTriangle, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
+import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Wrench, Archive, ArchiveRestore, Download, Tag, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import AppRemovalConfirm from '../AppRemovalConfirm';
 import { isStandardizable, NON_PM2_TYPES, isLaunchVideoDisabled } from '../constants';
@@ -133,6 +133,7 @@ export default function OverviewTab({ app, onRefresh }) {
   };
 
   const missingScripts = app.xcodeScripts?.missing || [];
+  const presentScripts = app.xcodeScripts?.present || [];
 
   const handleInstallScripts = async (scriptNames) => {
     setInstallingScripts(true);
@@ -143,6 +144,11 @@ export default function OverviewTab({ app, onRefresh }) {
     if (result.installed?.length) {
       toast.success(`Installed: ${result.installed.join(', ')}`);
       onRefresh();
+    }
+
+    if (result.skipped?.length) {
+      toast(`Already present: ${result.skipped.join(', ')}`);
+      if (!result.installed?.length) onRefresh();
     }
 
     if (result.errors?.length) {
@@ -252,46 +258,40 @@ export default function OverviewTab({ app, onRefresh }) {
         )}
       </div>
 
-      {/* Missing Xcode Scripts Banner */}
-      {missingScripts.length > 0 && (
-        <Banner
-          tone="warning"
-          size="lg"
-          icon={AlertTriangle}
-          title="Missing management scripts"
-        >
-          <div className="flex flex-wrap gap-2 mb-3 mt-2">
+      {/* Template filenames are not requirements of an existing Xcode repo. */}
+      {(missingScripts.length > 0 || presentScripts.length > 0) && (
+        <details className="bg-port-card border border-port-border rounded-lg p-3">
+          <summary className="cursor-pointer text-sm font-medium text-port-text">Optional Xcode management scripts</summary>
+          <p className="text-xs text-port-text-muted mt-2">
+            Existing project-specific scripts or manual workflows are fine. These starter templates may need adaptation to your project's schemes and tests before use.
+          </p>
+          {presentScripts.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-port-text-muted">
+              {presentScripts.map(s => (
+                <li key={s.name}>
+                  <span className="font-mono text-port-text break-all">{s.path || s.name}</span> — detected {s.description}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
             {missingScripts.map(s => {
               const Icon = SCRIPT_ICONS[s.name] || Terminal;
               return (
-                <span key={s.name} className="inline-flex items-center gap-1.5 px-2 py-1 bg-port-card border border-port-border rounded text-xs text-gray-300">
+                <button
+                  key={s.name}
+                  onClick={() => handleInstallScripts([s.name])}
+                  disabled={installingScripts}
+                  title={s.description}
+                  className="port-btn port-btn-secondary text-xs flex items-center gap-1.5"
+                >
                   <Icon size={12} />
-                  <span className="font-mono">{s.name}</span>
-                  <span className="text-gray-500">— {s.description}</span>
-                </span>
+                  {installingScripts ? 'Installing...' : `Install starter ${s.name}`}
+                </button>
               );
             })}
           </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => handleInstallScripts(missingScripts.map(s => s.name))}
-              disabled={installingScripts}
-              className="px-3 py-1.5 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded text-xs font-medium disabled:opacity-50"
-            >
-              {installingScripts ? 'Installing...' : 'Install All'}
-            </button>
-            {missingScripts.length > 1 && missingScripts.map(s => (
-              <button
-                key={s.name}
-                onClick={() => handleInstallScripts([s.name])}
-                disabled={installingScripts}
-                className="px-2 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-300 rounded text-xs disabled:opacity-50"
-              >
-                Install {s.name}
-              </button>
-            ))}
-          </div>
-        </Banner>
+        </details>
       )}
 
       {/* Start Commands */}

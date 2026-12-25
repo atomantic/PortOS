@@ -363,6 +363,10 @@ describe('GitTab managed repository sources', () => {
       }),
       { silent: true },
     ));
+    const { prompt } = addCosTask.mock.calls[0][0];
+    expect(prompt).toContain("user's explicit request");
+    expect(prompt).toContain('adapt and verify it');
+    expect(prompt).toContain('obsolete or superseded');
   });
 
   it('queues the release for the app itself, in its own checkout and with no second PR', async () => {

@@ -987,12 +987,14 @@ export const XCODE_MANAGEMENT_SCRIPTS = [
     name: XCODE_SCRIPT_NAME.screenshots,
     description: 'iOS/iPad screenshot automation',
     generator: generateScreenshotScript,
+    alternatives: ['scripts/take_screenshots.sh', 'scripts/screenshots.sh'],
     appTypes: ['xcode', 'ios-native']
   },
   {
     name: XCODE_SCRIPT_NAME.macScreenshots,
     description: 'macOS screenshot automation',
     generator: generateMacScreenshotScript,
+    alternatives: ['scripts/take_screenshots_macos.sh', 'scripts/screenshots_macos.sh', 'scripts/screenshots-macos.sh'],
     appTypes: ['xcode', 'macos-native']
   }
 ];
@@ -1004,8 +1006,14 @@ export function scriptsForAppType(appType) {
   return XCODE_MANAGEMENT_SCRIPTS.filter(s => s.appTypes.includes(appType));
 }
 
+// The managed app may have replaced a scaffold script with a project-specific
+// helper. Use the same discovery for display and install; never run it here.
+function presentScriptPath(repoPath, script) {
+  return [script.name, ...(script.alternatives || [])].find(name => existsSync(join(repoPath, name)));
+}
+
 /**
- * Check which management scripts are missing from an Xcode app's repo.
+ * Check which optional starter scripts are missing from an Xcode app's repo.
  * Only scripts that apply to the app's type are considered.
  * Returns { missing: [{name, description}], present: [{name, description}] }
  */
@@ -1018,9 +1026,9 @@ export function checkScripts(app) {
   const present = [];
 
   for (const script of scriptsForAppType(app.type)) {
-    const path = join(app.repoPath, script.name);
-    if (existsSync(path)) {
-      present.push({ name: script.name, description: script.description });
+    const path = presentScriptPath(app.repoPath, script);
+    if (path) {
+      present.push({ name: script.name, description: script.description, path });
     } else {
       missing.push({ name: script.name, description: script.description });
     }
@@ -1105,7 +1113,7 @@ export async function installScripts(app, scriptNames) {
     }
 
     const destPath = join(app.repoPath, scriptName);
-    if (existsSync(destPath)) {
+    if (presentScriptPath(app.repoPath, scriptDef)) {
       skipped.push(scriptName);
       continue;
     }

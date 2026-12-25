@@ -150,6 +150,26 @@ describe('OverviewTab native app actions', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('shows optional starters separately from detected custom screenshot scripts', async () => {
+    const user = userEvent.setup();
+    const { installXcodeScripts } = await import('../../../services/apiApps');
+    renderOverview({
+      ...APP, type: 'xcode',
+      xcodeScripts: {
+        present: [{ name: 'take_screenshots.sh', path: 'scripts/screenshots.sh', description: 'iOS screenshots' }],
+        missing: [{ name: 'take_screenshots_macos.sh', description: 'macOS screenshots' }],
+      },
+    });
+    expect(screen.queryByText('Missing management scripts')).toBeNull();
+    const summary = screen.getByText('Optional Xcode management scripts');
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    await user.click(summary);
+    expect(screen.getByText('scripts/screenshots.sh')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install All' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Install starter take_screenshots_macos.sh' }));
+    expect(installXcodeScripts).toHaveBeenCalledWith(APP.id, ['take_screenshots_macos.sh']);
+  });
+
   it('keeps the Xcode action available from the native app detail workspace', async () => {
     const user = userEvent.setup();
     renderOverview({ ...APP, id: 'app-ios', name: 'Example iOS App', type: 'ios-native' });
