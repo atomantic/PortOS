@@ -5,7 +5,7 @@
  */
 
 import { join } from 'node:path';
-import { CLIENT_LINT_CONFIG_RE, CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
+import { CLIENT_LINT_CONFIG_RE, CLIENT_LINT_RE, SERVER_LINT_CONFIG_RE, SERVER_LINT_RE } from './serverLintSurface.js';
 import { selectWorkflowFiles } from './actionlint.js';
 import { selectShellFiles } from './shellcheck.js';
 import { RUFF_CONFIG_RE, selectPythonFiles } from './ruff.js';
@@ -34,13 +34,15 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 // so the planner and the runner cannot drift, and so a pregate fixture can stub
 // the lint runner without unloading the planner.
 const hasShellFile = (shellFiles, path) => (shellFiles instanceof Set ? shellFiles.has(path) : shellFiles.includes(path));
+export const isLintConfig = (path) => CLIENT_LINT_CONFIG_RE.test(path)
+  || SERVER_LINT_CONFIG_RE.test(path)
+  || RUFF_CONFIG_RE.test(path);
 export const isLintSurface = (path, { shellFiles = null } = {}) => CLIENT_LINT_RE.test(path)
-  || CLIENT_LINT_CONFIG_RE.test(path)
   || SERVER_LINT_RE.test(path)
+  || isLintConfig(path)
   || (shellFiles ? hasShellFile(shellFiles, path) : selectShellFiles([path]).length > 0)
   || selectWorkflowFiles([path]).length > 0
-  || selectPythonFiles([path]).length > 0
-  || RUFF_CONFIG_RE.test(path);
+  || selectPythonFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 
 // Files known only by name: Python sidecars, shell scripts, git hooks and `.env.example`.

@@ -24,8 +24,9 @@ export function resolveTargets({ argv = [], env = process.env, cwd = process.cwd
   const mode = env.CI_LINT_MODE || 'full';
   if (mode === 'full') return allPythonFiles({ root });
   const repoFiles = JSON.parse(env.CI_LINT_FILES || '[]');
-  if (touchesRuffConfig(repoFiles)) return allPythonFiles({ root });
-  return selectPythonFiles(repoFiles);
+  const selected = selectPythonFiles(repoFiles);
+  if (touchesRuffConfig(repoFiles)) return [...new Set([...allPythonFiles({ root }), ...selected])].sort();
+  return selected;
 }
 
 function main() {

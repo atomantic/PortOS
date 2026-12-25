@@ -18,7 +18,7 @@ import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
 import { collectPathContractTests, collectPreviousTexts } from './lib/ciPlanInputs.js';
-import { isKnownByName, isLintSurface, runnerForTest } from './lib/ciPlanRules.js';
+import { isKnownByName, isLintConfig, isLintSurface, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
@@ -85,11 +85,11 @@ export function parseArgs(argv) {
   return options;
 }
 
-/** The scan always runs; lint covers the changed sources, scripts and workflows that still exist. */
+/** The scan always runs; lint covers changed configs (even deleted) and changed sources, scripts and workflows that still exist. */
 function quickPlan(changedFiles, presentFiles, { shellFiles = null } = {}) {
   const present = new Set(presentFiles);
   const shellSet = shellFiles ? new Set(shellFiles) : null;
-  const files = changedFiles.filter((path) => present.has(path) && isLintSurface(path, { shellFiles: shellSet }));
+  const files = changedFiles.filter((path) => isLintConfig(path) || (present.has(path) && isLintSurface(path, { shellFiles: shellSet })));
   const shellLint = files.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0));
   const idle = { mode: 'skip', files: [] };
   return { server: idle, client: idle, browser: { files: [] }, lint: { mode: files.length > 0 ? 'files' : 'skip', files }, shellLint };

@@ -197,6 +197,19 @@ describe('Python file selection', () => {
         CI_LINT_FILES: JSON.stringify(['ruff.toml']),
       },
     })).toEqual(allPythonFiles());
+
+    const untracked = 'scripts/ml/untracked_preview.py';
+    expect(resolveTargets({
+      env: {
+        CI_LINT_MODE: 'files',
+        CI_LINT_FILES: JSON.stringify([
+          'ruff.toml',
+          untracked,
+          'scripts/ml/_runner_common.py',
+          'scripts/fixtures/ruff/undefined-name.py',
+        ]),
+      },
+    })).toEqual([...new Set([...allPythonFiles(), untracked])].sort());
   });
 
   it('takes explicit positional paths relative to cwd for the known-bad fixture proof', () => {

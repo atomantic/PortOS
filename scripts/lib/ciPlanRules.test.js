@@ -6,7 +6,7 @@ import { touchesClientLintConfig, touchesLintConfig } from '../run-ci-lint.js';
 import { FULL_TRIGGER_RULES } from './ciPlanRiskRules.js';
 import {
   EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH, getAlwaysRunTests,
-  isLintSurface, sourceReferencePattern,
+  isLintConfig, isLintSurface, sourceReferencePattern,
 } from './ciPlanRules.js';
 import { pythonLintSelected, shellLintSelected, workflowLintSelected } from './pregateStages.js';
 import { touchesRuffConfig } from './ruff.js';
@@ -229,6 +229,7 @@ describe('lint', () => {
 
     for (const path of candidates) {
       expect(lintRule.re.test(path), path).toBe(true);
+      expect(isLintConfig(path), path).toBe(true);
       expect(isLintSurface(path), path).toBe(true);
 
       const filesPlan = { lint: { mode: 'files', files: [path] }, shellLint: false };
@@ -266,9 +267,15 @@ describe('lint', () => {
     const sharedRefs = [...clientBiome.matchAll(/"\.\.\/([^"]+\.(?:jsonc|grit))"/g)].map((match) => match[1]);
     expect(sharedRefs).toEqual(expect.arrayContaining(['biome.rules.jsonc', 'lint-no-file-url-to-path-import-meta.grit']));
     for (const ref of sharedRefs) {
+      expect(isLintConfig(ref), ref).toBe(true);
       expect(isLintSurface(ref), ref).toBe(true);
       expect(touchesClientLintConfig([ref]), ref).toBe(true);
       expect(touchesLintConfig([ref]), ref).toBe(true);
+    }
+
+    // Source files are lintable targets, not lint configs (deleted sources must stay skipped).
+    for (const source of ['client/src/pages/Sample.jsx', 'server/lib/sample.js', 'scripts/ml/_runner_common.py', '.github/workflows/ci.yml']) {
+      expect(isLintConfig(source), source).toBe(false);
     }
   });
 });
