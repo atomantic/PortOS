@@ -354,6 +354,7 @@ describe('summarizeBenchmark', () => {
       },
       excludedCount: 3,
     })).toEqual({
+      status: 'ok',
       protocolId: 'post-foundation-battery',
       protocolVersion: 1,
       scorerVersion: 'post-deterministic-v2',
@@ -380,6 +381,7 @@ describe('summarizeBenchmark', () => {
       },
       excludedCount: 0,
     })).toEqual({
+      status: 'ok',
       protocolId: 'post-foundation-battery',
       protocolVersion: 1,
       scorerVersion: 'post-deterministic-v2',
@@ -402,6 +404,7 @@ describe('summarizeBenchmark', () => {
       byDay: [],
       excludedCount: 2,
     })).toEqual({
+      status: 'ok',
       protocolId: 'post-foundation-battery',
       protocolVersion: 1,
       scorerVersion: 'post-deterministic-v2',
@@ -417,7 +420,18 @@ describe('summarizeBenchmark', () => {
       },
     });
 
-    expect(summarizeBenchmark(null)).toBeNull();
+    expect(summarizeBenchmark(null)).toEqual({
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
+    });
+    expect(summarizeBenchmark(undefined)).toEqual({
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
+    });
+    expect(summarizeBenchmark([])).toEqual({
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
+    });
   });
 
   it('keeps POST_BENCHMARK_DOMAINS aligned with POST_BENCHMARK_PROTOCOL domains', () => {
@@ -459,13 +473,16 @@ describe('summarizeTransfer', () => {
         'private-user-domain': 9,
       },
     })).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: 2,
       bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: 1,
       untrainedDomainBenchmarkDelta: 8,
+      untrainedDeltaState: 'measured',
     });
 
-    // When both benchmark domains were trained, untrainedDomainBenchmarkDelta is null.
+    // When both benchmark domains were trained, untrainedDomainBenchmarkDelta is null with explicit state.
     expect(summarizeTransfer(twoDayBenchmark, {
       fromDate: '2026-07-01',
       toDate: '2026-08-20',
@@ -474,10 +491,13 @@ describe('summarizeTransfer', () => {
         cognitive: 3,
       },
     })).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: 2,
       bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: 0,
       untrainedDomainBenchmarkDelta: null,
+      untrainedDeltaState: 'all-benchmark-domains-trained',
     });
   });
 
@@ -487,20 +507,26 @@ describe('summarizeTransfer', () => {
       toDate: '2026-08-20',
       byDomain: {},
     })).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: 0,
       bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: 2,
       untrainedDomainBenchmarkDelta: 12,
+      untrainedDeltaState: 'measured',
     });
   });
 
-  it('returns null exposure metrics when exposure/history cannot be established or fewer than two benchmark days exist', () => {
+  it('distinguishes exposure-unknown, insufficient-benchmark-days, and unavailable benchmark inputs', () => {
     // Missing/null exposure on a valid two-day benchmark -> deltas remain, exposure metrics are null.
     expect(summarizeTransfer(twoDayBenchmark, null)).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: null,
       bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: null,
       untrainedDomainBenchmarkDelta: null,
+      untrainedDeltaState: 'exposure-unknown',
     });
 
     // Mismatched interval dates -> exposure cannot be established for this baseline-to-retest span.
@@ -509,10 +535,13 @@ describe('summarizeTransfer', () => {
       toDate: '2026-08-20',
       byDomain: { 'mental-math': 2 },
     })).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: null,
       bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: null,
       untrainedDomainBenchmarkDelta: null,
+      untrainedDeltaState: 'exposure-unknown',
     });
 
     const emptyBenchmark = summarizeBenchmark({
@@ -528,17 +557,22 @@ describe('summarizeTransfer', () => {
       toDate: '2026-08-20',
       byDomain: { 'mental-math': 2 },
     })).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': null, cognitive: null },
       trainedDomainsCount: null,
       bothBenchmarkDomainsImproved: null,
+      untrainedBenchmarkDomainsCount: null,
       untrainedDomainBenchmarkDelta: null,
+      untrainedDeltaState: 'insufficient-benchmark-days',
     });
 
     expect(summarizeTransfer(null, null)).toEqual({
-      benchmarkDomainDeltas: { 'mental-math': null, cognitive: null },
-      trainedDomainsCount: null,
-      bothBenchmarkDomainsImproved: null,
-      untrainedDomainBenchmarkDelta: null,
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
+    });
+    expect(summarizeTransfer({ status: 'unavailable', reason: 'benchmark-series-unavailable' }, null)).toEqual({
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
     });
   });
 
@@ -568,10 +602,13 @@ describe('summarizeTransfer', () => {
       toDate: '2026-08-20',
       byDomain: { 'mental-math': 2 },
     })).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 10, cognitive: -10 },
       trainedDomainsCount: 1,
       bothBenchmarkDomainsImproved: false,
+      untrainedBenchmarkDomainsCount: 1,
       untrainedDomainBenchmarkDelta: -10,
+      untrainedDeltaState: 'measured',
     });
   });
 });
@@ -730,6 +767,7 @@ describe('buildPortosMetricsReport', () => {
             cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
           },
           benchmark: {
+            status: 'ok',
             protocolId: 'post-foundation-battery',
             protocolVersion: 1,
             scorerVersion: 'post-deterministic-v2',
@@ -745,10 +783,13 @@ describe('buildPortosMetricsReport', () => {
             },
           },
           transfer: {
+            status: 'ok',
             benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
             trainedDomainsCount: 1,
             bothBenchmarkDomainsImproved: true,
+            untrainedBenchmarkDomainsCount: 1,
             untrainedDomainBenchmarkDelta: 8,
+            untrainedDeltaState: 'measured',
           },
         },
       },
@@ -788,10 +829,31 @@ describe('buildPortosMetricsReport', () => {
       generatedAt: '2026-08-30T12:00:00.000Z',
     });
     expect(withoutExposure.post.learning.transfer).toEqual({
+      status: 'ok',
       benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
       trainedDomainsCount: null,
       bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: null,
       untrainedDomainBenchmarkDelta: null,
+      untrainedDeltaState: 'exposure-unknown',
+    });
+
+    // When progress.series.benchmark is missing, both benchmark and transfer report unavailable.
+    const withoutBenchmark = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        series: { ...progress.series, benchmark: null },
+      },
+      generatedAt: '2026-08-30T12:00:00.000Z',
+    });
+    expect(withoutBenchmark.post.learning.benchmark).toEqual({
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
+    });
+    expect(withoutBenchmark.post.learning.transfer).toEqual({
+      status: 'unavailable',
+      reason: 'benchmark-series-unavailable',
     });
   });
 

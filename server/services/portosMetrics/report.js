@@ -308,7 +308,12 @@ function summarizeBenchmarkSeries(rows) {
  * Protocol-scoped fixed-form benchmark summary from `progress.series.benchmark`.
  */
 export function summarizeBenchmark(benchmark) {
-  if (!benchmark || typeof benchmark !== 'object') return null;
+  if (!benchmark || typeof benchmark !== 'object' || Array.isArray(benchmark) || benchmark.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: benchmark?.reason || 'benchmark-series-unavailable',
+    };
+  }
   const overall = summarizeBenchmarkSeries(benchmark.byDay);
   const rawByDomain = benchmark.byDomain && typeof benchmark.byDomain === 'object' ? benchmark.byDomain : {};
   const byDomain = {};
@@ -321,6 +326,7 @@ export function summarizeBenchmark(benchmark) {
     };
   }
   return {
+    status: 'ok',
     protocolId: typeof benchmark.protocolId === 'string' ? benchmark.protocolId : null,
     protocolVersion: finite(benchmark.protocolVersion) ? benchmark.protocolVersion : null,
     scorerVersion: typeof benchmark.scorerVersion === 'string' ? benchmark.scorerVersion : null,
@@ -337,13 +343,28 @@ export function summarizeBenchmark(benchmark) {
 /**
  * Aggregate-only cross-domain transfer rollup built from the protocol benchmark
  * domain splits and non-benchmark training exposure over the interval between
- * comparable baseline and retest. Returns null exposure metrics when training
- * exposure/history over that interval cannot be established.
+ * comparable baseline and retest. Returns `status: 'unavailable'` when benchmark
+ * input is missing or unavailable, and explicit `untrainedDeltaState` metadata
+ * distinguishing measured deltas, all-benchmark-domains-trained, missing exposure,
+ * and insufficient benchmark days.
  */
 export function summarizeTransfer(benchmark, trainingExposure = benchmark?.trainingExposure) {
-  const summary = benchmark && typeof benchmark === 'object' && Array.isArray(benchmark.byDay)
+  if (!benchmark || typeof benchmark !== 'object' || Array.isArray(benchmark) || benchmark.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: benchmark?.reason || 'benchmark-series-unavailable',
+    };
+  }
+  const summary = Array.isArray(benchmark.byDay)
     ? summarizeBenchmark(benchmark)
     : benchmark;
+  if (!summary || summary.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: summary?.reason || 'benchmark-series-unavailable',
+    };
+  }
+
   const benchmarkDomainDeltas = {};
   for (const domain of POST_BENCHMARK_DOMAINS) {
     const delta = summary?.byDomain?.[domain]?.deltaFromFirst;
@@ -355,24 +376,28 @@ export function summarizeTransfer(benchmark, trainingExposure = benchmark?.train
     ? POST_BENCHMARK_DOMAINS.every((domain) => benchmarkDomainDeltas[domain] > 0)
     : null;
 
+  const hasBenchmarkSpan = typeof summary?.firstDate === 'string'
+    && typeof summary?.latestDate === 'string'
+    && summary.firstDate < summary.latestDate;
   const rawExposureByDomain = trainingExposure && typeof trainingExposure === 'object'
     && trainingExposure.byDomain && typeof trainingExposure.byDomain === 'object'
     && !Array.isArray(trainingExposure.byDomain)
     ? trainingExposure.byDomain
     : null;
-  const exposureKnown = rawExposureByDomain !== null
-    && typeof summary?.firstDate === 'string'
-    && typeof summary?.latestDate === 'string'
-    && summary.firstDate < summary.latestDate
+  const exposureKnown = hasBenchmarkSpan
+    && rawExposureByDomain !== null
     && (trainingExposure.fromDate == null || trainingExposure.fromDate === summary.firstDate)
     && (trainingExposure.toDate == null || trainingExposure.toDate === summary.latestDate);
 
   if (!exposureKnown) {
     return {
+      status: 'ok',
       benchmarkDomainDeltas,
       trainedDomainsCount: null,
       bothBenchmarkDomainsImproved,
+      untrainedBenchmarkDomainsCount: null,
       untrainedDomainBenchmarkDelta: null,
+      untrainedDeltaState: hasBenchmarkSpan ? 'exposure-unknown' : 'insufficient-benchmark-days',
     };
   }
 
@@ -382,17 +407,26 @@ export function summarizeTransfer(benchmark, trainingExposure = benchmark?.train
     if (finite(count) && count > 0) trainedDomains.add(domain);
   }
 
-  const untrainedDeltas = POST_BENCHMARK_DOMAINS
-    .filter((domain) => !trainedDomains.has(domain))
+  const untrainedBenchmarkDomains = POST_BENCHMARK_DOMAINS.filter((domain) => !trainedDomains.has(domain));
+  const untrainedBenchmarkDomainsCount = untrainedBenchmarkDomains.length;
+  const untrainedDeltas = untrainedBenchmarkDomains
     .map((domain) => benchmarkDomainDeltas[domain])
     .filter(finite);
   const untrainedDomainBenchmarkDelta = round(mean(untrainedDeltas));
+  const untrainedDeltaState = untrainedBenchmarkDomainsCount === 0
+    ? 'all-benchmark-domains-trained'
+    : untrainedDomainBenchmarkDelta != null
+      ? 'measured'
+      : 'insufficient-benchmark-days';
 
   return {
+    status: 'ok',
     benchmarkDomainDeltas,
     trainedDomainsCount: trainedDomains.size,
     bothBenchmarkDomainsImproved,
+    untrainedBenchmarkDomainsCount,
     untrainedDomainBenchmarkDelta,
+    untrainedDeltaState,
   };
 }
 

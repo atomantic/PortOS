@@ -219,6 +219,22 @@ function RecallHorizons({ recallHorizons }) {
 
 function BenchmarkTrend({ benchmark }) {
   if (!benchmark) return null;
+  if (benchmark.status === 'disabled') {
+    return (
+      <Section title="Benchmark trend">
+        <p className="text-sm text-port-text-muted">Disabled in {WORKSPACES.brainTraining.label} config.</p>
+      </Section>
+    );
+  }
+  if (benchmark.status === 'unavailable') {
+    return (
+      <Section title="Benchmark trend">
+        <p className="text-sm text-port-warning" role="status">
+          Benchmark trend could not be read ({benchmark.reason || 'benchmark-series-unavailable'}). This is not zero progress.
+        </p>
+      </Section>
+    );
+  }
   const protocolMeta = [
     benchmark.protocolId,
     benchmark.protocolVersion != null ? `v${benchmark.protocolVersion}` : null,
@@ -252,6 +268,79 @@ function BenchmarkTrend({ benchmark }) {
           ))}
         </ul>
       )}
+    </Section>
+  );
+}
+
+const untrainedDeltaHint = (transfer) => {
+  switch (transfer.untrainedDeltaState) {
+    case 'measured':
+      return transfer.untrainedBenchmarkDomainsCount != null
+        ? `${formatCount(transfer.untrainedBenchmarkDomainsCount)} untrained benchmark ${transfer.untrainedBenchmarkDomainsCount === 1 ? 'domain' : 'domains'}`
+        : 'Measured across untrained domains';
+    case 'all-benchmark-domains-trained':
+      return 'Both benchmark domains trained';
+    case 'exposure-unknown':
+      return 'Training exposure unknown';
+    case 'insufficient-benchmark-days':
+      return 'Need 2+ benchmark days';
+    default:
+      return undefined;
+  }
+};
+
+function CrossDomainTransfer({ transfer }) {
+  if (!transfer) return null;
+  if (transfer.status === 'disabled') {
+    return (
+      <Section title="Cross-domain transfer">
+        <p className="text-sm text-port-text-muted">Disabled in {WORKSPACES.brainTraining.label} config.</p>
+      </Section>
+    );
+  }
+  if (transfer.status === 'unavailable') {
+    return (
+      <Section title="Cross-domain transfer">
+        <p className="text-sm text-port-warning" role="status">
+          Cross-domain transfer could not be read ({transfer.reason || 'benchmark-series-unavailable'}). This is not zero progress.
+        </p>
+      </Section>
+    );
+  }
+  const trainedDomainsHint = transfer.trainedDomainsCount != null
+    ? 'Between baseline and retest'
+    : transfer.untrainedDeltaState === 'insufficient-benchmark-days'
+      ? 'Need 2+ benchmark days'
+      : transfer.untrainedDeltaState === 'exposure-unknown'
+        ? 'Training exposure unknown'
+        : undefined;
+  const bothImprovedValue = transfer.bothBenchmarkDomainsImproved === true
+    ? 'Yes'
+    : transfer.bothBenchmarkDomainsImproved === false
+      ? 'No'
+      : '—';
+  const bothImprovedHint = transfer.bothBenchmarkDomainsImproved == null
+    ? 'Need 2+ benchmark days'
+    : undefined;
+  return (
+    <Section title="Cross-domain transfer">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <Stat
+          label="Trained domains"
+          value={formatCount(transfer.trainedDomainsCount)}
+          hint={trainedDomainsHint}
+        />
+        <Stat
+          label="Both benchmark domains improved"
+          value={bothImprovedValue}
+          hint={bothImprovedHint}
+        />
+        <Stat
+          label="Untrained domain delta"
+          value={<Change value={transfer.untrainedDomainBenchmarkDelta} />}
+          hint={untrainedDeltaHint(transfer)}
+        />
+      </div>
     </Section>
   );
 }
@@ -343,6 +432,7 @@ function PostMetrics({ post, daily, dailyStatus }) {
           )}
           <RecallHorizons recallHorizons={learning.recallHorizons} />
           <BenchmarkTrend benchmark={learning.benchmark} />
+          <CrossDomainTransfer transfer={learning.transfer} />
           <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (
