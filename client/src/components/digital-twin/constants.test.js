@@ -8,16 +8,15 @@ import { expectPageNavTabs } from '../../test/pageNavTabAssertions.js';
 // `tabGroup: 'digital-twin'` (#6383) — this pins the id/label/order the page
 // means to render, and that every manifest section has a presentation entry
 // (icon) in constants.js, which would otherwise only surface as a thrown
-// import-time error. The short "Goals"/"Legacy" labels come from the manifest's
-// `tabLabel`; ⌘K and voice still show the qualified "Twin Goals"/"Legacy Bundle".
+// import-time error.
 describe('Digital Twin TABS ↔ nav manifest', () => {
   it('renders the digital-twin tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'overview:Overview', 'identity:Identity', 'personas:Personas', 'goals:Goals',
+      'overview:Overview', 'identity:Identity', 'personas:Personas',
       'taste:Taste', 'documents:Documents', 'import:Import', 'accounts:Accounts',
       'interview:Interview', 'autobiography:Autobiography', 'enrich:Enrich',
-      'test:Test', 'personality:Personality', 'voice:Voice', 'appearance:Appearance',
-      'avatar-bio:Avatar Bio', 'export:Export', 'legacy:Legacy', 'time-capsule:Time Capsule',
+      'test:Test', 'personality:Personality', 'voice:Communication Style',
+      'appearance:Appearance', 'avatar-bio:Avatar Bio', 'export:Export & Archive',
     ]);
   });
 
