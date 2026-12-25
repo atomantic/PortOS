@@ -7,6 +7,7 @@
  * refuse writes to a non-test DB.
  */
 
+import pg from 'pg';
 import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
@@ -46,6 +47,7 @@ describe.skipIf(!runDb)('privacy brokers DB round-trip', () => {
   let scanSources;
   const autoBrokerIds = [
     'test-auto-alpha', 'ca-test-beta-inc', 'test-auto-upgrade',
+    'test-batch-existing', 'test-batch-new-a', 'ca-test-batch-new-b',
     'test-evidence-late', 'test-evidence-seal', 'test-evidence-erase', 'test-evidence-legacy', 'test-evidence-vault',
   ];
   const createdVaultIds = [];
@@ -180,6 +182,76 @@ describe.skipIf(!runDb)('privacy brokers DB round-trip', () => {
     expect(res.sources.badbool.ok).toBe(false);
     expect(res.sources.caRegistry.ok).toBe(false);
     expect(await svc.listBrokers()).toEqual(before);
+  });
+
+  it('batches mixed new, existing, and curated-collision brokers in one upsert query', async () => {
+    await query(
+      `INSERT INTO privacy_brokers (id, name, urls, optout, tier, disclosure_fields, source, confidence, enabled, created_at, updated_at)
+       VALUES ('test-batch-existing', 'Old Existing Auto', '{}', '{}', 2, '{}', 'badbool', 'auto', false, NOW(), NOW())
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, enabled = false`,
+    );
+    const beforeSpokeo = await svc.getBroker('spokeo');
+
+    const executedSql = [];
+    const origQuery = pg.Client.prototype.query;
+    const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (...args) {
+      const text = typeof args[0] === 'string' ? args[0] : args[0]?.text || '';
+      executedSql.push(text.trim());
+      return origQuery.apply(this, args);
+    });
+
+    let res;
+    try {
+      res = await svc.refreshBrokers({
+        fetchBadbool: async () => [
+          { id: 'spokeo', name: 'HIJACKED', urls: { home: 'https://evil.example' } },
+          { id: 'test-batch-existing', name: 'Updated Existing Auto', urls: { home: 'https://existing.example' }, disclosureFields: ['name'] },
+          { id: 'test-batch-new-a', name: 'New Auto A', urls: { home: 'https://new-a.example' }, disclosureFields: [] },
+        ],
+        fetchCaRegistry: async () => [
+          { id: 'test-batch-new-a', name: 'Duplicate Across Feeds', urls: { home: 'https://dup.example' } },
+          { id: 'ca-test-batch-new-b', name: 'New Auto B', urls: { home: 'https://new-b.example' }, disclosureFields: ['name', 'address'] },
+        ],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(res).toMatchObject({ fetched: 4, added: 2 });
+
+    const dataQueries = executedSql.filter((sql) => !/^(BEGIN|COMMIT|ROLLBACK)\b/i.test(sql));
+    expect(dataQueries).toHaveLength(1);
+    expect(dataQueries[0]).toMatch(/INSERT INTO privacy_brokers/);
+    expect(dataQueries[0]).toMatch(/FROM unnest\(/);
+    expect(executedSql.some((sql) => /SELECT 1 FROM privacy_brokers/.test(sql))).toBe(false);
+
+    // Curated row untouched.
+    expect(await svc.getBroker('spokeo')).toEqual(beforeSpokeo);
+
+    // Existing auto broker updated while preserving user's enabled=false toggle.
+    expect(await svc.getBroker('test-batch-existing')).toMatchObject({
+      name: 'Updated Existing Auto',
+      urls: { home: 'https://existing.example' },
+      disclosureFields: ['name'],
+      source: 'badbool',
+      enabled: false,
+    });
+
+    // Newly inserted auto brokers persist ragged/empty disclosure_fields cleanly.
+    expect(await svc.getBroker('test-batch-new-a')).toMatchObject({
+      name: 'New Auto A',
+      urls: { home: 'https://new-a.example' },
+      disclosureFields: [],
+      source: 'badbool',
+      enabled: true,
+    });
+    expect(await svc.getBroker('ca-test-batch-new-b')).toMatchObject({
+      name: 'New Auto B',
+      urls: { home: 'https://new-b.example' },
+      disclosureFields: ['name', 'address'],
+      source: 'ca_registry',
+      enabled: true,
+    });
   });
 
   it('records a scan verdict, stamps next_recheck_at, and enforces the state machine', async () => {

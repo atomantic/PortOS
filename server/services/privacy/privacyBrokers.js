@@ -257,6 +257,59 @@ async function upsertBroker(client, b, { onlyIfNotCurated = false, onlyIfCurated
   );
 }
 
+// Batch-upsert auto-discovered brokers in one unnest statement. Uses
+// `RETURNING (xmax = 0) AS inserted` so callers can count newly inserted rows
+// without issuing a separate SELECT per row; curated collisions skipped by the
+// WHERE guard emit no row.
+async function upsertBrokersBatch(client, brokers, { onlyIfNotCurated = true } = {}) {
+  if (!brokers.length) return 0;
+  const guard = onlyIfNotCurated ? `WHERE privacy_brokers.source <> 'curated'` : '';
+  const { rows } = await client.query(
+    `INSERT INTO privacy_brokers
+       (id, name, urls, optout, tier, disclosure_fields, cluster_parent,
+        prefer_suppression, antibot, source, confidence, last_verified, enabled,
+        created_at, updated_at)
+     SELECT u.id, u.name, u.urls, u.optout, u.tier,
+            ARRAY(SELECT jsonb_array_elements_text(u.disclosure_fields)),
+            u.cluster_parent, u.prefer_suppression, u.antibot, u.source,
+            u.confidence, u.last_verified, u.enabled, NOW(), NOW()
+     FROM unnest(
+       $1::text[], $2::text[], $3::jsonb[], $4::jsonb[], $5::smallint[],
+       $6::jsonb[], $7::text[], $8::boolean[], $9::boolean[], $10::text[],
+       $11::text[], $12::date[], $13::boolean[]
+     ) AS u(
+       id, name, urls, optout, tier, disclosure_fields, cluster_parent,
+       prefer_suppression, antibot, source, confidence, last_verified, enabled
+     )
+     ON CONFLICT (id) DO UPDATE SET
+       name = EXCLUDED.name, urls = EXCLUDED.urls, optout = EXCLUDED.optout,
+       tier = EXCLUDED.tier, disclosure_fields = EXCLUDED.disclosure_fields,
+       cluster_parent = EXCLUDED.cluster_parent,
+       prefer_suppression = EXCLUDED.prefer_suppression, antibot = EXCLUDED.antibot,
+       source = EXCLUDED.source, confidence = EXCLUDED.confidence,
+       last_verified = EXCLUDED.last_verified, enabled = privacy_brokers.enabled,
+       updated_at = NOW()
+     ${guard}
+     RETURNING (xmax = 0) AS inserted`,
+    [
+      brokers.map((b) => b.id),
+      brokers.map((b) => b.name),
+      brokers.map((b) => toPgJson(b.urls)),
+      brokers.map((b) => toPgJson(b.optout)),
+      brokers.map((b) => b.tier),
+      brokers.map((b) => toPgJson(b.disclosureFields)),
+      brokers.map((b) => b.clusterParent),
+      brokers.map((b) => b.preferSuppression),
+      brokers.map((b) => b.antibot),
+      brokers.map((b) => b.source),
+      brokers.map((b) => b.confidence),
+      brokers.map((b) => b.lastVerified),
+      brokers.map((b) => b.enabled),
+    ],
+  );
+  return (rows ?? []).filter((r) => r.inserted === true).length;
+}
+
 /** Read the shipped curated seed. Exported for tests. */
 export async function loadCuratedSeed() {
   const path = join(PATHS.root, 'data.reference', 'privacy', 'brokers.json');
@@ -465,13 +518,11 @@ export async function refreshBrokers({ fetchBadbool = defaultFetchBadbool, fetch
     if (!byId.has(b.id)) byId.set(b.id, b);
   }
   let added = 0;
-  await withTransaction(async (client) => {
-    for (const b of byId.values()) {
-      const before = await client.query(`SELECT 1 FROM privacy_brokers WHERE id = $1`, [b.id]);
-      await upsertBroker(client, b, { onlyIfNotCurated: true });
-      if (before.rowCount === 0) added += 1;
-    }
-  });
+  if (byId.size > 0) {
+    added = await withTransaction((client) =>
+      upsertBrokersBatch(client, Array.from(byId.values()), { onlyIfNotCurated: true }),
+    );
+  }
   const failed = [badboolRun, caRegistryRun].filter((r) => !r.outcome.ok).length;
   console.log(`🔄 Broker refresh: ${badbool.length} badbool + ${caRegistry.length} ca_registry → ${added} new, curated preserved${failed ? `, ${failed} source(s) failed` : ''}`);
   return {
