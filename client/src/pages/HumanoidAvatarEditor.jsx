@@ -893,6 +893,39 @@ export default function HumanoidAvatarEditor() {
           )}
         </div>
 
+        {selectedAvatar?.build?.fallbackFrom && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs"
+            data-testid="backend-fallback-notice"
+          >
+            <span>
+              Using <strong>{selectedAvatar.build.backend}</strong> fallback ({selectedAvatar.build.fallbackReason || 'MHR assets not cached locally'}).
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!selectedId || !draftSpec) return;
+                setBusy(true);
+                try {
+                  const res = await updateHumanoidAvatar(selectedId, { spec: draftSpec, backend: 'mhr', allowDownload: true }, { silent: true });
+                  setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+                  setDraftSpec(res.avatar.spec);
+                  setBackend(backendOfAvatar(res.avatar));
+                  toast.success('Downloaded Meta MHR v1.2.2 and rebuilt avatar');
+                } catch (err) {
+                  toast.error(err?.message || 'Failed to download Meta MHR assets');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="px-2.5 py-1 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-medium"
+            >
+              Download Meta MHR &amp; rebuild
+            </button>
+          </div>
+        )}
+
         {selectedAvatar?.build && (
           <div className="space-y-1 px-1">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">

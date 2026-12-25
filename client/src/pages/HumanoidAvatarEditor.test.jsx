@@ -317,4 +317,36 @@ describe('HumanoidAvatarEditor', () => {
       );
     });
   });
+  it('displays the fallback reason notice when a cached-only auto seed uses procedural fallback', async () => {
+    const fallbackAvatar = {
+      id: 'avatar-fb',
+      spec: {
+        name: 'Indie Vocalist',
+        style: 'realistic',
+        castIngredientId: null,
+        body: { heightCm: 168, build: 0.4, age: 27, shoulders: 0.44, waist: 0.44, hips: 0.54, limbLength: 0.52, presentation: 'feminine' },
+        face: { jawWidth: 0.44, browDepth: 0.4, noseLength: 0.46, cheekbones: 0.6, eyeSize: 0.56, eyeColor: '#4c7a56' },
+        skin: { tone: '#e2b99b', roughness: 0.58 },
+        hair: { style: 'long', color: '#7a3320', volume: 0.65 },
+        outfit: { top: 'hoodie', topColor: '#6f2232', bottom: 'jeans', bottomColor: '#293d5c', footwear: 'sneakers', footwearColor: '#dcd9d2' },
+      },
+      build: {
+        backend: 'procedural',
+        requestedBackend: 'auto',
+        fallbackFrom: 'mhr',
+        fallbackReason: 'MHR assets not cached locally',
+        license: 'MIT',
+        skeleton: 'mixamo',
+        boneCount: 17,
+        morphCount: 19,
+        byteLength: 32000,
+      },
+      modelUrl: '/api/humanoid-avatars/avatar-fb/model.glb?v=1',
+    };
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [fallbackAvatar] });
+    render(<HumanoidAvatarEditor />);
+    const notice = await screen.findByTestId('backend-fallback-notice');
+    expect(notice.textContent).toContain('MHR assets not cached locally');
+    expect(notice.textContent).toContain('procedural');
+  });
 });
