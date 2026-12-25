@@ -2,6 +2,7 @@
 
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { getOrComputeImageSha256, sidecarGenParamsHash, sidecarMatchesGenParamsHash, imageLiveStamp } from '../../lib/assetHash.js';
@@ -47,12 +48,23 @@ function imageAssetReference(filename) {
   return assetReference(filename, 'image');
 }
 
-async function hashAssetReferences(references) {
-  const entries = await mapWithConcurrency(references, ASSET_HASH_CONCURRENCY, (entry) => (
-    entry.kind === 'image'
+async function hashAssetReferences(references, { localByKind } = {}) {
+  const entries = await mapWithConcurrency(references, ASSET_HASH_CONCURRENCY, async (entry) => {
+    const dir = directoryForAssetKind(entry.kind);
+    if (localByKind && (entry.kind === 'image' || entry.kind === 'video') && dir) {
+      const info = await stat(join(dir, entry.filename)).catch(() => null);
+      if (!info?.isFile()) return null;
+      // Record local presence before hashing so an unreadable file still wins
+      // over any stale recorded host in integrity manifests.
+      localByKind.get(entry.kind)?.add(entry.filename);
+      return entry.kind === 'image'
+        ? hashImageForManifest(entry.filename, { fileStat: info }).catch(() => null)
+        : hashSimpleAsset(entry.filename, entry.kind, dir, { fileStat: info });
+    }
+    return entry.kind === 'image'
       ? hashImageForManifest(entry.filename)
-      : hashSimpleAsset(entry.filename, entry.kind, directoryForAssetKind(entry.kind))
-  ));
+      : hashSimpleAsset(entry.filename, entry.kind, dir);
+  });
   return entries.filter(Boolean);
 }
 
@@ -73,8 +85,8 @@ async function hashAssetReferences(references) {
  * including a null-hash entry in the manifest would make every receiver
  * diff report the asset as missing even though the sender can't fulfill.
  */
-export async function buildAssetManifest(record) {
-  return hashAssetReferences(referenceAssetManifest(record));
+export async function buildAssetManifest(record, options) {
+  return hashAssetReferences(referenceAssetManifest(record), options);
 }
 
 function referenceAssetManifest(record) {
@@ -95,9 +107,9 @@ function referenceAssetManifest(record) {
   return out;
 }
 
-export async function buildCollectionAssetManifest(collection) {
+export async function buildCollectionAssetManifest(collection, options) {
   const history = await loadCollectionVideoFilenames(collection?.items);
-  return hashAssetReferences(referenceCollectionAssetManifest(collection, history));
+  return hashAssetReferences(referenceCollectionAssetManifest(collection, history), options);
 }
 
 /** Collection items have gallery image names and video refs, with no image-ref kind. */
@@ -197,12 +209,12 @@ export async function stampImageManifestEntries(manifest, { localInstanceId = nu
   });
 }
 
-export async function hashSimpleAsset(filename, kind, sourceDir) {
+export async function hashSimpleAsset(filename, kind, sourceDir, { fileStat } = {}) {
   if (!isStr(sourceDir)) return null;
   const safeName = sanitizeAssetFilename(filename);
   if (!safeName) return null;
   const fullPath = join(sourceDir, safeName);
-  const hash = await sha256FileCached(fullPath);
+  const hash = await sha256FileCached(fullPath, fileStat);
   if (!hash) return null;
   return { filename: safeName, kind, sha256: hash };
 }

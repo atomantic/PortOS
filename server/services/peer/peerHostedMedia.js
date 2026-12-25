@@ -122,10 +122,9 @@ async function isLocalFile(kind, filename) {
 }
 
 /**
- * Revalidate relevant `(kind, filename)` pairs against current local disk state
- * at the `queueWrite` commit boundary so a local copy arriving or disappearing
- * after the pre-queue snapshot cannot leave stale host entries or drop newly
- * unbacked files.
+ * Check relevant `(kind, filename)` pairs against current local disk state at
+ * the `queueWrite` commit boundary using bounded async `stat` concurrency so
+ * local-file precedence is always observed without blocking the event loop.
  */
 async function revalidateLocalFiles(candidates) {
   const localKeys = new Set();
@@ -167,21 +166,14 @@ function applyMarkHosted(entries, peerInstanceId, assets, localKeys) {
 export function markHosted(peerInstanceId, assets) {
   if (!isStr(peerInstanceId) || !Array.isArray(assets) || assets.length === 0) return Promise.resolve(0);
   const normalized = [];
-  const kinds = new Set();
   for (const asset of assets) {
     const kind = asset?.kind;
     const filename = isStr(asset?.filename) ? sanitizeAssetFilename(asset.filename) : null;
     if (!Object.hasOwn(KIND_DIRS, kind) || !filename) continue;
     normalized.push({ kind, filename });
-    kinds.add(kind);
   }
   if (normalized.length === 0) return Promise.resolve(0);
-  // Start the async snapshot immediately, but admit the mutation to `queueWrite`
-  // synchronously so concurrent calls commit in invocation order.
-  const snapshotPromise = snapshotLocalByKind(kinds);
-  snapshotPromise.catch(() => {});
   return queueWrite(async () => {
-    await snapshotPromise;
     const localKeys = await revalidateLocalFiles(normalized);
     const entries = await readEntries();
     const changed = applyMarkHosted(entries, peerInstanceId, normalized, localKeys);
@@ -253,12 +245,7 @@ export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
   const present = new Set(filenames);
   const examined = new Set(checked);
   if (filenames.some((name) => !examined.has(name))) return Promise.resolve();
-  // Start the async snapshot immediately, but admit the mutation to `queueWrite`
-  // synchronously so concurrent reconciles commit in invocation order.
-  const snapshotPromise = present.size > 0 ? localMediaFilenames(KIND_DIRS[kind]()) : null;
-  snapshotPromise?.catch(() => {});
   return queueWrite(async () => {
-    if (snapshotPromise) await snapshotPromise;
     const entries = await readEntries();
     let changed = false;
     for (const [key, entry] of Object.entries(entries)) {
@@ -303,7 +290,6 @@ export function reconcileHostedMedia(peerInstanceId, kind, filenames, checked) {
 export function takeHostedAssets(peerInstanceId, missingAssets, eligibleKeys) {
   const candidates = [];
   const ownedCandidates = [];
-  const kinds = new Set();
   for (const entry of missingAssets) {
     const kind = entry?.kind;
     const validKind = Object.hasOwn(KIND_DIRS, kind);
@@ -313,16 +299,10 @@ export function takeHostedAssets(peerInstanceId, missingAssets, eligibleKeys) {
     const verified = /^[a-f0-9]{64}$/i.test(entry.sha256 || '');
     const owned = verified && validKind && !!safe && eligibleKeys.has(hostedKey(kind, entry.filename));
     candidates.push({ entry, kind, safe, owned });
-    if (owned) {
-      ownedCandidates.push({ kind, filename: safe });
-      kinds.add(kind);
-    }
+    if (owned) ownedCandidates.push({ kind, filename: safe });
   }
   if (ownedCandidates.length === 0) return Promise.resolve([...missingAssets]);
-  const snapshotPromise = snapshotLocalByKind(kinds);
-  snapshotPromise.catch(() => {});
   return queueWrite(async () => {
-    await snapshotPromise;
     const localKeys = await revalidateLocalFiles(ownedCandidates);
     const hosted = [];
     const remaining = [];

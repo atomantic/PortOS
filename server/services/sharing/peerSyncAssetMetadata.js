@@ -73,8 +73,8 @@ export async function readVideoHistoryRows() {
 const ASSET_SHA_CACHE_MAX = 200_000;
 const assetShaCache = new Map(); // fullPath → { stamp, sha256 }
 
-export async function sha256FileCached(fullPath) {
-  const info = await stat(fullPath).catch(() => null);
+export async function sha256FileCached(fullPath, fileStat) {
+  const info = fileStat ?? await stat(fullPath).catch(() => null);
   if (!info?.isFile()) {
     assetShaCache.delete(fullPath);
     return null;

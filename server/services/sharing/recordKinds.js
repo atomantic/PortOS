@@ -246,12 +246,11 @@ export const RECORD_KINDS = Object.freeze({
 // allowed direction is recordKinds.js -> peerSyncAssets.js only, so the
 // asset-builder leaf never has to know this table exists).
 
-function summarizeAssetManifest(manifest) {
+function summarizeAssetManifest(manifest, localByKind = new Map([['image', new Set()], ['video', new Set()]])) {
   const entries = Array.isArray(manifest) ? manifest : [];
-  const localByKind = new Map([['image', new Set()], ['video', new Set()]]);
   for (const entry of entries) {
     if (entry?.sha256 && (entry.kind === 'image' || entry.kind === 'video') && typeof entry.filename === 'string') {
-      localByKind.get(entry.kind).add(entry.filename);
+      localByKind.get(entry.kind)?.add(entry.filename);
     }
   }
   return {
@@ -261,7 +260,7 @@ function summarizeAssetManifest(manifest) {
   };
 }
 
-async function buildIntegrityAssetManifest(kind, record) {
+async function buildIntegrityAssetManifest(kind, record, options) {
   if (kind === 'series') {
     // Mirrors the push manifest path (buildPushPayload's series hook) so
     // child issue assets participate in integrity the same way they ride a
@@ -272,13 +271,13 @@ async function buildIntegrityAssetManifest(kind, record) {
     return buildAssetManifestForSeries(record, manifestIssues, linkedCollection);
   }
   const desc = RECORD_KINDS[kind];
-  if (desc?.buildAssetManifest) return desc.buildAssetManifest(record);
+  if (desc?.buildAssetManifest) return desc.buildAssetManifest(record, options);
   // universe (bundle-aware builder needs a linkedCollection arg this
   // integrity check doesn't have) and every body-less/draft-body kind fall
   // back to the generic direct-image-reference scan — same as before this
   // table existed, when the ladder's final line was `return
   // buildAssetManifest(record);` for any kind without its own arm.
-  return buildAssetManifest(record);
+  return buildAssetManifest(record, options);
 }
 
 /**
@@ -288,11 +287,12 @@ async function buildIntegrityAssetManifest(kind, record) {
  *
  * @param {string} kind one of PEER_SUBSCRIBABLE_KINDS
  * @param {object} record
- * @returns {Promise<{assetHashes:string[], metadataMissing:boolean}>}
+ * @returns {Promise<{assetHashes:string[], metadataMissing:boolean, localByKind:Map<string, Set<string>>}>}
  */
 export async function assetIntegrityForRecord(kind, record) {
-  const manifest = await buildIntegrityAssetManifest(kind, record);
-  return summarizeAssetManifest(manifest);
+  const localByKind = new Map([['image', new Set()], ['video', new Set()]]);
+  const manifest = await buildIntegrityAssetManifest(kind, record, { localByKind });
+  return summarizeAssetManifest(manifest, localByKind);
 }
 
 /**
