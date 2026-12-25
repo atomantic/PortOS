@@ -204,7 +204,7 @@ function Playhead({ engine, playing, pxPerSec, revision, follow = false, scrollR
     };
   }, [engine, playing, pxPerSec, revision, follow, scrollRef, lastProgrammaticScrollRef]);
   return (
-    <div ref={clipRef} aria-hidden="true" data-playhead-clip className="pointer-events-none absolute inset-0">
+    <div ref={clipRef} aria-hidden="true" data-playhead-clip className="pointer-events-none absolute inset-0 z-20">
       <span ref={ref} aria-hidden="true" data-playhead className="pointer-events-none absolute inset-y-0 left-0 z-20 w-0.5 bg-port-accent" />
     </div>
   );
