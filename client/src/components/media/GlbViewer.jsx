@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AmbientLight, Box3, Color, DirectionalLight } from 'three';
 import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
@@ -7,10 +7,64 @@ import { Environment } from '../../lib/three/environment.jsx';
 import { GltfPrimitive, useGLTF } from '../../lib/three/gltf.js';
 import { Light } from '../../lib/three/primitives.jsx';
 import { useThree } from '../../lib/three/sceneContext.jsx';
-import { AlertTriangle, Download, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
+import { AlertTriangle, Download, Lightbulb, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
 import ErrorBoundary from '../ErrorBoundary';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';
 import { createGlbPoser } from '../../lib/glbPose';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+import {
+  cloneSetup, getPreset, presetSetup, sameLighting,
+} from '../../lib/studioLighting.js';
+import {
+  deleteSavedSetup, modelKeyForSrc, readSavedSetups, saveStudioSetup, savedSetupsForModel,
+} from '../../lib/studioLightingStorage.js';
+
+// The studio lighting lab loads only when it is opened, so the plain preview
+// does not pay for it.
+const StudioLightingRig = lazyWithReload(() => import('./StudioLightingRig.jsx'));
+const StudioLightingPanel = lazyWithReload(() => import('./StudioLightingPanel.jsx'));
+
+/** Hands the canvas's renderer, scene and camera to `handleRef` for PNG capture. */
+function CanvasHandle({ handleRef }) {
+  const gl = useThree((state) => state.gl);
+  const scene = useThree((state) => state.scene);
+  const camera = useThree((state) => state.camera);
+  useEffect(() => {
+    handleRef.current = { gl, scene, camera };
+    return () => { handleRef.current = null; };
+  }, [handleRef, gl, scene, camera]);
+  return null;
+}
+
+/**
+ * Renders the current frame and returns a PNG data URL with the backdrop
+ * painted in (the canvas itself is alpha-clear) and monochrome applied.
+ */
+export function captureStudioPng(handle, { background = '#000000', monochrome = false } = {}) {
+  if (!handle?.gl) return null;
+  const { gl, scene, camera } = handle;
+  gl.render(scene, camera);
+  const source = gl.domElement;
+  const output = document.createElement('canvas');
+  output.width = source.width;
+  output.height = source.height;
+  const context = output.getContext('2d');
+  if (!context) return null;
+  context.fillStyle = background;
+  context.fillRect(0, 0, output.width, output.height);
+  if (monochrome) context.filter = 'grayscale(1)';
+  context.drawImage(source, 0, 0);
+  return output.toDataURL('image/png');
+}
+
+function downloadDataUrl(url, filename) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 
 const DEFAULT_BACKGROUND = '#050505';
 const ENVIRONMENT_HDRI = '/hdri/studio-small-08-1k.hdr';
@@ -269,6 +323,17 @@ export default function GlbViewer({
   highlightNodes,
 }) {
   const backgroundInputId = useId();
+  const canvasHandle = useRef(null);
+  // Studio lighting lab: off by default, so the plain preview is unchanged.
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioSetup, setStudioSetup] = useState(() => presetSetup('studio'));
+  const [selectedLightId, setSelectedLightId] = useState(null);
+  const [soloLightId, setSoloLightId] = useState(null);
+  const [learnOpen, setLearnOpen] = useState(false);
+  const [showGizmos, setShowGizmos] = useState(false);
+  const [compare, setCompare] = useState({ active: false, setup: null, image: null, label: '', wipe: 50, show: 'split' });
+  const [savedSetups, setSavedSetups] = useState([]);
+  const [exportError, setExportError] = useState(null);
   const controlsPanelId = useId();
   const [background, setBackground] = useState(initialBackground);
   const [ambientIntensity, setAmbientIntensity] = useState(0.6);
@@ -288,6 +353,40 @@ export default function GlbViewer({
   // two controls that drive it would keep sitting in the panel doing nothing —
   // exactly the dead-knob shape this change exists to remove.
   const [environmentFailed, setEnvironmentFailed] = useState(false);
+  // While comparing and showing A, the pinned setup is rendered instead of the live one.
+  const renderedSetup = studioOpen && compare.active && compare.show === 'a' && compare.setup ? compare.setup : studioSetup;
+  const modelKey = modelKeyForSrc(src);
+  const savedForModel = useMemo(() => savedSetupsForModel(savedSetups, modelKey), [savedSetups, modelKey]);
+  const studioModified = !!getPreset(studioSetup.presetId) && !sameLighting(studioSetup, getPreset(studioSetup.presetId).setup);
+
+  const captureCurrent = useCallback((setup) => captureStudioPng(canvasHandle.current, {
+    background: setup.backdrop ? setup.background : background,
+    monochrome: setup.monochrome,
+  }), [background]);
+
+  const pinCompare = useCallback((setup, label) => {
+    const image = captureCurrent(setup);
+    setCompare((previous) => ({ ...previous, active: true, setup: cloneSetup(setup), image, label, show: 'split' }));
+  }, [captureCurrent]);
+
+  const applyStudioSetup = (next) => {
+    setStudioSetup(cloneSetup(next));
+    setSoloLightId(null);
+    setSelectedLightId(null);
+  };
+
+  const exportStudioPng = () => {
+    const url = captureCurrent(renderedSetup);
+    if (!url) {
+      setExportError('The image could not be exported. Try again once the model has loaded.');
+      return;
+    }
+    setExportError(null);
+    const base = filenameFromSrc(src).replace(/\.glb$/i, '');
+    const look = (getPreset(renderedSetup.presetId)?.name ?? 'custom').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    downloadDataUrl(url, `${base}-lighting-${look}.png`);
+  };
+
   if (!src) return null;
   const loadError = failure?.src === src ? failure.error : null;
   const retryLoad = () => {
@@ -311,7 +410,7 @@ export default function GlbViewer({
       <div
         data-testid="glb-preview-surface"
         className="relative aspect-square w-full"
-        style={{ backgroundColor: background }}
+        style={{ backgroundColor: studioOpen && renderedSetup.backdrop ? renderedSetup.background : background }}
       >
         {/* Settings live in a collapsed strip BELOW the canvas, not an overlay —
             an always-on panel covered the upper-right quadrant of the model.
@@ -349,10 +448,26 @@ export default function GlbViewer({
           <GlbLoadFailure error={loadError} onRetry={retryLoad} />
         ) : (
           <ErrorBoundary fallback={null} onError={(error) => setFailure({ src, error })}>
-            <ThreeCanvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 2]} ariaLabel="3D model viewer">
-              <Light type={AmbientLight} intensity={ambientIntensity} />
-              <Light type={DirectionalLight} position={[4, 6, 5]} intensity={keyIntensity} />
-              <Light type={DirectionalLight} position={[-4, -2, -5]} intensity={fillIntensity} />
+            <ThreeCanvas
+              camera={{ position: [0, 0, 3], fov: 45 }}
+              dpr={[1, 2]}
+              ariaLabel="3D model viewer"
+              shadows={studioOpen ? 'variance' : false}
+              gl={{ preserveDrawingBuffer: true }}
+              style={studioOpen && renderedSetup.monochrome ? { filter: 'grayscale(1)' } : undefined}
+            >
+              {studioOpen ? (
+                <Suspense fallback={null}>
+                  <StudioLightingRig setup={renderedSetup} showGizmos={showGizmos && compare.show !== 'a'} solo={soloLightId} selectedId={selectedLightId} sceneKey={src} />
+                </Suspense>
+              ) : (
+                <>
+                  <Light type={AmbientLight} intensity={ambientIntensity} />
+                  <Light type={DirectionalLight} position={[4, 6, 5]} intensity={keyIntensity} />
+                  <Light type={DirectionalLight} position={[-4, -2, -5]} intensity={fillIntensity} />
+                </>
+              )}
+              {studioOpen && <CanvasHandle handleRef={canvasHandle} />}
               {/* The HDRI gets its OWN boundary + Suspense, not the mesh's. Sharing
                   one meant a missing or corrupt .hdr (a partial checkout, a stale
                   service-worker cache) reported "This 3D model could not be
@@ -364,8 +479,8 @@ export default function GlbViewer({
                 <Suspense fallback={null}>
                   <Environment
                     files={ENVIRONMENT_HDRI}
-                    environmentIntensity={environmentIntensity}
-                    background={showEnvironmentBackground}
+                    environmentIntensity={studioOpen ? renderedSetup.environment : environmentIntensity}
+                    background={studioOpen ? false : showEnvironmentBackground}
                     backgroundBlurriness={ENVIRONMENT_BACKGROUND_BLUR}
                   />
                 </Suspense>
@@ -378,6 +493,45 @@ export default function GlbViewer({
               <OrbitControls makeDefault enablePan enableZoom enableRotate />
             </ThreeCanvas>
           </ErrorBoundary>
+        )}
+        {studioOpen && !loadError && compare.active && compare.image && compare.show === 'split' && (
+          <div className="pointer-events-none absolute inset-0" data-testid="studio-compare-overlay">
+            <img
+              src={compare.image}
+              alt={`A: ${compare.label}`}
+              className="absolute inset-0 h-full w-full object-fill"
+              style={{ clipPath: `inset(0 ${100 - compare.wipe}% 0 0)`, filter: compare.setup?.monochrome ? 'grayscale(1)' : undefined }}
+            />
+            <div className="absolute inset-y-0 w-0.5 bg-white/80" style={{ left: `${compare.wipe}%` }} aria-hidden="true" />
+            <span className="port-media-overlay absolute left-2 top-2 rounded px-1.5 py-0.5 text-xs">A · {compare.label}</span>
+            <span className="port-media-overlay absolute right-14 top-2 rounded px-1.5 py-0.5 text-xs">B · current</span>
+          </div>
+        )}
+        {studioOpen && !loadError && compare.active && (
+          <div className="port-media-overlay absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-md px-2 py-1 text-xs">
+            {['split', 'a', 'b'].map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setCompare((previous) => ({ ...previous, show: mode }))}
+                aria-pressed={compare.show === mode}
+                className={`port-media-overlay-item rounded px-2 py-0.5 ${compare.show === mode ? 'ring-1 ring-port-accent' : ''}`}
+              >
+                {mode === 'split' ? 'Split' : mode.toUpperCase()}
+              </button>
+            ))}
+            {compare.show === 'split' && (
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={compare.wipe}
+                onChange={(event) => setCompare((previous) => ({ ...previous, wipe: Number(event.target.value) }))}
+                aria-label="Compare divider"
+                className="min-w-0 flex-1 accent-port-accent"
+              />
+            )}
+          </div>
         )}
       </div>
       {controlsOpen && !loadError && (
@@ -430,6 +584,25 @@ export default function GlbViewer({
         <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
           {!loadError && <><Rotate3d className="h-3.5 w-3.5" /> Drag to orbit · scroll to zoom</>}
         </span>
+        <div className="flex items-center gap-2">
+        {!loadError && (
+          <button
+            type="button"
+            onClick={() => {
+              setStudioOpen((open) => !open);
+              if (studioOpen) {
+                setCompare((previous) => ({ ...previous, active: false }));
+                setSoloLightId(null);
+              } else {
+                setSavedSetups(readSavedSetups());
+              }
+            }}
+            aria-pressed={studioOpen}
+            className={`port-btn port-btn-secondary gap-1.5 ${studioOpen ? 'ring-1 ring-port-accent' : ''}`}
+          >
+            <Lightbulb className="h-3.5 w-3.5" /> Studio lighting
+          </button>
+        )}
         <a
           href={href}
           download={download}
@@ -437,7 +610,38 @@ export default function GlbViewer({
         >
           <Download className="h-3.5 w-3.5" /> Download .glb
         </a>
+        </div>
       </div>
+      {studioOpen && !loadError && (
+        <Suspense fallback={null}>
+          <StudioLightingPanel
+            setup={studioSetup}
+            modified={studioModified}
+            onSetupChange={(next) => setStudioSetup(cloneSetup(next))}
+            onPreset={(id) => applyStudioSetup(presetSetup(id))}
+            selectedId={selectedLightId}
+            onSelect={setSelectedLightId}
+            solo={soloLightId}
+            onSolo={setSoloLightId}
+            learn={learnOpen}
+            onToggleLearn={() => setLearnOpen((open) => !open)}
+            compare={compare}
+            onToggleCompare={() => {
+              if (compare.active) setCompare((previous) => ({ ...previous, active: false, show: 'split' }));
+              else pinCompare(studioSetup, getPreset(studioSetup.presetId)?.name ?? 'Pinned view');
+            }}
+            onPinCompare={() => pinCompare(studioSetup, 'Pinned view')}
+            showGizmos={showGizmos}
+            onToggleGizmos={() => setShowGizmos((shown) => !shown)}
+            onExport={exportStudioPng}
+            exportError={exportError}
+            saved={savedForModel}
+            onSave={(name, scope) => setSavedSetups(saveStudioSetup({ name, setup: studioSetup, modelSrc: scope === 'model' ? modelKey : null }))}
+            onLoadSaved={(entry) => applyStudioSetup({ ...entry.setup, presetId: entry.setup.presetId })}
+            onDeleteSaved={(id) => setSavedSetups(deleteSavedSetup(id))}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
