@@ -125,4 +125,11 @@ describe('Film Remove shot', () => {
     openShotMenu();
     expect(screen.getByRole('menuitem', { name: 'Remove shot' })).toBeDisabled();
   });
+
+  it('offers Add credits card in More shot actions when credits saving is enabled', () => {
+    mount(body, { onSaveCredits: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Add credits card' })).toBeNull();
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Add credits card' })).toBeEnabled();
+  });
 });

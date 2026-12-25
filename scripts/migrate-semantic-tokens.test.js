@@ -141,6 +141,21 @@ describe('migrate-semantic-tokens codemod', () => {
     expect(result.code).toContain('<p className="text-port-text hover:text-port-text text-port-text">Normal themed text</p>');
   });
 
+  it('preserves fixed-light ink inside a fixed-dark element immediately after a JSX expression container', () => {
+    const input = [
+      '<section>',
+      '  {heading && <h3 className="text-sm">{heading}</h3>}',
+      '  <div className="bg-black">',
+      '    <span className="text-xs text-gray-400">No render yet</span>',
+      '  </div>',
+      '</section>',
+    ].join('\n');
+
+    const result = transformSource(input, 'AfterExpr.jsx');
+    expect(result.changed).toBe(false);
+    expect(result.code).toBe(input);
+  });
+
   it('preserves text-white on solid semantic/status fills and leaves status hues untouched', () => {
     const input = [
       '<>',

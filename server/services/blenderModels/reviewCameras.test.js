@@ -1,7 +1,6 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from '../../lib/childProcess.js';
@@ -72,7 +71,7 @@ bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(blend)})
 `);
     run('--python', join(dir, 'plate.py'));
     writeFileSync(join(dir, 'job.json'), JSON.stringify({ mode: 'review', blend, out: dir, size: 64, looks: ['textured'], views: [byId(reviewViews(SIZE)).front], actions: { ids: [] } }));
-    run('--python', fileURLToPath(new URL('./py/portos_model_driver.py', import.meta.url)), '--', join(dir, 'job.json'));
+    run('--python', join(import.meta.dirname, 'py', 'portos_model_driver.py'), '--', join(dir, 'job.json'));
     const { dominant } = await sharp(await sharp(join(dir, 'front-textured.png')).extract({ left: 28, top: 28, width: 8, height: 8 }).toBuffer()).stats();
     expect(dominant.r).toBeGreaterThan(150);
     expect(Math.max(dominant.g, dominant.b)).toBeLessThan(90);

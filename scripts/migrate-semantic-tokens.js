@@ -180,7 +180,8 @@ function isJsxTagStartContext(source, ltIndex) {
   while (j >= 0 && /\s/.test(source[j])) j -= 1;
   if (j < 0) return true;
   const prev = source[j];
-  if ('({[=:,?&|;>!~+-'.includes(prev)) return true;
+  // `}` closes a sibling JSX expression container such as `{heading && <h3 />}\n<div className="bg-black">`.
+  if ('({[=:,?&|;>!~+-}'.includes(prev)) return true;
   if (/[A-Za-z0-9_$]/.test(prev)) {
     let k = j;
     while (k >= 0 && /[A-Za-z0-9_$]/.test(source[k])) k -= 1;
