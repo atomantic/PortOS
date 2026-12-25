@@ -49,7 +49,7 @@ export const PROCESS_COPY = Object.freeze({
   statusUnavailableTooltip: 'PM2 background process status could not be read — refresh to retry',
   memoryTooltip: 'Relative memory pressure across top background processes',
   devToolsBlurb: 'Background processes and running AI agents',
-  saveBootList: 'Save startup list for reboot',
+  saveBootList: 'Save PM2 list for reboot',
   saveBootListTooltip: 'Run pm2 save to save the currently running PM2 services for reboot',
   startsAtBootTooltip: 'This PM2 process is in the saved list replayed by pm2 resurrect at boot',
   whisperTranscriptionSubtitle: 'Background voice transcription service (PM2: portos-whisper)',

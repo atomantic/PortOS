@@ -305,7 +305,7 @@ describe('RuntimeServersCard', () => {
 
   it('saves the PM2 process list so the running daemons survive a reboot', () => {
     const handlers = renderCard();
-    fireEvent.click(screen.getByRole('button', { name: /Save startup list for reboot/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Save PM2 list for reboot/ }));
     expect(handlers.onSaveStartup).toHaveBeenCalled();
   });
 
