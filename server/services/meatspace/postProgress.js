@@ -614,11 +614,13 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
         level: mulProgress.level,
         description: mulProgress.label,
         floorLevel: mulProgress.floorLevel,
+        recovery: mulProgress.recovery,
       },
       powers: {
         level: powersProgress.level,
         description: powersProgress.label,
         floorLevel: powersProgress.floorLevel,
+        recovery: powersProgress.recovery,
       },
       appliedNumeracy: {
         level: appliedNumeracyProgress.level,
@@ -646,6 +648,29 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   };
 }
 
+function sessionTimestampMs(session) {
+  const raw = session?.completedAt || session?.startedAt || session?.timestamp;
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function sortSessionsChronologically(sessions, timezone) {
+  return sessions
+    .map((session, index) => ({
+      session,
+      index,
+      day: recordDayKey(session, timezone) || '',
+      ts: sessionTimestampMs(session),
+    }))
+    .sort((a, b) => {
+      if (a.day !== b.day) return a.day.localeCompare(b.day);
+      if (a.ts != null && b.ts != null && a.ts !== b.ts) return a.ts - b.ts;
+      return a.index - b.index;
+    })
+    .map(item => item.session);
+}
+
 /**
  * Aggregate multiplication performance per ladder level from scored history,
  * so the progressive ladder can decide whether each level has been *speed*
@@ -671,10 +696,12 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
+  const orderedSessions = sortSessionsChronologically(sessions, timezone);
 
   const byLevel = {};
   let floorLevel = 0;
-  for (const session of sessions) {
+  let runOrder = 0;
+  for (const session of orderedSessions) {
     for (const task of session.tasks || []) {
       if (task.type !== 'multiplication') continue;
       const level = Number.isInteger(task.config?.level) ? task.config.level : null;
@@ -686,14 +713,23 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
       // Mastery stats are windowed — skip out-of-window sessions for the buckets.
       const date = recordDayKey(session, timezone);
       if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
-      const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0 });
+      const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
+      let taskSamples = 0;
+      let taskCorrect = 0;
       for (const q of task.questions || []) {
         if (q?.answered == null) continue;
         bucket.samples += 1;
-        if (q.correct) bucket.correct += 1;
+        taskSamples += 1;
+        if (q.correct) {
+          bucket.correct += 1;
+          taskCorrect += 1;
+        }
         // Clamp so one walked-away answer can't inflate avgResponseMs and block
         // mastery (mirrors scoreDrill's per-question clamp).
         bucket.totalResponseMs += Math.min(Math.max(0, q.responseMs || 0), MASTERY_DEFAULTS.responseMsCap);
+      }
+      if (taskSamples > 0) {
+        bucket.runs.push({ order: runOrder++, samples: taskSamples, accuracy: taskCorrect / taskSamples });
       }
     }
   }
@@ -704,6 +740,7 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
       samples: b.samples,
       accuracy: b.samples ? b.correct / b.samples : 0,
       avgResponseMs: b.samples ? b.totalResponseMs / b.samples : 0,
+      runs: b.runs,
     };
   }
   return { stats, floorLevel };
@@ -716,9 +753,11 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
+  const orderedSessions = sortSessionsChronologically(sessions, timezone);
   const byLevel = {};
   let floorLevel = 0;
-  for (const session of sessions) {
+  let runOrder = 0;
+  for (const session of orderedSessions) {
     for (const task of session.tasks || []) {
       if (task.type !== 'powers') continue;
       const level = Number.isInteger(task.config?.level) ? task.config.level : null;
@@ -727,6 +766,7 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
       if (anyAnswered && level > floorLevel) floorLevel = level;
       const date = recordDayKey(session, timezone);
       if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+      const taskByLevel = {};
       for (const question of task.questions || []) {
         if (question?.answered == null) continue;
         const match = typeof question.prompt === 'string' ? question.prompt.match(/^(\d+)\^(\d+)$/) : null;
@@ -736,13 +776,24 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
         // recall reps in a later-rung session could unlock that rung without
         // the user ever answering one of its new pairs.
         const sampleLevel = pair?.level ?? level;
-        const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, correct: 0, totalResponseMs: 0 });
+        const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
         bucket.samples += 1;
         if (question.correct) bucket.correct += 1;
         bucket.totalResponseMs += Math.min(
           Math.max(0, question.responseMs || 0),
           POWERS_MASTERY_DEFAULTS.responseMsCap
         );
+        const taskBucket = taskByLevel[sampleLevel] || (taskByLevel[sampleLevel] = { samples: 0, correct: 0 });
+        taskBucket.samples += 1;
+        if (question.correct) taskBucket.correct += 1;
+      }
+      const order = runOrder++;
+      for (const [sampleLevel, taskBucket] of Object.entries(taskByLevel)) {
+        byLevel[sampleLevel].runs.push({
+          order,
+          samples: taskBucket.samples,
+          accuracy: taskBucket.correct / taskBucket.samples,
+        });
       }
     }
   }
@@ -751,6 +802,7 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
       samples: bucket.samples,
       accuracy: bucket.samples ? bucket.correct / bucket.samples : 0,
       avgResponseMs: bucket.samples ? bucket.totalResponseMs / bucket.samples : 0,
+      runs: bucket.runs,
     }])),
     floorLevel,
   };
@@ -796,10 +848,12 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
+  const orderedSessions = sortSessionsChronologically(sessions, timezone);
 
   const byLevel = {};
   let floorLevel = 0;
-  for (const session of sessions) {
+  let runOrder = 0;
+  for (const session of orderedSessions) {
     for (const task of session.tasks || []) {
       if (task.type !== type) continue;
       const level = mathLadderLevelForConfig(type, task.config);
@@ -808,7 +862,11 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
       const derivedComp = deriveTaskCompletion(task);
       const comp = derivedComp == null ? 1 : derivedComp;
       const reached = acc != null || ((task.totalCount ?? (task.questions?.length || 0)) > 0);
-      if (reached && level > floorLevel) floorLevel = level;
+      // Only progressive tasks stamped with an explicit integer level raise
+      // the earned floor; legacy unstamped runs still contribute to windowed
+      // stats without locking learners onto a higher rung.
+      const hasExplicitLevel = Number.isInteger(task.config?.level) && task.config.level === level;
+      if (reached && hasExplicitLevel && level > floorLevel) floorLevel = level;
       const date = recordDayKey(session, timezone);
       if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
       const bucket = byLevel[level] || (byLevel[level] = {
@@ -817,6 +875,7 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
         incompleteSamples: 0,
         accSum: 0,
         completionSum: 0,
+        runs: [],
       });
       bucket.attempts += 1;
       bucket.completionSum += comp;
@@ -826,6 +885,7 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
       }
       bucket.samples += 1;
       bucket.accSum += acc;
+      bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
     }
   }
 
@@ -837,6 +897,7 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
       accuracy: b.samples ? b.accSum / b.samples : 0,
       completion: b.attempts ? b.completionSum / b.attempts : 0,
       incompleteSamples: b.incompleteSamples,
+      runs: b.runs,
     };
   }
   return { stats, floorLevel };
@@ -892,10 +953,12 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
+  const orderedSessions = sortSessionsChronologically(sessions, timezone);
 
   const byLevel = {};
   let floorLevel = 0;
-  for (const session of sessions) {
+  let runOrder = 0;
+  for (const session of orderedSessions) {
     for (const task of session.tasks || []) {
       if (task.type !== type) continue;
       const level = Number.isInteger(task.config?.level) ? task.config.level : null;
@@ -918,6 +981,7 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
         completionSum: 0,
         responseSamples: 0,
         totalResponseMs: 0,
+        runs: [],
       });
       bucket.attempts += 1;
       bucket.completionSum += comp;
@@ -931,6 +995,7 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
       }
       bucket.samples += 1;
       bucket.accSum += acc;
+      bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
       const responseMs = deriveTaskAvgResponseMs(task);
       if (responseMs != null && responseMs > 0) {
         bucket.responseSamples += 1;
@@ -949,6 +1014,7 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
       incompleteSamples: b.incompleteSamples,
       timedSamples: b.responseSamples,
       avgResponseMs: b.responseSamples ? b.totalResponseMs / b.responseSamples : 0,
+      runs: b.runs,
     };
   }
   return { stats, floorLevel };
