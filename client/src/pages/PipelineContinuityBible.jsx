@@ -10,23 +10,15 @@
  * manuscript or canon changes.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useNavigate } from '../lib/router/index.js';
-import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, BookMarked, Lock } from '../components/icons';
-import PageHeader from '../components/PageHeader';
-import toast from '../components/ui/Toast';
-import PageSkeleton from '../components/ui/PageSkeleton';
-import EmptyState from '../components/EmptyState';
+import { BookOpen, BookMarked, Lock } from '../components/icons';
 import {
-  getPipelineSeries,
   getContinuityBible,
   generateContinuityBible,
   cancelContinuityBible,
   getContinuityBibleStatus,
   pipelineContinuityBibleSseUrl,
 } from '../services/apiPipeline.js';
-import { useSeriesRunLifecycle } from '../hooks/useSeriesRunLifecycle';
-import RunRecoveryBanner from '../components/pipeline/RunRecoveryBanner';
+import SeriesRunPageShell from '../components/pipeline/SeriesRunPageShell';
 
 // The server ships `ledger.categories` (its FACT_CATEGORIES) with every
 // response, so section order + labels come from the server and can't drift.
@@ -41,213 +33,78 @@ const FALLBACK_CATEGORIES = [
   { id: 'knowledge', label: 'Who knows what, when' },
 ];
 
+const hasLedgerContent = (ledger) => ledger?.status === 'complete' && (ledger?.facts?.length || 0) > 0;
+// Force a rebuild whenever a run already completed — even one that extracted 0
+// facts — otherwise the server returns the cached empty ledger on every retry
+// until the manuscript or canon changes.
+const forceLedgerRebuild = (ledger) => ledger?.status === 'complete';
+
+const SKELETON = { label: 'Loading series continuity', cards: 4 };
+
+const GENERATE_BUTTON = {
+  buildLabel: 'Build ledger',
+  rebuildLabel: 'Rebuild ledger',
+  busyLabel: 'Building…',
+  buildTitle: 'Build the facts ledger from canon + the drafted manuscript',
+  rebuildTitle: 'Re-extract the facts ledger from canon + the current manuscript',
+};
+
+const TOASTS = {
+  complete: (frame) => `Continuity bible ready — ${frame.factCount || 0} facts`,
+  noContent: 'Nothing to build a ledger from — add canon or draft a manuscript first',
+  canceled: 'Continuity bible canceled',
+  failed: 'Continuity bible failed',
+  reconciled: 'Continuity bible run finished — showing the saved ledger',
+  loadError: 'Failed to load continuity bible',
+  startError: 'Failed to start continuity bible',
+};
+
+const EMPTY_STATES = {
+  busy: 'Extracting established facts from canon and the manuscript…',
+  noContent: 'No canon and nothing drafted yet. Add characters/places/objects or write a manuscript, then build the ledger.',
+  initial: 'No continuity bible yet. Build one to ledger the facts your story has established.',
+};
+
 export default function PipelineContinuityBible() {
-  const { seriesId } = useParams();
-  // Live series identity for the ledger read below. Assigned during render so
-  // the comparison always sees the CURRENT series, not the one captured when
-  // the effect ran.
-  const seriesIdRef = useRef(seriesId);
-  seriesIdRef.current = seriesId;
-  const navigate = useNavigate();
-  const [series, setSeries] = useState(null);
-  const [ledger, setLedger] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
-  // Supersession token for the ledger re-read below.
-  const ledgerRequestRef = useRef(0);
-
-  // Re-read the saved ledger, dropping a response that a newer read or a
-  // series switch has superseded.
-  const reloadLedger = () => {
-    const req = ++ledgerRequestRef.current;
-    const forSeries = seriesId;
-    getContinuityBible(seriesId, { silent: true })
-      .then((l) => { if (req === ledgerRequestRef.current && seriesIdRef.current === forSeries) setLedger(l); })
-      .catch(() => {});
-  };
-
-  // The run's lifecycle — terminal frame, stream closed without one, cancel
-  // settlement — lives in the shared hook; this page owns the result + toasts.
-  const run = useSeriesRunLifecycle({
-    scopeId: seriesId,
-    urlBuilder: pipelineContinuityBibleSseUrl,
-    fetchStatus: getContinuityBibleStatus,
-    requestCancel: cancelContinuityBible,
-    onTerminal: (frame) => {
-      if (frame.type === 'complete') {
-        reloadLedger();
-        if (frame.status === 'no-content') toast.warning('Nothing to build a ledger from — add canon or draft a manuscript first');
-        else toast.success(`Continuity bible ready — ${frame.factCount || 0} facts`);
-      } else if (frame.type === 'canceled') {
-        toast.success('Continuity bible canceled');
-      } else {
-        toast.error(frame.error || 'Continuity bible failed');
-      }
-    },
-    onReconciled: ({ canceled }) => {
-      reloadLedger();
-      toast.success(canceled ? 'Continuity bible canceled' : 'Continuity bible run finished — showing the saved ledger');
-    },
-  });
-  const { active, adopt: adoptRun } = run;
-
-  // Load series + ledger, and re-attach to an in-flight run on (re)mount.
-  useEffect(() => {
-    let canceled = false;
-    setLoading(true);
-    Promise.all([
-      getPipelineSeries(seriesId, { silent: true }),
-      getContinuityBible(seriesId, { silent: true }),
-      getContinuityBibleStatus(seriesId, { silent: true }).catch(() => ({ active: false })),
-    ])
-      .then(([s, l, status]) => {
-        if (canceled) return;
-        setSeries(s);
-        setLedger(l);
-        if (status?.active) adoptRun();
-      })
-      .catch((err) => {
-        if (canceled) return;
-        toast.error(err.message || 'Failed to load continuity bible');
-        navigate('/pipeline');
-      })
-      .finally(() => { if (!canceled) setLoading(false); });
-    return () => { canceled = true; };
-  }, [seriesId, navigate, adoptRun]);
-
-  const handleGenerate = async (force) => {
-    const forSeries = seriesId;
-    setStarting(true);
-    // Await the POST so the run is registered server-side BEFORE the SSE
-    // subscription connects — otherwise the progress stream 404s on attach.
-    const res = await generateContinuityBible(seriesId, { force }, { silent: true }).catch((err) => {
-      toast.error(err.message || 'Failed to start continuity bible');
-      return null;
-    });
-    setStarting(false);
-    // A kickoff acknowledged after the user switched series belongs to the old one.
-    if (!res?.runId || seriesIdRef.current !== forSeries) return;
-    adoptRun(res.runId);
-  };
-
-  if (loading) {
-    return (
-      <PageSkeleton
-        label="Loading series continuity"
-        fullHeight
-        padded
-        headerRowClass="flex flex-wrap items-center gap-2"
-        titleWidthClass="w-56"
-        showAction={false}
-        cards={4}
-        sidebar={false}
-      />
-    );
-  }
-
-  const facts = ledger?.facts || [];
-  const completed = ledger?.status === 'complete';
-  const hasLedger = completed && facts.length > 0;
-  const busy = active || starting;
-  const categories = ledger?.categories?.length ? ledger.categories : FALLBACK_CATEGORIES;
-  const groups = categories
-    .map((cat) => ({ ...cat, facts: facts.filter((f) => f.category === cat.id) }))
-    .filter((g) => g.facts.length > 0);
-  const canonCount = facts.filter((f) => f.source === 'canon').length;
-
   return (
-    <div className="h-full overflow-y-auto p-4 md:p-6">
-      <PageHeader
-        className="mb-4 -mx-4 md:-mx-6 -mt-4 md:-mt-6"
-        leading={
-          <Link
-            to={`/pipeline/series/${seriesId}`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-port-text-muted hover:text-port-text border border-port-border bg-port-card shrink-0"
-            title="Back to series"
-          >
-            <ArrowLeft size={12} /> Series
-          </Link>
-        }
-        icon={BookMarked}
-        title="Series Continuity"
-        subtitle={series?.name || undefined}
-        actions={
-          <>
-            {active ? (
-              <button
-                type="button"
-                onClick={run.cancel}
-                disabled={Boolean(run.cancelState)}
-                className="port-btn port-btn-secondary"
-              >
-                <X size={14} /> {run.cancelState ? 'Canceling…' : 'Cancel'}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              // Force a rebuild whenever a run already completed — even one that
-              // extracted 0 facts — otherwise the server returns the cached empty
-              // ledger on every retry until the manuscript or canon changes.
-              onClick={() => handleGenerate(completed)}
-              disabled={busy}
-              className="port-btn port-btn-primary gap-2"
-              title={completed ? 'Re-extract the facts ledger from canon + the current manuscript' : 'Build the facts ledger from canon + the drafted manuscript'}
-            >
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-              {busy ? 'Building…' : completed ? 'Rebuild ledger' : 'Build ledger'}
-            </button>
-          </>
-        }
-      />
+    <SeriesRunPageShell
+      fetchData={getContinuityBible}
+      generate={generateContinuityBible}
+      cancel={cancelContinuityBible}
+      fetchStatus={getContinuityBibleStatus}
+      sseUrl={pipelineContinuityBibleSseUrl}
+      hasContent={hasLedgerContent}
+      forceOnGenerate={forceLedgerRebuild}
+      icon={BookMarked}
+      title="Series Continuity"
+      noun="continuity bible"
+      skeleton={SKELETON}
+      generateButton={GENERATE_BUTTON}
+      toasts={TOASTS}
+      staleMessage="The manuscript or canon changed since this ledger was built — rebuild to refresh."
+      emptyStates={EMPTY_STATES}
+    >
+      {({ data: ledger, seriesId, navigate }) => {
+        const facts = ledger?.facts || [];
+        const categories = ledger?.categories?.length ? ledger.categories : FALLBACK_CATEGORIES;
+        const groups = categories
+          .map((cat) => ({ ...cat, facts: facts.filter((f) => f.category === cat.id) }))
+          .filter((g) => g.facts.length > 0);
+        const canonCount = facts.filter((f) => f.source === 'canon').length;
 
-      <RunRecoveryBanner
-        recovery={run.recovery}
-        cancelPending={run.cancelState === 'pending'}
-        noun="continuity bible"
-        onReattach={run.reattach}
-        onRetryStatus={run.retryStatus}
-      />
-
-      {ledger?.stale && hasLedger ? (
-        <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg border border-port-warning/40 bg-port-warning/10 text-port-warning text-sm">
-          <AlertTriangle size={14} />
-          The manuscript or canon changed since this ledger was built — rebuild to refresh.
-        </div>
-      ) : null}
-
-      {!hasLedger ? (
-        busy ? (
-          <EmptyState
-            icon={Loader2}
-            iconClassName="animate-spin text-gray-400 mb-3"
-            message="Extracting established facts from canon and the manuscript…"
-            messageClassName="max-w-lg"
-          />
-        ) : ledger?.status === 'no-content' ? (
-          <EmptyState
-            icon={BookOpen}
-            message="No canon and nothing drafted yet. Add characters/places/objects or write a manuscript, then build the ledger."
-            messageClassName="max-w-lg"
-          />
-        ) : (
-          <EmptyState
-            icon={BookMarked}
-            message="No continuity bible yet. Build one to ledger the facts your story has established."
-            messageClassName="max-w-lg"
-          />
-        )
-      ) : (
-        <div className="flex flex-col gap-5">
-          {groups.map((group) => (
-            <FactGroup key={group.id} group={group} seriesId={seriesId} navigate={navigate} />
-          ))}
-          <p className="text-xs text-gray-500">
-            {facts.length} facts · {canonCount} from canon · {facts.length - canonCount} from prose
-            {ledger?.truncated ? ' · manuscript truncated for analysis (long series)' : ''}
-          </p>
-        </div>
-      )}
-    </div>
+        return (
+          <div className="flex flex-col gap-5">
+            {groups.map((group) => (
+              <FactGroup key={group.id} group={group} seriesId={seriesId} navigate={navigate} />
+            ))}
+            <p className="text-xs text-gray-500">
+              {facts.length} facts · {canonCount} from canon · {facts.length - canonCount} from prose
+              {ledger?.truncated ? ' · manuscript truncated for analysis (long series)' : ''}
+            </p>
+          </div>
+        );
+      }}
+    </SeriesRunPageShell>
   );
 }
 

@@ -8,236 +8,94 @@
  * glance. Generation streams progress over SSE.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useNavigate } from '../lib/router/index.js';
-import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, Compass } from '../components/icons';
-import toast from '../components/ui/Toast';
-import PageSkeleton from '../components/ui/PageSkeleton';
-import PageHeader from '../components/PageHeader';
-import EmptyState from '../components/EmptyState';
+import { BookOpen, Compass } from '../components/icons';
 import {
-  getPipelineSeries,
   getReverseOutline,
   generateReverseOutline,
   cancelReverseOutline,
   getReverseOutlineStatus,
   pipelineReverseOutlineSseUrl,
 } from '../services/apiPipeline.js';
-import { useSeriesRunLifecycle } from '../hooks/useSeriesRunLifecycle';
-import RunRecoveryBanner from '../components/pipeline/RunRecoveryBanner';
+import SeriesRunPageShell from '../components/pipeline/SeriesRunPageShell';
 import useUrlParams from '../hooks/useUrlParams';
 import { buildPlotlineGrid, sceneComponentCount } from '../lib/reverseOutlineGrid.js';
 import { pluralize } from '../lib/textUtils';
 
+const hasOutlineContent = (outline) => outline?.status === 'complete' && (outline?.scenes?.length || 0) > 0;
+
+const SKELETON = { label: 'Loading reverse outline', cards: 3 };
+
+const GENERATE_BUTTON = {
+  buildLabel: 'Generate outline',
+  rebuildLabel: 'Regenerate',
+  busyLabel: 'Generating…',
+  buildTitle: 'Segment the manuscript into a reverse outline',
+  rebuildTitle: 'Re-segment the current manuscript',
+};
+
+const TOASTS = {
+  complete: (frame) => `Reverse outline ready — ${pluralize(frame.sceneCount || 0, 'scene')}`,
+  noContent: 'Nothing drafted yet — write or import a manuscript first',
+  canceled: 'Reverse outline canceled',
+  failed: 'Reverse outline failed',
+  reconciled: 'Reverse outline run finished — showing the saved outline',
+  loadError: 'Failed to load reverse outline',
+  startError: 'Failed to start reverse outline',
+};
+
+const EMPTY_STATES = {
+  busy: 'Segmenting the manuscript into scenes…',
+  noContent: 'Nothing is drafted yet. Write or import a manuscript, then generate the reverse outline.',
+  initial: 'No reverse outline yet. Generate one to map your scenes by plotline.',
+};
+
 export default function PipelineReverseOutline() {
-  const { seriesId } = useParams();
-  // Live series identity for the outline read below. Assigned during render so
-  // the comparison always sees the CURRENT series, not the one captured when
-  // the effect ran.
-  const seriesIdRef = useRef(seriesId);
-  seriesIdRef.current = seriesId;
-  const navigate = useNavigate();
-  const [series, setSeries] = useState(null);
-  const [outline, setOutline] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
   // Scene selection lives in the URL (`?scene=<sceneId>`) so the open detail
   // panel is shareable, bookmarkable, and survives a reload.
   const [searchParams, updateParams] = useUrlParams();
-  // Supersession token for the outline re-read below.
-  const outlineRequestRef = useRef(0);
-
-  // Re-read the saved outline, dropping a response that a newer read or a
-  // series switch has superseded.
-  const reloadOutline = () => {
-    const req = ++outlineRequestRef.current;
-    const forSeries = seriesId;
-    getReverseOutline(seriesId, { silent: true })
-      .then((o) => { if (req === outlineRequestRef.current && seriesIdRef.current === forSeries) setOutline(o); })
-      .catch(() => {});
-  };
-
-  // The run's lifecycle — terminal frame, stream closed without one, cancel
-  // settlement — lives in the shared hook; this page owns the result + toasts.
-  const run = useSeriesRunLifecycle({
-    scopeId: seriesId,
-    urlBuilder: pipelineReverseOutlineSseUrl,
-    fetchStatus: getReverseOutlineStatus,
-    requestCancel: cancelReverseOutline,
-    onTerminal: (frame) => {
-      if (frame.type === 'complete') {
-        reloadOutline();
-        if (frame.status === 'no-content') toast.warning('Nothing drafted yet — write or import a manuscript first');
-        else toast.success(`Reverse outline ready — ${pluralize(frame.sceneCount || 0, 'scene')}`);
-      } else if (frame.type === 'canceled') {
-        toast.success('Reverse outline canceled');
-      } else {
-        toast.error(frame.error || 'Reverse outline failed');
-      }
-    },
-    onReconciled: ({ canceled }) => {
-      reloadOutline();
-      toast.success(canceled ? 'Reverse outline canceled' : 'Reverse outline run finished — showing the saved outline');
-    },
-  });
-  const { active, adopt: adoptRun } = run;
-
-  // Load series + outline, and re-attach to an in-flight run on (re)mount.
-  useEffect(() => {
-    let canceled = false;
-    setLoading(true);
-    Promise.all([
-      getPipelineSeries(seriesId, { silent: true }),
-      getReverseOutline(seriesId, { silent: true }),
-      getReverseOutlineStatus(seriesId, { silent: true }).catch(() => ({ active: false })),
-    ])
-      .then(([s, o, status]) => {
-        if (canceled) return;
-        setSeries(s);
-        setOutline(o);
-        if (status?.active) adoptRun();
-      })
-      .catch((err) => {
-        if (canceled) return;
-        toast.error(err.message || 'Failed to load reverse outline');
-        navigate('/pipeline');
-      })
-      .finally(() => { if (!canceled) setLoading(false); });
-    return () => { canceled = true; };
-  }, [seriesId, navigate, adoptRun]);
-
-  const handleGenerate = async (force) => {
-    const forSeries = seriesId;
-    setStarting(true);
-    // The regenerated outline mints new scene ids — drop the stale selection.
-    updateParams({ scene: null }, { replace: true });
-    // Await the POST so the run is registered server-side BEFORE the SSE
-    // subscription connects — otherwise the progress stream 404s on attach.
-    const res = await generateReverseOutline(seriesId, { force }, { silent: true }).catch((err) => {
-      toast.error(err.message || 'Failed to start reverse outline');
-      return null;
-    });
-    setStarting(false);
-    // A kickoff acknowledged after the user switched series belongs to the old one.
-    if (!res?.runId || seriesIdRef.current !== forSeries) return;
-    adoptRun(res.runId);
-  };
-
-  if (loading) {
-    return (
-      <PageSkeleton
-        label="Loading reverse outline"
-        fullHeight
-        padded
-        headerRowClass="flex flex-wrap items-center gap-2"
-        titleWidthClass="w-56"
-        showAction={false}
-        cards={3}
-        sidebar={false}
-      />
-    );
-  }
-
-  const scenes = outline?.scenes || [];
-  const plotlines = outline?.plotlines || [];
-  const hasOutline = outline?.status === 'complete' && scenes.length > 0;
-  const busy = active || starting;
-  const { rows } = buildPlotlineGrid(scenes, plotlines);
-  // A stale/deleted `?scene=` id resolves to null — the detail panel falls back
-  // to its "click a marker" placeholder instead of rendering a blank card.
-  const selected = scenes.find((s) => s.id === searchParams.get('scene')) || null;
-  const handleSelect = (scene) => updateParams({ scene: scene.id });
 
   return (
-    <div className="h-full overflow-y-auto p-4 md:p-6">
-      <PageHeader
-        className="mb-4 -mx-4 md:-mx-6 -mt-4 md:-mt-6"
-        leading={
-          <Link
-            to={`/pipeline/series/${seriesId}`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-port-text-muted hover:text-port-text border border-port-border bg-port-card shrink-0"
-            title="Back to series"
-          >
-            <ArrowLeft size={12} /> Series
-          </Link>
-        }
-        icon={Compass}
-        title="Reverse Outline"
-        subtitle={series?.name || undefined}
-        actions={
-          <>
-            {active ? (
-              <button
-                type="button"
-                onClick={run.cancel}
-                disabled={Boolean(run.cancelState)}
-                className="port-btn port-btn-secondary"
-              >
-                <X size={14} /> {run.cancelState ? 'Canceling…' : 'Cancel'}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => handleGenerate(hasOutline)}
-              disabled={busy}
-              className="port-btn port-btn-primary gap-2"
-              title={hasOutline ? 'Re-segment the current manuscript' : 'Segment the manuscript into a reverse outline'}
-            >
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-              {busy ? 'Generating…' : hasOutline ? 'Regenerate' : 'Generate outline'}
-            </button>
-          </>
-        }
-      />
+    <SeriesRunPageShell
+      fetchData={getReverseOutline}
+      generate={generateReverseOutline}
+      cancel={cancelReverseOutline}
+      fetchStatus={getReverseOutlineStatus}
+      sseUrl={pipelineReverseOutlineSseUrl}
+      // The regenerated outline mints new scene ids — drop the stale selection.
+      onBeforeGenerate={() => updateParams({ scene: null }, { replace: true })}
+      hasContent={hasOutlineContent}
+      forceOnGenerate={hasOutlineContent}
+      icon={Compass}
+      title="Reverse Outline"
+      noun="reverse outline"
+      skeleton={SKELETON}
+      generateButton={GENERATE_BUTTON}
+      toasts={TOASTS}
+      staleMessage="The manuscript changed since this outline was generated — regenerate to refresh."
+      emptyStates={EMPTY_STATES}
+    >
+      {({ data: outline, seriesId, navigate }) => {
+        const scenes = outline?.scenes || [];
+        const plotlines = outline?.plotlines || [];
+        const { rows } = buildPlotlineGrid(scenes, plotlines);
+        // A stale/deleted `?scene=` id resolves to null — the detail panel falls back
+        // to its "click a marker" placeholder instead of rendering a blank card.
+        const selected = scenes.find((s) => s.id === searchParams.get('scene')) || null;
+        const handleSelect = (scene) => updateParams({ scene: scene.id });
 
-      <RunRecoveryBanner
-        recovery={run.recovery}
-        cancelPending={run.cancelState === 'pending'}
-        noun="reverse outline"
-        onReattach={run.reattach}
-        onRetryStatus={run.retryStatus}
-      />
-
-      {outline?.stale && hasOutline ? (
-        <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg border border-port-warning/40 bg-port-warning/10 text-port-warning text-sm">
-          <AlertTriangle size={14} />
-          The manuscript changed since this outline was generated — regenerate to refresh.
-        </div>
-      ) : null}
-
-      {!hasOutline ? (
-        busy ? (
-          <EmptyState
-            icon={Loader2}
-            iconClassName="animate-spin text-gray-400 mb-3"
-            message="Segmenting the manuscript into scenes…"
-            messageClassName="max-w-lg"
-          />
-        ) : outline?.status === 'no-content' ? (
-          <EmptyState
-            icon={BookOpen}
-            message="Nothing is drafted yet. Write or import a manuscript, then generate the reverse outline."
-            messageClassName="max-w-lg"
-          />
-        ) : (
-          <EmptyState
-            icon={Compass}
-            message="No reverse outline yet. Generate one to map your scenes by plotline."
-            messageClassName="max-w-lg"
-          />
-        )
-      ) : (
-        <div className="flex flex-col gap-4">
-          <PlotlineLegend rows={rows} />
-          <PlotlineGrid rows={rows} scenes={scenes} selected={selected} onSelect={handleSelect} />
-          <SceneDetail scene={selected} plotlines={plotlines} seriesId={seriesId} navigate={navigate} />
-          <p className="text-xs text-gray-500">
-            {scenes.length} scenes · {plotlines.length} plotlines
-            {outline?.truncated ? ' · manuscript truncated for analysis (long series)' : ''}
-          </p>
-        </div>
-      )}
-    </div>
+        return (
+          <div className="flex flex-col gap-4">
+            <PlotlineLegend rows={rows} />
+            <PlotlineGrid rows={rows} scenes={scenes} selected={selected} onSelect={handleSelect} />
+            <SceneDetail scene={selected} plotlines={plotlines} seriesId={seriesId} navigate={navigate} />
+            <p className="text-xs text-gray-500">
+              {scenes.length} scenes · {plotlines.length} plotlines
+              {outline?.truncated ? ' · manuscript truncated for analysis (long series)' : ''}
+            </p>
+          </div>
+        );
+      }}
+    </SeriesRunPageShell>
   );
 }
 
