@@ -6,8 +6,9 @@ Released: 2026-12-25
 
 - **Chief of Staff Weekly Digest is retired.** The Weekly Digest moved to its own tab in v10.0.0. This release removes the tab and its API. Saved digests stay on disk and can be deleted from **Data Manager → Retired feature data**.
 - **FableLoom removes Hold rotation.** Hold loops always play in order. The saved setting remains in story records, sync and exports for older installs and players.
-- **Music video commissions remove Image backend and Local image model.** Existing commissions still open and run. Saving one in v11 drops both settings.
+- **Music video commissions remove Image backend and Local image model.** Existing commissions still open and run. Saving one in v11 drops both settings. When creating a music video commission through the API, omit `generation.imageMode` and `generation.imageModelId` to avoid an HTTP 400 response.
 - **The `PORTOS_TORCH_CUDA_INDEX` setting is retired.** The CUDA installer ignores it and uses the cu126 index. Existing installs need no action.
+- **Some API reads now require operator access.** DAW reads, outbound model and LoRA searches, model variant lookups, FaceTime software status and provider credential-pool details return HTTP 403 to callers without host control. Use an authorized operator session for these operations.
 - To keep using the Weekly Digest or retain the old settings, stay on v10.0.0. If you use **Update from Fork As-Is**, keep the fork's update branch at v10.0.0.
 
 ## Highlights
@@ -49,7 +50,7 @@ Released: 2026-12-25
 
 - The Chief of Staff Weekly Digest tab and API. Saved digests remain available for cleanup in Data Manager.
 - FableLoom's Hold rotation setting. Hold loops play in order.
-- The Image backend and Local image model options from music video commissions.
+- The Image backend and Local image model options from music video commissions, including from API requests that create one.
 - The `PORTOS_TORCH_CUDA_INDEX` override. The installer uses cu126.
 
 ## Full Changelog
