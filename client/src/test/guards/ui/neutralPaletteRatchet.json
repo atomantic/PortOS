@@ -14,7 +14,7 @@
     "components/creative": 1,
     "components/creative-commission": 26,
     "components/creative-director": 14,
-    "components/dashboard": 224,
+    "components/dashboard": 220,
     "components/dataManager": 27,
     "components/decks": 68,
     "components/digital-twin": 549,
@@ -43,7 +43,7 @@
     "components/music": 217,
     "components/musicVideo": 27,
     "components/notes": 13,
-    "components/onboarding": 12,
+    "components/onboarding": 13,
     "components/persona": 12,
     "components/pipeline": 741,
     "components/print": 16,
@@ -80,7 +80,7 @@
     "components/x": 79,
     "hooks": 1,
     "lib": 22,
-    "pages": 1282,
+    "pages": 1281,
     "services": 1
   }
 }
