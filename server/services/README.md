@@ -81,6 +81,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `ollama/` | Ollama daemon, model discovery, pulls, imports, and cache management. |
 | `persistent/` | Persistent Mind context and capability execution, attachments, and bundles. |
 | `portosMetrics/` | The aggregate PortOS Metrics report and its optional Stitch Loop reporting. |
+| `productionRules/` | House-rule storage, prompt injection, keep rates, suggestions, and take outcomes. |
 | `projectReview/` | Request review on Film and Music Video projects: queues the reviewing or acting agent, takes its report, applies accepted edits. |
 | `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
 | `prReviewer/` | Security scan results, review output processing, approvals and handback. |
@@ -91,6 +92,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `scheduledHandlers/` | Handlers registered for scheduled development and creative work. |
 | `socket/` | Socket session authentication and bridges from domain events to clients. |
 | `software/` | Unattended software maintenance scheduling and host software automation. |
+| `spaceRecovery/` | Free-space monitoring, allowlisted host-cache cleanup, and simulator storage recovery. |
 | `spotify/` | Spotify Web API reads and the local, read-only Liked Songs shelf. |
 | `sprites/` | Sprite assets, animation tracks, and animation workflows. |
 | `storyBuilder/` | Story Builder session CRUD, cross-machine sync and hash reconciliation, and LLM step generation. |
