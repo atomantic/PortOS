@@ -32,7 +32,7 @@ export function FormField({
   errorRole = 'alert',
   children,
   className = '',
-  labelClassName = 'block text-sm text-gray-400 mb-1',
+  labelClassName = 'block text-sm text-port-text-muted mb-1',
   errorClassName,
   compact = false,
 }) {
@@ -72,8 +72,8 @@ export function FormField({
 
   return (
     <div className={className}>
-      {label != null && <label htmlFor={controlId} className={compact ? 'block text-xs uppercase tracking-wider text-gray-500 mb-1' : labelClassName}>{label}</label>}
-      {hasHint && <p id={hintId} className={compact ? 'block text-[11px] text-gray-500 mt-1' : 'text-xs text-gray-500 mb-1'}>{hint}</p>}
+      {label != null && <label htmlFor={controlId} className={compact ? 'block text-xs uppercase tracking-wider text-port-text-subtle mb-1' : labelClassName}>{label}</label>}
+      {hasHint && <p id={hintId} className={compact ? 'block text-[11px] text-port-text-subtle mt-1' : 'text-xs text-port-text-subtle mb-1'}>{hint}</p>}
       {augmented}
       {hasError && (
         <p

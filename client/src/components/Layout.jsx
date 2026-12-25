@@ -200,7 +200,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                     menuButtonRef.current?.focus();
                     setMobileOpen(true);
                   }}
-                  className="inline-flex shrink-0 items-center justify-center min-w-[44px] min-h-[44px] -ml-1 rounded-lg text-gray-400 hover:text-white"
+                  className="inline-flex shrink-0 items-center justify-center min-w-[44px] min-h-[44px] -ml-1 rounded-lg text-port-text-muted hover:text-port-text"
                   aria-label="Open navigation menu"
                   aria-expanded={mobileNavActive}
                   aria-controls="app-sidebar"
@@ -215,7 +215,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                   <button
                     type="button"
                     onClick={openCmdKSearch}
-                    className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg transition-colors text-gray-500 hover:text-white"
+                    className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg transition-colors text-port-text-muted hover:text-port-text"
                     title="Search"
                     aria-label="Open command palette"
                   >

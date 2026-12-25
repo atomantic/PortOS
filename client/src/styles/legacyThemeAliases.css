@@ -152,7 +152,9 @@ html[data-port-theme] :is(
   [class~="text-gray-400"], [class^="text-gray-400/"], [class*=" text-gray-400/"],
   [class~="text-gray-500"], [class^="text-gray-500/"], [class*=" text-gray-500/"],
   [class~="text-slate-400"], [class^="text-slate-400/"], [class*=" text-slate-400/"],
-  [class~="text-slate-500"], [class^="text-slate-500/"], [class*=" text-slate-500/"]
+  [class~="text-slate-500"], [class^="text-slate-500/"], [class*=" text-slate-500/"],
+  [class~="text-stone-400"], [class^="text-stone-400/"], [class*=" text-stone-400/"],
+  [class~="text-stone-500"], [class^="text-stone-500/"], [class*=" text-stone-500/"]
 ) {
   color: rgb(var(--port-text-muted)) !important;
 }
@@ -271,6 +273,46 @@ html[data-port-theme] :is(
   [class~="hover:text-slate-100"], [class^="hover:text-slate-100/"], [class*=" hover:text-slate-100/"]
 ):hover {
   color: rgb(var(--port-text)) !important;
+}
+
+/* Temporary staged-migration aliases for previously unaliased neutral hover,
+   focus, group-hover, disabled, and placeholder text utilities. Delete each
+   block once its ratchet count reaches zero. */
+html[data-port-theme] :is(
+  [class~="hover:text-gray-200"], [class~="hover:text-gray-300"],
+  [class~="hover:text-slate-200"], [class~="hover:text-slate-300"],
+  [class~="hover:text-zinc-200"], [class~="hover:text-zinc-300"],
+  [class~="hover:text-neutral-200"], [class~="hover:text-neutral-300"]
+):hover,
+html[data-port-theme] [class~="focus:text-gray-300"]:focus,
+html[data-port-theme] .group:hover :is(
+  [class~="group-hover:text-gray-200"], [class~="group-hover:text-gray-300"]
+) {
+  color: rgb(var(--port-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="hover:text-gray-400"], [class~="hover:text-slate-400"],
+  [class~="hover:text-zinc-400"], [class~="hover:text-neutral-400"]
+):hover,
+html[data-port-theme] .group:hover [class~="group-hover:text-gray-400"] {
+  color: rgb(var(--port-text-muted)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="disabled:text-gray-600"],
+  [class~="disabled:hover:text-gray-300"]:hover,
+  [class~="disabled:hover:text-gray-400"]:hover,
+  [class~="disabled:hover:text-gray-500"]:hover
+):disabled {
+  color: rgb(var(--port-text-subtle)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="placeholder-gray-500"], [class~="placeholder-gray-600"],
+  [class~="placeholder:text-gray-500"], [class~="placeholder:text-gray-600"]
+)::placeholder {
+  color: rgb(var(--port-text-subtle)) !important;
 }
 
 html[data-port-theme] :is(
@@ -574,6 +616,61 @@ html[data-port-theme] :is(.bg-gray-700, .bg-zinc-700, .bg-neutral-700, .bg-slate
 
 html[data-port-theme] :is(.bg-gray-500, .bg-zinc-500, .bg-neutral-500, .bg-slate-500) {
   background-color: var(--port-control-bg-hover) !important;
+}
+
+/* Temporary staged-migration aliases for unaliased neutral surface tints,
+   borders, hover borders, and neutral SVG/decoration utilities. Delete each
+   block once its ratchet count reaches zero. */
+html[data-port-theme] :is(.bg-gray-100, .bg-gray-200, .bg-gray-400) {
+  background-color: var(--port-control-bg-hover) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="bg-gray-400/10"], [class~="bg-slate-500/10"], [class~="bg-slate-500/15"],
+  [class~="bg-slate-500/20"], [class~="bg-gray-700/20"], [class~="bg-gray-700/30"]
+) {
+  background-color: color-mix(in srgb, var(--port-control-bg) 35%, transparent) !important;
+}
+
+html[data-port-theme] [class~="bg-gray-500/70"] {
+  background-color: color-mix(in srgb, var(--port-control-bg-hover) 70%, transparent) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="hover:bg-gray-500/25"], [class~="hover:bg-gray-600/30"], [class~="hover:bg-slate-500/30"]
+):hover {
+  background-color: color-mix(in srgb, var(--port-control-bg-hover) 35%, transparent) !important;
+}
+
+html[data-port-theme] :is(.border-gray-300, .border-gray-400) {
+  border-color: rgb(var(--port-border) / var(--port-border-alpha)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="border-gray-500/40"], [class~="border-gray-500/50"], [class~="border-gray-500/70"],
+  [class~="border-slate-500/30"]
+) {
+  border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.7)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="hover:border-gray-400"], [class~="hover:border-gray-500"], [class~="hover:border-gray-600"],
+  [class~="hover:border-slate-500"], [class~="hover:border-slate-600"],
+  [class~="hover:border-zinc-500"], [class~="hover:border-zinc-600"]
+):hover {
+  border-color: rgb(var(--port-text-muted) / 0.6) !important;
+}
+
+html[data-port-theme] :is(.stroke-gray-400, .stroke-gray-500, .stroke-gray-600) {
+  stroke: rgb(var(--port-text-muted)) !important;
+}
+
+html[data-port-theme] :is(.fill-gray-600, .fill-gray-700) {
+  fill: rgb(var(--port-text-subtle)) !important;
+}
+
+html[data-port-theme] .decoration-gray-600 {
+  text-decoration-color: rgb(var(--port-text-subtle)) !important;
 }
 
 /* Every rounded/bordered CONTENT CARD gets the theme's card elevation, at any
