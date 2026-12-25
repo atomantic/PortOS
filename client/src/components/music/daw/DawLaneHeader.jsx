@@ -42,7 +42,7 @@ export function LaneColorPicker({ laneName, value, onChange }) {
       })}
       <button
         type="button"
-        className="inline-flex min-h-5 items-center gap-0.5 rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-9"
+        className="inline-flex min-h-5 items-center gap-0.5 rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11"
         disabled={!value}
         aria-label={`Reset ${laneName} color`}
         title="Reset to automatic palette color"
@@ -110,7 +110,7 @@ export default function DawLaneHeader({
       <div className="flex min-w-0 items-center gap-1.5">
         <button
           type="button"
-          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full hover:ring-1 hover:ring-port-accent pointer-coarse:h-8 pointer-coarse:w-8"
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full hover:ring-1 hover:ring-port-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24"
           aria-label={`Color for ${lane.name}`}
           aria-expanded={colorOpen}
           title="Change lane color"

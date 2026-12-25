@@ -118,6 +118,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/devtools/video-download/downloads/:id/analysis',
     // docs/API_TOOL_CONTRACT.md and docs/features/agent-context.md document the MCP endpoint local agents call.
     '/api/agent-context/mcp',
+    // #27010: Chief of Staff and external agents (scripts/portos-api.js) submit atomic, revision-checked DAW session edits.
+    'POST /api/daw/sessions/:id/edits',
   ]),
   'oauth-callback': Object.freeze([
     '/api/calendar/google/oauth/callback',
