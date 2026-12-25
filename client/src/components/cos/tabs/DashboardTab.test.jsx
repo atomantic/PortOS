@@ -210,6 +210,23 @@ describe('Chief of Staff dashboard', () => {
     expect(cos.fetchQueue).toHaveBeenCalled();
   });
 
+  it('renders a Refresh button alongside the resolved empty Decisions message', async () => {
+    const cos = makeCos({ insights: [] });
+    await renderDashboard(cos);
+    const decisions = within(panel('Decisions'));
+    expect(decisions.getByText('Nothing is waiting on you.')).toBeInTheDocument();
+    fireEvent.click(decisions.getByRole('button', { name: 'Refresh' }));
+    expect(cos.fetchData).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the stopped-state stats bar with data-running=false and renders all six KPI tiles', async () => {
+    const cos = makeCos({ status: { running: false, paused: false, config: { maxConcurrentAgents: 3 }, stats: { tasksCompleted: 0 } } });
+    const { container } = await renderDashboard(cos);
+    const stats = container.querySelector('.cos-dashboard__stats');
+    expect(stats).toHaveAttribute('data-running', 'false');
+    expect(stats.children).toHaveLength(6);
+  });
+
   it('queues what is pending, leaves a task mid-spawn to the running agents, and caps each queue', async () => {
     const userPending = Array.from({ length: 8 }, (_, i) => task(`u${i}`, `User task ${i}`));
     const cos = makeCos({

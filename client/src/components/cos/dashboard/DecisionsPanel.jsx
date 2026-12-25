@@ -44,7 +44,20 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
       {decisions === null && (insightsFailed
         ? <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
         : <PanelEmpty>Checking what needs you…</PanelEmpty>)}
-      {decisions?.length === 0 && <PanelEmpty>Nothing is waiting on you.</PanelEmpty>}
+      {decisions?.length === 0 && (
+        <div className="flex items-center justify-between gap-3 px-3 py-4">
+          <p className="text-sm text-port-text-muted">Nothing is waiting on you.</p>
+          {(onRefresh || onRetryInsights) && (
+            <button
+              type="button"
+              onClick={onRefresh || onRetryInsights}
+              className="port-btn port-btn-secondary min-h-9 shrink-0 rounded-md px-2.5 text-xs pointer-coarse:min-h-11"
+            >
+              Refresh
+            </button>
+          )}
+        </div>
+      )}
       {decisions?.length > 0 && (
         <ul className="flex flex-col gap-2">
           {decisions.map(insight => {

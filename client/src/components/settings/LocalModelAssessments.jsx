@@ -28,7 +28,7 @@ import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
 import { Activity, BarChart3, Code2, Play, AlertTriangle, SlidersHorizontal, Terminal, FlaskConical } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
-import TabPills, { tabButtonId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useUrlParams from '../../hooks/useUrlParams';
 import { lazyWithReload } from '../../lib/lazyWithReload';
@@ -408,29 +408,29 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
         mobileCompact
       />
 
-      <div
+      <TabPanel
+        prefix="performance-task"
+        tabId="portos-benchmark"
+        resetKey={activeView}
         hidden={activeView !== 'portos-benchmark'}
-        role="tabpanel"
-        id="performance-task-portos-benchmark"
-        aria-labelledby={tabButtonId('performance-task', 'portos-benchmark')}
       >
         {portosBenchmarkVisited && <Suspense fallback={PANEL_FALLBACK}><PortosModelBenchmarkPanel /></Suspense>}
-      </div>
+      </TabPanel>
 
-      <div
+      <TabPanel
+        prefix="performance-task"
+        tabId="agent-checks"
+        resetKey={activeView}
         hidden={activeView !== 'agent-checks'}
-        role="tabpanel"
-        id="performance-task-agent-checks"
-        aria-labelledby={tabButtonId('performance-task', 'agent-checks')}
       >
         <AgentBenchmarkPanel active={activeView === 'agent-checks'} disabled={busy} />
-      </div>
+      </TabPanel>
 
-      <div
+      <TabPanel
+        prefix="performance-task"
+        tabId="capabilities"
+        resetKey={activeView}
         hidden={activeView !== 'capabilities'}
-        role="tabpanel"
-        id="performance-task-capabilities"
-        aria-labelledby={tabButtonId('performance-task', 'capabilities')}
       >
         <Suspense fallback={PANEL_FALLBACK}>
           <ModelCapabilityTests
@@ -441,19 +441,19 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
             disabled={busy}
           />
         </Suspense>
-      </div>
+      </TabPanel>
 
       {activeView === 'coding-trials' && (
-        <div role="tabpanel" id="performance-task-coding-trials" aria-labelledby={tabButtonId('performance-task', 'coding-trials')}>
+        <TabPanel prefix="performance-task" tabId="coding-trials">
           <Suspense fallback={PANEL_FALLBACK}><CodingTrialsPanel disabled={busy} /></Suspense>
-        </div>
+        </TabPanel>
       )}
 
-      <div
+      <TabPanel
+        prefix="performance-task"
+        tabId="tuning"
+        resetKey={activeView}
         hidden={activeView !== 'tuning'}
-        role="tabpanel"
-        id="performance-task-tuning"
-        aria-labelledby={tabButtonId('performance-task', 'tuning')}
         className="space-y-4"
       >
         <Suspense fallback={PANEL_FALLBACK}>
@@ -483,13 +483,13 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           rows={report?.tuningComparison}
           runtimeLabelFor={runtimeLabelFor}
         />
-      </div>
+      </TabPanel>
 
-      <div
+      <TabPanel
+        prefix="performance-task"
+        tabId="results"
+        resetKey={activeView}
         hidden={activeView !== 'results'}
-        role="tabpanel"
-        id="performance-task-results"
-        aria-labelledby={tabButtonId('performance-task', 'results')}
         className="space-y-4"
       >
       <details className="bg-port-card border border-port-border rounded-xl px-4 py-3">
@@ -624,7 +624,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           </div>
         </>
       )}
-      </div>
+      </TabPanel>
 
       <AssessmentDrawer
         target={pendingTarget}

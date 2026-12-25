@@ -3,12 +3,13 @@ import { formatCount } from '../../lib/formatters';
 import FilePickerButton from '../ui/FilePickerButton';
 import ListLoadError from '../ui/ListLoadError';
 import Modal from '../ui/Modal';
+import { TabPanel } from '../ui/TabPills';
 import MediaCard from './MediaCard';
 
 export default function GalleryPickerShell({
   open, onClose, title, ariaLabel, searchId, searchLabel, searchPlaceholder, query, onQueryChange,
   upload, filters, items, loading, loadingText, error, errorSubject, onRetry, hasMore, remaining,
-  onLoadMore, emptyText, onSelect, sourceTabs = null, body = null, panelProps, selectedKeys = null, disabledKeys = null,
+  onLoadMore, emptyText, onSelect, sourceTabs = null, body = null, panelProps, tabPanel = null, selectedKeys = null, disabledKeys = null,
 }) {
   // `sourceTabs` is a source switcher rendered under the title row. A non-null `body` replaces the
   // search row and the paginated grid, for sources that bring their own browser (Catalog, Mood Boards).
@@ -81,7 +82,13 @@ export default function GalleryPickerShell({
         </div>}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3" {...panelProps}>
+      <TabPanel
+        prefix={tabPanel?.prefix}
+        tabId={tabPanel ? tabPanel.tabId : null}
+        errorLabel={tabPanel?.errorLabel}
+        className="flex-1 overflow-y-auto p-3"
+        {...panelProps}
+      >
         {body}
         {!body && items.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -117,7 +124,7 @@ export default function GalleryPickerShell({
             {loading ? 'Loading…' : `Show more (${formatCount(remaining)} remaining)`}
           </button>
         )}
-      </div>
+      </TabPanel>
     </Modal>
   );
 }

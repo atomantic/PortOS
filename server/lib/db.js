@@ -200,7 +200,7 @@ function isConnectionError(err) {
 function translateConnectionError(err) {
   if (!isConnectionError(err) && !(err instanceof AggregateError && err.errors.some(isConnectionError))) return err;
   return Object.assign(new Error(
-    'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (`npm run setup:db`), then retry.',
+    'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (npm run setup:db), then retry.',
     { cause: err },
   ), { status: 503, code: 'DATABASE_UNAVAILABLE' });
 }

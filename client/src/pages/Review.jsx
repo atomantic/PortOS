@@ -17,7 +17,7 @@ import ActionQueueRow, { safeExternalHttpUrl } from '../components/review/Action
 import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
 import Banner from '../components/ui/Banner';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
@@ -265,7 +265,7 @@ export default function Review() {
           mobileSelectId="actions-view-select"
           controlsIdPrefix="actions-view"
         />
-        <div role="tabpanel" id={`actions-view-${actionView}`} aria-labelledby={tabButtonId('actions-view', actionView)} className="space-y-3">
+        <TabPanel prefix="actions-view" tabId={actionView} isolate={false} className="space-y-3">
           <TabbedSectionOutlet
             label={ACTION_VIEWS.find((view) => view.id === actionView)?.label || actionView}
             resetKey={actionView}
@@ -384,7 +384,7 @@ export default function Review() {
             <p className="text-xs text-port-text-muted">{lowerBound ? 'At least ' : ''}{formatCount(pendingCount)} pending</p>
           )}
           </TabbedSectionOutlet>
-        </div>
+        </TabPanel>
       </div>
       <ActionDetailDrawer
         key={selectedAction?.id || 'closed'}

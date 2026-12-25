@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { createDockPane, createDockSplit, moveDockTab } from '../lib/dockLayout.js';
+import { VOICE_DOCK } from '../components/voice/studio/voiceDockLayout.js';
 import useDockLayout from './useDockLayout.js';
 
 const panelIds = ['a', 'b', 'c'];
@@ -57,6 +58,26 @@ describe('useDockLayout', () => {
     act(() => { restored.result.current.resetLayout(); });
     expect(restored.result.current.activePresetId).toBe('default');
     expect(restored.result.current.layout.type).toBe('split');
+  });
+
+  it('retains existing v1 custom voice-studio dock arrangements and applies updated defaults on untouched or reset layouts', () => {
+    const customTree = createDockSplit('studio', 'row', [
+      createDockSplit('left', 'col', [createDockPane('voices', ['library']), createDockPane('target', ['cast'])], [0.7, 0.3]),
+      createDockSplit('center', 'col', [createDockPane('timeline', ['editor']), createDockPane('takes', ['outputs'])], [0.6, 0.4]),
+      createDockPane('right', ['controls']),
+    ], [0.35, 0.4, 0.25]);
+    localStorage.setItem('portos.dock.voice-studio.v1', JSON.stringify({ tree: customTree, presetId: null }));
+
+    const { result } = renderHook(() => useDockLayout(VOICE_DOCK));
+    expect(result.current.isModified).toBe(true);
+    expect(result.current.layout.sizes).toEqual([0.35, 0.4, 0.25]);
+    expect(result.current.layout.children[0].sizes).toEqual([0.7, 0.3]);
+
+    act(() => { result.current.resetLayout(); });
+    expect(result.current.isModified).toBe(false);
+    expect(result.current.activePresetId).toBe('studio');
+    expect(result.current.layout.sizes).toEqual([0.26, 0.47, 0.27]);
+    expect(result.current.layout.children[0].sizes).toEqual([0.5, 0.5]);
   });
 
   it('isolates filtered edits, focus, presets, and resets so restoring hidden panels recovers the full custom tree', () => {

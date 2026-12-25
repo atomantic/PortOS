@@ -52,7 +52,7 @@ export default function PageHeader({
   return (
     <div className={`shrink-0 ${barPadding} border-b border-port-border ${compact ? 'port-studio-bar' : ''} ${className}`}>
       <div className={`flex flex-wrap items-center justify-between gap-x-3 ${compact ? 'gap-y-1 min-h-8 lg:flex-nowrap' : 'gap-y-1.5'}`}>
-        <div className={`flex items-center gap-2 min-w-0 ${compact ? 'lg:flex-1' : ''}`}>
+        <div className={`flex items-center gap-2 min-w-0 ${compact ? 'lg:flex-1' : 'flex-auto'}`}>
           {leading}
           {Icon && <Icon className={`${iconSize} shrink-0 ${iconColor}`} aria-hidden="true" />}
           <div className={compact ? `${titleBlockClassName} flex items-baseline gap-2` : titleBlockClassName}>
@@ -69,7 +69,7 @@ export default function PageHeader({
         </div>
 
         {actions && (
-          <div className={`flex items-center ${compact ? 'gap-x-1.5 gap-y-1 lg:shrink-0 lg:flex-nowrap' : 'gap-x-2.5 gap-y-1'} flex-wrap justify-end min-w-0 max-w-full`}>
+          <div className={`flex items-center ${compact ? 'gap-x-1.5 gap-y-1 lg:shrink-0 lg:flex-nowrap' : 'gap-x-2.5 gap-y-1 shrink-0'} flex-wrap justify-end min-w-0 max-w-full`}>
             {actions}
           </div>
         )}

@@ -32,7 +32,7 @@ import { useProcessSnapshot } from '../../hooks/useProcessSnapshot.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
-import TabPills, { tabButtonId } from '../ui/TabPills';
+import TabPills, { TabPanel, tabButtonId } from '../ui/TabPills';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import useRecordTitle from '../../hooks/useRecordTitle.js';
 
@@ -560,10 +560,11 @@ function AppDetail() {
       </div>
 
       {/* Tab Content */}
-      <div
-        role="tabpanel"
-        id={`app-detail-tabpanel-${effectiveTab}`}
-        aria-labelledby={visibleTabs.some((t) => t.id === effectiveTab) ? tabButtonId('app-detail-tabpanel', effectiveTab) : undefined}
+      <TabPanel
+        prefix="app-detail-tabpanel"
+        tabId={effectiveTab}
+        errorLabel={availableTabs.find((t) => t.id === effectiveTab)?.label}
+        aria-labelledby={visibleTabs.some((t) => t.id === effectiveTab) ? tabButtonId('app-detail-tabpanel', effectiveTab) : null}
         aria-label={visibleTabs.some((t) => t.id === effectiveTab) ? undefined : availableTabs.find((t) => t.id === effectiveTab)?.label}
         className="flex-1 overflow-auto p-4 sm:p-6 space-y-4"
       >
@@ -597,7 +598,7 @@ function AppDetail() {
         <Suspense fallback={<StackedCardsSkeleton label="Loading app tab" cards={3} />}>
           {renderTab()}
         </Suspense>
-      </div>
+      </TabPanel>
 
       {editing && app && (
         <Suspense

@@ -5,7 +5,7 @@ import {
   Shapes,
 } from '../../../icons';
 import { pipelineStages } from './scheduleConstants';
-import TabPills, { tabButtonId, tabPanelId } from '../../../ui/TabPills';
+import TabPills, { TabPanel } from '../../../ui/TabPills';
 
 const STAGE_ICONS = [
   Shield, BadgeCheck, Hammer, Layers, GitBranch, FileText, Sparkles, Bot,
@@ -135,10 +135,10 @@ export default function PromptEditor({ config, stagePrompts, promptLoaded = true
           ariaLabel="Stage prompts"
           controlsIdPrefix={tabPrefix}
         />
-        <div role="tabpanel" id={tabPanelId(tabPrefix, activeTab)} aria-labelledby={tabButtonId(tabPrefix, activeTab)}
+        <TabPanel prefix={tabPrefix} tabId={activeTab}
           className="bg-port-bg px-3 py-2 text-xs text-gray-400 font-mono max-h-64 overflow-y-auto">
           <pre className="whitespace-pre-wrap break-words">{!stagePrompts ? (promptError ? `Prompt unavailable: ${promptError}` : 'Loading prompt…') : stagePrompts[activeTab] || 'No prompt configured'}</pre>
-        </div>
+        </TabPanel>
       </div>
       <p className="text-xs text-gray-500 mt-2">Stage prompts use the default templates. Edit the main task prompt to override all stages with a single prompt.</p>
     </div>

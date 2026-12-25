@@ -71,6 +71,35 @@ describe('DockWorkspace', () => {
     }
   });
 
+  it('keeps visible text labels on all mobile dock tabs even when five or more tabs have icons', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    const DummyIcon = () => <svg aria-hidden="true" />;
+    try {
+      const titles = ['Editor', 'Voice controls', 'Outputs', 'Library', 'Casting'];
+      const panels = titles.map((title, i) => ({
+        id: `p-${i}`,
+        title,
+        icon: DummyIcon,
+        content: <p>{title} content</p>,
+      }));
+      render(
+        <DockWorkspace
+          layout={createDockPane('main', panels.map((p) => p.id))}
+          panels={panels}
+          onLayoutChange={() => {}}
+          initialMobilePanel="p-0"
+        />,
+      );
+      for (const title of titles) {
+        const tab = screen.getByRole('tab', { name: title });
+        expect(tab).toBeInTheDocument();
+        expect(tab.querySelector('.max-sm\\:sr-only')).toBeNull();
+      }
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it('honors repeated header focus requests in a narrow dock without locking tab changes', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
     try {

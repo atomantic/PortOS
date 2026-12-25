@@ -1,6 +1,7 @@
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
+import { TabPanel } from '../components/ui/TabPills';
 import { useEffect, useState, useRef } from 'react';
 import { Link, Navigate, useParams } from '../lib/router/index.js';
 import { Activity, AlertTriangle, HardDrive, Cpu, Database, ListOrdered, RefreshCw, ServerCog, X, Zap } from '../components/icons';
@@ -90,7 +91,7 @@ export default function SystemResourcesPage() {
       header={<PageHeader icon={ServerCog} title="System Resources" subtitle="Health, disk intelligence, and active work queues in one control center." />}
       navigation={<RouteTabsHeader tabs={RESOURCE_TABS} activeTab={tab} ariaLabel="System resources sections" />}
     >
-      <div className="mx-auto max-w-7xl" role="tabpanel" aria-labelledby="system-resources-panel-heading">
+      <TabPanel tabId={tab} isolate={false} className="mx-auto max-w-7xl" aria-labelledby="system-resources-panel-heading">
         <h2 id="system-resources-panel-heading" className="sr-only">{activeTabLabel}</h2>
         {tab === 'overview' && <SystemHealthOverview />}
         {tab === 'storage' && (
@@ -108,7 +109,7 @@ export default function SystemResourcesPage() {
           </div>
         )}
         {tab === 'queues' && <QueuesPanel />}
-      </div>
+      </TabPanel>
     </PageLayout>
   );
 }

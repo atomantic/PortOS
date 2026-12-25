@@ -279,11 +279,13 @@ describe('composeSeedFromIngredients', () => {
 });
 
 describe('StoryBuilder — index', () => {
-  it('renders the seed create form by default', async () => {
+  it('renders the seed create form by default with focused seed-to-series copy', async () => {
     renderAt('/story-builder');
     expect(await screen.findByLabelText('Universe / story name')).toBeTruthy();
     expect(screen.getByText('Start from an idea')).toBeTruthy();
     expect(screen.getByText('Import a finished work')).toBeTruthy();
+    expect(screen.getByText(/Shape a seed idea into a universe, series arc, cast, and issues/)).toBeTruthy();
+    expect(screen.queryByText(/import a finished work, then review/i)).toBeNull();
   });
 
   it('session list: shows a loading skeleton until the fetch resolves, then the sessions (#3906)', async () => {
