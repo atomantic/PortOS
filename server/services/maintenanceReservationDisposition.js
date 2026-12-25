@@ -164,16 +164,19 @@ function loopbackOrigin(value) {
 }
 
 export function assertInactiveActivity(activity, runnerAgents, { waitingUpdate = false } = {}) {
-  if (!Array.isArray(activity?.jobs) || activity.jobs.some(job => !job || job.status !== 'queued')
-    || activity.agents?.trusted !== true || activity.agents.active !== 0
-    || activity.mind?.trusted !== true || activity.mind.thinking !== false
-    || activity.llm?.trusted !== true || activity.llm.active !== 0
-    || !Array.isArray(activity.extras?.imageTo3d) || activity.extras.imageTo3d.length
-    || !Array.isArray(activity.appOperations) || activity.appOperations.length
-    || !Array.isArray(activity.renders) || activity.renders.some(render => render?.queued !== true)
-    || (waitingUpdate ? typeof activity.update?.inProgress !== 'boolean' : activity.update?.inProgress !== false)
-    || activity.backup?.inProgress !== false || !Array.isArray(runnerAgents) || runnerAgents.length)
-    refuse('PortOS has running work or its activity could not be verified.');
+  const { jobs, agents, mind, llm, extras, appOperations, renders, update, backup } = activity ?? {};
+  const busy = Object.entries({
+    'media jobs': !Array.isArray(jobs) || jobs.some(job => !job || job.status !== 'queued'),
+    agents: agents?.trusted !== true || agents.active !== 0 || !Array.isArray(runnerAgents) || runnerAgents.length > 0,
+    'the Persistent Mind': mind?.trusted !== true || mind.thinking !== false,
+    'AI calls': llm?.trusted !== true || llm.active !== 0,
+    '3D models': !Array.isArray(extras?.imageTo3d) || extras.imageTo3d.length > 0,
+    'app operations': !Array.isArray(appOperations) || appOperations.length > 0,
+    renders: !Array.isArray(renders) || renders.some(render => render?.queued !== true),
+    'an update': waitingUpdate ? typeof update?.inProgress !== 'boolean' : update?.inProgress !== false,
+    'a backup': backup?.inProgress !== false,
+  }).filter(([, active]) => active).map(([name]) => name);
+  if (busy.length) refuse(`Running, or not known to be finished: ${busy.join(', ')}.`);
 }
 
 /** Bind the activity read to the held install and fail closed on missing slices. */
