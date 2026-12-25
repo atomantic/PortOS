@@ -12,6 +12,7 @@ import {
   modelIdsReferToSameRepo,
 } from '../lmStudioManager.js';
 import { preparePersistentMindContext, readPersistentMindMemories } from './persistentMindContext.js';
+import { resolvePersistentMindPromptBudget } from './persistentMindPromptBudget.js';
 
 const LM_STUDIO_RESIDENCY_TIMEOUT_MS = 1500;
 
@@ -92,26 +93,33 @@ export async function inspectPersistentMindRuntime({
   const activeTurn = state?.activeTurn || null;
   const activeModel = activeTurn?.model || profile?.model;
   const hasSuppliedContext = Boolean(suppliedContext && typeof suppliedContext === 'object');
-  const [memories, memory, residency] = await Promise.all([
+  const [memories, memory, residency, promptBudget] = await Promise.all([
     hasSuppliedContext ? null : readPersistentMindMemories(),
     getMemoryStats(),
     inspectModelResidency(provider, activeModel),
+    hasSuppliedContext ? null : resolvePersistentMindPromptBudget({ provider, model: activeModel }),
   ]);
+  const budgetedMaxChars = Number.isInteger(promptBudget?.contextMaxChars) && promptBudget.contextMaxChars > 0
+    ? promptBudget.contextMaxChars
+    : null;
   const context = hasSuppliedContext
     ? suppliedContext
     : await preparePersistentMindContext({
       identity: prompt?.identity || '',
       instructions: prompt?.instructions || '',
       memories,
+      ...(budgetedMaxChars ? { maxChars: budgetedMaxChars } : {}),
     });
   const memoryCount = Number.isFinite(suppliedMemoryCount)
     ? suppliedMemoryCount
     : hasSuppliedContext
       ? (Number.isFinite(context.memoryCount) ? context.memoryCount : null)
       : memories.length;
-  const maxChars = hasSuppliedContext && Number.isFinite(context.maxChars) && context.maxChars > 0
-    ? context.maxChars
-    : PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars;
+  const maxChars = hasSuppliedContext
+    ? (Number.isFinite(context.maxChars) && context.maxChars > 0
+      ? context.maxChars
+      : PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars)
+    : (budgetedMaxChars ?? PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars);
   const processMemory = process.memoryUsage();
   const observedAt = new Date();
   const freshness = turnFreshness(activeTurn, observedAt.getTime());

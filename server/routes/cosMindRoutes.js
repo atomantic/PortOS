@@ -60,6 +60,7 @@ import { resolvePersistentMindProfile } from '../services/persistent/persistentM
 import { resolvePersistentMindImageCapability } from '../services/persistent/persistentMindImageCapability.js';
 
 import { inspectPersistentMindRuntime } from '../services/persistent/persistentMindRuntime.js';
+import { resolvePersistentMindPromptBudget } from '../services/persistent/persistentMindPromptBudget.js';
 import { readPersistentMindVisibility } from '../services/persistent/persistentMindVisibility.js';
 import {
   createPersistentMindAttachment,
@@ -258,12 +259,18 @@ router.get('/mind/context', asyncHandler(async (_req, res) => {
     playbook.mode === 'continuous-play' ? resolvePersistentMindPlaybookPhase() : null,
     readPersistentMindReflection({ enabled: normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities).manageMind }),
   ]);
+  const promptBudget = provider
+    ? await resolvePersistentMindPromptBudget({ provider, model: profile.model || provider.defaultModel || null })
+    : null;
   const preview = await preparePersistentMindContext({
     mindId: PERSISTENT_MIND_ID,
     identity: prompt.identity,
     instructions: composeMaintainerInstructions(composePersistentMindInstructions(prompt.instructions, playbook, playbookPhase?.phase), root.config?.persistentMindMaintainer),
     memories,
     reflection,
+    ...(Number.isInteger(promptBudget?.contextMaxChars) && promptBudget.contextMaxChars > 0
+      ? { maxChars: promptBudget.contextMaxChars }
+      : {}),
   });
   const { readPersistentMindContextBreakdown } = await import('../services/persistent/persistentMindContextBreakdownService.js');
   const breakdown = await readPersistentMindContextBreakdown({

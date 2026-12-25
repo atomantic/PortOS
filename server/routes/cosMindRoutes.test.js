@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   stopPersistentMind: vi.fn(),
   persistentMindUsageLimitRetryAt: vi.fn(() => null),
   inspectPersistentMindRuntime: vi.fn(),
+  resolvePersistentMindPromptBudget: vi.fn(),
   readPersistentMindVisibility: vi.fn(),
   readPersistentMindTaskCatalog: vi.fn(),
   readPersistentMindManagedApps: vi.fn(),
@@ -119,6 +120,9 @@ vi.mock('../services/persistent/persistentMindSupervisor.js', () => ({
 }));
 vi.mock('../services/persistent/persistentMindRuntime.js', () => ({
   inspectPersistentMindRuntime: mocks.inspectPersistentMindRuntime,
+}));
+vi.mock('../services/persistent/persistentMindPromptBudget.js', () => ({
+  resolvePersistentMindPromptBudget: mocks.resolvePersistentMindPromptBudget,
 }));
 vi.mock('../services/persistent/persistentMindVisibility.js', () => ({
   readPersistentMindVisibility: mocks.readPersistentMindVisibility,
@@ -297,6 +301,7 @@ describe('persistent mind routes', () => {
       persistentMindPrompt: { schemaVersion: 1, identity: 'Resident mind', instructions: 'Stay grounded.' },
     } });
     mocks.getProviderById.mockResolvedValue({ id: 'demo', type: 'api' });
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValue(null);
     mocks.resolveImageCapability.mockResolvedValue({ status: 'unknown', reason: 'No authoritative metadata.', settingsPath: '/settings?tab=ai-providers' });
     mocks.readPersistentMindMemories.mockResolvedValue([{ id: 'memory-1', content: 'A durable fact', sourceAgentId: 'cos-persistent-mind' }]);
     mocks.readPersistentMindName.mockResolvedValue(null);
@@ -503,6 +508,51 @@ describe('persistent mind routes', () => {
       instructions: 'Stay grounded.',
       memories: expect.any(Array),
     }));
+    expect(mocks.preparePersistentMindContext.mock.calls.at(-1)[0]).not.toHaveProperty('maxChars');
+  });
+
+  it('forwards local provider contextMaxChars into context preview and falls back when budget is null', async () => {
+    const localProvider = { id: 'ollama', type: 'api', endpoint: 'http://localhost:11434/v1', defaultModel: 'qwen3-default' };
+    mocks.getProviderById.mockResolvedValue(localProvider);
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValueOnce({
+      contextWindow: 131_072,
+      outputReserveTokens: 8_192,
+      maxPromptChars: 442_368,
+      contextMaxChars: 110_592,
+    });
+
+    const budgeted = await get('/mind/context');
+    expect(budgeted.status).toBe(200);
+    expect(mocks.resolvePersistentMindPromptBudget).toHaveBeenLastCalledWith({
+      provider: localProvider,
+      model: 'demo-model',
+    });
+    expect(mocks.preparePersistentMindContext).toHaveBeenLastCalledWith(expect.objectContaining({
+      mindId: 'cos-persistent-mind',
+      maxChars: 110_592,
+    }));
+
+    (await mocks.loadState()).config.persistentMindProfile.model = null;
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValueOnce({
+      contextWindow: 65_536,
+      outputReserveTokens: 8_192,
+      maxPromptChars: 206_438,
+      contextMaxChars: 51_609,
+    });
+    const defaultModelBudgeted = await get('/mind/context');
+    expect(defaultModelBudgeted.status).toBe(200);
+    expect(mocks.resolvePersistentMindPromptBudget).toHaveBeenLastCalledWith({
+      provider: localProvider,
+      model: 'qwen3-default',
+    });
+    expect(mocks.preparePersistentMindContext).toHaveBeenLastCalledWith(expect.objectContaining({
+      maxChars: 51_609,
+    }));
+
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValueOnce(null);
+    const unbudgeted = await get('/mind/context');
+    expect(unbudgeted.status).toBe(200);
+    expect(mocks.preparePersistentMindContext.mock.calls.at(-1)[0]).not.toHaveProperty('maxChars');
   });
 
   it('serves a server-described inventory of persistent-mind tools', async () => {
