@@ -271,18 +271,35 @@ describe('parseBadboolList', () => {
 });
 
 describe('broker discovery storage boundary', () => {
-  it('writes only validated home links from refreshed brokers', async () => {
-    const client = { query: vi.fn().mockResolvedValue({ rowCount: 0 }) };
+  it('writes only validated home links from refreshed brokers in a single batched upsert', async () => {
+    const client = { query: vi.fn().mockResolvedValue({ rows: [{ inserted: true }, { inserted: true }] }) };
+    withTransactionMock.mockReset();
     withTransactionMock.mockImplementation(async (fn) => fn(client));
-    await refreshBrokers({
+    const res = await refreshBrokers({
       fetchBadbool: async () => [{ id: 'auto', urls: { home: 'https://auto.example', search: 'https://search.example' }, optout: { method: 'email' } }],
       fetchCaRegistry: async () => [{ id: 'ca-auto', urls: { home: 'file:///example' }, optout: { method: 'web_form' } }],
     });
-    const inserted = client.query.mock.calls.filter(([sql, params]) => /INSERT INTO privacy_brokers/.test(sql) && ['auto', 'ca-auto'].includes(params[0]));
-    expect(inserted.map(([, [id, , urls, optout]]) => [id, JSON.parse(urls), JSON.parse(optout)])).toEqual([
-      ['auto', { home: 'https://auto.example' }, {}],
-      ['ca-auto', {}, {}],
-    ]);
+    expect(res).toMatchObject({ fetched: 2, added: 2 });
+    expect(client.query).toHaveBeenCalledTimes(1);
+    const [sql, params] = client.query.mock.calls[0];
+    expect(sql).toMatch(/INSERT INTO privacy_brokers/);
+    expect(sql).toMatch(/FROM unnest\(/);
+    expect(sql).toMatch(/RETURNING \(xmax = 0\) AS inserted/);
+    expect(client.query.mock.calls.some(([q]) => /SELECT 1 FROM privacy_brokers/.test(q))).toBe(false);
+    expect(params[0]).toEqual(['auto', 'ca-auto']);
+    expect(params[2].map((u) => JSON.parse(u))).toEqual([{ home: 'https://auto.example' }, {}]);
+    expect(params[3].map((o) => JSON.parse(o))).toEqual([{}, {}]);
+    expect(params[5].map((d) => JSON.parse(d))).toEqual([[], []]);
+  });
+
+  it('skips withTransaction when no brokers are fetched', async () => {
+    withTransactionMock.mockReset();
+    const res = await refreshBrokers({
+      fetchBadbool: async () => [],
+      fetchCaRegistry: async () => { throw new Error('offline'); },
+    });
+    expect(res).toMatchObject({ fetched: 0, added: 0 });
+    expect(withTransactionMock).not.toHaveBeenCalled();
   });
 
   it('filters legacy discovery automation on read and preserves curated automation', async () => {
