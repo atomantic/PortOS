@@ -135,7 +135,7 @@ describe.skipIf(!chrome)('theme chooser', () => {
 
       expect(await color(remove)).toBe(ink('--port-text-muted'));
       expect(await color(close)).toBe(ink('--port-text-muted'));
-      expect(await color(field, '::placeholder')).toBe(ink('--port-text-muted'));
+      expect(await color(field, '::placeholder')).toBe(ink('--port-text-subtle'));
       await field.fill('Typed text');
       expect(await color(field)).toBe(ink('--port-text'));
 

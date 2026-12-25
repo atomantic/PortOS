@@ -42,6 +42,7 @@ import AppDetailView, { APP_DETAIL_TAB_ICONS } from './AppDetailView';
 import { APP_DETAIL_TABS } from './constants';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
+import { PROCESS_COPY } from '../../../../server/lib/ui/copyGlossary.js';
 
 const APP = {
   id: 'app-1',
@@ -147,7 +148,7 @@ const TAB_CONTENT = {
   'pull-requests': 'No open pull requests or merge requests.',
   jira: 'JIRA Configuration',
   'launch-video': 'Launch videos',
-  processes: 'No PM2 processes found',
+  processes: PROCESS_COPY.noProcessesFound,
   quality: 'Quality: not assessed',
   references: 'No reference repos configured.',
   submodules: 'No git submodules found in this repository.',
@@ -736,7 +737,7 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? scores.promise : Promise.resolve(APP)));
     const qualityReads = () => getApp.mock.calls.filter(([, options]) => options?.includeQuality).length;
     renderDetail('/apps/app-1/processes');
-    expect(await screen.findByText('No PM2 processes found')).toBeInTheDocument();
+    expect(await screen.findByText(PROCESS_COPY.noProcessesFound)).toBeInTheDocument();
     expect(qualityReads()).toBe(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Quality' }));
