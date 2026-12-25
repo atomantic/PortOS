@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readJSONFile } from '../../lib/fileUtils.js';
-import { generateDoublingChain, generateSerialSubtraction, generateMultiplication, generatePowers, generateEstimation, computeExpectedFromPrompt, submitPostSession, getPostConfig, getPostBenchmarkProtocol, POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './meatspacePost.js';
+import { generateDoublingChain, generateSerialSubtraction, generateMultiplication, generatePowers, generateEstimation, generateDrill, computeExpectedFromPrompt, submitPostSession, getPostConfig, getPostBenchmarkProtocol, POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './meatspacePost.js';
+import { resolveBenchmarkDrillConfig } from './postBenchmark.js';
 import { generateCognitiveDrill } from './meatspacePostCognitive.js';
 
 // Mock file I/O so submitPostSession tests stay pure. Shared by meatspacePost.js
@@ -59,6 +60,165 @@ describe('Fixed POST benchmark protocol', () => {
     });
     expect(protocol.forms).toHaveLength(2);
     expect(protocol.forms[0].tasks).toHaveLength(2);
+  });
+
+  it('alternates nextFormId strictly (a, b, a, b) across four consecutive benchmark runs', async () => {
+    const sessions = [];
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-sessions')) {
+        return Promise.resolve({ sessions: [...sessions] });
+      }
+      return Promise.resolve(defaultValue);
+    });
+
+    const observed = [];
+    for (let i = 0; i < 4; i++) {
+      const protocol = await getPostBenchmarkProtocol();
+      observed.push(protocol.nextFormId);
+      // Interleave a regular non-benchmark session to ensure rotation ignores it.
+      sessions.push(
+        {
+          id: `bench-${i}`,
+          date: `2026-12-0${i + 1}`,
+          startedAt: `2026-12-0${i + 1}T10:00:00.000Z`,
+          benchmark: {
+            protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+            protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+            scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+            formId: protocol.nextFormId,
+          },
+        },
+        {
+          id: `regular-${i}`,
+          date: `2026-12-0${i + 1}`,
+          startedAt: `2026-12-0${i + 1}T12:00:00.000Z`,
+        },
+      );
+    }
+
+    expect(observed).toEqual(['a', 'b', 'a', 'b']);
+  });
+
+  it('resolves registered benchmark drill configs and rejects mismatched descriptors with INVALID_BENCHMARK', () => {
+    const mathConfig = resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'a',
+      taskIndex: 0,
+    }, 'doubling-chain');
+    expect(mathConfig).toEqual({ startValue: 5, steps: 8 });
+
+    const cogConfig = resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'b',
+      taskIndex: 1,
+    }, 'task-switching');
+    expect(cogConfig).toEqual({
+      seed: 'post-foundation-b',
+      count: 12,
+      ruleCount: 2,
+      switchRatePct: 50,
+      cueStimulusIntervalMs: 700,
+      incongruentPct: 50,
+      responseDeadlineMs: 2200,
+    });
+
+    expect(() => resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'missing',
+      taskIndex: 0,
+    }, 'doubling-chain')).toThrow(expect.objectContaining({ code: 'INVALID_BENCHMARK', status: 400 }));
+
+    expect(() => resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'a',
+      taskIndex: 2,
+    }, 'doubling-chain')).toThrow(expect.objectContaining({ code: 'INVALID_BENCHMARK', status: 400 }));
+
+    expect(() => resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'a',
+      taskIndex: 0,
+    }, 'task-switching')).toThrow(expect.objectContaining({ code: 'INVALID_BENCHMARK', status: 400 }));
+  });
+
+  it('generates and submits a compatible benchmark session under default progressive settings without leaking marker keys', async () => {
+    const defaultConfig = await getPostConfig();
+    expect(defaultConfig.mentalMath.drillTypes['doubling-chain'].progressive).not.toBe(false);
+    expect(defaultConfig.cognitive.drillTypes['task-switching'].enabled).toBe(false);
+    expect(defaultConfig.cognitive.drillTypes['task-switching'].progressive).toBe(true);
+
+    const mathDrill = generateDrill('doubling-chain', resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'a',
+      taskIndex: 0,
+    }, 'doubling-chain'));
+    const cognitiveDrill = generateDrill('task-switching', resolveBenchmarkDrillConfig({
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      formId: 'a',
+      taskIndex: 1,
+    }, 'task-switching'));
+
+    expect(mathDrill.config).toEqual({ startValue: 5, steps: 8 });
+    expect(cognitiveDrill.config).toEqual({
+      seed: 'post-foundation-a',
+      count: 12,
+      ruleCount: 2,
+      switchRatePct: 50,
+      cueStimulusIntervalMs: 700,
+      incongruentPct: 50,
+      responseDeadlineMs: 2200,
+    });
+
+    const session = await submitPostSession({
+      modules: ['mental-math', 'cognitive'],
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: mathDrill.config,
+          questions: mathDrill.questions.map((q) => ({
+            prompt: q.prompt,
+            expected: q.expected,
+            answered: q.expected,
+            responseMs: 250,
+          })),
+          totalMs: 2000,
+        },
+        {
+          module: 'cognitive',
+          type: 'task-switching',
+          config: cognitiveDrill.config,
+          drillData: cognitiveDrill,
+          questions: [],
+          totalMs: 1000,
+        },
+      ],
+      benchmark: {
+        protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+        protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+        scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+        formId: 'a',
+      },
+    });
+
+    expect(benchmarkCompatibility(session)).toBe('compatible');
+    expect(session.tasks[0].config).toEqual({ startValue: 5, steps: 8 });
+    expect(session.tasks[1].config).toEqual({
+      seed: 'post-foundation-a',
+      count: 12,
+      ruleCount: 2,
+      switchRatePct: 50,
+      cueStimulusIntervalMs: 700,
+      incongruentPct: 50,
+      responseDeadlineMs: 2200,
+    });
   });
 
   it('rejects a benchmark submission whose task config was changed', async () => {
