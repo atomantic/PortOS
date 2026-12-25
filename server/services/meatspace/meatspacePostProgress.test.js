@@ -368,6 +368,141 @@ describe('getPostProgress bucketing', () => {
     expect(ladders['doubling-chain'].floorLevel).toBe(1);
     expect(ladders['doubling-chain'].level).toBe(1);
   });
+
+  it('emits config.difficulty for mastered Applied Numeracy rungs in getMasteredSkills', async () => {
+    const numeracyTask = (difficulty, accuracy = 0.9) => ({
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      config: { difficulty },
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+    });
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        // Level 1 unmastered (only 2 samples) -> excluded
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.9),
+        // Level 2 mastered (3 samples >= 0.8 accuracy) -> included with config: { difficulty: 2 }
+        numeracyTask(2, 0.9),
+        numeracyTask(2, 0.85),
+        numeracyTask(2, 0.95),
+        // Level 3 mastered (3 samples >= 0.8 accuracy) -> included with config: { difficulty: 3 }
+        numeracyTask(3, 0.85),
+        numeracyTask(3, 0.9),
+        numeracyTask(3, 0.9),
+      ],
+    }];
+
+    const skills = await getMasteredSkills();
+    const numeracySkills = skills.filter(s => s.kind === 'applied-numeracy');
+    expect(numeracySkills).toEqual([
+      {
+        skillId: 'applied-numeracy:D2',
+        kind: 'applied-numeracy',
+        label: 'Applied Numeracy level 2',
+        drillType: 'applied-numeracy',
+        module: 'mental-math',
+        config: { difficulty: 2 },
+      },
+      {
+        skillId: 'applied-numeracy:D3',
+        kind: 'applied-numeracy',
+        label: 'Applied Numeracy level 3',
+        drillType: 'applied-numeracy',
+        module: 'mental-math',
+        config: { difficulty: 3 },
+      },
+    ]);
+  });
+
+  it('enrolls mastered peak rungs across multiplication, powers, math-ladder, and cognitive ladders while excluding unmastered rungs and preserving floorLevel on failed peak review', async () => {
+    const mulQuestions = Array.from({ length: 12 }, () => ({ prompt: '111 x 222', answered: 24642, correct: true, responseMs: 2000 }));
+    const powersQuestions = Array.from({ length: 12 }, () => ({ prompt: '3^6', answered: 729, correct: true, responseMs: 2000 }));
+    const mathTask = (type, config, accuracy = 0.95) => ({
+      module: 'mental-math',
+      type,
+      config,
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      totalCount: 6,
+    });
+    const cogTask = (type, level, accuracy = 0.95) => ({
+      module: 'cognitive',
+      type,
+      config: { level },
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion: 1,
+      avgResponseMs: 1500,
+      totalCount: 16,
+      questions: [{ prompt: '1', answered: 1, correct: true, responseMs: 1500 }],
+    });
+
+    state.sessions = [{
+      date: daysAgo(2),
+      durationMs: 120000,
+      score: 95,
+      tasks: [
+        // Multiplication peak rung (L7 = [3, 3]) mastered
+        { module: 'mental-math', type: 'multiplication', config: { level: 7, factors: [3, 3] }, score: 95, questions: mulQuestions },
+        // Powers peak rung (L4 = split-exponent) mastered
+        { module: 'mental-math', type: 'powers', config: { level: 4, technique: 'split-exponent' }, score: 95, questions: powersQuestions },
+        // Math-ladder doubling-chain peak rung (L6 = 16 steps) mastered
+        mathTask('doubling-chain', { level: 6, steps: 16 }, 0.95),
+        mathTask('doubling-chain', { level: 6, steps: 16 }, 0.95),
+        mathTask('doubling-chain', { level: 6, steps: 16 }, 0.95),
+        // Math-ladder estimation at peak rung (L6 = ±3% tolerance) reached but NOT mastered (only 1 sample)
+        mathTask('estimation', { level: 6, tolerancePct: 3 }, 0.95),
+        // Cognitive schulte-table peak rung (L2 = 6x6) mastered
+        cogTask('schulte-table', 2, 0.95),
+        cogTask('schulte-table', 2, 0.95),
+        cogTask('schulte-table', 2, 0.95),
+        // Cognitive n-back at non-peak rung L1 (unmastered, 1 sample)
+        cogTask('n-back', 1, 0.95),
+      ],
+    }];
+
+    const skills = await getMasteredSkills();
+    expect(skills).toEqual(expect.arrayContaining([
+      expect.objectContaining({ skillId: 'multiplication:L7', kind: 'multiplication', level: 7, factors: [3, 3] }),
+      expect.objectContaining({ skillId: 'powers:L4', kind: 'powers', level: 4, config: { technique: 'split-exponent' } }),
+      expect.objectContaining({ skillId: 'math:doubling-chain:L6', kind: 'math-ladder', level: 6, config: { steps: 16 } }),
+      expect.objectContaining({ skillId: 'cognitive:schulte-table:L2', kind: 'cognitive', level: 2, config: { size: 6 } }),
+    ]));
+    // Unmastered peak rung and non-peak unmastered rung must stay excluded.
+    expect(skills.some(s => s.skillId === 'math:estimation:L6')).toBe(false);
+    expect(skills.some(s => s.skillId === 'cognitive:n-back:L1')).toBe(false);
+
+    // Failed peak-rung maintenance reviews must never demote floorLevel.
+    state.sessions.push({
+      date: todayStr(),
+      durationMs: 60000,
+      score: 30,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 7, factors: [3, 3], review: true, reviewSkillId: 'multiplication:L7' },
+          score: 20,
+          questions: Array.from({ length: 5 }, () => ({ prompt: '111 x 222', answered: 1, correct: false, responseMs: 5000 })),
+        },
+        mathTask('doubling-chain', { level: 6, steps: 16, review: true, reviewSkillId: 'math:doubling-chain:L6' }, 0.2),
+        cogTask('schulte-table', 2, 0.2),
+      ],
+    });
+    const p = await getPostProgress({ days: 90 });
+    expect(p.mastery.multiplication.floorLevel).toBe(7);
+    expect(p.mastery.multiplication.level).toBe(7);
+    expect(p.mastery.mathLadders['doubling-chain'].floorLevel).toBe(6);
+    expect(p.mastery.mathLadders['doubling-chain'].level).toBe(6);
+    expect(p.mastery.cognitive['schulte-table'].floorLevel).toBe(2);
+    expect(p.mastery.cognitive['schulte-table'].level).toBe(2);
+  });
 });
 
 // Protocol-scoped benchmark trend (issue #4442): getPostProgress's `benchmark`

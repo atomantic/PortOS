@@ -124,11 +124,18 @@ export async function getAppliedNumeracyProgress(history) {
   };
 }
 
+function isRungEligibleForReview(rung, prog) {
+  if (!rung?.mastered || !prog) return false;
+  if (rung.level < prog.level) return true;
+  return Boolean(prog.atHardest && prog.currentMastered && rung.level === prog.level);
+}
+
 /**
- * Current mastered-but-inactive skills eligible for re-verification tracking:
- *   - multiplication / Powers rungs strictly BELOW the resolved current level
- *     (you've moved past them, so they're no longer actively drilled),
- *   - cognitive rungs strictly below the current level, per laddered type.
+ * Current mastered skills eligible for re-verification tracking:
+ *   - multiplication, Powers, math-ladder, and cognitive rungs strictly below
+ *     the resolved current level, plus a mastered peak rung (`atHardest &&
+ *     currentMastered`) so top-rung skills still enter maintenance checks,
+ *   - mastered Applied Numeracy difficulty rungs (persisted via `config`).
  * Memory items own their durable-mastery + one-time spot-check lifecycle in
  * meatspacePostMemory.js, so they are intentionally not duplicated here.
  * Returns opaque skill descriptors the review scheduler upserts + schedules.
@@ -145,7 +152,7 @@ export async function getMasteredSkills(history) {
     getAppliedNumeracyProgress(postHistory),
   ]);
   for (const rung of mul.levels || []) {
-    if (rung.mastered && rung.level < mul.level) {
+    if (isRungEligibleForReview(rung, mul)) {
       skills.push({
         skillId: `multiplication:L${rung.level}`,
         kind: 'multiplication',
@@ -159,7 +166,7 @@ export async function getMasteredSkills(history) {
   }
 
   for (const rung of powers.levels || []) {
-    if (rung.mastered && rung.level < powers.level) {
+    if (isRungEligibleForReview(rung, powers)) {
       skills.push({
         skillId: `powers:L${rung.level}`,
         kind: 'powers',
@@ -175,7 +182,7 @@ export async function getMasteredSkills(history) {
   for (const [type, prog] of Object.entries(mathLadders)) {
     if (!prog) continue;
     for (const rung of prog.levels || []) {
-      if (rung.mastered && rung.level < prog.level) {
+      if (isRungEligibleForReview(rung, prog)) {
         skills.push({
           skillId: `math:${type}:L${rung.level}`,
           kind: 'math-ladder',
@@ -192,7 +199,7 @@ export async function getMasteredSkills(history) {
   for (const [type, prog] of Object.entries(cog)) {
     if (!prog) continue;
     for (const rung of prog.levels || []) {
-      if (rung.mastered && rung.level < prog.level) {
+      if (isRungEligibleForReview(rung, prog)) {
         skills.push({
           skillId: `cognitive:${type}:L${rung.level}`,
           kind: 'cognitive',
@@ -214,7 +221,7 @@ export async function getMasteredSkills(history) {
       label: `Applied Numeracy level ${rung.level}`,
       drillType: APPLIED_NUMERACY_DRILL_TYPE,
       module: 'mental-math',
-      difficulty: rung.level,
+      config: { difficulty: rung.level },
     });
   }
 
