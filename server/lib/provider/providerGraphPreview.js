@@ -9,7 +9,6 @@ import {
   connectionBucketKey,
   providerConnectionProfile,
   sameConnectionIdentity,
-  withConnectionOwnedFields,
   withoutConnectionOwnedFields,
 } from './providerConnections.js';
 import {
@@ -34,10 +33,11 @@ import { isConfiguredDefaultModel } from './providerModels.js';
  * Two invariants make the preview trustworthy rather than merely informative:
  *
  *   1. **Every original route ID survives.** `routes` has exactly one entry per
- *      input provider, and {@link projectPreviewToProviders} reconstructs each
- *      original record — settings, pins, secrets and unknown custom fields
- *      included. A preview that cannot round-trip an install is a preview that
- *      would lose data on import.
+ *      input provider, and each route retains its route-owned record plus
+ *      connection-owned fields so the original record can be reconstructed —
+ *      settings, pins, secrets and unknown custom fields included. A preview
+ *      that cannot round-trip an install is a preview that would lose data on
+ *      import.
  *   2. **Automatic grouping is limited to PROVEN same-harness siblings.** The
  *      binding grouping is `providerModeGroups` — the already-shipped
  *      CLI/TUI pairing — and nothing else. Two harnesses reaching one daemon
@@ -49,10 +49,10 @@ import { isConfiguredDefaultModel } from './providerModels.js';
  */
 
 /** Wire version of the graph records. Bump with any breaking shape change. */
-export const PROVIDER_GRAPH_SCHEMA_VERSION = 1;
+const PROVIDER_GRAPH_SCHEMA_VERSION = 1;
 
 /** Model pins a route can carry, in the order the management UI shows them. */
-export const ROUTE_MODEL_PINS = Object.freeze([
+const ROUTE_MODEL_PINS = Object.freeze([
   'defaultModel',
   'lightModel',
   'mediumModel',
@@ -115,7 +115,7 @@ export function routeModeEligibility(provider, { allowedModes = ROUTE_MODES } = 
  * can never claim one canonical name: `modelMap` is keyed by canonical, so a
  * literal duplicate collapses and nothing else can collide.
  */
-export function resolveRouteModels(provider) {
+function resolveRouteModels(provider) {
   const stored = Array.isArray(provider?.models) ? provider.models : [];
   const modelMap = {};
   const unresolvedModels = [];
@@ -332,23 +332,4 @@ export function providerGraphUniquenessViolations(preview) {
     .filter((binding) => binding.harnessId === null)
     .map((binding) => `${binding.connectionId}|${binding.variantKey}`));
   return violations;
-}
-
-/**
- * Re-materialize the executable provider records from a preview.
- *
- * This is the import-fidelity proof AND the downgrade contract in one function:
- * an install that drops back to a graph-unaware release runs
- * `data/providers.json` alone, so every connection-owned value has to be
- * present in the executable record. Round-tripping must reproduce each input
- * record exactly — including pins, secrets, consent flags and unknown custom
- * fields this module has never heard of.
- *
- * @returns {Record<string, object>} keyed by the original provider id
- */
-export function projectPreviewToProviders(preview) {
-  return Object.fromEntries(preview.routes.map((route) => [
-    route.providerId,
-    route.owned ? withConnectionOwnedFields(route.routeRecord, route.owned) : route.record,
-  ]));
 }

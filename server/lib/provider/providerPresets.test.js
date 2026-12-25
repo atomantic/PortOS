@@ -16,7 +16,6 @@ import { importGraphFromProviders, isDerivedPreset } from './providerGraphRecord
 import { instanceForConnection, planServiceColumnBackfill, takenServiceSlugs } from './providerServiceInstances.js';
 import { resolveServiceInstance } from '../serviceDefinitions.js';
 import {
-  PRESET_STRUCTURAL_KEYS,
   bootstrapInputFor,
   derivedPresetDrift,
   derivedPresetPatch,
@@ -197,9 +196,10 @@ describe('planPresetBackfill over the shipped samples', () => {
   const { patches, skipped } = planPresetBackfill({ graph, providers, bootstraps: {}, env: {} });
 
   it('stamps every routed record whose re-derivation is a fixpoint, with the structural keys only', () => {
+    const structuralKeys = ['harnessId', 'method', 'serviceId', 'catalogNarrowing', 'credentialBootstrapId'];
     expect(Object.keys(patches).length).toBeGreaterThanOrEqual(35);
     for (const patch of Object.values(patches)) {
-      expect(Object.keys(patch).every((key) => PRESET_STRUCTURAL_KEYS.includes(key))).toBe(true);
+      expect(Object.keys(patch).every((key) => structuralKeys.includes(key))).toBe(true);
       expect(patch).toMatchObject({ harnessId: expect.any(String), method: expect.any(String), serviceId: expect.any(String) });
     }
     // The motivating example: a CLI/TUI pair on one daemon, and a direct API record.

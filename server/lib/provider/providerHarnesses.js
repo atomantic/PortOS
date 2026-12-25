@@ -39,7 +39,7 @@ import { isOpenchamberProvider } from '../openchamber.js';
  * record is PortOS's own HTTP client speaking the OpenAI wire. Giving it a row
  * lets the epic compose `direct.api@<service>` from the same tables as every
  * CLI, while the graph keeps storing it as `harness_id = NULL` — see
- * {@link normalizeHarnessId} / {@link graphHarnessId}.
+ * {@link graphHarnessId}.
  *
  * Rows match through the existing `is*Provider` predicates rather than a fresh
  * command-string test, so a path-configured binary, a `.exe`, and the shipped
@@ -143,7 +143,7 @@ const recipe = ({ command, cli, tui, headlessArgs = [], tuiPromptDelayMs = TUI_P
 /**
  * The CAPABILITY BINDINGS of a harness row: one entry per way the
  * program can be pointed at a service definition (`serviceDefinitions.js`).
- * `compatibleBindings` matches them against a resolved service instance, and
+ * `firstCompatibleBinding` matches them against a resolved service instance, and
  * `materializeRoute` (`providerRouteRecipes.js`) writes the record each one
  * describes.
  *
@@ -397,9 +397,7 @@ export const DIRECT_HARNESS_ID = 'direct';
 /**
  * The graph stores a direct API binding as `harness_id = NULL` (nullable
  * column, partial unique index untouched); the registry names it `direct`.
- * These two are the only translation between the two vocabularies.
  */
-export const normalizeHarnessId = (harnessId) => harnessId ?? DIRECT_HARNESS_ID;
 export const graphHarnessId = (harnessId) => (harnessId === DIRECT_HARNESS_ID ? null : harnessId ?? null);
 
 /** Every harness id, for schemas that must accept only a real harness. */
@@ -407,15 +405,6 @@ export const PROVIDER_HARNESS_IDS = Object.freeze(PROVIDER_HARNESSES.map((h) => 
 
 /** The registry row for a harness id, or `null` for anything else. */
 export const harnessById = (id) => PROVIDER_HARNESSES.find((h) => h.id === id) || null;
-
-/**
- * The harnesses a fresh route can be MINTED for — the ones carrying a command
- * recipe. Everything else stays classifiable but not creatable, which is a
- * property of the program, not a gap in this table.
- */
-export const CREATABLE_HARNESS_IDS = Object.freeze(
-  PROVIDER_HARNESSES.filter((h) => h.recipe && !h.connectionBlocker).map((h) => h.id),
-);
 
 /** The command recipe for a harness id, or `null` when it has none. */
 export const harnessRecipe = (id) => harnessById(id)?.recipe || null;
@@ -462,14 +451,6 @@ const bindingsFor = (harness, serviceInstance) => {
   return row.bindings;
 };
 
-/**
- * @param {object|string} harness - a registry row or its id
- * @param {{definition: object, transports: object}} serviceInstance
- * @returns {readonly object[]}
- */
-export const compatibleBindings = (harness, serviceInstance) =>
-  bindingsFor(harness, serviceInstance).filter((binding) => bindingMatches(binding, serviceInstance));
-
 /** The binding `materializeRoute` writes for this pair, or `null`. */
 export const firstCompatibleBinding = (harness, serviceInstance) =>
   bindingsFor(harness, serviceInstance).find((binding) => bindingMatches(binding, serviceInstance)) ?? null;
@@ -496,7 +477,7 @@ export const providerRouteMode = (provider) =>
  * Delegates to `prefixOpencodeModel`, the same adapter the spawner uses, so the
  * preview can never disagree with what a run would really send.
  */
-export const toExecutableModelName = (provider, canonicalModel) =>
+const toExecutableModelName = (provider, canonicalModel) =>
   prefixOpencodeModel(provider, canonicalModel);
 
 /**

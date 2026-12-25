@@ -12,15 +12,13 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  CREATABLE_HARNESS_IDS,
   PROVIDER_HARNESSES,
   PROVIDER_HARNESS_IDS,
-  compatibleBindings,
+  firstCompatibleBinding,
   graphHarnessId,
   harnessById,
   harnessForProvider,
   isCompatible,
-  normalizeHarnessId,
 } from './providerHarnesses.js';
 import { CODEX_OSS_LOCAL_PROVIDERS } from './providerModels.js';
 import { PROVIDER_VENDORS } from './providerVendors.js';
@@ -36,10 +34,13 @@ const spawnableVendors = PROVIDER_VENDORS.filter((vendor) => vendor.id !== VENDO
 
 describe('harness rows say why they cannot be minted from a connection', () => {
   it('gives every non-creatable program a reason, and every creatable one none', () => {
+    const creatableIds = PROVIDER_HARNESSES
+      .filter((row) => row.recipe && !row.connectionBlocker)
+      .map((row) => row.id);
     for (const harness of PROVIDER_HARNESSES.filter((row) => row.id !== 'direct')) {
-      expect(Boolean(harness.connectionBlocker), `${harness.id}`).toBe(!CREATABLE_HARNESS_IDS.includes(harness.id));
+      expect(Boolean(harness.connectionBlocker), `${harness.id}`).toBe(!creatableIds.includes(harness.id));
     }
-    expect(CREATABLE_HARNESS_IDS).toEqual(['claude', 'opencode', 'codex', 'hermes']);
+    expect(creatableIds).toEqual(['claude', 'opencode', 'codex', 'hermes']);
   });
 
   // Since #7562 a row with no bindings is exactly a row nothing can be
@@ -65,10 +66,8 @@ describe('harness IDs in the provider graph', () => {
     ['pi', 'pi', 'pi'],
   ])('translates %s to registry ID %s and graph ID %s', (id, registryId, graphId) => {
     expect(PROVIDER_HARNESS_IDS).toContain(registryId);
-    expect(normalizeHarnessId(id)).toBe(registryId);
     expect(graphHarnessId(id)).toBe(graphId);
-    expect(graphHarnessId(normalizeHarnessId(id))).toBe(graphId);
-    expect(normalizeHarnessId(graphHarnessId(id))).toBe(registryId);
+    expect(graphHarnessId(registryId)).toBe(graphId);
   });
 });
 
@@ -128,8 +127,8 @@ describe('capability bindings (#7562)', () => {
   });
 
   it('prefers the local-runtime binding to the generic OpenAI one for a local daemon', () => {
-    expect(compatibleBindings('codex', OLLAMA)[0].localRuntime).toContain('ollama');
-    expect(compatibleBindings('codex', resolveServiceInstance('nvidia-nim'))[0].baseUrl).toEqual({ via: 'env', name: 'OPENAI_BASE_URL' });
+    expect(firstCompatibleBinding('codex', OLLAMA).localRuntime).toContain('ollama');
+    expect(firstCompatibleBinding('codex', resolveServiceInstance('nvidia-nim')).baseUrl).toEqual({ via: 'env', name: 'OPENAI_BASE_URL' });
   });
 });
 

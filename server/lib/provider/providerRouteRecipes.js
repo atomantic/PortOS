@@ -34,7 +34,7 @@ const CREATABLE_CONNECTION_KINDS = Object.freeze([
 ]);
 
 /** The record markers a route on this connection kind must carry, or `null` for an unknown kind. */
-export function connectionKindMarkers(kind) {
+function connectionKindMarkers(kind) {
   if (LOCAL_RUNTIME_MARKERS[kind]) return { [LOCAL_RUNTIME_MARKERS[kind]]: true };
   const gateway = PROVIDER_GATEWAYS.find((candidate) => `gateway:${candidate.id}` === kind);
   if (gateway) return { gatewayBacked: gateway.id };

@@ -96,7 +96,7 @@ const OPENCODE_MODEL_EFFORT_LEVELS = Object.freeze([
  * @param {string|null|undefined} model - bare or namespace-prefixed id
  * @returns {readonly string[]}
  */
-export function opencodeEffortLevelsForModel(model) {
+function opencodeEffortLevelsForModel(model) {
   const id = String(model || '').trim().toLowerCase();
   if (!id) return OPENCODE_LOCAL_EFFORT_LEVELS;
   return OPENCODE_MODEL_EFFORT_LEVELS.find(([re]) => re.test(id))?.[1] ?? OPENCODE_LOCAL_EFFORT_LEVELS;
@@ -111,7 +111,7 @@ const withoutMinimal = (levels) => Object.freeze(levels.filter((l) => l !== 'min
 const CODEX_EFFORT_LEVELS_NO_MINIMAL = withoutMinimal(CODEX_EFFORT_LEVELS);
 const CODEX_ULTRA_EFFORT_LEVELS_NO_MINIMAL = withoutMinimal(CODEX_ULTRA_EFFORT_LEVELS);
 
-export const codexEffortLevelsForModel = (model) => {
+const codexEffortLevelsForModel = (model) => {
   const id = String(model || '').trim().toLowerCase();
   const ultra = CODEX_ULTRA_MODELS.has(id);
   if (CODEX_NO_MINIMAL_MODEL_RE.test(id)) {
@@ -777,7 +777,7 @@ const _warnedBareBedrockModels = new Set();
  * One-time (per process, per provider+model) notice that a stored Claude-Code model id reads
  * non-Bedrock while the box is in Bedrock mode and is being auto-corrected for this run.
  */
-export function warnBareBedrockModel(providerId, originalId, mappedId) {
+function warnBareBedrockModel(providerId, originalId, mappedId) {
   const key = `${providerId || 'claude-code'}::${originalId}`;
   if (_warnedBareBedrockModels.has(key)) return;
   _warnedBareBedrockModels.add(key);
