@@ -56,11 +56,56 @@ describe('CreativeCommissions index empty state', () => {
 
   it('renders the commission list instead of the empty state once one exists', async () => {
     listCommissions.mockResolvedValue([
-      { id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {}, createdAt: '2026-01-01T00:00:00.000Z' },
+      {
+        id: 'commission-1', name: 'Example Commission', enabled: true, targetAbility: 'video',
+        sketchSet: false, schedule: { kind: 'DAILY', atLocalTime: '02:00' },
+        assignment: { providerId: 'openai', model: 'gpt-5' }, lastOutcome: null, runs: [],
+      },
     ]);
     await renderPage();
+    expect(listCommissions).toHaveBeenCalledWith({ silent: true }, { view: 'summary' });
     expect(await screen.findByText('Example Commission')).toBeInTheDocument();
+    expect(screen.getByText('video')).toBeInTheDocument();
+    expect(screen.getByText('Daily at 02:00')).toBeInTheDocument();
+    expect(screen.getByText('openai · gpt-5')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Create your first commission' })).toBeNull();
+  });
+
+  it('merges only the latest run summary and lastOutcome after Run Now and refreshes on matching project update', async () => {
+    const at = '2026-12-12T00:00:00.000Z';
+    listCommissions
+      .mockResolvedValueOnce([{
+        id: 'commission-1', name: 'Example Commission', enabled: true, targetAbility: 'video',
+        sketchSet: false, schedule: { kind: 'DAILY', atLocalTime: '02:00' },
+        assignment: { providerId: null, model: null }, lastOutcome: null, runs: [],
+      }])
+      .mockResolvedValueOnce([{
+        id: 'commission-1', name: 'Example Commission', enabled: true, targetAbility: 'video',
+        sketchSet: false, schedule: { kind: 'DAILY', atLocalTime: '02:00' },
+        assignment: { providerId: null, model: null },
+        runs: [{ ranAt: at, status: 'started', projectId: 'cd-new' }],
+        lastOutcome: { state: 'complete', reason: null, at },
+      }]);
+    runCommissionNow.mockResolvedValueOnce({
+      status: 'started',
+      projectId: 'cd-new',
+      commission: {
+        id: 'commission-1',
+        runs: [
+          { id: 'run-old', ranAt: '2026-12-11T00:00:00.000Z', status: 'completed', promptUsed: 'x'.repeat(2000) },
+          { id: 'run-new', ranAt: at, status: 'started', projectId: 'cd-new', promptUsed: 'y'.repeat(2000) },
+        ],
+        feedback: [{ id: 'fb-1', rating: 'up' }],
+      },
+    });
+    await renderPage();
+    expect(await screen.findByText('Example Commission')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Run commission Example Commission now' }));
+    expect(await screen.findByText('Planning')).toBeInTheDocument();
+    await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-new' }); });
+    expect(await screen.findByText('Complete')).toBeInTheDocument();
+    expect(listCommissions).toHaveBeenCalledTimes(2);
+    expect(listCommissions).toHaveBeenLastCalledWith({ silent: true }, { view: 'summary' });
   });
 });
 

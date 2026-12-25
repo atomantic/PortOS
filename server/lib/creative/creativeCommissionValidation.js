@@ -7,6 +7,7 @@
 
 import { z } from '../schema/index.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { boundedPaginationQuerySchema, listViewSchema } from '../queryValidation.js';
 import { recurrenceRuleSchema } from '../recurrenceValidation.js';
 import {
   COMMISSION_BRIEF_TAG_MAX, COMMISSION_INTENT_MAX, COMMISSION_NAME_MAX, COMMISSION_STYLE_SPEC_MAX,
@@ -122,6 +123,11 @@ const commissionConstraintsSchema = z.object({
   universeId: z.string().max(120).nullable().optional(),
   seriesId: z.string().max(120).nullable().optional(),
   moodBoardId: z.string().max(120).nullable().optional(),
+});
+
+// GET /: optional pagination + `view` (`summary` for index cards, `full` default for legacy callers).
+export const creativeCommissionListQuerySchema = boundedPaginationQuerySchema.extend({
+  view: listViewSchema.default('full'),
 });
 
 // GET /music-mood: the form's style-source choice, before it is saved.

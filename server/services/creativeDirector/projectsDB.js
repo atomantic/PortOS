@@ -30,7 +30,7 @@ const store = createProjectDbStore({
 const { withLockedProject, rowToProject } = store;
 
 export const {
-  persist, listProjects, listProjectPage, getProject, getProjectsByIds, listProjectIds, listProjectNames,
+  persist, listProjects, listProjectPage, getProject, getProjectsByIds, getProjectStatusesByIds, listProjectIds, listProjectNames,
   updateProject, deleteProject, mergeProjectsFromSync, pruneTombstonedProjects,
 } = store;
 

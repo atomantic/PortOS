@@ -105,6 +105,11 @@ export async function getProjectsByIds(ids, options = {}) {
   return (await selectBackend()).getProjectsByIds(ids, options);
 }
 
+/** Narrow status-only batch fetch (`{ id, status, failureReason }`) without hydrating project blobs. */
+export async function getProjectStatusesByIds(ids, options = {}) {
+  return (await selectBackend()).getProjectStatusesByIds(ids, options);
+}
+
 /** Every LIVE project a Creative Commission spawned — see the backends. */
 export async function listProjectsByCommissionId(commissionId) {
   return (await selectBackend()).listProjectsByCommissionId(commissionId);

@@ -181,6 +181,21 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
   const getProjectsByIds = (ids, options) => readProjectsByIds(ids, options);
   const getProjectSummariesByIds = (ids, options) => readProjectsByIds(ids, options, summaryData);
 
+  async function getProjectStatusesByIds(ids, { includeDeleted = false } = {}) {
+    const wanted = [...new Set((ids || []).filter(Boolean))];
+    if (wanted.length === 0) return [];
+    const live = includeDeleted ? '' : ' AND deleted = FALSE';
+    const result = await query(
+      `SELECT id, status, data->>'failureReason' AS "failureReason" FROM ${table} WHERE id = ANY($1)${live} ORDER BY created_at ASC, id ASC`,
+      [wanted],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      status: row.status ?? null,
+      failureReason: row.failureReason || null,
+    }));
+  }
+
   async function listProjectIds({ includeDeleted = false } = {}) {
     const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
     const result = await query(`SELECT id FROM ${table}${where}`);
@@ -321,6 +336,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     getProject,
     getProjectsByIds,
     getProjectSummariesByIds,
+    getProjectStatusesByIds,
     listProjectIds,
     listProjectNames,
     createProject,

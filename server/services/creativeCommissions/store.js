@@ -521,6 +521,30 @@ async function clearInlineFeedback(id) {
   });
 }
 
+function summarizeCommission(rec) {
+  const latestRun = rec.runs.at(-1);
+  return {
+    id: rec.id,
+    name: rec.name,
+    enabled: rec.enabled,
+    targetAbility: rec.targetAbility,
+    sketchSet: Boolean(rec.sketchSet),
+    schedule: rec.schedule,
+    assignment: {
+      providerId: rec.assignment?.providerId ?? null,
+      model: rec.assignment?.model ?? null,
+    },
+    lastOutcome: rec.lastOutcome ?? null,
+    runs: latestRun
+      ? [{
+        ranAt: latestRun.ranAt ?? null,
+        status: latestRun.status ?? null,
+        projectId: latestRun.projectId ?? null,
+      }]
+      : [],
+  };
+}
+
 export async function listCommissions({ strict = false } = {}) {
   return attachLastOutcome(await hydrateCommissions(await commissionStore().listRaw(), { strict }));
 }
@@ -529,6 +553,19 @@ export async function listCommissions({ strict = false } = {}) {
 export async function listCommissionsPage({ limit, offset }) {
   const { rows, total } = await commissionStore().listRawPage({ limit, offset });
   return { items: await attachLastOutcome(await hydrateCommissions(rows)), total };
+}
+
+/** Card-ready summary rows without hydrating federated feedback or shipping briefs/history. */
+export async function listCommissionSummaries() {
+  const recs = (await commissionStore().listRaw()).map(sanitizeCommission).filter(Boolean);
+  return (await attachLastOutcome(recs)).map(summarizeCommission);
+}
+
+/** One bounded page of summary commissions (oldest first) with the live total. */
+export async function listCommissionSummariesPage({ limit, offset }) {
+  const { rows, total } = await commissionStore().listRawPage({ limit, offset });
+  const recs = rows.map(sanitizeCommission).filter(Boolean);
+  return { items: (await attachLastOutcome(recs)).map(summarizeCommission), total };
 }
 
 /**
@@ -542,8 +579,8 @@ async function attachLastOutcome(recs) {
     .map((run) => run.projectId);
   let projects = [];
   if (projectIds.length) {
-    const { getProjectsByIds } = await import('../creativeDirector/local.js');
-    projects = await getProjectsByIds(projectIds).catch((err) => {
+    const { getProjectStatusesByIds } = await import('../creativeDirector/local.js');
+    projects = await getProjectStatusesByIds(projectIds).catch((err) => {
       console.log(`⚠️ Commission run outcomes unavailable: ${err.message}`);
       return [];
     });
