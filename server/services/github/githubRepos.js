@@ -33,9 +33,38 @@ function createKeyedMutex() {
   };
 }
 
+function createSemaphore(limit) {
+  let active = 0;
+  const waiters = [];
+  return async function withPermit(fn) {
+    if (active < limit) {
+      active += 1;
+    } else {
+      await new Promise((resolve) => { waiters.push(resolve); });
+    }
+    try {
+      return await fn();
+    } finally {
+      const next = waiters.shift();
+      if (next) {
+        next();
+      } else {
+        active -= 1;
+      }
+    }
+  };
+}
+
 const repoSyncFlight = createSingleFlight();
 const withRepoArchiveLock = createKeyedMutex();
 const withSecretLock = createKeyedMutex();
+const withSecretStateLock = createKeyedMutex();
+const withSecretPushSlot = createSemaphore(CONCURRENCY);
+
+let repoSyncSeq = 0;
+let lastPublishedSyncSeq = 0;
+let repoMutationRev = 0;
+const repoArchiveRevisions = new Map();
 
 const defaultData = () => ({
   repos: {},
@@ -51,7 +80,10 @@ const store = createCachedStore(REPOS_FILE, defaultData(), { context: 'github' }
 const load = () => store.load();
 
 /** Test seam — drops the short-lived persisted-data cache. */
-export const __resetGitHubDataCache = () => store.invalidateCache();
+export const __resetGitHubDataCache = () => {
+  repoArchiveRevisions.clear();
+  store.invalidateCache();
+};
 
 const repoOwner = (fullName) => typeof fullName === 'string' ? fullName.split('/')[0] : null;
 const repoBelongsToAccount = (repo, login) => (
@@ -84,6 +116,7 @@ async function runWithConcurrency(tasks, limit) {
  * Sync repos from GitHub using gh CLI
  */
 export async function syncRepos() {
+  const syncSeq = ++repoSyncSeq;
   const auth = await getPinnedGitHubAuth();
   if (!auth.authenticated || !auth.login) {
     throw new ServerError(auth.remedy || 'Sign in to GitHub before syncing repositories.', {
@@ -92,7 +125,22 @@ export async function syncRepos() {
     });
   }
   const owner = auth.login;
-  return repoSyncFlight.run(owner.toLowerCase(), async () => {
+  return repoSyncFlight.run(`${owner.toLowerCase()}:${lastPublishedSyncSeq}`, async () => {
+    if (syncSeq < lastPublishedSyncSeq) {
+      const current = await load();
+      if (current.githubUser?.toLowerCase() !== owner.toLowerCase()) {
+        throw new ServerError('The repository cache changed accounts during this action. Sync repositories to refresh.', {
+          status: 409,
+          code: 'GITHUB_ACCOUNT_MISMATCH'
+        });
+      }
+      return {
+        ...current,
+        repos: reposForAccount(current, owner),
+        truncated: current.lastRepoSyncTruncated === true,
+      };
+    }
+    const snapshotRev = repoMutationRev;
     const raw = await execGh([
       // Ask for one more than REPO_SYNC_LIMIT so the boundary case (the
       // account owns exactly REPO_SYNC_LIMIT repos) is distinguishable from
@@ -112,19 +160,34 @@ export async function syncRepos() {
     const remoteRepos = listingMayBeTruncated ? parsedRepos.slice(0, REPO_SYNC_LIMIT) : parsedRepos;
     const removed = [];
     const missingFromRemote = [];
+    let supersededSameAccount = false;
     // mutate persists whatever fn returns, so the outcome lists are captured by closure.
     const data = await store.mutate((current) => {
+      if (syncSeq < lastPublishedSyncSeq) {
+        if (current.githubUser?.toLowerCase() !== owner.toLowerCase()) {
+          throw new ServerError('The repository cache changed accounts during this action. Sync repositories to refresh.', {
+            status: 409,
+            code: 'GITHUB_ACCOUNT_MISMATCH'
+          });
+        }
+        supersededSameAccount = true;
+        return;
+      }
       const remoteNames = new Set();
 
       for (const repo of remoteRepos) {
         const fullName = repo.nameWithOwner;
         remoteNames.add(fullName);
         const existing = current.repos[fullName] || {};
+        const archiveRev = repoArchiveRevisions.get(fullName.toLowerCase()) || 0;
+        const isArchived = archiveRev > snapshotRev && typeof existing.isArchived === 'boolean'
+          ? existing.isArchived
+          : repo.isArchived;
         current.repos[fullName] = {
           name: repo.name,
           fullName,
           description: repo.description || '',
-          isArchived: repo.isArchived,
+          isArchived,
           isPrivate: repo.isPrivate,
           isFork: repo.isFork,
           forkSource: repo.parent ? `${repo.parent.owner.login}/${repo.parent.name}` : null,
@@ -162,7 +225,15 @@ export async function syncRepos() {
       current.lastRepoSync = new Date().toISOString();
       current.lastRepoSyncTruncated = listingMayBeTruncated;
       current.githubUser = owner;
+      lastPublishedSyncSeq = syncSeq;
     });
+    if (supersededSameAccount) {
+      return {
+        ...data,
+        repos: reposForAccount(data, owner),
+        truncated: data.lastRepoSyncTruncated === true,
+      };
+    }
     const removedMsg = removed.length ? `, removed ${removed.length} deleted` : '';
     const missingMsg = missingFromRemote.length ? `, flagged ${missingFromRemote.length} missing-with-config` : '';
     console.log(`🔄 Synced ${remoteRepos.length} repos from GitHub${removedMsg}${missingMsg}`);
@@ -251,6 +322,7 @@ export async function removeMissingRepo(fullName) {
       });
     }
     delete data.repos[fullName];
+    repoArchiveRevisions.delete(fullName.toLowerCase());
   });
   console.log(`🗑️ Removed missing repo ${fullName} from the cached list`);
   return { fullName };
@@ -262,31 +334,43 @@ export async function removeMissingRepo(fullName) {
 export async function setSecret(name, value) {
   return withSecretLock(name, async () => {
     const accountData = await load();
-    await requireActiveCachedAccount(accountData);
+    const auth = await requireActiveCachedAccount(accountData);
 
     // Secret operations alone need settings; repo reads and sync keep this subtree lazy.
     const { updateSettingsWith } = await import('../settings.js');
-    // Store value in settings.json (never returned to client)
-    await updateSettingsWith((current) => ({
-      ...current,
-      secrets: {
-        ...current.secrets,
-        [name]: value
+    // Serialize the same key's local settings + metadata writes against deleteSecret(name)
+    // so overlapping set/delete never leave a hidden value or a hasValue record without a value.
+    await withSecretStateLock(name, async () => {
+      const latestData = await load();
+      if (!latestData.githubUser || latestData.githubUser.toLowerCase() !== auth.login.toLowerCase()) {
+        throw new ServerError('The repository cache changed accounts during this action. Sync repositories to refresh.', {
+          status: 409,
+          code: 'GITHUB_ACCOUNT_MISMATCH'
+        });
       }
-    }));
 
-    // Update metadata in github-repos.json
-    await store.mutate((data) => {
-      data.secrets[name] = {
-        hasValue: true,
-        updatedAt: new Date().toISOString()
-      };
+      // Store value in settings.json (never returned to client)
+      await updateSettingsWith((current) => ({
+        ...current,
+        secrets: {
+          ...current.secrets,
+          [name]: value
+        }
+      }));
+
+      // Update metadata in github-repos.json
+      await store.mutate((data) => {
+        data.secrets[name] = {
+          hasValue: true,
+          updatedAt: new Date().toISOString()
+        };
+      });
     });
 
-    // Call the unwrapped `*Now` form, not `syncSecretToRepos` — `setSecret` is
-    // already inside `withSecretLock(name)`, and the mutex is non-reentrant,
-    // so re-entering it here would deadlock this secret key.
-    return syncSecretToReposNow(name);
+    // Call the unwrapped `*Now` form with the original pinned auth — `setSecret` is
+    // already inside `withSecretLock(name)`, and re-pinning here could send this
+    // secret to a different account if a concurrent `syncRepos` switched the cache.
+    return syncSecretToReposNow(name, { pinnedAuth: auth });
   });
 }
 
@@ -296,30 +380,32 @@ export async function setSecret(name, value) {
  * account's repos are unassigned, not just the active one's.
  */
 export async function deleteSecret(name) {
-  const { getSettings, updateSettingsWith } = await import('../settings.js');
-  const [settings, cached] = await Promise.all([getSettings(), load()]);
-  if (!Object.hasOwn(settings.secrets || {}, name) && !Object.hasOwn(cached.secrets, name)) {
-    throw new ServerError(`Secret not found: ${name}`, { status: 404, code: 'SECRET_NOT_FOUND' });
-  }
-
-  // Value first: a failure part-way leaves a visible name, never a hidden value.
-  await updateSettingsWith((current) => {
-    const secrets = { ...current.secrets };
-    delete secrets[name];
-    return { ...current, secrets };
-  });
-
-  const data = await store.mutate((current) => {
-    delete current.secrets[name];
-    for (const repo of Object.values(current.repos)) {
-      if (repo.managedSecrets) repo.managedSecrets = repo.managedSecrets.filter(s => s !== name);
-      // The npmProject flag owns the NPM_TOKEN assignment.
-      if (name === 'NPM_TOKEN' && repo.flags?.npmProject) repo.flags.npmProject = false;
+  return withSecretStateLock(name, async () => {
+    const { getSettings, updateSettingsWith } = await import('../settings.js');
+    const [settings, cached] = await Promise.all([getSettings(), load()]);
+    if (!Object.hasOwn(settings.secrets || {}, name) && !Object.hasOwn(cached.secrets, name)) {
+      throw new ServerError(`Secret not found: ${name}`, { status: 404, code: 'SECRET_NOT_FOUND' });
     }
-  });
 
-  console.log(`🗑️ Deleted saved secret ${name}`);
-  return { name, repos: reposForAccount(data) };
+    // Value first: a failure part-way leaves a visible name, never a hidden value.
+    await updateSettingsWith((current) => {
+      const secrets = { ...current.secrets };
+      delete secrets[name];
+      return { ...current, secrets };
+    });
+
+    const data = await store.mutate((current) => {
+      delete current.secrets[name];
+      for (const repo of Object.values(current.repos)) {
+        if (repo.managedSecrets) repo.managedSecrets = repo.managedSecrets.filter(s => s !== name);
+        // The npmProject flag owns the NPM_TOKEN assignment.
+        if (name === 'NPM_TOKEN' && repo.flags?.npmProject) repo.flags.npmProject = false;
+      }
+    });
+
+    console.log(`🗑️ Deleted saved secret ${name}`);
+    return { name, repos: reposForAccount(data) };
+  });
 }
 
 /**
@@ -329,11 +415,17 @@ export async function syncSecretToRepos(name) {
   return withSecretLock(name, () => syncSecretToReposNow(name));
 }
 
-async function syncSecretToReposNow(name) {
-  const data = await load();
-  const auth = await requireActiveCachedAccount(data);
+async function syncSecretToReposNow(name, { pinnedAuth = null } = {}) {
+  const auth = pinnedAuth || await requireActiveCachedAccount(await load());
   const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
+  const data = await load();
+  if (!data.githubUser || data.githubUser.toLowerCase() !== auth.login.toLowerCase()) {
+    throw new ServerError('The repository cache changed accounts during this action. Sync repositories to refresh.', {
+      status: 409,
+      code: 'GITHUB_ACCOUNT_MISMATCH'
+    });
+  }
   const value = settings.secrets?.[name];
   if (!value) throw new ServerError(`No value stored for secret: ${name}`, { status: 400, code: 'SECRET_NOT_CONFIGURED' });
 
@@ -353,7 +445,7 @@ async function syncSecretToReposNow(name) {
   const succeeded = new Set();
 
   const tasks = targetRepos.map(repo => async () => {
-    const result = await syncOneSecret(name, value, repo.fullName, auth.env);
+    const result = await withSecretPushSlot(() => syncOneSecret(name, value, repo.fullName, auth.env));
     if (result.success) {
       synced++;
       succeeded.add(repo.fullName);
@@ -419,6 +511,7 @@ export async function setRepoArchived(fullName, archived) {
         });
       }
       current.repos[fullName].isArchived = archived;
+      repoArchiveRevisions.set(fullName.toLowerCase(), ++repoMutationRev);
       updated = current.repos[fullName];
     });
 
