@@ -4,7 +4,7 @@ import { useCalendarWindowEvents } from '../../hooks/useCalendarWindowEvents';
 import CalendarWindowStatus from './CalendarWindowStatus';
 import EventDetail from './EventDetail';
 import CalendarDayEvents from './CalendarDayEvents';
-import { buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay } from './calendarUtils';
+import { buildSubcalendarColorMap, bucketEventsByDay, eventChipStyle } from './calendarUtils';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
@@ -48,7 +48,7 @@ export default function MonthView({ accounts }) {
   const [year, monthNumber] = monthKey.split('-').map(Number);
   const month = monthNumber - 1;
 
-  const cells = getMonthGrid(year, month);
+  const cells = useMemo(() => getMonthGrid(year, month), [year, month]);
   const monthLabel = formatMonthYear(new Date(year, month));
 
   const last = cells[cells.length - 1].date;
@@ -70,9 +70,10 @@ export default function MonthView({ accounts }) {
   };
 
   // The server returns a coarse range; place each event on every visible day it occupies.
-  const eventsByDay = Object.fromEntries(cells.map(cell => [
-    cell.date.toDateString(), events.filter(event => eventOccursOnDay(event, cell.date)),
-  ]));
+  const eventsByDay = useMemo(
+    () => bucketEventsByDay(events, cells.map(cell => cell.date)),
+    [events, cells],
+  );
 
   const colorMap = useMemo(() => buildSubcalendarColorMap(accounts), [accounts]);
   const selectedEventKey = searchParams.get('event');
@@ -136,7 +137,7 @@ export default function MonthView({ accounts }) {
             <div className="grid grid-cols-7">
               {cells.map((cell, i) => {
                 const dayStr = cell.date.toDateString();
-                const dayEvents = eventsByDay[dayStr] || [];
+                const dayEvents = eventsByDay[i] || [];
                 const isToday = dayStr === todayStr;
                 return (
                   <div

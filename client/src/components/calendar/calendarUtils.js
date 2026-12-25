@@ -60,6 +60,65 @@ export function eventOccursOnDay(event, day) {
 }
 
 /**
+ * Bucket events into the ordered local calendar `days` in a single pass,
+ * matching `eventOccursOnDay`'s exact overlap and validity rules.
+ *
+ * Returns `Event[][]` aligned by index with `days`, or `{ timed, allDay }`
+ * (each `Event[][]`) when `{ splitAllDay: true }` is passed.
+ */
+export function bucketEventsByDay(events, days, { splitAllDay = false } = {}) {
+  const dayCount = days.length;
+  const timed = Array.from({ length: dayCount }, () => []);
+  const allDay = splitAllDay ? Array.from({ length: dayCount }, () => []) : null;
+  if (dayCount === 0 || !events?.length) {
+    return splitAllDay ? { timed, allDay } : timed;
+  }
+
+  const dayIndexByMs = new Map();
+  let windowStartMs = Infinity;
+  let windowEndMs = -Infinity;
+  for (let i = 0; i < dayCount; i++) {
+    const dayStart = new Date(days[i]);
+    dayStart.setHours(0, 0, 0, 0);
+    const startMs = dayStart.getTime();
+    if (!Number.isFinite(startMs)) continue;
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+    const endMs = dayEnd.getTime();
+    dayIndexByMs.set(startMs, i);
+    if (startMs < windowStartMs) windowStartMs = startMs;
+    if (endMs > windowEndMs) windowEndMs = endMs;
+  }
+  if (dayIndexByMs.size === 0) {
+    return splitAllDay ? { timed, allDay } : timed;
+  }
+
+  for (let e = 0; e < events.length; e++) {
+    const event = events[e];
+    const isAllDay = Boolean(event.isAllDay);
+    const start = isAllDay ? allDayCalendarDate(event.startTime) : new Date(event.startTime);
+    const end = isAllDay ? allDayCalendarDate(event.endTime) : new Date(event.endTime);
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+    if (isAllDay ? endMs <= startMs : endMs < startMs) continue;
+    if (endMs <= windowStartMs || startMs >= windowEndMs) continue;
+
+    const target = splitAllDay && isAllDay ? allDay : timed;
+    const cursor = startMs <= windowStartMs
+      ? new Date(windowStartMs)
+      : new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    while (cursor.getTime() < endMs && cursor.getTime() < windowEndMs) {
+      const idx = dayIndexByMs.get(cursor.getTime());
+      if (idx !== undefined) target[idx].push(event);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  }
+
+  return splitAllDay ? { timed, allDay } : timed;
+}
+
+/**
  * Neutral chip for an event whose subcalendar has no color (or one we can't
  * parse). `--port-accent` is a space-separated RGB triple, so it only becomes a
  * color inside `rgb()` — the older `var(--port-accent, #3b82f6)` idiom resolved

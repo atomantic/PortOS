@@ -8,7 +8,7 @@
  */
 
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { getCalendarEvents } from '../services/apiCalendar.js';
 import { usePagedCollection } from './usePagedCollection';
 
@@ -48,7 +48,7 @@ export function useCalendarWindowEvents(startDate, endDate) {
   }, [reload]);
 
   const complete = loaded && !hasMore && !error;
-  const events = items.map(item => item.event);
+  const events = useMemo(() => items.map(item => item.event), [items]);
   const lastComplete = useRef(null);
   useEffect(() => {
     if (complete) lastComplete.current = { startDate: meta, events };
