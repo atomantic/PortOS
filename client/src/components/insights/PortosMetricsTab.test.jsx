@@ -487,3 +487,182 @@ it('renders Morse Koch difficulty in the difficulty grid and beside morse-* dril
   expect(statCard('morse')).toEqual({ value: '—', hint: 'Morse progress unavailable' });
   expect(screen.getByText('morse-copy').closest('li')?.textContent).toContain('Unavailable');
 });
+
+it('renders benchmark and cross-domain transfer ok, disabled, and unavailable states with role="status" warnings', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  // Measured transfer state + ok benchmark.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 40,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+      benchmark: {
+        status: 'ok',
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        sessions: 2,
+        firstDate: '2026-07-01',
+        latestDate: '2026-08-20',
+        latestScore: 86,
+        deltaFromFirst: 12,
+        excludedCount: 0,
+        byDomain: {
+          'mental-math': { sessions: 2, latestScore: 88, deltaFromFirst: 16 },
+          cognitive: { sessions: 2, latestScore: 84, deltaFromFirst: 8 },
+        },
+      },
+      transfer: {
+        status: 'ok',
+        benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+        trainedDomainsCount: 1,
+        bothBenchmarkDomainsImproved: true,
+        untrainedBenchmarkDomainsCount: 1,
+        untrainedDomainBenchmarkDelta: 8,
+        untrainedDeltaState: 'measured',
+      },
+    },
+  }));
+  const measuredView = renderTab();
+  expect(await screen.findByText('Cross-domain transfer')).toBeTruthy();
+  expect(statCard('Trained domains')).toEqual({ value: '1', hint: 'Between baseline and retest' });
+  expect(statCard('Both benchmark domains improved')).toEqual({ value: 'Yes', hint: null });
+  expect(statCard('Untrained domain delta')).toEqual({ value: '+8', hint: '1 untrained benchmark domain' });
+  measuredView.unmount();
+
+  // All benchmark domains trained -> dash with explicit hint (not missing data).
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 40,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+      transfer: {
+        status: 'ok',
+        benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+        trainedDomainsCount: 2,
+        bothBenchmarkDomainsImproved: true,
+        untrainedBenchmarkDomainsCount: 0,
+        untrainedDomainBenchmarkDelta: null,
+        untrainedDeltaState: 'all-benchmark-domains-trained',
+      },
+    },
+  }));
+  const allTrainedView = renderTab();
+  await screen.findByText('Cross-domain transfer');
+  expect(statCard('Trained domains')).toEqual({ value: '2', hint: 'Between baseline and retest' });
+  expect(statCard('Untrained domain delta')).toEqual({ value: '—', hint: 'Both benchmark domains trained' });
+  allTrainedView.unmount();
+
+  // Exposure unknown -> dash with exposure-unknown hint.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 40,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+      transfer: {
+        status: 'ok',
+        benchmarkDomainDeltas: { 'mental-math': 16, cognitive: -4 },
+        trainedDomainsCount: null,
+        bothBenchmarkDomainsImproved: false,
+        untrainedBenchmarkDomainsCount: null,
+        untrainedDomainBenchmarkDelta: null,
+        untrainedDeltaState: 'exposure-unknown',
+      },
+    },
+  }));
+  const unknownExposureView = renderTab();
+  await screen.findByText('Cross-domain transfer');
+  expect(statCard('Trained domains')).toEqual({ value: '—', hint: 'Training exposure unknown' });
+  expect(statCard('Both benchmark domains improved')).toEqual({ value: 'No', hint: null });
+  expect(statCard('Untrained domain delta')).toEqual({ value: '—', hint: 'Training exposure unknown' });
+  unknownExposureView.unmount();
+
+  // Insufficient benchmark days -> dash with insufficient-benchmark-days hint.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 40,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+      transfer: {
+        status: 'ok',
+        benchmarkDomainDeltas: { 'mental-math': null, cognitive: null },
+        trainedDomainsCount: null,
+        bothBenchmarkDomainsImproved: null,
+        untrainedBenchmarkDomainsCount: null,
+        untrainedDomainBenchmarkDelta: null,
+        untrainedDeltaState: 'insufficient-benchmark-days',
+      },
+    },
+  }));
+  const insufficientView = renderTab();
+  await screen.findByText('Cross-domain transfer');
+  expect(statCard('Trained domains')).toEqual({ value: '—', hint: 'Need 2+ benchmark days' });
+  expect(statCard('Both benchmark domains improved')).toEqual({ value: '—', hint: 'Need 2+ benchmark days' });
+  expect(statCard('Untrained domain delta')).toEqual({ value: '—', hint: 'Need 2+ benchmark days' });
+  insufficientView.unmount();
+
+  // Unavailable benchmark and transfer -> role="status" warning banners.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 40,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+      benchmark: { status: 'unavailable', reason: 'benchmark-series-unavailable' },
+      transfer: { status: 'unavailable', reason: 'benchmark-series-unavailable' },
+    },
+  }));
+  const unavailableView = renderTab();
+  const statusBanners = await screen.findAllByRole('status');
+  const statusTexts = statusBanners.map((el) => el.textContent);
+  expect(statusTexts.some((text) => /Benchmark trend could not be read \(benchmark-series-unavailable\)\. This is not zero progress\./.test(text))).toBe(true);
+  expect(statusTexts.some((text) => /Cross-domain transfer could not be read \(benchmark-series-unavailable\)\. This is not zero progress\./.test(text))).toBe(true);
+  unavailableView.unmount();
+
+  // Disabled benchmark and transfer -> muted notices.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 40,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+      benchmark: { status: 'disabled' },
+      transfer: { status: 'disabled' },
+    },
+  }));
+  const disabledView = renderTab();
+  await screen.findByText('Benchmark trend');
+  expect(screen.getByText('Cross-domain transfer')).toBeTruthy();
+  expect(screen.getAllByText('Disabled in Brain Training config.')).toHaveLength(2);
+  disabledView.unmount();
+
+  // Disabled POST -> neither benchmark nor transfer renders.
+  getPortosMetrics.mockResolvedValue(report({ status: 'disabled' }));
+  renderTab();
+  await screen.findByText(/is turned off on this install/);
+  expect(screen.queryByText('Benchmark trend')).toBeNull();
+  expect(screen.queryByText('Cross-domain transfer')).toBeNull();
+});
