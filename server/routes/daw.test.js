@@ -19,6 +19,7 @@ import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { findFfmpeg, findFfprobe } from '../lib/ffmpeg/discovery.js';
 import { runFfmpegProcess } from '../lib/ffmpeg/process.js';
+import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../lib/schemaVersions/music.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-api-' });
 vi.mock('../lib/fileUtils.js', async (original) => makeProxy(await original()));
@@ -293,7 +294,12 @@ it('queues a frozen arrangement, opens its event stream and cancels only DAW job
   const { jobId } = queued.body;
   await api('patch', base, { title: 'Later revision' });
   expect(jobs.get(jobId)).toMatchObject({
-    kind: 'daw-bounce', params: { arrangementVersion: 1, arrangement: { title: 'Bounce original' }, bounceOptions: { format: 'flac', scope: 'mix' } },
+    kind: 'daw-bounce',
+    params: {
+      arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions,
+      arrangement: { title: 'Bounce original' },
+      bounceOptions: { format: 'flac', scope: 'mix' },
+    },
   });
   const events = await api('get', `/bounces/${jobId}/events`);
   expect(events.headers['content-type']).toMatch(/text\/event-stream/);
