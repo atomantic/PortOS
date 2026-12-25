@@ -52,6 +52,8 @@ vi.mock('../services/apiImageVideo.js', () => ({
     counts: { image: mockUnsortedItems.length, video: 0 }, cover: null }]),
 }));
 
+vi.mock('../services/apiApplePhotos.js', () => ({ getApplePhotosStatus: vi.fn(async () => ({ supported: false, run: null })) }));
+
 // ── Mock useSyncIntegrity ────────────────────────────────────────────────────
 const statusById = new Map([['col-1', 'in-parity'], ['col-2', 'diverged']]);
 vi.mock('../hooks/useSyncIntegrity', () => ({

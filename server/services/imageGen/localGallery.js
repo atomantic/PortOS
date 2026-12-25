@@ -33,7 +33,7 @@ export function assertGalleryFilename(filename, { pngOnly = false } = {}) {
 export { readImageSidecar };
 
 // Decoder safety is independent of the upload file-size policy.
-const MAX_GALLERY_UPLOAD_PIXELS = 96 * 1000 * 1000;
+export const MAX_GALLERY_UPLOAD_PIXELS = 96 * 1000 * 1000;
 
 /**
  * Persist user-uploaded image bytes (base64) into the gallery dir under

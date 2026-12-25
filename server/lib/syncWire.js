@@ -365,7 +365,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // `client/src/lib/mediaCollectionList.js`, exactly as it did before #3311.
       // If provenance ever needs to federate, it needs a schemaVersions bump —
       // do NOT simply stop stripping it here.
-      const { deleted: _d, deletedAt: _da, source: _source, primaryInstanceId: _primary, ...rest } = record;
+      const { deleted: _d, deletedAt: _da, source: _source, primaryInstanceId: _primary, photosAlbumKey: _photosAlbum, ...rest } = record;
       return { ...rest, ...sanitizeSoftDeleteFields(record) };
     }
     case 'author':

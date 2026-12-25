@@ -40,6 +40,9 @@ export const itemSchema = z.object({
 
 export const localizeSchema = z.object({ keys: z.array(z.string().min(1).max(limits.REF_MAX_LENGTH + 8)).max(limits.ITEMS_MAX).optional() });
 
+// The id Photos gives an album, passed back to it as one literal argument.
+export const applePhotosImportSchema = z.object({ albumId: z.string().min(1).max(256).refine((s) => !s.includes('\0')) });
+
 // GET /api/media/collections. Rows omit each collection's `items` unless `view=full`; `member=<kind>:<ref>`
 // (summary only) adds a per-row `hasMember` so a picker needn't download every item list.
 export const listQuerySchema = paginationQuerySchema.extend({

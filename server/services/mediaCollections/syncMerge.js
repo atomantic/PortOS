@@ -112,7 +112,10 @@ export async function mergeMediaCollectionsFromSync(remoteCollections, { source 
   let firstError = null;
   const outcomes = await mapWithConcurrency(remoteCollections, COLLECTION_WRITE_CONCURRENCY, (remote) => {
     const sanitized = sanitizeCollection(remote);
-    if (sanitized) delete sanitized.primaryInstanceId;
+    if (sanitized) {
+      delete sanitized.primaryInstanceId;
+      delete sanitized.photosAlbumKey;
+    }
     if (!sanitized) return false;
     return store().queueRecordWrite(sanitized.id, async () => {
       const local = await store().loadOne(sanitized.id);
