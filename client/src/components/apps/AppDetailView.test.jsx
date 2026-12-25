@@ -147,7 +147,7 @@ const TAB_CONTENT = {
   'pull-requests': 'No open pull requests or merge requests.',
   jira: 'JIRA Configuration',
   'launch-video': 'Launch videos',
-  processes: 'No PM2 processes found',
+  processes: 'No background processes (PM2) found',
   quality: 'Quality: not assessed',
   references: 'No reference repos configured.',
   submodules: 'No git submodules found in this repository.',
@@ -736,7 +736,7 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? scores.promise : Promise.resolve(APP)));
     const qualityReads = () => getApp.mock.calls.filter(([, options]) => options?.includeQuality).length;
     renderDetail('/apps/app-1/processes');
-    expect(await screen.findByText('No PM2 processes found')).toBeInTheDocument();
+    expect(await screen.findByText('No background processes (PM2) found')).toBeInTheDocument();
     expect(qualityReads()).toBe(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Quality' }));
