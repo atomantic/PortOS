@@ -70,9 +70,9 @@ export async function queueMindMediaDraft({ kind, backend = 'local', prompt, acc
   if (standalone && !policy.standalone && !creativePlay) throw deny('Standalone Mind drafts are off.');
   const rule = mindMediaRule(policy, kind, backend);
   if (rule === 'off') throw deny('This provider is off for Mind drafts.');
-  // Review-only defaults (Grok) also protect legacy stored values such as
-  // "allow". A proposal only opens editable text, never a renderer.
-  if (!creativePlay && (review || rule === 'review' || (rule === 'allow' && def.mindDefaultRule === 'review'))) {
+  // Review-first rules and explicit review requests open editable text in
+  // Review Hub without queuing a renderer.
+  if (!creativePlay && (review || rule === 'review')) {
     if (!standalone && (!accountId || !remoteId)) throw deny('The proposal has no approved source.');
     const { proposeMindRender } = await import('./mindRenderProposals.js');
     return proposeMindRender({ kind, backend, prompt, accountId, remoteId });

@@ -59,7 +59,7 @@ describe('PersistentMindWakeSignalsPanel', () => {
     await waitFor(() => expect(toggle).toBeChecked());
   });
 
-  it('opts in to one paid render kind without enabling another kind or Grok', async () => {
+  it('allows opting any provider into unattended rendering per kind without enabling other kinds', async () => {
     const user = userEvent.setup();
     api.getPersistentMindSignals.mockResolvedValue({
       ...response(),
@@ -67,8 +67,8 @@ describe('PersistentMindWakeSignalsPanel', () => {
       mediaBackends: [
         { kind: 'image', backend: 'fal', label: 'fal.ai', metered: true, available: true },
         { kind: 'video', backend: 'fal', label: 'fal.ai', metered: true, available: true },
-        { kind: 'video', backend: 'grok', label: 'Grok', metered: false, available: false, defaultRule: 'review' },
-        { kind: 'video', backend: 'runway', label: 'Runway', metered: true, available: false, defaultRule: 'suggest' },
+        { kind: 'video', backend: 'grok', label: 'Grok', metered: false, available: true, defaultRule: 'review' },
+        { kind: 'video', backend: 'runway', label: 'Runway', metered: true, available: true, defaultRule: 'suggest' },
       ],
     });
     renderPanel();
@@ -76,17 +76,22 @@ describe('PersistentMindWakeSignalsPanel', () => {
     expect(input).toHaveValue('suggest');
     const grok = screen.getByRole('combobox', { name: 'Grok video rule' });
     expect(grok).toHaveValue('review');
-    expect(grok.querySelector('option[value="allow"]')).toBeNull();
+    expect(grok.querySelector('option[value="allow"]')).toHaveTextContent('Allow unattended');
     await user.selectOptions(input, 'allow');
     expect(api.updateCosConfig).toHaveBeenCalledWith({
       persistentMindWakeSignals: { mediaPolicy: { video: { fal: 'allow' } } },
     }, { silent: true });
     expect(screen.getByRole('combobox', { name: 'fal.ai image rule' })).toHaveValue('suggest');
+    await user.selectOptions(grok, 'allow');
+    expect(api.updateCosConfig).toHaveBeenLastCalledWith({
+      persistentMindWakeSignals: { mediaPolicy: { video: { grok: 'allow' } } },
+    }, { silent: true });
     const runway = screen.getByRole('combobox', { name: 'Runway video rule' });
     expect(runway).toHaveValue('suggest');
-    await user.selectOptions(runway, 'review');
+    expect(runway.querySelector('option[value="allow"]')).toHaveTextContent('Allow unattended (paid)');
+    await user.selectOptions(runway, 'allow');
     expect(api.updateCosConfig).toHaveBeenLastCalledWith({
-      persistentMindWakeSignals: { mediaPolicy: { video: { runway: 'review' } } },
+      persistentMindWakeSignals: { mediaPolicy: { video: { runway: 'allow' } } },
     }, { silent: true });
   });
 

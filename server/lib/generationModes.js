@@ -16,12 +16,12 @@ const TEXT_OR_FRAME = Object.freeze(['text', 'image']);
 // One row per backend, ordered so each lane and the shared labels retain their
 // published order. Local and external participate only in the mode alphabets.
 const GENERATION_BACKENDS = Object.freeze([
-  { id: LOCAL, label: 'Local', hosted: false, mindDirectDraftKinds: Object.freeze(['image', 'video']), mindDefaultRule: 'allow' },
+  { id: LOCAL, label: 'Local', hosted: false, mindDefaultRule: 'allow' },
   { id: 'codex', label: 'Codex', image: true },
   { id: 'grok', label: 'Grok', image: true, video: true, conditionsOn: Object.freeze(['image']), enabledSetting: 'imageGen.grok.enabled', mindDefaultRule: 'review' },
   { id: 'agy', label: 'Agy', image: true },
   { id: EXTERNAL, label: 'External', hosted: false },
-  { id: 'fal', label: 'fal.ai', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'fal', metered: true, mindDirectDraftKinds: Object.freeze(['image', 'video']) },
+  { id: 'fal', label: 'fal.ai', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'fal', metered: true },
   { id: 'reactor', label: 'Reactor.inc', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'reactor', metered: true },
   { id: 'runway', label: 'Runway', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'runway', metered: true },
   // Only the render can check whether the PortOS Browser is signed in.
@@ -39,8 +39,8 @@ export const MEDIA_BACKEND_BILLING = Object.freeze(GENERATION_BACKENDS.map(({ id
   metered: metered === true,
 })));
 
-// Direct Mind dispatch is opt-in at the adapter and instance levels. Other text
-// renderers can only hand a prompt to the owner; registration never grants execution.
+// Unattended Mind dispatch is opt-in per backend and kind in Mind settings
+// (Local defaults to allow; Grok defaults to review; all others default to suggest).
 export const mediaBackendDefinition = id => GENERATION_BACKENDS.find(entry => entry.id === id);
 
 export const HOSTED_MEDIA_BACKENDS = Object.freeze(GENERATION_BACKENDS.filter(({ hosted }) => hosted !== false));

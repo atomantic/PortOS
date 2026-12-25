@@ -4,7 +4,7 @@ export default function MindMediaPolicyCard({ policy, backends, saving, onSave }
   return (
     <section aria-label="Mind render providers" className="space-y-3 rounded-xl border border-port-border bg-port-card p-3">
       <h3 className="text-sm font-semibold text-port-text">Render providers</h3>
-      <p className="text-xs text-port-text-muted">Media Gen providers appear here automatically. Proposals go to Review Hub and don’t spend credits. Unattended drafts require a supported route and go to Research. No provider fallback or automatic publishing.</p>
+      <p className="text-xs text-port-text-muted">Media Gen providers appear here automatically. Proposals go to Review Hub and don’t spend credits. Unattended drafts go to Research. No provider fallback or automatic publishing.</p>
       <div className="flex items-center justify-between gap-2 text-xs text-port-text">
         <span>Allow drafts outside saved X</span>
         <ToggleSwitch size="sm" ariaLabel="Allow drafts outside saved X" enabled={policy.standalone === true}
@@ -23,7 +23,7 @@ export default function MindMediaPolicyCard({ policy, backends, saving, onSave }
                   <option value="off">Off</option>
                   <option value="suggest">Explicit proposals only</option>
                   <option value="review">Review first</option>
-                  {available && <option value="allow">{metered ? 'Allow paid drafts' : 'Allow unattended'}</option>}
+                  {available && <option value="allow">{metered ? 'Allow unattended (paid)' : 'Allow unattended'}</option>}
                   {policy[kind]?.[backend] === 'allow' && !available && <option value="allow" disabled>Unattended unavailable</option>}
                   {policy[kind]?.[backend] === 'quota' && <option value="quota" disabled>No verified quota gate</option>}
                 </select>
