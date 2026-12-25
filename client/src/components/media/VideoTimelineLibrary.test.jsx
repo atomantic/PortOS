@@ -250,4 +250,43 @@ describe('Timeline clip library playback (#26655)', () => {
     act(() => playersRef.current.stopLibrary());
     expect(screen.getByRole('button', { name: 'Play Morning Walk' })).toBeVisible();
   });
+
+  it('uses the same bordered full-width Show more button on Clips and Stills tabs', () => {
+    const loadMore = vi.fn();
+    const { rerender } = render(
+      <VideoTimelineLibrary
+        library={{
+          libraryTab: 'clips', setLibraryTab: vi.fn(), collections: [], collectionId: '', addBed: vi.fn(), addClip: vi.fn(),
+          musicTracks: [], usedClipIds: new Set(), clipQuery: '', setClipQuery: vi.fn(),
+          clips: { items: [{ kind: 'video', data: takes[0] }], hasMore: true, total: 10, loading: false, loadMore },
+          imageQuery: '', stills: { items: [] }, musicStatus: { loadFailure: null, pending: false },
+        }}
+        playheadRef={{ current: 0 }}
+        playersRef={{ current: {} }}
+        total={10}
+      />,
+    );
+    const clipsMore = screen.getByRole('button', { name: 'Show more (9 remaining)' });
+    expect(clipsMore.className).toContain('w-full');
+    expect(clipsMore.className).toContain('border');
+    fireEvent.click(clipsMore);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <VideoTimelineLibrary
+        library={{
+          libraryTab: 'stills', setLibraryTab: vi.fn(), collections: [], collectionId: '', addBed: vi.fn(), addClip: vi.fn(),
+          musicTracks: [], usedClipIds: new Set(), clipQuery: '', setClipQuery: vi.fn(),
+          clips: { items: [] }, imageQuery: '',
+          stills: { items: [{ filename: 'still-1.png' }], hasMore: true, total: 10, loading: false, loadMore },
+          musicStatus: { loadFailure: null, pending: false },
+        }}
+        playheadRef={{ current: 0 }}
+        playersRef={{ current: {} }}
+        total={10}
+      />,
+    );
+    const stillsMore = screen.getByRole('button', { name: 'Show more (9 remaining)' });
+    expect(stillsMore.className).toBe(clipsMore.className);
+  });
 });

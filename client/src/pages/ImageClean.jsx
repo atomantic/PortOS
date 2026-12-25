@@ -504,25 +504,31 @@ export default function ImageClean() {
                 <span className="text-sm font-medium text-white">Diffusion sub-mode</span>
               </div>
               {/* Sub-mode selector — GPU FLUX round-trip (hardware-gated) vs CPU resize-squeeze. */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => changeDiffusionMode('gpu')}
-                  disabled={busy || !regen?.available}
-                  className={`text-left p-3 rounded-lg border transition-colors ${
-                    diffusionMode === 'gpu'
-                      ? 'border-port-accent bg-port-accent/10'
-                      : 'border-port-border hover:border-port-accent/50'
-                  } ${!regen?.available ? 'opacity-40 cursor-not-allowed' : ''}`}
-                >
-                  <span className="flex items-center gap-2 text-sm text-white"><Zap size={14} /> GPU FLUX round-trip</span>
-                  <span className="block text-xs text-gray-500 mt-1">
-                    {regen?.available
-                      ? `Higher reliability. Model: ${regen.modelId || 'local FLUX'}. GPU-serialized (queued).`
-                    : (regen?.reason || 'No local FLUX runner installed.')}
-                  </span>
-                </button>
-                {!regen?.available && <Link to="/models/media" className="inline-flex min-h-11 items-center text-sm text-port-accent underline">Set up a model</Link>}
+              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${!regen?.available ? 'items-start' : ''}`}>
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={() => changeDiffusionMode('gpu')}
+                    disabled={busy || !regen?.available}
+                    className={`w-full flex-1 text-left p-3 rounded-lg border transition-colors ${
+                      diffusionMode === 'gpu'
+                        ? 'border-port-accent bg-port-accent/10'
+                        : 'border-port-border hover:border-port-accent/50'
+                    } ${!regen?.available ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  >
+                    <span className="flex items-center gap-2 text-sm text-port-text"><Zap size={14} /> GPU FLUX round-trip</span>
+                    <span className="block text-xs text-port-text-muted mt-1">
+                      {regen?.available
+                        ? `Higher reliability. Model: ${regen.modelId || 'local FLUX'}. GPU-serialized (queued).`
+                        : (regen?.reason || 'No local FLUX runner installed.')}
+                    </span>
+                  </button>
+                  {!regen?.available && (
+                    <Link to="/models/media" className="self-start inline-flex min-h-11 items-center text-sm text-port-accent underline">
+                      Set up a model
+                    </Link>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => changeDiffusionMode('cpu')}
@@ -533,8 +539,8 @@ export default function ImageClean() {
                       : 'border-port-border hover:border-port-accent/50'
                   }`}
                 >
-                  <span className="flex items-center gap-2 text-sm text-white"><Cpu size={14} /> CPU resize-squeeze</span>
-                  <span className="block text-xs text-gray-500 mt-1">
+                  <span className="flex items-center gap-2 text-sm text-port-text"><Cpu size={14} /> CPU resize-squeeze</span>
+                  <span className="block text-xs text-port-text-muted mt-1">
                     Always available, synchronous, no GPU. Downscale→upscale round-trip that shifts SynthID&apos;s
                     resolution-dependent carriers. Best-effort and detector-dependent — never guaranteed removal.
                   </span>

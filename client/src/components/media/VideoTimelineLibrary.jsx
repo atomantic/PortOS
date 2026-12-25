@@ -16,6 +16,8 @@ const LIBRARY_TABS = [
   { id: 'audio', label: 'Audio', icon: Music },
 ];
 
+const SHOW_MORE_BTN_CLASS = 'mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50';
+
 
 // One clip or song of the library plays at a time, and never together with the cut: `playersRef` holds the stop
 // function of each side ({ stopCut, stopLibrary }), so neither has to render the other.
@@ -210,7 +212,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
               </div>
             )}
             {clips.hasMore && !clips.error && (
-              <button type="button" onClick={clips.loadMore} disabled={clips.loading} className="min-h-[44px] text-port-accent disabled:opacity-50">
+              <button type="button" onClick={clips.loadMore} disabled={clips.loading} className={SHOW_MORE_BTN_CLASS}>
                 Show more ({clips.total - clips.items.length} remaining)
               </button>
             )}
@@ -235,7 +237,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
                 {stills.loading ? 'Loading images…' : collectionId ? emptyCollection('images', imageQuery) : imageQuery.trim() ? 'No images match your search.' : 'No images. Generate some on the Image page.'}
               </div>
             )}
-            {stills.hasMore && !stills.error && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
+            {stills.hasMore && !stills.error && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className={SHOW_MORE_BTN_CLASS}>Show more ({stills.total - stills.items.length} remaining)</button>}
           </>
         )}
 
