@@ -98,7 +98,7 @@ export async function recordDecision(type, reason, context = {}) {
     const decision = collapse
       ? { ...prev, count: (prev.count || 1) + 1, lastTimestamp: timestamp, context }
       : {
-          id: `dec-${Date.now().toString(36)}-${Math.random().toString(36).substr(2, 4)}`,
+          id: `dec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           type,
           reason,
           context,

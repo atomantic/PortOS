@@ -265,6 +265,41 @@ describe('decisionLog.js', () => {
       expect(savedData.stats.totalDecisions).toBe(1);
       expect(savedData.stats.byType[DECISION_TYPES.TASK_SKIPPED]).toBe(1);
     });
+
+    it('should format decision IDs with base-36 timestamp and 4-char random suffix', async () => {
+      readJSONFile.mockResolvedValue(makeDecisionData());
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.123456789);
+      try {
+        const result = await recordDecision(DECISION_TYPES.TASK_SELECTED, 'Deterministic ID', {});
+        const expectedTs = (1_700_000_000_000).toString(36);
+        const expectedSuffix = (0.123456789).toString(36).slice(2, 6);
+        expect(expectedSuffix).toHaveLength(4);
+        expect(result.id).toBe(`dec-${expectedTs}-${expectedSuffix}`);
+      } finally {
+        randomSpy.mockRestore();
+        nowSpy.mockRestore();
+      }
+    });
+
+    it('should handle short and zero Math.random() values when generating decision IDs', async () => {
+      readJSONFile.mockResolvedValue(makeDecisionData());
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      const randomSpy = vi.spyOn(Math, 'random')
+        .mockReturnValueOnce(0.5)
+        .mockReturnValueOnce(0);
+      try {
+        const expectedTs = (1_700_000_000_000).toString(36);
+        const shortResult = await recordDecision(DECISION_TYPES.TASK_SELECTED, 'Short suffix', {});
+        expect(shortResult.id).toBe(`dec-${expectedTs}-i`);
+
+        const zeroResult = await recordDecision(DECISION_TYPES.IDLE, 'Zero random', {});
+        expect(zeroResult.id).toBe(`dec-${expectedTs}-`);
+      } finally {
+        randomSpy.mockRestore();
+        nowSpy.mockRestore();
+      }
+    });
   });
 
   describe('getDecisionSummary', () => {
