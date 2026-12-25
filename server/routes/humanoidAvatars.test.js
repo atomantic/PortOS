@@ -13,7 +13,7 @@ const mockService = {
   getHumanoidAvatarGlbPath: vi.fn(),
 };
 
-vi.mock('../services/avatars/humanoidAvatarService.js', () => mockService);
+vi.mock('../services/humanoidAvatars/humanoidAvatarService.js', () => mockService);
 
 const { default: humanoidAvatarsRouter } = await import('./humanoidAvatars.js');
 

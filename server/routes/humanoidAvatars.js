@@ -13,14 +13,14 @@ import {
   FOOTWEAR_STYLES,
   HAIR_STYLES,
   TOP_OUTFITS,
-} from '../lib/avatars/humanoidAvatarSpec.js';
+} from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import {
   attachHumanoidAvatarCastBodySchema,
   createHumanoidAvatarBodySchema,
   instructHumanoidAvatarBodySchema,
   listHumanoidAvatarsQuerySchema,
   updateHumanoidAvatarBodySchema,
-} from '../lib/avatars/humanoidAvatarValidation.js';
+} from '../lib/humanoidAvatars/humanoidAvatarValidation.js';
 import {
   attachHumanoidAvatarToCast,
   createHumanoidAvatar,
@@ -29,7 +29,7 @@ import {
   getHumanoidAvatarGlbPath,
   listHumanoidAvatars,
   updateHumanoidAvatar,
-} from '../services/avatars/humanoidAvatarService.js';
+} from '../services/humanoidAvatars/humanoidAvatarService.js';
 
 const router = Router();
 

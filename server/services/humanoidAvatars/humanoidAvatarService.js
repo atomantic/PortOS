@@ -18,8 +18,8 @@ import {
   mergeAvatarSpec,
   normalizeAvatarSpec,
   parseAvatarInstructions,
-} from '../../lib/avatars/humanoidAvatarSpec.js';
-import { buildHumanoidAvatarGlb } from '../../lib/avatars/proceduralHumanoidGlb.js';
+} from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/proceduralHumanoidGlb.js';
 import { uploadIngredientMediaFile } from '../catalog/catalogMedia.js';
 
 const AVATAR_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;

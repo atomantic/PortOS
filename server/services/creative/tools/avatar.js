@@ -32,7 +32,7 @@ export const AVATAR_TOOLS = [
       },
     },
     execute: async ({ avatarId, instructions, spec, castIngredientId, attachToCast }) => {
-      const { createHumanoidAvatar, updateHumanoidAvatar } = await import('../../avatars/humanoidAvatarService.js');
+      const { createHumanoidAvatar, updateHumanoidAvatar } = await import('../../humanoidAvatars/humanoidAvatarService.js');
       return avatarId
         ? updateHumanoidAvatar(avatarId, { instructions, spec, castIngredientId, attachToCast })
         : createHumanoidAvatar({ instructions, spec, castIngredientId, attachToCast });
@@ -52,7 +52,7 @@ export const AVATAR_TOOLS = [
       },
     },
     execute: async ({ castIngredientId } = {}) => {
-      const { listHumanoidAvatars } = await import('../../avatars/humanoidAvatarService.js');
+      const { listHumanoidAvatars } = await import('../../humanoidAvatars/humanoidAvatarService.js');
       return listHumanoidAvatars({ castIngredientId });
     },
   },
