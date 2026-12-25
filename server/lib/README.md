@@ -28,6 +28,8 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `data/` | Structured static data used by shared server modules, including the local model catalog. |
 | `acp/` | Agent Client Protocol message parsing and session-event helpers. |
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
+| `apps/` | Open vs. operator read-access projections for `GET /api/apps`. |
+| `brain/` | Brain capture, daily-log, conversation-copy, idea-matching, and question helpers. |
 | `browser/` | Pure SSRF hop and peer-address verification for PortOS Browser pinned navigation. Orchestration lives in `server/services/browser/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
 | `codeAnimation/` | Code Animation request schemas, presets, production projects, films, portable packages, deterministic sound, acceptance and worker containment contracts, benchmark task ids, creative-provider cost classes, and the policy a run must enforce. Orchestration lives in `server/services/codeAnimation/`. |
@@ -72,6 +74,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `promptStageCallSites.generated.json` | Generated `stageKey -> [server source paths]` index of every prompt stage `server/` names by literal key (plus interpolated-prefix stages like `pipeline-panel-${id}`). Regenerate with `node scripts/generate-prompt-stage-call-sites.js`; `scripts/generate-prompt-stage-call-sites.test.js` fails on drift. Never hand-edit. |
 | `agentGuard/` | `agentGuardEnv(baseEnv?)` + `AGENT_GUARD_BIN` — env patch that prepends a guarded `pm2` shim (`bin/pm2`) to a spawned AI agent's PATH so a confused `--dangerously-skip-permissions` agent can't `pm2 kill` / `pm2 delete all` the shared daemon (which would down every app, incl. PortOS). Blocked-subcommand list mirrors `validatePm2Command` in `commandSecurity.js`. POSIX-only (no-op on Windows). |
 | `db/` | Boot DDL for the PostgreSQL schema, split per domain (#2832). `db/schema/index.js` re-exports each module's statement array and composes the two ordered lists `ensureSchemaImpl()` runs on every boot (`buildUpgradeDdl()` then `buildCatalogDdl()`). **Statement order is load-bearing** — append inside the domain module and leave the composer order alone. See `db/schema/README.md` for the module catalog. |
+| `productionRules/` | Reusable house rules, take reasons, and production-rule validation schemas. |
 | `projectReview/` | Director review records (findings, decisions, settling) and request schemas for Request review on Film and Music Video projects. Orchestration lives in `server/services/projectReview/`. |
 | `projectBundles/` | Bounded project archive validation, staging, verified publication and portability reports. |
 | `backup/` | Backup state, snapshot identity, and interrupted-run settlement. |
@@ -90,6 +93,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `requestAdmission/` | In-memory request queues with bounded concurrency, priority aging, and caller-owned admission policy. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
+| `settings/` | Open vs. operator read-access projections for `GET /api/settings`. |
 | `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress, plus the offline Python runtime's environment, probe and virtualenv path helpers. |
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
