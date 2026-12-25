@@ -232,10 +232,11 @@ function titleCardAlpha(card, t) {
  * width: it starts `slidePct` percent to the side it comes from (negative for
  * `left`) and eases out (cubic) to its resting place over `slideSec`, at most
  * half the window. Both windows slide in; nothing slides out. 0 for a card that
- * does not slide, outside its windows, and once the slide is done.
+ * does not slide, outside its windows, and once the slide is done. `up` (Film
+ * shot text) rises from below: a positive fraction of the frame HEIGHT.
  */
 function titleCardSlide(card, t) {
-  if (!card || !card.enabled || (card.slideIn !== 'left' && card.slideIn !== 'right')) return 0;
+  if (!card || !card.enabled || !['left', 'right', 'up'].includes(card.slideIn)) return 0;
   const distance = Math.min(100, Math.max(0, Number(card.slidePct) || 0)) / 100;
   const inWindow = (startSec, endSec) => {
     if (!(t >= startSec) || !(t < endSec)) return null;
@@ -261,6 +262,9 @@ function titleCardSlide(card, t) {
  * wider than its zone shrinks as a whole, so the card never runs off frame.
  * These are resting positions: the slide (titleCardSlide) moves the drawn block
  * and is not in them. `measure(text, font)` returns a width in pixels. Pure.
+ * Film shot text (lib/film/shotText.js) also uses the `plain` look (no outline,
+ * a soft shadow), the top and middle positions and `metaScale`, which sizes the
+ * lines under the title.
  */
 function titleCardLayout(card, { width, height, measure }) {
   const stacks = {
@@ -305,10 +309,10 @@ function titleCardLayout(card, { width, height, measure }) {
   const insetX = Math.max(72 * unit, width * 0.06);
   const insetY = Math.max(72 * unit, height * 0.07);
   const position = card.position || 'lower-left';
-  const centered = position === 'center' || position === 'lower-center';
+  const centered = position.endsWith('center');
   const portrait = height > width;
   // The mtv plate's padding (and its bar) sit inside the safe insets too.
-  const base = { title: mtv ? 42 : 50, lead: 46, meta: mtv ? 32 : 36 };
+  const base = { title: mtv ? 42 : 50, lead: 46, meta: (mtv ? 32 : 36) * (card.metaScale || 1) };
   const padX = mtv ? 26 * unit * scale : 0;
   const padY = mtv ? 16 * unit * scale : 0;
   const bar = mtv ? 9 * unit * scale : 0;
@@ -322,7 +326,7 @@ function titleCardLayout(card, { width, height, measure }) {
   const lineH = (row) => row.px * (row.role === 'meta' ? 1.3 : 1.18);
   const blockH = sized.reduce((sum, row) => sum + lineH(row), 0);
   let top;
-  if (position === 'center') top = (height - blockH) / 2;
+  if (position === 'center' || position.startsWith('middle')) top = (height - blockH) / 2;
   else if (position.startsWith('upper')) top = insetY + padY;
   else top = height - insetY - padY - blockH;
   const align = centered ? 'center' : position.endsWith('right') ? 'right' : 'left';
@@ -333,7 +337,7 @@ function titleCardLayout(card, { width, height, measure }) {
     y += lineH(row);
     // The baseline sits a little above the line box's foot, leaving room for descenders.
     out.push({ text: row.text, font: fontOf(row, row.px), px: row.px, x, y: y - row.px * (row.role === 'meta' ? 0.3 : 0.24), align,
-      outline: mtv ? 0 : Math.max(2, row.px * (row.role === 'meta' ? 0.12 : 0.15)), fill: row.role === 'title' ? titleFill : color });
+      outline: mtv || card.style === 'plain' ? 0 : Math.max(2, row.px * (row.role === 'meta' ? 0.12 : 0.15)), fill: row.role === 'title' ? titleFill : color });
   }
   return out;
 }
@@ -348,7 +352,7 @@ export function drawTitleCard(ctx, card, t, { width, height }) {
   ctx.save();
   // The whole block (plate, bar and text) slides as one. A card at rest makes the calls it always made.
   const slide = titleCardSlide(card, t);
-  if (slide) ctx.translate(slide * width, 0);
+  if (slide) ctx.translate(card.slideIn === 'up' ? 0 : slide * width, card.slideIn === 'up' ? slide * height : 0);
   ctx.globalAlpha = alpha;
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
@@ -377,6 +381,11 @@ export function drawTitleCard(ctx, card, t, { width, height }) {
   }
   for (const line of lines) {
     ctx.font = line.font;
+    if (card.style === 'plain') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+      ctx.shadowBlur = line.px * 0.3;
+      ctx.shadowOffsetY = line.px * 0.03;
+    }
     const characters = card.typeOnSec > 0 ? Array.from(line.text) : null;
     const count = characters ? Math.floor(characters.length * Math.min(1, (t - card.startSec) / card.typeOnSec)) : 0;
     if (characters && !count) continue;
@@ -426,20 +435,22 @@ export const _titleCardTestHooks = Object.freeze({ titleCardAlpha, titleCardSlid
  * `fonts` maps a bundled family (TITLE_CARD_FONT_FACES) to its data URL; each is
  * registered with `document.fonts` up front and loads only when the card uses it.
  * `untilSec` (song seconds) stops the card being drawn from that time on, for a
- * page that plays past the end of the song.
+ * page that plays past the end of the song. `designSource` defines `titleDesigns`, `titleDesignFonts` and
+ * `paintTitleDesign` (lib/film/title/titleDesign.js) for shot cards that carry a `design` index into them.
  */
 // A background page can defer document.fonts.load until Chrome's resource
 // timeout (minutes). After this, the frame draws with the fallback and later
 // frames do not wait again. A timed-out face stays on the fallback for this page.
 const TITLE_CARD_FONT_WAIT_MS = 2000;
 
-export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = null, shotCards = [] } = {}) {
+export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = null, shotCards = [], designSource = '' } = {}) {
   const faces = Object.entries(fonts).filter(([family, src]) => typeof family === 'string' && /^data:font\/woff2;base64,[a-z0-9+/=]+$/i.test(src));
   return `(() => {
   ${titleCardAlpha.toString()}
   ${titleCardSlide.toString()}
   ${titleCardLayout.toString()}
   ${drawTitleCard.toString()}
+  ${designSource}
   if (typeof FontFace === 'function' && document.fonts && document.fonts.add) {
     for (const [family, src] of ${JSON.stringify(faces).replace(/</g, '\\u003c')}) {
       try { document.fonts.add(new FontFace(family, 'url(' + src + ')', { weight: '100 900' })); } catch { /* the stack's fallback draws instead */ }
@@ -486,7 +497,7 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
     if (fallbackFonts.has(card.font)) card = { ...card, font: 'sans' };
     const fontChoice = card.font;
     const { width, height } = frame();
-    const wanted = titleCardLayout(card, { width, height, measure: () => 0 }).map((line) => line.font);
+    const wanted = card.design != null ? titleDesignFonts : titleCardLayout(card, { width, height, measure: () => 0 }).map((line) => line.font);
     const pending = [];
     for (const font of wanted) {
       if (!fonts.has(font)) {
@@ -531,6 +542,10 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
       + (over ? ';right:auto;bottom:auto;background:transparent;overflow:visible' : '');
     topLayer(over);
     const ctx = canvas.getContext('2d');
+    if (card.design != null) {
+      paintTitleDesign(ctx, titleDesigns[card.design], { title: card.title, subtitle: card.extra, t: t - card.startSec, durationSec: card.endSec - card.startSec, width, height });
+      return;
+    }
     ctx.clearRect(0, 0, width, height);
     drawTitleCard(ctx, card, t, { width, height });
   };

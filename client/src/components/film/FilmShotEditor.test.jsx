@@ -21,7 +21,7 @@ const saved = (review) => ({ name: 'Still', filename: 'door.png', src: '/data/im
 
 function renderEditor(choices, props = {}) {
   return render(<FilmShotEditor shot={shot} scenes={[shot]} choices={choices} shortfalls={new Map()}
-    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditText={vi.fn()} onSave={vi.fn()} {...props} />);
+    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} {...props} />);
 }
 
 describe('FilmShotEditor default take (#24803)', () => {
@@ -72,7 +72,7 @@ it('keeps asking why about the take just rejected after the next take comes on s
   const onReview = vi.fn();
   const still = saved(null);
   const editor = (choices) => <FilmShotEditor shot={shot} scenes={[shot]} choices={choices} shortfalls={new Map()} onReview={onReview}
-    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditText={vi.fn()} onSave={vi.fn()} />;
+    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />;
   const { rerender } = render(editor([still, secondStill]));
   fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
   expect(onReview).toHaveBeenLastCalledWith(still, 'rejected');
@@ -312,15 +312,9 @@ it('inspects the exact pinned source frame outside the cut and returns to film t
   expect(screen.queryByText(/Inspecting source time/)).not.toBeInTheDocument();
 });
 
-it('adds customizable type-on text as a shot effect', () => {
-  const onPatchFinishing = vi.fn();
-  renderEditor([saved(null)], { onPatchFinishing });
-  fireEvent.click(screen.getByRole('button', { name: 'Add text effect' }));
-  fireEvent.change(screen.getByLabelText('Text', { exact: true }), { target: { value: 'A memory' } });
-  fireEvent.change(screen.getByLabelText('Font'), { target: { value: 'mono' } });
-  fireEvent.change(screen.getByLabelText('Entrance', { exact: true }), { target: { value: 'type' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Apply text' }));
-  expect(onPatchFinishing).toHaveBeenCalledWith(shot.sceneId, {
-    textEffect: { text: 'A memory', font: 'mono', entrance: 'type', size: 70, entranceSec: 0.8, position: 'lower-left' },
-  });
+it('opens the Text panel for the shot', () => {
+  const onOpenText = vi.fn();
+  renderEditor([saved(null)], { onOpenText });
+  fireEvent.click(screen.getByRole('button', { name: 'Add text to shot' }));
+  expect(onOpenText).toHaveBeenCalledOnce();
 });

@@ -67,11 +67,23 @@ the clip timing makes the shot as long as the clip, with the same choice.
 
 ### Shot text and credits
 
-In the **Shot editor**, choose **Add text effect** for a title, location, or
-other line over the picture. Set the text, font, size, and position, then choose
-**Fade in**, **Slide in**, or **Type on**. The entrance starts at the shot's
-in point. Text stays on screen until the cut. The Stage and prepared MP4 cut
-show the effect.
+Open the **Text** panel, or choose **Add text** in the Timeline toolbar, the
+**Shots** menu or the shot editor. Type a title and an optional second line, and
+set when they start and end within the shot. The panel plays them over the
+shot's picture, and the Stage and the prepared MP4 cut show the same.
+
+**Designed by AI** asks the default model to design the title as film title
+sequences are designed. Write a direction, such as "thin serif letters drift
+into focus, hold, then burn away", and press **Design title**. **See what is
+sent** shows the exact request. The answer is a small drawing program, checked
+in an isolated browser before it is saved. **Change this version** revises the
+design in words. Up to six versions stay, and tapping one shows it. The words
+and the timing stay editable without another request.
+
+**Simple style** has a font, look, size, color, nine places, an arrival (fade,
+rise, slide, type on or at once) and an exit. Switching between the two keeps
+the designs. A film bundle from someone else arrives with its designs switched
+off, because a design is code.
 
 In **Shots**, open **More shot actions** and choose **Add credits card** to
 append a timed credits shot. Use the same layouts, credit blocks, social

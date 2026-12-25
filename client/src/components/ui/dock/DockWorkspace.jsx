@@ -123,6 +123,12 @@ export default function DockWorkspace({
     if (pane) focusGroup(document.getElementById(tabPanelId(idPrefix, pane.activeTab)));
   }, [allPanes, isMobile, idPrefix]);
 
+  // The panel on a phone's screen is the open tab in the layout too: a panel that draws only while its tab is open stayed empty here.
+  const showMobilePanel = (panelId) => {
+    setMobilePanelId(panelId);
+    onLayoutChange((prev) => focusDockPanel(prev, panelId));
+  };
+
   const rects = useMemo(
     () => computeDockRects(layout, effectiveSize, { gap, headerSize, railSize }),
     [layout, effectiveSize, gap, headerSize, railSize],
@@ -365,7 +371,7 @@ export default function DockWorkspace({
             mobileCompact={false}
             tabs={mobileTabs}
             activeTab={mobilePanelId}
-            onChange={setMobilePanelId}
+            onChange={showMobilePanel}
             ariaLabel={`${ariaLabel} panels`}
             controlsIdPrefix={mobileIdPrefix}
             />

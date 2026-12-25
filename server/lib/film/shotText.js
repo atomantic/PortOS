@@ -1,32 +1,117 @@
 /** Normalize timed Film shot text and map it to the shared title-card painter. */
-import { TITLE_CARD_DEFAULTS, TITLE_CARD_FONTS, TITLE_CARD_LIMITS, TITLE_CARD_POSITIONS } from '../musicVideo/musicVideoTitleCard.js';
+import {
+  TITLE_CARD_DEFAULTS, TITLE_CARD_FONTS, TITLE_CARD_LIMITS, TITLE_CARD_POSITIONS,
+} from '../musicVideo/musicVideoTitleCard.js';
+import { activeTitleVersion, normalizeTitleDesign } from './title/titleDesign.js';
 
-export const SHOT_TEXT_ENTRANCES = ['fade', 'slide', 'type'];
-export const SHOT_TEXT_DEFAULTS = { font: 'sans', position: 'lower-left', entrance: 'fade', size: 70, entranceSec: 0.8 };
+// How the text arrives and leaves. `cut` shows or hides it at once.
+export const SHOT_TEXT_ENTRANCES = ['fade', 'slide', 'type', 'rise', 'cut'];
+export const SHOT_TEXT_EXITS = ['cut', 'fade'];
+export const SHOT_TEXT_STYLES = ['outline', 'plain', 'plate'];
+// The frame as a grid, row by row.
+export const SHOT_TEXT_POSITIONS = [
+  'upper-left', 'upper-center', 'upper-right',
+  'middle-left', 'center', 'middle-right',
+  'lower-left', 'lower-center', 'lower-right',
+];
+export const SHOT_TEXT_LIMITS = { textMax: TITLE_CARD_LIMITS.textMax, sizeMin: TITLE_CARD_LIMITS.sizeMin, sizeMax: 400, secMin: 0.1, secMax: 3, windowMin: 0.1, startMax: 3600 };
+export const SHOT_TEXT_DEFAULTS = {
+  font: 'sans', position: 'lower-left', entrance: 'fade', size: 70, entranceSec: 0.8,
+  subtitle: '', startSec: 0, endSec: null, exit: 'cut', exitSec: 0.8, style: 'outline', color: TITLE_CARD_DEFAULTS.color,
+};
 
+const LINE_UNDER_TITLE = 0.7;
+const cleanLine = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+const pick = (list, value, fallback) => (list.includes(value) ? value : fallback);
+const clamp = (value, min, max, fallback) => (Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback);
+
+/**
+ * A shot's text from any input, null without a first line. The fields added after the first version (`subtitle`, the
+ * `startSec`/`endSec` window counted from the shot's in point, the exit, `style`, `color`) are kept only when they
+ * differ from SHOT_TEXT_DEFAULTS, so text that uses none of them stays readable by older peers (shotTextIsTimedEra).
+ * `design` is an agent-designed title that draws the same words over the same window (title/titleDesign.js).
+ */
 export function normalizeShotText(input) {
-  const text = typeof input?.text === 'string' ? input.text.replace(/\s+/g, ' ').trim() : '';
-  if (!text || text.length > TITLE_CARD_LIMITS.textMax) return null;
-  const { font, position, entrance, entranceSec, size } = input;
+  const D = SHOT_TEXT_DEFAULTS;
+  const L = SHOT_TEXT_LIMITS;
+  const text = cleanLine(input?.text);
+  if (!text || text.length > L.textMax) return null;
+  const subtitle = cleanLine(input.subtitle).slice(0, L.textMax);
+  const startSec = clamp(input.startSec, 0, L.startMax, 0);
+  const endSec = Number.isFinite(input.endSec) ? Math.max(startSec + L.windowMin, Math.min(L.startMax + L.windowMin, input.endSec)) : null;
+  const exit = pick(SHOT_TEXT_EXITS, input.exit, D.exit);
+  const style = pick(SHOT_TEXT_STYLES, input.style, D.style);
+  const design = normalizeTitleDesign(input.design);
+  const color = typeof input.color === 'string' && /^#[0-9a-f]{6}$/i.test(input.color) ? input.color.toLowerCase() : D.color;
   return {
     text,
-    font: TITLE_CARD_FONTS.includes(font) ? font : SHOT_TEXT_DEFAULTS.font,
-    position: TITLE_CARD_POSITIONS.includes(position) ? position : SHOT_TEXT_DEFAULTS.position,
-    entrance: SHOT_TEXT_ENTRANCES.includes(entrance) ? entrance : SHOT_TEXT_DEFAULTS.entrance,
-    entranceSec: Number.isFinite(entranceSec) ? Math.max(0.1, Math.min(3, entranceSec)) : SHOT_TEXT_DEFAULTS.entranceSec,
-    size: Number.isInteger(size) ? Math.max(TITLE_CARD_LIMITS.sizeMin, Math.min(TITLE_CARD_LIMITS.sizeMax, size)) : SHOT_TEXT_DEFAULTS.size,
+    font: pick(TITLE_CARD_FONTS, input.font, D.font),
+    position: pick(SHOT_TEXT_POSITIONS, input.position, D.position),
+    entrance: pick(SHOT_TEXT_ENTRANCES, input.entrance, D.entrance),
+    entranceSec: clamp(input.entranceSec, L.secMin, L.secMax, D.entranceSec),
+    size: Number.isInteger(input.size) ? clamp(input.size, L.sizeMin, L.sizeMax) : D.size,
+    ...(subtitle ? { subtitle } : {}),
+    ...(startSec > 0 ? { startSec } : {}),
+    ...(endSec !== null ? { endSec } : {}),
+    ...(exit !== D.exit ? { exit, exitSec: clamp(input.exitSec, L.secMin, L.secMax, D.exitSec) } : {}),
+    ...(style !== D.style ? { style } : {}),
+    ...(color !== D.color ? { color } : {}),
+    ...(design ? { design } : {}),
   };
 }
 
+/** The text as a prepared cut carries it: only the design version that draws, none while the simple style shows. */
+export function shotTextForCut(effect) {
+  const version = activeTitleVersion(effect?.design);
+  if (!effect?.design) return effect;
+  const { design: _design, ...words } = effect;
+  return version ? { ...words, design: { active: version.id, versions: [version] } } : words;
+}
+
+const TIMED_ERA_FIELDS = ['subtitle', 'startSec', 'endSec', 'exit', 'exitSec', 'style', 'color', 'design'];
+
+/** True when the text uses something a build with only the first version of shot text would drop or replace. */
+export const shotTextIsTimedEra = (effect) => TIMED_ERA_FIELDS.some((field) => effect?.[field] != null)
+  || ['rise', 'cut'].includes(effect?.entrance)
+  || (typeof effect?.position === 'string' && !TITLE_CARD_POSITIONS.includes(effect.position))
+  || effect?.size > TITLE_CARD_LIMITS.sizeMax;
+
+/** Where the text shows on the film clock for a shot at `startSec`-`endSec`. Null when it would start after the shot ends. */
+export function shotTextWindow(effect, startSec, endSec) {
+  const from = startSec + (effect.startSec ?? 0);
+  const to = effect.endSec == null ? endSec : Math.min(endSec, startSec + effect.endSec);
+  return to > from ? { startSec: from, endSec: to } : null;
+}
+
+/** The title card that paints the text over its shot, or null when nothing of it shows. */
 export function shotTextCard(effect, startSec, endSec) {
-  const seconds = Math.min(effect.entranceSec, (endSec - startSec) / 2);
+  const window = shotTextWindow(effect, startSec, endSec);
+  if (!window) return null;
+  const { entrance } = effect;
+  const color = effect.color ?? SHOT_TEXT_DEFAULTS.color;
+  const seconds = Math.min(effect.entranceSec, (window.endSec - window.startSec) / 2);
+  const version = activeTitleVersion(effect.design);
+  // A design times its own arrival and exit; `designCode` tells the page to draw with it.
+  if (version) return { ...TITLE_CARD_DEFAULTS, ...window, title: effect.text, extra: effect.subtitle ?? '', quoteTitle: false, fadeSec: 0, fadeOutSec: 0, designCode: version.code };
   return {
-    ...TITLE_CARD_DEFAULTS, title: effect.text, quoteTitle: false, startSec, endSec,
-    font: effect.font, position: effect.position, size: effect.size,
-    fadeSec: effect.entrance === 'type' ? 0 : seconds,
-    fadeOutSec: 0,
-    slideIn: effect.entrance === 'slide' ? 'left' : 'none',
+    ...TITLE_CARD_DEFAULTS, ...window, title: effect.text, extra: effect.subtitle ?? '', quoteTitle: false,
+    font: effect.font, position: effect.position, size: effect.size, metaScale: LINE_UNDER_TITLE,
+    style: effect.style === 'plate' ? 'mtv' : effect.style ?? SHOT_TEXT_DEFAULTS.style,
+    color, titleColor: color, accentColor: color,
+    fadeSec: entrance === 'type' || entrance === 'cut' ? 0 : seconds,
+    fadeOutSec: effect.exit === 'fade' ? effect.exitSec ?? SHOT_TEXT_DEFAULTS.exitSec : 0,
+    slideIn: { slide: 'left', rise: 'up' }[entrance] ?? 'none',
     slideSec: seconds, slidePct: 6,
-    typeOnSec: effect.entrance === 'type' ? seconds : 0,
+    typeOnSec: entrance === 'type' ? seconds : 0,
   };
+}
+
+/**
+ * The text of the two halves of a shot split `firstSec` in, as `[first, second]`. Text that starts in the second half
+ * moves there with its time; any other text stays with the first half.
+ */
+export function splitShotText(effect, firstSec) {
+  if (!effect || !((effect.startSec ?? 0) >= firstSec)) return [effect, undefined];
+  const shift = (sec) => Math.round((sec - firstSec) * 1000) / 1000;
+  return [undefined, { ...effect, startSec: shift(effect.startSec), ...(effect.endSec == null ? {} : { endSec: shift(effect.endSec) }) }];
 }

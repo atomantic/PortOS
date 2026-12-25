@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from '../../lib/musicVideo/musicVideoTitleCard.js';
+import { TITLE_DESIGN_FONTS, TITLE_DESIGN_PAINTER_SOURCE, titleDesignExpression } from '../../lib/film/title/titleDesign.js';
 
 const TITLE_CARD_FONTS_DIR = join(import.meta.dirname, 'titleCardFonts');
 
@@ -27,5 +28,27 @@ function titleCardFontSources() {
   return cached;
 }
 
-/** titleCardRuntimeSource with the bundled faces registered; `options` are its own (`untilSec`). */
-export const titleCardRuntime = (card, options = {}) => titleCardRuntimeSource(card, { ...options, fonts: titleCardFontSources() });
+// A page that draws lyrics declares these two itself. The finishing pass that paints Film shot text is a bare page, so its runtime brings them.
+let lyricFaces = null;
+function lyricFontSources() {
+  const dir = join(import.meta.dirname, 'documentTemplates', 'shared', 'fonts');
+  lyricFaces ??= Object.fromEntries([['MV Archivo', 'archivo-variable.woff2'], ['MV Mono', 'ibm-plex-mono-500.woff2']].map(([family, file]) => [
+    family, `data:font/woff2;base64,${readFileSync(pathWithin(dir, file)).toString('base64')}`,
+  ]));
+  return lyricFaces;
+}
+
+// Generated title code reaches the page as static source: its CSP has no eval, and a syntax error fails the page loudly.
+const designSource = (codes) => (codes.length ? `${TITLE_DESIGN_PAINTER_SOURCE}
+  const titleDesignFonts = ${JSON.stringify(TITLE_DESIGN_FONTS.map(({ family }) => `700 40px "${family}"`))};
+  const titleDesigns = [${codes.map(titleDesignExpression).join(',\n')}];` : '');
+
+/** titleCardRuntimeSource with the bundled faces registered; `options` are its own (`untilSec`, `shotCards`). */
+export const titleCardRuntime = (card, { shotCards = [], ...options } = {}) => {
+  const codes = [];
+  const cards = shotCards.map(({ designCode, ...shotCard }) => (designCode ? { ...shotCard, design: codes.push(designCode) - 1 } : shotCard));
+  return titleCardRuntimeSource(card, {
+    ...options, shotCards: cards, designSource: designSource(codes),
+    fonts: cards.length ? { ...titleCardFontSources(), ...lyricFontSources() } : titleCardFontSources(),
+  });
+};

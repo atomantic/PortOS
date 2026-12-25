@@ -1,5 +1,7 @@
 /** The lowest Writers Room wire version that can represent a draft's Film soundtrack or finishing, read from what they hold. */
 
+import { shotTextIsTimedEra } from '../shotText.js';
+
 // A new track field, role, or shot finishing field gets a line here with its `writersRoomWorks` bump, or an older peer's edit erases it on merge (#25325).
 const TAKE_ERA_FIELDS = ['takes', 'fullEndSec', 'origin', 'durationSec', 'generation'];
 const CUE_ERA_FIELDS = ['id', 'anchorShotId', 'anchorAtSec', 'endSec'];
@@ -24,10 +26,10 @@ function trackWireVersion(track) {
 export const soundtrackWireVersion = (soundtrack) => Math.max(1, ...(Array.isArray(soundtrack?.tracks)
   ? soundtrack.tracks.filter(Boolean).map(trackWireVersion) : []));
 
-// Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text. Non-objects hold neither.
+// Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text, and before v10 its second line, timing, exit, style and design. Non-objects hold neither.
 function finishingShotVersion(shot) {
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) return 1;
-  if (shot.textEffect != null) return 9;
+  if (shot.textEffect != null) return shotTextIsTimedEra(shot.textEffect) ? 10 : 9;
   return shot.clipVolume > 1 ? 8 : 1;
 }
 

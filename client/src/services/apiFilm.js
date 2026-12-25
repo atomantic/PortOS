@@ -137,3 +137,10 @@ export const readElevenLabsAccount = (id, options = {}) => request(`/writers-roo
 // One paid read of exactly `text` → a take, as `readFilmLine` returns. Binds nothing.
 export const readFilmLineWithElevenLabs = (id, { text, voiceId, modelId }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/film/elevenlabs/read`, { method: 'POST', body: JSON.stringify({ text, voiceId, modelId }), ...options });
+
+// Titles an agent designs over a shot (server/lib/film/title/titleDesignValidation.js).
+const titleDesignPath = (id, draftId) => `/writers-room/works/${enc(id)}/versions/${enc(draftId)}/title-design`;
+export const listFilmTitleDesigns = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/title-designs`, options);
+export const previewFilmTitleDesign = (id, draftId, input, options = {}) => request(`${titleDesignPath(id, draftId)}/preview`, { method: 'POST', body: JSON.stringify(input), ...options });
+export const startFilmTitleDesign = (id, draftId, input, options = {}) => request(titleDesignPath(id, draftId), { method: 'POST', body: JSON.stringify(input), ...options });
+export const dismissFilmTitleDesign = (id, draftId, shotId, options = {}) => request(`${titleDesignPath(id, draftId)}/dismiss`, { method: 'POST', body: JSON.stringify({ shotId }), ...options });

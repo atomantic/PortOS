@@ -337,6 +337,14 @@ export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, 
   return draft.soundtrack;
 }
 
+async function storeFinishing(workId, manifest, draft) {
+  manifest.updatedAt = nowIso();
+  await saveManifest(workId, manifest);
+  announceWorkChanged(workId, draft.id, 'finishing');
+  shotsSaved(workId, draft);
+  return draft.finishing;
+}
+
 /**
  * Replace one draft version's Film finishing state (project-wide film look and frame, per-shot
  * film looks, cut transitions, wipes, cut handovers, in-shot glitches and camera assignments,
@@ -369,11 +377,24 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
       // Camera setups (#25113) are stored only once a draft has one, so drafts without them stay byte-identical.
       ...(cleanedCameras ? { cameras: cleanedCameras } : {}),
     };
-    manifest.updatedAt = nowIso();
-    await saveManifest(workId, manifest);
-    announceWorkChanged(workId, draftId, 'finishing');
-    shotsSaved(workId, draft);
-    return draft.finishing;
+    return storeFinishing(workId, manifest, draft);
+  });
+}
+
+/**
+ * Change one shot's finishing in place for work the server finishes itself (a designed title), after whatever the editor
+ * saved meanwhile. `change(entry)` gets the shot's current finishing, null when it has none.
+ */
+export function updateDraftShotFinishing(workId, draftId, shotId, change) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    const { filmLook = null, shots = {} } = draft.finishing ?? {};
+    const { [shotId]: entry = null, ...others } = shots;
+    const cleaned = cleanShotFinishing(change(entry));
+    draft.finishing = { ...draft.finishing, revision: randomUUID(), filmLook, shots: { ...others, ...(cleaned ? { [shotId]: cleaned } : {}) } };
+    return storeFinishing(workId, manifest, draft);
   });
 }
 

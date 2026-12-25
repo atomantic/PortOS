@@ -8,8 +8,7 @@ import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
 import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import {
-  Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap,
-} from '../../icons';
+  Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Type, Users, Zap } from '../../icons';
 
 const FILM_PANEL_META = [
   { id: 'shots', title: 'Shots', icon: List },
@@ -20,6 +19,7 @@ const FILM_PANEL_META = [
   { id: 'camera', title: 'Camera', icon: Camera },
   { id: 'blocking', title: 'Blocking', icon: Box },
   { id: 'effects', title: 'Effects', icon: Zap },
+  { id: 'text', title: 'Text', icon: Type },
   { id: 'look', title: 'Film Look', icon: Aperture },
   { id: 'cast', title: 'Cast', icon: Users },
   { id: 'guide', title: 'Guide', icon: BookOpen },

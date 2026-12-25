@@ -1,6 +1,5 @@
 // Slide-over Film Shot Studio drawer unifying visual take picking, live cut-window offset scrubbing, timing/speed/reverse, and comparison.
 
-import FilmShotTextControls from './FilmShotTextControls.jsx';
 import { useRef, useState } from 'react';
 import { formatDurationSec, formatTimecode } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
@@ -221,7 +220,7 @@ function continuityBlock({ stable }, dirty) {
 }
 
 export default function FilmShotEditor({
-  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, busy, frameAspect,
   continuity = null, shotLength = null,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
@@ -406,11 +405,6 @@ export default function FilmShotEditor({
               />
             )}
 
-            {onPatchFinishing && (
-              <FilmShotTextControls value={savedFinishing?.textEffect} disabled={busy}
-                onChange={(textEffect) => onPatchFinishing(shot.sceneId, { textEffect })} />
-            )}
-
             {preview?.video && !preview.file && preview.filename && onTrimTake && (
               <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
                 <summary className="cursor-pointer text-xs font-medium text-port-text">Trim clip into a new take</summary>
@@ -469,7 +463,8 @@ export default function FilmShotEditor({
                   onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
                   Try local files
                 </FilePickerButton>
-                <button type="button" className="port-studio-btn" onClick={onEditText} disabled={busy}>Edit shot text</button>
+                <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
+                {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
                 {startFromPrevious && (
                   <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
                     {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}

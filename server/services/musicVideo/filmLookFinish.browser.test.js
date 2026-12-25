@@ -146,4 +146,23 @@ describe.skipIf(!canRun)('film look finishing pass with real Chrome and ffmpeg',
     expect(cardBox(early).count).toBeGreaterThan(300);
     expectSameBox(cardBox(late), cardBox(early));
   }, 120000);
+
+  it('burns a shot\'s designed title into its own window of a film with no look', async () => {
+    await mkdir(PATHS.data, { recursive: true });
+    const path = join(PATHS.data, 'designed-title.mp4');
+    barField(ffmpeg, path, 0.5);
+    const code = `function render(ctx, env) {
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'bottom'; ctx.font = '700 ' + 200 * env.u + 'px ' + env.fonts.sans;
+      ctx.fillText(env.title, env.safe.x, env.safe.y + env.safe.h);
+    }`;
+    const textEffect = { text: 'Harbor', font: 'sans', position: 'center', entrance: 'fade', size: 70, entranceSec: 0.8, startSec: 0.125, endSec: 0.375, design: { active: 'a', versions: [{ id: 'a', code }] } };
+    const finished = await applyFilmLookFinish({ project: { scenes: [{ startSec: 0, endSec: 0.5, textEffect }] }, path, jobId: 'job-designed-title', useGpu: false, workers: 1 })
+      .catch((error) => (error?.code === 'COMPOSITION_BROWSER_CODEC' && !process.env.PORTOS_REQUIRE_BROWSER_SUITES ? error.code : Promise.reject(error)));
+    if (finished === 'COMPOSITION_BROWSER_CODEC') return;
+    expect(finished).toBe(true);
+    const drawn = [1, 5, 10].map((n) => cardBox(yuvFrame(ffmpeg, path, n)).count);
+    expect(drawn[0]).toBe(0);
+    expect(drawn[1]).toBeGreaterThan(300);
+    expect(drawn[2]).toBe(0);
+  }, 120000);
 });
