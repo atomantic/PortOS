@@ -201,6 +201,17 @@ export const FIXTURE_OWNERS = [
     'server/lib/pythonLockProfiles.test.js',
     'server/lib/pythonSetup.install.test.js',
   ]),
+  // Optional npm runtime manifests, lockfiles, and SDK templates live under server/runtimes/.
+  // No static import reaches them; route PR edits to the lockfile and install-hook security guards
+  // while keeping DEPENDENCY_MANIFEST_RE scoped to root/server/client.
+  {
+    re: /^server\/runtimes\/.+/,
+    dir: 'server/runtimes',
+    tests: [
+      'scripts/trusted-rebuilds.test.js',
+      'server/services/messageBridges/bridgeSdk.test.js',
+    ],
+  },
   // Pip pins consumed only by an explicit Install/Repair (`setup-image-video.sh`,
   // and the FLUX.3 and lyric-alignment locks read by flux3Runtime.js and
   // lyricForcedAlign.js). The installer-contract tests exercise those installers.
