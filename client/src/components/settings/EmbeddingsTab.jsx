@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
+import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import { RefreshCw, AlertTriangle, Check, Database, X } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import toast from '../ui/Toast';
@@ -181,7 +182,7 @@ export default function EmbeddingsTab() {
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-gray-400">
+      <p className="text-sm text-port-text-muted">
         Vector embeddings power semantic search across the creative catalog (Characters, Ideas,
         Scenes, …) and the memory system (Brain, Chief of Staff retrieval). PortOS expects
         768-dimensional vectors; pick a 768-dim model below or your saves will be rejected.
@@ -200,7 +201,7 @@ export default function EmbeddingsTab() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       {/* Provider picker */}
       <div className="space-y-2">
-        <label htmlFor="embeddings-provider" className="block text-sm font-medium text-gray-300">
+        <label htmlFor="embeddings-provider" className="block text-sm font-medium text-port-text">
           Provider
         </label>
         <select
@@ -212,13 +213,13 @@ export default function EmbeddingsTab() {
             // Clear model when provider changes so we don't carry a foreign-provider name.
             if (next !== saved.provider) set('model', '');
           }}
-          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white"
+          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text"
         >
           {PROVIDERS.map((p) => (
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-port-text-muted">
           {PROVIDERS.find((p) => p.id === provider)?.description}
         </p>
       </div>
@@ -227,14 +228,14 @@ export default function EmbeddingsTab() {
       {provider !== 'none' && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label htmlFor="embeddings-model" className="block text-sm font-medium text-gray-300">
+            <label htmlFor="embeddings-model" className="block text-sm font-medium text-port-text">
               Model
             </label>
             <button
               type="button"
               onClick={refreshModels}
               disabled={modelsLoading}
-              className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-200 disabled:opacity-50"
+              className="port-btn port-btn-secondary flex items-center gap-1 px-2 py-1 text-xs disabled:opacity-50"
             >
               <RefreshCw size={12} className={modelsLoading ? 'animate-spin' : ''} />
               Refresh
@@ -246,7 +247,7 @@ export default function EmbeddingsTab() {
             value={model}
             onChange={(e) => set('model', e.target.value)}
             placeholder="nomic-embed-text"
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text"
           />
           <datalist id="embeddings-model-options">
             {candidateModels.map((m) => (
@@ -257,17 +258,17 @@ export default function EmbeddingsTab() {
             <ListLoadError what="installed models" error={modelsLoadError} onRetry={refreshModels} retrying={modelsLoading} />
           )}
           {candidateModels.length === 0 && !modelsLoading && !modelsLoadError && (
-            <div className="flex items-start gap-2 text-xs text-amber-400">
+            <div className="flex items-start gap-2 text-xs text-port-warning">
               <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
               <span>
                 No installed embedding models detected on {provider}. Install one in{' '}
-                <Link to="/models/llms?source=recommended" className="underline hover:text-amber-300">LLMs</Link>
-                {' '}(e.g. <code className="text-amber-300">nomic-embed-text</code> on Ollama).
+                <Link to="/models/llms?source=recommended" className="underline hover:decoration-2">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>
+                {' '}(e.g. <code className="text-port-warning">nomic-embed-text</code> on Ollama).
               </span>
             </div>
           )}
           {(models[provider] || []).length > 0 && !EMBEDDING_HINT_RE.test(model) && model && (
-            <div className="flex items-start gap-2 text-xs text-amber-400">
+            <div className="flex items-start gap-2 text-xs text-port-warning">
               <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
               <span>
                 <code>{model}</code> doesn't look like an embedding model. Embeddings must be
@@ -280,8 +281,8 @@ export default function EmbeddingsTab() {
       </div>
 
       <div className="space-y-2 border-t border-port-border pt-4">
-        <h2 className="text-sm font-medium text-gray-300">Catalog backfill</h2>
-        <p className="text-xs text-gray-500" data-testid="embedding-coverage">
+        <h2 className="text-sm font-medium text-port-text">Catalog backfill</h2>
+        <p className="text-xs text-port-text-muted" data-testid="embedding-coverage">
           {stats
             ? `${stats.withEmbeddings} of ${stats.total} catalog ingredients embedded`
             : 'Catalog embedding coverage unavailable'}
@@ -291,7 +292,7 @@ export default function EmbeddingsTab() {
             type="button"
             onClick={() => runBackfill(false)}
             disabled={provider === 'none' || saved.provider === 'none' || dirty || !!backfill}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-port-card border border-port-border hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm rounded"
+            className="port-btn port-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Database size={14} />
             Embed missing
@@ -300,7 +301,7 @@ export default function EmbeddingsTab() {
             type="button"
             onClick={() => runBackfill(true)}
             disabled={provider === 'none' || saved.provider === 'none' || dirty || !!backfill}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-port-card border border-port-border hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm rounded"
+            className="port-btn port-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw size={14} />
             Re-embed stale / all
@@ -309,7 +310,7 @@ export default function EmbeddingsTab() {
             <button
               type="button"
               onClick={() => { cancelRef.current = true; }}
-              className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-300 hover:text-white"
+              className="port-btn port-btn-secondary flex items-center gap-1 px-3 py-1.5 text-sm"
             >
               <X size={14} />
               Cancel
@@ -317,12 +318,12 @@ export default function EmbeddingsTab() {
           )}
         </div>
         {backfill && (
-          <p className="text-xs text-gray-400" role="status">
+          <p className="text-xs text-port-text-muted" role="status">
             Embedding… {backfill.embedded} embedded{backfill.failed ? `, ${backfill.failed} failed` : ''}
           </p>
         )}
         {(provider === 'none' || dirty) && (
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-port-text-muted">
             {dirty ? 'Save your changes before backfilling.' : 'Pick a provider and save to enable backfill.'}
           </p>
         )}
@@ -343,7 +344,7 @@ export default function EmbeddingsTab() {
           )}
         </button>
         {!dirty && (
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-port-text-muted">
             Saved: {saved.provider === 'none' ? 'Disabled' : `${saved.provider}${saved.model ? ` · ${saved.model}` : ''}`}
           </span>
         )}

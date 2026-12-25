@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import { Link } from '../../lib/router/index.js';
+import { PROVIDERS_PAGE_PATH } from '../../../../server/lib/navManifest.js';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
@@ -88,7 +89,7 @@ export default function ProviderFallbacks() {
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
-      <p className="text-sm text-gray-400">
+      <p className="text-sm text-port-text-muted">
         When a run fails or its provider is unavailable, PortOS tries the next preset in this list after the one that
         failed, wrapping from the last back to the first. The same preset can appear several times with different
         models. With an empty list, each preset&apos;s own fallback setting applies.
@@ -103,7 +104,7 @@ export default function ProviderFallbacks() {
       />
 
       {entries.length === 0 && (
-        <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-400">
+        <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-port-text-muted">
           <ListOrdered size={20} aria-hidden="true" className="mx-auto mb-2" />
           No fallback list yet.
         </div>
@@ -133,9 +134,9 @@ export default function ProviderFallbacks() {
               </div>
               <div className="ml-auto flex gap-1">
                 <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}
-                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
+                  className="port-btn port-btn-secondary inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === entries.length - 1} onClick={() => move(i, 1)}
-                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
+                  className="port-btn port-btn-secondary inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => update(entries.filter((_, at) => at !== i))}
                   className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
               </div>
@@ -146,13 +147,13 @@ export default function ProviderFallbacks() {
 
       {!providers.length && (
         <p className="text-sm text-port-text-muted">
-          A step needs an enabled provider. <Link to="/ai" className="text-port-accent hover:underline">Open Providers</Link>
+          A step needs an enabled provider. <Link to={PROVIDERS_PAGE_PATH} className="text-port-accent hover:underline">Open Providers</Link>
         </p>
       )}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={add} disabled={!providers.length}
-          className="inline-flex items-center gap-1.5 rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:text-white disabled:opacity-50">
+          className="port-btn port-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-sm disabled:opacity-50">
           <Plus size={14} aria-hidden="true" /> Add step
         </button>
         <button type="button" onClick={save} disabled={!dirty || saving}

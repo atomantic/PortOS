@@ -7,8 +7,8 @@ Customizable AI prompts for all backend AI operations with file-based storage an
 1. **Prompt Stages**: Define different prompts for different AI tasks (detection, analysis, etc.)
 2. **Variables**: Reusable content blocks (personas, formats, constraints)
 3. **Per-Stage Provider Config**: Each stage can use different AI providers/models
-4. **Web UI**: Edit prompts, variables, and preview rendered output
-5. **Template Syntax**: `{{variable}}`, `{{#condition}}...{{/condition}}`, arrays
+4. **Web UI**: Edit prompt stages and reusable variables, and preview compiled output
+5. **Template Syntax**: `{{variable}}`, `{{#condition}}...{{/condition}}`, `{{^condition}}...{{/condition}}`, arrays
 
 ## Directory Structure
 
@@ -30,17 +30,18 @@ Templates use Mustache-like syntax:
 
 - `{{variable}}` - Simple variable substitution
 - `{{#condition}}...{{/condition}}` - Conditional blocks
+- `{{^condition}}...{{/condition}}` - Inverted conditional blocks
 - `{{#array}}...{{/array}}` - Array iteration
 
 ## Deleting stages
 
-PortOS refuses to delete a stage that ships with the app or that the server's code names. The editor shows which, and what uses it, before you confirm. Endpoint details are in [the API reference](../API.md) and the API Explorer.
+`DELETE /api/prompts/:stage` refuses to delete a stage that ships with the app or that the server's code names (`400 SYSTEM_STAGE_PROTECTED`) unless `?force=true` is passed. In the Prompt Manager UI, the confirmation dialog warns which features and source files reference the stage and force-deletes it if you confirm (which breaks the feature that calls it). Endpoint details are in [the API reference](../API.md) and the API Explorer.
 
 ## UI
 
 - `/prompts` opens Stages by default. Use the Variables tab to open its editor.
-- Live preview with test variables
-- Insert variable references
+- **Preview** compiles the selected stage's last saved template with its configured saved variables — save template edits first for them to appear in the preview. Pass `testData` to `POST /api/prompts/:stage/preview` when previewing with custom inputs.
+- Edit `{{variable}}` references directly in the template editor; **Variables Used** displays the stage's configured variable keys.
 
 To see what an agent's assembled prompt costs, use `npm run measure:agent-prompt` ([development scripts](../internal/DEVELOPMENT_SCRIPTS.md#agent-prompt-measurement)).
 
