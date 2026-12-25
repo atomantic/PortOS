@@ -1,5 +1,5 @@
 import { Link } from '../../../lib/router/index.js';
-import { ArrowRight, Brain, GraduationCap } from '../../icons';
+import { ArrowRight, Brain } from '../../icons';
 import { DRILL_LABELS } from './constants';
 import BrowseCatalogLink from './BrowseCatalogLink';
 import { CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
@@ -11,7 +11,7 @@ export default function PostDrillsSidebar({
 }) {
   const {
     enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills, llmProviderId, moduleAllowed,
-    hasAnyDrills, showLearnSetup, showExecutiveControlOptIn,
+    hasAnyDrills, showExecutiveControlOptIn,
   } = drillCatalog;
   const lastThree = (recentSessions || []).slice(-3).reverse();
   return (
@@ -121,27 +121,6 @@ export default function PostDrillsSidebar({
               <ArrowRight size={12} />
             </Link>
           </div>
-        </div>
-      )}
-
-      {/* Learn Cards cold-start setup prompt — shown only when Learn is enabled
-          in session composition and zero decks are confirmed. */}
-      {showLearnSetup && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-2">
-          <div className="flex items-center gap-2">
-            <GraduationCap size={14} className="text-teal-400 shrink-0" />
-            <h3 className="text-sm font-medium text-port-text-muted">Learn Cards</h3>
-          </div>
-          <p className="text-xs text-port-text-muted">
-            No decks yet. Pick a starter deck or add custom cards to start spaced recall.
-          </p>
-          <Link
-            to="/post/learn"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-port-accent hover:underline"
-          >
-            Set up Learn Cards
-            <ArrowRight size={14} />
-          </Link>
         </div>
       )}
 

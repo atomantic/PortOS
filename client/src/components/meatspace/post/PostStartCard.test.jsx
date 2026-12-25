@@ -88,4 +88,27 @@ describe('PostStartCard CTA hierarchy', () => {
     fireEvent.click(trainBtn);
     expect(setMode).toHaveBeenCalledWith('train');
   });
+
+  it('places the Test / Train toggle and mode description above the primary CTA and session buttons', () => {
+    renderCard({ mode: 'test' });
+
+    const group = screen.getByRole('group', { name: 'Session mode' });
+    const description = screen.getByText('Test mode: timed drills with scoring. Saved to history.');
+    const primaryBtn = screen.getByRole('button', { name: /Recommended: Dual N-Back/ });
+    const quickBtn = screen.getByRole('button', { name: /Quick 5 Min/ });
+    const fullBtn = screen.getByRole('button', { name: 'Full Test' });
+
+    expect(group.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(description.compareDocumentPosition(primaryBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(primaryBtn.compareDocumentPosition(quickBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(quickBtn.compareDocumentPosition(fullBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('updates mode description and hides Conditions when switched to train mode', () => {
+    renderCard({ mode: 'train' });
+
+    expect(screen.getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Training mode: immediate feedback, hints on wrong answers. Not scored.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conditions/ })).not.toBeInTheDocument();
+  });
 });

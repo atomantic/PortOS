@@ -24,6 +24,7 @@ import {
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
 import { getLearnMetrics } from './meatspacePostLearn.js';
+import { getMorseDifficultySummary } from './meatspacePostMorse.js';
 import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePostReview.js';
 import {
   computeUnifiedStreak,
@@ -546,12 +547,17 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   // schedule, Learn decks) degrade to null when unreadable rather than crashing
   // the rest of the progress snapshot.
   const clockOptions = { now: atDate, timezone };
-  const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
+  const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory, clockOptions),
     getPowersProgress(postHistory, clockOptions),
     getAppliedNumeracyProgress(postHistory),
     getMathLaddersProgress(postHistory, clockOptions),
     getCognitiveProgress(postHistory, clockOptions),
+    // Null, not default rung, when the Morse store cannot be read; the rest of the page still loads.
+    getMorseDifficultySummary().catch((error) => {
+      console.log(`⚠️ POST progress: Morse progress unavailable (${error?.message || error})`);
+      return null;
+    }),
     // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
     getMemoryItems().catch((error) => {
       console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
@@ -624,6 +630,7 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
       },
       mathLadders: mathLaddersProgress,
       cognitive: cognitiveProgress,
+      morse: morseProgress,
       memoryItems: memoryAvailable
         ? memoryItems.map(it => ({
           id: it.id,

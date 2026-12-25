@@ -1295,7 +1295,13 @@ describe('PostSessionLauncher — POST section discoverability', () => {
       },
     });
     await waitFor(() => expect(screen.getByRole('link', { name: /Set up Learn Cards/ })).toBeInTheDocument());
-    expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy();
+    expect(container.querySelectorAll('a[href="/post/learn"]')).toHaveLength(1);
+    const learnSection = screen.getByRole('region', { name: 'Learn Cards setup' });
+    const fullTestBtn = screen.getByRole('button', { name: 'Full Test' });
+    expect(fullTestBtn.compareDocumentPosition(learnSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Primary column places the Learn setup strip directly below PostStartCard, before the sidebar drill lists.
+    const mathHeading = screen.getByRole('heading', { name: 'Mental Math' });
+    expect(learnSection.compareDocumentPosition(mathHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Learn stays out of composed sessions until due cards exist.
     fireEvent.click(screen.getByText('Full Test'));
