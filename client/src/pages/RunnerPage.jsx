@@ -43,6 +43,7 @@ export function RunnerPage() {
   const selection = defaultModelSelection(defaultModel);
   const [screenshots, setScreenshots] = useState([]);
   const [continueContext, setContinueContext] = useState(null);
+  const [showAllCommands, setShowAllCommands] = useState(false);
   const outputRef = useRef(null);
   const continueWorkspaceRef = useRef(location.state?.continueFrom?.workspacePath ?? null);
   // A resume runs on the resumed run's provider and model unless the user picks
@@ -276,7 +277,7 @@ export function RunnerPage() {
       <div className="space-y-6">
 
       {/* Continuation Context Banner */}
-      {continueContext && (
+      {mode === 'ai' && continueContext && (
         <ContinuationBanner
           context={continueContext}
           instructions={instructions}
@@ -290,17 +291,23 @@ export function RunnerPage() {
       {/* Mode Toggle */}
       <div className="flex gap-2">
         <button
+          type="button"
           onClick={() => setMode('ai')}
-          className={`px-4 py-2 rounded-lg transition-colors ${
-            mode === 'ai' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-400 hover:text-white'
+          disabled={running}
+          aria-pressed={mode === 'ai'}
+          className={`px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+            mode === 'ai' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-port-text-muted hover:text-port-text'
           }`}
         >
           AI Assistant
         </button>
         <button
+          type="button"
           onClick={() => setMode('command')}
-          className={`px-4 py-2 rounded-lg transition-colors ${
-            mode === 'command' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-400 hover:text-white'
+          disabled={running}
+          aria-pressed={mode === 'command'}
+          className={`px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+            mode === 'command' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-port-text-muted hover:text-port-text'
           }`}
         >
           Shell Command
@@ -318,8 +325,11 @@ export function RunnerPage() {
             aria-label="Workspace"
             value={selectedAppId}
             onChange={(e) => setSelectedAppId(e.target.value)}
-            className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
+            className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm"
           >
+            {appsState === 'loading' && (
+              <option value="" disabled>Loading workspaces…</option>
+            )}
             {appsState === 'ready' && apps.length === 0 && (
               <option value="">No workspaces found</option>
             )}
@@ -396,7 +406,7 @@ export function RunnerPage() {
             aria-label="AI prompt"
             placeholder="Describe what you want the AI to do..."
             rows={3}
-            className="flex-1 px-3 sm:px-4 py-3 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden resize-none text-sm sm:text-base"
+            className="flex-1 px-3 sm:px-4 py-3 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden resize-none text-base sm:text-sm"
           />
           {running ? (
             <button
@@ -425,7 +435,7 @@ export function RunnerPage() {
               onKeyDown={(e) => e.key === 'Enter' && !running && handleRunCommand()}
               aria-label="Command to run"
               placeholder="Enter command (e.g., npm run build)"
-              className="flex-1 px-3 sm:px-4 py-3 bg-port-bg border border-port-border rounded-lg text-white font-mono focus:border-port-accent focus:outline-hidden text-sm sm:text-base"
+              className="flex-1 px-3 sm:px-4 py-3 bg-port-bg border border-port-border rounded-lg text-port-text font-mono focus:border-port-accent focus:outline-hidden text-base sm:text-sm"
             />
             {running ? (
               <button
@@ -448,10 +458,27 @@ export function RunnerPage() {
             <ListLoadError what="allowed commands" error={allowedCommandsError} onRetry={retryAllowedCommands} />
           )}
           {allowedCommandsState === 'ready' && (
-            <div className="text-xs text-gray-500 break-words">
-              {allowedCommands.length === 0
-                ? 'No allowed commands configured'
-                : `Allowed: ${allowedCommands.slice(0, 10).join(', ')}${allowedCommands.length > 10 ? `, +${allowedCommands.length - 10} more` : ''}`}
+            <div className="text-xs text-port-text-subtle break-words">
+              {allowedCommands.length === 0 ? (
+                'No allowed commands configured'
+              ) : (
+                <>
+                  {`Allowed: ${(showAllCommands ? allowedCommands : allowedCommands.slice(0, 10)).join(', ')}`}
+                  {allowedCommands.length > 10 && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCommands(prev => !prev)}
+                        aria-expanded={showAllCommands}
+                        className="text-port-accent hover:underline"
+                      >
+                        {showAllCommands ? 'Show fewer' : `+${allowedCommands.length - 10} more`}
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
             </div>
           )}
         </>
@@ -459,16 +486,20 @@ export function RunnerPage() {
 
       {/* Output */}
       <div className="space-y-1">
-        <div className="text-xs text-gray-500">Output:</div>
+        <div className="text-xs text-port-text-subtle">Output:</div>
         <div
           ref={outputRef}
           data-scroll-restore="off"
           className="bg-port-bg border border-port-border rounded-lg p-3 sm:p-4 h-64 sm:h-80 overflow-auto font-mono text-xs sm:text-sm"
         >
           {output ? (
-            <pre className="text-gray-300 whitespace-pre-wrap break-all">{output}</pre>
+            <pre className="text-port-text whitespace-pre-wrap break-all">{output}</pre>
+          ) : running ? (
+            <div role="status" className="text-port-text-muted">
+              {mode === 'ai' ? 'Running AI task…' : 'Running command…'}
+            </div>
           ) : (
-            <div className="text-gray-500">Output will appear here...</div>
+            <div className="text-port-text-subtle">Output will appear here...</div>
           )}
         </div>
       </div>
