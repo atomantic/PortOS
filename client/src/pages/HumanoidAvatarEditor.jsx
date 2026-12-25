@@ -103,6 +103,7 @@ export default function HumanoidAvatarEditor() {
   const [selectedId, setSelectedId] = useState(null);
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
+  const [backend, setBackend] = useState('auto');
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
   const [lastFeedback, setLastFeedback] = useState('');
@@ -125,7 +126,7 @@ export default function HumanoidAvatarEditor() {
         getHumanoidAvatarPresets({ silent: true }),
         listHumanoidAvatars({}, { silent: true }),
       ]);
-      const castRes = await listCatalogIngredients({ type: 'character', limit: 100, silent: true });
+      const castRes = await listCatalogIngredients({ type: 'character', limit: 100, silent: true }).catch(() => null);
       setPresetsData(presetsRes);
       const loadedAvatars = listRes?.avatars || [];
       setCastList(castRes?.items || castRes?.ingredients || []);
@@ -136,7 +137,8 @@ export default function HumanoidAvatarEditor() {
         replaceDraft(loadedAvatars[0].spec);
       } else if (presetsRes?.presets?.length) {
         // Seed a first avatar from the first preset so the user lands on a live 3D character.
-        const created = await createHumanoidAvatar({ spec: presetsRes.presets[0].spec }, { silent: true });
+        const initialPreset = presetsRes.presets.find((p) => p.spec?.style === 'realistic') || presetsRes.presets[0];
+        const created = await createHumanoidAvatar({ spec: initialPreset.spec, backend: 'auto' }, { silent: true });
         setAvatars([created.avatar]);
         selectedIdRef.current = created.avatar.id;
         setSelectedId(created.avatar.id);
@@ -202,7 +204,7 @@ export default function HumanoidAvatarEditor() {
     const specToSave = overrideSpec || draftSpec;
     setBusy(true);
     try {
-      const res = await updateHumanoidAvatar(avatarId, { spec: specToSave }, { silent: true });
+      const res = await updateHumanoidAvatar(avatarId, { spec: specToSave, backend }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, specToSave, res.avatar.spec);
       toast.success(isMetaHuman ? 'Saved avatar details' : 'Rebuilt rigged humanoid GLB');
@@ -216,7 +218,7 @@ export default function HumanoidAvatarEditor() {
   const handleCreateNew = async (presetSpec = null) => {
     setBusy(true);
     try {
-      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData?.defaultSpec || {} }, { silent: true });
+      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData?.defaultSpec || {}, backend }, { silent: true });
       setAvatars((prev) => [res.avatar, ...prev]);
       selectAvatar(res.avatar);
       toast.success(`Created ${res.avatar.spec.name}`);
@@ -289,7 +291,7 @@ export default function HumanoidAvatarEditor() {
     try {
       // Send the current draft with the instruction so unsaved slider or color
       // edits are kept and the instruction is applied on top of them.
-      const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt }, { silent: true });
+      const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt, backend }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, submitted, res.avatar.spec);
       setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
@@ -720,6 +722,23 @@ export default function HumanoidAvatarEditor() {
                 </div>
               </div>
             </div>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] text-gray-400">Body backend</span>
+              <select
+                aria-label="Body backend"
+                value={backend}
+                onChange={(e) => {
+                  setBackend(e.target.value);
+                  setDirty(true);
+                }}
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+              >
+                <option value="auto">Auto (MHR realistic / Procedural stylized)</option>
+                <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
+                <option value="procedural">Procedural (MIT)</option>
+              </select>
+            </label>
 
             {/* Section tabs */}
             <div className="flex gap-1 border-b border-port-border pb-2">

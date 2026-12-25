@@ -99,7 +99,7 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => {
       expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
         'avatar-test1',
-        { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie' },
+        { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie', backend: 'auto' },
         { silent: true },
       );
     });

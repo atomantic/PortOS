@@ -58,9 +58,9 @@ function withModelUrl(record) {
   };
 }
 
-async function buildAndPersist(record, { dataDir = defaultAvatarsDir(), backend = 'auto' } = {}) {
+async function buildAndPersist(record, { dataDir = defaultAvatarsDir(), backend = 'auto', mhrAssetsDir, allowDownload } = {}) {
   const chosenBackend = AVATAR_BACKENDS.includes(backend) ? backend : 'auto';
-  const built = await buildHumanoidAvatarGlb(record.spec, { backend: chosenBackend });
+  const built = await buildHumanoidAvatarGlb(record.spec, { backend: chosenBackend, mhrAssetsDir, allowDownload });
   const { dir, recordPath, glbPath } = avatarPaths(record.id, dataDir);
   await ensureDir(dir);
   await atomicWrite(glbPath, Buffer.from(built.glb));
@@ -171,7 +171,7 @@ export async function attachHumanoidAvatarToCast(
 
 export async function createHumanoidAvatar(
   { spec = {}, instructions = null, castIngredientId = null, attachToCast = false, backend = 'auto' } = {},
-  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile } = {},
+  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
 ) {
   let mergedSpec = normalizeAvatarSpec(spec);
   let instructionResult = null;
@@ -413,7 +413,7 @@ export async function importMetaHumanAvatar(
 export async function updateHumanoidAvatar(
   id,
   { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = 'auto' } = {},
-  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile } = {},
+  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
 ) {
   const existing = await getHumanoidAvatar(id, { dataDir });
   const isMetaHuman = existing.build?.backend === 'metahuman';
