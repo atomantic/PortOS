@@ -192,3 +192,41 @@ describe('executeCommand history is best-effort (#12978)', () => {
     }
   });
 });
+
+describe('executeCommand ID generation', () => {
+  it('generates a base-36 commandId combining timestamp and random suffix', () => {
+    spawnMock.mockReset();
+    logAction.mockReset();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.123456789);
+    try {
+      const child = createChild();
+      spawnMock.mockReturnValue(child);
+      const id = executeCommand('pwd', null, null, vi.fn());
+      const expected = (1_700_000_000_000).toString(36) + (0.123456789).toString(36).slice(2);
+      expect(id).toBe(expected);
+      expect(id).toMatch(/^[0-9a-z]+$/);
+      child.emit('close', 0, null);
+    } finally {
+      randomSpy.mockRestore();
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('handles Math.random() returning 0 without breaking commandId format', () => {
+    spawnMock.mockReset();
+    logAction.mockReset();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const child = createChild();
+      spawnMock.mockReturnValue(child);
+      const id = executeCommand('pwd', null, null, vi.fn());
+      expect(id).toBe((1_700_000_000_000).toString(36));
+      child.emit('close', 0, null);
+    } finally {
+      randomSpy.mockRestore();
+      nowSpy.mockRestore();
+    }
+  });
+});

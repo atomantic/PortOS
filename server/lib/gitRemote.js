@@ -1,6 +1,6 @@
 /**
  * Reads and classifies git origin remotes: `getOriginInfo`, `classifyOriginRemote`, `parseGitRemoteUrl`,
- * `readRemoteUrl`, `isUpstreamOwner`, `isUpstreamFullName`, `UPSTREAM_OWNER`/`UPSTREAM_REPO`
+ * `readRemoteUrl`, `isUpstreamOwner`, `UPSTREAM_OWNER`/`UPSTREAM_REPO`
  *
  * Used by self-update and managed integrations to detect forks. Git services report origin
  * failures through `redactRemoteUrlCredentials`.
@@ -19,11 +19,6 @@ export function isUpstreamOwner(fullNameOrOwner) {
   if (typeof fullNameOrOwner !== 'string') return false;
   const owner = fullNameOrOwner.trim().split('/')[0];
   return owner.toLowerCase() === UPSTREAM_OWNER.toLowerCase();
-}
-
-/** Return whether a full owner/repository name identifies PortOS upstream. */
-export function isUpstreamFullName(fullName) {
-  return typeof fullName === 'string' && fullName.trim().toLowerCase() === UPSTREAM_FULL_NAME.toLowerCase();
 }
 
 /**

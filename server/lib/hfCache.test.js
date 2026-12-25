@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  inspectModelCache, getHfCacheRoot, isModelCached,
+  inspectModelCache, getHfCacheRoot,
   verifyModelCache, repairModelCache, findCachedRepoFile, repairCachedFile,
   verifyCachedRepoFiles, repairCachedRepoFiles,
 } from './hfCache.js';
@@ -170,12 +170,6 @@ describe('hfCache', () => {
     expect(result.cached).toBe(true);
     expect(result.sizeBytes).toBe(8192);
     rmSync(root, { recursive: true, force: true });
-  });
-
-  it('isModelCached is a boolean wrapper', async () => {
-    process.env.HF_HUB_CACHE = mkdtempSync(join(tmpdir(), 'hfcache-bool-'));
-    expect(await isModelCached('does/notexist')).toBe(false);
-    rmSync(process.env.HF_HUB_CACHE, { recursive: true, force: true });
   });
 
   it('returns cached=false for empty/invalid repoId without throwing', async () => {

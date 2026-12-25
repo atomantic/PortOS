@@ -54,7 +54,7 @@ function stopEntry(entry) {
  * SIGTERM→SIGKILL path as a manual stop and the completion reports `timedOut`.
  */
 export function executeCommand(command, workspacePath, onData, onComplete, { timeoutMs = null } = {}) {
-  const commandId = Date.now().toString(36) + Math.random().toString(36).substr(2);
+  const commandId = Date.now().toString(36) + Math.random().toString(36).slice(2);
 
   const validation = validateCommand(command);
   if (!validation.valid) {

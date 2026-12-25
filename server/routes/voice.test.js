@@ -822,6 +822,47 @@ describe('Voice Routes', () => {
       expect((await request(buildApp()).get('/api/voice/facetime/software')).body).toEqual({ job: null, lastJob: null });
     });
 
+    it('gates GET /api/voice/facetime/software behind host control and redacts buffered lines for non-operators', async () => {
+      const sampleStatus = {
+        job: { id: 'job-1', kind: 'helper', lines: [{ sequence: 1, message: 'compiling helper' }] },
+        lastJob: { id: 'job-0', kind: 'call-audio', lines: [{ sequence: 1, message: 'brew install output' }] },
+      };
+      facetimeInstall.getFaceTimeSoftwareStatus.mockReturnValue(sampleStatus);
+
+      const makeApp = (authContext, remoteAddress, { withGate = true } = {}) => {
+        const app = express();
+        app.use((req, _res, next) => {
+          req.portosAuthContext = authContext;
+          if (remoteAddress) Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress, configurable: true });
+          next();
+        });
+        if (withGate) app.use(hostControlRouteGate);
+        app.use('/api/voice', voiceRoutes);
+        return app;
+      };
+
+      const remote = await request(makeApp({ enabled: false }, '192.0.2.10')).get('/api/voice/facetime/software');
+      expect(remote.status).toBe(403);
+      expect(remote.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+      expect(facetimeInstall.getFaceTimeSoftwareStatus).not.toHaveBeenCalled();
+
+      const local = await request(makeApp({ enabled: false }, '127.0.0.1')).get('/api/voice/facetime/software');
+      expect(local.status).toBe(200);
+      expect(local.body).toEqual(sampleStatus);
+
+      const operator = await request(makeApp({ enabled: true, authenticated: true, method: 'session' }, '192.0.2.10')).get('/api/voice/facetime/software');
+      expect(operator.status).toBe(200);
+      expect(operator.body).toEqual(sampleStatus);
+
+      // Defense in depth: direct handler access without host control strips buffered job lines.
+      const ungatedRemote = await request(makeApp({ enabled: false }, '192.0.2.10', { withGate: false })).get('/api/voice/facetime/software');
+      expect(ungatedRemote.status).toBe(200);
+      expect(ungatedRemote.body).toEqual({
+        job: { id: 'job-1', kind: 'helper', lines: [] },
+        lastJob: { id: 'job-0', kind: 'call-audio', lines: [] },
+      });
+    });
+
     it('POST /api/voice/facetime/probe dispatches to the bridge', async () => {
       facetimeBridge.probe.mockResolvedValue({ ok: true, command: 'probe' });
       const res = await request(buildApp()).post('/api/voice/facetime/probe').send({});

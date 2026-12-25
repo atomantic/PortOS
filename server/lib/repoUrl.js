@@ -1,5 +1,5 @@
 /**
- * Git repository URL parsing, AUTHORITATIVE copy: `parseRepoUrl(url)` → `{ host, provider, owner, repo }`, `isRepoUrl`, `repoCloneUrl`, `repoBrowseUrl`, `parseGitHubUrl`, `isGitHubRepoUrl`.
+ * Git repository URL parsing, AUTHORITATIVE copy: `parseRepoUrl(url)` → `{ host, provider, owner, repo }`, `repoCloneUrl`, `repoBrowseUrl`, `parseGitHubUrl`, `isGitHubRepoUrl`.
  *
  * The rule for "is this a clonable repo URL?" (github.com and gitlab.com), with per-host behavior (subgroup nesting, clone layout) in the `REPO_HOSTS` table. Lives in `lib/` (not `services/repoCloner.js`, which re-exports it) and is re-exported by `client/src/lib/repoUrl.js` so the Brain capture boxes preview the same answer BEFORE submitting and offer post-clone agent options for exactly the URLs the server will clone. A pure leaf: import no Node built-in and nothing outside `server/lib`.
  */
@@ -105,11 +105,6 @@ export function parseRepoUrl(url) {
     owner: ownerSegments.join('/'),
     repo,
   };
-}
-
-/** True when the URL points at a repository on a supported host. */
-export function isRepoUrl(url) {
-  return parseRepoUrl(url) !== null;
 }
 
 /** The `https` clone URL for a parsed repo. */

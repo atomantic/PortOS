@@ -1,7 +1,6 @@
 /**
  * Unit tests for the shared pg_dump resolver (server/lib/pgTools.js).
  *
- * - pickPgDump — the pure closest-major selection (server-version-aware).
  * - discoverPgDumpCandidates — enumerates PATH + Homebrew/Postgres.app kegs and
  *   probes each binary's `--version`.
  * - resolvePgDump — discovery + pick + the `satisfies` verdict.
@@ -28,42 +27,11 @@ import { readdir } from 'node:fs/promises';
 import { execFileAsync } from './fileUtils.js';
 import {
   withPgToolEnv,
-  pickPgDump,
   discoverPgDumpCandidates,
   resolvePgDump,
   resolvePgDumpBinary,
   resolvePsqlBinary,
 } from './pgTools.js';
-
-describe('pickPgDump', () => {
-  const c = (major, binary = `pg_dump@${major}`) => ({ binary, major });
-
-  it('returns null when no candidates were discovered', () => {
-    expect(pickPgDump(17, [])).toBeNull();
-    expect(pickPgDump(17, undefined)).toBeNull();
-  });
-
-  it('picks the exact-major binary when one is installed', () => {
-    const chosen = pickPgDump(17, [c(15), c(17), c(16)]);
-    expect(chosen).toBe('pg_dump@17');
-  });
-
-  it('picks the closest binary that is >= the server (newer is fine, never older)', () => {
-    // server 16: 15 is too old, choose 17 (smallest qualifying), not 18.
-    expect(pickPgDump(16, [c(15), c(17), c(18)])).toBe('pg_dump@17');
-  });
-
-  it('falls back to the newest available when nothing is new enough (forces a clear mismatch error)', () => {
-    // This is the reported bug: server 17, only pg_dump 15 installed.
-    expect(pickPgDump(17, [c(15)])).toBe('pg_dump@15');
-    expect(pickPgDump(17, [c(14), c(15)])).toBe('pg_dump@15');
-  });
-
-  it('trusts the first (PATH) candidate when the server version is unknown', () => {
-    expect(pickPgDump(null, [c(15, 'pg_dump'), c(17)])).toBe('pg_dump');
-    expect(pickPgDump(NaN, [c(15, 'pg_dump'), c(17)])).toBe('pg_dump');
-  });
-});
 
 describe('discoverPgDumpCandidates', () => {
   beforeEach(() => {
@@ -106,6 +74,55 @@ describe('resolvePgDump', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     readdir.mockResolvedValue([]);
+  });
+
+  const mockInstalledMajors = ({ pathMajor = null, kegMajors = [] } = {}) => {
+    readdir.mockImplementation(async (dir) =>
+      dir === '/opt/homebrew/opt' ? kegMajors.map((major) => `postgresql@${major}`) : []
+    );
+    const versions = {};
+    if (pathMajor !== null) versions.pg_dump = `${pathMajor}.0`;
+    for (const major of kegMajors) {
+      versions[`/opt/homebrew/opt/postgresql@${major}/bin/pg_dump`] = `${major}.0`;
+    }
+    execFileAsync.mockImplementation(async (binary) => {
+      const version = versions[posixPath(binary)];
+      return { stdout: version ? `pg_dump (PostgreSQL) ${version}` : '' };
+    });
+  };
+
+  it('falls back to bare pg_dump when no candidates were discovered', async () => {
+    mockInstalledMajors();
+    expect(await resolvePgDump(17)).toEqual({ binary: 'pg_dump', satisfies: true });
+  });
+
+  it('picks the exact-major binary when one is installed', async () => {
+    mockInstalledMajors({ kegMajors: [15, 17, 16] });
+    const { binary, satisfies } = await resolvePgDump(17);
+    expect(posixPath(binary)).toBe('/opt/homebrew/opt/postgresql@17/bin/pg_dump');
+    expect(satisfies).toBe(true);
+  });
+
+  it('picks the closest binary that is >= the server (newer is fine, never older)', async () => {
+    // server 16: 15 is too old, choose 17 (smallest qualifying), not 18.
+    mockInstalledMajors({ kegMajors: [15, 17, 18] });
+    const { binary, satisfies } = await resolvePgDump(16);
+    expect(posixPath(binary)).toBe('/opt/homebrew/opt/postgresql@17/bin/pg_dump');
+    expect(satisfies).toBe(true);
+  });
+
+  it('falls back to the newest available when nothing is new enough (forces a clear mismatch error)', async () => {
+    // Server 17 with only older clients installed picks the newest (15) and flags satisfies=false.
+    mockInstalledMajors({ kegMajors: [14, 15] });
+    const { binary, satisfies } = await resolvePgDump(17);
+    expect(posixPath(binary)).toBe('/opt/homebrew/opt/postgresql@15/bin/pg_dump');
+    expect(satisfies).toBe(false);
+  });
+
+  it('trusts the first (PATH) candidate when the server version is unknown', async () => {
+    mockInstalledMajors({ pathMajor: 15, kegMajors: [17] });
+    expect(await resolvePgDump(null)).toEqual({ binary: 'pg_dump', satisfies: true });
+    expect(await resolvePgDump(NaN)).toEqual({ binary: 'pg_dump', satisfies: true });
   });
 
   it('selects a satisfying binary and reports satisfies=true', async () => {

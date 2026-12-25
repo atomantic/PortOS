@@ -5,13 +5,11 @@ import path from 'node:path';
 import { parse } from '@babel/parser';
 import {
   NAV_COMMANDS,
-  NAV_FEATURE_IDS,
   SECTION_DOMAIN,
   SECTION_FEATURE,
   getNavCommandForPath,
   getNavPageForPath,
   getNavSectionForPath,
-  getPageNavGroups,
   getPageNavTabs,
   getSectionNavGroups,
   getSectionNavTabForPath,
@@ -267,7 +265,7 @@ describe('nav contract — generated section child navigation', () => {
     const tabs = getPageNavTabs(tabGroup);
     expect(tabs.length).toBeGreaterThan(0);
     expect(tabs.every((tab) => Boolean(tab.navGroup))).toBe(true);
-    expect(getPageNavGroups(tabGroup).map((group) => group.label)).toEqual(expectedGroups);
+    expect([...new Set(tabs.map((tab) => tab.navGroup).filter(Boolean))]).toEqual(expectedGroups);
   });
 
   it('exposes each decision classifier under its Models sidebar parent without extra section tabs', () => {
@@ -370,7 +368,8 @@ describe('getNavPageForPath', () => {
 
 describe('nav contract — instance-feature gating', () => {
   it('every gated entry names a registered instance feature', () => {
-    const unknown = NAV_FEATURE_IDS.filter((id) => !INSTANCE_FEATURE_IDS.includes(id));
+    const navFeatureIds = [...new Set(NAV_COMMANDS.map((c) => c.feature).filter(Boolean))].sort();
+    const unknown = navFeatureIds.filter((id) => !INSTANCE_FEATURE_IDS.includes(id));
     expect(unknown).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 // HuggingFace Hub cache inspection (`inspectModelCache(repoId,{revision?})` →
-// `{cached,sizeBytes,snapshotPath}`, `isModelCached`, `getHfCacheRoot`).
+// `{cached,sizeBytes,snapshotPath}`, `getHfCacheRoot`).
 //
 // HuggingFace Hub cache inspection — detect whether a model repo has been
 // downloaded into `~/.cache/huggingface/hub/` (or wherever HF_HOME points)
@@ -148,8 +148,6 @@ export async function inspectModelCache(repoId, { revision = null } = {}) {
   }
   return { cached: true, sizeBytes, snapshotPath };
 }
-
-export const isModelCached = async (repoId) => (await inspectModelCache(repoId)).cached;
 
 const isPathInside = (root, candidate) => {
   const rel = relative(resolvePath(root), resolvePath(candidate));
