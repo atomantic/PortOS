@@ -60,6 +60,7 @@ vi.mock('../install/RuntimeInstallModal', () => ({
     </div>
   ) : null),
 }));
+vi.mock('../meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 
 const engine = (overrides) => ({
   id: 'musicgen',
