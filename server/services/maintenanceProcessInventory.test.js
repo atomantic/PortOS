@@ -18,6 +18,11 @@ describe('scoped process inventory for legacy reservations', () => {
     await expect(assertNoObservedReservationProcesses(operations, '/install', async () => { throw new Error('unavailable'); })).rejects.toThrow('unavailable');
     await expect(assertNoObservedReservationProcesses(operations, '/install', async () => [rows[3]])).resolves.toBeUndefined();
   });
+  it('names the program that is still running, without its files', async () => {
+    const film = { pid: 42, state: 'S', command: '/usr/bin/ffmpeg -i - /install/data/compositions/private-film/out.mp4' };
+    await expect(assertNoObservedReservationProcesses([], '/install', async () => [rows[0], film]))
+      .rejects.toThrow(/^Still working with PortOS files: ffmpeg \(process 42\)\.$/);
+  });
   it('reads the Windows process inventory and rejects incomplete output', async () => {
     const run = async () => ({ stdout: JSON.stringify([{ ProcessId: 42, CommandLine: 'node worker.js' },
       { ProcessId: 43, CommandLine: 'node agent-12345678' }]) });
