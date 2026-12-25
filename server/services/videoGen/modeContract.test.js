@@ -25,6 +25,17 @@ describe('videoModeContractError — shared gate', () => {
     })).toBeNull();
   });
 
+  it('does not let a pre-distilled text model silently consume other conditioning', () => {
+    const model = { runtime: 'ltx2', ltxPipeline: 'distilled', name: 'Distilled', supportedModes: ['text', 'image'] };
+    expect(videoModeContractError({ model, mode: 'text' })).toBeNull();
+    expect(videoModeContractError({ model, mode: 'image', hasFirstImage: true }))
+      .toMatchObject({ code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+    expect(videoModeContractError({ model, mode: 'text', hasFirstImage: true }))
+      .toMatchObject({ code: 'LTX_DISTILLED_TEXT_MODE_SOURCE_CONFLICT' });
+    expect(videoModeContractError({ model, mode: 'text', audioFile: 'audio.wav' }))
+      .toMatchObject({ code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+  });
+
   it('returns null for a missing model rather than throwing', () => {
     expect(videoModeContractError({ model: null, mode: 'image' })).toBeNull();
   });

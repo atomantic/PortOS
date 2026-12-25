@@ -207,6 +207,19 @@ export const VIDEO_MODEL_DISCLOSURES = Object.freeze({
       reviewedAt: VIDEO_DISCLOSURE_REVIEWED_AT,
     },
   },
+  ltx23_sulphur_q4: {
+    shippedRepo: 'MLXBits/sulphur-2-distill-mlx-q4',
+    disclosure: {
+      modelCardUrl: hfModelCard('MLXBits/sulphur-2-distill-mlx-q4'),
+      weightsLicense: {
+        name: 'LTX-2 Community License (upstream Sulphur; conversion has no separate license declaration)',
+        url: 'https://huggingface.co/SulphurAI/Sulphur-2-base/blob/65587bbb38c700622f9434a16e732c8b280c115e/LICENSE.txt',
+      },
+      runtimeLicense: RUNTIME_LICENSE.ltx2,
+      estimatedDownloadGb: 19.9,
+      reviewedAt: '2026-12-25',
+    },
+  },
   ltx23_dgrauet_q8: {
     shippedRepo: 'dgrauet/ltx-2.3-mlx-q8',
     disclosure: {

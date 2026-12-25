@@ -100,7 +100,11 @@ export const continuationContract = (runtime) => (Object.hasOwn(CONTINUATION_CON
   ? CONTINUATION_CONTRACTS[runtime] : UNAVAILABLE_CONTINUATION);
 
 /** True only when the runtime has a verified video-history continuation path. */
-export const supportsContextWindow = (model) => continuationContract(model?.runtime).temporalContext;
+const modelContinuationContract = (model) => model?.runtime === 'ltx2' && model.ltxPipeline === 'distilled'
+  ? UNAVAILABLE_CONTINUATION
+  : continuationContract(model?.runtime);
+
+export const supportsContextWindow = (model) => modelContinuationContract(model).temporalContext;
 
 const echoedHistoryContract = (runtime) => {
   const contract = continuationContract(runtime);
@@ -230,7 +234,7 @@ export const continuityRequestViolation = ({ model, continuityStrategy, contextF
     return { code: 'VIDEO_CONTINUITY_STRATEGY_INVALID', message: 'continuityStrategy must be frame or window.' };
   }
   if (continuityStrategy !== 'window') return null;
-  const contract = continuationContract(model?.runtime);
+  const contract = modelContinuationContract(model);
   if (!contract.temporalContext) {
     return { code: 'VIDEO_TEMPORAL_UNAVAILABLE', message: `Temporal continuation unavailable for ${model?.runtime ?? 'unknown runtime'}: ${contract.unavailableReason}` };
   }
@@ -242,7 +246,7 @@ export const continuityRequestViolation = ({ model, continuityStrategy, contextF
 
 /** Callers admit through continuityRequestViolation before resolving. */
 export const resolveContinuityRequest = ({ model, continuityStrategy, contextFrames }) => {
-  const contract = continuationContract(model?.runtime);
+  const contract = modelContinuationContract(model);
   const resolvedFrames = resolveContextFrames(contextFrames);
   const frames = resolvedFrames === 0 ? 0 : (contract.historyFrames ?? resolvedFrames);
   const effectiveStrategy = continuityStrategy === 'frame' ? 'frame'
@@ -261,7 +265,7 @@ export const resolveContinuityRequest = ({ model, continuityStrategy, contextFra
 
 /** Description of the installed adapter contract; never asserts hardware fidelity. */
 export const publicContinuationCapability = (model) => {
-  const contract = continuationContract(model?.runtime);
+  const contract = modelContinuationContract(model);
   return {
     temporalContext: contract.temporalContext,
     adapter: contract.adapter ?? null,

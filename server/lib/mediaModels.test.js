@@ -280,6 +280,21 @@ describe('mediaModels registry', () => {
     expect(list.every((m) => m.id && m.name)).toBe(true);
   });
 
+  it('offers Sulphur as an optional pinned pre-distilled LTX-2.3 model with only data files', async () => {
+    const { loadMediaModels } = await import('./mediaModels.js');
+    const { video } = loadMediaModels();
+    const sulphur = video.mlx.find((model) => model.id === 'ltx23_sulphur_q4');
+    expect(sulphur).toMatchObject({
+      runtime: 'ltx2', ltxPipeline: 'distilled', steps: 8, guidance: 1,
+      repo: 'MLXBits/sulphur-2-distill-mlx-q4', revision: 'd210a0937cac3464ef80c74806e886beddf19a8e',
+      supportedModes: ['text'], samplerLocked: true, supportsNegativePrompt: false,
+    });
+    expect(sulphur.repoFiles).toContain('transformer-distilled.safetensors');
+    expect(sulphur.repoFiles).not.toContain('transformer-dev.safetensors');
+    expect(sulphur.repoFiles.every((name) => /\.(?:safetensors|json)$/.test(name) && !name.includes('lora'))).toBe(true);
+    expect(video.defaultMlx).not.toBe(sulphur.id);
+  });
+
   it('ships LTX-2.5 MLX Q8 as a sibling runtime of the 2.3 dgrauet pin', async () => {
     const { loadMediaModels } = await import('./mediaModels.js');
     const ltx25 = loadMediaModels().video.mlx.find((model) => model.id === 'ltx25_mlx_q8');
@@ -1002,6 +1017,7 @@ describe('mediaModels registry', () => {
     ['cuda', 'ltx_video', 'ltx25_cuda_distilled'],
   ])('appends and persists a new %s model during ledger bootstrap', async (bucket, keptId, removedId) => {
     const newId = 'future_shipped_model';
+    const expectedIds = [keptId, ...(bucket === 'mlx' ? ['ltx23_sulphur_q4'] : []), newId];
     const keptModel = getShippedMediaRegistry().video[bucket].find(({ id }) => id === keptId);
     writeFileSync(registryFile, JSON.stringify({ video: { [bucket]: [keptModel] } }));
     vi.doMock('./mediaModels/catalogDefaults.js', async (importOriginal) => {
@@ -1021,13 +1037,13 @@ describe('mediaModels registry', () => {
 
     try {
       const { loadMediaModels, reloadMediaModels } = await import('./mediaModels.js');
-      expect(loadMediaModels().video[bucket].map(({ id }) => id)).toEqual([keptId, newId]);
+      expect(loadMediaModels().video[bucket].map(({ id }) => id)).toEqual(expectedIds);
 
       const onDisk = JSON.parse(readFileSync(registryFile, 'utf-8'));
-      expect(onDisk.video[bucket].map(({ id }) => id)).toEqual([keptId, newId]);
+      expect(onDisk.video[bucket].map(({ id }) => id)).toEqual(expectedIds);
       expect(onDisk._shippedDefaults.video[bucket]).toContain(removedId);
       expect(onDisk._shippedDefaults.video[bucket].filter((id) => id === newId)).toEqual([newId]);
-      expect(reloadMediaModels().video[bucket].map(({ id }) => id)).toEqual([keptId, newId]);
+      expect(reloadMediaModels().video[bucket].map(({ id }) => id)).toEqual(expectedIds);
     } finally {
       vi.doUnmock('./mediaModels/catalogDefaults.js');
     }

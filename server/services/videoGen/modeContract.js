@@ -167,6 +167,18 @@ const VIDEO_MODE_CONTRACTS = Object.freeze({
  */
 export const VIDEO_MODE_GATED_RUNTIMES = new Set(Object.keys(VIDEO_MODE_CONTRACTS));
 
+const DISTILLED_LTX_CONTRACT = Object.freeze({
+  codePrefix: 'LTX_DISTILLED',
+  modeCeiling: ['text'],
+  extraConditioningUnsupported: true,
+});
+
+const contractForModel = (model) => model?.runtime === 'ltx2' && model.ltxPipeline === 'distilled'
+  ? DISTILLED_LTX_CONTRACT
+  : VIDEO_MODE_CONTRACTS[model?.runtime];
+
+export const modelHasVideoModeContract = (model) => Boolean(contractForModel(model));
+
 const isPresent = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value));
 
 /**
@@ -203,7 +215,7 @@ export const videoModeContractError = ({
   audioStartSec = null,
   icReferences = null,
 }) => {
-  const contract = VIDEO_MODE_CONTRACTS[model?.runtime];
+  const contract = contractForModel(model);
   if (!contract) return null;
   const {
     codePrefix,

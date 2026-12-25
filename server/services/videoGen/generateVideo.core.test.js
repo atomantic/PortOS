@@ -284,6 +284,32 @@ describe('generateVideo — LTX-2.5 sibling runtime spawn', () => {
     if (runtime === 'mlx_video') expect(options.env.HF_HUB_OFFLINE).toBe('1');
   });
 
+  it.each([true, false])('requires scoped distilled files and local encoder before spawning (cached: %s)', async (cached) => {
+    const { getVideoModels, getTextEncoderSpec } = await import('../../lib/mediaModels.js');
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    const model = { id: 'distilled', name: 'Distilled', runtime: 'ltx2', ltxPipeline: 'distilled',
+      repo: 'org/distilled', revision: 'a'.repeat(40), repoFiles: ['transformer-distilled.safetensors', 'config.json'],
+      supportedModes: ['text'], samplerLocked: true, steps: 8, guidance: 1 };
+    const encoder = { repo: 'org/gemma', revision: 'b'.repeat(40) };
+    vi.mocked(getVideoModels).mockReturnValueOnce([model]);
+    vi.mocked(getTextEncoderSpec).mockReturnValueOnce(encoder);
+    mockInspectModelCache
+      .mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/ltx23' })
+      .mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/gemma' });
+    if (!cached) fx.mockFindCachedRepoFile.mockResolvedValueOnce(null);
+    if (!cached) {
+      await expect(renderLtxFamily('distilled-missing-file', model.id))
+        .rejects.toMatchObject({ code: 'VIDEO_MODEL_DOWNLOAD_REQUIRED' });
+      expect(spawnDetached).not.toHaveBeenCalled();
+      return;
+    }
+    const calls = await renderLtxFamily('distilled-local', model.id);
+    const [, argv, options] = calls.find(([bin, args]) => isLtx2Python(bin) && args.includes('--distilled'));
+    expect(argv).toEqual(expect.arrayContaining(['--model', '/mock/ltx23', '--gemma', '/mock/gemma']));
+    expect(options.env.HF_HUB_OFFLINE).toBe('1');
+    expect(fx.mockFindCachedRepoFile).toHaveBeenCalledWith(model.repo, model.repoFiles[0], { revision: model.revision });
+  });
+
   it('refuses a pinned shared Gemma cache miss before spawning the LTX-2.3 runner', async () => {
     const { getTextEncoderSpec } = await import('../../lib/mediaModels.js');
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
