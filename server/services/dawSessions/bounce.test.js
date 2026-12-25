@@ -76,7 +76,7 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     });
     const result = await bounce({ format: 'wav', scope: 'stems' }, arrangement);
     expect(result.stems.map(({ kind }) => kind)).toEqual(['lane', 'return', 'return']);
-    const samples = await Promise.all([result, ...result.stems].map(async ({ audioFilename }) => {
+    const readSamples = async ({ audioFilename }) => {
       const chunks = [];
       const decoded = await runFfmpegProcess({
         bin, args: ['-i', join(PATHS.music, audioFilename), '-f', 'f32le', 'pipe:1'],
@@ -84,7 +84,8 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
       });
       expect(decoded.ok).toBe(true);
       return Buffer.concat(chunks);
-    }));
+    };
+    const samples = await Promise.all([result, ...result.stems].map(readSamples));
     expect(result.durationSec).toBeCloseTo(0.83, 5);
     expect(samples.map((buffer) => buffer.length)).toEqual(Array(4).fill(39840 * 8));
     const [mix, dry, room, echo] = samples;
@@ -102,6 +103,14 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     expect(at(echo, 4799 + 4804, 1)).toBeCloseTo(at(echo, 4799 + 2404) * 0.5, 5);
     expect(at(echo, 4799 + 4804)).toBe(0);
     expect(at(mix, 4799 + 2404)).toBeCloseTo(at(echo, 4799 + 2404) + at(room, 4799 + 2404), 6);
+
+    const ranged = await bounce({ format: 'wav', scope: 'stems', range: { startSec: 0, endSec: 1.05 } }, arrangement);
+    const rangedEcho = await readSamples(ranged.stems.find(({ id }) => id === 'echo'));
+    expect(rangedEcho.length).toBe(50400 * 8);
+    // Feedback 0.5 gives 14 audible echoes, with the last on the right.
+    expect(Math.abs(at(rangedEcho, 4799 + 14 * 2400 + 4, 1))).toBeGreaterThan(1e-7);
+    expect(at(rangedEcho, 4799 + 15 * 2400 + 4)).toBe(0);
+    expect(at(rangedEcho, 4799 + 16 * 2400 + 4, 1)).toBe(0);
   });
 
   it('renders a WAV excerpt and appends an MP3 to an existing track', async () => {

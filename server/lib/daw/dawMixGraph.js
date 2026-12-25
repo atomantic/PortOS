@@ -189,29 +189,41 @@ function planReturns(session) {
   const ordered = orderDawReturns(session);
   if (!ordered) throw new Error('Invalid DAW return routing');
   const { dry, wet } = dawReturnMonitor(ordered);
-  const usedGroups = new Set(lanes.map((lane) => lane.groupId));
-  const tails = new Map();
-  const feed = (owner, tail) => {
-    for (const [id] of sendEntries(owner)) tails.set(id, Math.max(tails.get(id) ?? 0, tail));
+  const groupEnds = new Map();
+  const returnEnds = new Map();
+  const feed = (owner, endSec) => {
+    for (const [id] of sendEntries(owner)) returnEnds.set(id, Math.max(returnEnds.get(id) ?? 0, endSec));
   };
-  for (const owner of [...lanes, ...groups.filter((group) => usedGroups.has(group.id))]) feed(owner, 0);
+
+  let sourceEndSec = 0;
+  for (const lane of lanes) {
+    const endSec = Math.max(0, ...lane.clips.map((clip) => clip.startSec + clip.durationSec));
+    sourceEndSec = Math.max(sourceEndSec, endSec);
+    if (lane.groupId) groupEnds.set(lane.groupId, Math.max(groupEnds.get(lane.groupId) ?? 0, endSec));
+    feed(lane, endSec);
+  }
+  for (const group of groups) {
+    if (groupEnds.has(group.id)) feed(group, groupEnds.get(group.id));
+  }
+
   const active = ordered.filter((bus) => {
-    if (bus.muted || !tails.has(bus.id)) return false;
-    const tail = tails.get(bus.id) + returnTailSamples(bus.effect, bpm, RATE);
-    tails.set(bus.id, tail);
-    feed(bus, tail);
+    if (bus.muted || !returnEnds.has(bus.id)) return false;
+    const endSec = returnEnds.get(bus.id) + returnTailSamples(bus.effect, bpm, RATE) / RATE;
+    returnEnds.set(bus.id, endSec);
+    feed(bus, endSec);
     return true;
   });
-  const activeIds = new Set(active.map((bus) => bus.id));
-  const tailSamples = Math.max(0, ...active.filter((bus) => wet.has(bus.id)).map((bus) => tails.get(bus.id)));
-  return { active, activeIds, tailSamples, dry, wet };
+  const wetEndSec = Math.max(0, ...active.filter((bus) => wet.has(bus.id)).map((bus) => returnEnds.get(bus.id)));
+  // An unfed solo return can still be bounced as silence over the source range.
+  const endSec = dry ? Math.max(sourceEndSec, wetEndSec) : wetEndSec || sourceEndSec;
+  return { active, endSec, dry, wet };
 }
 
 /** Render an aligned master and pre-master stems, extending full bounces through the wet tail. */
-export function planDawMixGraph(session, { fullEndSec, afirOptions = 'irnorm=-1' } = {}) {
+export function planDawMixGraph(session, { afirOptions = 'irnorm=-1' } = {}) {
   const { lanes, groups, master, stems, bpm } = session;
-  const { active, activeIds, tailSamples, dry, wet } = planReturns(session);
-  const range = session.range ?? { startSec: 0, endSec: fullEndSec + tailSamples / RATE };
+  const { active, endSec, dry, wet } = planReturns(session);
+  const range = session.range ?? { startSec: 0, endSec };
   const filters = [];
   const indexes = new Map(lanes.map((lane, index) => [lane.id, index]));
   const listeners = new Map();
@@ -221,7 +233,7 @@ export function planDawMixGraph(session, { fullEndSec, afirOptions = 'irnorm=-1'
   const impulses = [];
   let sendIndex = 0;
   const routeSends = (owner, input, main) => {
-    const sends = sendEntries(owner).filter(([id]) => activeIds.has(id));
+    const sends = sendEntries(owner).filter(([id]) => returnInputs.has(id));
     if (!sends.length) {
       if (main !== input) filters.push(`${input}anull${main}`);
       return;
@@ -274,7 +286,7 @@ export function planDawMixGraph(session, { fullEndSec, afirOptions = 'irnorm=-1'
     const key = group ? `group:${group.id}` : `lane:${lane.id}`;
     if (!buses.has(key)) buses.set(key, { id: group?.id ?? lane.id, kind: group ? 'group' : 'lane', group, inputs: [] });
     let input = `[lane${index}]`;
-    if (sendEntries(lane).some(([id]) => activeIds.has(id))) {
+    if (sendEntries(lane).some(([id]) => returnInputs.has(id))) {
       const forwarded = `[laneDry${index}]`;
       routeSends(lane, input, forwarded);
       input = forwarded;
