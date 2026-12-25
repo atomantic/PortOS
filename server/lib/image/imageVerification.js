@@ -350,7 +350,7 @@ export const VERIFIER_REVIEWER_MODELS = Object.freeze([
   {
     id: 'auto',
     name: 'Auto (Default Vision Reviewer)',
-    description: 'Uses configured Codex, Claude Code, or primary vision engine.',
+    description: 'Uses configured Codex, Claude Code, Grok, or primary vision engine.',
     family: 'auto',
   },
   {

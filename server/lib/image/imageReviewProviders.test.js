@@ -2,8 +2,9 @@
 // without a host-writing tool, so Claude Code and Grok Build qualify alongside
 // Codex and vision API providers. The read posture keeps exactly one read tool.
 import { describe, expect, it } from 'vitest';
-import { canReviewImages } from './imageReviewProviders.js';
+import { canReviewImages, canShowImagesToolFree } from './imageReviewProviders.js';
 import { canReadImagesOneShot, imageReadOneShotArgs } from '../provider/providerVendors.js';
+import { ANTIGRAVITY_IMAGE_READ_SETTINGS } from '../provider/providerOneShotRecipes.js';
 import { GROK_BUILTIN_TOOLS } from '../grok.js';
 
 const cli = (id, command, extra = {}) => ({ id, type: 'cli', command, enabled: true, ...extra });
@@ -39,10 +40,42 @@ describe('imageReadOneShotArgs', () => {
     expect(imageReadOneShotArgs({ type: 'api' }, []).imageRead).toBe('inline');
   });
 
+  it('confines Antigravity image reads via session settings, strips widening flags, and keeps --print last', () => {
+    const { args, imageRead } = imageReadOneShotArgs(
+      cli('antigravity-cli', 'agy'),
+      ['--model', 'gemini-4-neon', '--effort', 'high', '--dangerously-skip-permissions', '--mode', 'auto', '--add-dir', '/example/outside', '--settings', '{"toolPermission":"always-proceed"}', '--sandbox', '--continue', '--print'],
+    );
+    expect(imageRead).toBe('read-tool');
+    expect(args).not.toContain('--dangerously-skip-permissions');
+    expect(args).not.toContain('--mode');
+    expect(args).not.toContain('--add-dir');
+    expect(args).not.toContain('--sandbox');
+    expect(args).not.toContain('--continue');
+    expect(args).toContain('--disable-slash-commands');
+    expect(args[args.indexOf('--settings') + 1]).toBe(ANTIGRAVITY_IMAGE_READ_SETTINGS);
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+    expect(settings).toMatchObject({
+      toolPermission: 'request-review',
+      agentMode: '',
+      allowNonWorkspaceAccess: false,
+      disableSlashCommands: true,
+    });
+    expect(settings.permissions.deny).toEqual(expect.arrayContaining([
+      'command(*)', 'unsandboxed(*)', 'write_file(*)', 'mcp(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)',
+    ]));
+    expect(args.slice(0, 4)).toEqual(['--model', 'gemini-4-neon', '--effort', 'high']);
+    expect(args.at(-1)).toBe('--print');
+    expect(canReadImagesOneShot(cli('antigravity-cli', 'agy'))).toBe(true);
+    expect(canShowImagesToolFree(cli('antigravity-cli', 'agy'))).toBe(true);
+  });
+
   it('has no posture for a CLI that cannot drop its tools, so the caller fails closed', () => {
-    expect(imageReadOneShotArgs(cli('agy', 'agy'), [])).toBeNull();
-    expect(canReadImagesOneShot(cli('agy', 'agy'))).toBe(false);
+    expect(imageReadOneShotArgs(cli('opencode', 'opencode'), [])).toBeNull();
+    expect(canReadImagesOneShot(cli('opencode', 'opencode'))).toBe(false);
+    expect(canShowImagesToolFree(cli('opencode', 'opencode'))).toBe(false);
+    expect(imageReadOneShotArgs(cli('kimi', 'kimi'), [])).toBeNull();
     expect(imageReadOneShotArgs({ type: 'tui', command: 'claude' }, [])).toBeNull();
+    expect(imageReadOneShotArgs({ type: 'tui', command: 'agy' }, [])).toBeNull();
   });
 });
 

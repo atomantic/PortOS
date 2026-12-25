@@ -425,7 +425,7 @@ export default function PromptFromMedia({
             <ListLoadError what="AI providers" error={providersError} onRetry={retryProviders} />
           )}
           {!providersError && providers.length === 0 && !providersLoading && (
-            <p className="text-xs text-port-warning">No vision-capable providers are enabled. Add an API VLM or a Claude/Codex CLI in {PROVIDERS_PAGE_BREADCRUMB}.</p>
+            <p className="text-xs text-port-warning">No vision-capable providers are enabled. Add an API VLM or a Claude/Codex/Grok/Antigravity CLI in {PROVIDERS_PAGE_BREADCRUMB}.</p>
           )}
 
           {canOfferNative && nativeConsentSource === source && (

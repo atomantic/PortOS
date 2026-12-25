@@ -24,8 +24,18 @@ describe('askOrchestrator image review', () => {
     expect(out.visual).toBe(true);
   });
 
-  it('refuses an agy image review (no image-read posture) by going text-only without a screenshot run', async () => {
-    h.resolve.mockResolvedValue({ provider: { id: 'example-cli', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] }, selectedModel: null });
+  it('sends agy CLI images through the hub tool-free', async () => {
+    const provider = { id: 'example-cli', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] };
+    h.resolve.mockResolvedValue({ provider, selectedModel: null });
+    const out = await askOrchestrator({ orchestrator, prompt: 'Review', images: ['/example/a.png'], source: 'music-video-orchestrator-art' });
+    expect(out.visual).toBe(true);
+    expect(h.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      provider, screenshots: ['/example/a.png'], toolFree: true, allowFallback: false, source: 'music-video-orchestrator-art',
+    }));
+  });
+
+  it('refuses an image review on a CLI with no image-read posture by going text-only without a screenshot run', async () => {
+    h.resolve.mockResolvedValue({ provider: { id: 'example-cli', type: 'cli', command: 'opencode', args: ['run'] }, selectedModel: null });
     const out = await askOrchestrator({ orchestrator, prompt: 'Review', images: ['/example/a.png'], source: 'music-video-orchestrator-art' });
     expect(out.visual).toBe(false);
     expect(h.run.mock.calls[0][0].screenshots).toBeUndefined();

@@ -91,6 +91,21 @@ describe('buildCliVisionInvocation', () => {
     expect(inv.stdin).toMatch(/chronological/i);
     expect(inv.args).toEqual(expect.arrayContaining(['--effort', 'high']));
   });
+  it('builds an Antigravity invocation with staged frame references in cwd', () => {
+    const inv = buildCliVisionInvocation(
+      { id: 'antigravity-cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'], models: ['gemini-4-neon-medium', 'gemini-4-neon-high'] },
+      'gemini-4-neon-high',
+      '/tmp/z',
+      'describe motion',
+      { imageNames: ['vision-1.jpg', 'vision-2.jpg'] },
+    );
+    expect(inv.command).toBe('agy');
+    expect(inv.args).toEqual(expect.arrayContaining(['--model', 'gemini-4-neon', '--effort', 'high', '--print']));
+    expect(inv.stdin).toContain('vision-1.jpg');
+    expect(inv.stdin).toContain('vision-2.jpg');
+    expect(inv.stdin).toMatch(/chronological/i);
+    expect(posixPath(inv.cwd)).toBe('/tmp/z');
+  });
 });
 
 describe('prepareCliVisionRun', () => {

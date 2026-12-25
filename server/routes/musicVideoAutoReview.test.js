@@ -321,9 +321,9 @@ describe('opt-in automatic review/retries (#8988)', () => {
     }));
   });
 
-  it('refuses an agy reviewer without running anything', async () => {
+  it('refuses a CLI reviewer with no tool-free image-read posture without running anything', async () => {
     const p = await project();
-    resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'reviewer', name: 'Reviewer', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] }, selectedModel: null });
+    resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'reviewer', name: 'Reviewer', type: 'cli', command: 'opencode', args: ['run'] }, selectedModel: null });
     await start(p.id, { maxAttempts: 1, maxGenerations: 0 });
     await finishDraft(p.id, 1);
     await settleAutoReviewBackground();

@@ -40,8 +40,9 @@ export async function resolvePersistentMindImageCapability(
   { listBackendModels = listModels, getOllamaCapabilities = ollamaManager.getModelCapabilities } = {},
 ) {
   if (!provider) return result('unsupported', 'Choose a Persistent Mind provider before attaching images.');
-  // Codex and Claude Code CLIs receive staged images through the shared vision
-  // runner, which keeps only the vendor's image-read tool on a tool-free run.
+  // Codex, Claude Code, Grok and Antigravity CLIs receive staged images through
+  // the shared vision runner, which keeps only the vendor's image-read posture
+  // on a tool-free run.
   if (imageReadingCli(provider)) {
     // A CLI pointed at a local runtime serves whatever model is installed there.
     if (!localRuntimeForProvider(provider)) return result('supported', 'This CLI receives image attachments with its vendor models.');
@@ -52,7 +53,7 @@ export async function resolvePersistentMindImageCapability(
   // The interactive Codex runner forwards images with its native --image flag.
   if (isVisionCapableCodexTuiProvider(provider)) return result('supported', 'The interactive Codex terminal receives image attachments.');
   if (provider.type === 'cli' || provider.type === 'tui') {
-    return result('unsupported', 'This provider cannot receive image attachments. Choose Codex, Claude Code, or a vision-capable API provider.');
+    return result('unsupported', 'This provider cannot receive image attachments. Choose Codex, Claude Code, Grok, Antigravity, or a vision-capable API provider.');
   }
   if (provider.type !== 'api') return result('unsupported', 'This provider transport cannot receive image attachments.');
 

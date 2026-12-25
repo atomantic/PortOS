@@ -1,4 +1,5 @@
 /** Fixed vendor argv and option stripping for restricted one-shot prompts. */
+import { ANTIGRAVITY_PRINT_FLAGS } from '../aiToolkit/internal/antigravity.js';
 import { GROK_NO_TOOL_ARGS, GROK_IMAGE_READ_ARGS } from '../grok.js';
 
 // Approval/permission-bypass switches, in every vendor's spelling. A one-shot
@@ -154,4 +155,54 @@ export function codexReadOnlyOneShotArgs(args) {
   // Options precede the stdin-prompt marker, which stays last.
   const tail = cleared.at(-1) === '-' ? ['-'] : [];
   return [...cleared.slice(0, cleared.length - tail.length), ...CODEX_READ_ONLY_ONE_SHOT_ARGS, ...tail];
+}
+
+// ─── antigravity ────────────────────────────────────────────────────────────
+
+// Antigravity (`agy`) reading staged media files: default request-review mode
+// (`agentMode: ""`) with non-workspace reads off, slash commands disabled, and
+// every mutating, shell, MCP and network action explicitly denied. Because
+// Antigravity evaluates Deny > Ask > Allow, these session-only `--settings`
+// rules override any user-saved allow rules in ~/.gemini/antigravity-cli/settings.json
+// while keeping workspace-scoped `read_file` enabled for the staged temp dir.
+export const ANTIGRAVITY_IMAGE_READ_SETTINGS = JSON.stringify({
+  toolPermission: 'request-review',
+  agentMode: '',
+  allowNonWorkspaceAccess: false,
+  disableSlashCommands: true,
+  permissions: {
+    deny: [
+      'command(*)',
+      'unsandboxed(*)',
+      'write_file(*)',
+      'mcp(*)',
+      'read_url(*)',
+      'execute_url(*)',
+      'download_url(*)',
+    ],
+  },
+});
+
+const ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED = [
+  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project',
+];
+const ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS = [
+  '--sandbox', '--disable-slash-commands', '-c', '--continue', '--remote-agent', '--new-project',
+];
+
+export function antigravityImageReadArgs(args) {
+  let printFlag = null;
+  const withoutPrint = [];
+  for (const arg of args) {
+    if (ANTIGRAVITY_PRINT_FLAGS.includes(arg)) printFlag = arg;
+    else withoutPrint.push(arg);
+  }
+  const cleared = dropOptions(withoutPrint, ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED)
+    .filter((arg) => typeof arg !== 'string' || !ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS.some((flag) => flagMatches(arg, flag)));
+  return [
+    ...cleared,
+    '--disable-slash-commands',
+    '--settings', ANTIGRAVITY_IMAGE_READ_SETTINGS,
+    ...(printFlag ? [printFlag] : []),
+  ];
 }

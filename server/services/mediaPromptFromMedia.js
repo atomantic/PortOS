@@ -4,7 +4,7 @@
  * One vision call, any vision-capable provider:
  *   - API (Ollama VLM, LM Studio, OpenAI-compatible) → runPromptThroughProvider
  *     with screenshots + effort
- *   - Vision CLI (codex / claude) → runPromptThroughProvider (toolFree) with the same
+ *   - Vision CLI (codex / claude / grok / agy) → runPromptThroughProvider (toolFree) with the same
  *     files + effort
  *
  * Source resolution:
@@ -193,7 +193,7 @@ function assertVisionProvider(provider) {
   if (provider.type === 'api' || isVisionCapableCodexTuiProvider(provider)) return 'runner';
   if (canShowImagesToolFree(provider)) return 'cli';
   throw new ServerError(
-    `Provider "${provider.name || provider.id}" cannot read images. Pick a vision-capable API model (Ollama/LM Studio VLM, gpt-4o, grok, …) or a vision CLI (Claude Code, Codex).`,
+    `Provider "${provider.name || provider.id}" cannot read images. Pick a vision-capable API model (Ollama/LM Studio VLM, gpt-4o, grok, …) or a vision CLI (Claude Code, Codex, Grok, Antigravity).`,
     { status: 400, code: 'NOT_VISION_CAPABLE' },
   );
 }
