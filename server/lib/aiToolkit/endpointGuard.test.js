@@ -42,8 +42,11 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
       expect(evaluateSecretEndpoint('http://[fd12:3456::1]:11434/v1').allowed).toBe(true);
       expect(evaluateSecretEndpoint('http://[fe80::1]:11434/v1').allowed).toBe(true);
     });
-    it('allows IPv4-mapped IPv6 loopback (::ffff:127.0.0.1)', () => {
+    it('allows IPv4-mapped IPv6 loopback and private addresses (::ffff:...)', () => {
       expect(evaluateSecretEndpoint('http://[::ffff:127.0.0.1]:1234/v1').allowed).toBe(true);
+      expect(evaluateSecretEndpoint('http://[::ffff:192.168.1.50]:11434/v1').allowed).toBe(true);
+      expect(evaluateSecretEndpoint('http://[::ffff:c0a8:0132]:11434/v1').allowed).toBe(true);
+      expect(evaluateSecretEndpoint('http://[::ffff:10.0.0.5]:1234/v1').allowed).toBe(true);
     });
   });
 
@@ -133,6 +136,20 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
     });
     it('allows the same host once allowCustomEndpoint is true', () => {
       expect(evaluateSecretEndpoint('https://my-proxy.example.com/v1', { allowCustomEndpoint: true }).allowed).toBe(true);
+    });
+    it('requires explicit opt-in for deprecated IPv4-compatible IPv6 with private-looking low bits', () => {
+      for (const url of [
+        'http://[::192.168.1.50]:11434/v1',
+        'http://[::c0a8:0132]:11434/v1',
+        'http://[::10.0.0.5]:1234/v1',
+        'http://[::127.0.0.1]:1234/v1',
+        'http://[::7f00:1]:1234/v1',
+      ]) {
+        const blocked = evaluateSecretEndpoint(url);
+        expect(blocked.allowed, url).toBe(false);
+        expect(blocked.reason, url).toMatch(/allow custom endpoint/i);
+        expect(evaluateSecretEndpoint(url, { allowCustomEndpoint: true }).allowed, url).toBe(true);
+      }
     });
   });
 

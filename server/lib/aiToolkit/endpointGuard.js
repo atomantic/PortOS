@@ -77,21 +77,12 @@ const ALLOWED_PROVIDER_HOSTS = new Set([
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 /**
- * Collapse an IPv4-mapped (`::ffff:...`) or deprecated IPv4-compatible (`::...`)
- * IPv6 address down to its dotted-decimal v4 literal so the metadata /
- * private-range checks below see the real target. Handles both the dotted form
- * (`::ffff:169.254.169.254`, `::169.254.169.254`) and the two-hextet hex form
- * (`::ffff:a9fe:a9fe`, `::a9fe:a9fe`) that WHATWG URL emits — otherwise an
- * embedded-v4 metadata address would bypass the "metadata always blocked"
- * invariant. Single-hextet (`::1`) and unspecified (`::`) forms are left
- * untouched. (Bare decimal/hex/octal IPv4 like `0xa9fea9fe` is already
- * canonicalized to dotted-decimal by `new URL()`, so it needs no handling here.)
+ * Decode an embedded IPv4 tail — either dotted-decimal (`169.254.169.254`) or
+ * the two-hextet hex form (`a9fe:a9fe`) emitted by WHATWG URL — into a
+ * dotted-decimal IPv4 string, or `null` if the tail is not a 32-bit IPv4 form.
+ * Single-hextet (`::1`) and unspecified (`::`) forms return `null`.
  */
-function unwrapMappedV4(host) {
-  const h = host.toLowerCase();
-  const embedded = /^::(?:ffff:)?(.+)$/.exec(h);
-  if (!embedded) return host;
-  const tail = embedded[1];
+function parseEmbeddedV4Tail(tail) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(tail)) return tail;
   const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
   if (hex) {
@@ -99,7 +90,31 @@ function unwrapMappedV4(host) {
     const lo = parseInt(hex[2], 16);
     return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
   }
-  return host;
+  return null;
+}
+
+/**
+ * Collapse an IPv4-mapped IPv6 address (`::ffff:...`) down to its dotted-decimal
+ * v4 literal for the secret-host allowlist (`isLocalHost`). Deprecated
+ * IPv4-compatible (`::...`) addresses are intentionally NOT unwrapped here
+ * because modern stacks do not guarantee local IPv4 routing for them.
+ */
+function unwrapMappedV4(host) {
+  const m = /^::ffff:(.+)$/.exec(host.toLowerCase());
+  return (m && parseEmbeddedV4Tail(m[1])) || host;
+}
+
+/**
+ * Collapse an IPv4-mapped (`::ffff:...`) or deprecated IPv4-compatible (`::...`)
+ * IPv6 address down to its dotted-decimal v4 literal for conservative
+ * cloud-metadata deny checks — otherwise an embedded-v4 metadata address would
+ * bypass the "metadata always blocked" invariant. (Bare decimal/hex/octal IPv4
+ * like `0xa9fea9fe` is already canonicalized to dotted-decimal by `new URL()`,
+ * so it needs no handling here.)
+ */
+function unwrapEmbeddedV4(host) {
+  const m = /^::(?:ffff:)?(.+)$/.exec(host.toLowerCase());
+  return (m && parseEmbeddedV4Tail(m[1])) || host;
 }
 
 function isLoopbackOrPrivateV4(host) {
@@ -171,7 +186,7 @@ export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false, 
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
 
   // Metadata hosts are blocked unconditionally — even with opt-in or without a secret.
-  if (METADATA_HOSTS.has(host) || METADATA_HOSTS.has(unwrapMappedV4(host))) {
+  if (METADATA_HOSTS.has(host) || METADATA_HOSTS.has(unwrapEmbeddedV4(host))) {
     return { allowed: false, reason: `cloud-metadata endpoint blocked: ${host}` };
   }
 
