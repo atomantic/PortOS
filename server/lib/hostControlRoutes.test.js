@@ -25,6 +25,24 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('OPTIONS', path)).toBe(false);
   });
 
+  it('gates outbound Hub search and LoRA suggestion reads while keeping local catalog reads open', () => {
+    for (const path of [
+      '/api/local-llm/huggingface-search',
+      '/api/loras/suggestions',
+      '/api/loras/search',
+      '/api/loras/search/video',
+    ]) {
+      expect(hostControlGetRouteFor('GET', path), path).toBe(`GET ${path}`);
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+      expect(isHostControlRoute('OPTIONS', path), path).toBe(false);
+    }
+    // Plain catalog reads stay open for LocalLlmPlayground; `?variants=1` is gated in-handler.
+    expect(hostControlGetRouteFor('GET', '/api/local-llm/catalog')).toBeNull();
+    expect(isHostControlRoute('GET', '/api/local-llm/catalog')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/loras')).toBe(false);
+  });
+
   it('matches nested repository document paths on GET and HEAD (#19495)', () => {
     const route = 'GET /api/apps/:id/documents/*docPath';
     const path = '/API/Apps/example-app/Documents/docs/guide.md';

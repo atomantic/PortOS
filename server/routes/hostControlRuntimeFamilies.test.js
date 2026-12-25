@@ -265,6 +265,7 @@ import { decideAdHoc } from '../services/adHocDecision.js';
 import { runLocalLlmTest } from '../services/localLlmPlayground.js';
 import { runCapabilityTest } from '../services/modelCapabilityTests.js';
 import { cancelCodingTrials, startCodingTrials } from '../services/codingTrials.js';
+import { enrichCatalogWithVariants, searchHuggingFaceModels } from '../services/huggingFaceCatalog.js';
 import { getMeasuredFits } from '../services/localModelAssessmentStore.js';
 
 const mounts = [
@@ -396,5 +397,16 @@ describe('operator authority for browser, harness and local-runtime management',
     const app = await hostControlApp('127.0.0.1', mounts);
     expect((await callRoute(app, ['get', path])).status).toBe(200);
     expect(listHarnesses).toHaveBeenCalledExactlyOnceWith({ fresh: true });
+  });
+
+  it('requires host control for Hugging Face search and catalog variant enrichment', async () => {
+    searchHuggingFaceModels.mockResolvedValue([]);
+    await expectRemoteRefusal(mounts, ['get', '/api/local-llm/catalog?backend=ollama&variants=1', undefined, enrichCatalogWithVariants]);
+    await expectRemoteRefusal(mounts, ['get', '/api/local-llm/huggingface-search?backend=ollama&q=test&limit=1', undefined, searchHuggingFaceModels]);
+    const app = await hostControlApp('127.0.0.1', mounts);
+    expect((await callRoute(app, ['get', '/api/local-llm/catalog?backend=ollama&variants=1'])).status).toBe(200);
+    expect(enrichCatalogWithVariants).toHaveBeenCalledTimes(1);
+    expect((await callRoute(app, ['get', '/api/local-llm/huggingface-search?backend=ollama&q=test&limit=1'])).status).toBe(200);
+    expect(searchHuggingFaceModels).toHaveBeenCalledTimes(1);
   });
 });

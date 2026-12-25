@@ -18,6 +18,7 @@ import {
   startConversationalGemmaSetup,
 } from '../../services/voice/conversationalGemmaSetup.js'
 import { listUserModels } from '../../services/audioModels.js'
+import { assertHostControl } from '../../services/authGate.js'
 import { ENGINES } from '../../services/pipeline/musicGen.js'
 
 const router = Router()
@@ -84,6 +85,8 @@ router.get('/tool-use-models', asyncHandler(async (_req, res) => {
 
 router.get('/catalog', asyncHandler(async (req, res) => {
   const { backend, q, variants } = validateRequest(localLlmCatalogQuerySchema, req.query)
+  const wantsVariants = variants === '1' || variants === 'true'
+  if (wantsVariants) assertHostControl(req)
   const installedModels = await listModels(backend)
   // The offline overlay uses raw ids and the daemon's format for reused tags.
   // Variant enrichment gets the quant-augmented ids (`<id>@<quant>`)
@@ -117,7 +120,7 @@ router.get('/catalog', asyncHandler(async (req, res) => {
   // opt-in (`?variants=1`): the recommended-models picker requests it, but callers
   // that only need catalog metadata (e.g. the playground decorating installed
   // models) get the fast, fully-local response the catalog has always been.
-  if (variants === '1' || variants === 'true') {
+  if (wantsVariants) {
     await enrichCatalogWithVariants(models, { backend, systemMemoryBytes, installedIds: installedForVariants })
   }
   // Measured evidence overrules the size estimate wherever a model has actually

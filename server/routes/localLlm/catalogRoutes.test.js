@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
 import { errorEvents, errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import { applyMeasuredFit, searchHuggingFaceModels } from '../../services/huggingFaceCatalog.js';
+import { applyMeasuredFit, enrichCatalogWithVariants, searchHuggingFaceModels } from '../../services/huggingFaceCatalog.js';
 import { getMeasuredFits } from '../../services/localModelAssessmentStore.js';
 import { listModels } from '../../services/localLlm.js';
 import { checkConversationalGemmaAccess } from '../../services/voice/conversationalGemmaAccess.js';
@@ -41,9 +41,14 @@ vi.mock('../../services/voice/conversationalGemmaSetup.js', () => ({
 vi.mock('../../services/audioModels.js', () => ({ listUserModels: vi.fn() }));
 vi.mock('../../services/pipeline/musicGen.js', () => ({ ENGINES: { 'example-engine-a': {}, 'example-engine-b': {} } }));
 
-function makeApp() {
+function makeApp({ auth = { enabled: false }, remoteAddress = '127.0.0.1' } = {}) {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    if (remoteAddress) Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress });
+    req.portosAuthContext = auth;
+    next();
+  });
   app.use('/api/local-llm', catalogRoutes);
   app.use(errorMiddleware);
   return app;
@@ -146,5 +151,47 @@ describe('GET /api/local-llm/huggingface-search', () => {
     expect(res.status).toBe(200);
     expect(res.body.models).toEqual(models);
     expect(applyMeasuredFit).toHaveBeenCalledExactlyOnceWith(models, { backend: 'ollama', measured: {} });
+  });
+});
+
+describe('GET /api/local-llm/catalog host control', () => {
+  it('keeps plain GET /api/local-llm/catalog open for non-host-control callers', async () => {
+    const app = makeApp({ auth: { enabled: false }, remoteAddress: '192.0.2.10' });
+    const res = await request(app).get('/api/local-llm/catalog?backend=ollama');
+
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.models)).toBe(true);
+    expect(enrichCatalogWithVariants).not.toHaveBeenCalled();
+  });
+
+  it.each(['1', 'true'])('refuses GET /api/local-llm/catalog?variants=%s for remote password-free callers with 403', async (variants) => {
+    const app = makeApp({ auth: { enabled: false }, remoteAddress: '192.0.2.10' });
+    const res = await request(app).get(`/api/local-llm/catalog?backend=ollama&variants=${variants}`);
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(enrichCatalogWithVariants).not.toHaveBeenCalled();
+    expect(listModels).not.toHaveBeenCalled();
+  });
+
+  it('refuses GET /api/local-llm/catalog?variants=1 for peer callers with 403', async () => {
+    const app = makeApp({ auth: { enabled: true, authenticated: true, method: 'peer' }, remoteAddress: '192.0.2.10' });
+    const res = await request(app).get('/api/local-llm/catalog?backend=ollama&variants=1');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(enrichCatalogWithVariants).not.toHaveBeenCalled();
+  });
+
+  it('allows GET /api/local-llm/catalog?variants=1 for local and authenticated operator callers', async () => {
+    const localRes = await request(makeApp({ auth: { enabled: false }, remoteAddress: '127.0.0.1' }))
+      .get('/api/local-llm/catalog?backend=ollama&variants=1');
+    expect(localRes.status).toBe(200);
+    expect(enrichCatalogWithVariants).toHaveBeenCalledTimes(1);
+
+    const operatorRes = await request(makeApp({ auth: { enabled: true, authenticated: true, method: 'session' }, remoteAddress: '192.0.2.10' }))
+      .get('/api/local-llm/catalog?backend=ollama&variants=true');
+    expect(operatorRes.status).toBe(200);
+    expect(enrichCatalogWithVariants).toHaveBeenCalledTimes(2);
   });
 });
