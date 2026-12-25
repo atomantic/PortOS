@@ -290,7 +290,9 @@ function SystemHealthOverview() {
               pct={disk.usagePercent}
               warn={t.diskWarn}
               critical={t.diskCritical}
-              sub={`${disk.usedFormatted} / ${disk.totalFormatted}`}
+              sub={disk.capacityKind === 'macos-important'
+                ? `${disk.freeFormatted} available incl. reclaimable · ${disk.immediateFreeFormatted} immediately free`
+                : `${disk.usedFormatted} / ${disk.totalFormatted}`}
             />
           ) : unavailable ? (
             <div className="bg-port-card border border-port-border rounded-xl p-4" key={label} aria-label={label === 'Root disk' ? 'Disk status unavailable' : `${label} status unavailable`}>

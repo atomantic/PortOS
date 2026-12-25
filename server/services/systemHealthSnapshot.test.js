@@ -64,6 +64,15 @@ describe('buildHealthWarnings', () => {
     ]);
   });
 
+  it('retains immediate allocation pressure warnings despite reclaimable capacity', () => {
+    const warnings = buildHealthWarnings(healthyInputs({
+      sameFilesystem: true,
+      disk: { usagePercent: 88, immediateUsagePercent: 98 },
+      dataDisk: { usagePercent: 87, immediateUsagePercent: 99 }
+    }));
+    expect(warnings).toEqual([{ type: 'disk', severity: 'critical', message: 'Disk (before reclaiming space) usage at or above 98%' }]);
+  });
+
   it('keeps one warning identity on a shared volume and forces non-dismissible when settings are unavailable', () => {
     const warnings = buildHealthWarnings(healthyInputs({
       thresholdsAvailable: false, sameFilesystem: true,
