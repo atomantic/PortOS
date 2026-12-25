@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { Check, Link2, Plus, RefreshCw, Sparkles, Trash2, User } from '../components/icons';
 import toast from '../components/ui/Toast';
+import PageSkeleton from '../components/ui/PageSkeleton';
 import {
   attachHumanoidAvatarToCast,
   createHumanoidAvatar,
@@ -96,11 +97,11 @@ export default function HumanoidAvatarEditor() {
   const loadInitial = useCallback(async () => {
     setLoading(true);
     try {
-      const [presetsRes, listRes, castRes] = await Promise.all([
+      const [presetsRes, listRes] = await Promise.all([
         getHumanoidAvatarPresets({ silent: true }),
         listHumanoidAvatars({}, { silent: true }),
-        listCatalogIngredients({ type: 'character', limit: 100, silent: true }).catch(() => ({ items: [] })),
       ]);
+      const castRes = await listCatalogIngredients({ type: 'character', limit: 100, silent: true });
       setPresetsData(presetsRes);
       const loadedAvatars = listRes?.avatars || [];
       setCastList(castRes?.items || castRes?.ingredients || []);
@@ -237,9 +238,7 @@ export default function HumanoidAvatarEditor() {
   };
 
   if (loading) {
-    return (
-      <div className="p-6 text-sm text-gray-400">Loading Humanoid Avatar Editor…</div>
-    );
+    return <PageSkeleton label="Loading humanoid avatars" />;
   }
 
   const options = presetsData?.options || {};
@@ -270,7 +269,7 @@ export default function HumanoidAvatarEditor() {
                   onClick={handleDelete}
                   disabled={busy}
                   aria-label="Delete avatar"
-                  className="port-btn port-btn-ghost text-xs px-2 py-1 text-gray-400 hover:text-port-error"
+                  className="port-btn port-btn-ghost pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 text-xs px-2 py-1 text-gray-400 hover:text-port-error"
                 >
                   <Trash2 size={13} />
                 </button>
@@ -326,6 +325,7 @@ export default function HumanoidAvatarEditor() {
             <div className="flex gap-1.5">
               <input
                 type="text"
+                aria-label="Instruct agent to customize avatar"
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 placeholder="e.g. tall woman in her 40s, short silver hair, leather jacket, stylized"
@@ -405,7 +405,7 @@ export default function HumanoidAvatarEditor() {
                       type="button"
                       onClick={() => patchDraft(null, 'style', st)}
                       className={`px-2 py-1 rounded text-xs capitalize border ${draftSpec.style === st
-                        ? 'bg-port-accent/20 border-port-accent text-white'
+                        ? 'bg-port-accent/20 border-port-accent text-port-text'
                         : 'bg-port-bg border-port-border text-gray-400'}`}
                     >
                       {st}
@@ -423,7 +423,7 @@ export default function HumanoidAvatarEditor() {
                   type="button"
                   onClick={() => setActiveSection(sec.id)}
                   className={`px-2.5 py-1 rounded text-xs ${activeSection === sec.id
-                    ? 'bg-port-accent text-white'
+                    ? 'bg-port-accent text-port-on-accent'
                     : 'text-gray-400 hover:text-white'}`}
                 >
                   {sec.label}

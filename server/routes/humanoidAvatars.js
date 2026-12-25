@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { validateRequest } from '../lib/validateRequest.js';
 import {
   AVATAR_BACKENDS,
   AVATAR_PRESENTATIONS,
@@ -13,6 +14,13 @@ import {
   HAIR_STYLES,
   TOP_OUTFITS,
 } from '../lib/avatars/humanoidAvatarSpec.js';
+import {
+  attachHumanoidAvatarCastBodySchema,
+  createHumanoidAvatarBodySchema,
+  instructHumanoidAvatarBodySchema,
+  listHumanoidAvatarsQuerySchema,
+  updateHumanoidAvatarBodySchema,
+} from '../lib/avatars/humanoidAvatarValidation.js';
 import {
   attachHumanoidAvatarToCast,
   createHumanoidAvatar,
@@ -42,16 +50,14 @@ router.get('/presets', asyncHandler(async (_req, res) => {
 }));
 
 router.get('/', asyncHandler(async (req, res) => {
-  const castIngredientId = typeof req.query.castIngredientId === 'string' && req.query.castIngredientId.trim()
-    ? req.query.castIngredientId.trim()
-    : null;
+  const { castIngredientId = null } = validateRequest(listHumanoidAvatarsQuerySchema, req.query || {});
   const avatars = await listHumanoidAvatars({ castIngredientId });
   res.json({ avatars });
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
-  const { spec, instructions, castIngredientId, attachToCast, backend } = req.body || {};
-  const result = await createHumanoidAvatar({ spec, instructions, castIngredientId, attachToCast, backend });
+  const body = validateRequest(createHumanoidAvatarBodySchema, req.body || {});
+  const result = await createHumanoidAvatar(body);
   res.status(201).json(result);
 }));
 
@@ -61,20 +67,20 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {
-  const { spec, instructions, castIngredientId, attachToCast, backend } = req.body || {};
-  const result = await updateHumanoidAvatar(req.params.id, { spec, instructions, castIngredientId, attachToCast, backend });
+  const body = validateRequest(updateHumanoidAvatarBodySchema, req.body || {});
+  const result = await updateHumanoidAvatar(req.params.id, body);
   res.json(result);
 }));
 
 router.post('/:id/instruct', asyncHandler(async (req, res) => {
-  const { instructions, attachToCast, backend } = req.body || {};
-  const result = await updateHumanoidAvatar(req.params.id, { instructions, attachToCast, backend });
+  const body = validateRequest(instructHumanoidAvatarBodySchema, req.body || {});
+  const result = await updateHumanoidAvatar(req.params.id, body);
   res.json(result);
 }));
 
 router.post('/:id/attach-cast', asyncHandler(async (req, res) => {
-  const { castIngredientId } = req.body || {};
-  const result = await attachHumanoidAvatarToCast(req.params.id, { castIngredientId });
+  const body = validateRequest(attachHumanoidAvatarCastBodySchema, req.body || {});
+  const result = await attachHumanoidAvatarToCast(req.params.id, body);
   res.json(result);
 }));
 

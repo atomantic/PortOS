@@ -1,0 +1,35 @@
+/** Zod request schemas for /api/humanoid-avatars query and JSON body validation. */
+import { z } from '../schema/index.js';
+import { AVATAR_BACKENDS } from './humanoidAvatarSpec.js';
+
+const backendEnum = z.enum(AVATAR_BACKENDS);
+
+export const listHumanoidAvatarsQuerySchema = z.object({
+  castIngredientId: z.string().trim().min(1).max(128).optional(),
+});
+
+export const createHumanoidAvatarBodySchema = z.object({
+  spec: z.record(z.string(), z.unknown()).optional(),
+  instructions: z.string().max(1000).nullable().optional(),
+  castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
+  attachToCast: z.boolean().optional(),
+  backend: backendEnum.optional(),
+});
+
+export const updateHumanoidAvatarBodySchema = z.object({
+  spec: z.record(z.string(), z.unknown()).nullable().optional(),
+  instructions: z.string().max(1000).nullable().optional(),
+  castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
+  attachToCast: z.boolean().optional(),
+  backend: backendEnum.optional(),
+});
+
+export const instructHumanoidAvatarBodySchema = z.object({
+  instructions: z.string().trim().min(1).max(1000),
+  attachToCast: z.boolean().optional(),
+  backend: backendEnum.optional(),
+});
+
+export const attachHumanoidAvatarCastBodySchema = z.object({
+  castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
+});

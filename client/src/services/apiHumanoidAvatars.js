@@ -1,3 +1,4 @@
+/** Client API helpers for creating, customizing, listing, and Cast-linking rigged humanoid avatars. */
 import { request } from './apiCore.js';
 
 const enc = encodeURIComponent;

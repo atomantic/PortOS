@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   AVATAR_BACKENDS,
@@ -86,7 +86,8 @@ export async function listHumanoidAvatars({ castIngredientId = null, dataDir = d
   const records = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !AVATAR_ID_RE.test(entry.name)) continue;
-    const rec = await readJSONFile(join(dataDir, entry.name, 'record.json'), null);
+    let rec = null;
+    try { rec = JSON.parse(await readFile(join(dataDir, entry.name, 'record.json'), 'utf8')); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
     if (!rec || !rec.id) continue;
     if (castIngredientId && rec.spec?.castIngredientId !== castIngredientId) continue;
     records.push(withModelUrl(rec));
@@ -97,8 +98,13 @@ export async function listHumanoidAvatars({ castIngredientId = null, dataDir = d
 
 export async function getHumanoidAvatar(id, { dataDir = defaultAvatarsDir() } = {}) {
   const { recordPath } = avatarPaths(id, dataDir);
-  const rec = await readJSONFile(recordPath, null);
-  if (!rec) throw new ServerError('Humanoid avatar not found', { status: 404, code: 'AVATAR_NOT_FOUND' });
+  let rec;
+  try {
+    rec = JSON.parse(await readFile(recordPath, 'utf8'));
+  } catch (err) {
+    if (err?.code === 'ENOENT') throw new ServerError('Humanoid avatar not found', { status: 404, code: 'AVATAR_NOT_FOUND' });
+    throw err;
+  }
   return withModelUrl(rec);
 }
 

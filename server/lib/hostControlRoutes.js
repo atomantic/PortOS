@@ -73,6 +73,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/authors': 'open',
   '/api/autofix': 'open',
   '/api/avatar': 'open',
+  '/api/humanoid-avatars': 'open',
   '/api/backup': 'open',
   '/api/blender-models': 'open',
   // Brain records, workbench drafts/prompts and imported archives (#23349).
