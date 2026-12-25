@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Idempotent codemod that migrates raw neutral Tailwind palette utilities
- * (`gray`, `slate`, `zinc`, `neutral`, `stone`) and `text-white` to semantic
- * `port-*` tokens defined in `client/src/styles/tokens.css`.
+ * Idempotent codemod migrating raw neutral Tailwind palette utilities and
+ * `text-white` to semantic `port-*` tokens in `client/src/styles/tokens.css`.
+ *
+ * Covers `gray`, `slate`, `zinc`, `neutral`, and `stone` utilities.
  *
  * Safety rules:
  *   - Skips `text-white` inside fixed-dark media overlays (`.always-dark`,
