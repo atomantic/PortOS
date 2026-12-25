@@ -593,7 +593,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/apps/**',
       'server/sockets/apps.js',
       'server/services/{git,github,appRuntime}/**',
-      'server/services/app!(leHealth*)',
+      'server/services/app!(leHealth*|lePhotos*)',
       'server/services/{git,forge,repo,pm2,loops,dataManager,managed,xcode,workspaceContext,wslProjectPlacement}*',
       'server/lib/app!(leHealth*)',
       'server/lib/{git,forge,repo,scaffold}*',

@@ -173,6 +173,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/media': 'operator',
   '/api/media-jobs': 'open',
   '/api/media/annotations': 'open',
+  // Opens Photos on the host and lists private albums.
+  '/api/media/apple-photos': 'operator',
   '/api/media/archive': 'open',
   '/api/media/collections': 'open',
   '/api/media/holders': 'open',

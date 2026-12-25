@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { request } from '../lib/testHelper.js';
+import { pinPlatform, request } from '../lib/testHelper.js';
 
 const PREFIX = 'portos-apple-photos-';
 const photos = vi.hoisted(() => ({ run: null, history: [], emitted: [] }));
@@ -70,13 +70,13 @@ const importAlbum = async (albumId = 'album-1') => {
   return finished();
 };
 
-const { platform } = process;
+let restorePlatform;
 beforeEach(async () => {
-  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  restorePlatform = pinPlatform('darwin');
   photos.history = [];
   await mkdir(join(lazyTempDataRoot(PREFIX), 'images'), { recursive: true });
 });
-afterEach(() => Object.defineProperty(process, 'platform', { value: platform }));
+afterEach(() => restorePlatform());
 afterAll(() => cleanupTempDataRoots());
 
 describe('Apple Photos import', () => {
@@ -95,9 +95,11 @@ describe('Apple Photos import', () => {
     expect(refused.status).toBe(403);
     expect(refused.body.error).toContain('Automation');
 
-    Object.defineProperty(process, 'platform', { value: 'linux' });
-    expect((await request(app).get(base)).body.supported).toBe(false);
-    expect((await request(app).post(`${base}/import`).send({ albumId: 'album-1' })).status).toBe(400);
+    const restore = pinPlatform('linux');
+    try {
+      expect((await request(app).get(base)).body.supported).toBe(false);
+      expect((await request(app).post(`${base}/import`).send({ albumId: 'album-1' })).status).toBe(400);
+    } finally { restore(); }
   });
 
   it('files an album into a user collection, and a second import adds only what is new', async () => {
