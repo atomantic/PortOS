@@ -144,13 +144,13 @@ describe('sanitizeLoom', () => {
     expect(sanitizeLoom({ id: 'loom-1', name: 'X', format: 'haiku' }).format).toBe('prose');
   });
 
-  it('preserves legacy protagonist behavior and defaults old scenes to a disconnected channel', () => {
+  it('preserves legacy protagonist behavior and connects only the decision scenes of an old story', () => {
     const loom = sanitizeLoom({
-      id: 'loom-1', name: 'X', episodes: [{ id: 'ep-1', nodes: [{ id: 'n1' }] }],
+      id: 'loom-1', name: 'X', episodes: [{ id: 'ep-1', nodes: [{ id: 'n1' }, { id: 'n2', playbackMode: 'cut' }] }],
     });
     expect(loom.participationMode).toBe('protagonist');
     expect(loom.audienceCommunicationMedium).toBe('');
-    expect(loom.episodes[0].nodes[0].audienceConnection).toBe('disconnected');
+    expect(loom.episodes[0].nodes.map((node) => node.audienceConnection)).toEqual(['connected', 'disconnected']);
   });
 
   it('round-trips the canonical protagonist wardrobe pin and per-scene presence', () => {
@@ -978,15 +978,15 @@ describe('live answers in a protagonist story', () => {
     }
   });
 
-  it('are accepted in a story saved before a page showed their setting, and a later "off" stays', () => {
-    const saved = (updatedAt, participationMode = 'protagonist') => {
+  it('are accepted in a story that an older release saved at any date, and a later "off" stays', () => {
+    const saved = (updatedAt, participationMode = 'protagonist', mark = {}) => {
       const nodes = [
         { id: 'gate', playbackMode: 'decision', transitions: [{ id: 't1', targetNodeId: 'hall' }, { id: 't2', targetNodeId: 'end' }] },
         { id: 'hall', playbackMode: 'cut', transitions: [{ id: 't3', targetNodeId: 'end' }] },
         { id: 'end', isEnding: true },
       ];
       return sanitizeLoom({
-        id: 'loom-1', name: 'X', participationMode, audienceCommunicationMedium: 'A radio.',
+        id: 'loom-1', name: 'X', participationMode, audienceCommunicationMedium: 'A radio.', ...mark,
         episodes: [{
           id: 'e1', createdAt: updatedAt, updatedAt, startNodeId: 'gate', nodes,
           storyOutline: { startKey: 'gate', scenes: nodes.map(({ id, playbackMode, isEnding }) => ({ key: id, playbackMode, isEnding })) },
@@ -998,15 +998,23 @@ describe('live answers in a protagonist story', () => {
       .map((scenes) => scenes.map((scene) => scene.audienceConnection));
     const off = ['disconnected', 'disconnected', 'disconnected'];
 
-    const old = saved('2026-08-01T00:00:00.000Z');
-    expect(refused(old)[0]).toBeNull();
-    expect(connections(old)).toEqual([['connected', ...off.slice(1)], ['connected', ...off.slice(1)]]);
-    expect(old.episodes[0].updatedAt).toBe('2026-08-01T00:00:00.000Z');
+    for (const date of ['2026-08-01T00:00:00.000Z', '2027-02-01T00:00:00.000Z']) {
+      const old = saved(date);
+      expect(refused(old)[0]).toBeNull();
+      expect(connections(old)).toEqual([['connected', ...off.slice(1)], ['connected', ...off.slice(1)]]);
+      expect(old.episodes[0].updatedAt).toBe(date);
 
-    const later = sanitizeLoom(saved('2026-12-25T00:00:00.000Z'));
-    expect(refused(later)[0]).toBe('AUDIENCE_DISCONNECTED');
-    expect(connections(later)).toEqual([off, off]);
-    expect(connections(saved('2026-08-01T00:00:00.000Z', 'helper'))).toEqual([off, off]);
+      const turnedOff = sanitizeLoom(sanitizeLoom(saved(date, 'protagonist', { answersSettled: true })));
+      expect(refused(turnedOff)[0]).toBe('AUDIENCE_DISCONNECTED');
+      expect(connections(turnedOff)).toEqual([off, off]);
+    }
+
+    const helper = saved('2026-08-01T00:00:00.000Z', 'helper');
+    expect(connections(helper)).toEqual([off, off]);
+    const { answersSettled, ...unmarked } = helper;
+    expect(answersSettled).toBe(true);
+    const hash = (loom) => conflictJournal.contentHashForRecord('fableLoom', loom);
+    expect(hash(helper)).toBe(hash(unmarked));
   });
 });
 

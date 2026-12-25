@@ -140,7 +140,8 @@ export default function Timeline() {
 
   // Until a response supplies the authoritative date and today, use the
   // explicit route date or browser local day to render the date controls.
-  const today = day?.today || localDateKey();
+  // The field's `max` must not change while another day loads: Chrome then drops a half-typed date.
+  const today = (day ?? lastDay)?.today || localDateKey();
   const date = day?.date || urlDate || today;
   // Only today's view can gain newly synced events; other days are history.
   // Merge rather than replace so a user's "Load earlier events" pages survive a sync;

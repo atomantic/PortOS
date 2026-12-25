@@ -290,6 +290,35 @@ describe('excerpt range', () => {
 });
 
 
+describe('a finished draft of the same window', () => {
+  const finish = async (id) => {
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    lastProc().emit('spawn');
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    return excerpt(id, excerptId);
+  };
+  const drafts = (id) => h.store.get(id).excerpts.map((record) => record.id);
+
+  it('replaces the older one with its files, but keeps a draft that a revision started from', async () => {
+    const id = 'excerpt-replaced';
+    prime(id);
+    const first = await finish(id);
+    expect(first).toMatchObject({ filename: expect.any(String), contactSheetFilename: expect.any(String) });
+    const second = await finish(id);
+    await vi.waitFor(() => expect(drafts(id)).toEqual([second.id]));
+    await vi.waitFor(() => {
+      expect(unlink).toHaveBeenCalledWith(join('/test/videos', first.filename));
+      expect(unlink).toHaveBeenCalledWith(join('/test/thumbnails', first.contactSheetFilename));
+    });
+
+    h.store.get(id).revisions = [{ id: 'revision-1', status: 'complete', excerptId: second.id }];
+    const third = await finish(id);
+    await waitForMusicVideoRenderDrain();
+    expect(drafts(id)).toEqual([second.id, third.id]);
+  });
+});
+
 describe('film look finishing pass on a footage excerpt', () => {
   const primeLook = (id) => h.store.set(id, { id, name: 'Test', scenes: [], excerpts: [], composition: null, filmLook: { preset: 'super8', grain: 0.5 } });
   const progressFrames = (jobId) => broadcastSse.mock.calls.filter(([job, frame]) => job.id === jobId && frame.type === 'progress').map(([, frame]) => frame.progress);
@@ -415,6 +444,23 @@ describe('composed excerpt from shot segments (#21616)', () => {
     const update = maintenance.deferredUpdate.request();
     try { await vi.waitFor(() => expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true)); }
     finally { maintenance.deferredUpdate.finish(update.id, false); }
+  });
+
+  it('replaces the older finished draft of the same window', async () => {
+    const id = 'composed-excerpt-replaced';
+    primeComposed(id);
+    const finish = async () => {
+      seg.render = null;
+      const { jobId, excerptId } = await startExcerptRender(id, { startSec: 1.25, endSec: 1.75 });
+      await shotsStarted();
+      seg.render.resolve(0);
+      await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+      return excerpt(id, excerptId);
+    };
+    const first = await finish();
+    const second = await finish();
+    await vi.waitFor(() => expect(h.store.get(id).excerpts.map((record) => record.id)).toEqual([second.id]));
+    await vi.waitFor(() => expect(unlink).toHaveBeenCalledWith(join('/test/videos', first.filename)));
   });
 
   it('cancels mid-shot: the shot work is aborted, nothing is stitched, the output goes and the slot frees', async () => {

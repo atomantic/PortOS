@@ -65,8 +65,10 @@ const MEDIA_COLLECTION_SCALAR_FIELDS = Object.freeze(['name', 'description', 'co
 // values that mutate without a user edit would read as false divergence:
 // `issue.number` shifts on sibling renumbering; `track.renders` is backfilled onto
 // existing tracks, so hashing it would invalidate every pre-upgrade base hash.
-// Both remain restorable. Contrast HASH_FIELDS, for user-authored additive fields.
-const HASH_EXCLUDED_FIELDS = Object.freeze({ issue: ['number'], track: ['renders'] });
+// Both remain restorable. `fableLoom.answersSettled` is a mark the server adds. Contrast HASH_FIELDS, for user-authored additive fields.
+const HASH_EXCLUDED_FIELDS = Object.freeze({
+  issue: ['number'], track: ['renders'], fableLoom: ['answersSettled'],
+});
 const ISSUE_HASH_VERSION_WITHOUT_RUN_HISTORY = 2;
 
 // User-authored fields added to a kind's wire shape later, keyed by a LOCAL
