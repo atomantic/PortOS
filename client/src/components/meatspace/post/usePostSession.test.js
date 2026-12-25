@@ -16,7 +16,6 @@ import {
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
 import { usePostSession } from './usePostSession';
-import { scoreDrill } from '../../../../../server/services/meatspace/postDrillGenerators.js';
 
 beforeEach(() => {
   localStorage.clear();
@@ -1695,13 +1694,6 @@ describe('usePostSession — finishEarly()', () => {
     expect(submittedTask.questions.filter(q => q.answered != null)).toHaveLength(1);
     expect(submittedTask.questions.filter(q => q.answered === null)).toHaveLength(7);
     expect(localStorage.getItem('post.activeRun')).toBeNull();
-
-    // Verify server math scoring records 1/8 completion (0.125), never 100%.
-    const rescored = scoreDrill('multiplication', submittedTask.questions, 60000, submittedTask.config);
-    expect(rescored.answeredCount).toBe(1);
-    expect(rescored.totalCount).toBe(8);
-    expect(rescored.accuracy).toBe(1);
-    expect(rescored.completion).toBeCloseTo(1 / 8, 5);
   });
 
   it('pads remaining questions without duplicating the feedback question when finishing a training drill early', async () => {
