@@ -98,7 +98,7 @@ it('shows the recommended guided path first without mounting an engine form or d
   renderAt('/models/decision-classifiers');
   const guide = await screen.findByRole('region', { name: 'Classifier setup guide' });
   expect(within(guide).getByRole('heading', { name: 'Start with Laya-MLX' })).toBeVisible();
-  expect(within(guide).getByText(/Built-in decisions still use Jev or the chat model/)).toBeVisible();
+  expect(within(guide).getByText(/Built-in decisions still use the Local Classifier or the chat model/)).toBeVisible();
   expect(screen.queryByText('Laya controls')).not.toBeInTheDocument();
   expect(screen.getByText('Compare engines').closest('details')).not.toHaveAttribute('open');
   expect(mocks.toggle).not.toHaveBeenCalled();
@@ -133,7 +133,7 @@ it('points a ready Jev at a sample and an optional rollout instead of installing
   renderAt('/models/decision-classifiers');
   const guide = await screen.findByRole('region', { name: 'Classifier setup guide' });
   expect(within(guide).getByRole('link', { name: 'Try Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/try#decision-classifier-controls');
-  expect(within(guide).getByRole('link', { name: 'Open Jev integrations' })).toBeVisible();
+  expect(within(guide).getByRole('link', { name: 'Open Local Classifier integrations' })).toBeVisible();
   expect(within(guide).queryByRole('link', { name: /set up jev/i })).not.toBeInTheDocument();
 });
 
@@ -561,8 +561,8 @@ it('keeps Decide disabled until the request is one the call accepts', async () =
 
 it.each([
   ['classifiers-disabled', 'accurate', 'Automated integrations are off, so no engine answers. Turn them on at the top of this page.', []],
-  ['classifiers-not-installed', 'accurate', 'No engine that may answer this profile is installed.', ['Set up or repair Jev']],
-  ['classifiers-not-ready', 'fast', 'The engine for this profile is installing or needs repair.', ['Set up or repair Jev', 'Laya-MLX']],
+  ['classifiers-not-installed', 'accurate', 'No engine that may answer this profile is installed.', ['Set up or repair Local Classifier']],
+  ['classifiers-not-ready', 'fast', 'The engine for this profile is installing or needs repair.', ['Set up or repair Local Classifier', 'Fast Local Model']],
 ])('names the missing condition beside Decide and sends nothing: %s', async (code, profile, message, links) => {
   mocks.enabled = code !== 'classifiers-disabled';
   mocks.overview.mockResolvedValue(bothReady('auto', { accurate: refuses(code), fast: refuses(code) }));
@@ -573,7 +573,7 @@ it.each([
   expect(form.getByRole('button', { name: 'Decide' })).toBeDisabled();
   const note = form.getByText(new RegExp(`^${message.replace(/[.]/g, '\\.')}`));
   expect(within(note).queryAllByRole('link').map(link => link.textContent)).toEqual(links);
-  if (links.length) expect(within(note).getByRole('link', { name: 'Set up or repair Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup#decision-classifier-controls');
+  if (links.length) expect(within(note).getByRole('link', { name: 'Set up or repair Local Classifier' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup#decision-classifier-controls');
   expect(mocks.decide).not.toHaveBeenCalled();
 });
 

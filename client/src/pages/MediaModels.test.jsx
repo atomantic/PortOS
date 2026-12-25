@@ -274,4 +274,10 @@ describe('MediaModels catalog/cache join', () => {
     await screen.findByText(/Request queued: task-support/);
     expect(requestMediaModelSupport).toHaveBeenCalledWith({ kind: 'image', request: 'Example image model' }, { silent: true });
   });
+
+  it('tells the user the actionable relative data/loras/ folder when no LoRAs are installed', async () => {
+    render(<MediaModels />);
+    expect(await screen.findByText('data/loras/')).toBeInTheDocument();
+    expect(screen.getByText('.safetensors')).toBeInTheDocument();
+  });
 });

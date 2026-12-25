@@ -51,9 +51,9 @@ describe('PracticeLibrary', () => {
   it('links to the rest of the POST section, and never at itself', () => {
     renderLibrary();
     // Derived: a POST page added to the shared registry must appear here.
-    expect(hrefs(screen.getByLabelText('POST sections')))
+    expect(hrefs(screen.getByLabelText('Brain Training sections')))
       .toEqual(otherPostSections('explore').map(s => s.to));
-    expect(hrefs(screen.getByLabelText('POST sections'))).not.toContain('/post/explore');
+    expect(hrefs(screen.getByLabelText('Brain Training sections'))).not.toContain('/post/explore');
   });
 
   it('filters to matching entries as the user searches', () => {

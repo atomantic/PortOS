@@ -88,7 +88,7 @@ it('shows each head’s held-out table beside its baselines, and offers adoption
   render(<EmbeddingHeadPanel status={READY} />);
   const table = await screen.findByTestId('embedding-head-table');
   const rows = within(table).getAllByRole('row').slice(1);
-  expect(rows[0]).toHaveTextContent('Brain destinationCandidate90%60%Jev25%');
+  expect(rows[0]).toHaveTextContent('Brain destinationCandidate90%60%Local Classifier25%');
   expect(rows[0]).toHaveTextContent('At the shipped floors: 24 right, 2 wrong (0 toward a guarded option), 4 abstained of 30 held out · trained on 70 with example-embed');
   expect(within(rows[1]).getByRole('button', { name: 'Adopt' })).toBeDisabled();
   expect(rows[1]).toHaveTextContent('decided a held-out item wrong toward a guarded option');

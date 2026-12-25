@@ -5,6 +5,7 @@ import JobProgress from '../ui/JobProgress.jsx';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatDateTime, formatPercent } from '../../lib/formatters';
+import { LOCAL_MODEL_ENGINES } from '../../../../server/lib/ui/copyGlossary.js';
 import {
   adoptEmbeddingHead, cancelEmbeddingHeadTraining, deleteDecisionExamples, discardEmbeddingHead, getEmbeddingHeads,
   setDecisionExampleCollection, trainEmbeddingHead,
@@ -34,7 +35,7 @@ const REASONS = {
 const reasonLabel = (code) => REASONS[code] || `Refused (${code}).`;
 const PHASES = { corpus: 'reading the corpus', embedding: 'embedding premises', 'zero-shot': 'measuring the zero-shot engine', fitting: 'fitting the head' };
 const MISSING_EMBEDDINGS = new Set(['embedding-head-no-provider', 'embedding-head-no-model', 'embedding-head-provider-not-local']);
-const ZERO_SHOT = { jev: 'Jev', 'embedding-similarity': 'embedding similarity' };
+const ZERO_SHOT = { jev: LOCAL_MODEL_ENGINES.jev.name, 'embedding-similarity': 'embedding similarity' };
 
 function TrainingStatus({ training, onCancel, cancelling }) {
   if (!training) return null;

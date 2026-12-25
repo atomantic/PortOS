@@ -39,11 +39,36 @@ export const TABS = Object.freeze({
 
 export const PROCESS_COPY = Object.freeze({
   backgroundProcesses: 'Background Processes',
+  backgroundProcessesPm2: 'Background Processes (PM2)',
+  processName: 'Background Process Name (PM2)',
+  processNames: 'Background Process Names (PM2, comma-separated)',
+  processNamesHelp: 'Names for background processes (PM2). Leave blank to auto-generate from app name.',
   processId: 'Process ID',
   parentProcess: 'Parent Process',
   emptyState: 'No background processes reporting.',
+  noProcessesFound: 'No background processes (PM2) found',
+  statusUnavailableTooltip: 'Background process (PM2) status could not be read — refresh to retry',
   memoryTooltip: 'Relative memory pressure across top background processes',
   devToolsBlurb: 'Background processes and running AI agents',
+  whisperTranscriptionSubtitle: 'Background process (PM2: portos-whisper) — voice transcription',
+});
+
+export const SPEECH_COPY = Object.freeze({
+  ttsEngineLabel: 'Text-to-Speech engine',
+  sttEngineLabel: 'Speech-to-Text engine',
+  sttLanguageLabel: 'Speech-to-Text language',
+  ttsRegistryEmpty: 'No Text-to-Speech engines were returned by this server.',
+  ttsRegistryError: 'Could not load the Text-to-Speech engine registry. The saved engine remains selected.',
+  whisperTitle: 'Whisper Speech-to-Text',
+});
+
+export const KNOWLEDGE_COPY = Object.freeze({
+  wikiSubtitle: 'AI-maintained knowledge base',
+});
+
+export const CREATIVE_COPY = Object.freeze({
+  startingImagePlaceholder: 'my-image.png (from your saved images library)',
+  visualDescriptorPlaceholder: 'consistent visual description (kept identical across shots)',
 });
 
 /**
@@ -83,5 +108,71 @@ export const LOCAL_MODEL_HELP = Object.freeze({
   confidenceFormula: 'Each option gets a confidence score. The winner is the highest-scoring option, and the confidence gap is the difference between the top two options. The model only answers when that gap clears the minimum threshold; otherwise it abstains and falls back.',
   fastModelFormula: 'The Fast Local Model evaluates one question with a short choice per option. Its confidence gap is the difference between the top two choice scores, with a minimum threshold of at least 0.5. On the decisions below it is compared with the chat model and never answers in its place.',
   fastModelCaveat: 'Choice scores are relative rankings, not calibrated probabilities or Local Classifier scores. The minimum gap controls when the Fast Local Model abstains; it is not an accuracy guarantee.',
+  compareConfidenceNote: 'Confidence is the Local Classifier’s entailment probability or the Fast Local Model’s uncalibrated choice probability; the two are not comparable. The Fast Local Model’s answer to a question nobody has evaluated is a weaker signal than the Local Classifier’s.',
   floorSummary: 'Minimum confidence gap a decision must clear on that engine; per-option thresholds stay above it. Confidence ranges also compare shadow runs that fell under the threshold. A higher threshold is suggested from the lowest range where at least 95% of 50 or more comparisons agreed, and never below the default. Nothing changes a threshold on its own, and nothing lowers one.',
+});
+
+/**
+ * Single source of truth for banned retired page/workspace/engine codenames and
+ * confusing UX jargon enforced by `scripts/check-ui-copy.js`. Each entry links
+ * a retired term to its canonical replacement and matcher.
+ *
+ * Intentionally scoped away from actionable file paths (e.g. `data/loras/`) and
+ * standard technical terms (`LLM`, `TTS`, `STT`) used across admin/config views.
+ */
+export const BANNED_COPY_TERMS = Object.freeze({
+  CoS: Object.freeze({
+    term: 'CoS',
+    replacement: WORKSPACES.chiefOfStaff.label,
+    pattern: /\bCoS\b/,
+    suggestion: `Use "${WORKSPACES.chiefOfStaff.label}" or "agent" instead of "CoS".`,
+  }),
+  'Agent Ops': Object.freeze({
+    term: 'Agent Ops',
+    replacement: WORKSPACES.chiefOfStaff.label,
+    pattern: /\bAgent Ops\b/,
+    suggestion: `No page has this name. Use "${WORKSPACES.chiefOfStaff.label}" or "agent" instead of "Agent Ops".`,
+  }),
+  TUI: Object.freeze({
+    term: 'TUI',
+    replacement: 'interactive session',
+    pattern: /\bTUI\b/,
+    suggestion: 'Use plain language (e.g. "interactive session" or "coding agent") instead of "TUI".',
+  }),
+  PM2: Object.freeze({
+    term: 'PM2',
+    replacement: PROCESS_COPY.backgroundProcesses,
+    pattern: /\bPM2\b/,
+    suggestion: `Use plain language (e.g. "${PROCESS_COPY.backgroundProcesses}", "background apps", or "${PROCESS_COPY.backgroundProcessesPm2}" in PM2-specific config) instead of bare "PM2".`,
+  }),
+  cron: Object.freeze({
+    term: 'cron',
+    replacement: 'schedule',
+    pattern: /\bcron\b/i,
+    suggestion: 'Use plain language (e.g. "schedule" or "cadence") instead of "cron".',
+  }),
+  POST: Object.freeze({
+    term: 'POST',
+    replacement: WORKSPACES.brainTraining.label,
+    pattern: /\bPOST\b(?!\s+\/)/,
+    suggestion: `Use "${WORKSPACES.brainTraining.label}" (or "Full Test" / "Fixed Benchmark" for assessments) instead of "POST" in user-facing copy.`,
+  }),
+  MeatSpace: Object.freeze({
+    term: 'MeatSpace',
+    replacement: WORKSPACES.health.label,
+    pattern: /\bMeatSpace\b/i,
+    suggestion: `Use "${WORKSPACES.health.label}" instead of "MeatSpace" in user-facing copy.`,
+  }),
+  Jev: Object.freeze({
+    term: 'Jev',
+    replacement: LOCAL_MODEL_ENGINES.jev.name,
+    pattern: /\bJev\b/,
+    suggestion: `Use "${LOCAL_MODEL_ENGINES.jev.name}" instead of "Jev" in user-facing copy.`,
+  }),
+  'Laya-MLX': Object.freeze({
+    term: 'Laya-MLX',
+    replacement: LOCAL_MODEL_ENGINES['laya-mlx'].name,
+    pattern: /\bLaya-MLX\b/,
+    suggestion: `Use "${LOCAL_MODEL_ENGINES['laya-mlx'].name}" instead of "Laya-MLX" in user-facing copy.`,
+  }),
 });

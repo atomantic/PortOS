@@ -13,6 +13,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { uuidv4 } from '../../../lib/uuid';
 import { RHETORIC_MODES } from './trainerModes';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const RESPONSE_LIMIT = 10000;
 
@@ -174,7 +175,7 @@ function RhetoricEvaluatorConfig({
         <div>
           <h3 className="font-semibold text-white">Optional AI evaluator</h3>
           <p className="mt-1 text-sm text-gray-400">
-            Score each attempt in the background while you answer the next prompt. The completed round keeps the report and provider/model/effort provenance in POST training history.
+            Score each attempt in the background while you answer the next prompt. The completed round keeps the report and provider/model/effort provenance in {WORKSPACES.brainTraining.label} practice history.
           </p>
         </div>
       </div>
@@ -508,7 +509,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
   if (!selectedMode) {
     return (
       <div className="max-w-5xl mx-auto space-y-6">
-        <button type="button" onClick={onBack} className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-400 hover:text-white"><ArrowLeft size={16} /> POST launcher</button>
+        <button type="button" onClick={onBack} className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-400 hover:text-white"><ArrowLeft size={16} /> {WORKSPACES.brainTraining.label} launcher</button>
         <div>
           <div className="flex items-center gap-3"><Feather className="text-port-accent" size={28} /><h2 className="text-2xl font-bold text-white">Rhetoric practice</h2></div>
           <p className="mt-2 text-gray-400 max-w-2xl">Train the small structures that make language memorable. Each round gives you five prompts, a compact craft checklist, and space to make the attempt your own.</p>
@@ -577,7 +578,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         {evaluatorSaveError && <p className="mt-3 text-xs text-amber-400" role="alert">{evaluatorSaveError}</p>}
         <div className="flex gap-3 justify-center mt-6 flex-wrap">
           <button type="button" onClick={resetRound} className="flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg border border-port-border text-gray-300 hover:text-white"><RotateCcw size={16} /> New round</button>
-          <button type="button" onClick={onContinue} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : 'Continue POST'}</button>
+          <button type="button" onClick={onContinue} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : `Continue ${WORKSPACES.brainTraining.label}`}</button>
         </div>
       </div>}
     </div>

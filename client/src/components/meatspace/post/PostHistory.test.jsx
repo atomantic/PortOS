@@ -109,7 +109,7 @@ describe('PostHistory analytics dashboard', () => {
     // that reload succeed and clear the alert (passes in UTC CI, fails in any other local zone).
     getPostSessions.mockRejectedValue(new Error('db down'));
     renderHistory();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load POST sessions');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Brain Training sessions');
     expect(screen.queryByText('No sessions found for this range.')).toBeNull();
     expect(screen.queryByText('Complete more sessions to chart your trend.')).toBeNull();
 

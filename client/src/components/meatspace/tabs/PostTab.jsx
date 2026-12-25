@@ -20,6 +20,7 @@ import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS, RHETORIC_M
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { readReturnPath } from '../../../lib/returnPath.js';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const PostSessionResults = lazyWithReload(() => import('../post/PostSessionResults'));
 const PostSessionDetail = lazyWithReload(() => import('../post/PostSessionDetail'));
@@ -193,7 +194,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   }
 
   const configLoadError = (
-    <ListLoadError what="POST configuration" error={configError} onRetry={loadData} />
+    <ListLoadError what={`${WORKSPACES.brainTraining.label} configuration`} error={configError} onRetry={loadData} />
   );
 
   // `started` is the generated first drill, `left` that nobody is waiting for it any more.

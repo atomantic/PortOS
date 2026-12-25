@@ -4,15 +4,22 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { BANNED_COPY_TERMS } from '../server/lib/ui/copyGlossary.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
 const repoRoot = join(import.meta.dirname, '..');
 
 // Allowlisted developer / system-administration views that intentionally expose
-// low-level transport, process manager, or schedule-syntax terms.
-// `CoS` has NO allowlist — all user-facing views must use `Chief of Staff` (the page and the service) or `agent`.
+// low-level transport, PM2-specific config/troubleshooting, or schedule-syntax terms.
+// Retired workspace/engine codenames (`CoS`, `Agent Ops`, `POST`, `MeatSpace`, `Jev`, `Laya-MLX`)
+// have NO allowlist — all user-facing views must use canonical labels from `copyGlossary.js`.
 export const UI_COPY_ALLOWLIST = {
   CoS: [],
+  'Agent Ops': [],
+  POST: [],
+  MeatSpace: [],
+  Jev: [],
+  'Laya-MLX': [],
   TUI: [
     'client/src/pages/Shell.jsx',
     'client/src/components/shell/',
@@ -24,6 +31,8 @@ export const UI_COPY_ALLOWLIST = {
     'client/src/components/settings/LlamaServerCard.jsx',
     'client/src/components/settings/LocalLlmRuntimesView.jsx',
   ],
+  // Admin/config/troubleshooting views that configure or inspect PM2 specifically
+  // (e.g. ecosystem.config.cjs, `pm2 save`/`pm2 resurrect`, and PM2 process names).
   PM2: [
     'client/src/pages/ProcessesPage.jsx',
     'client/src/pages/CreateApp.jsx',
@@ -41,20 +50,21 @@ export const UI_COPY_ALLOWLIST = {
   ],
 };
 
-export const BANNED_UI_TERMS = [
-  { name: 'CoS', pattern: /\bCoS\b/, suggestion: 'Use "Chief of Staff" or "agent" instead of "CoS".' },
-  { name: 'Agent Ops', pattern: /\bAgent Ops\b/, suggestion: 'No page has this name. Use "Chief of Staff" or "agent" instead of "Agent Ops".' },
-  { name: 'TUI', pattern: /\bTUI\b/, suggestion: 'Use plain language (e.g. "interactive session" or "coding agent") instead of "TUI".' },
-  { name: 'PM2', pattern: /\bPM2\b/, suggestion: 'Use plain language (e.g. "background apps" or "managed services") instead of "PM2".' },
-  { name: 'cron', pattern: /\bcron\b/i, suggestion: 'Use plain language (e.g. "schedule" or "cadence") instead of "cron".' },
-];
+export const BANNED_UI_TERMS = Object.entries(BANNED_COPY_TERMS).map(([name, def]) => ({
+  name,
+  pattern: def.pattern,
+  suggestion: def.suggestion,
+  replacement: def.replacement,
+}));
 
 // Attributes and code contexts whose string values are internal identifiers, routes,
-// or protocol comparisons rather than user-facing copy.
+// HTTP methods, or protocol comparisons rather than user-facing copy.
 const NON_COPY_ATTR_RE = /\b(?:value|id|htmlFor|name|key|className|to|href|type|role|data-[a-z0-9-]+|src|altKey|event|action|method)\s*=\s*\{?\s*$/;
 const COMPARISON_RE = /(?:===|!==|==|!=)\s*$/;
 const IMPORT_EXPORT_RE = /^\s*(?:import\b|export\s+(?:\*|\{[^}]*\})\s+from\b)/;
-const ROUTE_OR_CODE_STRING_RE = /^(?:\/[a-z0-9/_:-]*|[a-z]+:[a-z0-9_-]+|cron)$/i;
+const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*$/;
+const HTTP_METHOD_STRING_RE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
+const ROUTE_OR_CODE_STRING_RE = /^(?:\.\.?\/[^\s]*|\/[a-z0-9/_:.-]*|[a-z]+:[a-z0-9_:-]+|[a-z0-9-]+(?:\/:[a-z0-9_-]+)+|[a-z0-9]+-[a-z0-9-]+|cron|meatspace)$/i;
 
 export function isAllowlisted(repoPath, termName) {
   const normalized = repoPath.replaceAll('\\', '/');
@@ -145,14 +155,17 @@ function extractUserCopySegments(source) {
       const quote = match[1];
       const rawContent = match[2];
       const content = quote === '`' ? rawContent.replace(/\$\{[^{}]*\}/g, ' ') : rawContent;
+      const trimmedContent = content.trim();
       const before = line.slice(0, match.index);
       if (NON_COPY_ATTR_RE.test(before)) continue;
       if (COMPARISON_RE.test(before)) continue;
-      if (ROUTE_OR_CODE_STRING_RE.test(content.trim())) continue;
+      if (DYNAMIC_IMPORT_RE.test(before)) continue;
+      if (HTTP_METHOD_STRING_RE.test(trimmedContent)) continue;
+      if (ROUTE_OR_CODE_STRING_RE.test(trimmedContent)) continue;
       // Ignore object property keys like `cron: { ... }` or `{ cron: value }`
       const after = line.slice(match.index + match[0].length).trimStart();
       if (after.startsWith(':') && !before.trimEnd().endsWith('?')) continue;
-      if (content.trim()) segments.push({ line: lineNumber, text: content });
+      if (trimmedContent) segments.push({ line: lineNumber, text: content });
     }
 
     // 2. Check JSX text content between `>` and `<`, plus trailing JSX text after `>`
@@ -165,12 +178,15 @@ function extractUserCopySegments(source) {
       if (text) segments.push({ line: lineNumber, text });
     }
 
-    // 3. Standalone or expression-prefixed JSX text line (skip pure JS statements & comparisons).
+    // 3. Standalone or expression-prefixed JSX text line (skip pure JS statements, calls, & comparisons).
     if (
       !/^(?:const|let|var|function|return|if|else|for|while|switch|case|break|continue|throw|try|catch|finally|export|import)\b/.test(trimmed)
       && !trimmed.startsWith('<')
       && !trimmed.includes('=>')
-      && !/^[a-zA-Z_$][\w$]*\s*[:=(]/.test(trimmed)
+      && !trimmed.includes('`')
+      && !/^[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*\s*[:=(]/.test(trimmed)
+      && !/^\[[^\]]+\]\s*:/.test(trimmed)
+      && !/^[?:]\s*['"{[]/.test(trimmed)
     ) {
       // Strip inline JSX tags and `{...}` expressions to inspect plain text portions.
       const plain = trimmed

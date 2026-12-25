@@ -1,4 +1,5 @@
 import { PORTOS_APP_ID } from '../../../services/apiCore';
+import { PROCESS_COPY } from '../../../../../server/lib/ui/copyGlossary.js';
 
 export default function CommandsTab({ app, formData, setFormData }) {
   return (
@@ -82,7 +83,7 @@ export default function CommandsTab({ app, formData, setFormData }) {
 
       {!formData.lifecycleEnabled && <>
       <div>
-        <label htmlFor="edit-app-pm2-names" className="block text-sm text-gray-400 mb-1">PM2 Process Names (comma-separated)</label>
+        <label htmlFor="edit-app-pm2-names" className="block text-sm text-gray-400 mb-1">{PROCESS_COPY.processNames}</label>
         <input
           id="edit-app-pm2-names"
           type="text"
@@ -121,7 +122,7 @@ export default function CommandsTab({ app, formData, setFormData }) {
               />
             </div>
             <div>
-              <label htmlFor="edit-app-native-process" className="block text-sm text-gray-400 mb-1">PM2 Process Name</label>
+              <label htmlFor="edit-app-native-process" className="block text-sm text-gray-400 mb-1">{PROCESS_COPY.processName}</label>
               <input
                 id="edit-app-native-process"
                 type="text"

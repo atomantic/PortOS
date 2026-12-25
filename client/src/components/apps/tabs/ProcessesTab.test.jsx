@@ -174,7 +174,7 @@ describe('ProcessesTab', () => {
 
     render(<ProcessesTab appId="app-1" />);
 
-    expect(screen.getByText('No PM2 processes found')).toBeTruthy();
+    expect(screen.getByText('No background processes (PM2) found')).toBeTruthy();
     expect(screen.getByText('0 processes')).toBeTruthy();
   });
 
@@ -188,7 +188,7 @@ describe('ProcessesTab', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trigger);
 
-    const table = screen.getByRole('table', { name: 'PM2 processes' });
+    const table = screen.getByRole('table', { name: 'Background Processes (PM2)' });
     const viewer = screen.getByRole('region', { name: 'Live logs for example-api' });
     expect(table.parentElement.nextElementSibling).toBe(viewer);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');

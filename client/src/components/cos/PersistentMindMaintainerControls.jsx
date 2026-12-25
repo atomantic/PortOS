@@ -5,6 +5,7 @@ import useMindConfigDraft from './mind/useMindConfigDraft.js';
 import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 import FormAlert from '../ui/FormAlert.jsx';
 import { getCosConfig, getPersistentMindMaintainer, previewPersistentMindMaintenance, updateCosConfig } from '../../services/apiAgents.js';
+import { LOCAL_MODEL_ENGINES } from '../../../../server/lib/ui/copyGlossary.js';
 
 export default function PersistentMindMaintainerControls({ onOpenTools, onAccessSaved }) {
   const id = useId();
@@ -148,9 +149,9 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
             <select id={`${id}-priority-classifier`} value={draft.priorityClassifier || 'none'} onChange={event => change({ priorityClassifier: event.target.value })}
               className="block w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text">
               <option value="none">Off</option>
-              <option value="jev-shadow">Jev (compare only)</option>
+              <option value="jev-shadow">{LOCAL_MODEL_ENGINES.jev.name} (compare only)</option>
             </select>
-            <p className="text-xs text-port-text-muted">Compares observed priorities only when the local Jev model is already running. Never changes priorities or grants.</p>
+            <p className="text-xs text-port-text-muted">Compares observed priorities only when the {LOCAL_MODEL_ENGINES.jev.name} is already running. Never changes priorities or grants.</p>
           </div>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">

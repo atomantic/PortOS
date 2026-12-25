@@ -3,9 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { checkUiCopySource, isAllowlisted, runUiCopyCheck } from './check-ui-copy.js';
+import { BANNED_COPY_TERMS } from '../server/lib/ui/copyGlossary.js';
+import { BANNED_UI_TERMS, checkUiCopySource, isAllowlisted, runUiCopyCheck } from './check-ui-copy.js';
 
 describe('UI copy guardrail (check-ui-copy.js)', () => {
+  it('derives BANNED_UI_TERMS directly from copyGlossary.BANNED_COPY_TERMS without duplication', () => {
+    expect(BANNED_UI_TERMS.map((t) => t.name)).toEqual(Object.keys(BANNED_COPY_TERMS));
+    for (const rule of BANNED_UI_TERMS) {
+      expect(rule.pattern).toBe(BANNED_COPY_TERMS[rule.name].pattern);
+      expect(rule.suggestion).toBe(BANNED_COPY_TERMS[rule.name].suggestion);
+      expect(rule.replacement).toBe(BANNED_COPY_TERMS[rule.name].replacement);
+    }
+  });
+
   it('flags banned acronyms and page names that do not exist in standard JSX text and user-facing attributes', () => {
     const source = `
       export default function Example() {
@@ -21,19 +31,54 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
     expect(violations.map((v) => v.term)).toEqual(['CoS', 'TUI', 'PM2', 'cron', 'Agent Ops']);
   });
 
-  it('ignores comments, imports, routes, non-copy attributes, and protocol comparisons', () => {
+  it('flags retired workspace and engine codenames with canonical glossary suggestions', () => {
+    const source = `
+      export default function Example() {
+        return (
+          <div>
+            <h2>POST History</h2>
+            <p>Set it in MeatSpace &gt; Age.</p>
+            <p>Accurate: Jev only or Laya-MLX first.</p>
+          </div>
+        );
+      }
+    `;
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations.map((v) => v.term)).toEqual([
+      'POST',
+      'MeatSpace',
+      'Jev',
+      'Laya-MLX',
+    ]);
+    expect(violations[0].suggestion).toContain('Brain Training');
+    expect(violations[1].suggestion).toContain('Health');
+    expect(violations[2].suggestion).toContain('Local Classifier');
+    expect(violations[3].suggestion).toContain('Fast Local Model');
+  });
+
+  it('ignores comments, imports, routes, non-copy attributes, HTTP POST literals, actionable paths, and standard technical terms', () => {
     const source = `
       import { addCosTask } from '../services/apiAgents';
-      // CoS comment and PM2 / TUI / cron note
-      /* Block comment mentioning CoS and cron */
-      export default function Example({ reason, mode }) {
+      // CoS comment and PM2 / TUI / cron / POST / MeatSpace / Jev / Laya-MLX note
+      /* Block comment mentioning CoS, PM2, and POST */
+      const LazyMeatSpace = () => import('./pages/MeatSpace');
+      const METHODS = ['GET', 'POST', 'PUT'];
+      export default function Example({ reason, mode, id, engines }) {
         const isWait = reason === \`waiting for the CoS daemon\`;
         const isCron = mode === 'cron';
+        const isLaya = engines?.['laya-mlx'] === 'ready';
+        const run = () => fetch('/api/test', { method: 'POST' });
+        const exportData = () => window.open('/api/meatspace/export/mortalloom', '_blank');
+        const imgUrl = \`/data/images/\${id}.png\`;
         return (
-          <div className="cron-box" data-mode="cron">
-            {/* JSX comment about CoS, TUI, PM2, and cron */}
+          <div className="cron-box" data-mode="cron" data-engine="laya-mlx">
+            {/* JSX comment about CoS, TUI, PM2, cron, POST, MeatSpace */}
             <Link to="/cos/tasks">View Chief of Staff tasks</Link>
+            <Link to="/meatspace/age">Age</Link>
             <option value="cron">Scheduled</option>
+            <p>Use POST /api/voice/public/synthesize for scripting.</p>
+            <p>Drop <code>.safetensors</code> files into <code>data/loras/</code>.</p>
+            <p>Configure LLM, TTS, and STT runtimes including Qwen3-TTS.</p>
           </div>
         );
       }
@@ -41,12 +86,24 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
     expect(checkUiCopySource('client/src/components/example/Example.jsx', source)).toEqual([]);
   });
 
-  it('allows TUI, PM2, and cron only in explicitly allowlisted developer/admin views, and never allows CoS', () => {
+  it('allows TUI, PM2, and cron in explicitly allowlisted admin/config views, and never allows retired codenames', () => {
     expect(isAllowlisted('client/src/pages/Shell.jsx', 'TUI')).toBe(true);
     expect(isAllowlisted('client/src/pages/ProcessesPage.jsx', 'PM2')).toBe(true);
+    expect(isAllowlisted('client/src/pages/CreateApp.jsx', 'PM2')).toBe(true);
+    expect(isAllowlisted('client/src/components/apps/tabs/ProcessesTab.jsx', 'PM2')).toBe(true);
+    expect(isAllowlisted('client/src/components/settings/MemoryManagement.jsx', 'PM2')).toBe(true);
+    expect(isAllowlisted('client/src/components/settings/RuntimeServersCard.jsx', 'PM2')).toBe(true);
     expect(isAllowlisted('client/src/components/CronSchedulePicker.jsx', 'cron')).toBe(true);
 
+    // Retired workspace/engine codenames have no allowlist anywhere.
     expect(isAllowlisted('client/src/pages/Shell.jsx', 'CoS')).toBe(false);
+    expect(isAllowlisted('client/src/pages/Shell.jsx', 'Agent Ops')).toBe(false);
+    expect(isAllowlisted('client/src/components/meatspace/post/PostHistory.jsx', 'POST')).toBe(false);
+    expect(isAllowlisted('client/src/components/meatspace/tabs/CalendarTab.jsx', 'MeatSpace')).toBe(false);
+    expect(isAllowlisted('client/src/components/models/DecideTryForm.jsx', 'Jev')).toBe(false);
+    expect(isAllowlisted('client/src/components/models/DecideTryForm.jsx', 'Laya-MLX')).toBe(false);
+
+    // Consumer views outside admin/config allowlists remain checked for PM2, TUI, and cron.
     expect(isAllowlisted('client/src/components/privacy/PrivacyBrokersTab.jsx', 'cron')).toBe(false);
     expect(isAllowlisted('client/src/components/settings/voice/VoiceLlmSection.jsx', 'PM2')).toBe(false);
     expect(isAllowlisted('client/src/components/musicVideo/AutopilotPanel.jsx', 'TUI')).toBe(false);

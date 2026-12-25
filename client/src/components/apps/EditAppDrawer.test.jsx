@@ -638,7 +638,7 @@ describe('EditAppDrawer cleared fields', () => {
       buildCommand: 'npm run build', updateCommand: 'npm run update', pm2ProcessNames: ['my-app'],
     } });
     await openTab('Commands');
-    for (const label of ['Build Command', 'Update Command', 'PM2 Process Names (comma-separated)']) {
+    for (const label of ['Build Command', 'Update Command', 'Background Process Names (PM2, comma-separated)']) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
     }
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));

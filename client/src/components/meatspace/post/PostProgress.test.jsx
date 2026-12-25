@@ -158,8 +158,8 @@ describe('PostProgress', () => {
 
   it('renders the session-list sub-view when subtab is "sessions"', async () => {
     renderProgress('sessions');
-    // PostHistory renders its own "POST History" heading.
-    await waitFor(() => expect(screen.getByText('POST History')).toBeInTheDocument());
+    // PostHistory renders its own "Brain Training History" heading.
+    await waitFor(() => expect(screen.getByText('Brain Training History')).toBeInTheDocument());
     // The progress endpoint is not fetched on the sessions sub-view.
     expect(getPostProgress).not.toHaveBeenCalled();
   });
@@ -391,10 +391,10 @@ describe('PostProgress load failure', () => {
     getPostProgress.mockReset();
     getPostProgress.mockRejectedValueOnce(new Error('boom')).mockResolvedValue(PROGRESS);
     render(<MemoryRouter><PostProgress /></MemoryRouter>);
-    await screen.findByText(/Could not load POST progress/);
+    await screen.findByText(/Could not load Brain Training progress/);
     expect(screen.queryByText(/No training activity yet/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByText(/Could not load POST progress/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Could not load Brain Training progress/)).toBeNull());
     expect(screen.queryByText(/No training activity yet/)).toBeNull();
   });
 });

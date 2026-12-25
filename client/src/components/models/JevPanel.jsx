@@ -8,6 +8,7 @@ import toast from '../ui/Toast';
 import JevIntegrations from './JevIntegrations';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
+import { LOCAL_MODEL_ENGINES } from '../../../../server/lib/ui/copyGlossary.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
@@ -206,7 +207,7 @@ export default function JevPanel() {
 
       <p className="text-xs text-gray-400">Integrations: {featureError || !feature ? 'unknown' : feature.enabled ? 'enabled' : 'disabled'}. Manual scoring and training are explicit actions.</p>
       <TabPills tabs={TASK_VIEWS} activeTab={activeView} onChange={openView}
-        ariaLabel="Jev tasks" controlsIdPrefix="jev-task" mobileCompact />
+        ariaLabel={`${LOCAL_MODEL_ENGINES.jev.name} tasks`} controlsIdPrefix="jev-task" mobileCompact />
       {(installing || trainingActive || scoring) && (
         <div role="status" className="flex flex-wrap gap-3 text-xs text-port-accent">
           {installing && <button type="button" onClick={() => openView('setup')} className="underline">Installation in progress</button>}
@@ -476,7 +477,7 @@ export default function JevPanel() {
       <TabPanel prefix="jev-task" tabId="try" resetKey={activeView} hidden={activeView !== 'try'}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Try a decision</h3>
-          <p className="text-xs text-gray-400">Give Jev a text and at least two possible answers.</p>
+          <p className="text-xs text-gray-400">Give the {LOCAL_MODEL_ENGINES.jev.name} a text and at least two possible answers.</p>
           {ready ? (
             <button type="button" disabled={scoring} onClick={() => {
               setPremise('A customer was charged twice for the same invoice.');

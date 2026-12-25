@@ -205,7 +205,7 @@ describe('PostSessionLauncher render (issue #2100)', () => {
     const onStart = vi.fn();
     renderLauncher({ onStart });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fixed Benchmark POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed Benchmark' }));
 
     await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
     expect(getPostBenchmarkProtocol).toHaveBeenCalledWith({ silent: true });
@@ -445,9 +445,9 @@ describe('PostSessionLauncher render (issue #2100)', () => {
     await waitFor(() => expect(getPostRecommendations).toHaveBeenCalled());
     // An explicit empty selection means "no composed sessions" — Full POST is
     // disabled (not silently including all drills), with an explanatory notice.
-    expect(screen.getByText('Full POST').closest('button').disabled).toBe(true);
+    expect(screen.getByText('Full Test').closest('button').disabled).toBe(true);
     expect(screen.getByText(/Session Composition excludes every enabled drill/i)).toBeTruthy();
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart).not.toHaveBeenCalled();
   });
 
@@ -462,7 +462,7 @@ describe('PostSessionLauncher render (issue #2100)', () => {
       },
     });
     await waitFor(() => expect(getPostRecommendations).toHaveBeenCalled());
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart).toHaveBeenCalledTimes(1);
     const drills = onStart.mock.calls[0][0].drills;
     expect(drills.some(d => d.type === 'wit-comeback')).toBe(false);
@@ -585,7 +585,7 @@ describe('PostSessionLauncher — Start card (issue #3249)', () => {
     // Compare document order: the Full POST button must precede every panel it
     // used to sit below. Node.compareDocumentPosition returns FOLLOWING (4) when
     // the argument comes after the reference node.
-    const start = screen.getByText('Full POST');
+    const start = screen.getByText('Full Test');
     for (const label of ["Today's Status", 'Goals', 'Up next']) {
       const el = screen.getByText(label);
       expect(start.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -622,8 +622,8 @@ describe('PostSessionLauncher — Start card (issue #3249)', () => {
     const onStart = vi.fn();
     getPostRecommendations.mockResolvedValue({ recommendations: [] });
     renderLauncher({ onStart });
-    await waitFor(() => expect(screen.getByText('Start: Full POST')).toBeTruthy());
-    fireEvent.click(screen.getByText('Start: Full POST'));
+    await waitFor(() => expect(screen.getByText('Start: Full Test')).toBeTruthy());
+    fireEvent.click(screen.getByText('Start: Full Test'));
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStart.mock.calls[0][0].drills.length).toBeGreaterThan(1);
   });
@@ -693,8 +693,8 @@ describe('PostSessionLauncher topic gating (issue #3252)', () => {
   it('composes every llm-drills topic when no topics key is set (legacy config)', async () => {
     const onStart = vi.fn();
     renderWith(llmConfig(null), onStart);
-    await waitFor(() => expect(screen.getByText('Full POST')).toBeTruthy());
-    fireEvent.click(screen.getByText('Full POST'));
+    await waitFor(() => expect(screen.getByText('Full Test')).toBeTruthy());
+    fireEvent.click(screen.getByText('Full Test'));
 
     const types = onStart.mock.calls[0][0].drills.map(d => d.type).sort();
     expect(types).toEqual(['bridge-word', 'pun-wordplay', 'what-if', 'wit-comeback']);
@@ -703,8 +703,8 @@ describe('PostSessionLauncher topic gating (issue #3252)', () => {
   it('composes ONLY wordplay drills when the sibling llm topics are switched off', async () => {
     const onStart = vi.fn();
     renderWith(llmConfig({ verbal: { enabled: false }, imagination: { enabled: false } }), onStart);
-    await waitFor(() => expect(screen.getByText('Full POST')).toBeTruthy());
-    fireEvent.click(screen.getByText('Full POST'));
+    await waitFor(() => expect(screen.getByText('Full Test')).toBeTruthy());
+    fireEvent.click(screen.getByText('Full Test'));
 
     const types = onStart.mock.calls[0][0].drills.map(d => d.type).sort();
     expect(types).toEqual(['bridge-word', 'pun-wordplay']);
@@ -802,7 +802,7 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
     const onStart = vi.fn();
     renderWith(twoDomainConfig(null), onStart);
     await waitFor(() => expect(screen.getByText(/due for a maintenance rep/)).toBeTruthy());
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
 
     const drills = onStart.mock.calls[0][0].drills;
     const review = drills.find(d => d.isReview && d.type === 'n-back');
@@ -813,7 +813,7 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
   it('drops the review rep — and its launcher nudge — when its topic is switched off', async () => {
     const onStart = vi.fn();
     renderWith(twoDomainConfig({ cognitive: { enabled: false } }), onStart);
-    await waitFor(() => expect(screen.getByText('Full POST')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Full Test')).toBeTruthy());
     expect(screen.queryByText(/due for a maintenance rep/)).toBeNull();
 
     fireEvent.click(await screen.findByRole('button', { name: /Quick 5 Min/ }));
@@ -1000,8 +1000,8 @@ describe('PostSessionLauncher honors the mentalMath module flag (issue #3252)', 
         />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(screen.getByText('Full POST')).toBeTruthy());
-    fireEvent.click(screen.getByText('Full POST'));
+    await waitFor(() => expect(screen.getByText('Full Test')).toBeTruthy());
+    fireEvent.click(screen.getByText('Full Test'));
 
     expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['n-back']);
   });
@@ -1059,7 +1059,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
       resolveMemoryItems(memoryItems);
     });
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'memory-sequence',
@@ -1088,7 +1088,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
       const onStart = vi.fn();
       const { unmount } = renderWith(memoryConfig({ sessionModules: ['mental-math', 'learn'], ...config }), onStart);
       await act(async () => {});
-      fireEvent.click(screen.getByText('Full POST'));
+      fireEvent.click(screen.getByText('Full Test'));
       // Quick needs two domains, so without Learn it is not offered at all.
       const quick = screen.queryByRole('button', { name: /Quick 5 Min/ });
       if (quick) fireEvent.click(quick);
@@ -1106,7 +1106,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['multiplication']);
   });
 
@@ -1121,7 +1121,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
   });
 
@@ -1130,7 +1130,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     const fullMemory = onStart.mock.calls[0][0].drills.find(d => d.domain === 'memory');
     expect(fullMemory?.config?.dueOnly).toBe(true);
 
@@ -1150,7 +1150,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
     // Quick requires two domains, so with memory not due it is not offered.
     expect(screen.queryByRole('button', { name: /Quick 5 Min/ })).toBeNull();
@@ -1161,7 +1161,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig({ sessionModules: ['mental-math'] }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
   });
 
@@ -1181,7 +1181,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'memory-element-flash')).toBe(false);
   });
 
@@ -1200,7 +1200,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     }), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'memory-element-flash',
@@ -1219,7 +1219,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'memory-sequence')).toBe(false);
   });
 
@@ -1232,7 +1232,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'memory-sequence',
@@ -1298,7 +1298,7 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy();
 
     // Learn stays out of composed sessions until due cards exist.
-    fireEvent.click(screen.getByText('Full POST'));
+    fireEvent.click(screen.getByText('Full Test'));
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'learn-cards')).toBe(false);
   });
 
@@ -1529,7 +1529,7 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     });
     await act(async () => {});
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
     expect(onStart).not.toHaveBeenCalled();
 
     const alert = screen.getByRole('alert');
@@ -1539,7 +1539,7 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     expect(onStart).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
     fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStart.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
@@ -1737,7 +1737,7 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
     fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
     expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStart.mock.calls[0][0].benchmark).toBeUndefined();
 

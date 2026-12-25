@@ -14,6 +14,7 @@ import useListResource from '../../../hooks/useListResource';
 import DraftNumber from '../../ui/DraftNumber';
 import VoiceQwen3Install from './VoiceQwen3Install';
 import VoiceSpeechPrivacy from './VoiceSpeechPrivacy';
+import { SPEECH_COPY } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const STT_ENGINES = [
   { value: 'whisper', label: 'Whisper (on this computer)' },
@@ -89,12 +90,12 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
         if (!active) return;
         const engines = Array.isArray(data?.engines) ? data.engines : [];
         setTtsEngines(engines);
-        setTtsEngineError(engines.length > 0 ? null : 'No TTS engines were returned by this server.');
+        setTtsEngineError(engines.length > 0 ? null : SPEECH_COPY.ttsRegistryEmpty);
       })
       .catch(() => {
         if (!active) return;
         setTtsEngines([]);
-        setTtsEngineError('Could not load the TTS engine registry. The saved engine remains selected.');
+        setTtsEngineError(SPEECH_COPY.ttsRegistryError);
       });
     return () => { active = false; };
   }, []);
@@ -167,7 +168,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
         />
       </FormField>}
 
-      <FormField label="TTS engine" hint={ttsEngineError
+      <FormField label={SPEECH_COPY.ttsEngineLabel} hint={ttsEngineError
         || (selectedEngineMetadataMissing
           ? 'This server returned legacy engine metadata. Voice selection stays read-only until the server is updated.'
           : engineMeta?.description || 'Choose a locally available speech engine.')}>
@@ -260,7 +261,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
         )}
       </DraftNumber>}
 
-      <FormField label="STT engine" hint={webSpeechSupported
+      <FormField label={SPEECH_COPY.sttEngineLabel} hint={webSpeechSupported
         ? 'Browser speech is instant but quality varies by browser. Whisper is consistent and works offline.'
         : 'Browser speech is unavailable in this browser. Whisper it is.'}>
         <select
@@ -282,7 +283,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
       />
 
       {!guided && (
-        <FormField label="STT language" hint={englishOnlyModel
+        <FormField label={SPEECH_COPY.sttLanguageLabel} hint={englishOnlyModel
           ? 'The selected Whisper model is English-only. Choose large-v3 for other languages.'
           : sttEngine === 'web-speech'
             ? 'Auto-detect follows your browser language.'
@@ -358,7 +359,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
             />
             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
               <span className="text-sm text-white">Use CoreML encoder for Whisper (macOS only)</span>
-              <span className="text-xs text-gray-500">2–3× faster STT on Apple Silicon.</span>
+              <span className="text-xs text-gray-500">2–3× faster Speech-to-Text on Apple Silicon.</span>
             </div>
           </label>
         </>

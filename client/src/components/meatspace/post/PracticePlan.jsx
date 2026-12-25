@@ -5,6 +5,7 @@ import { updatePostConfig, getMemoryItems, getLearnDecks } from '../../../servic
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import {
   POST_TOPICS,
   TOPIC_UI,
@@ -293,7 +294,7 @@ export default function PracticePlan({ config, onSaved, onBack }) {
       <div data-testid="plan-summary" className="p-4 bg-port-card border border-port-border rounded-lg">
         <div className="flex items-center gap-2 mb-2">
           <ListChecks size={16} className="text-port-accent" />
-          <h3 className="text-sm font-semibold text-white">Your daily POST will include</h3>
+          <h3 className="text-sm font-semibold text-white">Your daily {WORKSPACES.brainTraining.label} will include</h3>
         </div>
         {previewTopicIds.length === 0 ? (
           <p className="text-sm text-gray-500">

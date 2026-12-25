@@ -193,7 +193,7 @@ export default function Ambient() {
             />
             {deathData.percentComplete != null && (
               <div className="text-xs text-gray-400 mt-1">
-                {deathData.percentComplete}% of est. meatspace time elapsed
+                {deathData.percentComplete}% of est. lifespan elapsed
               </div>
             )}
           </div>

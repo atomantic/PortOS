@@ -6,6 +6,7 @@ import { createMemoryItem, getMemoryItems, updateMemoryItem } from '../../../ser
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import { plural } from '../../../lib/formatters.js';
 import { memoryLineText } from '../../../../../server/lib/post/postMemoryText.js';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import { lyricMemoryLines } from './lyricMemoryLines.js';
 
 const TITLE_CHARS = 200;
@@ -74,7 +75,7 @@ function TrackMemoryItem({ trackId, title, lyrics }) {
           </Link>
         ) : (
           <button type="button" disabled={saving} className="port-btn port-btn-secondary min-h-11 flex gap-1.5"
-            onClick={() => save((data, options) => createMemoryItem({ ...data, type: 'song', trackId }, options), (saved) => `Added to POST in ${sectionCount(saved)}.`)}>
+            onClick={() => save((data, options) => createMemoryItem({ ...data, type: 'song', trackId }, options), (saved) => `Added to ${WORKSPACES.brainTraining.label} in ${sectionCount(saved)}.`)}>
             <Brain size={14} aria-hidden="true" />
             {saving ? 'Adding...' : 'Memorize these lyrics'}
           </button>
@@ -88,7 +89,7 @@ function TrackMemoryItem({ trackId, title, lyrics }) {
         )}
       </div>
       <p ref={statusRef} role="status" tabIndex={-1} className="text-xs outline-hidden text-port-text-muted">
-        {changed ? 'The lyrics changed since you added them to POST.' : status}
+        {changed ? `The lyrics changed since you added them to ${WORKSPACES.brainTraining.label}.` : status}
       </p>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
     </div>

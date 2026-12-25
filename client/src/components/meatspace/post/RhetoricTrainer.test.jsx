@@ -252,6 +252,6 @@ describe('RhetoricTrainer', () => {
     expect(saved.scorerProvenance).toBe('post-rhetoric-self+ai');
     expect(saved.questions).toHaveLength(5);
     expect(saved.questions.every((question) => question.evaluation?.overallScore === 82)).toBe(true);
-    await findEnabledByRole('button', { name: 'Continue POST' });
+    await findEnabledByRole('button', { name: 'Continue Brain Training' });
   });
 });

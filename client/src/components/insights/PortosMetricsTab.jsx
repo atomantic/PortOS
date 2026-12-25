@@ -7,6 +7,7 @@ import ListLoadError from '../ui/ListLoadError';
 import PortosMetricsOutputs from './PortosMetricsOutputs';
 import StitchReportingCard from './StitchReportingCard';
 import PostFunnel from '../meatspace/post/PostFunnel';
+import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
 
@@ -40,7 +41,7 @@ function Change({ value }) {
 function DailyStrip({ daily }) {
   if (!daily?.length) return null;
   return (
-    <div className="flex gap-0.5" role="img" aria-label={`POST used on ${daily.filter((day) => day.postActive).length} of the last ${daily.length} days`}>
+    <div className="flex gap-0.5" role="img" aria-label={`${WORKSPACES.brainTraining.label} used on ${daily.filter((day) => day.postActive).length} of the last ${daily.length} days`}>
       {daily.map((day) => (
         <div
           key={day.date}
@@ -126,7 +127,7 @@ function DrillDifficulty({ drills, difficulty }) {
                 }
                 hint={
                   ladder.status === 'disabled'
-                    ? 'Off in POST config'
+                    ? `Off in ${WORKSPACES.brainTraining.label} config`
                     : ladder.status === 'unavailable'
                       ? 'Config unavailable'
                       : ladder.floorLevel != null
@@ -175,7 +176,7 @@ function RecallHorizons({ recallHorizons }) {
         ) : null}
 
         {learn?.status === 'disabled' ? (
-          <p className="text-sm text-port-text-muted">Learn recall horizons: Disabled in POST config.</p>
+          <p className="text-sm text-port-text-muted">Learn recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : learn?.status === 'unavailable' ? (
           <p className="text-sm text-port-warning">
             Learn recall horizons could not be read ({learn.reason}). This is not zero progress.
@@ -194,7 +195,7 @@ function RecallHorizons({ recallHorizons }) {
         ) : null}
 
         {memory?.status === 'disabled' ? (
-          <p className="text-sm text-port-text-muted">Memory recall checks: Disabled in POST config.</p>
+          <p className="text-sm text-port-text-muted">Memory recall checks: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : memory?.status === 'unavailable' ? (
           <p className="text-sm text-port-warning">
             Memory recall checks could not be read ({memory.reason}). This is not zero retention.
@@ -257,10 +258,10 @@ function BenchmarkTrend({ benchmark }) {
 
 function PostMetrics({ post, daily, dailyStatus }) {
   if (post.status === 'disabled') {
-    return <p className="text-sm text-port-text-muted">POST is turned off on this install, so it is not measured.</p>;
+    return <p className="text-sm text-port-text-muted">{WORKSPACES.brainTraining.label} is turned off on this install, so it is not measured.</p>;
   }
   if (post.status !== 'ok') {
-    return <p className="text-sm text-port-warning" role="status">POST history could not be read ({post.reason}). This is not zero activity.</p>;
+    return <p className="text-sm text-port-warning" role="status">{WORKSPACES.brainTraining.label} history could not be read ({post.reason}). This is not zero activity.</p>;
   }
   const learning = post.learning;
   const memoryDisabled = learning?.memory?.status === 'disabled';
@@ -271,9 +272,9 @@ function PostMetrics({ post, daily, dailyStatus }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <span className={`text-sm ${post.completedToday ? 'text-port-success' : 'text-port-warning'}`}>
-          {post.completedToday ? 'POST done today' : 'POST not done today'}
+          {post.completedToday ? `${WORKSPACES.brainTraining.label} done today` : `${WORKSPACES.brainTraining.label} not done today`}
         </span>
-        {!post.completedToday && <Link to="/post/launcher" className="text-sm text-port-accent hover:underline">Start POST</Link>}
+        {!post.completedToday && <Link to="/post/launcher" className="text-sm text-port-accent hover:underline">Start {WORKSPACES.brainTraining.label}</Link>}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Stat label="Adherence (30 days)" value={pct(post.adherenceLast30Percent)} hint={`${formatCount(post.activeDaysLast30)} active days`} />
@@ -293,7 +294,7 @@ function PostMetrics({ post, daily, dailyStatus }) {
         <>
           {configUnavailable && (
             <p className="text-sm text-port-warning" role="status">
-              POST config could not be read ({learning.configStatus.reason || 'post-config-read-failed'}). Enabled/disabled drill states are unknown.
+              {WORKSPACES.brainTraining.label} config could not be read ({learning.configStatus.reason || 'post-config-read-failed'}). Enabled/disabled drill states are unknown.
             </p>
           )}
           {learning.domains.length > 0 && (
@@ -316,12 +317,12 @@ function PostMetrics({ post, daily, dailyStatus }) {
             <Stat
               label="Memory items"
               value={memoryDisabled ? 'Disabled' : memoryUnavailable ? '—' : formatCount(learning.memory?.items, { fallback: '0' })}
-              hint={memoryDisabled ? 'Off in POST config' : memoryUnavailable ? 'Unavailable' : `${formatCount(learning.memory?.due, { fallback: '0' })} due`}
+              hint={memoryDisabled ? `Off in ${WORKSPACES.brainTraining.label} config` : memoryUnavailable ? 'Unavailable' : `${formatCount(learning.memory?.due, { fallback: '0' })} due`}
             />
             <Stat
               label="Memory mastery"
               value={memoryDisabled ? 'Disabled' : memoryUnavailable ? '—' : pct(learning.memory?.averageMasteryPct)}
-              hint={memoryDisabled ? 'Off in POST config' : memoryUnavailable ? 'Unavailable' : undefined}
+              hint={memoryDisabled ? `Off in ${WORKSPACES.brainTraining.label} config` : memoryUnavailable ? 'Unavailable' : undefined}
             />
             <Stat
               label="Skill retention"
@@ -331,7 +332,7 @@ function PostMetrics({ post, daily, dailyStatus }) {
             <Stat
               label="Delayed recall (30 days)"
               value={memoryDisabled ? 'Disabled' : memoryUnavailable ? '—' : pct(learning.memory?.delayedRecallPct)}
-              hint={memoryDisabled ? 'Off in POST config' : memoryUnavailable ? 'Unavailable' : 'First try on due items'}
+              hint={memoryDisabled ? `Off in ${WORKSPACES.brainTraining.label} config` : memoryUnavailable ? 'Unavailable' : 'First try on due items'}
             />
           </div>
           {memoryUnavailable && (
@@ -355,7 +356,7 @@ function NewMaterial({ learn }) {
   if (learn?.status === 'disabled') {
     return (
       <Section title="New material">
-        <p className="text-sm text-port-text-muted">Disabled in POST config.</p>
+        <p className="text-sm text-port-text-muted">Disabled in {WORKSPACES.brainTraining.label} config.</p>
       </Section>
     );
   }
@@ -423,7 +424,7 @@ export default function PortosMetricsTab() {
           Refresh
         </button>
       </div>
-      <Section title="POST (daily brain exercise)">
+      <Section title={`${WORKSPACES.brainTraining.label} (daily brain exercise)`}>
         <PostMetrics post={report.post} daily={report.daily} dailyStatus={report.dailyStatus} />
       </Section>
       <Section title="Creative feedback">
