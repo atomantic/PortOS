@@ -139,7 +139,13 @@ describe('GitHubAutomationsTab', () => {
       const run = await screen.findByRole('button', { name: 'Run now' });
       expect(run.disabled).toBe(true);
       expect(screen.getByText(/Choose a mode other than Disabled/)).toBeTruthy();
-      expect(screen.getByText(/in Autopilot, security alerts and outside review requests in your apps go to their usual agents when those app automations are enabled, while outside issues and other review requests stay in the inbox/i)).toBeTruthy();
+      expect(screen.getByText(/in Autopilot, security alerts in your owned repos \(including outside managed apps\) and outside review requests in your apps go to their usual agents when those app automations are enabled, while outside issues and other review requests stay in the inbox/i)).toBeTruthy();
+    });
+
+    it('states that Private accounts with agents disallowed do not hand threads off when no custom rules exist', async () => {
+      withAccount({ trust: 'private', allowAgents: false, mode: 'autopilot' });
+      renderTab();
+      expect(await screen.findByText(/Private accounts do not hand threads off to agents until you allow agents above/i)).toBeTruthy();
     });
   });
 });

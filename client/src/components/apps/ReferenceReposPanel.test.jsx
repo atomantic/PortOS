@@ -223,6 +223,15 @@ describe('ReferenceReposPanel tracker destination copy', () => {
     render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
     await screen.findByText('Example upstream');
     const summary = screen.getByText(/Upstream repos Example App watches/);
-    expect(summary).toHaveTextContent(/records proposals as JIRA tickets \(labeled reference-watch; falls back to slug-tagged \[ref-watch-…\] items in PLAN\.md if JIRA credentials are unavailable\)/);
+    expect(summary).toHaveTextContent(/records proposals as JIRA tickets \(labeled reference-watch\) for the claim-issue-jira flow to pick up, or slug-tagged \[ref-watch-…\] items in PLAN\.md for \/claim \/ plan-task if JIRA credentials are unavailable/);
+  });
+
+  it('uses neutral destination wording when the work tracker is unavailable', async () => {
+    api.getAppWorkTracker.mockRejectedValueOnce(new Error('offline'));
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals in this app’s configured work tracker/);
+    expect(summary).not.toHaveTextContent(/PLAN\.md/);
   });
 });

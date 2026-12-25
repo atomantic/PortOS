@@ -223,7 +223,11 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
         </ul>
       )}
       {rules.length === 0 && !editing && (
-        <p className="text-xs text-gray-500">No custom rules: in Autopilot, security alerts and outside review requests in your apps go to their usual agents when those app automations are enabled, while outside issues and other review requests stay in the inbox. Add a rule here or from any inbox row.</p>
+        <p className="text-xs text-port-text-muted">
+          {account.trust === 'private' && !account.allowAgents
+            ? 'No custom rules: Private accounts do not hand threads off to agents until you allow agents above; outside issues and review requests stay in the inbox. Add a rule here or from any inbox row.'
+            : 'No custom rules: in Autopilot, security alerts in your owned repos (including outside managed apps) and outside review requests in your apps go to their usual agents when those app automations are enabled, while outside issues and other review requests stay in the inbox. Add a rule here or from any inbox row.'}
+        </p>
       )}
       {rules.length > 0 && (
         <ul className="divide-y divide-port-border">
