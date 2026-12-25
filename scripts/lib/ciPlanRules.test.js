@@ -203,6 +203,7 @@ describe('lint', () => {
       'client/lint-no-global-shadow.grit',
       'client/lint-no-random-uuid.grit',
       'client/lint-no-raw-react-lazy.grit',
+      'client/lint-no-raw-tabpanel.grit',
       'client/lint-no-raw-web-storage.grit',
       'client/lint-no-textarea-max-length.grit',
       'client/lint-no-view-interval.grit',

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, ShieldCheck } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import FormAlert from '../ui/FormAlert';
+import { TabPanel } from '../ui/TabPills';
 import PromptGuardHfAccessNotice from '../imageGen/PromptGuardHfAccessNotice.jsx';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';
 import {
@@ -95,9 +96,10 @@ export default function ModelAbuseGuardPanel() {
   const incomplete = guardStatus?.setupState === 'incomplete' || (!overallReady && (guardStatus?.modelCached || guardStatus?.venvReady));
 
   return (
-    <section
-      id="llm-management-panel-abuse"
-      role="tabpanel"
+    <TabPanel
+      prefix="llm-management-panel"
+      tabId="abuse"
+      isolate={false}
       aria-labelledby="model-abuse-guard-heading"
       data-testid="model-abuse-guard-card"
       className="max-w-6xl bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-5"
@@ -245,6 +247,6 @@ export default function ModelAbuseGuardPanel() {
       <GuardCandidateCard />
       <UntrustedContentPolicyPanel onActorPresetsSaved={setSavedPresetIds} />
       <ManagedUntrustedCredentialsCard savedPresetIds={savedPresetIds} />
-    </section>
+    </TabPanel>
   );
 }

@@ -6,7 +6,7 @@ import AccessibleVideo from '../../AccessibleVideo.jsx';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
-import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import TakeReasonChips from '../../media/TakeReasonChips.jsx';
 import toast from '../../ui/Toast.jsx';
@@ -243,7 +243,7 @@ export default function AssetsStage({ board }) {
       <TabPills activeTab={tab} onChange={(id) => { setParams({ kind: id === 'clips' ? 'clips' : null, asset: null }); setShown(PAGE); setConfirmDelete(null); }}
         variant="pills" size="sm" ariaLabel="Asset types" controlsIdPrefix={tabPrefix}
         tabs={[{ id: 'stills', label: 'Stills', icon: ImageIcon, count: kindCounts.stills }, { id: 'clips', label: 'Clips', icon: Film, count: kindCounts.clips }]} />
-      <div role="tabpanel" id={tabPanelId(tabPrefix, tab)} aria-labelledby={tabButtonId(tabPrefix, tab)} className="space-y-2">
+      <TabPanel prefix={tabPrefix} tabId={tab} className="space-y-2">
         <label htmlFor="mv-assets-search" className="flex items-center gap-2 rounded border border-port-border bg-port-bg px-2">
           <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
           <span className="sr-only">Search prompts or shot number</span>
@@ -390,7 +390,7 @@ export default function AssetsStage({ board }) {
           <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
             label={`Show more (${formatCount(items.length - shown)} left)`} />
         )}
-      </div>
+      </TabPanel>
     </div>
   );
 }

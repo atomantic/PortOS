@@ -10,7 +10,7 @@ import GameBindings from '../components/games/GameBindings.jsx';
 import GameCompilePanel from '../components/games/GameCompilePanel.jsx';
 import GameFeedback from '../components/games/GameFeedback.jsx';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow.jsx';
-import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../components/ui/TabPills.jsx';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import useFieldDraft from '../hooks/useFieldDraft.js';
@@ -648,7 +648,7 @@ export default function Game() {
           resetKey={`${id ?? ''}:${activeTab}`}
         >
           {activeTab === 'bundle' && (
-            <div id="game-panel-bundle" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'bundle')}>
+            <TabPanel prefix="game-panel" tabId="bundle" isolate={false}>
               <GameCompilePanel
                 game={game}
                 sprites={sprites}
@@ -662,10 +662,10 @@ export default function Game() {
                 onLaunch={launch}
                 onRetryIntegrity={refreshIntegrity}
               />
-            </div>
+            </TabPanel>
           )}
           {activeTab === 'assets' && (
-            <div id="game-panel-assets" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'assets')}>
+            <TabPanel prefix="game-panel" tabId="assets" isolate={false}>
               <GameBindings
                 game={game}
                 sprites={sprites}
@@ -704,12 +704,12 @@ export default function Game() {
                   'Artwork unbound',
                 )}
               />
-            </div>
+            </TabPanel>
           )}
           {activeTab === 'feedback' && (
-            <div id="game-panel-feedback" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'feedback')}>
+            <TabPanel prefix="game-panel" tabId="feedback" isolate={false}>
               <GameFeedback history={game.feedbackHistory} submitting={busy === 'feedback'} onSubmit={feedback} />
-            </div>
+            </TabPanel>
           )}
         </TabbedSectionOutlet>
       </div>
