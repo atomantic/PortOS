@@ -172,13 +172,13 @@ describe('navManifest — shape invariants', () => {
 
     for (const promotedId of [
       'nav.create.creative-director',
-      'nav.create.creative-commission',
       'nav.create.music-video',
       'nav.create.storyboards',
     ]) {
       const cmd = NAV_COMMANDS.find((c) => c.id === promotedId);
       expect(cmd?.parentPath, `${promotedId} should be a top-level Create tool`).toBeUndefined();
     }
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.creative-commission')?.parentPath).toBe('/creative-director');
 
     const runway = NAV_COMMANDS.find((c) => c.id === 'nav.media.runway');
     expect(runway?.path).toBe('/media/video?backend=runway');
@@ -467,9 +467,24 @@ describe('nav contract — instance-feature gating', () => {
 
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.film')?.navGroup).toBe('Production');
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.game')?.navGroup).toBe('Production');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.start-story')?.navGroup).toBe('Writing');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.start-story')?.parentPath).toBeUndefined();
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.writers-room')?.navGroup).toBe('Writing');
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.catalog')?.navGroup).toBe('Media');
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.media')?.navGroup).toBe('Media');
+
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.authors')?.parentPath).toBe('/writers-room');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.voice-studio')?.parentPath).toBe('/catalog');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.mood-boards')?.parentPath).toBe('/catalog');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.explorer')?.parentPath).toBe('/catalog');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.world-builder')?.parentPath).toBe('/3d');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.rounds')?.parentPath).toBe('/music');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.brain.songbook')?.parentPath).toBe('/music');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.tabletop')?.parentPath).toBe('/game');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.decks')?.parentPath).toBe('/game');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.media.sprites')?.parentPath).toBe('/game');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.creative-commission')?.parentPath).toBe('/creative-director');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.creative-commission')?.navGroup).toBeUndefined();
   });
 
   it('disambiguates duplicate Graph labels inside Brain and repeated Config/Timeline labels', () => {

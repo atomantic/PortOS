@@ -45,17 +45,22 @@ describe('StartStory onramp', () => {
     ]);
   });
 
-  it('renders all three intake modes', async () => {
+  it('renders all four intake modes including FableLoom', async () => {
     render(<StartStory />);
     expect(await screen.findByText('From an idea')).toBeTruthy();
     expect(screen.getByText('From an existing work')).toBeTruthy();
     expect(screen.getByText('From writing prose')).toBeTruthy();
+    expect(screen.getByText('Branching interactive story')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Branching interactive story/i })).toHaveTextContent(/FableLoom/i);
   });
 
   it('routes to the engine with no universe param when starting fresh', async () => {
     render(<StartStory />);
     fireEvent.click(await screen.findByText('From an idea'));
     expect(navigateMock).toHaveBeenCalledWith('/story-builder');
+
+    fireEvent.click(screen.getByText('Branching interactive story'));
+    expect(navigateMock).toHaveBeenCalledWith('/fableloom');
   });
 
   it('forwards the chosen universe to engines that consume it', async () => {
@@ -69,6 +74,9 @@ describe('StartStory onramp', () => {
 
     fireEvent.click(screen.getByText('From an existing work'));
     expect(navigateMock).toHaveBeenCalledWith('/importer?universeId=u2');
+
+    fireEvent.click(screen.getByText('Branching interactive story'));
+    expect(navigateMock).toHaveBeenCalledWith('/fableloom?universeId=u2');
   });
 
   it('forwards the chosen universe to prose mode in Writers Room', async () => {
