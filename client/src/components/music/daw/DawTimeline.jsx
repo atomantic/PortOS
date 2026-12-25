@@ -144,7 +144,7 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop, audit
           style={{ left: loop.startSec * pxPerSec, width: (loop.endSec - loop.startSec) * pxPerSec }} />
       )}
       {auditionLoop && (
-        <span aria-hidden="true" data-audition-loop className="pointer-events-none absolute inset-0 border-b-2 border-dashed border-port-accent"
+        <span aria-hidden="true" data-audition-loop className="pointer-events-none absolute bottom-0 h-1.5 border-t border-dashed border-port-accent bg-port-accent/15"
           style={{ left: auditionLoop.startSec * pxPerSec, width: (auditionLoop.endSec - auditionLoop.startSec) * pxPerSec }} />
       )}
       {Array.from({ length: Math.ceil(bars / labelEvery) }, (_, index) => index * labelEvery).map((at) => (
