@@ -8,7 +8,7 @@ import ElementStudyMode from './elementsSong/ElementStudyMode';
 import ElementFlashMode from './elementsSong/ElementFlashMode';
 import FillBlankMode from './elementsSong/FillBlankMode';
 
-export { elementMasteryProgress, recommendedElementsMode } from './elementsSong/elementsData';
+export { elementMasteryProgress, recommendedElementsMode, selectElementFlashDeck } from './elementsSong/elementsData';
 
 export default function ElementsSong({ item: itemProp, onBack, loadItemOnMount, mode, onSelectMode, onExitMode, onContinue }) {
   const [loadedItem, setLoadedItem] = useState(null);

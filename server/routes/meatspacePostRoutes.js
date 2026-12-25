@@ -44,6 +44,7 @@ import { getPostStats } from '../services/meatspace/meatspacePostStats.js';
 import { getPostRecommendations } from '../services/meatspace/meatspacePostRecommendations.js';
 import { loadPostHistory } from '../services/meatspace/postSessionHistory.js';
 import { resolveDrillConfig, getAdaptivePreview } from '../services/meatspace/meatspacePostAdaptive.js';
+import { resolveBenchmarkDrillConfig } from '../services/meatspace/postBenchmark.js';
 import * as memoryService from '../services/meatspace/meatspacePostMemory.js';
 import * as learnService from '../services/meatspace/meatspacePostLearn.js';
 import { generateLlmDrill, scoreLlmDrill } from '../services/meatspace/meatspacePostLlm.js';
@@ -201,6 +202,15 @@ router.get('/post/recommendations', asyncHandler(async (req, res) => {
  */
 router.post('/post/drill', asyncHandler(async (req, res) => {
   const data = validateRequest(postDrillRequestSchema, req.body);
+
+  if (data.benchmark) {
+    const benchmarkConfig = resolveBenchmarkDrillConfig(data.benchmark, data.type);
+    const drill = postService.generateDrill(data.type, benchmarkConfig);
+    if (!drill) {
+      throw new ServerError('Unknown drill type', { status: 400, code: 'INVALID_DRILL_TYPE' });
+    }
+    return res.json(drill);
+  }
 
   if (LLM_DRILL_TYPES.includes(data.type)) {
     // Try pre-generated cache first for instant response

@@ -91,6 +91,7 @@ export function resolveMultiplicationLevel(levelStats = {}, opts = {}, floorLeve
     atHardest: res.atHardest,
     currentMastered: res.currentMastered,
     floorLevel: res.floorLevel,
+    recovery: res.recovery,
     // Re-key each rung to the multiplication shape (`factors` from the generic `descriptor`), preserving the fields the ladder always exposed.
     levels: res.levels.map(rung => ({
       level: rung.level,

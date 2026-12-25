@@ -1,4 +1,4 @@
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({ default: {
@@ -58,6 +58,11 @@ const READY = { ready: true, reason: null, executionMode: 'trusted-local', versi
 beforeEach(() => {
   localStorage.clear();
   __resetInstanceFeatureCache();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
   postMock.getInstanceFeatures.mockReset().mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
   postMock.getPostStats.mockReset().mockResolvedValue({ completedToday: false });
   postMock.reportPostFunnelStep.mockReset();

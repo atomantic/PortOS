@@ -336,9 +336,13 @@ public repositories and the run ends in `startup_failure`.
 
 This separate workflow inventories pinned pgvector and SuperCollider images
 on amd64 and arm64, the Umbrel pilot image (`docker/umbrel/Dockerfile`, both
-`FROM` stages pinned to one `node:26-trixie-slim@sha256` digest) on amd64,
+`FROM` stages pinned to one `node:26-trixie-slim@sha256` digest and APT
+packages pinned to a verified `snapshot.debian.org` timestamp via
+`ARG DEBIAN_SNAPSHOT`, `docker/umbrel/debian-inrelease.sha256`, and
+`docker/umbrel/verify-snapshot.sh`) on amd64,
 and the Eidoverse Rapier npm pin. It publishes SBOMs, vulnerability reports,
-findings and provenance (`runtime-image-security-<target>-<arch>`). Inspect
+findings and provenance (`runtime-image-security-<target>-<arch>`, recording
+`recipe.debianSnapshot` for both SuperCollider and Umbrel). Inspect
 the architecture, digest, recipe and identified package before changing a
 pin.
 
@@ -352,9 +356,12 @@ SuperCollider; `docker/umbrel/**`, `package.json`, `client/package.json`,
 for Umbrel) or the scanner script/workflow
 (`scripts/runtime-image-security.js`,
 `.github/workflows/runtime-image-security.yml`). Normal source-only PRs do
-not start the workflow. The Umbrel `recipeHash` hashes those same Dockerfile,
+not start the workflow. The Umbrel `recipeHash` and the `Restore Umbrel build
+layers` BuildKit cache key both hash those same Dockerfile, Debian snapshot pin
+(`docker/umbrel/debian-inrelease.sha256`, `docker/umbrel/verify-snapshot.sh`),
 manifest, lockfile, `.npmrc`, `trusted-rebuilds.js`, and entrypoint inputs so
-dependency-only changes invalidate older security evidence. BuildKit layer
+snapshot or dependency changes invalidate both cached BuildKit layers and older
+security evidence. BuildKit layer
 caches for both built targets are saved only on default-branch non-PR runs
 with `continue-on-error: true`.
 

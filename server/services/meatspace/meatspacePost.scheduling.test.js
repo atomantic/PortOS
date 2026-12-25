@@ -397,7 +397,7 @@ describe('submitPostSession — memory drill schedule advance', () => {
     const memoryWrites = atomicWrite.mock.calls.filter(([path]) => String(path).includes('post-memory-items'));
     const masteryWrite = memoryWrites[memoryWrites.length - 1];
     const updatedItem = masteryWrite[1].items.find(i => i.id === 'song-1');
-    expect(updatedItem.mastery.elements.H).toEqual({ correct: 1, attempts: 1, recent: [1] });
+    expect(updatedItem.mastery.elements.H).toEqual({ correct: 1, attempts: 1, lastPracticed: expect.any(String), recent: [1] });
   });
 
   it('does not touch memory items for a session with no memory tasks', async () => {

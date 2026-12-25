@@ -45,6 +45,12 @@ export const PROGRESSION_MASTERY_DEFAULTS = {
   minSamples: 12,
   // Fraction of samples that must be correct (accuracy 0-1).
   targetAccuracy: 0.9,
+  // Sustained accuracy at or below this fraction triggers temporary one-rung
+  // soft recovery while leaving the earned floorLevel intact.
+  recoveryAccuracy: 0.5,
+  // Maximum backoff multiplier on required recovery-rung samples after repeated
+  // failed re-probes at the earned rung, preventing rapid rung oscillation.
+  recoveryMaxBackoff: 3,
   // Rolling window (days) the mastery signal is read over. Earned rungs never
   // age out below the floor (see resolveLevel).
   windowDays: 30,
@@ -56,6 +62,109 @@ export const PROGRESSION_MASTERY_DEFAULTS = {
 export function clampLevel(level, maxLevel) {
   const n = Number.isInteger(level) ? level : 0;
   return Math.min(maxLevel, Math.max(0, n));
+}
+
+function hasClearedRecovery(runs, requiredSamples, exitAccuracy) {
+  let samples = 0;
+  let weightedAccuracy = 0;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i];
+    if (!Number.isFinite(run?.samples) || run.samples <= 0 || !Number.isFinite(run?.accuracy)) continue;
+    samples += run.samples;
+    weightedAccuracy += run.samples * run.accuracy;
+    if (samples >= requiredSamples) {
+      return (weightedAccuracy / samples) >= exitAccuracy;
+    }
+  }
+  return false;
+}
+
+function resolveRecoveryState({ mainLevel, mainRung, mainStat, recoveryStat, options, recoveryAccuracy }) {
+  if (mainLevel <= 0 || mainRung.mastered || mainRung.samples < options.minSamples) {
+    return { recovering: false, reprobe: false };
+  }
+  const mainRuns = Array.isArray(mainStat?.runs) ? mainStat.runs : [];
+  if (mainRuns.length === 0) {
+    // Aggregate-only fallback when callers do not supply chronological runs.
+    return { recovering: mainRung.accuracy <= recoveryAccuracy, reprobe: false };
+  }
+  const recoveryRuns = Array.isArray(recoveryStat?.runs) ? recoveryStat.runs : [];
+  const baseRecoverySamples = Number.isFinite(options.recoveryMinSamples) && options.recoveryMinSamples > 0
+    ? options.recoveryMinSamples
+    : options.minSamples;
+  const recoveryExitAccuracy = Number.isFinite(options.recoveryExitAccuracy)
+    ? options.recoveryExitAccuracy
+    : options.targetAccuracy;
+  const maxBackoff = Number.isFinite(options.recoveryMaxBackoff) && options.recoveryMaxBackoff >= 1
+    ? options.recoveryMaxBackoff
+    : PROGRESSION_MASTERY_DEFAULTS.recoveryMaxBackoff;
+
+  const events = [
+    ...mainRuns.map((run, idx) => ({
+      type: 'main',
+      order: Number.isFinite(run?.order) ? run.order : idx,
+      samples: run?.samples || 0,
+      accuracy: run?.accuracy || 0,
+    })),
+    ...recoveryRuns.map((run, idx) => ({
+      type: 'recovery',
+      order: Number.isFinite(run?.order) ? run.order : idx,
+      samples: run?.samples || 0,
+      accuracy: run?.accuracy || 0,
+    })),
+  ].sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    // Process same-order recovery events (e.g. cumulative-pool lower-rung
+    // questions inside a Powers task) before the main event so they never count
+    // as post-failure recovery practice.
+    if (a.type === b.type) return 0;
+    return a.type === 'recovery' ? -1 : 1;
+  });
+
+  let mainSamples = 0;
+  let mainCorrect = 0;
+  let inRecovery = false;
+  let awaitingReprobe = false;
+  let failedReprobes = 0;
+  let postFailureRecoveryRuns = [];
+
+  for (const event of events) {
+    if (event.samples <= 0) continue;
+    if (event.type === 'main') {
+      mainSamples += event.samples;
+      mainCorrect += event.samples * event.accuracy;
+      const mainAvg = mainSamples > 0 ? mainCorrect / mainSamples : 0;
+      if (awaitingReprobe) {
+        awaitingReprobe = false;
+        postFailureRecoveryRuns = [];
+        if (event.accuracy <= recoveryAccuracy) {
+          failedReprobes += 1;
+          inRecovery = true;
+        } else {
+          inRecovery = false;
+          if (mainAvg > recoveryAccuracy) failedReprobes = 0;
+        }
+      } else if (mainSamples >= options.minSamples && mainAvg <= recoveryAccuracy && event.accuracy <= recoveryAccuracy) {
+        inRecovery = true;
+        postFailureRecoveryRuns = [];
+      } else if (event.accuracy > recoveryAccuracy) {
+        inRecovery = false;
+        postFailureRecoveryRuns = [];
+        if (mainAvg > recoveryAccuracy) failedReprobes = 0;
+      }
+      continue;
+    }
+
+    if (!inRecovery) continue;
+    postFailureRecoveryRuns.push({ samples: event.samples, accuracy: event.accuracy });
+    const requiredSamples = baseRecoverySamples * Math.min(1 + failedReprobes, maxBackoff);
+    if (hasClearedRecovery(postFailureRecoveryRuns, requiredSamples, recoveryExitAccuracy)) {
+      inRecovery = false;
+      awaitingReprobe = true;
+    }
+  }
+
+  return { recovering: inRecovery, reprobe: awaitingReprobe };
 }
 
 /**
@@ -140,8 +249,32 @@ export function createProgression(def) {
     // Advance from the earned floor while the current rung's recent performance
     // clears the bar. Starting at `floor` prevents involuntary demotion of
     // rungs whose window evidence has aged out.
-    let level = floor;
-    while (level < maxLevel && rungs[level].mastered) level += 1;
+    let mainLevel = floor;
+    while (mainLevel < maxLevel && rungs[mainLevel].mastered) mainLevel += 1;
+
+    // Non-destructive soft recovery with bounded re-probe/re-entry: when recent
+    // windowed accuracy at the resolved rung stays at or below the recovery
+    // threshold across at least `minSamples` completion-qualified runs, ease
+    // down one rung temporarily (minimum 0) without lowering `floorLevel`, and
+    // re-probe `mainLevel` once post-failure recovery-rung practice clears the
+    // exit bar (backing off required recovery practice after failed re-probes).
+    const mainRung = rungs[mainLevel];
+    const recoveryAccuracy = Number.isFinite(options.recoveryAccuracy)
+      ? options.recoveryAccuracy
+      : PROGRESSION_MASTERY_DEFAULTS.recoveryAccuracy;
+    const mainStat = levelStats?.[mainLevel] || levelStats?.[String(mainLevel)] || null;
+    const recoveryStat = mainLevel > 0
+      ? (levelStats?.[mainLevel - 1] || levelStats?.[String(mainLevel - 1)] || null)
+      : null;
+    const { recovering, reprobe } = resolveRecoveryState({
+      mainLevel,
+      mainRung,
+      mainStat,
+      recoveryStat,
+      options,
+      recoveryAccuracy,
+    });
+    const level = recovering ? Math.max(0, mainLevel - 1) : mainLevel;
 
     // Every rung strictly below the resolved level has been cleared, so render
     // it mastered even if its recent window is empty.
@@ -156,6 +289,12 @@ export function createProgression(def) {
       atHardest: level >= maxLevel,
       currentMastered: current.mastered,
       floorLevel: floor,
+      recovery: {
+        active: recovering,
+        fromLevel: recovering ? mainLevel : null,
+        thresholdAccuracy: recoveryAccuracy,
+        reprobe,
+      },
       levels: rungs,
     };
   };
@@ -380,9 +519,13 @@ export function resolveCognitiveProgression(type, levelStats = {}, floorLevel = 
   }));
   const current = levels[res.level];
   const reasons = [];
-  if (current.samples < COGNITIVE_MASTERY_DEFAULTS.minSamples) reasons.push('samples');
-  if (current.accuracy < COGNITIVE_MASTERY_DEFAULTS.targetAccuracy) reasons.push('accuracy');
-  if (current.targetMs != null && !current.criteria.speed.met) reasons.push('speed');
+  if (res.recovery.active) {
+    reasons.push('accuracy');
+  } else {
+    if (current.samples < COGNITIVE_MASTERY_DEFAULTS.minSamples) reasons.push('samples');
+    if (current.accuracy < COGNITIVE_MASTERY_DEFAULTS.targetAccuracy) reasons.push('accuracy');
+    if (current.targetMs != null && !current.criteria.speed.met) reasons.push('speed');
+  }
   return {
     ...res,
     levels,
@@ -390,7 +533,9 @@ export function resolveCognitiveProgression(type, levelStats = {}, floorLevel = 
     config: cognitiveLevelConfig(type, res.level),
     windowDays: COGNITIVE_MASTERY_DEFAULTS.windowDays,
     decision: {
-      action: res.level > res.floorLevel ? 'promote' : res.atHardest && res.currentMastered ? 'mastered' : 'hold',
+      action: res.recovery.active
+        ? 'recover'
+        : res.level > res.floorLevel ? 'promote' : res.atHardest && res.currentMastered ? 'mastered' : 'hold',
       reasons,
     },
     thresholds: {

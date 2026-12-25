@@ -5,7 +5,7 @@ import { ChevronLeft, Check, SkipForward } from '../../../icons';
 import { submitMemoryPractice } from '../../../../services/apiMeatspace.js';
 import PostCompletionActions from '../PostCompletionActions';
 import useCompletionSave from '../useCompletionSave';
-import { weakestFirstElements } from './elementsData';
+import { selectElementFlashDeck } from './elementsData';
 
 // =============================================================================
 // ELEMENT FLASH MODE
@@ -17,8 +17,8 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
   // Own the queue for this mounted practice session so answers can schedule
   // retries without reshuffling the current question on each keystroke.
   const [questions, setQuestions] = useState(() => {
-    // Randomize ties before choosing the weak slice, then interleave the deck.
-    return shuffle(weakestFirstElements(elementMap, mastery).slice(0, 15)).map(([symbol, info]) => {
+    // Mix weak unmastered elements with a 20% maintenance share of mastered elements, then interleave the deck.
+    return shuffle(selectElementFlashDeck(elementMap, mastery, 15)).map(([symbol, info]) => {
       const askSymbol = Math.random() > 0.5;
       return askSymbol
         ? { prompt: info.name, expected: symbol, element: symbol, label: 'What symbol?' }

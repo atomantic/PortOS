@@ -731,8 +731,11 @@ describe('submitPractice', () => {
     expect(result).toBeTruthy();
     expect(result.mastery.elements.H.correct).toBe(1);
     expect(result.mastery.elements.H.attempts).toBe(1);
+    expect(result.mastery.elements.H.lastPracticed).toEqual(expect.any(String));
     expect(result.mastery.elements.He.correct).toBe(0);
     expect(result.mastery.elements.He.attempts).toBe(1);
+    expect(result.mastery.elements.He.lastPracticed).toEqual(expect.any(String));
+    expect(result.mastery.elements.Li.lastPracticed).toEqual(expect.any(String));
   });
 
   it('updates chunk mastery when chunkId provided', async () => {
@@ -913,8 +916,8 @@ describe('mergeMasteryFromSession', () => {
       { element: 'He', correct: false },
     ], now);
 
-    expect(result.elements.H).toEqual({ correct: 2, attempts: 2, recent: [1, 1] });
-    expect(result.elements.He).toEqual({ correct: 0, attempts: 1, recent: [0] });
+    expect(result.elements.H).toEqual({ correct: 2, attempts: 2, lastPracticed: now.toISOString(), recent: [1, 1] });
+    expect(result.elements.He).toEqual({ correct: 0, attempts: 1, lastPracticed: now.toISOString(), recent: [0] });
   });
 
   it('accumulates onto existing mastery counts rather than overwriting them', async () => {
@@ -1053,6 +1056,50 @@ describe('applySessionToMemoryItems (consolidated one-pass, issue #2098)', () =>
       recent: [1, 0, 0],
     });
     expect(written.schedule.intervalDays).toBe(0);
+  });
+
+  it('stamps lastPracticed on element stats during POST-session merges and sorts mastered elements by lastPracticed in drills', async () => {
+    const day0 = new Date('2026-07-01T00:00:00.000Z');
+    const day2 = new Date('2026-07-03T00:00:00.000Z');
+    const item = seedItem();
+    readJSONFile.mockResolvedValueOnce({ items: [item] });
+
+    await applySessionToMemoryItems([{
+      type: 'memory-element-flash',
+      memoryItemId: 'elements-song',
+      questions: [
+        { element: 'H', correct: true },
+        { element: 'H', correct: true },
+        { element: 'H', correct: true },
+      ],
+    }], day0);
+
+    const afterDay0 = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    expect(afterDay0.mastery.elements.H.lastPracticed).toBe(day0.toISOString());
+
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [afterDay0] });
+    await applySessionToMemoryItems([{
+      type: 'memory-element-flash',
+      memoryItemId: 'elements-song',
+      questions: [
+        { element: 'He', correct: true },
+        { element: 'He', correct: true },
+        { element: 'He', correct: true },
+      ],
+    }], day2);
+
+    const afterDay2 = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    expect(afterDay2.mastery.elements.He.lastPracticed).toBe(day2.toISOString());
+
+    // selectMasteryWeighted picks H (practiced day0) over He (practiced day2) for maintenance.
+    const picked = selectMasteryWeighted(
+      ['H', 'He', 'Li', 'Be', 'B', 'C'],
+      5,
+      sym => afterDay2.mastery.elements[sym] || null,
+    );
+    expect(picked).toHaveLength(5);
+    expect(picked[4]).toBe('H');
   });
 });
 
@@ -1516,6 +1563,98 @@ describe('durable memory mastery', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps a mastered unit eligible for 24h delayed recall even after practicing unmastered units on the same item', async () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const day1Morning = new Date('2026-07-01T18:00:00.000Z');
+    const day1After24h = new Date('2026-07-02T01:00:00.000Z');
+    const day1TwoHoursLater = new Date('2026-07-02T03:00:00.000Z');
+
+    const learningItem = {
+      ...ELEMENTS_SONG,
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: day1Morning.toISOString(), lastReviewed: day0 },
+      mastery: {
+        overallPct: 1,
+        chunks: {},
+        elements: {
+          H: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+          Li: { correct: 1, attempts: 2, recent: [1, 0], lastPracticed: day0 },
+        },
+        retention: { status: 'learning' },
+      },
+    };
+
+    // Practicing unmastered Li at +18h updates item.schedule.lastReviewed to day1Morning.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(day1Morning);
+      readJSONFile.mockResolvedValueOnce({ items: [learningItem] }).mockResolvedValueOnce({ entries: [] });
+      await submitPractice('elements-song', {
+        mode: 'element-flash',
+        chunkId: null,
+        results: [{ element: 'Li', correct: false }],
+        totalMs: 1000,
+      });
+      const afterUnmastered = atomicWrite.mock.calls.find(([p]) => String(p).includes('post-memory-items'))[1]
+        .items.find(i => i.id === 'elements-song');
+      expect(afterUnmastered.schedule.lastReviewed).toBe(day1Morning.toISOString());
+      expect(afterUnmastered.mastery.elements.Li.lastPracticed).toBe(day1Morning.toISOString());
+      expect(afterUnmastered.mastery.elements.H.lastPracticed).toBe(day0);
+
+      // At +25h from day0 (only +7h from item.schedule.lastReviewed), H still qualifies for delayed recall.
+      const eligible = collectDelayedRecallResults(
+        afterUnmastered,
+        [{ element: 'H', correct: true }, { element: 'Li', correct: true }],
+        day1After24h,
+      );
+      expect(eligible).toEqual([{ element: 'H', correct: true }]);
+
+      // Submitting H records 1 delayed recall check and stamps H.lastPracticed = day1After24h.
+      vi.clearAllMocks();
+      vi.setSystemTime(day1After24h);
+      afterUnmastered.schedule.nextReview = day1After24h.toISOString();
+      readJSONFile.mockResolvedValueOnce({ items: [afterUnmastered] }).mockResolvedValueOnce({ entries: [] });
+      const recallResult = await submitPractice('elements-song', {
+        mode: 'element-flash',
+        chunkId: null,
+        results: [{ element: 'H', correct: true }],
+        totalMs: 1000,
+      });
+      expect(recallResult.mastery.recallChecks).toHaveLength(1);
+      expect(recallResult.mastery.elements.H.lastPracticed).toBe(day1After24h.toISOString());
+
+      // Practicing H again 2 hours later suppresses a second delayed recall check.
+      const afterRecall = atomicWrite.mock.calls.find(([p]) => String(p).includes('post-memory-items'))[1]
+        .items.find(i => i.id === 'elements-song');
+      expect(collectDelayedRecallResults(afterRecall, [{ element: 'H', correct: true }], day1TwoHoursLater)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('falls back to item.schedule.lastReviewed for legacy mastered stats lacking unit timestamps', () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const twelveHoursLater = new Date('2026-07-01T12:00:00.000Z');
+    const twoDaysLater = new Date('2026-07-03T00:00:00.000Z');
+    const legacyItem = {
+      ...ELEMENTS_SONG,
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: day0, lastReviewed: day0 },
+      mastery: {
+        overallPct: 1,
+        chunks: {},
+        elements: {
+          // Legacy mastered stat: clears cumulative gate (>=3 attempts, >=80%) with no lastPracticed or masteredAt.
+          H: { correct: 5, attempts: 5 },
+        },
+        retention: { status: 'learning' },
+      },
+    };
+
+    expect(collectDelayedRecallResults(legacyItem, [{ element: 'H', correct: true }], twelveHoursLater)).toEqual([]);
+    expect(collectDelayedRecallResults(legacyItem, [{ element: 'H', correct: true }], twoDaysLater)).toEqual([
+      { element: 'H', correct: true },
+    ]);
   });
 
   it('resumes training only after a failed due spot check', async () => {
