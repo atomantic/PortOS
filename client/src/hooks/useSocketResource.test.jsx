@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import socket from '../services/socket';
-import { useSocketResource } from './useSocketResource';
+import { DEFAULT_SOCKET_RESOURCE_TIMEOUT_MS, useSocketResource } from './useSocketResource';
 
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -114,5 +114,27 @@ describe('useSocketResource', () => {
     expect(load.mock.calls[3][0]).toMatchObject({ reconcile: true, events: [] });
     await act(async () => { stalled.resolve('stale'); });
     expect(result.current).toMatchObject({ data: 'reconciled', error: null });
+  });
+
+  it('applies a bounded default requestTimeoutMs when omitted and recovers with REQUEST_TIMEOUT', async () => {
+    vi.useFakeTimers();
+    const stalled = Promise.withResolvers();
+    const load = vi.fn()
+      .mockReturnValueOnce(stalled.promise)
+      .mockResolvedValueOnce('recovered');
+    const { result } = renderHook(() => useSocketResource(load, { events }));
+
+    expect(result.current.loading).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEFAULT_SOCKET_RESOURCE_TIMEOUT_MS); });
+
+    expect(load.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toMatchObject({
+      code: 'REQUEST_TIMEOUT',
+      message: expect.stringContaining('timed out'),
+    });
+
+    await act(async () => { await result.current.refetch(); });
+    expect(result.current).toMatchObject({ data: 'recovered', error: null, loading: false });
   });
 });

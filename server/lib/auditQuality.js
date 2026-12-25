@@ -223,7 +223,7 @@ export const appQualityQuerySchema = z.object({ includeQuality: z.enum(['true', 
 // peer-probe shape. Keep the detail endpoint on appQualityQuerySchema so a
 // view flag cannot silently change its response contract.
 export const appListQuerySchema = appQualityQuerySchema.extend({
-  view: z.enum(['nav', 'probe']).optional(),
+  view: z.enum(['nav', 'probe', 'metadata']).optional(),
 });
 
 const scoreSchema = z.number().int().min(0).max(100).nullable();

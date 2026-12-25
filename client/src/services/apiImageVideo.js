@@ -815,6 +815,7 @@ export async function installLoraFromHuggingfaceStream({ url, family, file, onPr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, ...(family ? { family } : {}), ...(file ? { file } : {}) }),
     signal,
+    timeoutMs: 0,
   }), signal);
   let sidecar;
   let streamError = null;

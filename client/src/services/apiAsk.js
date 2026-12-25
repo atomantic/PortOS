@@ -43,6 +43,7 @@ export async function streamAskTurn(payload, { onEvent, signal } = {}) {
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(payload),
     signal,
+    timeoutMs: 0,
   }), signal);
   await readStreamFrames(response, {
     format: 'sse',

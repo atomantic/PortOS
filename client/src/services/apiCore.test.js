@@ -13,7 +13,15 @@ vi.mock('../components/ui/Toast', () => {
 });
 
 import toast from '../components/ui/Toast';
-import { throwApiError, throwStreamApiError, request, uploadBody, isServerUnreachable } from './apiCore.js';
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  throwApiError,
+  throwStreamApiError,
+  request,
+  uploadBody,
+  isServerUnreachable,
+} from './apiCore.js';
+import { installActionFeedback, getPendingActionCount } from './actionFeedback.js';
 import { isDatabaseUnavailable, resetDatabaseStatus } from './databaseStatus.js';
 import { getSettings, getCapabilities } from './apiSystem.js';
 import { getVoiceConfig } from './apiVoice.js';
@@ -261,11 +269,15 @@ describe('shell bootstrap reads are single-flight', () => {
   });
 
   it('isolates a caller-owned abort from concurrent shared bootstrap readers', async () => {
+    let firstCall = true;
     global.fetch.mockImplementation((_url, { signal }) => {
-      if (!signal) return Promise.resolve(makeResponse({ status: 200, ok: true, json: { theme: 'classic-midnight' } }));
-      return new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
-      });
+      if (firstCall) {
+        firstCall = false;
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+        });
+      }
+      return Promise.resolve(makeResponse({ status: 200, ok: true, json: { theme: 'classic-midnight' } }));
     });
     const controller = new AbortController();
     const abandoned = getSettings({ silent: true, signal: controller.signal }).catch((err) => err);
@@ -285,5 +297,114 @@ describe('shell bootstrap reads are single-flight', () => {
     await expect(getSettings({ silent: true })).rejects.toMatchObject({ status: 500 });
     global.fetch.mockResolvedValueOnce(makeResponse({ status: 200, ok: true, json: { ok: 1 } }));
     await expect(getSettings({ silent: true })).resolves.toEqual({ ok: 1 });
+  });
+});
+
+describe('request() bounded default timeout', () => {
+  const hungFetch = () => (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError')), { once: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('aborts a hung request after DEFAULT_REQUEST_TIMEOUT_MS with REQUEST_TIMEOUT and toasts unless silent', async () => {
+    vi.useFakeTimers();
+    global.fetch.mockImplementation(hungFetch());
+
+    const pending = request('/slow').catch((err) => err);
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    const err = await pending;
+    expect(err).toMatchObject({
+      code: 'REQUEST_TIMEOUT',
+      status: 408,
+      toasted: true,
+    });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+
+    toast.error.mockClear();
+    const silentPending = request('/slow', { silent: true }).catch((err2) => err2);
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    const silentErr = await silentPending;
+    expect(silentErr).toMatchObject({ code: 'REQUEST_TIMEOUT', status: 408 });
+    expect(silentErr.toasted).not.toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('supports custom timeoutMs and timeoutMs: 0 opt-out', async () => {
+    vi.useFakeTimers();
+    global.fetch.mockImplementation(hungFetch());
+
+    const shortPending = request('/custom', { timeoutMs: 250, silent: true }).catch((err) => err);
+    await vi.advanceTimersByTimeAsync(250);
+    await expect(shortPending).resolves.toMatchObject({ code: 'REQUEST_TIMEOUT', status: 408 });
+
+    let resolved = false;
+    let finishFetch;
+    global.fetch.mockImplementationOnce(() => new Promise((resolve) => { finishFetch = resolve; }));
+    const longPending = request('/stream', { timeoutMs: 0, silent: true }).then((val) => {
+      resolved = true;
+      return val;
+    });
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS * 3);
+    expect(resolved).toBe(false);
+    finishFetch(makeResponse({ status: 200, ok: true, json: { ok: true } }));
+    await expect(longPending).resolves.toEqual({ ok: true });
+  });
+
+  it('opts FormData uploads out of the default timeout automatically', async () => {
+    vi.useFakeTimers();
+    let finishUpload;
+    global.fetch.mockImplementationOnce((_url, { signal }) => {
+      expect(signal).toBeUndefined();
+      return new Promise((resolve) => { finishUpload = resolve; });
+    });
+    const body = uploadBody(new Blob(['payload']), 'clip.bin');
+    const pending = request('/uploads', { method: 'POST', body, silent: true });
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS * 2);
+    finishUpload(makeResponse({ status: 200, ok: true, json: { saved: true } }));
+    await expect(pending).resolves.toEqual({ saved: true });
+  });
+
+  it('keeps caller-initiated aborts silent while the default timeout is active', async () => {
+    vi.useFakeTimers();
+    global.fetch.mockImplementation(hungFetch());
+    const controller = new AbortController();
+    const pending = request('/cancellable', { signal: controller.signal }).catch((err) => err);
+    controller.abort();
+    const err = await pending;
+    expect(err.name).toBe('AbortError');
+    expect(err.code).not.toBe('REQUEST_TIMEOUT');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('clears actionFeedback pending state when a button-triggered request times out', async () => {
+    vi.useFakeTimers();
+    global.fetch.mockImplementation(hungFetch());
+
+    const listeners = {};
+    const attrs = new Map();
+    const fakeButton = {
+      closest: () => fakeButton,
+      setAttribute: (k, v) => attrs.set(k, v),
+      removeAttribute: (k) => attrs.delete(k),
+      getAttribute: (k) => attrs.get(k) ?? null,
+    };
+    const fakeDoc = {
+      addEventListener: (type, fn) => { listeners[type] = fn; },
+    };
+    installActionFeedback(fakeDoc);
+    listeners.click?.({ type: 'click', target: fakeButton });
+
+    const pending = request('/hung-action', { method: 'POST', timeoutMs: 200 }).catch((err) => err);
+    expect(fakeButton.getAttribute('data-pending')).toBe('true');
+    expect(getPendingActionCount()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(200);
+    const err = await pending;
+    expect(err.code).toBe('REQUEST_TIMEOUT');
+    expect(fakeButton.getAttribute('data-pending')).toBeNull();
+    expect(getPendingActionCount()).toBe(0);
   });
 });

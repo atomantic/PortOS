@@ -149,22 +149,88 @@ export function invalidateReads(prefix) {
   }
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
 export function createServerUnreachableError(cause) {
   return Object.assign(new Error('Server unreachable — check your connection and try again', { cause }), {
     code: 'SERVER_UNREACHABLE',
   });
 }
 
+export function createRequestTimeoutError(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, cause) {
+  const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+  return Object.assign(
+    new Error(`Request timed out after ${seconds}s — try again`, cause ? { cause } : undefined),
+    { code: 'REQUEST_TIMEOUT', status: 408, timeoutMs },
+  );
+}
+
 function mapFetchFailure(error, signal) {
-  if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'SERVER_UNREACHABLE') throw error;
+  if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'SERVER_UNREACHABLE' || error?.code === 'REQUEST_TIMEOUT') throw error;
   throw createServerUnreachableError(error);
 }
 
 // Leave HTTP responses intact for callers that read the body, headers or a
 // feature-specific status. Browser authentication uses the same-origin cookie.
+// Standard requests use DEFAULT_REQUEST_TIMEOUT_MS unless overridden; multipart
+// FormData uploads and explicit `timeoutMs: 0` callers opt out.
 export function rawFetch(endpoint, options = {}) {
-  return fetch(`${API_BASE}${endpoint}`, { credentials: 'same-origin', ...options })
-    .catch((error) => mapFetchFailure(error, options.signal));
+  const { timeoutMs, signal: callerSignal, ...rest } = options;
+  const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData;
+  const resolvedTimeoutMs = timeoutMs === undefined
+    ? (isFormData ? 0 : DEFAULT_REQUEST_TIMEOUT_MS)
+    : timeoutMs;
+  const hasTimeout = Number.isFinite(resolvedTimeoutMs) && resolvedTimeoutMs > 0;
+
+  if (!hasTimeout) {
+    const fetchOptions = { credentials: 'same-origin', ...rest };
+    if (callerSignal !== undefined) fetchOptions.signal = callerSignal;
+    return fetch(`${API_BASE}${endpoint}`, fetchOptions)
+      .catch((error) => mapFetchFailure(error, callerSignal));
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer = null;
+
+  const onCallerAbort = () => controller.abort(callerSignal.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
+  if (!controller.signal.aborted) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(createRequestTimeoutError(resolvedTimeoutMs));
+    }, resolvedTimeoutMs);
+  }
+
+  const cleanup = () => {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  };
+
+  return fetch(`${API_BASE}${endpoint}`, {
+    credentials: 'same-origin',
+    ...rest,
+    signal: controller.signal,
+  }).then(
+    (response) => {
+      cleanup();
+      return response;
+    },
+    (error) => {
+      cleanup();
+      if (timedOut && !callerSignal?.aborted) {
+        throw createRequestTimeoutError(resolvedTimeoutMs, error);
+      }
+      return mapFetchFailure(error, callerSignal);
+    },
+  );
 }
 
 async function performRequest(endpoint, options = {}) {
@@ -189,8 +255,9 @@ async function performRequest(endpoint, options = {}) {
     response = await rawFetch(endpoint, config);
     if (!response.ok) await throwApiError(response);
   } catch (err) {
-    // Cancellation belongs to the caller and has no toast.
-    if (config.signal?.aborted || err?.name === 'AbortError') throw err;
+    // Caller-initiated cancellation belongs to the caller and has no toast;
+    // timeout aborts carry `REQUEST_TIMEOUT` and surface normally.
+    if (config.signal?.aborted || (err?.name === 'AbortError' && err?.code !== 'REQUEST_TIMEOUT')) throw err;
     // Route database outages into the single inline DatabaseStatusBanner
     // instead of stacking identical error toasts across concurrent widgets.
     if (err.code === 'DATABASE_UNAVAILABLE') {

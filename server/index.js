@@ -9,6 +9,7 @@ import { PATHS } from './lib/fileUtils.js';
 import { createLazyRouter, warmLazyRouters } from './lib/lazyRouter.js';
 import { scheduleModuleWarmup, stopTrackingServerModules, warmDeferredServerModules } from './lib/moduleWarmup.js';
 import { defaultRequestBody } from './lib/defaultRequestBody.js';
+import { createRequestTimeoutMiddleware } from './lib/http/requestTimeout.js';
 import { isClientPage, mountAssetRoutes, mountClientDist } from './services/assetMounts.js';
 import { existsSync } from 'node:fs';
 import { createTailscaleServers } from '../lib/tailscale-https.js';
@@ -232,7 +233,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 // Delegates HTTPS / HTTP-mirror wiring to lib/tailscale-https.js — see there.
 const { dir: CERT_DIR } = certPaths(PATHS.data);
 const { server: httpServer, mirror: localHttpServer, httpsEnabled } =
-  createTailscaleServers(app, { certDir: CERT_DIR, requestTimeout: 0 });
+  createTailscaleServers(app, { certDir: CERT_DIR });
 setHttpsEnabledAtBoot(httpsEnabled);
 
 // Socket.IO with relative path support for Tailscale
@@ -330,6 +331,7 @@ app.put('/api/settings', express.json({ limit: JSON_BODY_LIMIT, strict: false })
 app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use(defaultRequestBody);
 app.use(publicActionRouteGate);
+app.use('/api', createRequestTimeoutMiddleware());
 
 // The viewer and vendored noVNC modules are outside /api so WKWebView can load
 // them without persisting the user's PortOS password. The viewer URL itself is

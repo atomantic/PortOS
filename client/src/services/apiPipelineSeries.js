@@ -215,13 +215,13 @@ export const pipelineVolumeBeatsSseUrl = (seriesId, seasonId) =>
 export const fetchVolumePdf = (seriesId, seasonId, { size } = {}) => {
   const qs = size ? `?size=${encodeURIComponent(size)}` : '';
   return fetchExportDownload(
-    rawFetch(`/pipeline/series/${encodeURIComponent(seriesId)}/seasons/${encodeURIComponent(seasonId)}/volume.pdf${qs}`),
+    rawFetch(`/pipeline/series/${encodeURIComponent(seriesId)}/seasons/${encodeURIComponent(seasonId)}/volume.pdf${qs}`, { timeoutMs: 0 }),
     'volume.pdf',
   );
 };
 
 export const fetchComicPdf = (issueId) =>
-  fetchExportDownload(rawFetch(`/pipeline/issues/${encodeURIComponent(issueId)}/comic.pdf`), 'comic.pdf');
+  fetchExportDownload(rawFetch(`/pipeline/issues/${encodeURIComponent(issueId)}/comic.pdf`, { timeoutMs: 0 }), 'comic.pdf');
 
 // Prose-series export downloads (#2181, #17102). Fetched rather than linked so a
 // refusal (409 no drafted prose, 5xx) surfaces as a structured error on the page
@@ -229,9 +229,9 @@ export const fetchComicPdf = (issueId) =>
 // per-series export settings, so callers gate on the form being saved.
 export const PROSE_EXPORT_NO_CONTENT = 'PIPELINE_PROSE_EXPORT_NO_CONTENT';
 const proseExportFetchers = {
-  md: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/manuscript.md`), 'manuscript.md'),
-  epub: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/book.epub`), 'book.epub'),
-  pdf: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/interior.pdf`), 'interior.pdf'),
+  md: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/manuscript.md`, { timeoutMs: 0 }), 'manuscript.md'),
+  epub: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/book.epub`, { timeoutMs: 0 }), 'book.epub'),
+  pdf: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/interior.pdf`, { timeoutMs: 0 }), 'interior.pdf'),
 };
 
 export const fetchProseExport = (seriesId, kind) => {

@@ -446,7 +446,7 @@ export async function downloadBackupSnapshot(snapshotId, source) {
 
   try {
     const query = source ? `?source=${encodeURIComponent(source)}` : '';
-    const response = await rawFetch(`/backup/snapshots/${encodeURIComponent(snapshotId)}/download${query}`);
+    const response = await rawFetch(`/backup/snapshots/${encodeURIComponent(snapshotId)}/download${query}`, { timeoutMs: 0 });
     if (!response.ok) {
       // The catch below closes the handle before propagating the API error, so
       // the picker doesn't leave a 0-byte file behind.

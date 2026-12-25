@@ -73,4 +73,4 @@ export const renderDeckCard = (id, cardId, body = {}, options) =>
 
 // Print-ready PDF of the deck; `query` is the print settings as query parameters.
 export const downloadDeckPrintPdf = (id, query) =>
-  fetchExportDownload(rawFetch(`/decks/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`), 'deck-print.pdf');
+  fetchExportDownload(rawFetch(`/decks/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`, { timeoutMs: 0 }), 'deck-print.pdf');
