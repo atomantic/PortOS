@@ -7,17 +7,37 @@
  * on release, so each gesture is one undo step.
  */
 
-import { useEffect, useReducer, useRef, useState } from 'react';
-import { Code2, X } from '../../icons';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Code2, X } from '../../icons';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { studioColor } from '../studio/studioCode';
-import { BAR_SLOP, barNumberAt, barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
+import { BAR_SLOP, barNumberAt, barSeconds, mapLane, moveLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
 import DawSynthTrackRow from './DawSynthTrackRow';
 
 export const HEADER_WIDTH_REM = 14;
+export const MIN_PX_PER_SEC = 4;
+export const MAX_PX_PER_SEC = 200;
+export const clampPxPerSec = (value) => Math.min(MAX_PX_PER_SEC, Math.max(MIN_PX_PER_SEC, value));
+
+export function timelineHeaderPx(container) {
+  const corner = container?.querySelector('[data-daw-corner]');
+  const measured = corner?.getBoundingClientRect?.().width ?? 0;
+  if (measured > 0) return measured;
+  const rootFontSize = typeof getComputedStyle === 'function'
+    ? Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    : 16;
+  return HEADER_WIDTH_REM * rootFontSize;
+}
+
+export function fitPxPerSec(container, seconds) {
+  if (!container || !(seconds > 0)) return MIN_PX_PER_SEC;
+  const trackWidth = container.clientWidth - timelineHeaderPx(container);
+  if (!(trackWidth > 0)) return MIN_PX_PER_SEC;
+  return clampPxPerSec(Math.floor(trackWidth / seconds));
+}
 const DRAG_SLOP_PX = 3;
 const LOOP_BARS = 4;
 // The timeline clips a focus ring drawn outside its own edges.
@@ -128,11 +148,21 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
 }
 
 /** One line across the lanes, moved straight from the engine clock while playing. */
-function Playhead({ engine, playing, pxPerSec, revision }) {
+function Playhead({ engine, playing, pxPerSec, revision, follow = false, scrollRef = null, lastProgrammaticScrollRef = null }) {
   const ref = useRef(null);
   useEffect(() => {
     const place = () => {
-      if (ref.current) ref.current.style.transform = `translateX(${(engine?.position() ?? 0) * pxPerSec}px)`;
+      const x = (engine?.position() ?? 0) * pxPerSec;
+      if (ref.current) ref.current.style.transform = `translateX(${x}px)`;
+      if (follow && playing && scrollRef?.current) {
+        const el = scrollRef.current;
+        const visibleWidth = el.clientWidth - timelineHeaderPx(el);
+        if (visibleWidth > 0 && (x < el.scrollLeft || x > el.scrollLeft + visibleWidth * 0.85)) {
+          const target = Math.max(0, x - visibleWidth * 0.25);
+          if (lastProgrammaticScrollRef) lastProgrammaticScrollRef.current = target;
+          el.scrollLeft = target;
+        }
+      }
     };
     place();
     if (!playing) return undefined;
@@ -141,11 +171,14 @@ function Playhead({ engine, playing, pxPerSec, revision }) {
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
-  }, [engine, playing, pxPerSec, revision]);
+  }, [engine, playing, pxPerSec, revision, follow, scrollRef, lastProgrammaticScrollRef]);
   return <span ref={ref} aria-hidden="true" data-playhead className="pointer-events-none absolute inset-y-0 left-0 z-20 w-0.5 bg-port-accent" />;
 }
 
-function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selected, onSelect, onOpenCode, onEdit }) {
+function SynthGroupHeader({
+  lane, score, session, width, headerWidthRem, selected, onSelect, onOpenCode, onEdit,
+  canMoveUp = false, canMoveDown = false, onMoveUp = null, onMoveDown = null,
+}) {
   const mix = synthTrackMixOf(lane);
   const hasIntensity = score.tracks.some((track) => typeof track.intensity === 'number');
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
@@ -153,20 +186,32 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
     <div className="flex border-b border-port-border bg-port-card/70">
       <div className="sticky left-0 z-10 shrink-0 border-r border-port-border port-opaque-surface" style={{ width: `${headerWidthRem}rem` }}>
         <div className={`flex h-full items-center gap-1.5 px-2 py-1 ${selected ? 'bg-port-accent/15' : ''}`}>
-          <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
+          <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-port-text hover:text-port-accent"
             title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
             {lane.name}
           </button>
           <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>
+          {onMoveUp && onMoveDown && (
+            <div className="flex items-center gap-0.5">
+              <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                aria-label={`Move ${lane.name} up`} disabled={!canMoveUp} onClick={onMoveUp}>
+                <ChevronUp className="h-3 w-3" aria-hidden="true" />
+              </button>
+              <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                aria-label={`Move ${lane.name} down`} disabled={!canMoveDown} onClick={onMoveDown}>
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {onOpenCode && (
-            <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               aria-label={`View code for ${lane.name}`} title="View PortOS Synth code" onClick={onOpenCode}>
               <Code2 className="h-3 w-3" />
             </button>
           )}
           {session.lanes.length > 1 && (
             <RemoveLane lane={lane} onEdit={onEdit}
-              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
+              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
           )}
         </div>
       </div>
@@ -203,33 +248,85 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
 export default function DawTimeline({
   session, seconds, sources, live = null, engine, playing, positionRevision, pxPerSec, snap,
   selection, onSelect, onOpenCode = null, onEdit, onSeek, footer = null, flush = false,
+  follow = false, onFollowChange = null, onPxPerSecChange = null, scrollContainerRef = null,
 }) {
   const width = seconds * pxPerSec;
   // An undo can remove the lane that has the keyboard: the timeline takes over.
   const lanesRef = useSwapFocus(session.lanes.length);
+  const lastProgrammaticScrollRef = useRef(null);
+  const pendingZoomScrollRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const el = lanesRef.current;
+    if (!el || pendingZoomScrollRef.current === null) return;
+    const nextScrollLeft = pendingZoomScrollRef.current;
+    pendingZoomScrollRef.current = null;
+    lastProgrammaticScrollRef.current = nextScrollLeft;
+    el.scrollLeft = nextScrollLeft;
+  }, [pxPerSec, lanesRef]);
+
+  useEffect(() => {
+    const el = lanesRef.current;
+    if (!el || !onPxPerSecChange) return undefined;
+    const onWheel = (event) => {
+      if (!event.altKey && !event.ctrlKey) return;
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.004);
+      let nextPx = clampPxPerSec(Math.round(pxPerSec * factor));
+      if (nextPx === pxPerSec && event.deltaY !== 0) {
+        nextPx = clampPxPerSec(pxPerSec + (event.deltaY < 0 ? 1 : -1));
+      }
+      if (nextPx === pxPerSec) return;
+      const rect = el.getBoundingClientRect();
+      const pointerOffset = event.clientX - rect.left - timelineHeaderPx(el);
+      const timeAtPointer = Math.max(0, (el.scrollLeft + pointerOffset) / pxPerSec);
+      pendingZoomScrollRef.current = Math.max(0, timeAtPointer * nextPx - pointerOffset);
+      onFollowChange?.(false);
+      onPxPerSecChange(nextPx);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [pxPerSec, onPxPerSecChange, onFollowChange, lanesRef]);
+
   return (
     <div
-      ref={lanesRef}
+      ref={(node) => {
+        lanesRef.current = node;
+        if (scrollContainerRef) scrollContainerRef.current = node;
+      }}
       role="group"
       aria-label="Timeline"
       className={flush ? 'min-w-0 min-h-full overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card'}
       data-daw-timeline
       // The lane headers cover the left edge and the ruler covers the top: without this, focus on a clip or lyric line under them scrolls nothing.
       style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem`, scrollPaddingTop: '3rem' }}
+      onScroll={(event) => {
+        if (!follow || !onFollowChange) return;
+        const left = event.currentTarget.scrollLeft;
+        if (lastProgrammaticScrollRef.current !== null && Math.abs(left - lastProgrammaticScrollRef.current) <= 1) {
+          lastProgrammaticScrollRef.current = null;
+          return;
+        }
+        onFollowChange(false);
+      }}
     >
       <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
         <div className="sticky top-0 z-30 flex">
-          <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
+          <div data-daw-corner className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
             style={{ width: `${HEADER_WIDTH_REM}rem` }}>
-            <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>
+            <span className="text-[10px] uppercase tracking-wider text-port-text-muted">Bars</span>
             <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
           </div>
           <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek}
             onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
         </div>
         {session.lanes.length === 0 ? (
-          <p className="p-4 text-xs text-gray-500">No lanes yet. Add a track take, a PortOS Synth part, Tone.js, SuperCollider, or AI part to start arranging.</p>
+          <p className="p-4 text-xs text-port-text-muted">No lanes yet. Add a track take, a PortOS Synth part, Tone.js, SuperCollider, or AI part to start arranging.</p>
         ) : session.lanes.map((lane, index) => {
+          const canMoveUp = index > 0;
+          const canMoveDown = index < session.lanes.length - 1;
+          const moveUp = () => onEdit((current) => moveLane(current, lane.id, -1));
+          const moveDown = () => onEdit((current) => moveLane(current, lane.id, 1));
           const synthScore = lane.kind === 'synth' ? live?.[lane.id]?.validated?.engineScore : null;
           if (synthScore?.tracks?.length) {
             const synthSource = sources[synthBufferKey(lane.id)];
@@ -246,6 +343,10 @@ export default function DawTimeline({
                   onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })}
                   onOpenCode={onOpenCode ? () => onOpenCode(lane.id, null) : null}
                   onEdit={onEdit}
+                  canMoveUp={canMoveUp}
+                  canMoveDown={canMoveDown}
+                  onMoveUp={moveUp}
+                  onMoveDown={moveDown}
                 />
                 {synthScore.tracks.map((track, trackIndex) => (
                   <DawSynthTrackRow
@@ -273,8 +374,11 @@ export default function DawTimeline({
           return (
             <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={`flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
-                <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
-                  selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit} />
+                <DawLaneHeader
+                  lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
+                  selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit}
+                  canMoveUp={canMoveUp} canMoveDown={canMoveDown} onMoveUp={moveUp} onMoveDown={moveDown}
+                />
               </div>
               <DawClipTrack
                 lane={lane} color={lane.color || studioColor(index)} session={session} sources={sources} width={width}
@@ -286,7 +390,10 @@ export default function DawTimeline({
         })}
         {footer}
         <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: `${HEADER_WIDTH_REM}rem` }}>
-          <Playhead engine={engine} playing={playing} pxPerSec={pxPerSec} revision={positionRevision} />
+          <Playhead
+            engine={engine} playing={playing} pxPerSec={pxPerSec} revision={positionRevision}
+            follow={follow} scrollRef={lanesRef} lastProgrammaticScrollRef={lastProgrammaticScrollRef}
+          />
         </div>
       </div>
     </div>

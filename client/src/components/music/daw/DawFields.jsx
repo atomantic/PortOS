@@ -68,9 +68,10 @@ export function CommitText({ id, label, value, maxLength, allowBlank = false, on
 
 /**
  * A range slider that previews while dragging (`onPreview`) and commits once on
- * release (`onCommit`), so a fader move is a single undo step.
+ * release (`onCommit`), so a fader move is a single undo step. Double-clicking
+ * resets to `defaultValue` when provided.
  */
-export function CommitSlider({ label, value, min, max, step, onPreview, onCommit, className = '', format = (v) => v }) {
+export function CommitSlider({ label, value, min, max, step, defaultValue, onPreview, onCommit, className = '', format = (v) => v }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? value;
   const finish = () => {
@@ -88,11 +89,17 @@ export function CommitSlider({ label, value, min, max, step, onPreview, onCommit
           setDraft(next);
           onPreview?.(next);
         }}
+        onDoubleClick={() => {
+          if (defaultValue === undefined) return;
+          setDraft(null);
+          onPreview?.(defaultValue);
+          if (defaultValue !== value) onCommit(defaultValue);
+        }}
         onPointerUp={finish}
         onKeyUp={finish}
         onBlur={finish}
       />
-      <span className="w-10 shrink-0 text-right font-mono text-[10px] tabular-nums text-gray-400">{format(shown)}</span>
+      <span className="w-10 shrink-0 text-right font-mono text-[10px] tabular-nums text-port-text-muted">{format(shown)}</span>
     </label>
   );
 }

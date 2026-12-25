@@ -39,6 +39,8 @@ import {
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS, DAW_RESET_PANEL } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
+import { LaneColorPicker } from './DawLaneHeader';
+import { fitPxPerSec, MAX_PX_PER_SEC, MIN_PX_PER_SEC } from './DawTimeline';
 import { newCodeLane, newLane, SUPERCOLLIDER_STARTER, strudelStarter, synthStarter, tonejsStarter } from './dawLaneStarters.js';
 import { AiLanePanel } from './DawGeneratedLane';
 import DawRecordUpload from './DawRecordUpload';
@@ -144,6 +146,7 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
     <CommitSlider
       label={`${lane.name} ${label}`}
       value={lane.eq[key]}
+      defaultValue={0}
       min={-24}
       max={12}
       step={0.5}
@@ -172,6 +175,10 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
         <DawSynthBars key={`bars-${lane.id}-${synthTrack}`} lane={lane} track={track} bars={Math.max(1, Math.round(score.bars || 1))} onChange={(synthSource) => change({ synthSource })} />
       )}
       <CommitText id={`daw-lane-${lane.id}-name`} label="Name" value={lane.name} maxLength={200} onCommit={(name) => change({ name })} />
+      <div>
+        <span className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Color</span>
+        <LaneColorPicker laneName={lane.name} value={lane.color} onChange={(color) => change({ color })} />
+      </div>
       <div className="space-y-1">
         {band('lowDb', 'Low')}
         {band('midDb', 'Mid')}
@@ -233,6 +240,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const [selection, setSelection] = useState(null); // { laneId, clipId, synthTrack }
   const [snap, setSnap] = useState('beat');
   const [pxPerSec, setPxPerSec] = useState(40);
+  const [follow, setFollow] = useState(false);
+  const timelineRef = useRef(null);
   const [adding, setAdding] = useState(false);
   const [bouncing, setBouncing] = useState(false);
   const [sunoOpen, setSunoOpen] = useState(false);
@@ -279,6 +288,17 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     .map((lane) => [lane.id, live[lane.id]?.validated?.engineScore.seconds])
     .filter(([, seconds]) => seconds > 0)), [session, live]);
   const seconds = session ? arrangementSeconds(session, synthSeconds) : 0;
+  const handlePxPerSecChange = useCallback((next) => {
+    setFollow(false);
+    setPxPerSec(next);
+  }, []);
+  const fitTimeline = useCallback(() => {
+    const el = timelineRef.current;
+    if (!el || !(seconds > 0)) return;
+    setFollow(false);
+    setPxPerSec(fitPxPerSec(el, seconds));
+    el.scrollLeft = 0;
+  }, [seconds]);
   const lane = session?.lanes.find((candidate) => candidate.id === selection?.laneId) ?? null;
   const clip = lane?.clips.find((candidate) => candidate.id === selection?.clipId) ?? null;
   const saveRef = useSwapFocus(daw.save.status === 'error'); // "Retry save" goes away once it is pressed.
@@ -600,6 +620,10 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             pxPerSec={pxPerSec}
             snap={snap}
             selection={selection}
+            follow={follow}
+            onFollowChange={setFollow}
+            onPxPerSecChange={handlePxPerSecChange}
+            scrollContainerRef={timelineRef}
             onSelect={selectAndFocus}
             onOpenCode={openCodeForLane}
             onEdit={edit}
@@ -775,7 +799,15 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
         </div>
         <div className="w-24">
           <label htmlFor={`${prefix}-zoom`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Zoom</label>
-          <input id={`${prefix}-zoom`} type="range" min={4} max={200} step={1} value={pxPerSec} onChange={(event) => setPxPerSec(Number(event.target.value))} className="h-6 w-full" />
+          <input id={`${prefix}-zoom`} type="range" min={MIN_PX_PER_SEC} max={MAX_PX_PER_SEC} step={1} value={pxPerSec} onChange={(event) => handlePxPerSecChange(Number(event.target.value))} className="h-6 w-full" />
+        </div>
+        <div className="flex items-center gap-1 self-center">
+          <button type="button" className="port-studio-btn" onClick={fitTimeline} title="Fit full arrangement into timeline">
+            Fit
+          </button>
+          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={follow} onClick={() => setFollow((on) => !on)} title="Follow playhead during playback">
+            Follow
+          </button>
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1 self-center">

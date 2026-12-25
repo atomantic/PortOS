@@ -149,6 +149,15 @@ export const mapLane = (session, laneId, change) => ({
   lanes: session.lanes.map((lane) => (lane.id === laneId ? { ...lane, ...change(lane) } : lane)),
 });
 
+export function moveLane(session, laneId, delta) {
+  const index = session.lanes.findIndex((lane) => lane.id === laneId);
+  const target = index + delta;
+  if (index === -1 || target < 0 || target >= session.lanes.length) return session;
+  const lanes = [...session.lanes];
+  [lanes[index], lanes[target]] = [lanes[target], lanes[index]];
+  return { ...session, lanes };
+}
+
 export const mapClip = (session, laneId, clipId, change) => mapLane(session, laneId, (lane) => ({
   clips: lane.clips.map((clip) => (clip.id === clipId ? change(clip) : clip)),
 }));
