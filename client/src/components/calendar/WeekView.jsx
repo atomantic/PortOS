@@ -5,7 +5,7 @@ import CalendarWindowStatus from './CalendarWindowStatus';
 import EventDetail from './EventDetail';
 import CalendarDayEvents from './CalendarDayEvents';
 import ChronotypeOverlay from './ChronotypeOverlay';
-import { buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay, calendarDateFromParam } from './calendarUtils';
+import { buildSubcalendarColorMap, bucketEventsByDay, eventChipStyle, calendarDateFromParam } from './calendarUtils';
 import { HOURS, PX_PER_HOUR, PX_PER_15MIN, START_HOUR, eventKey, getEventPosition, layoutEvents } from './calendarTimeGrid';
 import BrailleSpinner from '../BrailleSpinner';
 import { useOpeningHour } from './useOpeningHour';
@@ -63,14 +63,11 @@ export default function WeekView({ accounts }) {
   const selectedEventKey = searchParams.get('event');
   const selectedEvent = events.find((event) => `${event.accountId}:${event.id}` === selectedEventKey) || null;
 
-  // Group events by day
-  const eventsByDay = useMemo(() => weekDays.map(day =>
-    events.filter(e => !e.isAllDay && eventOccursOnDay(e, day))
-  ), [events, weekDays]);
-
-  const allDayByDay = useMemo(() => weekDays.map(day =>
-    events.filter(e => e.isAllDay && eventOccursOnDay(e, day))
-  ), [events, weekDays]);
+  // Group events by day in a single pass
+  const { timed: eventsByDay, allDay: allDayByDay } = useMemo(
+    () => bucketEventsByDay(events, weekDays, { splitAllDay: true }),
+    [events, weekDays],
+  );
 
   // Memoize layouts per day
   const layoutsByDay = useMemo(
