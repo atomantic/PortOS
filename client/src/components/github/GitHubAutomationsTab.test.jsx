@@ -139,6 +139,7 @@ describe('GitHubAutomationsTab', () => {
       const run = await screen.findByRole('button', { name: 'Run now' });
       expect(run.disabled).toBe(true);
       expect(screen.getByText(/Choose a mode other than Disabled/)).toBeTruthy();
+      expect(screen.getByText(/outside issues and other review requests stay in the inbox/i)).toBeTruthy();
     });
   });
 });

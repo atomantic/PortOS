@@ -236,7 +236,11 @@ it('publishes the URL-selected take once and exposes the queued workflow', async
   let finish;
   publishAppLaunchVideo.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   renderPanel('/?video=older');
-  fireEvent.click(await screen.findByRole('button', { name: 'Publish to README and merge PR' }));
+  const formatSelect = await screen.findByLabelText('README media format');
+  expect(within(formatSelect).getByRole('option', { name: /inline GitHub player/i })).toBeTruthy();
+  expect(screen.getByText(/GitHub user-attachments/i)).toBeTruthy();
+  expect(screen.queryByText(/clickable poster|not an inline README player/i)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Publish to README and merge PR' }));
   expect(screen.getByRole('button', { name: 'Queuing publication…' }).disabled).toBe(true);
   expect(publishAppLaunchVideo).toHaveBeenCalledExactlyOnceWith('example', {
     videoId: 'older', format: 'mp4', provider: 'example-provider', model: 'example-model',

@@ -60,6 +60,7 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
     // ecosystem.config.cjs into any imported repo — PM2-managed or not.
     expect(standardizeEmits()).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Standardize PM2 config' })).toBeEnabled();
+    expect(screen.getByText(/You can run it later from the app’s Overview tab\./)).toBeInTheDocument();
   });
 
   it('standardizes only once the user asks for it', async () => {

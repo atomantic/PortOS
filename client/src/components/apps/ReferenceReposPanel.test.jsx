@@ -198,3 +198,23 @@ describe('ReferenceReposPanel batched backlog', () => {
     expect(screen.queryByRole('button', { name: /mark reviewed/i })).not.toBeInTheDocument();
   });
 });
+
+describe('ReferenceReposPanel tracker destination copy', () => {
+  it('describes GitHub proposals without PLAN.md slug prefixes', async () => {
+    api.getAppWorkTracker.mockResolvedValue({ resolved: 'github' });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals as GitHub issues \(labeled reference-watch\)/);
+    expect(summary).not.toHaveTextContent(/\[ref-watch-…\]/);
+  });
+
+  it('describes PLAN.md proposals with one slug-tagged prefix', async () => {
+    api.getAppWorkTracker.mockResolvedValue({ resolved: 'plan' });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals as slug-tagged \[ref-watch-…\] checklist items in PLAN\.md/);
+    expect(summary.textContent.match(/\[ref-watch-…\]/g)).toHaveLength(1);
+  });
+});

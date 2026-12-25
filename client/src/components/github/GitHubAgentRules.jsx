@@ -223,7 +223,7 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
         </ul>
       )}
       {rules.length === 0 && !editing && (
-        <p className="text-xs text-gray-500">No rules: security alerts and outside issues and pull requests in your apps go to their usual agents, and other review requests wait for you. Add a rule here or from any inbox row.</p>
+        <p className="text-xs text-gray-500">No rules: security alerts and outside review requests in your apps go to their usual agents, while outside issues and other review requests stay in the inbox. Add a rule here or from any inbox row.</p>
       )}
       {rules.length > 0 && (
         <ul className="divide-y divide-port-border">
