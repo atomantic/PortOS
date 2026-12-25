@@ -969,6 +969,29 @@ describe('schedule() lifecycle with fake timers', () => {
       timeoutSpy.mockRestore();
     }
   });
+
+  it('detaches an already-due one-shot event from the caller Git mutation lifetime', async () => {
+    const afterScopeClosed = Promise.withResolvers();
+    const handlerDone = Promise.withResolvers();
+    let observedAfterClose = 'not-called';
+
+    await withGitMutationLifetime(async () => {
+      schedule({
+        id: 'git-scope-overdue-once',
+        type: 'once',
+        delayMs: -1000,
+        handler: async () => {
+          await afterScopeClosed.promise;
+          observedAfterClose = currentGitMutationLifetime();
+          handlerDone.resolve();
+        },
+      });
+    });
+    afterScopeClosed.resolve();
+    await handlerDone.promise;
+
+    expect(observedAfterClose).toBeUndefined();
+  });
 });
 
 // A fresh module instance is required here: eventHistory is module-level state

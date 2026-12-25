@@ -606,17 +606,22 @@ function scheduleNextRun(event) {
  * @param {Object} event - Event object
  */
 function runEventFloating(event) {
-  const joined = activeRuns.has(event.id)
-  runEvent(event).then(() => {
-    // A replacement timer consumed its slot while the previous registration
-    // was running. Only the still-current registration continues after the join.
-    if (!joined || scheduledEvents.get(event.id) !== event) return
-    // A one-shot replacement never ran its own handler (the join skipped it), so
-    // run it now; rearm() would deactivate it and kill a self-rearming chain.
-    if (event.type === 'once') runEventFloating(event)
-    else rearm(event)
-  }).catch(err => {
-    console.error(`❌ Event ${event.id} run failed: ${err.message}`)
+  // Detach from any caller's Git mutation lifetime (for example an already-due
+  // one-shot dispatched directly by scheduleNextRun) so async steps inside the
+  // handler do not fail with GIT_MUTATION_LIFETIME_CLOSED after that scope ends.
+  outsideGitMutationLifetime(() => {
+    const joined = activeRuns.has(event.id)
+    runEvent(event).then(() => {
+      // A replacement timer consumed its slot while the previous registration
+      // was running. Only the still-current registration continues after the join.
+      if (!joined || scheduledEvents.get(event.id) !== event) return
+      // A one-shot replacement never ran its own handler (the join skipped it), so
+      // run it now; rearm() would deactivate it and kill a self-rearming chain.
+      if (event.type === 'once') runEventFloating(event)
+      else rearm(event)
+    }).catch(err => {
+      console.error(`❌ Event ${event.id} run failed: ${err.message}`)
+    })
   })
 }
 
