@@ -9,7 +9,7 @@ function usePcmUrl(pcm) {
   return useFileObjectUrl(file);
 }
 
-export default function useVoicePlayback({ take, render }, profile) {
+export default function useVoicePlayback({ take, render }, profile, sessionKey) {
   const { samples, range: { start, end } } = take;
   const source = useMemo(() => samples?.subarray(start, end), [samples, start, end]);
   const original = usePcmUrl(source);
@@ -22,7 +22,17 @@ export default function useVoicePlayback({ take, render }, profile) {
   const [error, setError] = useState('');
   const audio = useRef(null);
   const progress = useRef(0);
-  const saved = profile?.sample.outputs.find(item => item.id === side);
+  const prevSessionKey = useRef(sessionKey);
+  useEffect(() => {
+    if (prevSessionKey.current === sessionKey) return;
+    prevSessionKey.current = sessionKey;
+    progress.current = 0;
+    setPlaying(false);
+    setSide('edit');
+    setPosition(0);
+    setError('');
+  }, [sessionKey]);
+  const saved = profile?.sample?.outputs?.find(item => item.id === side);
   const url = saved ? sampleUrl(profile.id, `${saved.id}.wav`) : side === 'base' ? original : edited;
   const seek = fraction => {
     progress.current = fraction;

@@ -6,11 +6,14 @@ import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { listVoiceDesigns } from '../../services/apiCatalog';
 import { setupVoiceStudio, cancelVoiceStudioSetup, unloadVoiceStudio, designStudioVoice, assignStudioVoice } from '../../services/apiVoice';
 import { formatCount } from '../../lib/formatters';
 
 const DESCRIPTION_LIMIT = 2000;
 const PREVIEW_TEXT_LIMIT = 400;
+const VOICE_DESIGN_EVENTS = ['voice-designs:changed'];
 
 const fieldClass = 'w-full min-w-0 rounded border border-port-border bg-port-bg p-2 text-sm';
 export const buttonClass = 'port-btn port-btn-primary gap-2';
@@ -31,6 +34,7 @@ function voiceDesignDefaults({ character, source, design }) {
 function VoiceDesignForm({ character, source, design, ready, onCreated }) {
   const mounted = useMounted();
   const [defaults] = useState(() => voiceDesignDefaults({ character, source, design }));
+  const [selectedDesignId, setSelectedDesignId] = useState(design?.id || '');
   const [label, setLabel] = useState(defaults.label);
   const [instructions, setInstructions] = useState(defaults.instructions);
   const [text, setText] = useState(defaults.text);
@@ -38,6 +42,22 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
   const [rate, setRate] = useState(defaults.rate);
   const [pitch, setPitch] = useState(defaults.pitch);
   const [duration, setDuration] = useState(defaults.duration);
+  const savedDesigns = useSocketResource(
+    ({ signal }) => listVoiceDesigns({ q: '', cursor: 0 }, { signal, silent: true }),
+    { events: VOICE_DESIGN_EVENTS },
+  );
+  const designItems = savedDesigns.data?.items || [];
+  const designOptions = design && !designItems.some(item => item.id === design.id)
+    ? [design, ...designItems]
+    : designItems;
+  const pickSavedDirection = id => {
+    setSelectedDesignId(id);
+    if (!id) return;
+    const picked = designOptions.find(item => item.id === id);
+    if (!picked) return;
+    setLabel(picked.label || '');
+    setInstructions(picked.description || '');
+  };
   const [generate, generating] = useAsyncAction(async () => {
     const result = await designStudioVoice({ label, instructions, text, seed, rate,
       pitchSemitones: pitch, genSeconds: duration }, { silent: true });
@@ -48,6 +68,29 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
     <h2 className="text-lg font-semibold">Design a character voice</h2>
     <p className="text-sm text-port-text-muted">AuK-Flash · local Apple Silicon. Describe timbre, accent, age, and delivery, then audition a short line. Each generation saves a new candidate in your library.</p>
     <fieldset disabled={generating} className="min-w-0 space-y-3">
+      <div>
+        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+          <label htmlFor="voice-saved-direction" className="block text-sm">Load saved direction</label>
+          <Link to="/catalog/voices" className="text-xs text-port-accent hover:underline">Manage in Catalog</Link>
+        </div>
+        <select
+          id="voice-saved-direction"
+          value={selectedDesignId}
+          onChange={event => pickSavedDirection(event.target.value)}
+          className={fieldClass}
+        >
+          <option value="">Choose a catalog direction...</option>
+          {designOptions.map(item => (
+            <option key={item.id} value={item.id}>{item.label}</option>
+          ))}
+        </select>
+        {savedDesigns.error && (
+          <p className="mt-1 text-xs text-port-text-muted">
+            Saved directions unavailable.{' '}
+            <button type="button" className="text-port-accent underline" onClick={savedDesigns.refetch}>Retry</button>
+          </p>
+        )}
+      </div>
       <div><label htmlFor="voice-label" className="block text-sm mb-1">Voice name</label>
         <input id="voice-label" required maxLength={160} value={label} onChange={event => setLabel(event.target.value)} className={fieldClass} /></div>
       <div><label htmlFor="voice-description" className="block text-sm mb-1">Timbre & character direction</label>
@@ -116,7 +159,7 @@ export function VoiceLibraryPanel({ library, profileId, context, onPick, docked 
   );
 }
 
-function VoiceProfilePanel({ selected, params, universeId, characterId, character, putProfile }) {
+export function VoiceProfilePanel({ selected, params, universeId, characterId, character, putProfile }) {
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold break-words">{selected.label || selected.voiceId}</h2>
@@ -143,7 +186,7 @@ function VoiceProfilePanel({ selected, params, universeId, characterId, characte
   );
 }
 
-function NewVoicePanel({ designId, design, newVoiceParams, universeId, universe, sourceDesign, characterId,
+export function NewVoicePanel({ designId, design, newVoiceParams, universeId, universe, sourceDesign, characterId,
   variation, character, status, onCreated }) {
   if (designId && design.error) {
     return <p role="alert">Saved design unavailable. <Link to="/catalog/voices">Choose a voice design</Link> or <Link to={`/voices/new?${newVoiceParams}`}>start a blank voice</Link>.</p>;
@@ -152,25 +195,6 @@ function NewVoicePanel({ designId, design, newVoiceParams, universeId, universe,
   return <VoiceDesignForm key={`${universeId}:${characterId}:${variation?.id || sourceDesign?.id || ''}`}
     character={character} source={variation} design={sourceDesign}
     ready={status?.ready && !status.busy && status.state !== 'running'} onCreated={onCreated} />;
-}
-
-function VoiceWorkspaceContent({ profileId, detailId, detail, selected, library, putProfile, params, ...designProps }) {
-  if (detailId && detail.error) return <p role="alert">Voice not found or unavailable. Select another voice from the library.</p>;
-  if (detailId && detail.loading) return <p>Loading voice…</p>;
-  if (profileId === 'new') return <NewVoicePanel {...designProps} />;
-  if (selected) return <VoiceProfilePanel {...{ selected, params, putProfile }} universeId={designProps.universeId}
-    characterId={designProps.characterId} character={designProps.character} />;
-  if (profileId && !library.loading && !library.error) return <p role="alert">Voice not found. Select another voice from the library.</p>;
-  return <p className="text-sm text-port-text-muted">Select a voice to listen and assign, or create a new character voice.</p>;
-}
-
-export function VoiceWorkspace({ compactLibrary, libraryOpen, openLibrary, ...content }) {
-  return (
-    <section aria-label="Voice workspace" className="min-w-0 rounded border border-port-border p-4 @[760px]:col-start-2 @[760px]:row-start-1">
-      {compactLibrary && <button type="button" className={`${buttonClass} mb-3`} aria-haspopup="dialog" aria-expanded={libraryOpen} onClick={openLibrary}>Choose voice</button>}
-      <VoiceWorkspaceContent {...content} />
-    </section>
-  );
 }
 
 export function VoiceEnginePanel({ engine }) {
@@ -207,13 +231,13 @@ export function VoiceEnginePanel({ engine }) {
 
 export function VoiceCharacterTarget({ universeId, characterId, universes, universe, character, changeTarget }) {
   return (
-    <section aria-label="Character assignment target" className="rounded border border-port-border p-3 space-y-2">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),24rem))] gap-3">
-        <div><label htmlFor="voice-universe" className="block text-sm mb-1">Universe</label>
+    <section aria-label="Character assignment target" className="min-w-0 rounded border border-port-border p-3 space-y-2">
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="min-w-0"><label htmlFor="voice-universe" className="block text-sm mb-1">Universe</label>
           <select id="voice-universe" value={universeId} onChange={event => changeTarget('universeId', event.target.value)} className={fieldClass}>
             <option value="">Choose a universe</option>{(universes.data || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>
-        <div><label htmlFor="voice-character" className="block text-sm mb-1">Character</label>
+        <div className="min-w-0"><label htmlFor="voice-character" className="block text-sm mb-1">Character</label>
           <select id="voice-character" value={characterId} disabled={!universe.data} onChange={event => changeTarget('characterId', event.target.value)} className={fieldClass}>
             <option value="">Choose a character</option>{(universe.data?.characters || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>

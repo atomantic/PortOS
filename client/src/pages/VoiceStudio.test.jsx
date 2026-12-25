@@ -2,11 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
 import VoiceStudio from './VoiceStudio';
-import useContainerWidth from '../hooks/useContainerWidth';
-vi.mock('../hooks/useContainerWidth', () => ({ default: vi.fn(() => [{ current: null }, 390]) }));
 import * as api from '../services/apiVoice';
-import { getVoiceDesign } from '../services/apiCatalog';
-vi.mock('../services/apiCatalog', () => ({ getVoiceDesign: vi.fn() }));
+import { getVoiceDesign, listVoiceDesigns } from '../services/apiCatalog';
+vi.mock('../services/apiCatalog', () => ({ getVoiceDesign: vi.fn(), listVoiceDesigns: vi.fn() }));
 import { getUniverse } from '../services/apiUniverseBuilder';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../services/apiVoice', () => ({
@@ -28,10 +26,10 @@ const open = path => render(<MemoryRouter initialEntries={[path]}><HistoryContro
 </Routes></MemoryRouter>);
 beforeEach(() => {
   vi.clearAllMocks();
-  useContainerWidth.mockReturnValue([{ current: null }, 390]);
   api.listStudioVoices.mockResolvedValue({ items: [profile], total: 1, nextCursor: null });
   api.getStudioVoice.mockResolvedValue({ profile });
   api.getVoiceStudioStatus.mockResolvedValue({ supported: true, ready: true, state: 'idle' });
+  listVoiceDesigns.mockResolvedValue({ items: [], total: 0, nextCursor: null });
   getUniverse.mockResolvedValue({ characters: [{ id: 'c1', name: 'Example Character', speechAccent: 'Warm alto' }] });
 });
 describe('Voice Studio', () => {
@@ -106,52 +104,59 @@ describe('Voice Studio', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Voice not found');
     expect(screen.queryByLabelText('Voice preview')).not.toBeInTheDocument();
   });
-  it('chooses a voice from compact navigation, retaining pagination, URL context and history without side effects', async () => {
+  it('chooses a voice from the docked library, retaining pagination, URL context and history without side effects', async () => {
     const voices = Array.from({ length: 30 }, (_, i) => ({ ...profile, id: `voice-${i}`, label: `Long voice name ${i} with detailed character direction` }));
     api.listStudioVoices.mockResolvedValueOnce({ items: voices, total: 31, nextCursor: 'next-page' })
       .mockResolvedValue({ items: [{ ...profile, id: 'voice-last', label: 'Last voice' }], total: 31, nextCursor: null });
     api.getStudioVoice.mockImplementation(async id => ({ profile: { ...profile, id } }));
     open('/voices/new?universeId=u1&characterId=c1');
     expect(await screen.findByLabelText('Voice name')).toHaveValue('Example Character voice');
-    expect(screen.queryByRole('region', { name: 'Voice library' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose voice' }));
-    const drawer = screen.getByRole('dialog', { name: 'Choose voice' });
-    expect(await within(drawer).findAllByRole('link')).toHaveLength(30);
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Load more voices' }));
-    const lastVoice = await within(drawer).findByRole('link', { name: /Last voice/ });
+    const library = screen.getByRole('region', { name: 'Voice library' });
+    expect(await within(library).findAllByRole('link')).toHaveLength(30);
+    fireEvent.click(within(library).getByRole('button', { name: 'Load more voices' }));
+    const lastVoice = await within(library).findByRole('link', { name: /Last voice/ });
     expect(api.listStudioVoices).toHaveBeenLastCalledWith({ cursor: 'next-page', limit: 30 }, expect.objectContaining({ silent: true }));
     fireEvent.click(lastVoice);
     expect(await screen.findByLabelText('Voice preview')).toHaveAttribute('src', '/data/voice-profiles/voice-last/source/reference.wav');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Current URL')).toHaveTextContent('/voices/voice-last?universeId=u1&characterId=c1');
     expect(screen.getByRole('button', { name: 'Use for Example Character' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByLabelText('Voice name')).toHaveValue('Example Character voice');
     fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
     expect(await screen.findByLabelText('Voice preview')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose voice' }));
-    expect(within(screen.getByRole('dialog')).getAllByRole('link')).toHaveLength(31);
-    fireEvent.click(screen.getByRole('button', { name: 'Close voice library' }));
-    expect(screen.getByRole('button', { name: 'Choose voice' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(screen.getByRole('region', { name: 'Voice library' })).getAllByRole('link')).toHaveLength(31);
     expect(api.setupVoiceStudio).not.toHaveBeenCalled();
     expect(api.designStudioVoice).not.toHaveBeenCalled();
     expect(api.assignStudioVoice).not.toHaveBeenCalled();
   });
-  it('keeps the library alongside the work in wide containers and switches without losing form edits', async () => {
-    useContainerWidth.mockReturnValue([{ current: null }, 1000]);
-    const view = open('/voices/new');
-    const name = await screen.findByLabelText('Voice name');
-    fireEvent.change(name, { target: { value: 'Unsaved direction' } });
-    expect(await screen.findByRole('region', { name: 'Voice library' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Choose voice' })).not.toBeInTheDocument();
-    useContainerWidth.mockReturnValue([{ current: null }, 320]);
-    view.rerender(<MemoryRouter initialEntries={['/voices/new']}><HistoryControls /><Routes>
-      <Route path="/voices/:profileId" element={<VoiceStudio />} />
-    </Routes></MemoryRouter>);
-    expect(screen.getByLabelText('Voice name')).toHaveValue('Unsaved direction');
-    expect(screen.queryByRole('region', { name: 'Voice library' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose voice' }));
-    expect(screen.getByRole('dialog', { name: 'Choose voice' })).toBeInTheDocument();
+  it('fills Voice name and Timbre & character direction from the inline saved direction selector', async () => {
+    listVoiceDesigns.mockResolvedValue({
+      items: [
+        { id: 'noir', label: 'Gritty Noir Detective', description: 'Low gravel baritone, unhurried cadence.' },
+        { id: 'ai', label: 'Calm Orbital AI', description: 'Measured neutral alto, crisp consonants.' },
+      ],
+      total: 2,
+      nextCursor: null,
+    });
+    open('/voices/new');
+    const select = await screen.findByLabelText('Load saved direction');
+    await screen.findByRole('option', { name: 'Gritty Noir Detective' });
+    fireEvent.change(select, { target: { value: 'noir' } });
+    expect(screen.getByLabelText('Voice name')).toHaveValue('Gritty Noir Detective');
+    expect(screen.getByLabelText('Timbre & character direction')).toHaveValue('Low gravel baritone, unhurried cadence.');
+  });
+  it('keeps DockWorkspace mounted and header actions stable across sample editor, non-sample voice, and design voice', async () => {
+    open('/voices');
+    const dock = await screen.findByRole('region', { name: 'Voice Studio workspace' });
+    expect(await screen.findByText('Start with a voice')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Design & cast' }));
+    expect(await screen.findByLabelText('Load saved direction')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Voice Studio workspace' })).toBe(dock);
+    const library = screen.getByRole('region', { name: 'Voice library' });
+    fireEvent.click(await within(library).findByRole('link', { name: /Example voice/ }));
+    expect(await screen.findByLabelText('Voice preview')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Voice Studio workspace' })).toBe(dock);
+    expect(screen.getByRole('button', { name: 'Voice Studio layout' })).toBeInTheDocument();
   });
   it.each(['loading', 'empty', 'error'])('keeps an audition accessible with a %s library', async state => {
     if (state === 'loading') api.listStudioVoices.mockReturnValue(new Promise(() => {}));
@@ -159,11 +164,10 @@ describe('Voice Studio', () => {
     if (state === 'error') api.listStudioVoices.mockRejectedValue(new Error('Library unavailable'));
     open('/voices/voice-1');
     expect(await screen.findByLabelText('Voice preview')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose voice' }));
-    const drawer = within(screen.getByRole('dialog'));
-    if (state === 'loading') expect(drawer.getByText('Loading voice library…')).toBeInTheDocument();
-    if (state === 'empty') expect(drawer.getByText(/No voices yet/)).toBeInTheDocument();
-    if (state === 'error') expect(await drawer.findByRole('button', { name: 'Retry loading' })).toBeEnabled();
+    const library = within(screen.getByRole('region', { name: 'Voice library' }));
+    if (state === 'loading') expect(library.getByText('Loading voice library…')).toBeInTheDocument();
+    if (state === 'empty') expect(library.getByText(/No voices yet/)).toBeInTheDocument();
+    if (state === 'error') expect(await library.findByRole('button', { name: 'Retry loading' })).toBeEnabled();
   });
 
 });
