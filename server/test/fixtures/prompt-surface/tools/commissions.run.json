@@ -1,0 +1,19 @@
+{
+  "name": "commissions.run",
+  "description": "Trigger one immediate run of an existing creative commission through the normal Creative autonomy, daily CoS budget, and Mind Media Policy render-backend gates. Never bypasses autonomy or budgets.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "supervised-write"
+}

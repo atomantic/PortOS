@@ -525,6 +525,13 @@ describe('cosToolRegistry', () => {
       'eidoverse.project',
       'eidoverse.augment',
       'eidoverse.say',
+      'commissions.list',
+      'commissions.read',
+      'commissions.options',
+      'commissions.create',
+      'commissions.update',
+      'commissions.run',
+      'commissions.delete',
       'continuity.list_ledger', 'continuity.audit_shot',
       'x-saved.list', 'x-saved.read',
       'x-saved.act',
@@ -1286,6 +1293,7 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
     it('keeps granted tools discoverable after the complete prompt exceeds its schema budget', async () => {
       const capabilities = {
         manageMind: true, readPortos: true, writePortos: true, createTasks: true,
+        manageCreativeCommissions: true,
         fileIssues: true, auditReports: true, manageToolRecipes: true, manageEidoverse: true,
         promoteEidoverseFoundations: true, installEidoverseControllers: true,
         visitEidoversePeers: true, callUser: true, chooseThinkingPreset: true,

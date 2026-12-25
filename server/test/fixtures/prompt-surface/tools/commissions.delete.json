@@ -1,0 +1,19 @@
+{
+  "name": "commissions.delete",
+  "description": "Delete (soft-tombstone) an existing creative commission job by id and stop its scheduled runs and any in-flight Creative Director projects or queued sketch renders.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "destructive"
+}

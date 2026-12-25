@@ -8,6 +8,7 @@ import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 const normalizeCapabilities = (value) => ({
   schemaVersion: 12,
   createTasks: value?.createTasks === true,
+  manageCreativeCommissions: value?.manageCreativeCommissions === true,
   fileIssues: value?.fileIssues === true,
   auditReports: value?.auditReports === true,
   manageMind: value?.manageMind === true,
@@ -30,6 +31,7 @@ const normalizeCapabilities = (value) => ({
 
 const OPTIONS = [
   { group: 'work', key: 'createTasks', label: 'Allow mind to queue agent tasks', hint: 'Queue a task on an authorized app. Budget, review, CI, and landing policy still apply. Model choice is the allowlist below, or every configured coding model when that list is empty.' },
+  { group: 'work', key: 'manageCreativeCommissions', label: 'Allow mind to manage creative commissions', hint: 'Create, edit, pause, resume, delete, and trigger creative commission jobs on this install. Defaults to local render backends unless approved in Media Policy; runs still honor Creative autonomy and daily budget gates.' },
   { group: 'work', key: 'fileIssues', label: 'Allow mind to read and file GitHub/GitLab issues', hint: 'Read and file issues on authorized trackers. No edits, comments, or closes.' },
   { group: 'work', key: 'auditReports', label: 'Allow private agent process audits', hint: 'Review up to three finished jobs per turn. Filing a finding needs the issue grant.' },
   { group: 'work', key: 'repairManagedMkserve', label: 'Allow Mind to repair the local mkserve engine cache', hint: 'One local repair per pinned bundle, only for a stopped PortOS-owned mkserve. Requires the PortOS maintainer role and PortOS reads. No downloads or restarts.' },
@@ -78,6 +80,7 @@ export default function PersistentMindTaskAccessControls({
     const next = { ...draft, ...patch };
     const payload = { ...next };
     delete payload.repairManagedMkserve;
+    delete payload.manageCreativeCommissions;
     delete payload.taskModelAllowlistInvalid;
     if (draft.taskModelAllowlistInvalid) delete payload.taskModelAllowlist;
     form.replace(next);
@@ -122,7 +125,7 @@ export default function PersistentMindTaskAccessControls({
                   type="checkbox"
                   checked={draft[option.key]}
                   disabled={disabled || saving}
-                  onChange={(event) => save({ [option.key]: event.target.checked }, `${option.label} ${event.target.checked ? 'enabled' : 'disabled'}`, option.key === 'repairManagedMkserve')}
+                  onChange={(event) => save({ [option.key]: event.target.checked }, `${option.label} ${event.target.checked ? 'enabled' : 'disabled'}`, option.key === 'repairManagedMkserve' || option.key === 'manageCreativeCommissions')}
                   className="mt-1 h-4 w-4 shrink-0 accent-port-accent disabled:opacity-50"
                 />
               </div>
