@@ -14,7 +14,10 @@ export const HAIR_STYLES = Object.freeze(['short', 'medium', 'long', 'bob', 'buz
 export const TOP_OUTFITS = Object.freeze(['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']);
 export const BOTTOM_OUTFITS = Object.freeze(['jeans', 'trousers', 'skirt', 'shorts', 'none']);
 export const FOOTWEAR_STYLES = Object.freeze(['boots', 'sneakers', 'shoes']);
-export const AVATAR_BACKENDS = Object.freeze(['auto', 'procedural', 'mpfb2']);
+export const AVATAR_BACKENDS = Object.freeze(['auto', 'procedural', 'mpfb2', 'metahuman']);
+
+export const METAHUMAN_LICENSE_LABEL = 'Unreal Engine EULA (MetaHuman)';
+export const METAHUMAN_LICENSE_NOTICE = 'Created with MetaHuman (Epic). Use under the Unreal Engine EULA; not for AI training.';
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 

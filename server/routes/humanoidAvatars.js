@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   AVATAR_BACKENDS,
@@ -12,11 +13,13 @@ import {
   DEFAULT_AVATAR_SPEC,
   FOOTWEAR_STYLES,
   HAIR_STYLES,
+  METAHUMAN_LICENSE_NOTICE,
   TOP_OUTFITS,
 } from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import {
   attachHumanoidAvatarCastBodySchema,
   createHumanoidAvatarBodySchema,
+  importMetaHumanBodySchema,
   instructHumanoidAvatarBodySchema,
   listHumanoidAvatarsQuerySchema,
   updateHumanoidAvatarBodySchema,
@@ -27,6 +30,7 @@ import {
   deleteHumanoidAvatar,
   getHumanoidAvatar,
   getHumanoidAvatarGlbPath,
+  importMetaHumanAvatar,
   listHumanoidAvatars,
   updateHumanoidAvatar,
 } from '../services/humanoidAvatars/humanoidAvatarService.js';
@@ -37,6 +41,7 @@ router.get('/presets', asyncHandler(async (_req, res) => {
   res.json({
     defaultSpec: DEFAULT_AVATAR_SPEC,
     presets: AVATAR_PRESETS,
+    metahumanLicenseNotice: METAHUMAN_LICENSE_NOTICE,
     options: {
       styles: AVATAR_STYLES,
       presentations: AVATAR_PRESENTATIONS,
@@ -58,6 +63,15 @@ router.get('/', asyncHandler(async (req, res) => {
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createHumanoidAvatarBodySchema, req.body || {});
   const result = await createHumanoidAvatar(body);
+  res.status(201).json(result);
+}));
+
+router.post('/import-metahuman', asyncHandler(async (req, res) => {
+  const body = validateRequest(importMetaHumanBodySchema, req.body || {});
+  const result = await importMetaHumanAvatar({
+    ...body,
+    allowLocalPath: requestHasHostControl(req),
+  });
   res.status(201).json(result);
 }));
 

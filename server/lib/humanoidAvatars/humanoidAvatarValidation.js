@@ -36,3 +36,18 @@ export const instructHumanoidAvatarBodySchema = z.object({
 export const attachHumanoidAvatarCastBodySchema = z.object({
   castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
 });
+
+export const importMetaHumanBodySchema = z.object({
+  name: z.string().trim().min(1).max(120).nullable().optional(),
+  filename: z.string().trim().min(1).max(255).nullable().optional(),
+  dataBase64: z.string().min(1).nullable().optional(),
+  sourcePath: z.string().trim().min(1).max(1024).nullable().optional(),
+  castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
+  attachToCast: z.boolean().optional(),
+}).refine(
+  (v) => Boolean(v.dataBase64) !== Boolean(v.sourcePath),
+  { message: 'Provide either dataBase64 (uploaded file) or sourcePath (local file path), not both.' },
+).refine(
+  (v) => !v.dataBase64 || Boolean(v.filename),
+  { message: 'filename is required when uploading a MetaHuman file via dataBase64.' },
+);
