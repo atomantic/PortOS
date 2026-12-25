@@ -63,7 +63,7 @@ function GroupStrip({ group, onChange, onReenable, onRemove }) {
             <button
               key={target}
               type="button"
-              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
               aria-label={`Re-enable ${group.name} ${AUTOMATION_META[target].label} automation`}
               onClick={() => onReenable(target)}
             >
@@ -134,7 +134,7 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
                   <button
                     key={target}
                     type="button"
-                    className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+                    className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
                     aria-label={`Re-enable Master ${AUTOMATION_META[target].label} automation`}
                     onClick={() => reenableMaster(target)}
                   >

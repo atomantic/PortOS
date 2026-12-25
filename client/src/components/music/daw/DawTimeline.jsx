@@ -266,7 +266,7 @@ function AutomationBusRow({
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-port-text">{ownerName}</span>
         <select
           aria-label={`${ownerName} automation parameter`}
-          className="min-h-6 rounded border border-port-border bg-port-bg px-1 text-[10px] text-port-text"
+          className="min-h-6 rounded border border-port-border bg-port-bg px-1 text-[10px] text-port-text pointer-coarse:min-h-11"
           value={target}
           onChange={(event) => onTargetChange(event.target.value)}
         >
@@ -279,7 +279,7 @@ function AutomationBusRow({
         {overridden ? (
           <button
             type="button"
-            className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+            className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
             aria-label={`Re-enable ${ownerName} ${AUTOMATION_META[target].label} automation`}
             onClick={() => onToggleEnabled(true)}
           >
@@ -289,7 +289,7 @@ function AutomationBusRow({
           <>
             <button
               type="button"
-              className="min-h-6 rounded border border-port-border px-1 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent"
+              className="min-h-6 rounded border border-port-border px-1 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11"
               aria-label={`Toggle ${ownerName} ${AUTOMATION_META[target].label} automation`}
               aria-pressed={active}
               onClick={() => onToggleEnabled(!active)}
@@ -298,7 +298,7 @@ function AutomationBusRow({
             </button>
             <button
               type="button"
-              className="min-h-6 rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text"
+              className="min-h-6 rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11"
               aria-label={`Clear ${ownerName} ${AUTOMATION_META[target].label} automation`}
               onClick={() => onCommitCurve(null)}
             >

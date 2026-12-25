@@ -173,7 +173,7 @@ export default function DawLaneHeader({
           {automationMode && (
             <select
               aria-label={`${lane.name} automation parameter`}
-              className="min-h-6 rounded border border-port-border bg-port-bg px-1 text-[10px] text-port-text"
+              className="min-h-6 rounded border border-port-border bg-port-bg px-1 text-[10px] text-port-text pointer-coarse:min-h-11"
               value={automationTarget}
               onChange={(event) => onAutomationTargetChange?.(event.target.value)}
             >
@@ -187,7 +187,7 @@ export default function DawLaneHeader({
           {selectedOverridden ? (
             <button
               type="button"
-              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
               aria-label={`Re-enable ${lane.name} ${AUTOMATION_META[automationTarget].label} automation`}
               onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setAutomationEnabled(current, automationTarget, true)))}
             >
@@ -196,7 +196,7 @@ export default function DawLaneHeader({
           ) : !automationMode && overriddenTargets.length > 0 ? (
             <button
               type="button"
-              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11"
               aria-label={`Re-enable ${lane.name} ${AUTOMATION_META[overriddenTargets[0]].label} automation`}
               onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setAutomationEnabled(current, overriddenTargets[0], true)))}
             >
@@ -206,7 +206,7 @@ export default function DawLaneHeader({
             <>
               <button
                 type="button"
-                className="min-h-6 rounded border border-port-border px-1.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent"
+                className="min-h-6 rounded border border-port-border px-1.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11"
                 aria-label={`Toggle ${lane.name} ${AUTOMATION_META[automationTarget].label} automation`}
                 aria-pressed={selectedActive}
                 onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setAutomationEnabled(current, automationTarget, !selectedActive)))}
@@ -215,7 +215,7 @@ export default function DawLaneHeader({
               </button>
               <button
                 type="button"
-                className="min-h-6 rounded border border-port-border px-1.5 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text"
+                className="min-h-6 rounded border border-port-border px-1.5 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11"
                 aria-label={`Clear ${lane.name} ${AUTOMATION_META[automationTarget].label} automation`}
                 onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setOwnerAutomation(current, automationTarget, null)))}
               >
