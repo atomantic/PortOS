@@ -13,6 +13,7 @@ import {HardDrive,
   XCircle,
   Clock} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import { getBackupSnapshots, getBackupStatus } from '../../../services/apiSystem.js';
 import { useBackupRun } from '../../../hooks/useBackupRun';
 import { useBackupSnapshotDownload } from '../../../hooks/useBackupSnapshotDownload';
@@ -103,9 +104,9 @@ function SnapshotList({ restoring, onRestoringChange, onRestoreStaged }) {
 
   if (loading) {
     return (
-      <div className="mt-3 flex items-center gap-2 text-xs text-gray-500">
-        <BrailleSpinner text="Loading snapshots..." />
-      </div>
+      <SkeletonRegion label="Loading backup snapshots" className="mt-3">
+        <SkeletonLines tone="border" widths={['w-3/4', 'w-1/2']} heightClass="h-3.5" />
+      </SkeletonRegion>
     );
   }
 
@@ -279,9 +280,9 @@ const BackupWidget = memo(function BackupWidget() {
       <div className="@container min-w-0 bg-port-card border border-port-border rounded-xl p-4">
         {header}
         {loading ? (
-          <div className="text-xs text-gray-500">
-            <BrailleSpinner text="Loading backup status..." />
-          </div>
+          <SkeletonRegion label="Loading backup status" className="py-1">
+            <SkeletonLines tone="border" widths={['w-2/3', 'w-1/2']} heightClass="h-3.5" />
+          </SkeletonRegion>
         ) : (
           <div role="alert" className="text-xs text-port-warning">
             <p>Backup status unavailable.</p>

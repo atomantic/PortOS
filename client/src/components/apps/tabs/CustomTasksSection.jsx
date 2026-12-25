@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Plus } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedEditors from '../../../hooks/useUnsavedEditors';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
@@ -106,7 +107,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
       )}
 
       {loading ? (
-        <div className="text-sm text-gray-500 py-4">Loading custom tasks…</div>
+        <StackedCardsSkeleton label="Loading custom tasks" cards={2} />
       ) : tasks.length === 0 ? (
         !showCreate && !loadError && (
           <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500 text-sm">

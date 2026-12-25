@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import PageHeader from '../components/PageHeader';
+import EmptyState from '../components/EmptyState';
 import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw } from '../components/icons';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
@@ -29,6 +30,7 @@ function isPreviewableImage(mimeType) {
 const PAGE_SIZE = 50;
 
 export default function Uploads() {
+  const filePickerId = useId();
   const [uploads, setUploads] = useState([]);
   // Server-reported totals for the whole folder, not just the loaded pages.
   const [totals, setTotals] = useState({ count: 0, size: 0 });
@@ -232,6 +234,7 @@ export default function Uploads() {
         </p>
         <p className="text-gray-500 text-sm mb-4">or</p>
         <FilePickerButton
+          id={filePickerId}
           multiple
           disabled={uploading}
           onChange={(e) => handleFileUpload(e.target.files)}
@@ -267,10 +270,21 @@ export default function Uploads() {
         </div>
       )}
       {!inventoryLoaded ? null : uploads.length === 0 ? (
-        <div className="bg-port-card border border-port-border rounded-lg p-8 text-center">
-          <FolderOpen size={48} className="mx-auto mb-4 text-gray-500" />
-          <p className="text-gray-500">No files uploaded yet</p>
-          <p className="text-gray-600 text-sm mt-1">Upload files using the drop zone above</p>
+        <div className="bg-port-card border border-port-border rounded-lg">
+          <EmptyState
+            icon={FolderOpen}
+            headingLevel={2}
+            title="No files uploaded yet"
+            message="Drop files in the zone above or choose files from your computer."
+            messageClassName="max-w-md"
+            actionLabel="Select Files"
+            actionDisabled={uploading}
+            onAction={() => {
+              const input = document.getElementById(filePickerId);
+              input?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+              input?.focus();
+            }}
+          />
         </div>
       ) : (
         <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">

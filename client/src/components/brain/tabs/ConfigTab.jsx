@@ -15,6 +15,7 @@ import {Settings,
   AlertTriangle,
   RefreshCw} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import toast from '../../ui/Toast';
 import YoutubeIngestSettings from '../YoutubeIngestSettings';
 import ListLoadError from '../../ui/ListLoadError';
@@ -129,11 +130,7 @@ export default function ConfigTab({ onRefresh }) {
   );
 
   if (loading || providersState === 'loading') {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading brain settings" cards={3} />;
   }
 
   return (

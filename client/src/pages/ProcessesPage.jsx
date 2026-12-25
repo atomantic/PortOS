@@ -9,6 +9,7 @@ import { saveRuntimeStartupList } from '../services/apiLocalLlm.js';
 import { useAsyncAction } from '../hooks/useAsyncAction.js';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
+import EmptyState from '../components/EmptyState';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
@@ -83,7 +84,17 @@ function Pm2Processes() {
         <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} />
       )}
       {appsState === 'ready' && apps.length === 0 && (
-        <p className="text-xs text-gray-500">No managed apps configured.</p>
+        <div className="bg-port-card border border-port-border rounded-lg">
+          <EmptyState
+            icon={Activity}
+            headingLevel={2}
+            title="No managed apps configured."
+            message="Add an app in Apps to track and manage its PM2 processes here."
+            messageClassName="max-w-md"
+            actionLabel="Manage Apps"
+            actionTo="/apps"
+          />
+        </div>
       )}
       <ProcessesTab filterFn={isPortOSManaged} />
     </div>

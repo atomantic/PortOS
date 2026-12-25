@@ -5,7 +5,7 @@ import { PORTOS_APP_ID } from '../../../lib/appIdentity';
 import { repositoryForkPushable } from '../../../lib/managedAppSources';
 import { isEidoverseSaveCheckFailure } from '../../../lib/eidoverseUpgradeInvestigation.js';
 import { useAppOperation } from '../../../hooks/useAppOperation';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import toast from '../../ui/Toast';
 import AppOperationBanner from '../AppOperationBanner';
 import ForgeScopeFix, { forgeScopeFailureFrom } from '../ForgeScopeFix';
@@ -60,7 +60,7 @@ function RepositorySourceActions({
 
 function RepositorySourceResults({ status, loading, error, updateState, children }) {
   if (!status) {
-    if (loading) return <div className="py-8 text-center"><BrailleSpinner text="Checking repository sources" /></div>;
+    if (loading) return <StackedCardsSkeleton label="Checking repository sources" cards={2} />;
     return error && (
       <div className="mt-4 rounded-lg border border-port-error/30 bg-port-error/10 p-3 text-sm text-port-error" role="alert">
         {error}

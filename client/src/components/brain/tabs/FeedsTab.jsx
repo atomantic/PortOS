@@ -23,6 +23,7 @@ import {
 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import toast from '../../ui/Toast';
 import { timeAgo } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
@@ -188,11 +189,7 @@ export default function FeedsTab({ onRefresh }) {
   const totalUnread = feeds.reduce((sum, f) => sum + (f.unreadCount || 0), 0);
 
   if (feedsLoading || initialItemsLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading feeds" cards={3} />;
   }
 
   return (

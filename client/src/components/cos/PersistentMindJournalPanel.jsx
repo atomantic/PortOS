@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ListChecks, RefreshCw, Undo2 } from '../icons';
 import { getPersistentMindJournal, correctPersistentMindJournalEvent } from '../../services/apiAgents.js';
-import BrailleSpinner from '../BrailleSpinner';
+import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import Banner from '../ui/Banner';
 import { formatCount, timeAgo } from '../../lib/formatters';
 
@@ -63,7 +63,7 @@ export default function PersistentMindJournalPanel({ refreshKey = 0 }) {
       .finally(() => setPendingId(null));
   };
 
-  if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading decision journal" /></div>;
+  if (loading && !data) return <StackedCardsSkeleton label="Loading decision journal" cards={3} />;
 
   return (
     <section className="space-y-4" aria-labelledby="mind-journal-heading">

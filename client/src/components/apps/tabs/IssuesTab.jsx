@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { AlertTriangle } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import Banner from '../../ui/Banner';
 import toast from '../../ui/Toast';
 import { syncGithubThreads } from '../../../services/apiBrainThreads.js';
@@ -103,7 +103,7 @@ export default function IssuesTab({ appId, appName }) {
 
   const retry = useForgeRetry(data);
 
-  if (loading && !data) return <BrailleSpinner text="Loading issues" />;
+  if (loading && !data) return <StackedCardsSkeleton label="Loading issues" cards={3} />;
 
   const forgeLabel = FORGE_LABEL[data?.forge] || 'Issues';
   // A transient failure keeps the "couldn't ask" framing — never the lie that

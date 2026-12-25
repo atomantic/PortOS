@@ -5,7 +5,7 @@ import {Fingerprint, Dna, Clock, Activity, Palette, Target,
   ChevronRight, Sun, Moon, Coffee, Zap,
   Heart, DollarSign, Lightbulb, Users, Flame, Link2,
   AlertTriangle, CheckCircle, Info} from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { urgencyColor } from './urgencyColor';
@@ -173,11 +173,7 @@ export default function IdentityTab({ onRefresh }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading identity status" cards={3} />;
   }
 
   const sections = identity?.sections || {};

@@ -4,7 +4,7 @@ import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
 import { buildGraph } from '../../../lib/graphSimulation';
 import GraphCanvasShell from '../../graph3d/GraphCanvasShell';
 import useGraphAdjacency from '../../graph3d/useGraphAdjacency';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatCount, formatDateNumeric, formatPercent } from '../../../lib/formatters';
 
@@ -85,11 +85,7 @@ export default function MemoryGraph() {
   }, []);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading memory graph" cards={2} />;
   }
 
   if (error && !graphData) {

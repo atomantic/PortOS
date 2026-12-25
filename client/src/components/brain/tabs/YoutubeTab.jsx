@@ -5,7 +5,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import FormField from '../../ui/FormField';
 import InlineStatus from '../../ui/InlineStatus.jsx';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { formatDateTime } from '../../../lib/formatters';
 import { useSyncSourceSettings } from '../../../hooks/useSyncSourceSettings';
 import useVideoDownload from '../../../hooks/useVideoDownload.js';
@@ -128,7 +128,7 @@ export function YoutubeTab() {
   }, [playlistQuery, storedPlaylists]);
   const playlistVideoCount = storedPlaylists.reduce((total, playlist) => total + (playlist.videos?.length || 0), 0);
 
-  if (loading) return <BrailleSpinner />;
+  if (loading) return <StackedCardsSkeleton label="Loading YouTube settings" cards={3} />;
 
   return (
     <div className="space-y-6">
@@ -280,7 +280,7 @@ export function YoutubeTab() {
           </div>
         )}
 
-        {playlistsLoading ? <BrailleSpinner /> : storedPlaylists.length > 0 ? (
+        {playlistsLoading ? <StackedCardsSkeleton label="Loading YouTube playlists" cards={2} /> : storedPlaylists.length > 0 ? (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
               <span>{storedPlaylists.length} playlist(s)</span>

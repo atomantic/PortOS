@@ -5,7 +5,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { formatCount } from '../../../lib/formatters';
 import { getBrainQuestion } from '../../../services/apiBrain.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import BrainQuestionCard from '../BrainQuestionCard';
 import QuestionActions from '../QuestionActions';
@@ -18,7 +18,7 @@ const readQuestion = ({ signal }) => getBrainQuestion({ signal, silent: true });
 export default function QuestionTab() {
   const { data, loading, error, refetch, updateData } = useSocketResource(readQuestion, { events: EVENTS, matchesEvent });
   const pageRef = useSwapFocus(`${data?.question?.id} ${data?.staleProjects.length}`);
-  if (loading && !data) return <BrailleSpinner text="Loading today’s question" />;
+  if (loading && !data) return <StackedCardsSkeleton label="Loading today’s question" cards={2} />;
   if (!data) return <ListLoadError what="today’s question" error={error} onRetry={refetch} />;
 
   const { question, staleProjects } = data;

@@ -26,6 +26,8 @@ const MemoryGraph = lazyWithReload(() => import('./MemoryGraph'));
 import MemoryEditModal from './MemoryEditModal';
 import EmbeddingSourceNotice from '../../settings/EmbeddingSourceNotice';
 import BrailleSpinner from '../../BrailleSpinner';
+import EmptyState from '../../EmptyState';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import CopyableId from '../../ui/CopyableId';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
@@ -487,20 +489,36 @@ export default function MemoryTab({ apps = [] }) {
 
       {/* Content */}
       {view !== 'graph' && list.loading ? (
-        <div className="flex items-center justify-center py-12">
-          <BrailleSpinner text="Loading" />
-        </div>
+        <StackedCardsSkeleton label="Loading memories" cards={3} />
       ) : view !== 'graph' && list.error && list.data == null ? (
         <p role="alert" className="text-port-text-muted">Memory list unavailable.</p>
       ) : view === 'list' ? (
         <div className="space-y-3">
           {memories.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
+            <div className="bg-port-card border border-port-border rounded-lg px-4 pb-6">
               {submittedSearch ? (
-                'No memories found for this search'
+                <EmptyState
+                  icon={Brain}
+                  headingLevel={3}
+                  title="No memories found for this search"
+                  message="Try a broader query or clear the current search filter."
+                  actionLabel="Reset search"
+                  onAction={() => { resetBrowse(); setSubmittedSearch(''); setSearchQuery(''); }}
+                />
               ) : (
                 <div className="space-y-4">
-                  <p>No memories yet.</p>
+                  <EmptyState
+                    icon={Brain}
+                    headingLevel={3}
+                    title="No memories yet."
+                    message="Memories are captured as Chief of Staff completes tasks and processes Brain notes."
+                    messageClassName="max-w-md"
+                    actionLabel={filters.types.length > 0 || sourceFilter !== 'all' ? 'Clear filters' : 'Open Tasks'}
+                    onAction={filters.types.length > 0 || sourceFilter !== 'all'
+                      ? () => { resetBrowse(); setFilters({ types: [] }); setSourceFilter('all'); }
+                      : undefined}
+                    actionTo={filters.types.length > 0 || sourceFilter !== 'all' ? undefined : '/cos/tasks'}
+                  />
                   {!embeddingStatus?.available && (
                     <Banner tone="warning" size="lg" title={embeddingStatus?.disabled ? 'Embeddings Disabled' : 'Embedding Service Unavailable'} className="text-left max-w-md mx-auto">
                       {!embeddingStatus?.disabled && (
@@ -635,7 +653,7 @@ export default function MemoryTab({ apps = [] }) {
       ) : view === 'timeline' ? (
         <MemoryTimeline memories={memories} />
       ) : (
-        <Suspense fallback={<BrailleSpinner text="Loading graph" />}>
+        <Suspense fallback={<StackedCardsSkeleton label="Loading memory graph" cards={2} />}>
           <MemoryGraph />
         </Suspense>
       )}

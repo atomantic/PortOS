@@ -17,7 +17,7 @@ import PostSessionLauncher from '../post/PostSessionLauncher';
 import PostDrillRunner from '../post/PostDrillRunner';
 import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, WORDPLAY_LLM_DRILL_TYPES } from '../post/constants';
 import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS, RHETORIC_MODES } from '../post/trainerModes';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { readReturnPath } from '../../../lib/returnPath.js';
 
@@ -470,7 +470,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             onBack={() => navigate('/post/launcher')}
           />
         ) : configError ? configLoadError : (
-          <div className="text-gray-500">Loading configuration...</div>
+          <StackedCardsSkeleton label="Loading configuration" cards={2} />
         );
       case 'explore':
         // The browsable catalog of every test type and study surface. Renders
@@ -489,7 +489,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             onBack={() => navigate('/post/launcher')}
           />
         ) : configError ? configLoadError : (
-          <div className="text-gray-500">Loading practice plan...</div>
+          <StackedCardsSkeleton label="Loading practice plan" cards={2} />
         );
       case 'learn':
         // `/post/learn` lists the decks; `:subtab` is a deck id.
@@ -641,7 +641,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   }
 
   return (
-    <Suspense fallback={<div className="flex items-center justify-center h-64"><BrailleSpinner text="Loading drill" /></div>}>
+    <Suspense fallback={<StackedCardsSkeleton label="Loading drill" cards={2} />}>
       {renderView()}
     </Suspense>
   );

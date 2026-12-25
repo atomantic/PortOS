@@ -19,6 +19,7 @@ import {BookOpen,
   Lightbulb,
   Gauge} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Pill from '../../ui/Pill';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -445,11 +446,7 @@ export default function AutobiographyTab({ onRefresh }) {
   }, [followUpsOutdated]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading autobiography" cards={3} />;
   }
 
   // The settings panel needs loaded config, so the toggle's expanded state
@@ -808,9 +805,7 @@ export default function AutobiographyTab({ onRefresh }) {
       {/* Stories List */}
       <div ref={listRef} role="group" aria-label="Stories" className="space-y-6">
       {storiesState === 'loading' && (
-        <div className="flex items-center justify-center py-8">
-          <BrailleSpinner text="Loading stories" />
-        </div>
+        <StackedCardsSkeleton label="Loading stories" cards={2} />
       )}
       {storiesState === 'error' && (
         <ListLoadError what="stories" error={storiesError} onRetry={retryStories} />

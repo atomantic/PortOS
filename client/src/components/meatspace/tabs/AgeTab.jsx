@@ -7,7 +7,7 @@ import {
   getEpigeneticTests,
   removeEpigeneticTest,
 } from '../../../services/apiMeatspace.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ProvenanceChip from '../../ui/ProvenanceChip';
 import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
 import { useMeatspaceResource } from '../useMeatspaceResource';
@@ -135,11 +135,7 @@ export default function AgeTab() {
   const birthDate = birthData?.birthDate || null;
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <BrailleSpinner text="Loading age data" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading age data" cards={3} />;
   }
 
   const epigeneticTests = epigeneticData?.tests || [];

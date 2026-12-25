@@ -13,6 +13,8 @@ import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Info, Link2, ListTodo, Pin, Plus, Trash2, X } from '../../icons';
 import SearchField from '../../ui/SearchField';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import useUrlParams from '../../../hooks/useUrlParams';
 import useDrawerTab from '../../../hooks/useDrawerTab';
 import useAsyncAction from '../../../hooks/useAsyncAction';
@@ -478,7 +480,7 @@ export default function ThreadsTab() {
       </div>
 
       <div ref={tag ? undefined : tagRef} id={`brain-threads-${statusView}`} role="tabpanel" aria-labelledby={tabButtonId('brain-threads', statusView)} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
-        {loading && (!hasCurrentList || threads.length === 0) && <p className="text-sm text-gray-500">Loading threads…</p>}
+        {loading && (!hasCurrentList || threads.length === 0) && <StackedCardsSkeleton label="Loading threads" cards={3} />}
         {listError && (
           <UnavailableState
             title="Threads are unavailable"
@@ -525,7 +527,11 @@ export default function ThreadsTab() {
           />
         )}
       >
-        {recordLoading && <p className="text-sm text-gray-500">Loading thread…</p>}
+        {recordLoading && (
+          <SkeletonRegion label="Loading thread" className="py-2">
+            <SkeletonLines tone="border" widths={['w-2/3', 'w-full', 'w-5/6', 'w-3/4']} gapClass="space-y-3" />
+          </SkeletonRegion>
+        )}
         {recordError && (
           <UnavailableState
             title="Thread unavailable"

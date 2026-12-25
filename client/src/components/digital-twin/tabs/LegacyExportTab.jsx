@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Download, Archive, RefreshCw, Package, AlertTriangle } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { getLegacyExportPreview, downloadLegacyExport } from '../../../services/apiDigitalTwin.js';
@@ -112,11 +113,7 @@ export default function LegacyExportTab() {
   };
 
   if (loading && !preview) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading legacy export" cards={2} />;
   }
 
   return (

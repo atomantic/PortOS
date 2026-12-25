@@ -426,12 +426,12 @@ describe('DocumentsTab', () => {
     );
     render(<RouterProvider router={router} />);
 
-    expect(await screen.findByText('Loading document')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading document' })).toBeInTheDocument();
 
     await act(async () => { await router.navigate(-1); });
 
     await waitFor(() => {
-      expect(screen.queryByText('Loading document')).not.toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: 'Loading document' })).not.toBeInTheDocument();
     });
     expect(screen.getByText('Select a document to view')).toBeInTheDocument();
 

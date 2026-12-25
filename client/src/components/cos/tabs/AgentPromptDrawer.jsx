@@ -1,7 +1,7 @@
 import { MessageSquare } from '../../icons';
 import Modal from '../../ui/Modal';
 import { formatCount } from '../../../lib/formatters';
-import InlineStatus from '../../ui/InlineStatus';
+import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 
 export default function AgentPromptDrawer({ prompt }) {
   const { promptOpen, closePrompt, promptContent, loadingPrompt, promptError, copyPromptToClipboard } = prompt;
@@ -44,7 +44,9 @@ export default function AgentPromptDrawer({ prompt }) {
       </div>
       <div className="flex-1 overflow-auto p-4">
         {loadingPrompt && (
-          <InlineStatus as="div" className="flex items-center gap-2 text-gray-500 text-sm">Loading prompt…</InlineStatus>
+          <SkeletonRegion label="Loading prompt" className="py-2">
+            <SkeletonLines tone="border" widths={['w-3/4', 'w-full', 'w-5/6', 'w-2/3']} heightClass="h-3.5" />
+          </SkeletonRegion>
         )}
         {promptError && (
           <div role="status" className="text-port-error text-sm">{promptError}</div>

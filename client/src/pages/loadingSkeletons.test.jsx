@@ -49,6 +49,7 @@ const RENDERED = [
   ['ProcessesPage (AI Agents)', () => import('./ProcessesPage'), '/devtools/processes/agents', '/devtools/processes/agents', 'Scanning for AI agents'],
   ['AIProviders', () => import('./AIProviders'), '/ai', '/ai', 'Loading providers'],
   ['ApiExplorer (Catalog)', () => import('./ApiExplorer'), '/api-reference/:tab?', '/api-reference/catalog', 'Loading API catalog'],
+  ['AppDetailView', () => import('../components/apps/AppDetailView'), '/apps/:appId/:tab?', '/apps/app-1/overview', 'Loading app'],
   ['BrainScanReport', () => import('./BrainScanReport'), '/brain/links/:id/scan-report', '/brain/links/l1/scan-report', 'Loading scan report'],
   ['BlenderModelDetail', () => import('./BlenderModelDetail'), '/3d/blender/:id/:tab?', '/3d/blender/bmodel-1', 'Loading Blender model'],
   ['CatalogIngredient', () => import('./CatalogIngredient'), '/catalog/:type/:id', '/catalog/idea/i1', 'Loading ingredient'],

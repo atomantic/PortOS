@@ -1,5 +1,5 @@
 import { memo, useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
-import BrailleSpinner from '../components/BrailleSpinner';
+import { CardGridSkeleton } from '../components/ui/TabSkeleton';
 import DashboardViewMenu from '../components/dashboard/DashboardViewMenu';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
 import DashboardGrid, { readingOrderIds, reconcileGrid, synthesizeGrid } from '../components/dashboard/DashboardGrid.jsx';
@@ -537,9 +537,7 @@ export default function Dashboard() {
       )}
 
       {layoutsLoading && !layoutsError && !activeLayout && (
-        <div className="flex items-center justify-center h-24">
-          <BrailleSpinner text="Loading layout" />
-        </div>
+        <CardGridSkeleton label="Loading dashboard layout" cards={4} gridColsClass="sm:grid-cols-2 xl:grid-cols-3" />
       )}
 
       {!layoutsLoading && activeLayout && visibleWidgets.length === 0 && (
@@ -550,7 +548,7 @@ export default function Dashboard() {
 
       {visibleWidgets.length > 0 && (
         showDock ? (
-          <Suspense fallback={<div className="flex items-center justify-center h-24"><BrailleSpinner text="Loading dock view" /></div>}>
+          <Suspense fallback={<CardGridSkeleton label="Loading dashboard dock" cards={4} gridColsClass="sm:grid-cols-2 xl:grid-cols-3" />}>
             <DashboardDockView
               key={activeLayout?.id}
               layoutId={activeLayout?.id}

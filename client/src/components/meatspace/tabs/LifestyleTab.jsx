@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { ClipboardList, Save } from '../../icons';
 import toast from '../../ui/Toast';
 import { getMeatspaceConfig, updateMeatspaceConfig } from '../../../services/apiMeatspace.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import LoadFailureNotice from '../LoadFailureNotice';
 import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
@@ -114,11 +114,7 @@ export default function LifestyleTab() {
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <BrailleSpinner text="Loading lifestyle data" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading lifestyle data" cards={3} />;
   }
 
   if (loadFailed) {

@@ -5,6 +5,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import {Plus, Trash2, ChevronDown, ChevronRight,
   Activity, Pill, Heart, CheckCircle, Calendar, FlameKindling} from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import { StackedCardsSkeleton } from '../ui/TabSkeleton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ListLoadError from '../ui/ListLoadError';
 import StatusPill from '../ui/Pill';
@@ -137,11 +138,7 @@ export default function EpigeneticTracker({ markerCategories = [] }) {
   }, [fetchData]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading epigenetic interventions" cards={2} />;
   }
 
   const trackedList = Object.entries(interventions);

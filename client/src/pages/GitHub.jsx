@@ -8,7 +8,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import GitHubInboxTab from '../components/github/GitHubInboxTab';
 
-import PageLoader from '../components/PageLoader';
+import { StackedCardsSkeleton } from '../components/ui/TabSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload';
 
 const GitHubAccountsTab = lazyWithReload(() => import('../components/github/GitHubAccountsTab'));
@@ -36,7 +36,7 @@ export default function GitHub() {
       navigation={<RouteTabsHeader tabs={GITHUB_PAGE_TABS} activeTab={activeTab} ariaLabel="GitHub views" />}
       bodyClassName="@container/page overflow-auto p-4 md:p-6"
     >
-      <Suspense fallback={<PageLoader />}>
+      <Suspense fallback={<StackedCardsSkeleton label="Loading GitHub view" cards={3} />}>
         {activeTab === 'inbox' && <GitHubInboxTab />}
         {activeTab === 'automations' && <GitHubAutomationsTab />}
         {activeTab === 'audit' && <GitHubAuditTab />}

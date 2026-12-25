@@ -9,7 +9,7 @@ import {
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatDateNumeric } from '../../../lib/formatters';
-import InlineStatus from '../../ui/InlineStatus';
+import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import ListLoadError from '../../ui/ListLoadError';
 
 const STATUS_EVENTS = ['portos:node-runtime:changed'];
@@ -37,9 +37,9 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
 
   if (loading && !status) {
     return (
-      <InlineStatus as="div" className="p-4 rounded-lg border border-port-border bg-port-card text-sm text-gray-400 flex">
-        Reading Node.js runtime…
-      </InlineStatus>
+      <SkeletonRegion label="Reading Node.js runtime">
+        <SkeletonCard />
+      </SkeletonRegion>
     );
   }
   const loadError = error && <ListLoadError what="the Node.js runtime" error={error} onRetry={refetch} />;
