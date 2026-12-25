@@ -24,11 +24,13 @@ export default function FilmVersionChanges({ workId, draftId, drafts, onPlay, on
   );
   if (!data?.since || data.draftId !== draftId || (!data.shots.length && !data.soundtrack && !data.look)) return null;
   const since = drafts.find((item) => item.id === data.since)?.label ?? 'its parent';
+  const label = changeSummary({ ...data, changed: data.shots.length });
   const playable = data.shots.filter((shot) => shot.to !== null).map((shot) => shot.shotId);
   return (
-    <div className="w-full">
-      <button type="button" className="port-studio-btn" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {changeSummary({ ...data, changed: data.shots.length })} since {since}
+    <div className="w-full min-w-0 max-w-full">
+      {/* A long parent version name ends in an ellipsis instead of widening the Project menu; the title keeps it all. */}
+      <button type="button" className="port-studio-btn max-w-full" title={`${label} since ${since}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <span className="min-w-0 truncate">{label} since {since}</span>
       </button>
       {open && (
         <div className="mt-1.5 space-y-2 rounded border border-port-border bg-port-bg/40 p-2 text-xs">

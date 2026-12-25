@@ -114,4 +114,18 @@ describe('Film version changes', () => {
     await waitFor(() => expect(list).toHaveTextContent('1 shot changed'));
     expect(within(list).getByRole('button', { name: /Rough cut/ })).toHaveTextContent('0:12');
   });
+
+  it('keeps long version names inside the Project menu, with the full name as a tooltip', async () => {
+    open('/film/example/shot/a');
+    const active = await screen.findByRole('button', { name: 'Active version: Fixes' });
+    const changed = await screen.findByRole('button', { name: '1 shot changed since Rough cut' });
+    // jsdom has no layout, so check the classes that cap each button at the menu width and end its label in an ellipsis.
+    for (const [button, title] of [[active, 'Active version: Fixes'], [changed, '1 shot changed since Rough cut']]) {
+      expect(button).toHaveClass('max-w-full');
+      expect(button).toHaveAttribute('title', title);
+      expect(button.firstElementChild).toHaveClass('truncate');
+      expect(button.parentElement).toHaveClass('min-w-0', 'max-w-full');
+    }
+    expect(projectMenu().querySelector(':scope > div')).toHaveClass('overflow-x-hidden');
+  });
 });

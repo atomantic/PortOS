@@ -22,7 +22,7 @@ import useSwapFocus from '../../../hooks/useSwapFocus.js';
 // Its children stay mounted while the popover is closed, so an open drawer or a running cut or export survives.
 function MenuSection({ title, children }) {
   return (
-    <section aria-label={title} className="flex flex-col items-start gap-1.5 border-t border-port-border/60 pt-2">
+    <section aria-label={title} className="flex min-w-0 max-w-full flex-col items-start gap-1.5 border-t border-port-border/60 pt-2">
       <h2 className="text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">{title}</h2>
       {children}
     </section>
@@ -56,7 +56,7 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
   return (
     <details className="relative" onKeyDown={closeOnEscape}>
       <summary ref={summaryRef} className="port-studio-btn cursor-pointer">Project</summary>
-      <div className="absolute right-0 z-30 mt-1 max-h-[calc(100dvh-7rem)] w-80 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto rounded border border-port-border bg-port-card p-3 shadow-lg max-sm:fixed max-sm:inset-x-2 max-sm:top-28 max-sm:max-h-[calc(100dvh-8rem)] max-sm:w-auto">
+      <div className="absolute right-0 z-30 mt-1 max-h-[calc(100dvh-7rem)] w-80 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto overflow-x-hidden rounded border border-port-border bg-port-card p-3 shadow-lg max-sm:fixed max-sm:inset-x-2 max-sm:top-28 max-sm:max-h-[calc(100dvh-8rem)] max-sm:w-auto">
         {/* A screenplay is a Writers Room work, so this is the same thread the Writers Room shows. */}
         <RecordThreadsStrip kind="work" id={work.id} label={work.title} className="flex-col items-start" developedFrom />
         {renaming ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
