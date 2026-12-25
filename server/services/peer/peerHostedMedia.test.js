@@ -124,6 +124,96 @@ describe('hostedByForCollectionItems', () => {
     expect(hostedBy).toEqual({ 'image:remote.png': [PEER.instanceId, 'peer-instance-2'] });
     expect(hostedCountsByPeer(hostedBy)).toEqual({ [PEER.instanceId]: 1, 'peer-instance-2': 1 });
   });
+
+  it('snapshots only needed kinds once, skips symlinks to regular files, and reuses caller localByKind', async () => {
+    const linkPath = join(tempRoot, 'images', 'hostedby-linked.png');
+    await markHosted(PEER.instanceId, [
+      { kind: 'image', filename: 'hostedby-remote-1.png' },
+      { kind: 'image', filename: 'hostedby-remote-2.png' },
+      { kind: 'image', filename: 'hostedby-linked.png' },
+    ]);
+    symlinkSync('local.png', linkPath, 'file');
+    try {
+      snapshotSpy.mockClear();
+      const items = [
+        { kind: 'image', ref: 'hostedby-remote-1.png' },
+        { kind: 'image', ref: 'hostedby-remote-2.png' },
+        { kind: 'image', ref: 'hostedby-linked.png' },
+        { kind: 'video', ref: 'unhosted-video.mp4' },
+      ];
+      expect(await hostedByForCollectionItems(items)).toEqual({
+        'image:hostedby-remote-1.png': [PEER.instanceId],
+        'image:hostedby-remote-2.png': [PEER.instanceId],
+      });
+      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')]]);
+
+      snapshotSpy.mockClear();
+      const localByKind = new Map([['image', new Set(['hostedby-linked.png', 'hostedby-remote-1.png'])]]);
+      expect(await hostedByForCollectionItems(items, { localByKind })).toEqual({
+        'image:hostedby-remote-2.png': [PEER.instanceId],
+      });
+      expect(snapshotSpy).not.toHaveBeenCalled();
+    } finally {
+      rmSync(linkPath, { force: true });
+    }
+  });
+});
+
+describe('markHosted and reconcileHostedMedia snapshots', () => {
+  it('markHosted snapshots each unique valid kind once and skips symlinks to regular files', async () => {
+    const linkPath = join(tempRoot, 'images', 'mark-linked.png');
+    symlinkSync('local.png', linkPath, 'file');
+    try {
+      snapshotSpy.mockClear();
+      const changed = await markHosted(PEER.instanceId, [
+        { kind: 'image', filename: 'local.png' },
+        { kind: 'image', filename: 'mark-linked.png' },
+        { kind: 'image', filename: 'mark-remote-1.png' },
+        { kind: 'image', filename: 'mark-remote-2.png' },
+        { kind: 'video', filename: 'mark-video-1.mp4' },
+        { kind: 'unknown', filename: 'ignored.bin' },
+      ]);
+      expect(changed).toBe(3);
+      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')], [join(tempRoot, 'videos')]]);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
+        'image:mark-remote-1.png',
+        'image:mark-remote-2.png',
+        'video:mark-video-1.mp4',
+      ]));
+
+      snapshotSpy.mockClear();
+      expect(await markHosted(PEER.instanceId, [{ kind: 'unknown', filename: 'ignored.bin' }])).toBe(0);
+      expect(snapshotSpy).not.toHaveBeenCalled();
+    } finally {
+      rmSync(linkPath, { force: true });
+    }
+  });
+
+  it('reconcileHostedMedia snapshots once per call, skips symlinks to regular files, and skips scan when empty', async () => {
+    const linkPath = join(tempRoot, 'images', 'reconcile-linked.png');
+    symlinkSync('local.png', linkPath, 'file');
+    try {
+      snapshotSpy.mockClear();
+      await reconcileHostedMedia(
+        PEER.instanceId,
+        'image',
+        ['local.png', 'reconcile-linked.png', 'reconcile-remote-1.png', 'reconcile-remote-2.png'],
+        ['local.png', 'reconcile-linked.png', 'reconcile-remote-1.png', 'reconcile-remote-2.png'],
+      );
+      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')]]);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
+        'image:reconcile-remote-1.png',
+        'image:reconcile-remote-2.png',
+      ]));
+
+      snapshotSpy.mockClear();
+      await reconcileHostedMedia(PEER.instanceId, 'image', [], ['reconcile-remote-1.png']);
+      expect(snapshotSpy).not.toHaveBeenCalled();
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set(['image:reconcile-remote-2.png']));
+    } finally {
+      rmSync(linkPath, { force: true });
+    }
+  });
 });
 
 describe('resolveMediaLocations', () => {
@@ -182,6 +272,31 @@ describe('takeHostedAssets', () => {
     const remaining = await takeHostedAssets(PEER.instanceId, missing, keys);
     expect(remaining.map((a) => a.filename)).toEqual(['universe-art.png', 'local.png']);
     expect((await resolveMediaLocations([{ kind: 'image', ref: 'coll-only.png' }]))[0].location).toBe('remote');
+  });
+
+  it('snapshots each required eligible kind once (no double check in markHosted) and treats symlinks as local', async () => {
+    const linkPath = join(tempRoot, 'images', 'take-linked.png');
+    symlinkSync('local.png', linkPath, 'file');
+    try {
+      snapshotSpy.mockClear();
+      const sha = 'b'.repeat(64);
+      const missing = [
+        { kind: 'image', filename: 'take-remote-1.png', sha256: sha },
+        { kind: 'image', filename: 'take-remote-2.png', sha256: sha },
+        { kind: 'image', filename: 'take-linked.png', sha256: sha },
+        { kind: 'video', filename: 'ineligible.mp4', sha256: sha }, // not in eligibleKeys → must not snapshot videos
+      ];
+      const keys = new Set(['image:take-remote-1.png', 'image:take-remote-2.png', 'image:take-linked.png']);
+      const remaining = await takeHostedAssets(PEER.instanceId, missing, keys);
+      expect(remaining.map((a) => a.filename)).toEqual(['take-linked.png', 'ineligible.mp4']);
+      expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')]]);
+      expect(await hostedKeysOf(PEER.instanceId)).toEqual(new Set([
+        'image:take-remote-1.png',
+        'image:take-remote-2.png',
+      ]));
+    } finally {
+      rmSync(linkPath, { force: true });
+    }
   });
 });
 

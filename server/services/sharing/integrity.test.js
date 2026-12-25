@@ -37,6 +37,9 @@ vi.mock('../peer/peerHostedMedia.js', async (importOriginal) => ({
   hostedByForCollectionItems: vi.fn().mockResolvedValue({}),
   listHostedEntries: vi.fn().mockResolvedValue({}),
 }));
+vi.mock('../../lib/mediaFileInfo.js', () => ({
+  localMediaFilenames: vi.fn().mockResolvedValue(new Set()),
+}));
 
 // Mock mediaCollections, universeBuilder, series so tests control the record set.
 vi.mock('../mediaCollections.js', async () => ({
@@ -67,7 +70,10 @@ vi.mock('../decks.js', () => ({ listDecksForIntegrity: vi.fn() }));
 vi.mock('../storyboards/sync.js', () => ({ listStoryboardsForIntegrity: vi.fn() }));
 
 import { peerFetch } from '../../lib/peer/peerHttpClient.js';
+import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
+import { PATHS } from '../../lib/paths.js';
 import { getPeers } from '../instances.js';
+import { hostedByForCollectionItems, listHostedEntries } from '../peer/peerHostedMedia.js';
 import { assetIntegrityForRecord, getRecordPayloadForPeer } from './peerSync.js';
 import { referenceCollectionAssetManifest } from './peerSyncAssets.js';
 import { listCollections } from '../mediaCollections.js';
@@ -122,6 +128,9 @@ beforeEach(() => {
   vi.mocked(assetIntegrityForRecord).mockResolvedValue({ assetHashes: [], metadataMissing: false });
   vi.mocked(buildWorkBodyManifest).mockResolvedValue([]);
   vi.mocked(buildWorkBibleManifest).mockResolvedValue([]);
+  vi.mocked(localMediaFilenames).mockResolvedValue(new Set());
+  vi.mocked(listHostedEntries).mockResolvedValue({});
+  vi.mocked(hostedByForCollectionItems).mockResolvedValue({});
 });
 
 describe('buildLocalManifest', () => {
@@ -225,6 +234,37 @@ describe('buildLocalManifest', () => {
     expect(result.find((r) => r.id === 'c1').assetHashes).toEqual(['hash-a']);
     expect(result.find((r) => r.id === 'c2').assetHashes).toEqual(['hash-b']);
     expect(result.find((r) => r.id === 'c2').metadataMissing).toBe(true);
+  });
+
+  it('snapshots local image and video directories once per mediaCollection pass and shares localByKind across collections', async () => {
+    const col1 = makeCollection({ id: 'c1', items: [{ kind: 'image', ref: 'a.png' }] });
+    const col2 = makeCollection({ id: 'c2', items: [{ kind: 'video', ref: 'b.mp4' }] });
+    const hostedEntries = { 'image:a.png': { peerId: 'peer-1' } };
+    const imageSet = new Set(['local-img.png']);
+    const videoSet = new Set(['local-vid.mp4']);
+    vi.mocked(listCollections).mockResolvedValue([col1, col2]);
+    vi.mocked(listHostedEntries).mockResolvedValue(hostedEntries);
+    vi.mocked(localMediaFilenames)
+      .mockResolvedValueOnce(imageSet)
+      .mockResolvedValueOnce(videoSet);
+
+    await buildLocalManifest('mediaCollection');
+
+    expect(localMediaFilenames).toHaveBeenCalledTimes(2);
+    expect(localMediaFilenames).toHaveBeenNthCalledWith(1, PATHS.images);
+    expect(localMediaFilenames).toHaveBeenNthCalledWith(2, PATHS.videos);
+    expect(hostedByForCollectionItems).toHaveBeenCalledTimes(2);
+    const firstOpts = vi.mocked(hostedByForCollectionItems).mock.calls[0][1];
+    const secondOpts = vi.mocked(hostedByForCollectionItems).mock.calls[1][1];
+    expect(firstOpts.entries).toBe(hostedEntries);
+    expect(firstOpts.localByKind).toBe(secondOpts.localByKind);
+    expect(firstOpts.localByKind.get('image')).toBe(imageSet);
+    expect(firstOpts.localByKind.get('video')).toBe(videoSet);
+
+    vi.mocked(localMediaFilenames).mockClear();
+    vi.mocked(listUniverses).mockResolvedValue([{ id: 'u1', updatedAt: '2026-01-01' }]);
+    await buildLocalManifest('universe');
+    expect(localMediaFilenames).not.toHaveBeenCalled();
   });
 });
 

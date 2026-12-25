@@ -34,6 +34,8 @@ import { listStoryboardsForIntegrity } from '../storyboards/sync.js';
 import { getPeers } from '../instances.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { hostedByForCollectionItems, hostedCountsByPeer, listHostedEntries } from '../peer/peerHostedMedia.js';
+import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
+import { PATHS } from '../../lib/paths.js';
 import { assetIntegrityForRecord, getRecordPayloadForPeer } from './peerSync.js';
 import { referenceCollectionAssetManifest } from './peerSyncAssets.js';
 import { sanitizeAssetFilename } from './buckets.js';
@@ -102,7 +104,17 @@ const manifestInFlight = new Map();
 
 async function buildLocalManifestPass(kind) {
   const records = await recordsForKind(kind);
-  const hostedEntries = kind === 'mediaCollection' ? await listHostedEntries() : null;
+  let hostedEntries = null;
+  let localByKind = null;
+  if (kind === 'mediaCollection') {
+    const [entries, images, videos] = await Promise.all([
+      listHostedEntries(),
+      localMediaFilenames(PATHS.images),
+      localMediaFilenames(PATHS.videos),
+    ]);
+    hostedEntries = entries;
+    localByKind = new Map([['image', images], ['video', videos]]);
+  }
   // Hash records SEQUENTIALLY (for...of, not Promise.all(map)) so a large
   // library can't fan out an unbounded number of concurrent file-hash reads and
   // spike CPU/disk. Each assetShaListForRecord already reads many files; doing
@@ -123,7 +135,7 @@ async function buildLocalManifestPass(kind) {
     // Per-peer count of this collection's files streamed from that peer, so
     // the requester can accept hash gaps that host mode explains.
     const hostedBy = hostedEntries && !deleted
-      ? hostedCountsByPeer(await hostedByForCollectionItems(r.items, { entries: hostedEntries }))
+      ? hostedCountsByPeer(await hostedByForCollectionItems(r.items, { entries: hostedEntries, localByKind }))
       : {};
     out.push({
       id: r.id,
