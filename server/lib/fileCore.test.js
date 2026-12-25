@@ -4,7 +4,7 @@ import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pinPlatform } from './testHelper.js';
-import { copyFileGuarded, parseFilesystemStats } from './fileCore.js';
+import { copyFileGuarded, filterBySearch, parseFilesystemStats } from './fileCore.js';
 
 // Lets a test force `copyFile` to throw a Windows lock errno, which cannot be
 // provoked portably; delegates to the real implementation by default.
@@ -113,5 +113,32 @@ describe('copyFileGuarded Windows lock retry', () => {
       await expect(copyFileGuarded(src, dest, undefined, { delayMs: 0 })).rejects.toBe(err);
       expect(fsPromises.copyFile).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('filterBySearch', () => {
+  const items = [
+    { id: '1', subject: 'Quarterly Report', from: { name: 'Alice Smith', email: 'alice@example.com' }, meta: { author: { tag: 'Finance' } } },
+    { id: '2', subject: 'Lunch Plans', from: { name: null, email: 'bob@example.com' } },
+    { id: '3', subject: 12345, from: undefined, meta: { author: null } },
+    { id: '4', bodyText: 'Deep nested match' },
+  ];
+
+  it('returns the original array when search is empty or falsy', () => {
+    expect(filterBySearch(items, '', ['subject'])).toBe(items);
+    expect(filterBySearch(items, undefined, ['subject'])).toBe(items);
+  });
+
+  it('matches flat and multi-level dot-notation paths case-insensitively', () => {
+    expect(filterBySearch(items, 'QUARTERLY', ['subject']).map(i => i.id)).toEqual(['1']);
+    expect(filterBySearch(items, 'alice', ['from.name', 'from.email']).map(i => i.id)).toEqual(['1']);
+    expect(filterBySearch(items, 'bob@', ['from.name', 'from.email']).map(i => i.id)).toEqual(['2']);
+    expect(filterBySearch(items, 'finance', ['meta.author.tag']).map(i => i.id)).toEqual(['1']);
+  });
+
+  it('handles missing nested fields and non-string values safely', () => {
+    expect(filterBySearch(items, 'nested', ['from.name', 'meta.author.tag', 'bodyText']).map(i => i.id)).toEqual(['4']);
+    expect(filterBySearch(items, 'nonexistent', ['subject', 'from.name', 'meta.author.tag'])).toEqual([]);
+    expect(filterBySearch(items, 'alice', [])).toEqual([]);
   });
 });

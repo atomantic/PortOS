@@ -47,10 +47,80 @@ function queueAccountWrite(accountId, work) {
 }
 
 const MESSAGE_SEARCH_FIELDS = ['subject', 'from.name', 'from.email', 'bodyText'];
+const MESSAGE_TRIAGE_FILTER_SET = new Set(MESSAGE_TRIAGE_FILTERS);
+// Precomputed numeric timestamps for frozen summary rows without mutating or
+// adding properties to message objects (entries are GC'd when snapshots evict).
+const cachedDateMs = new WeakMap();
+
+function getMessageDateMs(message) {
+  const cached = cachedDateMs.get(message);
+  return cached !== undefined ? cached : safeDate(message.date);
+}
+
+function isWorseTopCandidate(a, b) {
+  return a.dateMs < b.dateMs || (a.dateMs === b.dateMs && a.index > b.index);
+}
+
+function appendTopAccountMessages(heads, filtered, cap, accountOrder, accountId) {
+  if (filtered.length <= cap) {
+    for (let i = 0; i < filtered.length; i++) {
+      const message = filtered[i];
+      heads.push({ message, accountId, dateMs: getMessageDateMs(message), accountOrder, index: i });
+    }
+    return;
+  }
+
+  // Bounded min-heap of size `cap` where heap[0] is the worst (oldest, or latest-index on tie)
+  // among the top `cap` messages seen so far.
+  const heap = [];
+  for (let i = 0; i < filtered.length; i++) {
+    const message = filtered[i];
+    const dateMs = getMessageDateMs(message);
+    if (heap.length < cap) {
+      heap.push({ message, accountId, dateMs, accountOrder, index: i });
+      let idx = heap.length - 1;
+      while (idx > 0) {
+        const parent = Math.floor((idx - 1) / 2);
+        if (!isWorseTopCandidate(heap[idx], heap[parent])) break;
+        const tmp = heap[idx];
+        heap[idx] = heap[parent];
+        heap[parent] = tmp;
+        idx = parent;
+      }
+    } else if (dateMs > heap[0].dateMs) {
+      // Every item already in `heap` has index < i, so equal dateMs can never beat heap[0].
+      heap[0] = { message, accountId, dateMs, accountOrder, index: i };
+      let idx = 0;
+      const len = heap.length;
+      for (let left = 1; left < len; left = idx * 2 + 1) {
+        const right = left + 1;
+        const worst = right < len && isWorseTopCandidate(heap[right], heap[left]) ? right : left;
+        if (!isWorseTopCandidate(heap[worst], heap[idx])) break;
+        const tmp = heap[idx];
+        heap[idx] = heap[worst];
+        heap[worst] = tmp;
+        idx = worst;
+      }
+    }
+  }
+  for (let i = 0; i < heap.length; i++) {
+    heads.push(heap[i]);
+  }
+}
+
+function trimMessagesByDateDesc(messages, maxMessages) {
+  return messages
+    .map(message => ({ message, dateMs: safeDate(message.date) }))
+    .sort((a, b) => b.dateMs - a.dateMs)
+    .slice(0, maxMessages)
+    .map(entry => entry.message);
+}
+
 function filterMessages(messages, { search, unevaluatedOnly, messageIds }) {
+  const searched = genericFilterBySearch(messages, search, MESSAGE_SEARCH_FIELDS);
+  if (!unevaluatedOnly && !messageIds) return searched;
   const ids = messageIds ? new Set(messageIds) : null;
-  return genericFilterBySearch(messages, search, MESSAGE_SEARCH_FIELDS)
-    .filter(message => (!unevaluatedOnly || !message.evaluation) && (!ids || ids.has(message.id)));
+  return searched.filter(message => (!unevaluatedOnly || !message.evaluation) && (!ids || ids.has(message.id)));
 }
 
 /**
@@ -76,31 +146,31 @@ export function aggregatePagedMessages(caches, { search, unevaluatedOnly, messag
   const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 50;
   const perAccountCap = safeOffset + safeLimit;
-  const byDateDesc = (a, b) => safeDate(b.date) - safeDate(a.date);
   let total = 0;
   const heads = [];
   const counts = withCounts ? Object.fromEntries(['all', ...MESSAGE_TRIAGE_FILTERS].map(key => [key, 0])) : null;
   const triageOf = message => (message.evaluation ? message.evaluation.action : 'untriaged');
-  for (const { id, cache } of caches) {
+  for (let accountOrder = 0; accountOrder < caches.length; accountOrder++) {
+    const { id, cache } = caches[accountOrder];
     const matched = filterMessages(cache.messages, { search, unevaluatedOnly, messageIds });
     if (counts) {
       counts.all += matched.length;
       for (const message of matched) {
         const key = triageOf(message);
-        if (MESSAGE_TRIAGE_FILTERS.includes(key)) counts[key] += 1;
+        if (MESSAGE_TRIAGE_FILTER_SET.has(key)) counts[key] += 1;
       }
     }
     const filtered = triage ? matched.filter(message => triageOf(message) === triage) : matched;
     total += filtered.length;
-    if (perAccountCap === 0) continue;
-    const top = [...filtered]
-      .sort(byDateDesc)
-      .slice(0, perAccountCap)
-      .map((m) => ({ ...m, accountId: m.accountId || id }));
-    heads.push(...top);
+    if (safeLimit === 0 || filtered.length === 0) continue;
+    appendTopAccountMessages(heads, filtered, perAccountCap, accountOrder, id);
   }
+  heads.sort((a, b) => (b.dateMs - a.dateMs) || (a.accountOrder - b.accountOrder) || (a.index - b.index));
+  const messages = heads
+    .slice(safeOffset, safeOffset + safeLimit)
+    .map(({ message, accountId }) => ({ ...message, accountId: message.accountId || accountId }));
   return {
-    messages: heads.sort(byDateDesc).slice(safeOffset, safeOffset + safeLimit),
+    messages,
     total,
     ...(counts && { counts }),
   };
@@ -195,7 +265,9 @@ function loadSummaryCache(accountId) {
         const row = messageSummary(message);
         if (row.from) Object.freeze(row.from);
         if (row.evaluation) Object.freeze(row.evaluation);
-        return Object.freeze(row);
+        const frozen = Object.freeze(row);
+        cachedDateMs.set(frozen, safeDate(row.date));
+        return frozen;
       });
       const cache = { messages: Object.freeze(messages) };
       if (after !== null) summarySnapshots.set(accountId, { revision: after, cache });
@@ -332,8 +404,12 @@ export async function getThread(accountId, threadId) {
   const cache = await loadCache(accountId);
   return cache.messages
     .filter(m => m.threadId === threadId)
-    .map(m => presentMessage({ ...m, accountId: m.accountId || accountId }))
-    .sort((a, b) => safeDate(a.date) - safeDate(b.date));
+    .map(m => {
+      const presented = presentMessage({ ...m, accountId: m.accountId || accountId });
+      return { message: presented, dateMs: safeDate(presented.date) };
+    })
+    .sort((a, b) => a.dateMs - b.dateMs)
+    .map(entry => entry.message);
 }
 
 export async function syncAccount(accountId, io, options = {}) {
@@ -470,8 +546,7 @@ export async function syncAccount(accountId, io, options = {}) {
 
       // Trim to maxMessages
       if (account.syncConfig?.maxMessages && cache.messages.length > account.syncConfig.maxMessages) {
-        cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
-        cache.messages = cache.messages.slice(0, account.syncConfig.maxMessages);
+        cache.messages = trimMessagesByDateDesc(cache.messages, account.syncConfig.maxMessages);
       }
 
       await saveCache(accountId, cache);
@@ -600,8 +675,7 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
       cache.messages.push(...added);
       const cap = account.syncConfig?.maxMessages;
       if (cap && cache.messages.length > cap) {
-        cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
-        cache.messages = cache.messages.slice(0, cap);
+        cache.messages = trimMessagesByDateDesc(cache.messages, cap);
       }
       await saveCache(accountId, cache);
       emitToOperatorsOn(io, 'messages:changed', {});
