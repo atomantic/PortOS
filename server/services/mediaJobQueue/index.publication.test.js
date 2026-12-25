@@ -16,12 +16,15 @@ describe('backup snapshot admission for media completion', () => {
   let hookGate;
   let hookStarted;
   let storageWrite;
+  let pendingHooks;
   const onCompleted = (job) => {
-    void boundary.withBackupAssetPublication(async () => {
+    const publication = boundary.withBackupAssetPublication(async () => {
       hookStarted = true;
       await hookGate;
       rows.set(job.id, job.result.filename);
     });
+    pendingHooks.add(publication);
+    publication.finally(() => pendingHooks.delete(publication)).catch(() => {});
   };
   // What a backup would hold: the files copied, the queue snapshot and attached rows.
   const capture = (jobId) => ({
@@ -70,14 +73,16 @@ describe('backup snapshot admission for media completion', () => {
   beforeEach(async () => {
     boundary = await import('../../lib/backupSnapshotBoundary.js');
     rows = new Map();
+    pendingHooks = new Set();
     hookStarted = false;
     hookGate = Promise.resolve();
     storageWrite = atomicWriteSpy.getMockImplementation();
     stubs.generateVideo.mockImplementation(async () => ({}));
     mediaJobQueue.mediaJobEvents.on('completed', onCompleted);
   });
-  afterEach(() => {
+  afterEach(async () => {
     mediaJobQueue.mediaJobEvents.off('completed', onCompleted);
+    await Promise.allSettled([...pendingHooks]);
     atomicWriteSpy.mockImplementation(storageWrite);
   });
 
