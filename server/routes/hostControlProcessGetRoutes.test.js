@@ -39,6 +39,7 @@ const effects = vi.hoisted(() => ({
   diagnoseMossRuntime: vi.fn(async () => ({})),
   getSetupCheck: vi.fn(async (pythonPath) => ({ pythonPath, installed: [], missing: [] })),
   checkFaceTimeSetup: vi.fn(async () => ({})),
+  getFaceTimeSoftwareStatus: vi.fn(() => ({ job: null, lastJob: null })),
   readVoiceLlmResidency: vi.fn(async () => ({ state: 'unloaded' })),
   checkUpdateRepoReadiness: vi.fn(async () => ({ ready: true })),
   getSystemActivity: vi.fn(async () => ({ activity: { active: false } })),
@@ -162,6 +163,11 @@ vi.mock('../services/imageGen/setup.js', () => ({
 vi.mock('../services/imageGen/mossRuntime.js', () => ({ diagnoseMossRuntime: effects.diagnoseMossRuntime }));
 vi.mock('../services/imageGen/mossInstall.js', () => ({}));
 vi.mock('../services/voice/facetimeBridge.js', () => ({ checkSetup: effects.checkFaceTimeSetup }));
+vi.mock('../services/voice/facetimeInstall.js', () => ({
+  getFaceTimeSoftwareStatus: effects.getFaceTimeSoftwareStatus,
+  startCallAudioInstall: vi.fn(),
+  startFaceTimeHelperInstall: vi.fn(),
+}));
 vi.mock('../services/voice/channelAgent.js', () => ({ getAgentVoiceConfig: vi.fn(async () => ({ llm: { provider: 'ollama', model: 'example' } })) }));
 vi.mock('../services/voice/llm.js', () => ({ readVoiceLlmResidency: effects.readVoiceLlmResidency }));
 vi.mock('../services/voice/callSession.js', () => ({}));
@@ -211,6 +217,7 @@ const routes = [
   ['/api/image-gen/setup/check?pythonPath=python3', effects.getSetupCheck],
   ['/api/image-gen/setup/install?pythonPath=python3', effects.getSetupCheck],
   ['/api/voice/facetime/status', effects.checkFaceTimeSetup],
+  ['/api/voice/facetime/software', effects.getFaceTimeSoftwareStatus],
   ['/api/voice/llm/residency', effects.readVoiceLlmResidency],
   ['/api/update/auto', effects.checkUpdateRepoReadiness],
   ['/api/update/software', effects.getSoftwareInventory],

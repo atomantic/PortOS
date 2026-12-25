@@ -14,6 +14,7 @@ import { emptyQuerySchema, voiceEngineQuerySchema } from '../lib/queryValidation
 import { Router } from '../lib/http/index.js';
 import voiceAvatarRoutes from './voiceAvatar.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
+import { withoutSoftwareJobLines } from '../lib/softwareJobLog.js';
 import { projectVoiceClientConfig, voiceConfigChangedPayload } from '../lib/voice/clientConfig.js';
 import {
   voicePiperFetchBodySchema,
@@ -206,8 +207,14 @@ router.get('/facetime/status', asyncHandler(async (_req, res) => {
 
 // FaceTime's local software installs from PortOS: the helper on the feature toggle (or this
 // retry), BlackHole call audio only from its button, since macOS asks for the Mac password.
-router.get('/facetime/software', asyncHandler(async (_req, res) => {
-  res.json(getFaceTimeSoftwareStatus());
+router.get('/facetime/software', asyncHandler(async (req, res) => {
+  const status = getFaceTimeSoftwareStatus();
+  if (requestHasHostControl(req)) return res.json(status);
+  res.json({
+    ...status,
+    job: withoutSoftwareJobLines(status.job),
+    lastJob: withoutSoftwareJobLines(status.lastJob),
+  });
 }));
 
 const assertFaceTimeOn = async () => {

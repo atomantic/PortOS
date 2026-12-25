@@ -454,6 +454,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Host runtime probes and repository inspection (#19025).
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
+  'GET /api/voice/facetime/software',
   'GET /api/voice/avatar/status',
   'GET /api/voice/realtime/status',
   'GET /api/voice/qwen3/status',
