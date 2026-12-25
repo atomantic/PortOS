@@ -120,22 +120,26 @@ export function AdvisoryBanner({
     <div
       role={liveRole}
       data-testid={testId}
-      className={`px-3 py-2 text-xs border rounded ${t.wrapper} flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5`}
+      className={`px-2.5 py-1.5 sm:px-3 text-xs border rounded ${t.wrapper} flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2`}
     >
       <div className="flex items-start gap-2 flex-1 min-w-0">
         {Icon ? (
           <Icon size={14} className={`shrink-0 mt-0.5 ${t.iconColor}`} aria-hidden="true" />
         ) : null}
-        <div className="flex-1 min-w-0 [overflow-wrap:anywhere] leading-relaxed">
+        <div className="flex-1 min-w-0 [overflow-wrap:anywhere] leading-snug">
           <span className="sr-only">{t.word}: </span>
           {children}
         </div>
       </div>
       {hasFooterControls ? (
-        <div className="flex flex-wrap items-center gap-1.5 pl-6 sm:pl-0 sm:shrink-0 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 pl-5 sm:pl-0 sm:shrink-0 sm:gap-2">
           {actions}
-          {extraToggle}
-          {dismissAction ? <div className="ml-auto sm:ml-0">{dismissAction}</div> : null}
+          {(extraToggle || dismissAction) ? (
+            <div className="ml-auto flex items-center gap-1.5 sm:ml-0">
+              {extraToggle}
+              {dismissAction}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -171,7 +175,7 @@ export default function GlobalAdvisoryBar() {
       onClick={() => setExpanded((prev) => !prev)}
       aria-expanded={showExpanded}
       aria-controls="global-advisory-queue"
-      className={`inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors pointer-fine:lg:min-h-0 pointer-fine:lg:py-1 ${primaryTone.toggle}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] leading-tight font-medium transition-colors port-hit-target-24 ${primaryTone.toggle}`}
     >
       <span>+{queued.length} more</span>
       {showExpanded
@@ -181,7 +185,7 @@ export default function GlobalAdvisoryBar() {
   ) : null;
 
   return (
-    <div className="shrink-0 px-3 pt-2 print:hidden" data-testid="global-advisory-bar">
+    <div className="shrink-0 px-3 pt-1.5 print:hidden" data-testid="global-advisory-bar">
       <AdvisoryBanner
         tone={primary.tone}
         icon={primary.icon}

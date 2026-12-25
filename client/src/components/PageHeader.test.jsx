@@ -86,6 +86,22 @@ describe('PageHeader', () => {
     const cls = screen.getByTestId('wide-actions').parentElement.getAttribute('class');
     expect(cls).toContain('min-w-0');
     expect(cls).toContain('max-w-full');
+    expect(cls).toContain('shrink-0');
+  });
+
+  it('gives the non-compact title container flex-1 so long subtitles do not push actions left', () => {
+    render(
+      <PageHeader
+        title="FableLoom"
+        subtitle="Branching narratives readers play through as a graph of scenes."
+        actions={<button type="button">New loom</button>}
+      />
+    );
+    const heading = screen.getByRole('heading', { level: 1, name: 'FableLoom' });
+    const titleRow = heading.closest('div').parentElement;
+    const actionsRow = screen.getByRole('button', { name: 'New loom' }).parentElement;
+    expect(titleRow.getAttribute('class')).toContain('flex-1');
+    expect(actionsRow.getAttribute('class')).toContain('shrink-0');
   });
 
   it('keeps the standardized padding + border on the outer container', () => {

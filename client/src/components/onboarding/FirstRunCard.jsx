@@ -34,16 +34,18 @@ const dismissSession = () => safeWriteSession(FIRST_RUN_SESSION_KEY, '1');
 
 function EssentialSetupRow({ dotClass, label, statusText, statusClass, actionLabel, to, accent = false }) {
   return (
-    <div className="flex w-full items-center gap-2 rounded-md border border-port-border bg-port-bg/70 px-2.5 py-1.5 sm:w-auto">
+    <div className="flex w-full min-w-0 items-center gap-2 rounded-md border border-port-border bg-port-bg/70 px-2.5 py-1.5">
       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
-      <span className="text-xs font-medium text-white">{label}</span>
-      <span className={`font-mono text-[11px] ${statusClass}`}>{statusText}</span>
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        <span className="text-xs font-medium text-port-text">{label}</span>
+        <span className={`font-mono text-[11px] ${statusClass}`}>{statusText}</span>
+      </div>
       <Link
         to={to}
-        className={`ml-auto inline-flex min-h-[44px] items-center rounded border px-2.5 py-1 text-[11px] font-medium transition-colors pointer-fine:lg:min-h-0 pointer-fine:lg:px-2 pointer-fine:lg:py-0.5 ${
+        className={`ml-auto inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded border px-2.5 py-1 text-[11px] font-medium transition-colors pointer-fine:lg:min-h-0 pointer-fine:lg:px-2 pointer-fine:lg:py-0.5 ${
           accent
             ? 'border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25'
-            : 'border-port-border bg-port-card text-gray-200 hover:border-port-accent hover:text-white'
+            : 'border-port-border bg-port-card text-port-text hover:border-port-accent'
         }`}
       >
         {actionLabel}
@@ -114,11 +116,11 @@ function EssentialSetupChecklist() {
 
   return (
     <div className="mt-3 sm:mt-4 border-t border-port-border/80 pt-3 sm:pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+      <div className="flex flex-col gap-2">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
           Essential setup
         </span>
-        <div className="flex flex-1 flex-wrap items-center justify-start gap-2 sm:justify-end">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <EssentialSetupRow
             dotClass={securityStatus.dotClass}
             label="Host security"

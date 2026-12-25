@@ -90,7 +90,8 @@ describe('GlobalAdvisoryBar', () => {
 
     const toggle = screen.getByRole('button', { name: /\+2 more/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(toggle.className).toContain('min-h-[44px]');
+    expect(toggle.className).toContain('port-hit-target-24');
+    expect(toggle.className).not.toContain('min-h-[44px]');
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -121,7 +122,10 @@ describe('GlobalAdvisoryBar', () => {
     const toggle = await screen.findByRole('button', { name: /\+1 more/ });
     expect(screen.getByTestId('database-status-banner')).toBeInTheDocument();
     expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument();
-    expect(toggle.className).toContain('min-h-[44px]');
+    expect(toggle.className).toContain('port-hit-target-24');
+    expect(toggle.className).not.toContain('min-h-[44px]');
+    const dismissButton = screen.getByRole('button', { name: 'Dismiss database status banner' });
+    expect(toggle.parentElement).toBe(dismissButton.parentElement);
 
     // Expand +1 more to reveal full untruncated SetupBanner copy and actions.
     fireEvent.click(toggle);
