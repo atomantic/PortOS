@@ -64,8 +64,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
   const { items: decks, setItems: setDecks, state, error, retry } = useListResource(fetchDecks);
   const [adding, setAdding] = useState(false);
   const dueCount = countDueCards(decks);
-  // With no deck yet, adding one is the whole page.
-  const showForm = adding || (state === 'ready' && decks.length === 0);
+  const showForm = adding;
   const addRef = useSwapFocus(showForm);
 
   async function handleCreate(input) {
@@ -85,7 +84,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
       {state === 'error' && <ListLoadError what="Learn decks" error={error} onRetry={retry} />}
       {state === 'ready' && decks.length === 0 && (
         <p className="text-sm text-port-text-muted">
-          You have no cards yet. Add a deck below, or{' '}
+          You have no cards yet. Pick a starter deck below, create a custom deck, or{' '}
           <Link to="/post/launcher?start=one" className="py-3 text-port-accent hover:underline">do a one-minute drill</Link>.
         </p>
       )}
@@ -126,29 +125,55 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
         </>
       )}
 
-      {state === 'ready' && <StarterDecks decks={decks} onAdded={(deck) => setDecks([...decks, deck])} />}
+      {state === 'ready' && (
+        <StarterDecks
+          decks={decks}
+          onAdded={(deck) => setDecks([...decks, deck])}
+          onPractice={onPractice}
+          onOpenDeck={onOpenDeck}
+        />
+      )}
+
+      {state === 'ready' && decks.length === 0 && !showForm && (
+        <div>
+          <button
+            ref={addRef}
+            type="button"
+            onClick={() => setAdding(true)}
+            className="port-btn port-btn-secondary min-h-11 flex gap-1.5"
+          >
+            <Plus size={14} />
+            Create custom deck
+          </button>
+        </div>
+      )}
 
       {showForm && (
-        <LearnCardForm ref={addRef} withTitle submitLabel="Create deck" onSubmit={handleCreate} onCancel={decks.length > 0 ? () => setAdding(false) : undefined} />
+        <LearnCardForm ref={addRef} withTitle submitLabel="Create deck" onSubmit={handleCreate} onCancel={() => setAdding(false)} />
       )}
     </div>
   );
 }
 
-/** Shipped decks not added yet, each one click away. */
-function StarterDecks({ decks, onAdded }) {
+/** Shipped decks not added yet, each ready to add and practice immediately. */
+function StarterDecks({ decks, onAdded, onPractice, onOpenDeck }) {
   const { items: starters, state, error, retry } = useListResource(fetchStarters);
-  const [addingId, setAddingId] = useState(null);
+  const [adding, setAdding] = useState(null);
   const available = starters.filter((starter) => !decks.some((deck) => deck.starterId === starter.id));
 
-  async function add(starter) {
-    setAddingId(starter.id);
+  async function add(starter, afterAdd) {
+    setAdding({ id: starter.id, mode: afterAdd });
     // A failed add is reported by the request layer and leaves the row in place.
     const deck = await addStarterDeck(starter.id).catch(() => null);
-    setAddingId(null);
+    setAdding(null);
     if (!deck) return;
     toast.success(`${plural(deck.cardCount, 'card')} added`);
     onAdded(deck);
+    if (afterAdd === 'practice') {
+      onPractice?.(practiceRun(deck.id));
+    } else if (afterAdd === 'open') {
+      onOpenDeck?.(deck.id);
+    }
   }
 
   if (state === 'error') return <ListLoadError what="starter decks" error={error} onRetry={retry} />;
@@ -157,18 +182,40 @@ function StarterDecks({ decks, onAdded }) {
     <section aria-labelledby="starter-decks" className="space-y-2">
       <h3 id="starter-decks" className="text-sm font-medium text-port-text">Starter decks</h3>
       <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
-        {available.map((starter) => (
-          <li key={starter.id} className="flex items-center gap-3 p-3">
-            <span className="min-w-0 flex-1">
-              <span className="block break-words text-sm text-port-text">{starter.title}</span>
-              <span className="block text-xs text-port-text-muted">{starter.description} {plural(starter.cardCount, 'card')}.</span>
-            </span>
-            <button type="button" disabled={addingId !== null} onClick={() => add(starter)} aria-label={`Add ${starter.title}`} className="port-btn port-btn-secondary min-h-11 shrink-0 flex gap-1.5">
-              <Plus size={14} />
-              {addingId === starter.id ? 'Adding...' : 'Add'}
-            </button>
-          </li>
-        ))}
+        {available.map((starter) => {
+          const isAddingPractice = adding?.id === starter.id && adding?.mode === 'practice';
+          const isAddingOpen = adding?.id === starter.id && adding?.mode === 'open';
+          return (
+            <li key={starter.id} className="flex flex-col sm:flex-row sm:items-center gap-3 p-3">
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-sm text-port-text">{starter.title}</span>
+                <span className="block text-xs text-port-text-muted">{starter.description} {plural(starter.cardCount, 'card')}.</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={adding !== null}
+                  onClick={() => add(starter, 'practice')}
+                  aria-label={`Add and practice ${starter.title}`}
+                  className="port-btn port-btn-tint min-h-11 shrink-0 flex gap-1.5"
+                >
+                  <Play size={14} aria-hidden="true" />
+                  {isAddingPractice ? 'Adding...' : 'Add and practice'}
+                </button>
+                <button
+                  type="button"
+                  disabled={adding !== null}
+                  onClick={() => add(starter, 'open')}
+                  aria-label={`Add ${starter.title} only`}
+                  className="port-btn port-btn-secondary min-h-11 shrink-0 flex gap-1.5"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  {isAddingOpen ? 'Adding...' : 'Add only'}
+                </button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

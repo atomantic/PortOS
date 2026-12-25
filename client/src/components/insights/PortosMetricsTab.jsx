@@ -53,10 +53,15 @@ function DailyStrip({ daily }) {
   );
 }
 
+const MORSE_DRILL_SET = new Set(['morse-copy', 'morse-head-copy', 'morse-send']);
+
 const formatLadderLevel = (ladder) => {
   if (!ladder) return '—';
   if (ladder.status === 'disabled') return 'Disabled';
   if (ladder.status === 'unavailable') return 'Unavailable';
+  if (ladder.maxLevel != null) {
+    return ladder.level != null ? `Koch ${ladder.level}/${ladder.maxLevel}` : '—';
+  }
   if (ladder.level == null && ladder.floorLevel == null) return '—';
   const current = ladder.level != null ? `L${ladder.level}` : '—';
   const floor = ladder.floorLevel != null ? `floor L${ladder.floorLevel}` : null;
@@ -68,6 +73,7 @@ const drillLadderLookup = (difficulty, drill) => {
   if (drill === 'multiplication') return difficulty.multiplication ?? null;
   if (drill === 'powers') return difficulty.powers ?? null;
   if (drill === 'applied-numeracy') return difficulty.appliedNumeracy ?? null;
+  if (MORSE_DRILL_SET.has(drill)) return difficulty.morse ?? null;
   return difficulty.mathLadders?.[drill] ?? difficulty.cognitive?.[drill] ?? null;
 };
 
@@ -84,6 +90,7 @@ function DrillDifficulty({ drills, difficulty }) {
     for (const [type, ladder] of Object.entries(difficulty.cognitive || {})) {
       if (ladder) ladderRows.push([type, ladder]);
     }
+    if (difficulty.morse) ladderRows.push(['morse', difficulty.morse]);
   }
   if (!drillList.length && !ladderRows.length) return null;
   return (
@@ -122,17 +129,19 @@ function DrillDifficulty({ drills, difficulty }) {
                     : ladder.status === 'unavailable'
                       ? '—'
                       : ladder.level != null
-                        ? `L${ladder.level}`
+                        ? (ladder.maxLevel != null ? `Koch ${ladder.level}/${ladder.maxLevel}` : `L${ladder.level}`)
                         : '—'
                 }
                 hint={
                   ladder.status === 'disabled'
                     ? `Off in ${WORKSPACES.brainTraining.label} config`
                     : ladder.status === 'unavailable'
-                      ? 'Config unavailable'
-                      : ladder.floorLevel != null
-                        ? `Floor L${ladder.floorLevel}`
-                        : 'No samples yet'
+                      ? (ladder.reason === 'morse-progress-read-failed' ? 'Morse progress unavailable' : 'Config unavailable')
+                      : ladder.maxLevel != null
+                        ? (ladder.levelSet === false ? 'Default Koch start' : 'Koch ladder')
+                        : ladder.floorLevel != null
+                          ? `Floor L${ladder.floorLevel}`
+                          : 'No samples yet'
                 }
               />
             ))}
@@ -219,6 +228,22 @@ function RecallHorizons({ recallHorizons }) {
 
 function BenchmarkTrend({ benchmark }) {
   if (!benchmark) return null;
+  if (benchmark.status === 'disabled') {
+    return (
+      <Section title="Benchmark trend">
+        <p className="text-sm text-port-text-muted">Disabled in {WORKSPACES.brainTraining.label} config.</p>
+      </Section>
+    );
+  }
+  if (benchmark.status === 'unavailable') {
+    return (
+      <Section title="Benchmark trend">
+        <p className="text-sm text-port-warning" role="status">
+          Benchmark trend could not be read ({benchmark.reason || 'benchmark-series-unavailable'}). This is not zero progress.
+        </p>
+      </Section>
+    );
+  }
   const protocolMeta = [
     benchmark.protocolId,
     benchmark.protocolVersion != null ? `v${benchmark.protocolVersion}` : null,
@@ -252,6 +277,79 @@ function BenchmarkTrend({ benchmark }) {
           ))}
         </ul>
       )}
+    </Section>
+  );
+}
+
+const untrainedDeltaHint = (transfer) => {
+  switch (transfer.untrainedDeltaState) {
+    case 'measured':
+      return transfer.untrainedBenchmarkDomainsCount != null
+        ? `${formatCount(transfer.untrainedBenchmarkDomainsCount)} untrained benchmark ${transfer.untrainedBenchmarkDomainsCount === 1 ? 'domain' : 'domains'}`
+        : 'Measured across untrained domains';
+    case 'all-benchmark-domains-trained':
+      return 'Both benchmark domains trained';
+    case 'exposure-unknown':
+      return 'Training exposure unknown';
+    case 'insufficient-benchmark-days':
+      return 'Need 2+ benchmark days';
+    default:
+      return undefined;
+  }
+};
+
+function CrossDomainTransfer({ transfer }) {
+  if (!transfer) return null;
+  if (transfer.status === 'disabled') {
+    return (
+      <Section title="Cross-domain transfer">
+        <p className="text-sm text-port-text-muted">Disabled in {WORKSPACES.brainTraining.label} config.</p>
+      </Section>
+    );
+  }
+  if (transfer.status === 'unavailable') {
+    return (
+      <Section title="Cross-domain transfer">
+        <p className="text-sm text-port-warning" role="status">
+          Cross-domain transfer could not be read ({transfer.reason || 'benchmark-series-unavailable'}). This is not zero progress.
+        </p>
+      </Section>
+    );
+  }
+  const trainedDomainsHint = transfer.trainedDomainsCount != null
+    ? 'Between baseline and retest'
+    : transfer.untrainedDeltaState === 'insufficient-benchmark-days'
+      ? 'Need 2+ benchmark days'
+      : transfer.untrainedDeltaState === 'exposure-unknown'
+        ? 'Training exposure unknown'
+        : undefined;
+  const bothImprovedValue = transfer.bothBenchmarkDomainsImproved === true
+    ? 'Yes'
+    : transfer.bothBenchmarkDomainsImproved === false
+      ? 'No'
+      : '—';
+  const bothImprovedHint = transfer.bothBenchmarkDomainsImproved == null
+    ? 'Need 2+ benchmark days'
+    : undefined;
+  return (
+    <Section title="Cross-domain transfer">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <Stat
+          label="Trained domains"
+          value={formatCount(transfer.trainedDomainsCount)}
+          hint={trainedDomainsHint}
+        />
+        <Stat
+          label="Both benchmark domains improved"
+          value={bothImprovedValue}
+          hint={bothImprovedHint}
+        />
+        <Stat
+          label="Untrained domain delta"
+          value={<Change value={transfer.untrainedDomainBenchmarkDelta} />}
+          hint={untrainedDeltaHint(transfer)}
+        />
+      </div>
     </Section>
   );
 }
@@ -343,6 +441,7 @@ function PostMetrics({ post, daily, dailyStatus }) {
           )}
           <RecallHorizons recallHorizons={learning.recallHorizons} />
           <BenchmarkTrend benchmark={learning.benchmark} />
+          <CrossDomainTransfer transfer={learning.transfer} />
           <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (

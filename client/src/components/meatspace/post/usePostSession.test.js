@@ -1929,3 +1929,132 @@ describe('usePostSession — multi-tab localStorage run ownership', () => {
     expect(tabB.result.current.state).toBe('drilling');
   });
 });
+
+describe('usePostSession — benchmark drill descriptor forwarding', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  const benchmarkMeta = {
+    protocolId: 'post-foundation-battery',
+    protocolVersion: 1,
+    scorerVersion: 'post-deterministic-v2',
+    formId: 'a',
+  };
+
+  const benchmarkDrills = [
+    { type: 'doubling-chain', config: { startValue: 5, steps: 8 }, timeLimitSec: 60 },
+    { type: 'task-switching', config: { seed: 'post-foundation-a', count: 12 }, timeLimitSec: 60 },
+  ];
+
+  it('forwards benchmark descriptor with taskIndex 0 on startSession and taskIndex 1 on nextDrill after a refresh', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 5, steps: 8 },
+        questions: [{ prompt: '5 x 2', expected: 10 }],
+      })
+      .mockResolvedValueOnce({
+        type: 'task-switching',
+        config: { seed: 'post-foundation-a', count: 12 },
+        trials: [],
+      });
+    submitPostSession.mockResolvedValueOnce({ id: 'bench-saved', score: 85, tasks: [] });
+
+    const firstMount = renderHook(() => usePostSession());
+    await act(async () => {
+      await firstMount.result.current.startSession({
+        drills: benchmarkDrills,
+        benchmark: benchmarkMeta,
+      });
+    });
+
+    expect(generatePostDrill).toHaveBeenNthCalledWith(
+      1,
+      'doubling-chain',
+      { startValue: 5, steps: 8 },
+      undefined,
+      undefined,
+      {
+        silent: true,
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          formId: 'a',
+          taskIndex: 0,
+        },
+      },
+    );
+
+    act(() => { firstMount.result.current.submitAnswer('10'); });
+    expect(firstMount.result.current.state).toBe('between-drills');
+    firstMount.unmount();
+
+    // Simulate a browser refresh before the second benchmark drill.
+    const resumed = renderHook(() => usePostSession());
+    expect(resumed.result.current.state).toBe('between-drills');
+    expect(resumed.result.current.benchmark).toEqual(benchmarkMeta);
+
+    await act(async () => {
+      await resumed.result.current.nextDrill();
+    });
+
+    expect(generatePostDrill).toHaveBeenNthCalledWith(
+      2,
+      'task-switching',
+      { seed: 'post-foundation-a', count: 12 },
+      undefined,
+      undefined,
+      {
+        silent: true,
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          formId: 'a',
+          taskIndex: 1,
+        },
+      },
+    );
+
+    act(() => {
+      resumed.result.current.completeCognitiveDrill({
+        module: 'cognitive',
+        type: 'task-switching',
+        config: { seed: 'post-foundation-a', count: 12 },
+        drillData: { type: 'task-switching', trials: [] },
+        questions: [],
+        score: 70,
+        totalMs: 1000,
+      });
+    });
+    expect(resumed.result.current.state).toBe('complete');
+
+    await act(async () => {
+      await resumed.result.current.saveSession({});
+    });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(submitPostSession.mock.calls[0][0].benchmark).toEqual(benchmarkMeta);
+  });
+
+  it('omits benchmark from generatePostDrill options for non-benchmark sessions', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'doubling-chain',
+      config: { startValue: 5, steps: 8 },
+      questions: [{ prompt: '5 x 2', expected: 10 }],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [benchmarkDrills[0]] });
+    });
+
+    expect(generatePostDrill).toHaveBeenCalledWith(
+      'doubling-chain',
+      { startValue: 5, steps: 8 },
+      undefined,
+      undefined,
+      { silent: true },
+    );
+  });
+});

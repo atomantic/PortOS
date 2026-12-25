@@ -6,7 +6,7 @@
  */
 
 import { uuidv4 } from '../../../lib/uuid.js';
-import { DAW_AUTOMATION_MAX_POINTS, DAW_MAX_SECONDS } from '../../../../../server/lib/daw/dawLimits.js';
+import { DAW_AUTOMATION_MAX_POINTS, DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS } from '../../../../../server/lib/daw/dawLimits.js';
 
 export const DAW_SAMPLE_RATE = 48000;
 const MIN_SPAN = 1 / DAW_SAMPLE_RATE;
@@ -153,6 +153,70 @@ export function setClipRate(clip, playbackRate) {
   const rate = Math.min(4, Math.max(0.25, playbackRate));
   const durationSec = clip.loop ? clip.durationSec : round((clip.outSec - clip.inSec) / rate);
   return fitFades({ ...clip, playbackRate: rate, durationSec });
+}
+
+// A tiny tolerance keeps adjacent floating-point endpoints from colliding.
+const overlaps = (start, end, range) => start < range.endSec - 1e-9 && end > range.startSec + 1e-9;
+
+export function clipsInRange(lane, range) {
+  return lane.clips.filter((clip) => overlaps(clip.startSec, clip.startSec + clipPlaySeconds(clip), range));
+}
+
+export function hasRangeCollision(lanes, range) {
+  return lanes.some((lane) => lane.clips.some((clip) => overlaps(clip.startSec, clip.startSec + clip.durationSec, range)));
+}
+
+function copyClipRange(clip, range, destination, idFor) {
+  const start = Math.max(range.startSec, clip.startSec);
+  const originalEnd = clip.startSec + clipPlaySeconds(clip);
+  const end = Math.min(range.endSec, originalEnd);
+  const sourceSpan = clip.outSec - clip.inSec;
+  const elapsed = (start - clip.startSec) * clip.playbackRate;
+  let phase = clip.loop ? elapsed % sourceSpan : elapsed;
+  if (clip.loop && (phase < 1e-9 || sourceSpan - phase < 1e-9)) phase = 0;
+
+  const piece = (from, until, inSec, outSec, loop) => {
+    const startSec = destination + (from - range.startSec);
+    const durationSec = until - from;
+    if (durationSec < MIN_SPAN || outSec - inSec < MIN_SPAN) return null;
+    return fitFades({
+      ...clip, id: idFor(), startSec, durationSec, inSec, outSec, loop,
+      fadeInSec: Math.max(0, clip.fadeInSec - (from - clip.startSec)),
+      fadeOutSec: Math.max(0, clip.fadeOutSec - (originalEnd - until)),
+    });
+  };
+
+  if (clip.loop && phase > 0) {
+    // Start with the remainder of the current pass, then loop the original source region.
+    const nextPass = Math.min(end, start + (sourceSpan - phase) / clip.playbackRate);
+    return [
+      piece(start, nextPass, clip.inSec + phase, Math.min(clip.outSec, clip.inSec + phase + (nextPass - start) * clip.playbackRate), false),
+      piece(nextPass, end, clip.inSec, clip.outSec, true),
+    ].filter(Boolean);
+  }
+  const out = clip.loop ? clip.outSec : Math.min(clip.outSec, clip.inSec + elapsed + (end - start) * clip.playbackRate);
+  return [piece(start, end, clip.inSec + phase, out, clip.loop)].filter(Boolean);
+}
+
+/** Plan a single undoable copy. The destination must be free on every selected lane. */
+export function duplicateTimeRange(session, range, idFor = () => newDawId('clip')) {
+  const span = range.endSec - range.startSec;
+  const nextRange = { ...range, startSec: range.endSec, endSec: round(range.endSec + span) };
+  if (span < MIN_SPAN || nextRange.endSec > DAW_MAX_SECONDS) return { error: 'The duplicated range exceeds the DAW time limit.' };
+  const selected = session.lanes.filter((lane) => range.laneIds.includes(lane.id));
+  if (hasRangeCollision(selected, nextRange)) return { error: 'The destination range already contains clips on a selected lane.' };
+  const copies = new Map(selected.map((lane) => [lane.id, clipsInRange(lane, range).flatMap((clip) => copyClipRange(clip, range, nextRange.startSec, idFor))]));
+  if (![...copies.values()].some((clips) => clips.length)) return { error: 'The selected range has no clips to duplicate.' };
+  if (selected.some((lane) => lane.clips.length + copies.get(lane.id).length > DAW_MAX_CLIPS_PER_LANE)) {
+    return { error: 'Duplicating this range would exceed the clip limit on a selected lane.' };
+  }
+  return {
+    range: nextRange,
+    session: { ...session, lanes: session.lanes.map((lane) => {
+      const added = copies.get(lane.id);
+      return added?.length ? { ...lane, clips: [...lane.clips, ...added] } : lane;
+    }) },
+  };
 }
 
 export const mapLane = (session, laneId, change) => ({

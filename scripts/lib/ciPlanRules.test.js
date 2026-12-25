@@ -147,7 +147,10 @@ describe('guards selected by the changed path', () => {
     ['client/src/App.jsx', [NAV_MANIFEST, SOCKET_INVENTORY, CHUNK_BUDGET, ...CLIENT_GUARDS]],
     // A plain `.js` hook can break a client rule as well as a component can.
     ['client/src/hooks/useAsyncAction.js', [SOCKET_INVENTORY, CHUNK_BUDGET, ...CLIENT_GUARDS]],
-    ['client/src/index.css', [CHUNK_BUDGET]],
+    ['client/src/index.css', [CHUNK_BUDGET, ...CLIENT_GUARDS]],
+    ['client/src/styles/tokens.css', [CHUNK_BUDGET, ...CLIENT_GUARDS]],
+    ['client/src/styles/themes/day.css', [CHUNK_BUDGET, ...CLIENT_GUARDS]],
+    ['client/src/styles/themes/wizardry.css', [CHUNK_BUDGET, ...CLIENT_GUARDS]],
     // The guards read test files too; the chunk budget covers only what ships.
     ['client/src/pages/Sample.test.jsx', [SOCKET_INVENTORY, ...CLIENT_GUARDS]],
     ['update.sh', [ENSURE_DEPS]],

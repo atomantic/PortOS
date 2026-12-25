@@ -121,14 +121,15 @@ const DEFAULT_LAYOUTS = [
     id: 'daily-focus',
     name: 'Daily Focus',
     builtIn: true,
-    widgets: ['actions', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
+    widgets: ['actions', 'daily-post', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
     grid: [
       { id: 'actions',        x: 0, w: 12, order: 0, h: 4 },
-      { id: 'quick-brain',    x: 0, w: 6,  order: 1, h: 3 },
+      { id: 'daily-post',     x: 0, w: 6,  order: 1, h: 3 },
       { id: 'upcoming-tasks', x: 6, w: 6,  order: 2, h: 5 },
-      { id: 'quick-task',     x: 0, w: 6,  order: 3, h: 5 },
-      { id: 'cos',            x: 6, w: 6,  order: 4, h: 5 },
-      { id: 'system-health',  x: 0, w: 12, order: 5, h: 4 },
+      { id: 'quick-brain',    x: 0, w: 6,  order: 3, h: 3 },
+      { id: 'quick-task',     x: 0, w: 6,  order: 4, h: 5 },
+      { id: 'cos',            x: 6, w: 6,  order: 5, h: 5 },
+      { id: 'system-health',  x: 0, w: 12, order: 6, h: 4 },
     ],
   },
   {
@@ -136,7 +137,7 @@ const DEFAULT_LAYOUTS = [
     name: 'Everything',
     builtIn: true,
     widgets: [
-      'creative-in-progress', 'actions',
+      'creative-in-progress', 'actions', 'daily-post',
       'quick-brain', 'quick-idea', 'quick-image', 'quick-task',
       'apps',
       'cos', 'goal-progress', 'upcoming-tasks',
@@ -147,24 +148,26 @@ const DEFAULT_LAYOUTS = [
       // The page opens on the project last worked on: a large picture with a Continue button.
       { id: 'creative-in-progress', x: 0, w: 12, order: 0, h: 9 },
       { id: 'actions',          x: 0, w: 12, order: 1,  h: 4 },
+      // Optional daily cognitive self-test — gated on the `post` feature and `brain-training` domain.
+      { id: 'daily-post',       x: 0, w: 3,  order: 2,  h: 3 },
       // Capture band + tasks
-      { id: 'quick-brain',      x: 0, w: 3,  order: 2,  h: 2 },
-      { id: 'quick-task',       x: 3, w: 5,  order: 3,  h: 5 },
-      { id: 'upcoming-tasks',   x: 8, w: 4,  order: 4,  h: 5 },
-      { id: 'quick-image',      x: 0, w: 3,  order: 5,  h: 3 },
+      { id: 'quick-brain',      x: 0, w: 3,  order: 3,  h: 2 },
+      { id: 'quick-task',       x: 3, w: 5,  order: 4,  h: 5 },
+      { id: 'upcoming-tasks',   x: 8, w: 4,  order: 5,  h: 5 },
+      { id: 'quick-image',      x: 0, w: 3,  order: 6,  h: 3 },
       // Primary monitoring
-      { id: 'system-health',    x: 0, w: 5,  order: 6,  h: 5 },
-      { id: 'active-processing',x: 5, w: 3,  order: 7,  h: 5 },
-      { id: 'death-clock',      x: 8, w: 4,  order: 8,  h: 2 },
+      { id: 'system-health',    x: 0, w: 5,  order: 7,  h: 5 },
+      { id: 'active-processing',x: 5, w: 3,  order: 8,  h: 5 },
+      { id: 'death-clock',      x: 8, w: 4,  order: 9,  h: 2 },
       // Secondary widgets
-      { id: 'backup',           x: 0, w: 3,  order: 9,  h: 4 },
-      { id: 'quick-stats',      x: 3, w: 3,  order: 10, h: 3 },
-      { id: 'goal-progress',    x: 6, w: 3,  order: 11, h: 4 },
-      { id: 'network-exposure', x: 9, w: 3,  order: 12, h: 5 },
+      { id: 'backup',           x: 0, w: 3,  order: 10, h: 4 },
+      { id: 'quick-stats',      x: 3, w: 3,  order: 11, h: 3 },
+      { id: 'goal-progress',    x: 6, w: 3,  order: 12, h: 4 },
+      { id: 'network-exposure', x: 9, w: 3,  order: 13, h: 5 },
       // Lower-priority + cos
-      { id: 'decision-log',     x: 0, w: 4,  order: 13, h: 2 },
-      { id: 'cos',              x: 4, w: 5,  order: 14, h: 4 },
-      { id: 'while-away',       x: 9, w: 3,  order: 15, h: 3 },
+      { id: 'decision-log',     x: 0, w: 4,  order: 14, h: 2 },
+      { id: 'cos',              x: 4, w: 5,  order: 15, h: 4 },
+      { id: 'while-away',       x: 9, w: 3,  order: 16, h: 3 },
       // Full-width visualizations + apps
       { id: 'apps',             x: 0, w: 12, order: 17, h: 8 },
       // Quick-idea (catalog) is sequenced below apps so the seeded layout
@@ -201,7 +204,7 @@ const DEFAULT_LAYOUTS = [
     id: 'morning-review',
     name: 'Morning Review',
     builtIn: true,
-    widgets: ['proactive-alerts', 'upcoming-tasks', 'review-hub', 'goal-progress', 'death-clock', 'daily-actions', 'today-agenda', 'on-this-day'],
+    widgets: ['proactive-alerts', 'daily-post', 'upcoming-tasks', 'review-hub', 'goal-progress', 'death-clock', 'daily-actions', 'today-agenda', 'on-this-day'],
     // Scan-and-act morning ritual — the classic scan quadrants above the fold.
     // Tasks list takes the tall center column (the actionable hot zone); alerts
     // top-left grab attention first; death-clock top-right for mortality framing;
@@ -209,17 +212,18 @@ const DEFAULT_LAYOUTS = [
     // held the slot below them; migration 519 moves saved layouts off that id.
     grid: [
       { id: 'proactive-alerts', x: 0, w: 4,  order: 0, h: 4 },
-      { id: 'upcoming-tasks',   x: 4, w: 5,  order: 1, h: 8 },
-      { id: 'death-clock',      x: 9, w: 3,  order: 2, h: 2 },
-      { id: 'goal-progress',    x: 9, w: 3,  order: 3, h: 4 },
-      { id: 'review-hub',       x: 0, w: 4,  order: 4, h: 4 },
-      { id: 'daily-actions',    x: 0, w: 12, order: 5, h: 4 },
+      { id: 'daily-post',       x: 0, w: 4,  order: 1, h: 3 },
+      { id: 'upcoming-tasks',   x: 4, w: 5,  order: 2, h: 8 },
+      { id: 'death-clock',      x: 9, w: 3,  order: 3, h: 2 },
+      { id: 'goal-progress',    x: 9, w: 3,  order: 4, h: 4 },
+      { id: 'review-hub',       x: 0, w: 4,  order: 5, h: 4 },
+      { id: 'daily-actions',    x: 0, w: 12, order: 6, h: 4 },
       // Gated on a connected calendar account — sequenced last (like the
       // gated tribe-care/feeds widgets) so its absence leaves only trailing space.
-      { id: 'today-agenda',     x: 0, w: 4,  order: 6, h: 4 },
+      { id: 'today-agenda',     x: 0, w: 4,  order: 7, h: 4 },
       // Gated on having past-year Brain captures for today's date — same
       // trailing-space contract as the other gated widgets.
-      { id: 'on-this-day',      x: 4, w: 4,  order: 7, h: 4 },
+      { id: 'on-this-day',      x: 4, w: 4,  order: 8, h: 4 },
     ],
   },
   {

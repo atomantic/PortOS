@@ -190,11 +190,12 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
     for (const r of results) {
       if (r.element) {
         if (!item.mastery.elements[r.element]) {
-          item.mastery.elements[r.element] = { correct: 0, attempts: 0 };
+          item.mastery.elements[r.element] = { correct: 0, attempts: 0, lastPracticed: null };
         }
         const el = item.mastery.elements[r.element];
         el.attempts++;
         if (r.correct) el.correct++;
+        el.lastPracticed = now;
         pushRecent(el, r.correct);
         preserveStatMastery(el, now);
       }
@@ -301,11 +302,12 @@ function applyMasteryMergeToItem(item, questions, now) {
     }
     if (q.element) {
       if (!item.mastery.elements[q.element]) {
-        item.mastery.elements[q.element] = { correct: 0, attempts: 0 };
+        item.mastery.elements[q.element] = { correct: 0, attempts: 0, lastPracticed: null };
       }
       const el = item.mastery.elements[q.element];
       el.attempts += 1;
       if (q.correct) el.correct += 1;
+      el.lastPracticed = nowIso;
       pushRecent(el, q.correct);
       preserveStatMastery(el, nowIso);
     }

@@ -180,6 +180,21 @@ export async function setKochLevel({ kochLevel, adopt = false, settings } = {}) 
 }
 
 /**
+ * Read-only Koch ladder summary for aggregate progress/metrics callers.
+ * Skips rolling-window round scanning, timezone lookups, and confusion-matrix
+ * computation while preserving strict store validation.
+ */
+export async function getMorseDifficultySummary() {
+  const data = await loadMorseProgress();
+  const levelSet = typeof data.kochLevel === 'number' && Number.isFinite(data.kochLevel);
+  return {
+    level: levelSet ? clampLevel(data.kochLevel) : DEFAULT_KOCH_LEVEL,
+    maxLevel: MAX_KOCH_LEVEL,
+    levelSet,
+  };
+}
+
+/**
  * Aggregate progress over a rolling window:
  *  - resolved kochLevel + kochLevelSet sentinel (so the client knows whether to
  *    run the one-time localStorage adoption).

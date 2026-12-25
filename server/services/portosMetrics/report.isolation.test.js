@@ -14,6 +14,7 @@ const mock = vi.hoisted(() => ({
   getDueMemoryItems: vi.fn(),
   getRetentionReport: vi.fn(),
   getLearnMetrics: vi.fn(),
+  getMorseDifficultySummary: vi.fn(),
   getPostConfig: vi.fn(),
 }));
 
@@ -53,6 +54,9 @@ vi.mock('../meatspace/meatspacePostReview.js', async (importOriginal) => ({
 }));
 vi.mock('../meatspace/meatspacePostLearn.js', () => ({
   getLearnMetrics: mock.getLearnMetrics,
+}));
+vi.mock('../meatspace/meatspacePostMorse.js', () => ({
+  getMorseDifficultySummary: mock.getMorseDifficultySummary,
 }));
 vi.mock('../meatspace/postConfig.js', () => ({
   getPostConfig: mock.getPostConfig,
@@ -105,6 +109,7 @@ const DEFAULT_POST_CONFIG = {
   },
   memory: { enabled: true },
   learn: { enabled: true },
+  morse: { enabled: true },
 };
 
 describe('getPortosMetricsReport — sub-store isolation and strict history sharing', () => {
@@ -125,6 +130,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     mock.getDueMemoryItems.mockResolvedValue([{ id: 'mem-1' }]);
     mock.getRetentionReport.mockResolvedValue({ retentionPct: 88, trackedCount: 2, dueCount: 0, skills: [] });
     mock.getLearnMetrics.mockResolvedValue(SAMPLE_LEARN);
+    mock.getMorseDifficultySummary.mockResolvedValue({ level: 7, maxLevel: 41, levelSet: true });
     mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
   });
 
@@ -212,6 +218,25 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.difficulty.cognitive['go-no-go']).toMatchObject({ status: 'disabled', level: 0 });
     expect(report.post.learning.difficulty.cognitive.flanker).toMatchObject({ status: 'disabled', level: 0 });
     expect(report.post.learning.difficulty.cognitive['n-back']).toMatchObject({ status: 'ok', level: 0 });
+    expect(report.post.learning.difficulty.morse).toEqual({ status: 'ok', level: 7, maxLevel: 41, levelSet: true });
+  });
+
+  it('degrades only difficulty.morse when getMorseDifficultySummary rejects without failing other metrics', async () => {
+    mock.getMorseDifficultySummary.mockRejectedValue(new Error('corrupt post-morse-progress.json'));
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.post.learning.status).toBe('ok');
+    expect(report.post.learning.difficulty.morse).toEqual({
+      status: 'unavailable',
+      reason: 'morse-progress-read-failed',
+      level: null,
+      maxLevel: null,
+      levelSet: null,
+    });
+    expect(report.post.learning.difficulty.multiplication).toMatchObject({ status: 'ok', level: 0 });
+    expect(report.post.learning.memory).toMatchObject({ status: 'ok', items: 1 });
+    expect(report.daily).toHaveLength(30);
   });
 
   it('respects Practice Plan topic switches and per-drill progressive switches even with retained history', async () => {
@@ -253,8 +278,92 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
       status: 'unavailable',
       reason: 'post-config-read-failed',
     });
+    expect(report.post.learning.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 88 });
+    expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
     expect(report.dailyStatus).toEqual({ status: 'ok' });
     expect(report.daily).toHaveLength(30);
+  });
+
+  it('propagates backdated now and timezone into all four windowed difficulty ladders without leaking future sessions', async () => {
+    mock.getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    // Wall clock is months in the future; backdated `now` is 2026-08-29 23:55 PDT.
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'));
+    const backdatedNow = new Date('2026-08-30T06:55:00.000Z');
+    const mulQuestions = Array.from({ length: 12 }, () => ({ prompt: '3 x 4', answered: 12, correct: true, responseMs: 1500 }));
+    const powersQuestions = Array.from({ length: 12 }, () => ({ prompt: '2^3', answered: 8, correct: true, responseMs: 1500 }));
+    const doublingTask = (level, steps) => ({
+      module: 'mental-math',
+      type: 'doubling-chain',
+      config: { level, steps },
+      score: 95,
+      accuracy: 0.95,
+      completion: 1,
+      totalCount: 6,
+    });
+    const schulteTask = (level) => ({
+      module: 'cognitive',
+      type: 'schulte-table',
+      config: { level },
+      score: 95,
+      accuracy: 0.95,
+      completion: 1,
+      avgResponseMs: 1800,
+      totalCount: 16,
+      questions: [{ prompt: '1', answered: 1, correct: true, responseMs: 1800 }],
+    });
+    const l0Tasks = [
+      { module: 'mental-math', type: 'multiplication', config: { level: 0 }, score: 95, questions: mulQuestions },
+      { module: 'mental-math', type: 'powers', config: { level: 0 }, score: 95, questions: powersQuestions },
+      doublingTask(0, 6),
+      doublingTask(0, 6),
+      doublingTask(0, 6),
+      schulteTask(0),
+      schulteTask(0),
+      schulteTask(0),
+    ];
+
+    // In-window relative to 2026-08-29 PDT (would age out under Dec 20 wall clock).
+    mock.getPostSessions.mockResolvedValue([
+      {
+        id: 'in-window',
+        date: '2026-08-20',
+        startedAt: '2026-08-20T18:00:00.000Z',
+        durationMs: 600000,
+        score: 95,
+        tasks: l0Tasks,
+      },
+    ]);
+
+    const inWindowReport = await getPortosMetricsReport({ now: backdatedNow });
+
+    expect(inWindowReport.today).toBe('2026-08-29');
+    expect(inWindowReport.post.learning.difficulty.multiplication).toMatchObject({ status: 'ok', level: 1, floorLevel: 0 });
+    expect(inWindowReport.post.learning.difficulty.powers).toMatchObject({ status: 'ok', level: 1, floorLevel: 0 });
+    expect(inWindowReport.post.learning.difficulty.mathLadders['doubling-chain']).toMatchObject({ status: 'ok', level: 1, floorLevel: 0 });
+    expect(inWindowReport.post.learning.difficulty.cognitive['schulte-table']).toMatchObject({ status: 'ok', level: 1, floorLevel: 0 });
+
+    // Future relative to 2026-08-29 PDT: must not leak into windowed mastery buckets.
+    mock.getPostSessions.mockResolvedValue([
+      {
+        id: 'future-session',
+        date: '2026-08-30',
+        startedAt: '2026-08-30T18:00:00.000Z',
+        durationMs: 600000,
+        score: 95,
+        tasks: l0Tasks,
+      },
+    ]);
+
+    const futureOnlyReport = await getPortosMetricsReport({ now: backdatedNow });
+
+    expect(futureOnlyReport.post.learning.difficulty.multiplication).toMatchObject({ status: 'ok', level: 0, floorLevel: 0 });
+    expect(futureOnlyReport.post.learning.difficulty.powers).toMatchObject({ status: 'ok', level: 0, floorLevel: 0 });
+    expect(futureOnlyReport.post.learning.difficulty.mathLadders['doubling-chain']).toMatchObject({ status: 'ok', level: 0, floorLevel: 0 });
+    expect(futureOnlyReport.post.learning.difficulty.cognitive['schulte-table']).toMatchObject({ status: 'ok', level: 0, floorLevel: 0 });
   });
 
   it('aligns daily active count with activeDaysLast30 for sub-30s training days and respects now across midnight', async () => {

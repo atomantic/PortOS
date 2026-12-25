@@ -103,6 +103,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # Depth 2, not full history: a pull_request checkout is the merge ref,
           # so depth 2 carries both of its parents — which is everything the
           # planner (a three-dot diff against the base parent) and `git
@@ -1112,6 +1113,20 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix client
           npm ci --ignore-scripts --prefix server
+          staging_root=$(mktemp -d "${RUNNER_TEMP:-/tmp}/portos-optional-runtimes.XXXXXX")
+          trap 'rm -rf "$staging_root"' EXIT
+          runtime_count=0
+          for runtime_dir in server/runtimes/*/; do
+            [ -d "$runtime_dir" ] || continue
+            runtime_count=$((runtime_count + 1))
+            runtime_name=$(basename "$runtime_dir")
+            staged="$staging_root/$runtime_name"
+            mkdir -p "$staged"
+            cp "${runtime_dir}package.json" "${runtime_dir}package-lock.json" "${runtime_dir}.npmrc" "$staged/"
+            echo "Verifying optional runtime lockfile: $runtime_name"
+            (cd "$staged" && npm ci --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier --registry=https://registry.npmjs.org/ --userconfig=./.npm-user-empty --globalconfig=./.npm-global-empty)
+          done
+          test "$runtime_count" -gt 0
 
       - name: Run the Node compatibility contract
         run: |

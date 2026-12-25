@@ -36,6 +36,26 @@ A disabled feature reports `disabled` and an unreadable store reports
 `unavailable`; neither is zero activity. The report itself is not persisted: it is
 derived from the source stores on every read.
 
+### Learning difficulty
+
+`post.learning.difficulty` reports current ladder rungs across `multiplication`,
+`powers`, `appliedNumeracy`, `mathLadders`, `cognitive`, and `morse` (additive
+under `version: 2`).
+
+`learning.difficulty.morse` summarizes the Morse Koch ladder as
+`{ status, level, maxLevel, levelSet }` from `data/meatspace/post-morse-progress.json`
+without reading per-item sent/guessed pairs, confusion matrices, character accuracy
+lists, or user settings:
+
+- **Fresh install**: `status: "ok"`, `level: 2`, `maxLevel: 41`, `levelSet: false`.
+- **Disabled**: when `topics.morse.enabled === false` or `morse.enabled === false`
+  in POST config, `status: "disabled"` while retaining the last known Koch level.
+- **Unavailable**: when `post-morse-progress.json` cannot be read or fails strict
+  validation, `status: "unavailable"` with `reason: "morse-progress-read-failed"`
+  (and `null` level fields) without failing other POST metrics. When
+  `post-config.json` itself cannot be read, `status: "unavailable"` carries
+  `reason: "post-config-read-failed"`.
+
 ### Outputs
 
 `outputs` (`server/services/portosMetrics/outputs.js`) says whether

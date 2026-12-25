@@ -3,6 +3,7 @@ import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import { loadBridgeSdk, validateBridgeSdkLock } from './bridgeSdk.js';
+import { OPTIONAL_RUNTIME_NAMES, validateOptionalRuntimeLock } from '../optionalRuntimes/npmRuntime.js';
 
 const temp = await vi.hoisted(async () => (await import('../../lib/mockPathsDataRoot.js')).createTempDataRoot('portos-optional-sdk-'));
 vi.mock('../../lib/paths.js', async importOriginal => {
@@ -16,14 +17,22 @@ vi.mock('../../lib/bufferedSpawn.js', async importOriginal => ({
 
 afterAll(() => rm(temp, { recursive: true, force: true }));
 
-it('accepts both shipped locks and refuses arbitrary tarballs and local links', async () => {
-  for (const type of ['telegram', 'whatsapp', 'signal-snapshot', 'remote-desktop', 'stitch']) {
+it('discovers every shipped runtime lock, matches registered runtimes, and refuses arbitrary tarballs and local links', async () => {
+  const runtimesDir = new URL('../../runtimes/', import.meta.url);
+  const discovered = (await readdir(runtimesDir, { withFileTypes: true }))
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort();
+  expect(discovered.length).toBeGreaterThan(0);
+  expect(discovered).toEqual([...OPTIONAL_RUNTIME_NAMES].sort());
+  expect(validateBridgeSdkLock).toBe(validateOptionalRuntimeLock);
+  for (const type of discovered) {
     const lock = JSON.parse(await readFile(new URL(`../../runtimes/${type}/package-lock.json`, import.meta.url), 'utf8'));
-    expect(() => validateBridgeSdkLock(lock)).not.toThrow();
+    expect(() => validateOptionalRuntimeLock(lock), `${type} lockfile should pass validation`).not.toThrow();
     lock.packages['node_modules/unscoped'] = { resolved: 'https://example.test/other.tgz', integrity: 'sha512-example' };
-    expect(() => validateBridgeSdkLock(lock)).toThrow('not pinned');
+    expect(() => validateOptionalRuntimeLock(lock), `${type} unpinned tarball should fail`).toThrow('not pinned');
   }
-  expect(() => validateBridgeSdkLock({ lockfileVersion: 3, packages: { '': {}, 'node_modules/linked': { link: true } } })).toThrow('not pinned');
+  expect(() => validateOptionalRuntimeLock({ lockfileVersion: 3, packages: { '': {}, 'node_modules/linked': { link: true } } })).toThrow('not pinned');
 });
 
 it('does no installation on import, coalesces pairing installs, and never publishes a failed install', async () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { INSTANCE_FEATURES_CHANGED } from '../../../constants/events.js';
@@ -31,9 +31,18 @@ describe('DailyPostWidget', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __resetInstanceFeatureCache();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
     mock.getInstanceFeatures.mockResolvedValue({
       features: [{ id: 'post', enabled: false }],
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it.each([
@@ -83,6 +92,7 @@ describe('DailyPostWidget', () => {
     expect(mock.getPostStats).not.toHaveBeenCalled();
     expect(mock.getPostConfig).not.toHaveBeenCalled();
     expect(mock.getPostRecommendations).not.toHaveBeenCalled();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
   });
 

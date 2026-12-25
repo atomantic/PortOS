@@ -17,8 +17,8 @@ import {
 import { synthBufferKey, synthClip } from './dawAudioEngine.js';
 
 const DRAG_SLOP_PX = 3;
-const EDGE = 'absolute inset-y-0 z-10 w-2 cursor-ew-resize touch-none bg-white/0 hover:bg-white/30 pointer-coarse:w-4';
-const FADE = 'absolute top-0 z-10 h-3 w-3 cursor-ew-resize touch-none rounded-sm border border-white/70 bg-port-bg pointer-coarse:h-5 pointer-coarse:w-5';
+const EDGE = 'absolute inset-y-0 z-10 w-2 cursor-ew-resize touch-none bg-transparent hover:bg-port-text/30 pointer-coarse:w-4';
+const FADE = 'absolute top-0 z-10 h-3 w-3 cursor-ew-resize touch-none rounded-sm border border-port-text/70 bg-port-bg pointer-coarse:h-5 pointer-coarse:w-5';
 
 const MAX_WAVE_PX = 8192;
 
@@ -130,6 +130,7 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
     // The clip buttons and the ruler are the keyboard path; a press on empty track space is a pointer shortcut for seeking.
     <div
       ref={(node) => { laneRef.current = node?.closest('[data-daw-lane]') ?? null; }}
+      data-daw-range-track=""
       className="relative h-20 shrink-0 bg-port-bg/60"
       style={{ width }}
       onPointerMove={move}
@@ -147,13 +148,13 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
             key={clip.id}
             data-clip-id={clip.id}
             // Isolated: the trim and fade handles of a clip scrolled under the lane header must not cover its buttons.
-            className={`isolate absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-black/30'} ${derived ? 'opacity-80' : ''}`}
+            className={`isolate absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-port-border'} ${derived ? 'opacity-80' : ''}`}
             style={{ left: clip.startSec * pxPerSec, width: Math.max(2, clip.durationSec * pxPerSec), backgroundColor: `color-mix(in srgb, ${color} 25%, transparent)` }}
           >
             <ClipWave clip={clip} source={source} pxPerSec={pxPerSec} color={color} />
             <FadeShape clip={clip} pxPerSec={pxPerSec} />
             {looped && Array.from({ length: Math.ceil(clip.durationSec / clipPassSeconds(clip)) - 1 }, (_, index) => (
-              <span key={index} aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-white/40"
+              <span key={index} aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-port-text/40"
                 style={{ left: (index + 1) * clipPassSeconds(clip) * pxPerSec }} />
             ))}
             {derived ? (

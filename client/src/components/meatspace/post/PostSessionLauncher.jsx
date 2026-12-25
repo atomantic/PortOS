@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { AlertTriangle, Play, Target, Trash2 } from '../../icons';
+import { Link } from '../../../lib/router/index.js';
+import { AlertTriangle, ArrowRight, GraduationCap, Play, Target, Trash2 } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
@@ -158,7 +159,7 @@ export default function PostSessionLauncher({
   const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState, learnDecksState);
   const {
     topicAllowed, allowedReviewReps, allEnabledDrills, enabledDomains, sessionEnabledDomains,
-    domainCount, hasSessionDrills, compositionExcludesAll,
+    domainCount, hasSessionDrills, compositionExcludesAll, showLearnSetup,
   } = drillCatalog;
   const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
   const oneDrillPick = startOne
@@ -593,6 +594,32 @@ export default function PostSessionLauncher({
             showConditions={showConditions}
             setShowConditions={setShowConditions}
           />
+          {/* Learn Cards cold-start setup strip — shown directly below Start
+              when Learn is enabled in session composition and zero decks are
+              confirmed, keeping starter-deck onboarding above the fold. */}
+          {showLearnSetup && (
+            <section
+              aria-label="Learn Cards setup"
+              className="bg-port-card border border-port-border rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <GraduationCap size={16} className="text-teal-400 shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-medium text-port-text">Learn Cards</h3>
+                </div>
+                <p className="text-xs text-port-text-muted">
+                  No decks yet. Pick a starter deck or add custom cards to start spaced recall.
+                </p>
+              </div>
+              <Link
+                to="/post/learn"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-port-accent hover:underline shrink-0"
+              >
+                Set up Learn Cards
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </section>
+          )}
           <PostAnalyticsSection
             today={today}
             recentSessions={recentSessions}

@@ -34,9 +34,17 @@ const show = (initialEntries = ['/']) => render(<MemoryRouter initialEntries={in
 beforeEach(() => {
   vi.clearAllMocks();
   __resetActionQueue();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
   mock.getReviewQueue.mockResolvedValue(envelope());
 });
-afterEach(cleanup);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  cleanup();
+});
 
 describe('canonical action previews', () => {
   it('shows software updates as required actions in the hub and notification bell', async () => {

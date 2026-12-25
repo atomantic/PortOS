@@ -21,6 +21,7 @@ const RUNTIMES = {
   stitch: { label: 'Stitch CLI', group: 'optional-runtimes' },
   'vivix-live': { label: 'Vivix live avatar player', group: 'optional-runtimes' },
 };
+export const OPTIONAL_RUNTIME_NAMES = Object.freeze(Object.keys(RUNTIMES));
 // The SDK stub is source data here. It becomes executable only in the
 // staged project with its own lock and node_modules, not in this checkout.
 const SDK_ENTRY = 'sdk.mjs';

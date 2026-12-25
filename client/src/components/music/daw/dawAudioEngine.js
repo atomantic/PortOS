@@ -178,6 +178,7 @@ export function createDawEngine({
   let anchors = [];
   let currentPass = null;
   let loopCount = 0;
+  let auditionLoop = null;
   let timer = null;
   let releaseOutput = null;
   let masterTrim = 1;
@@ -430,7 +431,7 @@ export function createDawEngine({
   };
 
   const loopRange = () => {
-    const range = session?.loopRange;
+    const range = auditionLoop ?? session?.loopRange;
     return range && range.endSec > range.startSec ? range : null;
   };
 
@@ -445,8 +446,9 @@ export function createDawEngine({
   };
 
   /** Play one pass from `from`, landing at audio time `at`, and arrange what follows it. */
-  const playPass = (from, at) => {
-    const range = loopRange();
+  const playPass = (from, at, continueLinearly = false) => {
+    if (auditionLoop && (from < auditionLoop.startSec || from >= auditionLoop.endSec)) from = auditionLoop.startSec;
+    const range = continueLinearly ? null : loopRange();
     const looping = range && from >= range.startSec && from < range.endSec;
     const until = looping ? range.endSec : totalSeconds();
     if (from >= until) {
@@ -479,16 +481,20 @@ export function createDawEngine({
     return anchor ? anchor.position + Math.max(0, now - anchor.time) : held;
   };
 
+  const rescheduleFrom = (from, at, continueLinearly = false) => {
+    clearTimers();
+    stopVoices();
+    anchors = [];
+    setState('playing');
+    playPass(from, at, continueLinearly);
+  };
+
   const playFrom = async (from) => {
     ensureContext();
     syncMix();
     releaseOutput ??= acquireAudioSession('playback');
     await resumeAudioContext(context);
-    clearTimers();
-    stopVoices();
-    anchors = [];
-    setState('playing');
-    playPass(from, context.currentTime + START_LEAD_SEC);
+    rescheduleFrom(from, context.currentTime + START_LEAD_SEC);
   };
 
   const halt = (next) => {
@@ -508,6 +514,18 @@ export function createDawEngine({
       key = scheduleKey(next);
       syncMix();
       if (state === 'playing' && key !== previousKey) void playFrom(position());
+    },
+    setAuditionLoop(range) {
+      const next = range?.endSec > range?.startSec ? range : null;
+      if (next?.startSec === auditionLoop?.startSec && next?.endSec === auditionLoop?.endSec) return;
+      const from = position();
+      auditionLoop = next;
+      if (state === 'playing') {
+        if (anchors.length > 1 && anchors.at(-1).time > context.currentTime) loopCount -= 1;
+        rescheduleFrom(from, context.currentTime, next === null);
+      } else if (next && (from < next.startSec || from >= next.endSec)) {
+        held = next.startSec;
+      }
     },
     setBuffer(bufferKey, buffer) {
       if (buffer) buffers.set(bufferKey, buffer);

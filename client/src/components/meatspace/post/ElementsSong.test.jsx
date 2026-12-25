@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import ElementsSong, { elementMasteryProgress, recommendedElementsMode } from './ElementsSong';
+import ElementsSong, { elementMasteryProgress, recommendedElementsMode, selectElementFlashDeck } from './ElementsSong';
 
 // The Flash Cards study mode (issue #2480) is a flip-to-reveal study surface —
 // distinct from the Element Flash recall test — self-ratings are exposure, not
@@ -396,6 +396,106 @@ it('samples beyond the first fifteen equally weak elements before building the q
   expect(seen).toContain('E15');
   expect(new Set(seen).size).toBe(15);
   expect(screen.getByText('Element Flash Complete')).toBeInTheDocument();
+});
+
+describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => {
+  const buildElementMap = (count) => Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [`E${i}`, { name: `Example Element ${i}`, atomicNumber: i + 1 }]),
+  );
+
+  it('reserves 3 of 15 cards (20%) for mastered elements ordered by oldest lastPracticed and prioritizes >=24h units', () => {
+    const now = new Date('2026-07-10T12:00:00.000Z');
+    const elementMap = buildElementMap(25);
+    const mastery = {
+      elements: {
+        // 5 mastered elements with varying ages (E0-E2 are >=24h old; E3-E4 are <24h old).
+        E0: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-07-01T00:00:00.000Z', lastPracticed: '2026-07-05T00:00:00.000Z' },
+        E1: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-07-02T00:00:00.000Z' }, // falls back to masteredAt
+        E2: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-07-03T00:00:00.000Z', lastPracticed: '2026-07-04T00:00:00.000Z' },
+        E3: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-07-01T00:00:00.000Z', lastPracticed: '2026-07-10T06:00:00.000Z' },
+        E4: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-07-10T08:00:00.000Z', lastPracticed: '2026-07-10T08:00:00.000Z' },
+        // Some partially practiced unmastered elements.
+        E5: { correct: 1, attempts: 2, recent: [1, 0] },
+      },
+    };
+
+    const deck = selectElementFlashDeck(elementMap, mastery, 15, now);
+    expect(deck).toHaveLength(15);
+    const symbols = deck.map(([sym]) => sym);
+    const masteredPicked = symbols.filter(sym => ['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
+    const unmasteredPicked = symbols.filter(sym => !['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
+
+    expect(unmasteredPicked).toHaveLength(12);
+    // Exact oldest-first order among the 3 mastered slots: E1 (July 2 masteredAt), E2 (July 4), E0 (July 5).
+    expect(masteredPicked).toEqual(['E1', 'E2', 'E0']);
+  });
+
+  it('falls back cleanly when no elements are mastered or when all elements are mastered', () => {
+    const now = new Date('2026-07-10T12:00:00.000Z');
+    const elementMap = buildElementMap(20);
+
+    const noMastered = selectElementFlashDeck(elementMap, { elements: {} }, 15, now);
+    expect(noMastered).toHaveLength(15);
+    expect(new Set(noMastered.map(([sym]) => sym)).size).toBe(15);
+
+    const allMasteredElements = Object.fromEntries(
+      Object.keys(elementMap).map((sym, i) => [
+        sym,
+        {
+          correct: 4,
+          attempts: 4,
+          recent: [1, 1, 1, 1],
+          masteredAt: `2026-07-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+          lastPracticed: `2026-07-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+        },
+      ]),
+    );
+    const allMastered = selectElementFlashDeck(elementMap, { elements: allMasteredElements }, 15, now);
+    expect(allMastered).toHaveLength(15);
+    expect(allMastered[0][0]).toBe('E0');
+  });
+
+  it('mixes 3 oldest-practiced mastered elements into ElementFlashMode 15-card deck', async () => {
+    const elementMap = buildElementMap(20);
+    const mastery = {
+      overallPct: 25,
+      chunks: {},
+      elements: {
+        E0: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z', lastPracticed: '2026-06-01T00:00:00.000Z' },
+        E1: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-02T00:00:00.000Z', lastPracticed: '2026-06-02T00:00:00.000Z' },
+        E2: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-03T00:00:00.000Z', lastPracticed: '2026-06-03T00:00:00.000Z' },
+        E3: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-04T00:00:00.000Z', lastPracticed: new Date().toISOString() },
+        E4: { correct: 4, attempts: 4, recent: [1, 1, 1, 1], masteredAt: '2026-06-05T00:00:00.000Z', lastPracticed: new Date().toISOString() },
+      },
+    };
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      render(
+        <ElementsSong
+          item={{ ...item, content: { ...item.content, elementMap }, mastery }}
+          mode="element-flash"
+          onBack={() => {}}
+        />,
+      );
+      await settle();
+
+      const seen = [];
+      for (let i = 0; i < 15; i++) {
+        const prompt = screen.getByText('What element?').previousElementSibling.textContent;
+        const symbol = prompt.split(' ')[0];
+        seen.push(symbol);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: elementMap[symbol].name } });
+        fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      }
+
+      const masteredSeen = seen.filter(sym => ['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
+      expect(seen).toHaveLength(15);
+      expect(masteredSeen.sort()).toEqual(['E0', 'E1', 'E2']);
+    } finally {
+      random.mockRestore();
+    }
+  });
 });
 
 describe('ElementsSong answer verdict accessibility', () => {

@@ -78,7 +78,7 @@ function LoopControls({ session, seconds, engine, onEdit }) {
           {barSelect('First bar', first, setFirst)}<span aria-hidden="true">–</span>{barSelect('Last bar', last, setLast)}
         </span>
       )}
-      <button type="button" className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-gray-300 hover:border-port-accent pointer-coarse:min-h-11"
+      <button type="button" className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-port-text-muted hover:border-port-accent pointer-coarse:min-h-11"
         aria-label={range ? 'Clear loop' : undefined} title={range ? undefined : `Loop ${LOOP_BARS} bars from the playhead`}
         onClick={range ? () => setLoop(null) : loopFromPlayhead}>
         {range && <X className="h-3 w-3" />} Loop
@@ -87,7 +87,7 @@ function LoopControls({ session, seconds, engine, onEdit }) {
   );
 }
 
-function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
+function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop, auditionLoop }) {
   const [drag, setDrag] = useState(null); // { from, to, moved }
   // The song moves without re-rendering, so the value is read again when the ruler takes focus.
   const [, refresh] = useReducer((count) => count + 1, 0);
@@ -142,6 +142,10 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
       {loop && (
         <span aria-hidden="true" data-loop className="absolute inset-y-0 bg-port-accent/30"
           style={{ left: loop.startSec * pxPerSec, width: (loop.endSec - loop.startSec) * pxPerSec }} />
+      )}
+      {auditionLoop && (
+        <span aria-hidden="true" data-audition-loop className="pointer-events-none absolute bottom-0 h-1.5 border-t border-dashed border-port-accent bg-port-accent/15"
+          style={{ left: auditionLoop.startSec * pxPerSec, width: (auditionLoop.endSec - auditionLoop.startSec) * pxPerSec }} />
       )}
       {Array.from({ length: Math.ceil(bars / labelEvery) }, (_, index) => index * labelEvery).map((at) => (
         <span key={at} aria-hidden="true" className="absolute top-0 h-full border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-port-text"
@@ -318,13 +322,78 @@ function AutomationBusRow({
   );
 }
 
+function timeRangeAt(event, drag, session, snap, seconds, pxPerSec) {
+  const lanes = [...event.currentTarget.querySelectorAll('[data-daw-lane-id]')];
+  const first = lanes.findIndex((node) => node.dataset.dawLaneId === drag.laneId);
+  const hit = lanes.findIndex((node) => event.clientY < node.getBoundingClientRect().bottom);
+  const last = hit < 0 ? lanes.length - 1 : hit;
+  const x = drag.track.getBoundingClientRect().left;
+  const at = (clientX) => Math.min(seconds, snapSeconds(Math.min(seconds, (clientX - x) / pxPerSec), session, event.altKey ? 'off' : snap));
+  const a = at(x + drag.fromSec * pxPerSec);
+  const b = at(event.clientX);
+  if (first < 0 || a === b) return null;
+  return {
+    laneIds: lanes.slice(Math.min(first, last), Math.max(first, last) + 1).map((node) => node.dataset.dawLaneId),
+    startSec: Math.min(a, b),
+    endSec: Math.max(a, b),
+  };
+}
+
+function TimeRangeTint({ range, laneId, pxPerSec }) {
+  if (!range?.laneIds.includes(laneId)) return null;
+  return (
+    <span aria-hidden="true" data-time-selection className="pointer-events-none absolute inset-y-0 z-[1] border-x border-port-accent/70 bg-port-accent/20"
+      style={{ left: `calc(${HEADER_WIDTH_REM}rem + ${range.startSec * pxPerSec}px)`, width: (range.endSec - range.startSec) * pxPerSec }} />
+  );
+}
+
 export default function DawTimeline({
   session, seconds, sources, live = null, engine, playing, positionRevision, pxPerSec, snap,
   selection, onSelect, onOpenCode = null, onEdit, onSeek, footer = null, flush = false,
   follow = false, onFollowChange = null, onPxPerSecChange = null, scrollContainerRef = null,
-  automationMode = false,
+  automationMode = false, timeSelection = null, onTimeSelection = null, auditionLoop = null,
 }) {
   const width = seconds * pxPerSec;
+  const rangeDrag = useRef(null);
+  const [rangePreview, setRangePreview] = useState(null);
+  const displayedRange = rangePreview ?? timeSelection;
+  const beginRange = (event) => {
+    if (!onTimeSelection || event.button !== 0 || rangeDrag.current) return;
+    const track = event.target.closest('[data-daw-range-track]');
+    const laneId = track?.closest('[data-daw-lane-id]')?.dataset.dawLaneId;
+    const empty = track === event.target;
+    const clipId = event.target.closest('[data-clip-id]')?.dataset.clipId;
+    if (!laneId || (!empty && !(event.shiftKey && clipId))) return;
+    rangeDrag.current = {
+      track, laneId, clipId, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      fromSec: (event.clientX - track.getBoundingClientRect().left) / pxPerSec,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
+  };
+  const rangeMoved = (event, drag) => Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= DRAG_SLOP_PX;
+  const moveRange = (event) => {
+    const drag = rangeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setRangePreview(rangeMoved(event, drag) ? timeRangeAt(event, drag, session, snap, seconds, pxPerSec) : null);
+  };
+  const cancelRange = () => {
+    rangeDrag.current = null;
+    setRangePreview(null);
+  };
+  const endRange = (event) => {
+    const drag = rangeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    cancelRange();
+    if (rangeMoved(event, drag)) {
+      const range = timeRangeAt(event, drag, session, snap, seconds, pxPerSec);
+      if (range) onTimeSelection(range);
+    } else {
+      onSelect({ laneId: drag.laneId, clipId: drag.clipId ?? null, synthTrack: drag.track.dataset.dawRangeTrack || null });
+      if (!drag.clipId) onSeek(Math.max(0, drag.fromSec));
+    }
+  };
   const [targetsByOwner, setTargetsByOwner] = useState({});
   const targetFor = (ownerKey) => targetsByOwner[ownerKey] ?? 'gainDb';
   const setTargetFor = (ownerKey, nextTarget) => setTargetsByOwner((prev) => ({ ...prev, [ownerKey]: nextTarget }));
@@ -392,6 +461,11 @@ export default function DawTimeline({
       aria-label="Timeline"
       className={flush ? 'min-w-0 min-h-full overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card'}
       data-daw-timeline
+      onPointerDownCapture={beginRange}
+      onPointerMoveCapture={moveRange}
+      onPointerUpCapture={endRange}
+      onPointerCancel={cancelRange}
+      onLostPointerCapture={cancelRange}
       // The lane headers cover the left edge and the ruler covers the top: without this, focus on a clip or lyric line under them scrolls nothing.
       style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem`, scrollPaddingTop: '3rem' }}
       onScroll={(event) => {
@@ -411,7 +485,7 @@ export default function DawTimeline({
             <span className="text-[10px] uppercase tracking-wider text-port-text-muted">Bars</span>
             <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
           </div>
-          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek}
+          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek} auditionLoop={auditionLoop}
             onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
         </div>
         {session.lanes.length === 0 ? (
@@ -426,7 +500,7 @@ export default function DawTimeline({
             const synthSource = sources[synthBufferKey(lane.id)];
             const allTrackNames = synthScore.tracks.map((track) => track.name);
             return (
-              <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={INSET_RING}>
+              <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane data-daw-lane-id={lane.id} className={`relative ${INSET_RING}`}>
                 <SynthGroupHeader
                   lane={lane}
                   score={synthScore}
@@ -452,6 +526,7 @@ export default function DawTimeline({
                     onToggleEnabled={(enabled) => onEdit((current) => mapLane(current, lane.id, (item) => setAutomationEnabled(item, targetFor(`lane:${lane.id}`), enabled)))}
                   />
                 )}
+                <TimeRangeTint range={displayedRange} laneId={lane.id} pxPerSec={pxPerSec} />
                 {synthScore.tracks.map((track, trackIndex) => (
                   <DawSynthTrackRow
                     key={track.name}
@@ -478,7 +553,7 @@ export default function DawTimeline({
           const laneColor = lane.color || studioColor(index);
           const laneTarget = targetFor(`lane:${lane.id}`);
           return (
-            <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={`flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
+            <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane data-daw-lane-id={lane.id} className={`relative flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader
                   lane={lane} color={laneColor} engine={engine} playing={playing} groups={session.groups}
@@ -488,6 +563,7 @@ export default function DawTimeline({
                   onAutomationTargetChange={(next) => setTargetFor(`lane:${lane.id}`, next)}
                 />
               </div>
+              <TimeRangeTint range={displayedRange} laneId={lane.id} pxPerSec={pxPerSec} />
               <div className="relative shrink-0" style={{ width }}>
                 <DawClipTrack
                   lane={lane} color={laneColor} session={session} sources={sources} width={width}
