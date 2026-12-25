@@ -7,6 +7,8 @@ import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
 import ColorSwatch from './ColorSwatch';
+import MusicLearnStaff from './MusicLearnStaff';
+import { musicLearnCard } from './musicLearnCard';
 
 // Answer-input copy for the drill types that need their own wording. Types not
 // listed here (including every text/memory drill) take the default.
@@ -22,7 +24,7 @@ function PowersLesson({ prompt }) {
   return (
     <div className="mt-3 w-full max-w-md rounded-lg border border-port-accent/30 bg-port-bg p-3 text-left">
       <div className="mb-2 text-xs font-semibold text-port-accent">{breakdown.label}</div>
-      <ol className="space-y-1 text-sm font-mono text-gray-300">
+      <ol className="space-y-1 text-sm font-mono text-port-text">
         {breakdown.steps.map((step, index) => <li key={`${step}-${index}`}>{step}</li>)}
       </ol>
     </div>
@@ -32,7 +34,7 @@ function PowersLesson({ prompt }) {
 function AppliedNumeracyLesson({ method }) {
   if (!method) return null;
   return (
-    <div className="mt-3 w-full max-w-md rounded-lg border border-port-accent/30 bg-port-bg p-3 text-left text-sm text-gray-300">
+    <div className="mt-3 w-full max-w-md rounded-lg border border-port-accent/30 bg-port-bg p-3 text-left text-sm text-port-text">
       <div className="mb-1 text-xs font-semibold text-port-accent">Shortest method</div>
       {method}
     </div>
@@ -164,7 +166,7 @@ export default function PostDrillRunner({ session }) {
   if (state === 'loading') {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-gray-400">Loading drill...</div>
+        <div className="text-port-text-muted">Loading drill...</div>
       </div>
     );
   }
@@ -175,6 +177,7 @@ export default function PostDrillRunner({ session }) {
   // so the explicit extra check this used to need is gone.
   const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
   const isTextDrill = isLearnDrill || MEMORY_DRILL_TYPES.includes(currentDrill.type);
+  const music = isLearnDrill ? musicLearnCard(lastAnswer || question) : null;
   // Card text can be a sentence, so it wraps at a reading size instead of the
   // display size a sum or a single word gets.
   const promptClass = isLearnDrill ? 'text-xl font-semibold break-words whitespace-pre-wrap' : 'text-4xl font-mono font-bold';
@@ -196,15 +199,16 @@ export default function PostDrillRunner({ session }) {
     const structuredCorrect = structuredAnswers?.filter(answer => answer.correct).length;
     return (
       <div className="max-w-lg mx-auto space-y-6">
-        <div className="flex items-center justify-between text-sm text-gray-400">
+        <div className="flex items-center justify-between text-sm text-port-text-muted">
           <span className={isTraining ? 'text-port-accent-2' : ''}>{DRILL_LABELS[currentDrill.type] || currentDrill.type}{isTraining && ' — Training'}</span>
           <span>Drill {currentDrillIndex + 1} of {drillCount}</span>
         </div>
 
         {/* Focus lands here on submit (a non-button, so the still-down Enter cannot activate Next) and the polite region announces the verdict. */}
         <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="text-center py-8 outline-none">
-          <div className={`${isLearnDrill ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-gray-400 mb-4`}>{lastAnswer.prompt}</div>
+          <div className={`${isLearnDrill ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-port-text-muted mb-4`}>{lastAnswer.prompt}</div>
           {lastAnswer.color && <ColorSwatch color={lastAnswer.color} className="mb-4 h-24 w-48" />}
+          <MusicLearnStaff staff={music?.staff} />
           {lastAnswer.correct ? (
             <div className="flex flex-col items-center gap-2">
               <CheckCircle size={48} className="text-port-success" />
@@ -213,7 +217,7 @@ export default function PostDrillRunner({ session }) {
                   {structuredAnswers.map(answer => <div key={answer.index}>{answer.value}</div>)}
                 </div>
               ) : <div className={`${answerClass} text-port-success`}>{lastAnswer.answered}</div>}
-              <div className="text-sm text-gray-400">
+              <div className="text-sm text-port-text-muted">
                 {structuredAnswers ? `${structuredCorrect} of ${structuredAnswers.length} blanks correct` : 'Correct'}
               </div>
             </div>
@@ -232,13 +236,13 @@ export default function PostDrillRunner({ session }) {
               ) : lastAnswer.answered != null ? (
                 <div className={`${isLearnDrill ? 'max-w-full text-lg break-words' : 'text-2xl font-mono'} text-port-error line-through`}>{lastAnswer.answered}</div>
               ) : (
-                <div className="text-sm text-gray-500">Skipped</div>
+                <div className="text-sm text-port-text-muted">Skipped</div>
               )}
               {structuredAnswers ? (
-                <div className="text-sm text-gray-400">{structuredCorrect} of {structuredAnswers.length} blanks correct</div>
+                <div className="text-sm text-port-text-muted">{structuredCorrect} of {structuredAnswers.length} blanks correct</div>
               ) : (
                 <>
-                  <div className="text-sm text-gray-400">Expected</div>
+                  <div className="text-sm text-port-text-muted">Expected</div>
                   <div className={`${answerClass} text-port-success`}>{lastAnswer.expected}</div>
                   {isEstimation && <EstimationPrecision tolerancePct={currentDrill.config?.tolerancePct} />}
                 </>
@@ -246,7 +250,7 @@ export default function PostDrillRunner({ session }) {
               <PowersLesson prompt={lastAnswer.prompt} />
               {/* Hint: break down the calculation */}
               {!isLearnDrill && lastAnswer.prompt && powersBreakdownFromPrompt(lastAnswer.prompt)?.fallback !== false && (
-                <div className="text-xs text-gray-500 mt-2 bg-port-bg border border-port-border rounded px-3 py-2">
+                <div className="text-xs text-port-text-muted mt-2 bg-port-bg border border-port-border rounded px-3 py-2">
                   {formatHint(lastAnswer.prompt, lastAnswer.expected)}
                 </div>
               )}
@@ -263,7 +267,7 @@ export default function PostDrillRunner({ session }) {
         </button>
 
         <div className="space-y-1">
-          <div className="flex justify-between text-xs text-gray-500">
+          <div className="flex justify-between text-xs text-port-text-muted">
             <span>Question {currentQuestionIndex + 1} of {totalQuestions}</span>
             <span>{Math.round(progressPct)}%</span>
           </div>
@@ -282,7 +286,7 @@ export default function PostDrillRunner({ session }) {
   return (
     <div className="max-w-lg mx-auto space-y-6">
       {/* Drill header */}
-      <div className="flex items-center justify-between text-sm text-gray-400">
+      <div className="flex items-center justify-between text-sm text-port-text-muted">
         <span className={isTraining ? 'text-port-accent-2' : ''}>
           {DRILL_LABELS[currentDrill.type] || currentDrill.type}
           {currentDrill.progression && (
@@ -307,7 +311,7 @@ export default function PostDrillRunner({ session }) {
             size="md"
             duration={100}
           />
-          <div className="text-center text-sm text-gray-500">
+          <div className="text-center text-sm text-port-text-muted">
             {Math.ceil(timeLeft / 1000)}s remaining
           </div>
         </>
@@ -316,27 +320,37 @@ export default function PostDrillRunner({ session }) {
       {/* Question */}
       <div className="text-center py-8">
         {question?.promptLabel && (
-          <div className="text-sm text-gray-500 mb-2">{question.promptLabel}</div>
+          <div className="text-sm text-port-text-muted mb-2">{question.promptLabel}</div>
         )}
-        <div className={`${promptClass} text-white`}>
+        <div className={`${promptClass} text-port-text`}>
           {question?.prompt}
         </div>
         {question?.color && <ColorSwatch color={question.color} className="mt-4 h-32 w-64 max-w-full" />}
+        <MusicLearnStaff staff={music?.staff} />
         {isEstimation && (
-          <EstimationPrecision tolerancePct={currentDrill.config?.tolerancePct} className="mt-3 text-sm text-gray-400" />
+          <EstimationPrecision tolerancePct={currentDrill.config?.tolerancePct} className="mt-3 text-sm text-port-text-muted" />
         )}
       </div>
 
       {/* Input */}
+      {music ? (
+        <div aria-label="Choose an answer" role="group" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {music.choices.map(choice => (
+            <button key={choice} type="button" onClick={() => { submitAnswer(choice); clearAnswer(); }} className="port-btn port-btn-secondary min-h-12 whitespace-normal break-words">
+              {choice}
+            </button>
+          ))}
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="space-y-3">
         {isFillBlankQuestion ? (
           <div className="space-y-3">
-            <div className="text-sm text-gray-400">Fill every blank. Partial recall earns partial credit.</div>
+            <div className="text-sm text-port-text-muted">Fill every blank. Partial recall earns partial credit.</div>
             {question.answers.map((answer, index) => {
               const inputId = `post-blank-${currentDrillIndex}-${currentQuestionIndex}-${answer.index}`;
               return (
                 <div key={answer.index}>
-                  <label htmlFor={inputId} className="block text-xs text-gray-500 mb-1">Blank {index + 1}</label>
+                  <label htmlFor={inputId} className="block text-xs text-port-text-muted mb-1">Blank {index + 1}</label>
                   <input
                     id={inputId}
                     ref={index === 0 ? inputRef : undefined}
@@ -345,7 +359,7 @@ export default function PostDrillRunner({ session }) {
                     onChange={e => setBlankValues(prev => ({ ...prev, [answer.index]: e.target.value }))}
                     placeholder={`Answer for blank ${index + 1}`}
                     autoFocus={index === 0}
-                    className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-white text-center placeholder-gray-600 focus:border-port-accent focus:outline-none"
+                    className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-port-text text-center placeholder-port-text-muted focus:border-port-accent focus:outline-none"
                   />
                 </div>
               );
@@ -363,7 +377,7 @@ export default function PostDrillRunner({ session }) {
             autoComplete="off"
             {...(isLearnDrill ? { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})}
             autoFocus
-            className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-white text-center placeholder-gray-600 focus:border-port-accent focus:outline-none"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-port-text text-center placeholder-port-text-muted focus:border-port-accent focus:outline-none"
           />
         )}
         <button
@@ -376,12 +390,13 @@ export default function PostDrillRunner({ session }) {
           Enter
         </button>
       </form>
+      )}
 
       {/* Skip */}
       <div className="text-center">
         <button
           onClick={() => { skipQuestion(); clearAnswer(); }}
-          className={`text-sm text-gray-500 hover:text-gray-300 transition-colors ${isLearnDrill ? 'min-h-11 px-4' : ''}`}
+          className={`text-sm text-port-text-muted hover:text-port-text transition-colors ${isLearnDrill ? 'min-h-11 px-4' : ''}`}
         >
           {isLearnDrill ? 'Show the answer' : 'Skip'}
         </button>
@@ -389,7 +404,7 @@ export default function PostDrillRunner({ session }) {
 
       {/* Progress bar */}
       <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500">
+        <div className="flex justify-between text-xs text-port-text-muted">
           <span>Question {currentQuestionIndex + 1} of {totalQuestions}</span>
           <span>{Math.round(progressPct)}%</span>
         </div>

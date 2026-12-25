@@ -257,3 +257,23 @@ describe('PostDrillRunner Learn cards', () => {
     expect(screen.getByRole('img', { name: 'Color #008080' })).toBeInTheDocument();
   });
 });
+
+describe('Music Learn recognition drills', () => {
+  it('renders a chord on the staff, offers four choices and submits through normal scoring', () => {
+    const submitAnswer = vi.fn();
+    const session = {
+      currentDrill: { type: 'learn-cards', selfPaced: true, questions: [{ prompt: 'Chord quality, root first: E G B', expected: 'minor', cardId: 'card-1' }] },
+      currentQuestionIndex: 0, currentDrillIndex: 0, drillCount: 1, state: 'drilling',
+      isTraining: true, lastAnswer: null, submitAnswer, skipQuestion: vi.fn(), acknowledgeAnswer: vi.fn(),
+    };
+    const { rerender } = render(<PostDrillRunner session={session} />);
+    expect(screen.getByRole('img', { name: 'Treble staff, E, G, B' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Choose an answer' }).querySelectorAll('button')).toHaveLength(4);
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'minor', exact: true }));
+    expect(submitAnswer).toHaveBeenCalledWith('minor');
+    rerender(<PostDrillRunner session={{ ...session, lastAnswer: { prompt: 'Chord quality, root first: E G B', answered: 'minor', expected: 'minor', correct: true } }} />);
+    expect(screen.getByRole('img', { name: 'Treble staff, E, G, B' })).toBeInTheDocument();
+    expect(screen.getByText('Correct')).toBeInTheDocument();
+  });
+});
