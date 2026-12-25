@@ -253,6 +253,83 @@ describe('PostLlmDrillRunner — training-mode scoring path', () => {
     expect(onComplete).not.toHaveBeenCalled();
     expect(screen.getByText('Retry scoring')).toBeInTheDocument();
   });
+
+  it('renders invalidItems and duplicateItems metadata on the training verdict overlay', async () => {
+    const scored = scoredResult(60, 'Mixed list', { items: ['firehouse', 'firehouse', 'xyz'] });
+    scored.evaluation.scores[0].invalidItems = ['xyz'];
+    scored.evaluation.scores[0].duplicateItems = ['firehouse'];
+    scored.evaluation.scores[0].validCount = 1;
+    scorePostLlmDrill.mockResolvedValue(scored);
+
+    render(
+      <PostLlmDrillRunner
+        drill={{ type: 'compound-chain', challenges: [{ rootWord: 'fire', position: 'prefix', minExpected: 1 }] }}
+        timeLimitSec={60}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={noop}
+        isTraining
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/other half/i), { target: { value: 'firehouse' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByText(/Done — Submit 1 compound\b/));
+
+    expect(await screen.findByText('Invalid: xyz')).toBeInTheDocument();
+    expect(screen.getByText('Duplicates: firehouse')).toBeInTheDocument();
+    expect(screen.queryByText(/Valid items:/)).toBeNull();
+  });
+});
+
+describe('PostLlmDrillRunner — shared list-builder deduplication and chip removal', () => {
+  it('deduplicates case-insensitively and removes chips in VerbalFluencyUI and AlternativeUsesUI', () => {
+    const { unmount } = render(
+      <PostLlmDrillRunner
+        drill={{ type: 'verbal-fluency', categories: [{ category: 'Animals', minExpected: 3 }] }}
+        timeLimitSec={60}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={noop}
+        isTraining={false}
+      />
+    );
+
+    const input = screen.getByLabelText('Next item');
+    fireEvent.change(input, { target: { value: 'Tiger' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.change(input, { target: { value: 'tiger' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.change(input, { target: { value: 'Bear' } });
+    fireEvent.click(screen.getByText('Add'));
+
+    expect(screen.getByText('Items (2)')).toBeInTheDocument();
+    expect(screen.getByText('Done — Submit 2 items')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByText('×')[0]);
+    expect(screen.getByText('Items (1)')).toBeInTheDocument();
+    expect(screen.queryByText('Tiger')).toBeNull();
+    expect(screen.getByText('Bear')).toBeInTheDocument();
+
+    unmount();
+
+    render(
+      <PostLlmDrillRunner
+        drill={{ type: 'alternative-uses', objects: [{ object: 'Brick', commonUse: 'Building' }] }}
+        timeLimitSec={60}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={noop}
+        isTraining={false}
+      />
+    );
+
+    const useInput = screen.getByLabelText('Next creative use');
+    fireEvent.change(useInput, { target: { value: 'Doorstop' } });
+    fireEvent.click(screen.getByText('Add'));
+    expect(screen.getByText('Uses (1)')).toBeInTheDocument();
+    expect(screen.getByText('Done — Submit 1 use')).toBeInTheDocument();
+  });
 });
 
 describe('combineTrainingScoreResults', () => {

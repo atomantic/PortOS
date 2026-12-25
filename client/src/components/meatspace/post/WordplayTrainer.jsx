@@ -1,6 +1,6 @@
 import ListLoadError from '../../ui/ListLoadError';
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { ArrowLeft, Link, Puzzle, BookOpen, Shuffle, CheckCircle, XCircle, ChevronRight, Sparkles } from '../../icons';
+import { ArrowLeft, Link, Puzzle, BookOpen, Shuffle, ChevronRight, Sparkles } from '../../icons';
 import {
   generatePostDrill,
   getPostDrillCacheStatus,
@@ -15,7 +15,15 @@ import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import Modal from '../../ui/Modal';
 import toast from '../../ui/Toast';
-import { AILoadingIndicator, MissedExamplesDisplay, CompoundChainUI, BridgeWordUI, DoubleMeaningUI, IdiomTwistUI, ProgressBar, scoreWordplayResponse } from './WordplayDrillUI';
+import {
+  AILoadingIndicator,
+  DrillFeedbackOverlay,
+  ProgressBar,
+  WordplayDrillStage,
+  getWordplayPrompts,
+  scoreWordplayResponse,
+  useItemListHandlers,
+} from './WordplayDrillUI';
 import { countLlmCorrect, DRILL_DESCRIPTIONS, LLM_TRAINING_CORRECT_THRESHOLD } from './constants';
 import PostCompletionActions from './PostCompletionActions';
 import { startRetryableSave } from './completionSave';
@@ -218,7 +226,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   const [activeProviderId, setActiveProviderId] = useState(null);
   const [activeModel, setActiveModel] = useState(null);
 
-  const prompts = getPrompts(drill);
+  const prompts = getWordplayPrompts(drill);
   const totalPrompts = prompts.length;
   const currentPrompt = prompts[questionIndex];
 
@@ -439,20 +447,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     }
   }, [questionIndex, totalPrompts, results, selectedMode]);
 
-  function handleAddItem(e) {
-    e?.preventDefault();
-    const val = inputValue.trim();
-    if (!val) return;
-    if (!items.some(item => item.toLowerCase() === val.toLowerCase())) {
-      setItems(prev => [...prev, val]);
-    }
-    setInputValue('');
-    inputRef.current?.focus();
-  }
-
-  function handleRemoveItem(index) {
-    setItems(prev => prev.filter((_, i) => i !== index));
-  }
+  const { handleAddItem, handleRemoveItem } = useItemListHandlers({ items, setItems, inputValue, setInputValue, inputRef });
 
   // Mode selection screen
   if (!selectedMode) {
@@ -565,66 +560,21 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
 
   // Feedback overlay
   if (feedback && !feedback.complete) {
-    if (feedback.scoring) {
-      return (
-        <div ref={stageRef} role="group" aria-label="Scoring your answer" className="max-w-lg mx-auto space-y-6">
-          <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
-          <AILoadingIndicator
-            label="Evaluating your response..."
-            color={modeInfo?.color || 'text-purple-400'}
-          />
-        </div>
-      );
-    }
-
-    if (feedback.error) {
-      return (
-        <div ref={stageRef} role="group" aria-label="Scoring failed" className="max-w-lg mx-auto space-y-6">
-          <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
-          <div role="alert" className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
-            <XCircle size={40} className="mx-auto text-port-error" />
-            <p className="text-sm text-gray-200">Scoring failed: {feedback.error}</p>
-            <p className="text-xs text-gray-500">Your response is still here. Retry when the provider is available.</p>
-          </div>
-          <button
-            onClick={handleSubmit}
-            className="port-btn port-btn-primary w-full px-6 py-3"
-          >
-            Retry scoring
-          </button>
-        </div>
-      );
-    }
-
-    const fbScoreColor = (feedback.score || 0) >= 70 ? 'text-port-success' :
-      (feedback.score || 0) >= 40 ? 'text-port-warning' : 'text-port-error';
-    const FbIcon = (feedback.score || 0) >= 70 ? CheckCircle : XCircle;
-
     return (
-      <div className="max-w-lg mx-auto space-y-6">
-        <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
-        <div ref={stageRef} role="group" aria-label={`Score ${feedback.score} of 100. ${feedback.feedback || ''}`} className="text-center py-6">
-          <FbIcon size={40} className={fbScoreColor} />
-          <div className={`text-3xl font-mono font-bold mt-2 ${fbScoreColor}`}>{feedback.score}</div>
-        </div>
-        <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-2">
-          <p className="text-sm text-gray-300">{feedback.feedback}</p>
-          {feedback.validCount != null && (
-            <p className="text-xs text-gray-500">Valid items: {feedback.validCount}</p>
-          )}
-          {feedback.invalidItems?.length > 0 && (
-            <p role="status" className="text-xs text-port-error">Invalid: {feedback.invalidItems.join(', ')}</p>
-          )}
-          <MissedExamplesDisplay examples={feedback.missedExamples} />
-        </div>
-        <button
-          onClick={handleNext}
-          className={`w-full px-6 py-3 ${modeInfo?.bgColor?.replace('/20', '') || 'bg-purple-600'} hover:opacity-80 text-white font-medium rounded-lg transition-colors`}
-        >
-          {questionIndex + 1 >= totalPrompts ? 'See Results' : 'Next'}
-        </button>
-        <ProgressBar index={questionIndex} total={totalPrompts} />
-      </div>
+      <DrillFeedbackOverlay
+        feedback={feedback}
+        stageRef={stageRef}
+        header={<ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />}
+        loadingColor={modeInfo?.color || 'text-purple-400'}
+        errorHint="Your response is still here. Retry when the provider is available."
+        onRetry={handleSubmit}
+        retryButtonClassName="port-btn port-btn-primary w-full px-6 py-3"
+        onNext={handleNext}
+        nextButtonClassName={`w-full px-6 py-3 ${modeInfo?.bgColor?.replace('/20', '') || 'bg-purple-600'} hover:opacity-80 text-white font-medium rounded-lg transition-colors`}
+        nextLabel={questionIndex + 1 >= totalPrompts ? 'See Results' : 'Next'}
+        showValidCount
+        footer={<ProgressBar index={questionIndex} total={totalPrompts} />}
+      />
     );
   }
 
@@ -644,69 +594,21 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     <div className="max-w-lg mx-auto space-y-6">
       <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
 
-      {selectedMode === 'compound-chain' && (
-        <CompoundChainUI
-          challenge={currentPrompt}
-          items={items}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onAddItem={handleAddItem}
-          onRemoveItem={handleRemoveItem}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-        />
-      )}
-
-      {selectedMode === 'bridge-word' && (
-        <BridgeWordUI
-          puzzle={currentPrompt}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-        />
-      )}
-
-      {selectedMode === 'double-meaning' && (
-        <DoubleMeaningUI
-          challenge={currentPrompt}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-        />
-      )}
-
-      {selectedMode === 'idiom-twist' && (
-        <IdiomTwistUI
-          challenge={currentPrompt}
-          inputValue={inputValue}
-          setInputValue={setInputValue}
-          onSubmit={handleSubmit}
-          inputRef={inputRef}
-          questionIndex={questionIndex}
-          totalPrompts={totalPrompts}
-        />
-      )}
+      <WordplayDrillStage
+        drillType={selectedMode}
+        currentPrompt={currentPrompt}
+        items={items}
+        inputValue={inputValue}
+        setInputValue={setInputValue}
+        onAddItem={handleAddItem}
+        onRemoveItem={handleRemoveItem}
+        onSubmit={handleSubmit}
+        inputRef={inputRef}
+        questionIndex={questionIndex}
+        totalPrompts={totalPrompts}
+      />
     </div>
   );
-}
-
-function getPrompts(drill) {
-  if (!drill) return [];
-  switch (drill.type) {
-    case 'compound-chain': return drill.challenges || [];
-    case 'bridge-word': return drill.puzzles || [];
-    case 'double-meaning': return drill.challenges || [];
-    case 'idiom-twist': return drill.challenges || [];
-    default: return [];
-  }
 }
 
 function ModeHeader({ modeInfo, onBack }) {
