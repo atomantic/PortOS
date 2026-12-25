@@ -96,21 +96,60 @@ export async function collectMindWakeAudit(getPage, { cursor, maxPages = DEFAULT
   };
 }
 
-async function main(args) {
-  if (![1, 3].includes(args.length) || !/^\d+:[^\s]+$/.test(args[0])
-    || (args.length === 3 && (args[1] !== '--max-wakes' || !/^[1-9]\d*$/.test(args[2])))) {
-    throw new Error('Usage: node scripts/mind-wake-audit.js <previous-audit-cursor> [--max-wakes <count>]');
+const CURSOR_PATTERN = /^\d+:[^\s]+$/;
+const USAGE = 'Usage: node scripts/mind-wake-audit.js (<previous-audit-cursor> | --job <jobId>) [--max-wakes <count>]';
+
+export function parseAuditArgs(args) {
+  let cursor = null;
+  let jobId = null;
+  let maxWakes = null;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--job') {
+      const next = args[++i];
+      if (jobId !== null || !next || next.startsWith('-')) throw new Error(USAGE);
+      jobId = next;
+    } else if (arg === '--max-wakes') {
+      const next = args[++i];
+      if (maxWakes !== null || !next || !/^[1-9]\d*$/.test(next)) throw new Error(USAGE);
+      const parsed = Number(next);
+      if (!Number.isSafeInteger(parsed)) throw new Error('Max wakes must be a positive whole number.');
+      maxWakes = parsed;
+    } else if (arg.startsWith('-') || cursor !== null || !CURSOR_PATTERN.test(arg)) {
+      throw new Error(USAGE);
+    } else {
+      cursor = arg;
+    }
   }
-  const maxWakes = args.length === 3 ? Number(args[2]) : DEFAULT_MAX_WAKES;
-  if (!Number.isSafeInteger(maxWakes)) throw new Error('Max wakes must be a positive whole number.');
-  const { url, token } = await resolveCredentials();
+
+  if ((cursor === null) === (jobId === null)) throw new Error(USAGE);
+  return { cursor, jobId, maxWakes: maxWakes ?? DEFAULT_MAX_WAKES };
+}
+
+export async function readJobWakeCursor(get, jobId) {
+  const note = await get(`/api/cos/jobs/${encodeURIComponent(jobId)}/notepad/wake-cursor`);
+  if (typeof note?.value !== 'string' || !CURSOR_PATTERN.test(note.value)) {
+    throw new Error(`Job "${jobId}" notepad key "wake-cursor" is missing or malformed (expected <sequence>:<eventId>).`);
+  }
+  return note.value;
+}
+
+export async function runMindWakeAudit(args, deps = { resolveCredentials, requestApi }) {
+  const { cursor: positionalCursor, jobId, maxWakes } = parseAuditArgs(args);
+  const { url, token } = await deps.resolveCredentials();
   const headers = token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' };
   const get = async (path) => {
-    const response = await requestApi(`${url}${path}`, { method: 'GET', headers, timeoutMs: 20_000 });
-    if (response.status !== 200) throw new Error(`Mind evidence request returned HTTP ${response.status}.`);
+    const response = await deps.requestApi(`${url}${path}`, { method: 'GET', headers, timeoutMs: 20_000 });
+    if (response.status !== 200) throw new Error(`PortOS API request returned HTTP ${response.status} for ${path}.`);
     return JSON.parse(response.text);
   };
-  const result = await collectMindWakeAudit(cursor => get(`/api/cos/mind?limit=500&cursor=${encodeURIComponent(cursor)}`), { cursor: args[0], maxWakes });
+  const cursor = jobId ? await readJobWakeCursor(get, jobId) : positionalCursor;
+  return collectMindWakeAudit(pageCursor => get(`/api/cos/mind?limit=500&cursor=${encodeURIComponent(pageCursor)}`), { cursor, maxWakes });
+}
+
+async function main(args) {
+  const result = await runMindWakeAudit(args);
   console.log(JSON.stringify(result));
 }
 

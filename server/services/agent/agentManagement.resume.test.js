@@ -485,6 +485,65 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
     expect(replacement.metadata).not.toHaveProperty('workspacePath');
   });
 
+  it('inherits noCodeOutput and worktreeChangesExpected when replacing a missing report-only task (#26993)', async () => {
+    getAgentRecord.mockResolvedValue({
+      ...PAUSED_AGENT,
+      metadata: {
+        ...PAUSED_AGENT.metadata,
+        configClaimFlow: false,
+        taskType: 'internal',
+        taskDescription: 'Generate daily report',
+        taskApp: 'app-example',
+        worktreeChangesExpected: false,
+        noCodeOutput: true,
+      },
+    });
+    getTaskById.mockResolvedValue(null);
+
+    await resumeAgent('agent-paused-1');
+
+    const [replacement, taskType] = addTask.mock.calls[0];
+    expect(taskType).toBe('internal');
+    expect(replacement.metadata).toMatchObject({
+      worktreeChangesExpected: false,
+      noCodeOutput: true,
+      resumedFromAgentId: 'agent-paused-1',
+    });
+  });
+
+  it('does not overwrite an explicit task noCodeOutput or stamp it when agent metadata is unset/false (#26993)', async () => {
+    getAgentRecord.mockResolvedValue({
+      ...PAUSED_AGENT,
+      metadata: {
+        ...PAUSED_AGENT.metadata,
+        configClaimFlow: false,
+        noCodeOutput: false,
+      },
+    });
+    getTaskById.mockResolvedValue(null);
+
+    await resumeAgent('agent-paused-1');
+    expect(addTask.mock.calls[0][0].metadata).not.toHaveProperty('noCodeOutput');
+
+    addTask.mockClear();
+    getAgentRecord.mockResolvedValue({
+      ...PAUSED_AGENT,
+      metadata: {
+        ...PAUSED_AGENT.metadata,
+        configClaimFlow: false,
+        noCodeOutput: true,
+      },
+    });
+    getTaskById.mockResolvedValue({
+      ...PAUSED_TASK,
+      status: 'completed',
+      metadata: { ...PAUSED_TASK.metadata, noCodeOutput: false },
+    });
+
+    await resumeAgent('agent-paused-1');
+    expect(addTask.mock.calls[0][0].metadata.noCodeOutput).toBe(false);
+  });
+
   it('drops a reconcile assignment when the resume points at a different app', async () => {
     getTaskById.mockResolvedValue({
       ...PAUSED_TASK,

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   probeOpenAiModels: vi.fn(),
   preparePersistentMindContext: vi.fn(),
   readPersistentMindMemories: vi.fn(),
+  resolvePersistentMindPromptBudget: vi.fn(),
 }));
 
 vi.mock('../../lib/memoryStats.js', () => ({ getMemoryStats: mocks.getMemoryStats }));
@@ -21,6 +22,9 @@ vi.mock('../lmStudioManager.js', () => ({
 vi.mock('./persistentMindContext.js', () => ({
   preparePersistentMindContext: mocks.preparePersistentMindContext,
   readPersistentMindMemories: mocks.readPersistentMindMemories,
+}));
+vi.mock('./persistentMindPromptBudget.js', () => ({
+  resolvePersistentMindPromptBudget: mocks.resolvePersistentMindPromptBudget,
 }));
 
 import {
@@ -39,6 +43,7 @@ describe('persistent mind runtime telemetry', () => {
     mocks.probeOpenAiModels.mockResolvedValue({ reachable: true, models: [], error: null });
     mocks.readPersistentMindMemories.mockResolvedValue([{ id: 'memory-1' }]);
     mocks.preparePersistentMindContext.mockResolvedValue({ chars: 1200, approximateTokens: 300, summaryState: 'ready' });
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValue(null);
   });
 
   it('only treats the configured local endpoints as directly observable backends', () => {
@@ -144,6 +149,7 @@ describe('persistent mind runtime telemetry', () => {
 
     expect(mocks.readPersistentMindMemories).not.toHaveBeenCalled();
     expect(mocks.preparePersistentMindContext).not.toHaveBeenCalled();
+    expect(mocks.resolvePersistentMindPromptBudget).not.toHaveBeenCalled();
     expect(mocks.getMemoryStats).toHaveBeenCalledTimes(1);
     expect(mocks.getLoadedOllamaModelsAt).toHaveBeenCalledTimes(1);
     expect(runtime.context).toEqual({
@@ -175,6 +181,69 @@ describe('persistent mind runtime telemetry', () => {
       context: { chars: 800, approximateTokens: 200, summaryState: 'ready' },
     });
     expect(withoutMemoryCount.context.memoryCount).toBeNull();
+  });
+
+  it('forwards local provider contextMaxChars to context assembly and reports it as context.maxChars', async () => {
+    const provider = { id: 'ollama', endpoint: 'http://localhost:11434/v1', contextWindow: 131_072 };
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValue({
+      contextWindow: 131_072,
+      outputReserveTokens: 8_192,
+      maxPromptChars: 442_368,
+      contextMaxChars: 110_592,
+    });
+    const runtime = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'ollama', model: 'qwen3' },
+      prompt: { identity: 'Resident mind', instructions: 'Stay grounded.' },
+      provider,
+    });
+
+    expect(mocks.resolvePersistentMindPromptBudget).toHaveBeenCalledWith({ provider, model: 'qwen3' });
+    expect(mocks.preparePersistentMindContext).toHaveBeenCalledWith({
+      identity: 'Resident mind',
+      instructions: 'Stay grounded.',
+      memories: [{ id: 'memory-1' }],
+      maxChars: 110_592,
+    });
+    expect(runtime.context.maxChars).toBe(110_592);
+  });
+
+  it('falls back to the default trajectory maxContextChars when the prompt budget is null or non-positive', async () => {
+    const provider = { id: 'codex' };
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValueOnce(null);
+    const nullBudgetRuntime = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'codex', model: 'example-model' },
+      prompt: { identity: 'Resident mind', instructions: 'Stay grounded.' },
+      provider,
+    });
+
+    expect(mocks.preparePersistentMindContext).toHaveBeenLastCalledWith({
+      identity: 'Resident mind',
+      instructions: 'Stay grounded.',
+      memories: [{ id: 'memory-1' }],
+    });
+    expect(nullBudgetRuntime.context.maxChars).toBe(32_000);
+
+    mocks.resolvePersistentMindPromptBudget.mockResolvedValueOnce({
+      contextWindow: 8_192,
+      outputReserveTokens: 2_048,
+      maxPromptChars: 0,
+      contextMaxChars: 0,
+    });
+    const zeroBudgetRuntime = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'codex', model: 'example-model' },
+      prompt: { identity: 'Resident mind', instructions: 'Stay grounded.' },
+      provider,
+    });
+
+    expect(mocks.preparePersistentMindContext).toHaveBeenLastCalledWith({
+      identity: 'Resident mind',
+      instructions: 'Stay grounded.',
+      memories: [{ id: 'memory-1' }],
+    });
+    expect(zeroBudgetRuntime.context.maxChars).toBe(32_000);
   });
 
   describe('active-turn freshness', () => {

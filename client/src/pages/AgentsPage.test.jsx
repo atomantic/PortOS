@@ -27,6 +27,7 @@ vi.mock('../hooks/useSocketResource', () => ({
 }));
 
 const desktop = () => within(screen.getByRole('table', { name: 'Running AI agents' }));
+const mobileList = () => within(screen.getByTestId('mobile-agents-list'));
 const kill = 'Kill agent process 4242';
 const confirm = 'Confirm kill agent process 4242';
 
@@ -88,14 +89,103 @@ describe('AgentsPage kill feedback', () => {
   });
 });
 
-describe('AgentsPage CoS-started process', () => {
+describe('AgentsPage CoS-started process and mobile parity', () => {
   afterEach(() => { mocks.rows = null; });
 
-  it('links to the CoS run instead of repeating its IDs and task prompt', async () => {
-    mocks.rows = [{ pid: 4242, agentName: 'agent', cpu: 1, memory: 2, command: 'node x', agentId: 'agent-abc', taskId: 'task-1', prompt: 'Ship the thing' }];
+  it('links to the CoS run instead of repeating task fields in both mobile and desktop views', async () => {
+    mocks.rows = [{
+      pid: 4242,
+      ppid: 100,
+      agentName: 'Claude',
+      source: 'cos',
+      cpu: 1,
+      memory: 2,
+      runtime: 5000,
+      runtimeFormatted: '5s',
+      startTime: '2026-04-01T12:00:00.000Z',
+      command: 'node x --very-long-command',
+      agentId: 'agent-abc',
+      taskId: 'task-1',
+      prompt: 'Ship the thing',
+      workspacePath: '/repos/my-repo',
+    }];
     render(<MemoryRouter><AgentsPage /></MemoryRouter>);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]);
-    expect(screen.getAllByRole('link', { name: 'Open Chief of Staff run' })[0]).toHaveAttribute('href', '/cos/agents/agent-abc');
-    expect(screen.queryByText('Task Prompt')).toBeNull();
+
+    await userEvent.click(mobileList().getByRole('button', { name: 'Show details' }));
+
+    for (const view of [mobileList(), desktop()]) {
+      expect(view.getByRole('link', { name: 'Open Chief of Staff run' })).toHaveAttribute('href', '/cos/agents/agent-abc');
+      expect(view.getByText('Started At')).toBeInTheDocument();
+      expect(view.getByText('Workspace')).toBeInTheDocument();
+      expect(view.getByText('my-repo')).toBeInTheDocument();
+      expect(view.getByText('Full Command')).toBeInTheDocument();
+      expect(view.getByText('node x --very-long-command')).toBeInTheDocument();
+      expect(view.queryByText('Task ID')).toBeNull();
+      expect(view.queryByText('task-1')).toBeNull();
+      expect(view.queryByText('Task Prompt')).toBeNull();
+      expect(view.queryByText('Task')).toBeNull();
+      expect(view.queryByText('Ship the thing')).toBeNull();
+    }
+  });
+
+  it('shows task ID and prompt when agentId is absent in both mobile and desktop views', async () => {
+    mocks.rows = [{
+      pid: 4243,
+      ppid: 101,
+      agentName: 'Codex',
+      cpu: 3,
+      memory: 4,
+      runtime: 12000,
+      runtimeFormatted: '12s',
+      startTime: '2026-04-01T12:00:00.000Z',
+      command: 'node y',
+      taskId: 'task-2',
+      prompt: 'Fix the layout',
+      workspacePath: '/repos/other-repo/',
+    }];
+    render(<MemoryRouter><AgentsPage /></MemoryRouter>);
+
+    await userEvent.click(mobileList().getByRole('button', { name: 'Show details' }));
+
+    for (const view of [mobileList(), desktop()]) {
+      expect(view.queryByRole('link', { name: 'Open Chief of Staff run' })).toBeNull();
+      expect(view.getByText('Task ID')).toBeInTheDocument();
+      expect(view.getByText('task-2')).toBeInTheDocument();
+      expect(view.getByText('Task Prompt')).toBeInTheDocument();
+      expect(view.getByText('Fix the layout')).toBeInTheDocument();
+      expect(view.getByText('Started At')).toBeInTheDocument();
+      expect(view.getByText('other-repo')).toBeInTheDocument();
+      expect(view.getByText('node y')).toBeInTheDocument();
+    }
+  });
+
+  it('separates mobile header identity from metadata so runtime cannot overlap Kill', () => {
+    mocks.rows = [{
+      pid: 4242,
+      agentName: 'Claude',
+      source: 'cos',
+      cpu: 1,
+      memory: 2,
+      runtimeFormatted: '12m 34s',
+      command: 'node x',
+    }];
+    render(<MemoryRouter><AgentsPage /></MemoryRouter>);
+
+    const mobile = mobileList();
+    const nameEl = mobile.getByText('claude');
+    const badgeEl = mobile.getByText('Chief of Staff');
+    const pidEl = mobile.getByText('#4242');
+    const runtimeEl = mobile.getByText('12m 34s');
+    const killBtn = mobile.getByRole('button', { name: 'Kill Claude process 4242' });
+
+    const identityRow = nameEl.parentElement;
+    const metadataRow = pidEl.parentElement;
+    const leftColumn = identityRow.parentElement;
+
+    expect(identityRow).toContainElement(badgeEl);
+    expect(identityRow).not.toContainElement(runtimeEl);
+    expect(metadataRow).toContainElement(runtimeEl);
+    expect(leftColumn).toHaveClass('min-w-0', 'flex-1', 'overflow-hidden');
+    expect(leftColumn).not.toContainElement(killBtn);
   });
 });

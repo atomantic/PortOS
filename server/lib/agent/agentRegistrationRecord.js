@@ -3,7 +3,7 @@
  * `resolveExecutionMode` choosing direct, runner, tui or runner-tui.
  */
 
-import { isTruthyMeta } from '../metadataFlags.js';
+import { isFalsyMeta, isTruthyMeta } from '../metadataFlags.js';
 import { processAuditRecoveryOriginSchema } from '../persistent/persistentMindProcessAudit.js';
 /**
  * The agent record a spawn registers, projected from the task it is running.
@@ -131,6 +131,11 @@ function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName })
     // same predicate; without it an archived tracker-filing run looks like a committing task and its stale
     // `validationPassed: false` survives the sanitizer. `?? null`, not `|| null`: `false` is the load-bearing value.
     worktreeChangesExpected: metadata.worktreeChangesExpected ?? null,
+    // Action/report-only deliverable posture (`declaresNoCommitCriterion` and resume fallback): strict boolean when
+    // explicitly set on task metadata, or `null` when absent so callers can tell unset from `false`.
+    noCodeOutput: isTruthyMeta(metadata.noCodeOutput) ? true
+      : isFalsyMeta(metadata.noCodeOutput) ? false
+      : null,
     taskAppName: resolvedAppName,
     selfImprovementType: metadata.selfImprovementType || null,
     jobId: metadata.jobId || null,

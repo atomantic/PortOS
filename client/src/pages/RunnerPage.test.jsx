@@ -263,4 +263,116 @@ describe('RunnerPage resume (#22995)', () => {
     expect(alert).toHaveTextContent(/is \d+ characters, over the limit of 40 characters for old-model/);
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
   });
+
+  it('hides the resume banner in Shell Command mode and restores it in AI Assistant mode', async () => {
+    renderResume();
+    expect(await screen.findByTestId('continuation-banner')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shell Command' }));
+    expect(screen.queryByTestId('continuation-banner')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI Assistant' }));
+    expect(screen.getByTestId('continuation-banner')).toBeInTheDocument();
+  });
+});
+
+describe('RunnerPage run state, mode toggle, and allowed commands (#26998)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    api.getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    api.getAllowedCommands.mockResolvedValue([]);
+  });
+
+  it('shows a disabled loading option in Workspace select while apps are loading', async () => {
+    let resolveApps;
+    api.getApps.mockReturnValueOnce(new Promise((resolve) => { resolveApps = resolve; }));
+
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+
+    const select = screen.getByLabelText('Workspace');
+    const loadingOption = within(select).getByRole('option', { name: 'Loading workspaces…' });
+    expect(loadingOption).toBeDisabled();
+    expect(select).toHaveValue('');
+
+    resolveApps([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    await waitFor(() => {
+      expect(within(select).queryByRole('option', { name: 'Loading workspaces…' })).not.toBeInTheDocument();
+    });
+    expect(within(select).getByRole('option', { name: 'My App' })).toBeInTheDocument();
+  });
+
+  it('shows running status in Output and disables mode switching mid-run in AI and Shell Command modes', async () => {
+    api.createRun.mockResolvedValueOnce({ runId: 'run-active' });
+    api.executeCommand.mockResolvedValueOnce({ commandId: 'cmd-active' });
+
+    const { unmount } = render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    await screen.findByLabelText('Workspace');
+
+    const aiBtn = screen.getByRole('button', { name: 'AI Assistant' });
+    const cmdBtn = screen.getByRole('button', { name: 'Shell Command' });
+    expect(aiBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(cmdBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('AI prompt')).toHaveClass('text-base', 'sm:text-sm');
+
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Run diagnostics' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+    const aiStatus = await screen.findByRole('status');
+    expect(aiStatus).toHaveTextContent('Running AI task…');
+    expect(screen.queryByText('Output will appear here...')).not.toBeInTheDocument();
+    expect(aiBtn).toBeDisabled();
+    expect(cmdBtn).toBeDisabled();
+
+    fireEvent.click(cmdBtn);
+    expect(aiBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(cmdBtn).toHaveAttribute('aria-pressed', 'false');
+    unmount();
+
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    await screen.findByLabelText('Workspace');
+
+    const aiBtn2 = screen.getByRole('button', { name: 'AI Assistant' });
+    const cmdBtn2 = screen.getByRole('button', { name: 'Shell Command' });
+    fireEvent.click(cmdBtn2);
+    expect(aiBtn2).toHaveAttribute('aria-pressed', 'false');
+    expect(cmdBtn2).toHaveAttribute('aria-pressed', 'true');
+
+    const cmdInput = screen.getByLabelText('Command to run');
+    expect(cmdInput).toHaveClass('text-base', 'sm:text-sm');
+    fireEvent.change(cmdInput, { target: { value: 'git status' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+    const cmdStatus = await screen.findByRole('status');
+    expect(cmdStatus).toHaveTextContent('Running command…');
+    expect(screen.queryByText('Output will appear here...')).not.toBeInTheDocument();
+    expect(aiBtn2).toBeDisabled();
+    expect(cmdBtn2).toBeDisabled();
+
+    fireEvent.click(aiBtn2);
+    expect(cmdBtn2).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('expands and collapses allowed commands beyond the first 10 entries inline', async () => {
+    const commands = Array.from({ length: 12 }, (_, i) => `cmd-${i + 1}`);
+    api.getAllowedCommands.mockResolvedValue(commands);
+
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Shell Command' }));
+
+    const expandBtn = await screen.findByRole('button', { name: '+2 more' });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText(/Allowed: cmd-1,.*cmd-10/)).toBeInTheDocument();
+    expect(screen.queryByText(/cmd-11/)).not.toBeInTheDocument();
+
+    fireEvent.click(expandBtn);
+    const collapseBtn = screen.getByRole('button', { name: 'Show fewer' });
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/cmd-11, cmd-12/)).toBeInTheDocument();
+
+    fireEvent.click(collapseBtn);
+    expect(screen.getByRole('button', { name: '+2 more' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/cmd-11/)).not.toBeInTheDocument();
+  });
 });

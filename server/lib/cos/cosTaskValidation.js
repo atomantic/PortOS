@@ -246,6 +246,11 @@ export const createCosTaskSchema = z.object({
   // correctly-clean tree as missing code work. Carried onto the task by
   // `cosTaskStore.js` only on a strict boolean — absent means "no opinion".
   worktreeChangesExpected: optionalBoolInputSchema,
+  // Action/report-only deliverable posture: the run delivers an out-of-band
+  // action or report rather than a Git commit. Carried onto metadata by
+  // `cosTaskIntake.js` (`TRUE_ONLY_KEYS`) so resumed or HTTP-created report-only
+  // runs keep their non-committing contract.
+  noCodeOutput: optionalBoolInputSchema,
   reviewLoop: optionalBoolInputSchema,
   reviewer: z.preprocess(
     v => v === '' ? undefined : (typeof v === 'string' ? (REVIEWER_ALIASES[v] ?? v) : v),

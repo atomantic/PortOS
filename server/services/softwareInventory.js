@@ -38,7 +38,7 @@ const HOMES = Object.freeze({
   harnesses: { path: '/ai/harnesses', label: 'Harnesses' },
   localLlm: { path: '/models/llms-runtimes', label: 'Model runtimes' },
   ytdlp: { path: '/devtools/video-download', label: 'Video download' },
-  github: { path: '/github', label: 'GitHub' },
+  github: { path: '/devtools/github', label: 'GitHub' },
   codeAnimation: { path: '/code-animation/production', label: 'Code animation' },
   music: { path: '/music', label: 'Music' },
   models3d: { path: '/models/3d', label: '3D models' },
@@ -827,7 +827,7 @@ export async function getAdditionalSoftwareUpdateEvidence() {
 }
 
 export const __testing = {
-  COLLECTORS, UPDATE_COLLECTOR_IDS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows,
+  COLLECTORS, HOMES, UPDATE_COLLECTOR_IDS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows,
   decisionEngineRow, promptGuardRow, guardCandidateRow, ghCliRow, ffmpegRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
   inventoryRefresh: () => inventoryRefresh?.promise || null,
 };

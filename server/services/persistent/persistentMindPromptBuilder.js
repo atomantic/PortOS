@@ -11,8 +11,6 @@ import { resolveScreenshot } from '../../lib/fileUtils.js';
 import { readPersistentMindName, revalidatePersistentMindReflection } from './persistentMindContext.js';
 import { fenceBlock, UNTRUSTED_CONTENT_NOTICE } from '../../lib/promptFencing.js';
 import { normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
-import { resolveLocalPromptBudget } from '../promptRunner.js';
-import { PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS, localPromptCharsForTokens } from '../../lib/persistent/persistentMindPromptBudget.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { formatDateTimeWithZone } from '../../lib/timezone.js';
 import {
@@ -41,10 +39,6 @@ import {
 const MAX_TOOL_RESULT_CHARS = 4_000;
 const MAX_SAVED_X_RESULT_CHARS = 24_000;
 const MAX_CONTINUATION_TOOL_PROMPT_CHARS = 24_000;
-// Share of the fitted prompt the recalled context (memories, journal, recent
-// history) may take on a local window; the rest is the response contract,
-// capabilities, tool catalog and in-wake tool results.
-const LOCAL_CONTEXT_PROMPT_SHARE = 0.25;
 // The narrowest tool catalog a local-window rebuild may fall to. Requested
 // and completed actions are priorities; only complete schemas that fit stay.
 const MIN_LOCAL_TOOL_PROMPT_CHARS = 6_000;
@@ -129,25 +123,7 @@ export function compactToolResultsToFit(results, maxChars) {
   return chars <= maxChars ? [{ omittedEarlierResults: start }, ...stubs.slice(start)] : [];
 }
 
-/**
- * The char budget for a whole mind prompt on a LOCAL provider with a known
- * window, or null (cloud, CLI, unknown window) to build exactly as before.
- * `maxPromptChars` bounds every round's prompt; `contextMaxChars` bounds the
- * recalled context assembled before the turn.
- *
- * @returns {Promise<{ contextWindow: number, outputReserveTokens: number, maxPromptChars: number, contextMaxChars: number }|null>}
- */
-export async function resolvePersistentMindPromptBudget({ provider, model }) {
-  const local = await resolveLocalPromptBudget({ provider, model, outputReserveTokens: PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS });
-  if (!local || local.maxPromptTokens <= 0) return null;
-  const maxPromptChars = localPromptCharsForTokens(local.maxPromptTokens);
-  return {
-    contextWindow: local.contextWindow,
-    outputReserveTokens: local.outputReserveTokens,
-    maxPromptChars,
-    contextMaxChars: Math.floor(maxPromptChars * LOCAL_CONTEXT_PROMPT_SHARE),
-  };
-}
+export { resolvePersistentMindPromptBudget } from './persistentMindPromptBudget.js';
 
 // Providers emit either the dotted or the underscored spelling of a tool name.
 export const isToolNamed = (call, dottedName) => typeof call?.name === 'string' && providerToolName(call.name) === providerToolName(dottedName);

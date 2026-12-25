@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from './softwareInventory.js';
+import { NAV_COMMANDS } from '../lib/navManifest.js';
 import { ytDlpJobs } from './ytdlpUpdate.js';
 
 const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn(), candidate: vi.fn() }));
@@ -15,7 +16,7 @@ vi.mock('./layaMlx.js', () => ({ getLayaStatus: statusReads.laya }));
 vi.mock('./modelAbuseGuard.js', () => ({ getModelAbuseGuardStatus: statusReads.guard }));
 vi.mock('./modelAbuseGuardCandidate.js', () => ({ getModelAbuseGuardCandidateStatus: statusReads.candidate }));
 
-const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, ffmpegRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
+const { COLLECTORS, HOMES, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, ffmpegRow, ghCliRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
 
 const runtime = (overrides = {}) => ({
   node: { version: 'v26.12.1', inSupportedRange: true, securityBaseline: { compliant: true }, pinned: '/x/node' },
@@ -613,6 +614,18 @@ describe('component rows', () => {
     expect(outdated.usedBy).toBe('Agent runs');
     expect(harnessRows([{ ...harness, latestVersionSource: 'homebrew', installChannel: { kind: 'cask', name: 'codex' }, npmAheadVersion: '1.1.0' }])[0].summary)
       .toBe('Homebrew cask codex. npm has 1.1.0; it can be installed once Homebrew publishes it.');
+  });
+
+  it('points the GitHub CLI row at /devtools/github and every non-app HOMES path at a declared route', () => {
+    expect(ghCliRow({ installed: true, version: '2.65.0', canInstall: false }).home).toEqual({
+      path: '/devtools/github',
+      label: 'GitHub',
+    });
+    const declaredPaths = new Set(NAV_COMMANDS.map((command) => command.path));
+    for (const [key, home] of Object.entries(HOMES)) {
+      if (key === 'update') continue;
+      expect(declaredPaths.has(home.path), `HOMES.${key}.path (${home.path}) should match NAV_COMMANDS`).toBe(true);
+    }
   });
 
   it('offers yt-dlp updates only when its updater can run', () => {
