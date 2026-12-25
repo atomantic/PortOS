@@ -297,12 +297,12 @@ function PublishLaunchVideo({ appId, videoId }) {
   });
   return <div className="space-y-2 rounded border border-port-border p-3">
     <h3 className="font-medium">Publish to README</h3>
-    <p className="text-sm text-port-text-muted">Publish an MP4 with sound or a silent looping GIF. MP4 uploads the encoded video (up to 10 MiB) to this repository’s GitHub user-attachments for an inline README player alongside a committed download file; republishing replaces the link without deleting older uploaded files. GIF commits only a repo-local file. The agent replaces any existing launch-video embed near the top of README.md, opens a PR and merges after review and checks pass. Committed files inherit the repository’s visibility; nothing is uploaded to YouTube, releases, or another video host.</p>
+    <p className="text-sm text-port-text-muted">Publish an MP4 with sound or a silent looping GIF. MP4 requires a GitHub repository: it uploads the encoded video (up to 10 MiB) to this repository’s GitHub user-attachments for an inline README player alongside a committed download file; republishing replaces the link without deleting older uploaded files. GIF commits only a repo-local file and works on non-GitHub repositories. The agent replaces any existing launch-video embed near the top of README.md, opens a PR and merges after review and checks pass. Committed files inherit the repository’s visibility; nothing is uploaded to YouTube, releases, or another video host.</p>
     {taskId ? <p role="status">README publication queued. <Link className="text-port-accent" to="/cos/agents">Follow the render and PR in Chief of Staff → Agents</Link></p> : <>
       <ProviderModelSelector {...picker.selectorProps} />
       <label htmlFor="launch-publish-format">README media format</label>
       <select id="launch-publish-format" className={inputClass} value={format} disabled={running} onChange={event => setFormat(event.target.value)}>
-        <option value="mp4">MP4 with sound (inline GitHub player + download)</option>
+        <option value="mp4">MP4 with sound (GitHub repo — inline player + download)</option>
         <option value="gif">GIF (silent, looping)</option>
       </select>
       <button type="button" className={buttonClass} disabled={running} onClick={publish}>{running ? 'Queuing publication…' : 'Publish to README and merge PR'}</button>

@@ -237,8 +237,8 @@ it('publishes the URL-selected take once and exposes the queued workflow', async
   publishAppLaunchVideo.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   renderPanel('/?video=older');
   const formatSelect = await screen.findByLabelText('README media format');
-  expect(within(formatSelect).getByRole('option', { name: /inline GitHub player/i })).toBeTruthy();
-  expect(screen.getByText(/GitHub user-attachments/i)).toBeTruthy();
+  expect(within(formatSelect).getByRole('option', { name: /GitHub repo — inline player/i })).toBeTruthy();
+  expect(screen.getByText(/MP4 requires a GitHub repository.*GitHub user-attachments/i)).toBeTruthy();
   expect(screen.queryByText(/clickable poster|not an inline README player/i)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Publish to README and merge PR' }));
   expect(screen.getByRole('button', { name: 'Queuing publication…' }).disabled).toBe(true);

@@ -217,4 +217,12 @@ describe('ReferenceReposPanel tracker destination copy', () => {
     expect(summary).toHaveTextContent(/records proposals as slug-tagged \[ref-watch-…\] checklist items in PLAN\.md/);
     expect(summary.textContent.match(/\[ref-watch-…\]/g)).toHaveLength(1);
   });
+
+  it('describes JIRA proposals including the PLAN.md fallback', async () => {
+    api.getAppWorkTracker.mockResolvedValue({ resolved: 'jira' });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    const summary = screen.getByText(/Upstream repos Example App watches/);
+    expect(summary).toHaveTextContent(/records proposals as JIRA tickets \(labeled reference-watch; falls back to slug-tagged \[ref-watch-…\] items in PLAN\.md if JIRA credentials are unavailable\)/);
+  });
 });

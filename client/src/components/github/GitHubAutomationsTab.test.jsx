@@ -139,7 +139,7 @@ describe('GitHubAutomationsTab', () => {
       const run = await screen.findByRole('button', { name: 'Run now' });
       expect(run.disabled).toBe(true);
       expect(screen.getByText(/Choose a mode other than Disabled/)).toBeTruthy();
-      expect(screen.getByText(/outside issues and other review requests stay in the inbox/i)).toBeTruthy();
+      expect(screen.getByText(/in Autopilot, security alerts and outside review requests in your apps go to their usual agents when those app automations are enabled, while outside issues and other review requests stay in the inbox/i)).toBeTruthy();
     });
   });
 });

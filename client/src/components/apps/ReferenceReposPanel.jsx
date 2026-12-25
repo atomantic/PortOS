@@ -45,7 +45,7 @@ function refWatchDestination(tracker) {
     case 'gitlab':
       return (<>GitLab issues (labeled <code>reference-watch</code>) for <code>/claim --issues</code> to pick up</>);
     case 'jira':
-      return (<>JIRA tickets (labeled <code>reference-watch</code>) for the <code>claim-issue-jira</code> flow to pick up</>);
+      return (<>JIRA tickets (labeled <code>reference-watch</code>; falls back to slug-tagged <code>[ref-watch-…]</code> items in <code>PLAN.md</code> if JIRA credentials are unavailable) for the <code>claim-issue-jira</code> flow to pick up</>);
     default:
       return (<>slug-tagged <code>[ref-watch-…]</code> checklist items in <code>PLAN.md</code> for <code>/claim</code> / <code>plan-task</code> to pick up</>);
   }
