@@ -56,6 +56,10 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
     { label: 'Software updates', items: software },
     { label: 'Optional recommendations', items: compact ? optional.filter(item => !isOptionalSoftwareUpdate(item)) : optional },
   ];
+  // The dashboard's Daily recommendations card hides itself when it has nothing
+  // to show: while the first load is pending, and once it settles on an empty
+  // day. Failures and incomplete checks keep the card so they stay visible.
+  if (summary && !lowerBound && (!data || items.length === 0)) return null;
   const allActions = <Link to="/review?view=today" onClick={onSelect} className="inline-flex items-center min-h-[44px] text-sm text-port-accent">{summary ? 'View all actions' : 'Open Actions'}</Link>;
   return (
     <section className={compact ? '@container p-4' : `@container bg-port-card border border-port-border rounded-xl ${summary ? 'px-3 py-1.5' : 'p-4'}`} aria-labelledby={heading}>
@@ -72,7 +76,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
       {limited.length > 0 && <p className="text-xs text-port-text-muted mb-2">Showing a limited preview of {sourceNames(limited)}. Open Actions for source details.</p>}
       {unknownPartial && <p role="status" className="text-xs text-port-text-muted mb-2">Action counts are incomplete. Open Actions for source details.</p>}
       {morePages && <p className="text-xs text-port-text-muted mb-2">More actions are available in Open Actions.</p>}
-      {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{summary ? 'No recommendations today.' : compact ? 'No action items' : 'All caught up!'}</p>}
+      {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{compact ? 'No action items' : 'All caught up!'}</p>}
       {groups.map((group) => group.items.length > 0 && (
         <div key={group.label} className={summary ? 'mb-1' : 'mb-3'}>
           {(!summary || group.label === 'Required') && <h3 className="text-xs text-port-text-muted mb-1">{group.label}</h3>}

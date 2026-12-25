@@ -211,9 +211,9 @@ describe('canonical action previews', () => {
     } });
     show();
     fireEvent.click(await screen.findByRole('button', { name: /Notifications/ }));
-    const daily = screen.getByRole('region', { name: 'Daily recommendations', hidden: true });
-    expect(within(daily).getByText('No recommendations today.')).toBeInTheDocument();
-    expect(within(daily).queryByText(/limited preview|unavailable|incomplete/)).not.toBeInTheDocument();
+    // An empty Daily recommendations card hides itself instead of saying so.
+    expect(screen.queryByRole('region', { name: 'Daily recommendations', hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByText('No recommendations today.')).not.toBeInTheDocument();
     const notices = screen.getAllByText(/Showing a limited preview of Stored review obligations/);
     expect(notices).toHaveLength(2);
     for (const notice of notices) expect(notice).not.toHaveClass('text-port-warning');
@@ -230,7 +230,7 @@ describe('canonical action previews', () => {
     const notice = await screen.findByText(/Could not load Stored review obligations/);
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: 'View source details' })).toHaveAttribute('href', '/review?view=today');
-    expect(within(screen.getByRole('region', { name: 'Daily recommendations' })).getByText('No recommendations today.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Daily recommendations' })).not.toBeInTheDocument();
   });
 
   it('reserves a preview slot for product:daily-post in summary and standard modes when higher-severity optional items fill the queue', async () => {
@@ -298,6 +298,25 @@ describe('canonical action previews', () => {
     );
   });
 
+  it('hides Daily recommendations while loading and shows it once recommendations arrive', async () => {
+    let finish;
+    mock.getReviewQueue.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    show();
+    expect(screen.queryByRole('region', { name: 'Daily recommendations' })).not.toBeInTheDocument();
+    await act(async () => finish(envelope([optional])));
+    expect(await screen.findByRole('region', { name: 'Daily recommendations' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Daily recommendations' })).getByText('Daily POST')).toBeInTheDocument();
+  });
+
+  it('keeps Daily recommendations visible when its own source cannot load', async () => {
+    mock.getReviewQueue.mockResolvedValue({ ...envelope([], true), sources: {
+      product: { label: 'Product recommendations', availability: 'unavailable', available: false },
+    } });
+    show();
+    const daily = await screen.findByRole('region', { name: 'Daily recommendations' });
+    expect(within(daily).getByText(/Could not load Product recommendations/)).toBeInTheDocument();
+  });
+
   it('drops an older response when completion invalidates a pending read', async () => {
     let finish;
     mock.getReviewQueue.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -306,7 +325,7 @@ describe('canonical action previews', () => {
     act(() => mock.on.mock.calls.find(([event]) => event === 'review:queue:changed')[1]());
     await act(async () => finish(envelope()));
     await waitFor(() => expect(screen.getAllByText('All caught up!')).toHaveLength(2));
-    expect(screen.getByText('No recommendations today.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Daily recommendations' })).not.toBeInTheDocument();
     expect(screen.queryByText('Disk needs attention')).not.toBeInTheDocument();
   });
 });
