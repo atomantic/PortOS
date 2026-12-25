@@ -1,6 +1,6 @@
-/** Render and publish queued DAW mixes, group stems and library takes. */
+/** Render and publish queued DAW mixes, group and return stems and library takes. */
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -10,6 +10,8 @@ import { FFMPEG_SCAN_TIMEOUT_MS, runFfmpegProcess } from '../../lib/ffmpeg/proce
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { dawBounceJobSchema } from '../../lib/daw/dawValidation.js';
+import { dawReverbImpulse } from '../../lib/daw/dawReturnEffects.js';
+import { DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { planDawLaneGraph, planDawMixGraph, selectDawLanes } from '../../lib/daw/dawMixGraph.js';
 import { renderDawSynthScore } from '../../lib/songSynth/songSynthLocalRenderer.js';
@@ -38,6 +40,34 @@ function progress(jobId, value, message) {
 async function syncAudio(path) {
   const file = await open(path, 'r+');
   try { await file.sync(); } finally { await file.close(); }
+}
+
+async function stageReverbInputs({ impulses, scratch, bin, signal }) {
+  if (!impulses.length) return { args: [], afirOptions: undefined };
+  let help = '';
+  const probe = await runFfmpegProcess({
+    bin, signal, args: ['-hide_banner', '-h', 'filter=afir'], timeoutMs: 5000,
+    onStdout: (chunk) => { help += chunk.toString(); },
+  });
+  signal.throwIfAborted();
+  if (!probe.ok || !/^\s+(irnorm|gtype)\s/m.test(help)) {
+    throw new Error('DAW reverb bounce needs an FFmpeg build with the afir convolution filter');
+  }
+  const afirOptions = /^\s+irnorm\s/m.test(help) ? 'irnorm=-1' : 'gtype=none';
+  const args = [];
+  for (const [index, effect] of impulses.entries()) {
+    signal.throwIfAborted();
+    const [left, right] = dawReverbImpulse(effect, DAW_SAMPLE_RATE);
+    const bytes = Buffer.alloc(left.length * 8);
+    for (let frame = 0; frame < left.length; frame += 1) {
+      bytes.writeFloatLE(left[frame], frame * 8);
+      bytes.writeFloatLE(right[frame], frame * 8 + 4);
+    }
+    const filename = `return${index}.f32`;
+    await writeFile(join(scratch, filename), bytes, { signal });
+    args.push('-f', 'f32le', '-ar', String(DAW_SAMPLE_RATE), '-ac', '2', '-i', filename);
+  }
+  return { args, afirOptions };
 }
 
 async function publishTrack(options, audioFilename, durationSec) {
@@ -166,9 +196,12 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
       lastClipEnd = Math.max(lastClipEnd, ...clips.map((clip) => clip.startSec + clip.durationSec));
     }
 
-    const range = options.range ?? { startSec: 0, endSec: lastClipEnd };
+    const mixSession = { ...session, lanes, range: options.range, stems: options.scope === 'stems' };
+    const plan = planDawMixGraph(mixSession, { fullEndSec: lastClipEnd });
+    const { args: impulseInputs, afirOptions } = await stageReverbInputs({ impulses: plan.impulses, scratch, bin, signal });
+    const { graph, range, stems } = afirOptions && afirOptions !== 'irnorm=-1'
+      ? planDawMixGraph(mixSession, { fullEndSec: lastClipEnd, afirOptions }) : plan;
     const durationSec = range.endSec - range.startSec;
-    const { graph, stems } = planDawMixGraph({ ...session, lanes, range, stems: options.scope === 'stems' });
     const { format } = options;
     const base = `daw-${randomUUID()}`;
     const outputs = [{ audioFilename: `${base}.${format}`, path: `mix.${format}` },
@@ -176,7 +209,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
     const { targetLufs, preserveDynamics } = session.master;
     const needsMastering = targetLufs !== null;
     progress(jobId, 0.65, 'Mixing lanes');
-    await encode([...mixInputs, '-filter_complex', graph, '-map', '[mix]',
+    await encode([...mixInputs, ...impulseInputs, '-filter_complex', graph, '-map', '[mix]',
       ...(needsMastering ? [...floatWav, 'premaster.wav'] : [...formatArgs[format], outputs[0].path]),
       ...stems.flatMap(({ label }, index) => ['-map', label, ...formatArgs[format], outputs[index + 1].path])]);
     let loudness;

@@ -21,12 +21,13 @@ function fakeAudio() {
     type,
     links: [],
     connect(target, output, input) { this.links.push({ target, output, input }); },
-    disconnect() { this.links = []; },
+    disconnect(target) { this.links = target ? this.links.filter((link) => link.target !== target) : []; },
     ...extra,
   });
   function AudioContextCtor(options) {
     const context = {
       options,
+      sampleRate: options.sampleRate,
       currentTime: 0,
       state: 'running',
       destination: node('destination'),
@@ -35,6 +36,9 @@ function fakeAudio() {
       closed: false,
       createGain: () => track(node('gain', { gain: param(1) })),
       createBiquadFilter: () => track(node('biquad', { frequency: param(), gain: param(), Q: param(1) })),
+      createConvolver: () => track(node('convolver', { normalize: true })),
+      createBuffer: (channels, length) => ({ channels, length, copyToChannel: vi.fn() }),
+      createDelay: () => track(node('delay', { delayTime: param() })),
       createChannelSplitter: () => track(node('splitter')),
       createChannelMerger: () => track(node('merger')),
       createAnalyser: () => track(node('analyser', { fftSize: 2048, getFloatTimeDomainData: (data) => data.fill(0.25) })),
@@ -239,7 +243,7 @@ describe('createDawEngine', () => {
     const analyser = engine.analyser();
     expect(analyser.links.map((link) => link.target.type)).toEqual(['destination', 'stream']);
     capture.release();
-    expect(analyser.links).toEqual([]);
+    expect(analyser.links.map((link) => link.target.type)).toEqual(['destination']);
   });
 
   it('cannot capture where the browser has no media stream destination', () => {
@@ -425,4 +429,76 @@ describe('createDawEngine', () => {
     }], { loopRange: { startSec: 1, endSec: 3 } }));
     expect(voxStrip.input.gain.value).toBeCloseTo(10 ** (-6 / 20), 4);
   });
+});
+
+it('routes post-gate lane, group and return taps through wet processors and disconnects removed sends', async () => {
+  const reverb = strip('room', { effect: { kind: 'reverb', decaySec: 0.2, predelaySec: 0.01, dampHz: 6000, lowcutHz: 100 } });
+  const delay = strip('echo', {
+    effect: { kind: 'delay', timeSec: 0.25, beats: 0.5, feedback: 0.4, toneHz: 6000, pingPong: true },
+    sends: { room: 0.6 },
+  });
+  const group = strip('group', { sends: { echo: 0.5 } });
+  const track = lane('source', { clips: [clip()], groupId: 'group', gainDb: -6, sends: { room: 0.25 } });
+  const settings = { groups: [group], returns: [reverb, delay] };
+  const { engine, context } = setup([track], settings);
+  engine.setBuffer('a.wav', { duration: 6 });
+  await engine.start();
+  const laneInput = context().sources.at(-1).links[0].target.links[0].target;
+  const laneGate = readStrip(laneInput).gate;
+  const laneTap = laneGate.links[0].target;
+  const [groupInput, sourceSend] = laneTap.links.map(({ target }) => target);
+  const reverbNode = sourceSend.links[0].target;
+  expect([laneInput.gain.value, sourceSend.gain.value]).toEqual([expect.closeTo(0.501, 3), 0.25]);
+  expect(reverbNode).toMatchObject({ type: 'convolver', normalize: false, buffer: { channels: 2 } });
+  const groupTap = readStrip(groupInput).gate.links[0].target;
+  const [, groupSend] = groupTap.links.map(({ target }) => target);
+  expect(groupSend.gain.value).toBe(0.5);
+  const tone = groupSend.links[0].target;
+  const delayNode = tone.links[0].target;
+  const [delayStrip, split] = delayNode.links.map(({ target }) => target);
+  expect(delayNode.delayTime.value).toBe(0.25);
+  expect(split.links.map(({ input }) => input)).toEqual([1, 0]);
+  const delayTap = readStrip(delayStrip).gate.links[0].target;
+  expect(delayTap.links[1].target.links[0].target).toBe(reverbNode);
+
+  engine.setSession(session([{ ...track, muted: true }], settings));
+  expect(laneGate.gain.value).toBe(0);
+  engine.setSession(session([{ ...track, solo: true }], settings));
+  expect(laneGate.gain.value).toBe(1);
+  expect(readStrip(reverbNode.links[0].target).gate.gain.value).toBe(1);
+  expect(delayTap.links[1].target.links[0].target).toBe(reverbNode);
+
+  engine.setSession(session([{ ...track, sends: {} }], { groups: [group], returns: [{ ...delay, sends: {} }] }));
+  expect(sourceSend.links).toEqual([]);
+  expect(reverbNode.links).toEqual([]);
+  expect(laneTap.links.map(({ target }) => target)).toEqual([groupInput]);
+  await engine.dispose();
+});
+
+it('keeps stop authoritative while a delay is still measuring feedback timing', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const render = vi.fn(() => promise);
+  function OfflineContext() {
+    const { AudioContextCtor } = fakeAudio();
+    const context = new AudioContextCtor({ sampleRate: 48000 });
+    context.createBuffer = () => ({ getChannelData: () => new Float32Array(1) });
+    context.startRendering = render;
+    return context;
+  }
+  vi.stubGlobal('OfflineAudioContext', OfflineContext);
+  try {
+    const returns = [strip('echo', { effect: { kind: 'delay', timeSec: 0.25, feedback: 0.4, toneHz: 6000, pingPong: true } })];
+    const { engine, context } = setup([lane('source', { clips: [clip()], sends: { echo: 1 } })], { returns });
+    await decodeInto(engine, 'a.wav', 6);
+    const start = engine.start();
+    expect(render).toHaveBeenCalledOnce();
+    engine.stop();
+    resolve(null);
+    await start;
+    expect(engine.isPlaying()).toBe(false);
+    expect(context().sources).toEqual([]);
+    await engine.dispose();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

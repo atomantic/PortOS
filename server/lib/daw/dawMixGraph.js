@@ -1,4 +1,7 @@
 /** Plan sample-aligned FFmpeg clip, sidechain, group, automation and master audio filters. */
+import { appendDawDelay } from './dawReturnFilters.js';
+import { returnTailSamples } from './dawReturnEffects.js';
+import { dawReturnMonitor, orderDawReturns, sendEntries } from './dawReturnRouting.js';
 import { DAW_SAMPLE_RATE as RATE } from './dawLimits.js';
 import { atempoChain, AUDIO_NORM, fmtSec } from '../ffmpeg/audioFilters.js';
 
@@ -181,13 +184,56 @@ export function planDawLaneGraph(lane) {
   return { inputs, graph: filters.join(';') };
 }
 
-/** Render the master and optional aligned, pre-master stems from the prepared lane inputs. */
-export function planDawMixGraph({ lanes, groups, master, range, stems }) {
+function planReturns(session) {
+  const { lanes, groups, bpm } = session;
+  const ordered = orderDawReturns(session);
+  if (!ordered) throw new Error('Invalid DAW return routing');
+  const { dry, wet } = dawReturnMonitor(ordered);
+  const usedGroups = new Set(lanes.map((lane) => lane.groupId));
+  const tails = new Map();
+  const feed = (owner, tail) => {
+    for (const [id] of sendEntries(owner)) tails.set(id, Math.max(tails.get(id) ?? 0, tail));
+  };
+  for (const owner of [...lanes, ...groups.filter((group) => usedGroups.has(group.id))]) feed(owner, 0);
+  const active = ordered.filter((bus) => {
+    if (bus.muted || !tails.has(bus.id)) return false;
+    const tail = tails.get(bus.id) + returnTailSamples(bus.effect, bpm, RATE);
+    tails.set(bus.id, tail);
+    feed(bus, tail);
+    return true;
+  });
+  const activeIds = new Set(active.map((bus) => bus.id));
+  const tailSamples = Math.max(0, ...active.filter((bus) => wet.has(bus.id)).map((bus) => tails.get(bus.id)));
+  return { active, activeIds, tailSamples, dry, wet };
+}
+
+/** Render an aligned master and pre-master stems, extending full bounces through the wet tail. */
+export function planDawMixGraph(session, { fullEndSec, afirOptions = 'irnorm=-1' } = {}) {
+  const { lanes, groups, master, stems, bpm } = session;
+  const { active, activeIds, tailSamples, dry, wet } = planReturns(session);
+  const range = session.range ?? { startSec: 0, endSec: fullEndSec + tailSamples / RATE };
   const filters = [];
   const indexes = new Map(lanes.map((lane, index) => [lane.id, index]));
   const listeners = new Map();
   const buses = new Map();
   const prepared = new Set();
+  const returnInputs = new Map(active.map((bus) => [bus.id, []]));
+  const impulses = [];
+  let sendIndex = 0;
+  const routeSends = (owner, input, main) => {
+    const sends = sendEntries(owner).filter(([id]) => activeIds.has(id));
+    if (!sends.length) {
+      if (main !== input) filters.push(`${input}anull${main}`);
+      return;
+    }
+    const labels = sends.map(() => `[send${sendIndex++}]`);
+    filters.push(`${input}asplit=${labels.length + 1}${main}${labels.join('')}`);
+    for (const [index, [id, gain]] of sends.entries()) {
+      const tap = `[tap${sendIndex - labels.length + index}]`;
+      filters.push(`${labels[index]}volume=${gain}${tap}`);
+      returnInputs.get(id).push(tap);
+    }
+  };
   // sidechaincompress needs matching frame sizes on both inputs at EOF.
   // Keep a full frame of lookahead after the last requested output sample.
   const frameSize = 1024;
@@ -227,29 +273,69 @@ export function planDawMixGraph({ lanes, groups, master, range, stems }) {
     const group = byGroup.get(lane.groupId);
     const key = group ? `group:${group.id}` : `lane:${lane.id}`;
     if (!buses.has(key)) buses.set(key, { id: group?.id ?? lane.id, kind: group ? 'group' : 'lane', group, inputs: [] });
-    buses.get(key).inputs.push(`[lane${index}]`);
+    let input = `[lane${index}]`;
+    if (sendEntries(lane).some(([id]) => activeIds.has(id))) {
+      const forwarded = `[laneDry${index}]`;
+      routeSends(lane, input, forwarded);
+      input = forwarded;
+    }
+    buses.get(key).inputs.push(input);
   }
 
   const outputs = [];
   const mixInputs = [];
-  for (const [index, bus] of [...buses.values()].entries()) {
+  const addOutput = (index, bus, input, monitor) => {
     const mixInput = `[bus${index}]`;
-    const stem = `[stem${index}]`;
-    mixInputs.push(mixInput);
-    const busOut = stems ? `${mixInput}[prestem${index}]` : mixInput;
-    const postFilters = stems ? ['asplit=2'] : [];
-    if (bus.group) {
-      appendStripStage(filters, bus.inputs.join(''), bus.group, busOut, `bus${index}`, {
-        preFilters: [mix(bus.inputs.length)],
-        postFilters,
-      });
-    } else {
-      filters.push(`${bus.inputs.join('')}${[mix(bus.inputs.length), ...postFilters].join(',')}${busOut}`);
+    if (!monitor) {
+      filters.push(`${input}anullsink`);
+      return;
     }
+    mixInputs.push(mixInput);
     if (stems) {
+      const stem = `[stem${index}]`;
+      filters.push(`${input}asplit=2${mixInput}[prestem${index}]`);
       filters.push(`[prestem${index}]${trim(range.startSec, range.endSec)},${resetClock}${stem}`);
       outputs.push({ id: bus.id, kind: bus.kind, label: stem });
+    } else {
+      filters.push(`${input}anull${mixInput}`);
     }
+  };
+  for (const [index, bus] of [...buses.values()].entries()) {
+    let output = bus.inputs.join('');
+    if (bus.group) {
+      const stripped = `[group${index}]`;
+      appendStripStage(filters, output, bus.group, stripped, `bus${index}`, {
+        preFilters: [mix(bus.inputs.length)],
+      });
+      output = `[groupDry${index}]`;
+      routeSends(bus.group, stripped, output);
+    }
+    addOutput(index, bus, output, dry);
+  }
+  for (const [index, bus] of active.entries()) {
+    const prefix = `return${index}`;
+    const inputs = returnInputs.get(bus.id);
+    const summed = `[${prefix}_sum]`;
+    filters.push(`${inputs.join('')}${mix(inputs.length)}${summed}`);
+    let processed;
+    if (bus.effect.kind === 'reverb') {
+      const impulse = lanes.length + impulses.length;
+      impulses.push(bus.effect);
+      processed = `[${prefix}_reverb]`;
+      filters.push(`[${impulse}:a:0]${AUDIO_NORM}[${prefix}_ir]`);
+      filters.push(`${summed}[${prefix}_ir]afir=dry=1:wet=1:${afirOptions}:minp=1024${processed}`);
+    } else {
+      processed = appendDawDelay(filters, summed, prefix, bus.effect, bpm);
+    }
+    const stripped = `[${prefix}_strip]`;
+    const forwarded = `[${prefix}_out]`;
+    appendStripStage(filters, processed, bus, stripped, prefix);
+    routeSends(bus, stripped, forwarded);
+    addOutput(buses.size + index, { id: bus.id, kind: 'return' }, forwarded, wet.has(bus.id));
+  }
+  if (!mixInputs.length) {
+    filters.push(`anullsrc=r=${RATE}:cl=stereo,atrim=end_sample=${paddedSamples},${AUDIO_NORM}[silence]`);
+    mixInputs.push('[silence]');
   }
   const masterPost = [];
   // Oversample before limiting so the ceiling also accounts for inter-sample peaks.
@@ -261,5 +347,5 @@ export function planDawMixGraph({ lanes, groups, master, range, stems }) {
     preFilters: [mix(mixInputs.length)],
     postFilters: masterPost,
   });
-  return { graph: filters.join(';'), stems: outputs };
+  return { graph: filters.join(';'), stems: outputs, impulses, range };
 }

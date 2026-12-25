@@ -201,11 +201,19 @@ the take as the only clip of that existing lane instead of adding a lane. The
 lane keeps its kind, code and strip. This is how a SuperCollider or AI lane
 places a new take.
 
+The optional `returns` array holds up to four stereo strips with a wet-only
+`reverb` or `delay` effect. The `sends` map on a lane, mix group, or return
+keys post-fader linear gains (0–1) by return ID. Omit an entry or set it to
+zero to disconnect it. A delay's optional `beats` division follows session
+tempo. Send targets must exist, and active return-to-return sends must be
+acyclic. When removing a return, patch the affected strips in the same request.
+
 Bounce options include `format` (`wav`, `flac`, or `mp3`), `range` with start
 and end seconds, `laneIds`, and `scope` (`mix` or `stems`). The full mix runs
-through the end of the last selected audio clip. For a loop excerpt, pass the
-session's loop range explicitly. Stems mode also exports each active bus and
-ungrouped lane before the master stage, aligned to the mix's start and length.
+through the last selected audio clip and the routed effect tails. For an
+excerpt with an exact end time, pass the range explicitly. Stems mode exports
+active mix buses, ungrouped lanes and effect returns before the master, aligned
+to the mix's start and length. Stem `kind` is `group`, `lane`, or `return`.
 Synth lanes with source and no clips render offline from `synthScores`, the
 score the browser compiled for each lane, keyed by lane ID. The server checks
 each score against its lane's source as the browser does and never runs song

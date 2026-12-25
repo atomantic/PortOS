@@ -36,7 +36,7 @@ import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js
 import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
-  SNAP_MODES, arrangementSeconds, duplicateClip, duplicateTimeRange, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
+  SNAP_MODES, arrangementSeconds, duplicateClip, duplicateTimeRange, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setDawSend, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS, DAW_RESET_PANEL } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
@@ -47,6 +47,7 @@ import { AiLanePanel } from './DawGeneratedLane';
 import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
+import { DawSendControls } from './DawSendControls';
 import DawSunoDrawer from './DawSunoDrawer';
 import DawVisualizer from './DawVisualizer';
 import DawAddLaneModal from './DawAddLaneModal';
@@ -139,7 +140,8 @@ function ClipInspector({ ref, lane, clip, sourceSeconds, onSplit, onDuplicate, o
 }
 
 function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, onPlaceTake, onOpenCode, onOpenTrack }) {
-  const { lanes } = session;
+  const { lanes, groups, returns } = session;
+  const group = groups.find(({ id }) => id === lane.groupId);
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
   const score = live?.validated?.engineScore;
   const track = synthTrack && score?.tracks.find(({ name }) => name === synthTrack);
@@ -185,6 +187,15 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
         {band('midDb', 'Mid')}
         {band('highDb', 'High')}
       </div>
+      <DawSendControls owner={lane} returns={returns}
+        onSend={(id, gain) => onEdit((current) => mapLane(current, lane.id, (item) => setDawSend(item, id, gain)))} />
+      {group && (
+        <DawSendControls owner={group} returns={returns}
+          onSend={(id, gain) => onEdit((current) => ({
+            ...current,
+            groups: current.groups.map((item) => item.id === group.id ? { ...item, ...setDawSend(item, id, gain) } : item),
+          }))} />
+      )}
       <div className="space-y-1.5">
         <div>
           <label htmlFor={`daw-lane-${lane.id}-duck`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">
@@ -783,7 +794,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       id: 'mixer',
       title: 'Mixer',
       icon: Sliders,
-      badge: session.groups.length || null,
+      badge: (session.groups.length + (session.returns?.length ?? 0)) || null,
       content: <DawMixerDrawer flush session={session} onEdit={edit} controls={controls} playing={transport.playing} />,
     },
     {

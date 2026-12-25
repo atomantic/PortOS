@@ -110,30 +110,32 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   };
   const synthProblem = bounceSynthScores(session, live).problem;
   const invalid = (options.destination === 'new' && !options.trackTitle.trim()) || (options.destination === 'existing' && !options.trackId) || !!synthProblem;
+  const stemOwners = { lane: session.lanes, group: session.groups, return: session.returns ?? [] };
+  const stemLabels = { lane: 'Lane', group: 'Bus', return: 'Return' };
   const files = result ? [{ label: 'Mix', audioFilename: result.audioFilename }, ...(result.stems ?? []).map((stem) => ({
-    label: `${stem.kind === 'group' ? 'Bus' : 'Lane'} ${session.groups.find((g) => g.id === stem.id)?.name ?? session.lanes.find((l) => l.id === stem.id)?.name ?? stem.id}`,
+    label: `${stemLabels[stem.kind]} ${stemOwners[stem.kind]?.find(({ id }) => id === stem.id)?.name ?? stem.id}`,
     audioFilename: stem.audioFilename,
   }))] : [];
 
   return (
     <Modal open={open} onClose={running ? () => {} : close} closeOnBackdrop={!running} size="lg" ariaLabelledBy="daw-bounce-title"
       panelClassName="rounded-lg border border-port-border bg-port-card p-4">
-      <h2 id="daw-bounce-title" className="mb-3 text-base font-semibold text-white">Bounce &amp; export</h2>
+      <h2 id="daw-bounce-title" className="mb-3 text-base font-semibold text-port-text">Bounce &amp; export</h2>
       <fieldset disabled={running || starting} className="grid gap-3 sm:grid-cols-2">
         <div role="group" aria-labelledby="daw-bounce-what">
           <span id="daw-bounce-what" className={LABEL_CLASS}>What</span>
           {[['mix', 'Full mix'], ['stems', 'Mix and every lane or bus as stems']].map(([value, label]) => (
-            <label key={value} className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
+            <label key={value} className="flex min-h-9 items-center gap-2 text-sm text-port-text">
               <input type="radio" name="daw-bounce-scope" checked={options.scope === value} onChange={() => set({ scope: value })} /> {label}
             </label>
           ))}
         </div>
         <div role="group" aria-labelledby="daw-bounce-range">
           <span id="daw-bounce-range" className={LABEL_CLASS}>Range</span>
-          <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
+          <label className="flex min-h-9 items-center gap-2 text-sm text-port-text">
             <input type="radio" name="daw-bounce-range" checked={options.range === 'full'} onChange={() => set({ range: 'full' })} /> Whole arrangement
           </label>
-          <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
+          <label className="flex min-h-9 items-center gap-2 text-sm text-port-text">
             <input type="radio" name="daw-bounce-range" disabled={!session.loopRange} checked={options.range === 'loop'} onChange={() => set({ range: 'loop' })} />
             Loop range{session.loopRange ? ` (${formatTimecode(session.loopRange.startSec)}–${formatTimecode(session.loopRange.endSec)})` : ' (none — set one in the timeline)'}
           </label>
@@ -168,14 +170,14 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
           </div>
         )}
       </fieldset>
-      <p className="mt-2 text-[11px] text-gray-500">
+      <p className="mt-2 text-[11px] text-port-text-muted">
         Muted lanes stay silent and solo is honored, as in playback. Sidechain ducking and the master loudness target are applied here.
       </p>
 
       {running && (
         <div className="mt-3 space-y-1">
           <ProgressBar percent={typeof latest?.progress === 'number' ? Math.round(latest.progress * 100) : null} label="Bounce progress" />
-          <p className="text-xs text-gray-400"><JobStage icon={null} label={latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Bouncing…')} /></p>
+          <p className="text-xs text-port-text-muted"><JobStage icon={null} label={latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Bouncing…')} /></p>
         </div>
       )}
       {synthProblem && !running && <p role="status" className="mt-3 text-xs text-port-warning">{synthProblem}</p>}
@@ -194,7 +196,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
         {result && (
           <ul className="space-y-1">
             {files.map((file) => (
-              <li key={file.audioFilename} className="flex items-center justify-between gap-2 text-xs text-gray-300">
+              <li key={file.audioFilename} className="flex items-center justify-between gap-2 text-xs text-port-text">
                 <span className="truncate">{file.label}</span>
                 <a className={GHOST_BTN} href={trackAudioUrl(file.audioFilename)} download aria-label={`Download ${file.label}`}><Download className="h-4 w-4" /> Download</a>
               </li>

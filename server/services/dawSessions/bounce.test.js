@@ -6,6 +6,7 @@ import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../../lib/mockPa
 import { findFfmpegWithLimiterLatency } from '../../lib/ffmpeg/discovery.js';
 import { runFfmpegProcess } from '../../lib/ffmpeg/process.js';
 import { probeVideoDuration } from '../../lib/ffmpeg/probe.js';
+import { dawReverbImpulse } from '../../lib/daw/dawReturnEffects.js';
 import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../../lib/schemaVersions/music.js';
 import { audioGenEvents } from '../audioGen/events.js';
 
@@ -56,6 +57,51 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     }
     const track = await getTrack(result.trackId);
     expect(track.renders).toEqual([expect.objectContaining({ id: result.renderId, audioFilename: result.audioFilename, source: 'daw-bounce' })]);
+  });
+
+  it('bounces wet-only stereo returns with audible tails and sample-aligned stems', async () => {
+    const filename = 'impulse.wav';
+    const impulse = await runFfmpegProcess({
+      bin, args: ['-f', 'lavfi', '-i', 'aevalsrc=0.5*not(n-4799)|0:s=48000:d=0.1',
+        '-c:a', 'pcm_f32le', join(PATHS.music, filename)],
+    });
+    expect(impulse.ok).toBe(true);
+    const reverb = { kind: 'reverb', decaySec: 0.2, predelaySec: 0.01, dampHz: 6000, lowcutHz: 100 };
+    const delay = { kind: 'delay', timeSec: 0.05, feedback: 0.5, toneHz: 3000, pingPong: true };
+    const arrangement = session({
+      master: { limiterTruePeak: false },
+      lanes: [{ ...lane, gainDb: -6, solo: true, sends: { room: 0.5, echo: 1 },
+        clips: [{ ...clip, audioFilename: filename, durationSec: 0.1, outSec: 0.1 }] }],
+      returns: [{ id: 'room', name: 'Room', effect: reverb }, { id: 'echo', name: 'Echo', effect: delay }],
+    });
+    const result = await bounce({ format: 'wav', scope: 'stems' }, arrangement);
+    expect(result.stems.map(({ kind }) => kind)).toEqual(['lane', 'return', 'return']);
+    const samples = await Promise.all([result, ...result.stems].map(async ({ audioFilename }) => {
+      const chunks = [];
+      const decoded = await runFfmpegProcess({
+        bin, args: ['-i', join(PATHS.music, audioFilename), '-f', 'f32le', 'pipe:1'],
+        onStdout: (chunk) => chunks.push(chunk),
+      });
+      expect(decoded.ok).toBe(true);
+      return Buffer.concat(chunks);
+    }));
+    expect(result.durationSec).toBeCloseTo(0.83, 5);
+    expect(samples.map((buffer) => buffer.length)).toEqual(Array(4).fill(39840 * 8));
+    const [mix, dry, room, echo] = samples;
+    const at = (buffer, frame, channel = 0) => buffer.readFloatLE((frame * 2 + channel) * 4);
+    const original = at(dry, 4799);
+    expect(original).toBeCloseTo(0.5 * 10 ** (-6 / 20), 5);
+    expect(at(room, 4799)).toBe(0);
+    expect(at(echo, 4799)).toBe(0);
+    const [kernel] = dawReverbImpulse(reverb, 48000);
+    for (const frame of [480, 619, 899, 1107]) {
+      expect(at(room, 4799 + frame)).toBeCloseTo(original * 0.5 * kernel[frame], 6);
+    }
+    expect(Math.abs(at(echo, 4799 + 2404))).toBeGreaterThan(0.01);
+    expect(at(echo, 4799 + 2404, 1)).toBe(0);
+    expect(at(echo, 4799 + 4804, 1)).toBeCloseTo(at(echo, 4799 + 2404) * 0.5, 5);
+    expect(at(echo, 4799 + 4804)).toBe(0);
+    expect(at(mix, 4799 + 2404)).toBeCloseTo(at(echo, 4799 + 2404) + at(room, 4799 + 2404), 6);
   });
 
   it('renders a WAV excerpt and appends an MP3 to an existing track', async () => {

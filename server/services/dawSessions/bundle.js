@@ -19,6 +19,7 @@ import { z } from '../../lib/schema/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
+import { DAW_MAX_SECONDS } from '../../lib/daw/dawLimits.js';
 import { dawSessionSchema, isDawAudioFilename } from '../../lib/daw/dawValidation.js';
 import { DAW_BUNDLE_MAX_BYTES } from '../../lib/daw/dawLimits.js';
 import { sanitizeTrack } from '../tracks/logic.js';
@@ -44,7 +45,7 @@ const isImageFilename = filename => typeof filename === 'string' && isSafeFilena
 const imageProvenance = z.strictObject({ filename: z.string().max(255), json: z.string().max(1024 * 1024) });
 const assetSchema = z.strictObject({ area: z.enum(['music', 'images']).optional(), filename: z.string().max(255), sha256: z.string().regex(HASH),
   size: z.number().int().min(0).max(STAGED_MEDIA_MAX), provenance: z.array(imageProvenance).max(16).optional() });
-const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]), session: dawSessionSchema,
+const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]), session: dawSessionSchema,
   tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096), artists: z.array(z.unknown()).max(258).optional(), albums: z.array(z.unknown()).max(129).optional(), portability: portabilitySchema.optional() });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -150,7 +151,7 @@ export function parseDawBundleManifest(raw) {
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) throw bad('Invalid or unsupported bundle manifest');
   const { session, assets, version } = parsed.data;
-  if ((version === 6) !== !!parsed.data.portability) throw bad('DAW bundle portability report is missing or incompatible');
+  if ((version >= 6) !== !!parsed.data.portability) throw bad('DAW bundle portability report is missing or incompatible');
   const tracks = parsed.data.tracks.map(validateTrack);
   const artists = parsed.data.artists ?? [];
   const albums = parsed.data.albums ?? [];
@@ -259,7 +260,19 @@ async function collectDawBundle(id, readMedia, maxMediaBytes, missingStatus) {
     contents.set(sha256, staged.value);
   }
   validateReferences(session, tracks, assets, albums, 5, artists);
-  return { manifest: { format: 'portos.daw.bundle', version: 6, portability: dawPortability(), session, tracks, assets, artists, albums }, contents };
+  const { returns, ...legacyFields } = session;
+  const hasReturnData = returns.length > 0
+    || session.bounces.some((bounce) => bounce.range.endSec > DAW_MAX_SECONDS || bounce.stems.some((stem) => stem.kind === 'return'));
+  // V6 readers use a strict schema, so omit even empty send maps from a legacy export.
+  const withoutSends = ({ sends: _sends, ...strip }) => strip;
+  const arrangement = hasReturnData ? session : {
+    ...legacyFields, lanes: session.lanes.map(withoutSends), groups: session.groups.map(withoutSends),
+  };
+  return {
+    manifest: { format: 'portos.daw.bundle', version: hasReturnData ? 7 : 6,
+      portability: dawPortability(), session: arrangement, tracks, assets, artists, albums },
+    contents,
+  };
 }
 
 export async function exportDawBundle(id) {

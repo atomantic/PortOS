@@ -464,7 +464,28 @@ export function redoHistory(history) {
   return { past: [...history.past, history.present], present: history.future[0], future: history.future.slice(1) };
 }
 
-const EDITABLE_FIELDS = ['title', 'trackId', 'bpm', 'timeSignature', 'key', 'bars', 'loopRange', 'sections', 'master', 'groups', 'lanes', 'ingredients'];
+export function setDawSend(owner, target, gain) {
+  const { [target]: _prior, ...sends } = owner.sends ?? {};
+  return { sends: gain > 0 ? { ...sends, [target]: gain } : sends };
+}
+
+/** Remove incoming sends as part of the same history entry as the deleted return. */
+export function removeDawReturn(session, id) {
+  const disconnect = (owner) => Object.hasOwn(owner.sends ?? {}, id)
+    ? { ...owner, ...setDawSend(owner, id, 0) } : owner;
+  return {
+    ...session,
+    lanes: session.lanes.map(disconnect),
+    groups: session.groups.map(disconnect),
+    returns: (session.returns ?? []).filter((bus) => bus.id !== id).map(disconnect),
+  };
+}
+
+const EDITABLE_FIELDS = ['title', 'trackId', 'bpm', 'timeSignature', 'key', 'bars', 'loopRange', 'sections', 'master', 'groups', 'lanes', 'ingredients', 'returns'];
 
 /** The PATCH body for a session: every field the server lets a client edit. */
-export const sessionPatch = (session) => Object.fromEntries(EDITABLE_FIELDS.filter((key) => key in session).map((key) => [key, session[key]]));
+export const sessionPatch = (session) => ({
+  // An undo can restore a legacy snapshot from before its first return was created.
+  returns: [],
+  ...Object.fromEntries(EDITABLE_FIELDS.filter((key) => key in session).map((key) => [key, session[key]])),
+});

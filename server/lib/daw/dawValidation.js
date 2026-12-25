@@ -6,6 +6,9 @@ import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
 import { DAW_AUTOMATION_MAX_POINTS, DAW_CODE_SOURCE_MAX, DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
+import { DAW_DELAY_BEATS, DAW_MAX_RETURNS, DAW_MAX_RETURN_TAIL_SEC, DAW_RETURN_PARAMETERS } from './dawReturnEffects.js';
+import { orderDawReturns } from './dawReturnRouting.js';
+
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 export const dawClientId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, 'Expected a valid client identifier');
 export const dawRevision = z.number().int().min(1);
@@ -59,8 +62,15 @@ const masterAutomation = z.strictObject({
   gainDb: automationLaneSchema(levelValue).optional(),
   pan: automationLaneSchema(panValue).optional(),
 });
+const returnId = id.refine((value) => value !== '__proto__', 'Invalid return ID');
+const sends = z.preprocess(
+  // Zod drops this special property when it parses a record. Reject it before that can hide a bad target.
+  (value) => (value && Object.hasOwn(value, '__proto__') ? null : value),
+  z.record(returnId, z.number().min(0).max(1))
+    .refine((map) => Object.keys(map).length <= DAW_MAX_RETURNS, 'Too many return sends'),
+).optional();
 const strip = {
-  id, name: title, pan: panValue.default(0), eq,
+  id, name: title, sends, pan: panValue.default(0), eq,
   muted: z.boolean().default(false), solo: z.boolean().default(false),
 };
 const master = z.strictObject({
@@ -86,6 +96,16 @@ const unique = (items) => new Set(items).size === items.length;
 const records = (schema, max) => z.array(schema).max(max).refine((items) => unique(items.map((item) => item.id)), 'IDs must be unique');
 const laneIds = z.array(id).max(32).refine(unique, 'Lane IDs must be unique');
 const group = z.strictObject({ ...strip, gainDb: level, automation: groupAutomation.default({}) });
+const effectParameters = (kind) => Object.fromEntries(Object.entries(DAW_RETURN_PARAMETERS[kind])
+  .map(([key, { min, max }]) => [key, z.number().min(min).max(max)]));
+const effect = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('reverb'), ...effectParameters('reverb') }),
+  z.strictObject({
+    kind: z.literal('delay'), ...effectParameters('delay'), pingPong: z.boolean(),
+    beats: z.union(DAW_DELAY_BEATS.map((beats) => z.literal(beats))).optional(),
+  }),
+]);
+const returnBus = z.strictObject({ ...strip, id: returnId, gainDb: level, effect });
 const synthSource = z.string().max(DAW_SYNTH_SOURCE_MAX);
 const synthTrackName = z.string().min(1).max(60);
 const synthMix = z.strictObject({
@@ -115,11 +135,16 @@ const ingredient = z.strictObject({
   style: z.string().max(1000).optional(), submissionId: z.string().uuid().optional(),
   songIds: z.array(z.string().uuid()).max(24).optional(),
 });
+const maxBounceSeconds = DAW_MAX_SECONDS + DAW_MAX_RETURN_TAIL_SEC;
+const bounceRange = z.strictObject({
+  startSec: second,
+  endSec: z.number().min(0).max(maxBounceSeconds),
+}).refine(hasRange, 'Range must span at least one sample');
 const bounce = z.strictObject({
-  id, audioFilename: filename, durationSec: span, format: z.enum(['wav', 'flac', 'mp3']),
-  scope: z.enum(['mix', 'stems']), range, laneIds, createdAt: z.string().datetime(),
+  id, audioFilename: filename, durationSec: z.number().min(1 / DAW_SAMPLE_RATE).max(maxBounceSeconds), format: z.enum(['wav', 'flac', 'mp3']),
+  scope: z.enum(['mix', 'stems']), range: bounceRange, laneIds, createdAt: z.string().datetime(),
   trackId: trackId.optional(), renderId: id.optional(),
-  stems: z.array(z.strictObject({ id, kind: z.enum(['lane', 'group']), audioFilename: filename })).max(32).default([]),
+  stems: z.array(z.strictObject({ id, kind: z.enum(['lane', 'group', 'return']), audioFilename: filename })).max(32 + DAW_MAX_RETURNS).default([]),
 }).refine(value => !value.renderId || value.trackId, 'A bounce render requires its track');
 
 const sessionFields = z.strictObject({
@@ -131,7 +156,7 @@ const sessionFields = z.strictObject({
   sampleRate: z.literal(DAW_SAMPLE_RATE),
   loopRange: range.nullable(),
   sections: records(section, 256), master,
-  groups: records(group, 8), lanes: records(lane, 32),
+  groups: records(group, 8), returns: records(returnBus, DAW_MAX_RETURNS).optional(), lanes: records(lane, 32),
   ingredients: records(ingredient, 64),
   bounces: records(bounce, 512),
 });
@@ -141,13 +166,13 @@ const createFields = sessionFields.extend({
   bpm: fields.bpm.default(120), timeSignature: fields.timeSignature.default([4, 4]),
   key: fields.key.optional(), bars: fields.bars.default(8), sampleRate: fields.sampleRate.default(DAW_SAMPLE_RATE),
   loopRange: fields.loopRange.default(null), sections: fields.sections.default([]), master: master.prefault({}),
-  groups: fields.groups.default([]), lanes: fields.lanes.default([]), ingredients: fields.ingredients.default([]), bounces: fields.bounces.default([]),
+  groups: fields.groups.default([]), returns: fields.returns.default([]), lanes: fields.lanes.default([]), ingredients: fields.ingredients.default([]), bounces: fields.bounces.default([]),
 });
 
-export function hasValidDawRouting({ lanes, groups }) {
+export function hasValidDawRouting({ lanes, groups, returns }) {
   const groupIds = new Set(groups.map((g) => g.id));
   const byId = new Map(lanes.map((l) => [l.id, l]));
-  return lanes.every((lane) => {
+  return orderDawReturns({ lanes, groups, returns }) !== null && lanes.every((lane) => {
     if (lane.groupId && !groupIds.has(lane.groupId)) return false;
     const seen = new Set([lane.id]);
     for (let key = lane.duckByLaneId; key; key = byId.get(key).duckByLaneId) {
@@ -158,11 +183,13 @@ export function hasValidDawRouting({ lanes, groups }) {
   });
 }
 
-export const dawSessionSchema = createFields.refine(hasValidDawRouting, 'Invalid mix group or circular or missing sidechain source');
+const routingError = 'Invalid mix group, missing or circular sidechain source, or missing or circular return send';
+export const dawSessionSchema = createFields.refine(hasValidDawRouting, routingError);
 const librarySource = z.strictObject({ libraryFilename: filename });
 export const dawOpenTrackSchema = z.strictObject({ trackId, renderId: id.optional() });
 const takeSource = dawOpenTrackSchema;
 export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
+  .refine(hasValidDawRouting, routingError)
   .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
 const patchableSessionFields = sessionFields.omit({ bounces: true }).partial();
 export const dawPatchSchema = patchableSessionFields.extend({
@@ -187,6 +214,7 @@ const mixLaneOp = z.strictObject({
   solo: z.boolean().optional(),
   eq: eqPatch.optional(),
   groupId: id.nullable().optional(),
+  sends,
   duckByLaneId: id.nullable().optional(),
   duckAmount: z.number().min(0).max(1).optional(),
   synthMix: synthMix.nullable().optional(),
@@ -265,6 +293,7 @@ const updateGroupOp = z.strictObject({
   solo: z.boolean().optional(),
   eq: eqPatch.optional(),
   automation: groupAutomation.optional(),
+  sends,
 }).refine(hasFields(['op', 'groupId']), 'Provide at least one group field to update');
 
 const updateMasterOp = z.strictObject({
@@ -321,7 +350,7 @@ export const dawBounceSchema = z.strictObject({
 }).refine((value) => !value.saveToTrackId || !value.createTrackTitle, 'Choose an existing or a new output track');
 
 export const dawBounceJobSchema = z.strictObject({
-  arrangementVersion: z.literal(LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions),
+  arrangementVersion: z.union([z.literal(1), z.literal(LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions)]),
   arrangement: dawSessionSchema,
   bounceOptions: dawBounceSchema,
   sessionId: dawSessionId.optional(),

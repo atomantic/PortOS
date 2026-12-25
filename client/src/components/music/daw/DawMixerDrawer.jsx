@@ -8,15 +8,18 @@
  */
 
 import { useState } from 'react';
+import { DAW_DELAY_BEATS, DAW_MAX_RETURNS, DAW_RETURN_PARAMETERS } from '../../../../../server/lib/daw/dawReturnEffects.js';
+import { orderDawReturns } from '../../../../../server/lib/daw/dawReturnRouting.js';
 import { Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import {
   AUTOMATION_META, AUTOMATION_TARGETS, applyManualStripEdit,
-  hasOverriddenAutomation, newDawId, setAutomationEnabled,
+  hasOverriddenAutomation, newDawId, removeDawReturn, setAutomationEnabled, setDawSend,
 } from './dawArrangement.js';
-import { CommitSlider, CommitText } from './DawFields';
+import { CommitNumber, CommitSlider, CommitText } from './DawFields';
+import { DawSendControls } from './DawSendControls';
 import StudioButton from '../studio/StudioButton';
 import TakeComparison from '../studio/TakeComparison';
 
@@ -36,13 +39,13 @@ function EqBands({ name, eq, onCommit }) {
   );
 }
 
-function GroupStrip({ group, onChange, onReenable, onRemove }) {
+function BusStrip({ group, onChange, onReenable, onRemove, returns, onSend, children }) {
   const [confirming, setConfirming] = useState(false);
   const overridden = AUTOMATION_TARGETS.group.filter((target) => hasOverriddenAutomation(group, target));
   return (
     <li className="space-y-1 rounded border border-port-border p-2">
       <div className="flex flex-wrap items-end gap-2">
-        <CommitText id={`daw-group-${group.id}`} label="Bus" value={group.name} maxLength={200} onCommit={(name) => onChange({ name })} className="min-w-32 flex-1" />
+        <CommitText id={`daw-${group.effect ? 'return' : 'group'}-${group.id}`} label={group.effect ? 'Return' : 'Bus'} value={group.name} maxLength={200} onCommit={(name) => onChange({ name })} className="min-w-32 flex-1" />
         <button type="button" className={TOGGLE} aria-label={`Mute ${group.name}`} aria-pressed={group.muted} onClick={() => onChange({ muted: !group.muted })}>M</button>
         <button type="button" className={TOGGLE} aria-label={`Solo ${group.name}`} aria-pressed={group.solo} onClick={() => onChange({ solo: !group.solo })}>S</button>
         {confirming ? (
@@ -73,15 +76,61 @@ function GroupStrip({ group, onChange, onReenable, onRemove }) {
         </div>
       )}
       <EqBands name={group.name} eq={group.eq} onCommit={(eq) => onChange({ eq })} />
+      {children}
+      <DawSendControls owner={group} returns={returns} onSend={onSend} />
     </li>
   );
 }
 
+const EFFECT_NAMES = { reverb: 'Reverb', delay: 'Delay' };
+const BEAT_NAMES = ['1/32', '1/16', '1/8', 'Dotted 1/8', '1/4'];
+
+function ReturnEffectFields({ bus, onChange }) {
+  const { effect } = bus;
+  const delay = effect.kind === 'delay';
+  return (
+    <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+      <legend className="text-[11px] font-medium text-port-text-muted">{EFFECT_NAMES[effect.kind]}</legend>
+      {delay && (
+        <>
+          <label className="flex flex-wrap items-center gap-1 text-[11px]">
+            Delay timing
+            <select className="min-h-8 rounded border border-port-border bg-port-bg px-1" value={effect.beats ?? ''}
+              onChange={(event) => {
+                const { beats: _beats, ...free } = effect;
+                onChange({ effect: event.target.value ? { ...free, beats: Number(event.target.value) } : free });
+              }}>
+              <option value="">Seconds</option>
+              {DAW_DELAY_BEATS.map((beats, index) => <option key={beats} value={beats}>{BEAT_NAMES[index]}</option>)}
+            </select>
+          </label>
+          <label className="flex min-h-8 items-center gap-1 text-[11px]">
+            <input type="checkbox" checked={effect.pingPong} onChange={(event) => onChange({ effect: { ...effect, pingPong: event.target.checked } })} />
+            Ping-pong
+          </label>
+        </>
+      )}
+      {Object.entries(DAW_RETURN_PARAMETERS[effect.kind]).map(([key, { label, min, max, step }]) => {
+        if (key === 'timeSec' && effect.beats) return null;
+        return <CommitNumber key={key} id={`daw-return-${bus.id}-${key}`} label={label} min={min} max={max} step={step}
+          value={effect[key]} onCommit={(value) => onChange({ effect: { ...effect, [key]: value } })} />;
+      })}
+    </fieldset>
+  );
+}
+
+function returnSendTargets(session, bus) {
+  return session.returns.filter(({ id }) => id !== bus.id && orderDawReturns({
+    ...session,
+    returns: session.returns.map((item) => item.id === bus.id ? { ...item, ...setDawSend(item, id, 1) } : item),
+  }));
+}
+
 export default function DawMixerDrawer({ session, onEdit, controls = null, playing = false, flush = false }) {
   const [open, setOpen] = useState(true);
-  const { master, groups } = session;
+  const { master, groups, returns = [] } = session;
   // An undo can remove the bus that has the keyboard: the mixer takes over.
-  const mixerRef = useSwapFocus(groups.length);
+  const mixerRef = useSwapFocus(groups.length + returns.length);
   const setMaster = (fields) => onEdit((current) => ({
     ...current,
     master: { ...current.master, ...applyManualStripEdit(current.master, fields) },
@@ -111,6 +160,31 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
     ...current,
     groups: current.groups.filter((group) => group.id !== id),
     lanes: current.lanes.map((lane) => (lane.groupId === id ? { ...lane, groupId: null } : lane)),
+  }));
+
+  const addReturn = (kind) => onEdit((current) => {
+    const buses = current.returns ?? [];
+    if (buses.length >= DAW_MAX_RETURNS) return current;
+    const effect = Object.fromEntries(Object.entries(DAW_RETURN_PARAMETERS[kind]).map(([key, { initial }]) => [key, initial]));
+    const name = EFFECT_NAMES[kind];
+    let suffix = 1;
+    while (buses.some((item) => item.name === (suffix === 1 ? name : `${name} ${suffix}`))) suffix += 1;
+    return { ...current, returns: [...buses, {
+      id: newDawId('return'), name: suffix === 1 ? name : `${name} ${suffix}`, gainDb: 0, pan: 0,
+      eq: { lowDb: 0, midDb: 0, highDb: 0 }, muted: false, solo: false,
+      effect: { ...effect, kind, ...(kind === 'delay' ? { pingPong: false } : {}) },
+    }] };
+  });
+  const setSend = (field, sourceId, targetId, gain) => onEdit((current) => {
+    const next = {
+      ...current,
+      [field]: current[field].map((item) => item.id === sourceId ? { ...item, ...setDawSend(item, targetId, gain) } : item),
+    };
+    return orderDawReturns(next) ? next : current;
+  });
+  const setReturn = (id, fields) => onEdit((current) => ({
+    ...current,
+    returns: current.returns.map((item) => item.id === id ? { ...item, ...fields } : item),
   }));
 
   const bodyVisible = flush || open;
@@ -175,11 +249,35 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
             {groups.length ? (
               <ul className="space-y-2">
                 {groups.map((group) => (
-                  <GroupStrip key={group.id} group={group} onChange={(fields) => setGroup(group.id, fields)} onReenable={(target) => reenableGroup(group.id, target)} onRemove={() => removeGroup(group.id)} />
+                  <BusStrip key={group.id} group={group} returns={returns}
+                    onSend={(id, gain) => setSend('groups', group.id, id, gain)}
+                    onChange={(fields) => setGroup(group.id, fields)} onReenable={(target) => reenableGroup(group.id, target)} onRemove={() => removeGroup(group.id)} />
                 ))}
               </ul>
             ) : <p className="text-xs text-port-text-muted">No buses. Add one, then route lanes to it from their headers.</p>}
           </div>
+          <section className={`space-y-2 ${flush ? '@2xl:col-span-2' : '@3xl:col-span-2'}`} aria-label="Return buses">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-port-text">Return buses</h2>
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(EFFECT_NAMES).map(([kind, name]) => (
+                  <StudioButton key={kind} off={returns.length >= DAW_MAX_RETURNS} onClick={() => addReturn(kind)}>
+                    <Plus className="h-4 w-4" /> {name}
+                  </StudioButton>
+                ))}
+              </div>
+            </div>
+            <ul className="grid gap-2 @2xl:grid-cols-2">
+              {returns.map((bus) => (
+                <BusStrip key={bus.id} group={bus} returns={returnSendTargets(session, bus)}
+                  onChange={(fields) => setReturn(bus.id, fields)}
+                  onSend={(id, gain) => setSend('returns', bus.id, id, gain)}
+                  onRemove={() => onEdit((current) => removeDawReturn(current, bus.id))}>
+                  <ReturnEffectFields bus={bus} onChange={(fields) => setReturn(bus.id, fields)} />
+                </BusStrip>
+              ))}
+            </ul>
+          </section>
           <div className="space-y-2 @3xl:col-span-2">
             <h2 className="text-xs font-semibold text-port-text">Output track</h2>
             {session.trackId ? (
