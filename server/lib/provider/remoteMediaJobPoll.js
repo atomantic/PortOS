@@ -9,7 +9,7 @@ export function createRemoteJobEntry(meta, signal) {
   return { ...entry, controller: new AbortController(), aborted: false };
 }
 
-export function waitWithAbort(ms, signal) {
+function waitWithAbort(ms, signal) {
   return new Promise(resolve => {
     if (signal.aborted) return resolve();
     const done = () => {

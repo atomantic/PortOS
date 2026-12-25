@@ -35,9 +35,6 @@ import { applyServicePlanFilter, instanceForConnection } from './providerService
  * arrives as data, so the merge rules are pinned without a store.
  */
 
-/** The additive keys that make a record a derived preset (plus its two per-preset choices). */
-export const PRESET_STRUCTURAL_KEYS = Object.freeze(['harnessId', 'method', 'serviceId', 'catalogNarrowing', 'credentialBootstrapId']);
-
 /**
  * The record keys the SERVICE owns on a derived preset — written by
  * materialization, refused as a direct edit (`refusedDerivedEdits`). `envVars`
@@ -45,7 +42,7 @@ export const PRESET_STRUCTURAL_KEYS = Object.freeze(['harnessId', 'method', 'ser
  * the service writes are its own, while a harness-behaviour variable beside
  * them (`ANTHROPIC_SMALL_FAST_MODEL`) stays the preset's.
  */
-export const DERIVED_PRESET_OWNED_KEYS = Object.freeze(['type', 'command', 'endpoint', 'apiKey', 'secretEnvVars', 'credentialBootstrap', ...BACKEND_MARKER_KEYS]);
+const DERIVED_PRESET_OWNED_KEYS = Object.freeze(['type', 'command', 'endpoint', 'apiKey', 'secretEnvVars', 'credentialBootstrap', ...BACKEND_MARKER_KEYS]);
 
 /** `derived` when the three structural keys are set, else `legacy`. */
 export const presetKind = (record) => (isDerivedPreset(record) ? 'derived' : 'legacy');

@@ -40,22 +40,22 @@ export const MAX_POOL_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export { CREDENTIAL_POOL_KEY };
 export const POOL_STRATEGIES = Object.freeze(['fill_first', 'round_robin', 'least_used']);
-export const DEFAULT_POOL_STRATEGY = 'fill_first';
+const DEFAULT_POOL_STRATEGY = 'fill_first';
 export const PRIMARY_CREDENTIAL_ID = 'primary';
 export const MAX_POOL_ENTRIES = 32;
 /** Siblings `_2` … `_N` probed per canonical variable — a gap ends discovery earlier. */
-export const MAX_ENV_SIBLINGS = 20;
+const MAX_ENV_SIBLINGS = 20;
 const ENV_ID_PREFIX = 'env:';
 
 // Cooldown windows. Rate limits clear in minutes; a bad key needs a human; a
 // spent balance does not refill sooner than the provider says.
 export const RATE_LIMIT_COOLDOWN_MS = 5 * 60 * 1000;
-export const AUTH_COOLDOWN_MS = 15 * 60 * 1000;
+const AUTH_COOLDOWN_MS = 15 * 60 * 1000;
 export const BILLING_COOLDOWN_MS = 60 * 60 * 1000;
 /** A key rejected as unauthorized this many times in a row is dead until reset or edited. */
 export const AUTH_DEAD_AFTER = 2;
 /** The longest the one same-key retry for a model-scoped 429 waits before resending. */
-export const MAX_SAME_KEY_RETRY_DELAY_MS = 2000;
+const MAX_SAME_KEY_RETRY_DELAY_MS = 2000;
 const DEFAULT_SAME_KEY_RETRY_DELAY_MS = 500;
 
 // Providers whose 429s are counted per model, so one hot model must not bench
@@ -103,7 +103,7 @@ export function fingerprintKey(apiKey) {
 }
 
 /** Numbered siblings of `name` present in `env`: `NAME_2`, `NAME_3`, … stopping at the first gap. */
-export function envSiblingNames(name, env = {}) {
+function envSiblingNames(name, env = {}) {
   const found = [];
   for (let n = 2; n < MAX_ENV_SIBLINGS + 2; n += 1) {
     const candidate = `${name}_${n}`;
@@ -255,7 +255,7 @@ const peekState = (ledger, slug, credentialId) => ledger.credentials.get(stateKe
  * Whether one credential may serve `model` now, and if not why and until when.
  * Read-only: an elapsed cooldown simply reads as available.
  */
-export function credentialAvailability(ledger, slug, entry, model, now) {
+function credentialAvailability(ledger, slug, entry, model, now) {
   const state = peekState(ledger, slug, entry.id);
   if (!state) return { available: true, reason: null, until: null };
   if (state.dead) return { available: false, reason: 'dead', until: null };
@@ -295,7 +295,7 @@ export function selectPoolCredential(entries, { ledger, slug, strategy = DEFAULT
 }
 
 /** Account one successful request: a use, and the end of any 429 or auth-failure streak. */
-export function recordPoolSuccess(ledger, slug, entry, model, now) {
+function recordPoolSuccess(ledger, slug, entry, model, now) {
   const state = credentialState(ledger, slug, entry.id);
   state.uses += 1;
   state.lastUsedAt = now;
@@ -304,7 +304,7 @@ export function recordPoolSuccess(ledger, slug, entry, model, now) {
 }
 
 /** Account one attempt that was sent, whatever its outcome — what `least_used` balances on. */
-export function recordPoolAttempt(ledger, slug, entry, now) {
+function recordPoolAttempt(ledger, slug, entry, now) {
   const state = credentialState(ledger, slug, entry.id);
   state.lastUsedAt = now;
 }
@@ -377,7 +377,7 @@ export function providerRetryAfterMs({ headers = null, body = '' } = {}, now) {
  * @param {{modelScoped: boolean, rateLimitStreak?: number, now: number}} context
  * @returns {{action: 'retry-same'|'cool-model'|'bench-key'|'none', waitMs: number, reason: string|null}}
  */
-export function classifyCredentialFailure({ status = 0, body = '', headers = null } = {}, { modelScoped, rateLimitStreak = 0, now }) {
+function classifyCredentialFailure({ status = 0, body = '', headers = null } = {}, { modelScoped, rateLimitStreak = 0, now }) {
   const hinted = providerRetryAfterMs({ headers, body }, now);
   const text = typeof body === 'string' ? body : '';
   if (status === 402 || (status === 429 && QUOTA_BODY_RE.test(text))) {
@@ -399,7 +399,7 @@ export function classifyCredentialFailure({ status = 0, body = '', headers = nul
  * caller can act on it; a model-scoped 429 streak is counted here, so the
  * classification of the NEXT 429 on the same key and model sees it.
  */
-export function applyCredentialFailure(ledger, slug, entry, model, failure, { modelScoped, now }) {
+function applyCredentialFailure(ledger, slug, entry, model, failure, { modelScoped, now }) {
   const state = credentialState(ledger, slug, entry.id);
   const streak = model ? state.rateLimitStreak.get(model) ?? 0 : 0;
   const verdict = classifyCredentialFailure(failure, { modelScoped, rateLimitStreak: streak, now });

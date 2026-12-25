@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { withConnectionOwnedFields } from './providerConnections.js';
 import {
   buildProviderGraphPreview,
-  projectPreviewToProviders,
   providerGraphUniquenessViolations,
   routeModeEligibility,
 } from './providerGraphPreview.js';
@@ -75,6 +75,10 @@ const previewOf = (providers, activeProvider = null) =>
   buildProviderGraphPreview({ providers, activeProvider });
 const byProviderId = (preview, id) => preview.routes.find((route) => route.providerId === id);
 const bindingOf = (preview, id) => preview.bindings.find((b) => b.id === byProviderId(preview, id).bindingId);
+const projectPreviewToProviders = (preview) => Object.fromEntries(preview.routes.map((route) => [
+  route.providerId,
+  route.owned ? withConnectionOwnedFields(route.routeRecord, route.owned) : route.record,
+]));
 
 describe('provider graph import preview', () => {
   it('groups proven CLI/TUI siblings into one binding and keeps both executable route IDs', () => {

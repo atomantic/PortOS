@@ -273,7 +273,7 @@ export const isDerivedPreset = (record) => Boolean(record) && typeof record === 
  * (whose profile reads back as kind `api`, not `gateway:<id>`) stays on the row
  * it names instead of being cloned onto a fragment of its own every pass.
  */
-export const presetDeclaresConnection = (record, connection) =>
+const presetDeclaresConnection = (record, connection) =>
   isDerivedPreset(record) && typeof connection?.slug === 'string' && connection.slug === record.serviceId;
 
 /**

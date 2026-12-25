@@ -286,7 +286,7 @@ export const presentServiceDefinition = (definition) => ({
  * appears) plus what only the service reading adds. `.strict()` like every
  * graph DTO.
  */
-export const serviceDtoSchema = connectionDtoSchema.extend({
+const serviceDtoSchema = connectionDtoSchema.extend({
   definition: definitionDtoSchema.nullable(),
   credentialSource: z.enum(CREDENTIAL_SOURCES),
   bindingCount: z.number().int().nonnegative(),
