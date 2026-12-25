@@ -73,11 +73,11 @@ other line over the picture. Set the text, font, size, and position, then choose
 in point. Text stays on screen until the cut. The Stage and prepared MP4 cut
 show the effect.
 
-In **Shots**, choose **Add credits card** to append a timed credits shot. Use
-the same layouts, credit blocks, social labels, and image backgrounds as
-Music Video credits. **Use finished artwork** holds a complete uploaded
-design for the selected length. Select the shot and choose **Edit credits**
-to revise its duration or design.
+In **Shots**, open **More shot actions** and choose **Add credits card** to
+append a timed credits shot. Use the same layouts, credit blocks, social
+labels, and image backgrounds as Music Video credits. **Use finished artwork**
+holds a complete uploaded design for the selected length. Select the shot and
+choose **Edit credits** to revise its duration or design.
 
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other

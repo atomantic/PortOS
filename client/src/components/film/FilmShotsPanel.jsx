@@ -86,7 +86,16 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
     return filter === 'all' || filter === status;
   });
-  const shotActions = filmShotActions({ scenes, shot, onMerge, onRemove });
+  const shotActions = [
+    onAddCredits && {
+      id: 'add-credits',
+      label: 'Add credits card',
+      icon: Clapperboard,
+      title: 'Append a timed credits card shot to this film.',
+      onSelect: onAddCredits,
+    },
+    ...filmShotActions({ scenes, shot, onMerge, onRemove }),
+  ].filter(Boolean);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 border-b border-port-border/60 px-2 py-0.5">
@@ -128,7 +137,6 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         {onAdd && (
           <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} aria-label="Add shot" title="Insert a new 5s shot after this one and open it for editing">Add</button>
         )}
-        {onAddCredits && <button type="button" className="port-studio-btn" onClick={onAddCredits}>Add credits card</button>}
         <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={shotActions} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
