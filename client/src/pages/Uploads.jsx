@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw } from '../components/icons';
@@ -30,7 +30,6 @@ function isPreviewableImage(mimeType) {
 const PAGE_SIZE = 50;
 
 export default function Uploads() {
-  const filePickerId = useId();
   const [uploads, setUploads] = useState([]);
   // Server-reported totals for the whole folder, not just the loaded pages.
   const [totals, setTotals] = useState({ count: 0, size: 0 });
@@ -234,7 +233,6 @@ export default function Uploads() {
         </p>
         <p className="text-gray-500 text-sm mb-4">or</p>
         <FilePickerButton
-          id={filePickerId}
           multiple
           disabled={uploading}
           onChange={(e) => handleFileUpload(e.target.files)}
@@ -277,13 +275,16 @@ export default function Uploads() {
             title="No files uploaded yet"
             message="Drop files in the zone above or choose files from your computer."
             messageClassName="max-w-md"
-            actionLabel="Select Files"
-            actionDisabled={uploading}
-            onAction={() => {
-              const input = document.getElementById(filePickerId);
-              input?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-              input?.focus();
-            }}
+            action={
+              <FilePickerButton
+                multiple
+                disabled={uploading}
+                onChange={(e) => handleFileUpload(e.target.files)}
+                className="port-btn port-btn-primary"
+              >
+                {uploading ? 'Uploading...' : 'Select Files'}
+              </FilePickerButton>
+            }
           />
         </div>
       ) : (

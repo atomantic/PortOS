@@ -66,6 +66,25 @@ describe('EmptyState', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
+  it('renders a custom action slot instead of the default button or link', () => {
+    const onAction = vi.fn();
+    renderWithRouter(
+      <EmptyState
+        title="No files"
+        message="Choose a file."
+        action={<label htmlFor="custom-picker">Select Files</label>}
+        actionLabel="Ignored"
+        onAction={onAction}
+        actionTo="/ignored"
+      />
+    );
+    const custom = screen.getByText('Select Files');
+    expect(custom.tagName).toBe('LABEL');
+    expect(custom.getAttribute('for')).toBe('custom-picker');
+    expect(screen.queryByRole('button', { name: 'Ignored' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ignored' })).toBeNull();
+  });
+
   it('renders the title as an h2 by default and honours headingLevel', () => {
     const { unmount } = renderWithRouter(<EmptyState title="Nothing yet" />);
     expect(screen.getByRole('heading', { level: 2, name: 'Nothing yet' })).toBeTruthy();

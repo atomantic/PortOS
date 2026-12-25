@@ -78,6 +78,59 @@ describe('Uploads inventory states', () => {
     expect(screen.getByText('1 file (2 B)')).toBeTruthy();
     expect(api.listUploads).toHaveBeenCalledTimes(1);
   });
+
+  it('empty-state Select Files CTA uses a native keyboard-accessible FilePickerButton wired to the upload handler', async () => {
+    let resolveUpload;
+    api.listUploads.mockResolvedValueOnce({ items: [], total: 0, totalSize: 0 });
+    api.uploadFile.mockImplementationOnce(() => new Promise((resolve) => { resolveUpload = resolve; }));
+
+    render(<Uploads />);
+    expect(await screen.findByRole('heading', { level: 2, name: 'No files uploaded yet' })).toBeTruthy();
+
+    const browseLabel = screen.getByText('Browse Files');
+    const selectLabel = screen.getByText('Select Files');
+    expect(selectLabel.tagName).toBe('LABEL');
+    expect(screen.queryByRole('button', { name: 'Select Files' })).toBeNull();
+
+    const selectInput = screen.getByLabelText('Select Files');
+    const browseInput = screen.getByLabelText('Browse Files');
+    expect(selectInput.tagName).toBe('INPUT');
+    expect(selectInput.type).toBe('file');
+    expect(selectInput.multiple).toBe(true);
+    expect(selectLabel.getAttribute('for')).toBe(selectInput.id);
+    expect(selectInput.id).not.toBe(browseInput.id);
+    expect(browseLabel.getAttribute('for')).toBe(browseInput.id);
+
+    // Keyboard access: native file input stays focusable in the tab order and a11y tree,
+    // and its label displays the peer-focus-visible ring.
+    expect(selectInput.getAttribute('aria-hidden')).toBeNull();
+    expect(selectInput.getAttribute('tabindex')).toBeNull();
+    expect(selectInput.className).not.toMatch(/\bhidden\b/);
+    expect(selectLabel.className).toContain('peer-focus-visible:ring-2');
+    selectInput.focus();
+    expect(document.activeElement).toBe(selectInput);
+
+    // Selecting a file through the empty-state picker uses the same upload handler and disabled state.
+    const picked = new File(['hi'], 'first.txt', { type: 'text/plain' });
+    fireEvent.change(selectInput, { target: { files: [picked] } });
+    expect(api.uploadFile).toHaveBeenCalledTimes(1);
+    expect(api.uploadFile).toHaveBeenCalledWith(picked, 'first.txt', { silent: true });
+    expect(selectInput.disabled).toBe(true);
+    expect(selectLabel.className).toContain('pointer-events-none');
+    expect(selectLabel.textContent).toBe('Uploading...');
+
+    resolveUpload({
+      filename: 'first.txt',
+      mimeType: 'text/plain',
+      sizeFormatted: '2 B',
+      size: 2,
+      createdAt: '2026-01-03T00:00:00Z',
+    });
+
+    expect(await screen.findByText('first.txt')).toBeTruthy();
+    expect(screen.queryByText('No files uploaded yet')).toBeNull();
+    expect(screen.getByText('1 file (2 B)')).toBeTruthy();
+  });
 });
 
 describe('Uploads paging', () => {
