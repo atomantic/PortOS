@@ -1,8 +1,8 @@
 # Local pregate
 
 Every push needs pregate, also after a rebase. It scans the change for hidden
-content and lints the changed files, which takes seconds however many worktrees
-share the machine. Where `git config core.hooksPath` prints `.githooks`, the push
+content, checks relative import case and lints the changed files, which takes
+seconds however many worktrees share the machine. Where `git config core.hooksPath` prints `.githooks`, the push
 runs it. Run `npm run pregate` in a checkout without that hook. Use
 `node scripts/pregate.js` directly from a Windows shell if cmd cannot locate the
 repository's `exec.cmd` shim.
@@ -36,11 +36,12 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 
 | Command | Runs |
 | --- | --- |
-| `npm run pregate` | Hidden-content scan and lint (Biome, actionlint, shellcheck, ruff) of the committed, staged, unstaged and untracked diff |
+| `npm run pregate` | Hidden-content scan, relative import case check and lint (Biome, actionlint, shellcheck, ruff) of the committed, staged, unstaged and untracked diff |
 | `npm run pregate -- --tests` | The same, plus repository hygiene, structural guards and focused unit tests |
 | `node scripts/pregate.js --guards-only` | Early structural checks |
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |
 | `npm run pregate -- --full` | Early checks, then every suite of a scheduled CI run that this machine can run: server, client, smoke, build, browser and database |
+| `node scripts/check-import-case.js` | Standalone relative import case check (pass `--base <ref>` and/or `--worktree` to scope to local changes) |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts and composite action `run:` blocks (`.github/actions/*/action.yml`) |
 | `node scripts/run-ruff.js` | Standalone pinned ruff (`E9`, `F`) pass over all tracked Python scripts |
 

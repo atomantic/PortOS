@@ -550,7 +550,7 @@ describe('focused CLI selection', () => {
     const expectedSelections = sharedSlot
       ? [slotGuards, serverFiles, clientFiles]
       : [[...serverFiles, ...slotGuards], clientFiles];
-    const expectedStages = ['hidden-content scan', 'repository hygiene'];
+    const expectedStages = ['hidden-content scan', 'import case check', 'repository hygiene'];
     if (sharedSlot) expectedStages.push('server structural guards');
     expectedStages.push('client/server lint', 'server tests', 'client tests');
 

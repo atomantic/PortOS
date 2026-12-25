@@ -210,8 +210,8 @@ export function describeStageCommand(stage) {
  * The ordered stages to run for a plan, each a spawnable command.
  *
  * Pure, so the plan -> stage mapping is testable without spawning anything.
- * The hidden-content scan always runs first, even if lint/tests select no
- * work. Repository hygiene follows it unless `hygiene` is false (a focused diff it cannot affect). In full mode, structural guards precede CI's dependency order:
+ * The hidden-content scan and import case check always run first, even if lint/tests select no
+ * work. Repository hygiene follows them unless `hygiene` is false (a focused diff it cannot affect). In full mode, structural guards precede CI's dependency order:
  * lint, unit tests, the client build and its bundle pin, the boot smoke, the browser suites, and the DB suite
  * last and alone. `skip` holds the suites that stay with CI
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
@@ -224,6 +224,12 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
     suite: 'scan',
     script: 'scan-diff-hidden-content.js',
     args: ['--base', baseSha, '--worktree'],
+    env: {},
+  }, {
+    name: 'import case check',
+    suite: 'importCase',
+    script: 'check-import-case.js',
+    args: [...(baseSha ? ['--base', baseSha] : []), '--worktree'],
     env: {},
   }];
   // Slotted on macOS so concurrent worktree pregates queue their 6-thread scans.
@@ -547,7 +553,7 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
   const { owner, initialHashError, repoRoot } = runOptions;
   const { downgraded } = stagePlanOptions;
   const initialResults = initialStages.stages.map(stageResult);
-  const firstDeferred = initialResults.findIndex((result) => !result.guard && result.suite !== 'scan' && result.suite !== 'hygiene');
+  const firstDeferred = initialResults.findIndex((result) => !result.guard && result.suite !== 'scan' && result.suite !== 'importCase' && result.suite !== 'hygiene');
 
   // Even prerequisite probes may start Chrome. Defer them until every early
   // guard has passed, retaining not-run resource stages on an early failure.

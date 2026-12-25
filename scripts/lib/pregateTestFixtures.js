@@ -15,7 +15,7 @@ const modulesOf = (entry) => [...staticImportClosure(join(REPO_ROOT, entry)).fil
 
 /** What the real CLI and the scripts its first stages start load, for a fixture repository to run them. */
 export const PREGATE_CLI_FILES = [...new Set([
-  ...['scripts/pregate.js', 'scripts/scan-diff-hidden-content.js', 'scripts/run-actionlint.js', 'scripts/run-shellcheck.js', 'scripts/run-ruff.js'].flatMap(modulesOf),
+  ...['scripts/pregate.js', 'scripts/scan-diff-hidden-content.js', 'scripts/check-import-case.js', 'scripts/run-actionlint.js', 'scripts/run-shellcheck.js', 'scripts/run-ruff.js'].flatMap(modulesOf),
   'ruff.toml',
 ])];
 
