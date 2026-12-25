@@ -14,12 +14,14 @@ import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js'
 const tempRoot = createTempDataRoot('portos-obsidian-cache-');
 
 const readdirSpy = vi.fn();
+const statSpy = vi.fn();
 const readIfMaterializedSpy = vi.fn();
 
 vi.mock('node:fs/promises', async () => {
   const actual = await vi.importActual('node:fs/promises');
   readdirSpy.mockImplementation((...args) => actual.readdir(...args));
-  return { ...actual, readdir: readdirSpy };
+  statSpy.mockImplementation((...args) => actual.stat(...args));
+  return { ...actual, readdir: readdirSpy, stat: statSpy };
 });
 
 vi.mock('../lib/fileUtils.js', async () => {
@@ -54,6 +56,7 @@ let vaultId;
 
 function resetSpiesToActual() {
   readdirSpy.mockClear();
+  statSpy.mockClear();
   readIfMaterializedSpy.mockClear();
 }
 
@@ -62,6 +65,7 @@ beforeEach(async () => {
   const actualFs = await vi.importActual('node:fs/promises');
   const actualIcloud = await vi.importActual('../lib/icloudFile.js');
   readdirSpy.mockReset().mockImplementation((...args) => actualFs.readdir(...args));
+  statSpy.mockReset().mockImplementation((...args) => actualFs.stat(...args));
   readIfMaterializedSpy.mockReset().mockImplementation((...args) => actualIcloud.readIfMaterialized(...args));
 
   rmSync(tempRoot, { recursive: true, force: true });
@@ -212,5 +216,152 @@ describe('unified VaultIndex cache', () => {
     // Remove the vault from configuration
     writeFileSync(VAULTS_JSON, JSON.stringify({ vaults: [] }));
     expect(await scanVault(vaultId)).toEqual({ error: 'VAULT_NOT_FOUND' });
+  });
+
+  it('uses a cheap directory-only walk for cold getVaultFolders without reading markdown files', async () => {
+    const coldFolders = await getVaultFolders(vaultId);
+    expect(coldFolders.folders).toEqual(['empty-dir', 'wiki']);
+    // Cold folder listing walks directories only (3 dirs) and reads zero markdown files or file stats
+    expect(readdirSpy).toHaveBeenCalledTimes(3);
+    expect(readIfMaterializedSpy).toHaveBeenCalledTimes(0);
+    expect(statSpy).toHaveBeenCalledTimes(0);
+
+    // Once a full reader warms the index, getVaultFolders reuses it with zero extra readdir calls
+    await scanVault(vaultId);
+    const warmDirReads = readdirSpy.mock.calls.length;
+    const warmFileReads = readIfMaterializedSpy.mock.calls.length;
+    const warmFolders = await getVaultFolders(vaultId);
+    expect(warmFolders.folders).toEqual(['empty-dir', 'wiki']);
+    expect(readdirSpy).toHaveBeenCalledTimes(warmDirReads);
+    expect(readIfMaterializedSpy).toHaveBeenCalledTimes(warmFileReads);
+  });
+
+  it('preserves 2048-unit prefix-scan metadata for scanVault while using full frontmatter for tags, graph, backlinks, and search', async () => {
+    const padding = 'x'.repeat(2100);
+    writeFileSync(
+      join(VAULT_DIR, 'long-fm.md'),
+      `---\ntitle: Long Frontmatter Note\naliases:\n  - Long Alias\ntags: [long-fm-tag]\ndescription: ${padding}\n---\n# Deep Heading\nBody #late-body-tag\n`
+    );
+    writeFileSync(
+      join(VAULT_DIR, 'linker.md'),
+      '---\ntags: [ref]\n---\nLinks to [[Long Alias]]\n'
+    );
+
+    const scan = await scanVault(vaultId);
+    const scannedLong = scan.notes.find(n => n.path === 'long-fm.md');
+    // Closing `---` is past 2048 code units, matching historical prefix-scan behavior
+    expect(scannedLong.hasFrontmatter).toBe(false);
+    expect(scannedLong.title).toBeNull();
+    expect(scannedLong.aliases).toEqual([]);
+    expect(scannedLong.tags).toEqual([]);
+
+    // Full-file readers still see full frontmatter title, aliases, tags, and headings
+    const tags = await getVaultTags(vaultId);
+    expect(tags.tags.map(t => t.tag)).toEqual(expect.arrayContaining(['long-fm-tag', 'late-body-tag']));
+
+    const graph = await getVaultGraph(vaultId);
+    expect(graph.edges).toContainEqual({ source: 'linker.md', target: 'long-fm.md' });
+
+    const note = await getNote(vaultId, 'long-fm.md', { includeBacklinks: true });
+    expect(note.backlinks).toEqual([{ path: 'linker.md', name: 'linker' }]);
+
+    const search = await searchVaultMetadata('long frontmatter note', 10);
+    expect(search.records.map(r => r.path)).toEqual(['long-fm.md']);
+  });
+
+  it('propagates non-eviction read errors to strict readers while searchVaultMetadata returns partial failedRead and cold getVaultFolders succeeds', async () => {
+    const actualIcloud = await vi.importActual('../lib/icloudFile.js');
+    readIfMaterializedSpy.mockImplementation((filePath, opts) => {
+      if (filePath.endsWith('guide.md')) {
+        return Promise.reject(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+      }
+      return actualIcloud.readIfMaterialized(filePath, opts);
+    });
+
+    await expect(scanVault(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getVaultTags(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getVaultGraph(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getNote(vaultId, 'index.md', { includeBacklinks: true })).rejects.toMatchObject({ code: 'EACCES' });
+
+    // searchVaultMetadata preserves partial results + failedRead
+    const search = await searchVaultMetadata('home', 10);
+    expect(search.records.map(r => r.path)).toEqual(['index.md']);
+    expect(search.failedRead).toMatchObject({ reason: { code: 'EACCES' } });
+
+    // Cold getVaultFolders does not read markdown files, so a file read error does not break it
+    const folders = await getVaultFolders(vaultId);
+    expect(folders.folders).toEqual(['empty-dir', 'wiki']);
+
+    // Failed build was not cached, so recovery succeeds immediately once readable
+    readIfMaterializedSpy.mockImplementation((...args) => actualIcloud.readIfMaterialized(...args));
+    expect((await scanVault(vaultId)).total).toBe(2);
+  });
+
+  it('propagates stat errors to strict readers while searchVaultMetadata returns partial failedRead', async () => {
+    const actualFs = await vi.importActual('node:fs/promises');
+    statSpy.mockImplementation((filePath, ...rest) => {
+      if (typeof filePath === 'string' && filePath.endsWith('guide.md')) {
+        return Promise.reject(Object.assign(new Error('i/o error'), { code: 'EIO' }));
+      }
+      return actualFs.stat(filePath, ...rest);
+    });
+
+    await expect(scanVault(vaultId)).rejects.toMatchObject({ code: 'EIO' });
+    await expect(getVaultTags(vaultId)).rejects.toMatchObject({ code: 'EIO' });
+    await expect(getVaultGraph(vaultId)).rejects.toMatchObject({ code: 'EIO' });
+    await expect(getNote(vaultId, 'index.md', { includeBacklinks: true })).rejects.toMatchObject({ code: 'EIO' });
+
+    const search = await searchVaultMetadata('home', 10);
+    expect(search.records.map(r => r.path)).toEqual(['index.md']);
+    expect(search.failedRead).toMatchObject({ reason: { code: 'EIO' } });
+
+    // Recovery succeeds immediately once stat succeeds
+    statSpy.mockImplementation((...args) => actualFs.stat(...args));
+    expect((await scanVault(vaultId)).total).toBe(2);
+  });
+
+  it('propagates inaccessible subdirectory readdir errors to strict readers and getVaultFolders while searchVaultMetadata returns partial failedRead', async () => {
+    const actualFs = await vi.importActual('node:fs/promises');
+    readdirSpy.mockImplementation((dirPath, ...rest) => {
+      if (typeof dirPath === 'string' && dirPath.endsWith('/wiki')) {
+        return Promise.reject(Object.assign(new Error('subdir denied'), { code: 'EACCES' }));
+      }
+      return actualFs.readdir(dirPath, ...rest);
+    });
+
+    await expect(scanVault(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getVaultTags(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getVaultGraph(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getVaultFolders(vaultId)).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(getNote(vaultId, 'index.md', { includeBacklinks: true })).rejects.toMatchObject({ code: 'EACCES' });
+
+    const search = await searchVaultMetadata('home', 10);
+    expect(search.records.map(r => r.path)).toEqual(['index.md']);
+    expect(search.failedRead).toMatchObject({ reason: { code: 'EACCES' } });
+
+    // Recovery succeeds immediately once the subdirectory is readable again
+    readdirSpy.mockImplementation((...args) => actualFs.readdir(...args));
+    expect((await scanVault(vaultId)).total).toBe(2);
+    expect((await getVaultFolders(vaultId)).folders).toEqual(['empty-dir', 'wiki']);
+  });
+
+  it('reserves evicted note path identities so another note alias cannot hijack links', async () => {
+    const actualIcloud = await vi.importActual('../lib/icloudFile.js');
+    writeFileSync(join(VAULT_DIR, 'impostor.md'), '---\naliases: [guide]\n---\n# Impostor\n');
+    writeFileSync(join(VAULT_DIR, 'index.md'), '---\ntitle: Index Page\n---\nSee [[guide]]\n');
+
+    readIfMaterializedSpy.mockImplementation((filePath, opts) => {
+      if (filePath.endsWith('guide.md')) {
+        return Promise.reject(Object.assign(new Error('evicted'), { code: 'ICLOUD_NOT_MATERIALIZED' }));
+      }
+      return actualIcloud.readIfMaterialized(filePath, opts);
+    });
+
+    const graph = await getVaultGraph(vaultId);
+    expect(graph.skippedUnavailable).toBe(1);
+    expect(graph.edges).toEqual([]);
+
+    const impostor = await getNote(vaultId, 'impostor.md', { includeBacklinks: true });
+    expect(impostor.backlinks).toEqual([]);
   });
 });

@@ -242,16 +242,18 @@ export async function scanVault(vaultId, { folder } = {}) {
 }
 
 /**
- * Light scan window: `scanVault` exposes tags from the first 2048 code units
- * to match historical prefix-scan semantics, while full-file tags power
- * `getVaultTags` and `getVaultGraph`.
+ * Light scan window: `scanVault` exposes frontmatter, link names, and tags from
+ * the first 2048 code units to match historical prefix-scan semantics, while
+ * full-file metadata powers `getVaultTags`, `getVaultGraph`, `findBacklinks`,
+ * and `searchVaultMetadata`.
  */
 const METADATA_WINDOW = 2048;
 
-async function collectVaultEntries(rootPath, currentPath, files, folders, failedReadRef) {
+async function collectVaultEntries(rootPath, currentPath, files, folders, errorRef) {
   const entries = await readdir(currentPath, { withFileTypes: true }).catch((error) => {
     if (currentPath !== rootPath) {
-      failedReadRef.value ??= { reason: error };
+      errorRef.dirError ??= error;
+      errorRef.failedRead ??= { reason: error };
       return [];
     }
     throw error;
@@ -263,7 +265,7 @@ async function collectVaultEntries(rootPath, currentPath, files, folders, failed
 
     if (entry.isDirectory()) {
       folders.push(relativeNotePath(rootPath, fullPath));
-      await collectVaultEntries(rootPath, fullPath, files, folders, failedReadRef);
+      await collectVaultEntries(rootPath, fullPath, files, folders, errorRef);
     } else if (entry.isFile() && extname(entry.name) === '.md') {
       const relativePath = relativeNotePath(rootPath, fullPath);
       files.push({
@@ -279,8 +281,8 @@ async function collectVaultEntries(rootPath, currentPath, files, folders, failed
 async function buildVaultIndex(vaultPath) {
   const files = [];
   const folders = [];
-  const failedReadRef = { value: undefined };
-  await collectVaultEntries(vaultPath, vaultPath, files, folders, failedReadRef);
+  const errorRef = { dirError: null, failedRead: undefined };
+  await collectVaultEntries(vaultPath, vaultPath, files, folders, errorRef);
   folders.sort();
 
   const readOutcomes = await mapWithConcurrency(files, VAULT_INDEX_READ_CONCURRENCY, async (file) => {
@@ -298,21 +300,37 @@ async function buildVaultIndex(vaultPath) {
           reason: error
         };
       }
-      return { status: 'failed', reason: error };
+      return {
+        status: 'failed',
+        path: file.relativePath,
+        name: file.noteName,
+        folder: file.noteFolder,
+        reason: error
+      };
     }
 
     let stats;
     try {
       stats = await stat(file.fullPath);
     } catch (error) {
-      return { status: 'failed', reason: error };
+      return {
+        status: 'failed',
+        path: file.relativePath,
+        name: file.noteName,
+        folder: file.noteFolder,
+        reason: error
+      };
     }
 
-    const { frontmatter, body, tags, wikilinks } = parseNoteMetadata(content);
-    const scanTags = content.length > METADATA_WINDOW
-      ? parseNoteMetadata(content.slice(0, METADATA_WINDOW)).tags
-      : tags;
-    const linkNames = noteLinkNames(frontmatter);
+    const fullMeta = parseNoteMetadata(content);
+    const { frontmatter, body, tags, wikilinks } = fullMeta;
+    const scanMeta = content.length > METADATA_WINDOW
+      ? parseNoteMetadata(content.slice(0, METADATA_WINDOW))
+      : fullMeta;
+    const fullLinkNames = noteLinkNames(frontmatter);
+    const scanLinkNames = scanMeta === fullMeta
+      ? fullLinkNames
+      : noteLinkNames(scanMeta.frontmatter);
     const headings = getNoteHeadings(body);
     const allLinks = extractWikilinks(content);
     const searchTitle = typeof frontmatter?.title === 'string' && frontmatter.title.trim()
@@ -329,9 +347,9 @@ async function buildVaultIndex(vaultPath) {
         size: stats.size,
         createdAt: stats.birthtime.toISOString(),
         modifiedAt: stats.mtime.toISOString(),
-        tags: scanTags,
-        ...linkNames,
-        hasFrontmatter: !!frontmatter
+        tags: scanMeta.tags,
+        ...scanLinkNames,
+        hasFrontmatter: !!scanMeta.frontmatter
       },
       searchNote: notePathSchema.safeParse({ path: file.relativePath }).success
         ? { path: file.relativePath, title: searchTitle, folder: file.noteFolder, headings }
@@ -340,7 +358,7 @@ async function buildVaultIndex(vaultPath) {
         path: file.relativePath,
         name: file.noteName,
         folder: file.noteFolder,
-        ...linkNames,
+        ...fullLinkNames,
         tags,
         wikilinks,
         allLinks
@@ -352,8 +370,10 @@ async function buildVaultIndex(vaultPath) {
   const searchNotes = [];
   const nodes = [];
   const unread = [];
+  const unreadable = [];
   const tagPaths = new Map();
-  let failedRead = failedReadRef.value;
+  let failedRead = errorRef.failedRead;
+  let fileError = null;
 
   for (const outcome of readOutcomes) {
     if (outcome.status === 'evicted') {
@@ -362,6 +382,8 @@ async function buildVaultIndex(vaultPath) {
       continue;
     }
     if (outcome.status === 'failed') {
+      unreadable.push({ path: outcome.path, name: outcome.name, folder: outcome.folder });
+      fileError ??= outcome.reason;
       failedRead ??= { reason: outcome.reason };
       continue;
     }
@@ -385,9 +407,9 @@ async function buildVaultIndex(vaultPath) {
     .map(([tag, paths]) => ({ tag, count: paths.length }))
     .sort((a, b) => b.count - a.count);
 
-  // Evicted notes are absent from `nodes` but still claim their path and filename
-  // so another page's title or alias cannot hijack a link that names them.
-  const resolveLink = createWikilinkResolver([...nodes, ...unread]);
+  // Evicted and unreadable notes are absent from `nodes` but still claim their
+  // path and filename so another page's title or alias cannot hijack a link.
+  const resolveLink = createWikilinkResolver([...nodes, ...unread, ...unreadable]);
   const nodePaths = new Set(nodes.map(node => node.path));
   const graphNodes = [];
   const graphEdges = [];
@@ -430,13 +452,19 @@ async function buildVaultIndex(vaultPath) {
     backlinksByTarget,
     unread,
     skippedUnavailable: unread.length,
-    failedRead
+    failedRead,
+    dirError: errorRef.dirError,
+    nonEvictionError: errorRef.dirError ?? fileError
   };
 }
 
-async function getVaultIndex(vault) {
+async function getVaultIndex(vault, { allowPartial = false } = {}) {
   const cached = vaultIndexCache.get(vault.id);
-  if (cached?.path === vault.path && cached.expires > Date.now()) return cached.promise;
+  if (cached?.path === vault.path && cached.expires > Date.now()) {
+    const index = await cached.promise;
+    if (!allowPartial && index.nonEvictionError) throw index.nonEvictionError;
+    return index;
+  }
   const entry = { path: vault.path, expires: Infinity, promise: null };
   // Share an in-flight index build across concurrent readers. PortOS writes
   // evict the entry immediately, and the TTL picks up edits made outside PortOS.
@@ -445,8 +473,12 @@ async function getVaultIndex(vault) {
   try {
     const index = await entry.promise;
     if (vaultIndexCache.get(vault.id) === entry) {
-      entry.expires = Date.now() + VAULT_INDEX_TTL_MS;
+      // Do not cache builds with non-eviction failures so retries recover once
+      // permissions or transient I/O errors clear.
+      if (index.nonEvictionError) vaultIndexCache.delete(vault.id);
+      else entry.expires = Date.now() + VAULT_INDEX_TTL_MS;
     }
+    if (!allowPartial && index.nonEvictionError) throw index.nonEvictionError;
     return index;
   } catch (error) {
     if (vaultIndexCache.get(vault.id) === entry) vaultIndexCache.delete(vault.id);
@@ -739,7 +771,7 @@ function getNoteHeadings(body) {
 export async function searchVaultMetadata(query, limit) {
   const vaults = await getVaults();
   const outcomes = await mapWithConcurrency(vaults, 4, (vault) =>
-    getVaultIndex(vault).then(
+    getVaultIndex(vault, { allowPartial: true }).then(
       (index) => ({ notes: index.searchNotes, failedRead: index.failedRead, vaultId: vault.id }),
       (reason) => ({ failedRead: { reason } })
     )
@@ -978,6 +1010,30 @@ export async function getVaultFolders(vaultId) {
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const index = await getVaultIndex(vault);
-  return { folders: index.folders.slice() };
+  // Reuse an already warm or in-flight VaultIndex, but on a cold cache fall
+  // back to a directory-only walk so folder listing never reads markdown bodies.
+  const cached = vaultIndexCache.get(vault.id);
+  if (cached?.path === vault.path && cached.expires > Date.now()) {
+    const index = await cached.promise;
+    if (index.dirError) throw index.dirError;
+    return { folders: index.folders.slice() };
+  }
+
+  const folders = [];
+  await collectFolders(vault.path, vault.path, folders);
+  folders.sort();
+  return { folders };
+}
+
+async function collectFolders(rootPath, currentPath, results) {
+  const entries = await readdir(currentPath, { withFileTypes: true });
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+    if (entry.isDirectory()) {
+      const fullPath = join(currentPath, entry.name);
+      results.push(relativeNotePath(rootPath, fullPath));
+      await collectFolders(rootPath, fullPath, results);
+    }
+  }
 }
