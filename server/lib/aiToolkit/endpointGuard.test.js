@@ -9,8 +9,13 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
     it('allows 127.0.0.1', () => {
       expect(evaluateSecretEndpoint('http://127.0.0.1:1234/v1').allowed).toBe(true);
     });
-    it('allows IPv6 loopback ::1', () => {
+    it('allows IPv6 loopback ::1 and unspecified ::', () => {
       expect(evaluateSecretEndpoint('http://[::1]:11434/v1').allowed).toBe(true);
+      expect(evaluateSecretEndpoint('http://[::]:11434/v1').allowed).toBe(true);
+    });
+    it('allows localhost and *.localhost with trailing FQDN dots', () => {
+      expect(evaluateSecretEndpoint('http://localhost.:11434/v1').allowed).toBe(true);
+      expect(evaluateSecretEndpoint('http://ollama.localhost./v1').allowed).toBe(true);
     });
     it('allows a *.localhost host', () => {
       expect(evaluateSecretEndpoint('http://ollama.localhost/v1').allowed).toBe(true);
@@ -69,11 +74,36 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
       expect(evaluateSecretEndpoint('http://[::ffff:169.254.169.254]/', { allowCustomEndpoint: true }).allowed).toBe(false);
       expect(evaluateSecretEndpoint('http://[::ffff:a9fe:a9fe]/', { allowCustomEndpoint: true }).allowed).toBe(false);
     });
+    it('blocks metadata via trailing FQDN dots even with allowCustomEndpoint opt-in', () => {
+      for (const url of [
+        'http://metadata.google.internal./',
+        'http://metadata.google.internal../',
+        'http://metadata.goog./',
+        'http://metadata./',
+      ]) {
+        const r = evaluateSecretEndpoint(url, { hasSecret: true, allowCustomEndpoint: true });
+        expect(r.allowed, url).toBe(false);
+        expect(r.reason, url).toMatch(/metadata/i);
+      }
+    });
+    it('blocks metadata via IPv4-compatible IPv6 literals even with allowCustomEndpoint opt-in', () => {
+      for (const url of [
+        'http://[::169.254.169.254]/',
+        'http://[::a9fe:a9fe]/',
+        'http://[::100.100.100.200]/',
+        'http://[::6464:64c8]/',
+      ]) {
+        const r = evaluateSecretEndpoint(url, { hasSecret: true, allowCustomEndpoint: true });
+        expect(r.allowed, url).toBe(false);
+        expect(r.reason, url).toMatch(/metadata/i);
+      }
+    });
   });
 
   describe('known paid-LLM provider hosts are allowed', () => {
-    it('allows api.openai.com', () => {
+    it('allows api.openai.com (including trailing FQDN dot)', () => {
       expect(evaluateSecretEndpoint('https://api.openai.com/v1').allowed).toBe(true);
+      expect(evaluateSecretEndpoint('https://api.openai.com./v1').allowed).toBe(true);
     });
     it('allows openrouter.ai', () => {
       expect(evaluateSecretEndpoint('https://openrouter.ai/api/v1').allowed).toBe(true);
@@ -126,13 +156,21 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
       expect(evaluateSecretEndpoint('http://192.168.1.50:11434/v1', { hasSecret: false }).allowed).toBe(true);
       expect(evaluateSecretEndpoint('https://custom-llm.example.com/v1', { hasSecret: false }).allowed).toBe(true);
     });
-    it('still blocks cloud-metadata hosts including IPv4-mapped IPv6 forms', () => {
+    it('still blocks cloud-metadata hosts including trailing-dot and embedded-IPv4 IPv6 forms', () => {
       expect(evaluateSecretEndpoint('http://169.254.169.254/latest', { hasSecret: false }).allowed).toBe(false);
       expect(evaluateSecretEndpoint('http://metadata.google.internal/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://metadata.google.internal./', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://metadata.google.internal../', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://metadata.goog./', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://metadata./', { hasSecret: false }).allowed).toBe(false);
       expect(evaluateSecretEndpoint('http://100.100.100.200/', { hasSecret: false }).allowed).toBe(false);
       expect(evaluateSecretEndpoint('http://[fd00:ec2::254]/', { hasSecret: false }).allowed).toBe(false);
       expect(evaluateSecretEndpoint('http://[::ffff:169.254.169.254]/', { hasSecret: false }).allowed).toBe(false);
       expect(evaluateSecretEndpoint('http://[::ffff:a9fe:a9fe]/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[::169.254.169.254]/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[::a9fe:a9fe]/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[::100.100.100.200]/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[::6464:64c8]/', { hasSecret: false }).allowed).toBe(false);
     });
     it('still blocks non-http(s) protocols and malformed URLs', () => {
       expect(evaluateSecretEndpoint('file:///etc/passwd', { hasSecret: false }).allowed).toBe(false);
@@ -149,7 +187,17 @@ describe('endpointGuard — assertSecretEndpoint', () => {
     expect(() => assertSecretEndpoint('http://127.0.0.1:11434', { hasSecret: false })).not.toThrow();
   });
   it('throws 400 for a metadata host even when no secret is attached', () => {
-    for (const url of ['http://169.254.169.254/latest', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:a9fe:a9fe]/']) {
+    for (const url of [
+      'http://169.254.169.254/latest',
+      'http://metadata.google.internal./',
+      'http://metadata.goog./',
+      'http://metadata./',
+      'http://[::ffff:169.254.169.254]/',
+      'http://[::ffff:a9fe:a9fe]/',
+      'http://[::169.254.169.254]/',
+      'http://[::a9fe:a9fe]/',
+      'http://[::100.100.100.200]/',
+    ]) {
       let thrown;
       try {
         assertSecretEndpoint(url, { hasSecret: false });

@@ -77,19 +77,23 @@ const ALLOWED_PROVIDER_HOSTS = new Set([
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 /**
- * Collapse an IPv4-mapped IPv6 address down to its dotted-decimal v4 literal so
- * the metadata / private-range checks below see the real target. Handles both
- * the dotted form (`::ffff:169.254.169.254`) and the hex-compressed form
- * (`::ffff:a9fe:a9fe`) that WHATWG URL emits — otherwise a mapped-v6 metadata
- * address would bypass the "metadata always blocked" invariant. (Bare
- * decimal/hex/octal IPv4 like `0xa9fea9fe` is already canonicalized to
- * dotted-decimal by `new URL()`, so it needs no handling here.)
+ * Collapse an IPv4-mapped (`::ffff:...`) or deprecated IPv4-compatible (`::...`)
+ * IPv6 address down to its dotted-decimal v4 literal so the metadata /
+ * private-range checks below see the real target. Handles both the dotted form
+ * (`::ffff:169.254.169.254`, `::169.254.169.254`) and the two-hextet hex form
+ * (`::ffff:a9fe:a9fe`, `::a9fe:a9fe`) that WHATWG URL emits — otherwise an
+ * embedded-v4 metadata address would bypass the "metadata always blocked"
+ * invariant. Single-hextet (`::1`) and unspecified (`::`) forms are left
+ * untouched. (Bare decimal/hex/octal IPv4 like `0xa9fea9fe` is already
+ * canonicalized to dotted-decimal by `new URL()`, so it needs no handling here.)
  */
 function unwrapMappedV4(host) {
   const h = host.toLowerCase();
-  const dotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(h);
-  if (dotted) return dotted[1];
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  const embedded = /^::(?:ffff:)?(.+)$/.exec(h);
+  if (!embedded) return host;
+  const tail = embedded[1];
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(tail)) return tail;
+  const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
   if (hex) {
     const hi = parseInt(hex[1], 16);
     const lo = parseInt(hex[2], 16);
@@ -161,9 +165,10 @@ export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false, 
     return { allowed: false, reason: `unsupported protocol: ${url.protocol}` };
   }
 
-  // WHATWG URL keeps brackets on IPv6 literals (`[::1]`); strip them so the
-  // host compares/regexes below see the bare address.
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  // WHATWG URL keeps brackets on IPv6 literals (`[::1]`) and preserves trailing
+  // FQDN dots (`metadata.google.internal.`); strip both so the host checks
+  // below see the canonical bare address.
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
 
   // Metadata hosts are blocked unconditionally — even with opt-in or without a secret.
   if (METADATA_HOSTS.has(host) || METADATA_HOSTS.has(unwrapMappedV4(host))) {
