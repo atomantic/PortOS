@@ -39,12 +39,24 @@ vi.mock('../services/apiBrain.js', () => ({ getBrainOnThisDay: vi.fn(() => Promi
 
 vi.mock('../services/apiAppShell.js', () => ({
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+  updateNavDomains: vi.fn(),
 }));
 vi.mock('../components/onboarding/FirstRunCard.jsx', () => ({ default: () => null }));
 vi.mock('../components/dashboard/widgets/QuickBrainCapture', () => ({ default: () => <div>Quick capture body</div> }));
 vi.mock('../components/dashboard/widgets/TribeCareWidget', () => ({
   default: ({ dashboardState }) => <div>Tribe body {dashboardState?.tribeCare ? 'loaded' : 'pending'}</div>,
 }));
+vi.mock('../components/dashboard/widgets/CreativeInProgressWidget', () => ({ default: () => <div>Creative projects body</div> }));
+vi.mock('../components/dashboard/widgets/ReviewHubCard', () => ({ default: () => <div>Actions body</div> }));
+vi.mock('../components/dashboard/builtins/OpenThreadsWidget', () => ({ default: () => <div>Open threads body</div> }));
+vi.mock('../components/dashboard/widgets/CosDashboardWidget', () => ({ default: () => <div>Chief of Staff body</div> }));
+vi.mock('../components/dashboard/widgets/UpcomingTasksWidget', () => ({ default: () => <div>Upcoming tasks body</div> }));
+vi.mock('../components/dashboard/widgets/QuickTaskWidget', () => ({ default: () => <div>Quick task body</div> }));
+vi.mock('../components/dashboard/widgets/WhileAwayWidget', () => ({ default: () => <div>While away body</div> }));
+vi.mock('../components/dashboard/widgets/DecisionLogWidget', () => ({ default: () => <div>Decision log body</div> }));
+vi.mock('../components/dashboard/ActiveProcessingWidget', () => ({ default: () => <div>Active processing body</div> }));
+vi.mock('../components/dashboard/widgets/BackupWidget', () => ({ default: () => <div>Backup body</div> }));
+vi.mock('../components/dashboard/widgets/NetworkExposureWidget', () => ({ default: () => <div>Network exposure body</div> }));
 
 import * as apiApps from '../services/apiApps.js';
 import * as apiDashboard from '../services/apiDashboard.js';
@@ -58,8 +70,9 @@ import * as apiBrain from '../services/apiBrain.js';
 // The page's own calls, merged so the assertions below read as they did against the barrel.
 const api = { ...apiApps, ...apiDashboard, ...apiSystem, ...apiTribe, ...apiMessages, ...apiMeatspace, ...apiCalendar, ...apiBrain };
 import Dashboard from './Dashboard';
-import { getInstanceFeatures } from '../services/apiAppShell.js';
+import { getInstanceFeatures, updateNavDomains } from '../services/apiAppShell.js';
 import { __resetInstanceFeatureCache, publishInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import { FIRST_RUN_MISSIONS, OPTIONAL_NAV_DOMAIN_IDS, allNavDomainsEnabledMap } from '../lib/firstRunMissions.js';
 import { LAYOUT_CACHE_KEY } from '../components/dashboard/dashboardBoot.js';
 
 const LAYOUT = { id: 'mine', name: 'Mine', widgets: ['quick-brain', 'tribe-care', 'system-health'], grid: [] };
@@ -345,5 +358,195 @@ describe('Dashboard Arrange unsaved-changes guard', () => {
     expect(viewMenu).not.toBeInTheDocument();
     expect(viewTrigger).toHaveFocus();
     expect(viewTrigger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('Dashboard navDomain filtering', () => {
+  const domainsForMission = (missionId) => {
+    const mission = FIRST_RUN_MISSIONS.find((entry) => entry.id === missionId);
+    return OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({
+      id,
+      label: id,
+      enabled: mission.domains.includes(id),
+    }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+  });
+
+  it('filters Creative studio to studio widgets, shows filter notice strip, and restores all sections in one click', async () => {
+    const studioLayout = {
+      id: 'studio',
+      name: 'Studio',
+      builtIn: true,
+      widgets: ['creative-in-progress', 'open-threads', 'actions'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [studioLayout], activeLayoutId: 'studio' });
+    getInstanceFeatures.mockResolvedValueOnce({
+      features: [],
+      domains: domainsForMission('creative-studio'),
+    });
+    const allEnabledDomains = OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({ id, label: id, enabled: true }));
+    updateNavDomains.mockResolvedValueOnce({
+      features: [],
+      domains: allEnabledDomains,
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Creative projects body')).toBeInTheDocument();
+    expect(screen.getByText('Actions body')).toBeInTheDocument();
+    expect(screen.queryByText('Open threads body')).not.toBeInTheDocument();
+    expect(screen.getByText(/Dashboard filtered to/)).toBeInTheDocument();
+    expect(screen.getByText('Creative studio')).toBeInTheDocument();
+    expect(screen.getByText(/1 widget from hidden sections is hidden/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings → Features' })).toHaveAttribute('href', '/settings/features');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all sections' }));
+
+    await waitFor(() => {
+      expect(updateNavDomains).toHaveBeenCalledWith(allNavDomainsEnabledMap(), { silent: true });
+    });
+    expect(await screen.findByText('Open threads body')).toBeInTheDocument();
+    expect(screen.queryByText(/Dashboard filtered to/)).not.toBeInTheDocument();
+  });
+
+  it('filters cos out of ops for Run my machines while keeping machine monitoring widgets', async () => {
+    const opsLayout = {
+      id: 'ops',
+      name: 'Ops',
+      builtIn: true,
+      widgets: ['system-health', 'active-processing', 'network-exposure', 'cos', 'backup', 'apps', 'quick-stats'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [opsLayout], activeLayoutId: 'ops' });
+    api.getApps.mockResolvedValue([{ id: 'a1', name: 'Alpha', overallStatus: 'online', archived: false }]);
+    getInstanceFeatures.mockResolvedValueOnce({
+      features: [],
+      domains: domainsForMission('run-my-machines'),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Active processing body')).toBeInTheDocument();
+    expect(screen.getByText('Backup body')).toBeInTheDocument();
+    expect(screen.getByText('Network exposure body')).toBeInTheDocument();
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    expect(screen.getByText('Total Apps')).toBeInTheDocument();
+    expect(screen.queryByText('Chief of Staff body')).not.toBeInTheDocument();
+    expect(screen.getByText(/1 widget from hidden sections is hidden/)).toBeInTheDocument();
+  });
+
+  it('shows all Delegate work widgets on agent-watch with no hidden filter strip', async () => {
+    const agentWatchLayout = {
+      id: 'agent-watch',
+      name: 'Agent Watch',
+      builtIn: true,
+      widgets: ['actions', 'cos', 'while-away', 'system-health', 'decision-log'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [agentWatchLayout], activeLayoutId: 'agent-watch' });
+    getInstanceFeatures.mockResolvedValueOnce({
+      features: [],
+      domains: domainsForMission('delegate-work'),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Actions body')).toBeInTheDocument();
+    expect(screen.getByText('Chief of Staff body')).toBeInTheDocument();
+    expect(screen.getByText('While away body')).toBeInTheDocument();
+    expect(screen.getByText('Decision log body')).toBeInTheDocument();
+    expect(screen.queryByText(/hidden sections/)).not.toBeInTheDocument();
+  });
+
+  it('hides cos, upcoming-tasks, and quick-task on daily-focus for Personal knowledge', async () => {
+    const dailyFocusLayout = {
+      id: 'daily-focus',
+      name: 'Daily Focus',
+      builtIn: true,
+      widgets: ['actions', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [dailyFocusLayout], activeLayoutId: 'daily-focus' });
+    getInstanceFeatures.mockResolvedValueOnce({
+      features: [],
+      domains: domainsForMission('personal-knowledge'),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Actions body')).toBeInTheDocument();
+    expect(screen.getByText('Quick capture body')).toBeInTheDocument();
+    expect(screen.queryByText('Chief of Staff body')).not.toBeInTheDocument();
+    expect(screen.queryByText('Upcoming tasks body')).not.toBeInTheDocument();
+    expect(screen.queryByText('Quick task body')).not.toBeInTheDocument();
+    expect(screen.getByText(/3 widgets from hidden sections are hidden/)).toBeInTheDocument();
+  });
+
+  it('skips optional dashboardState stream fetches for widgets hidden by navDomains', async () => {
+    const gatedLayout = {
+      id: 'everything',
+      name: 'Everything',
+      builtIn: true,
+      widgets: ['actions', 'tribe-care', 'feeds', 'today-agenda', 'on-this-day', 'meatspace-streak'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [gatedLayout], activeLayoutId: 'everything' });
+    getInstanceFeatures.mockResolvedValueOnce({
+      features: [{ id: 'health', enabled: true }],
+      domains: domainsForMission('creative-studio'),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Actions body')).toBeInTheDocument();
+    expect(api.getTribeCareSummary).not.toHaveBeenCalled();
+    expect(api.getFeedStats).not.toHaveBeenCalled();
+    expect(api.getCalendarAgenda).not.toHaveBeenCalled();
+    expect(api.getBrainOnThisDay).not.toHaveBeenCalled();
+    expect(api.getMeatspaceLoggingStats).not.toHaveBeenCalled();
+  });
+
+  it('fails open and renders widgets when instance features and domains fail to load', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      api.getDashboardLayouts.mockResolvedValue({ layouts: [LAYOUT], activeLayoutId: 'mine' });
+      getInstanceFeatures.mockRejectedValueOnce(new Error('network error'));
+
+      renderPage();
+
+      expect(await screen.findByText('Quick capture body')).toBeInTheDocument();
+      expect(await screen.findByText('Tribe body loaded')).toBeInTheDocument();
+      expect(screen.queryByText(/hidden sections/)).not.toBeInTheDocument();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('shows empty filtered-layout recovery actions when all widgets in a layout belong to hidden domains', async () => {
+    const focusLayout = {
+      id: 'focus',
+      name: 'Focus',
+      builtIn: true,
+      widgets: ['quick-task', 'upcoming-tasks', 'cos'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [focusLayout], activeLayoutId: 'focus' });
+    getInstanceFeatures.mockResolvedValueOnce({
+      features: [],
+      domains: domainsForMission('creative-studio'),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/All 3 widgets in this layout are hidden because their sidebar sections are hidden/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show all sections' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit layouts…' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings → Features' })).toHaveAttribute('href', '/settings/features');
   });
 });

@@ -1,20 +1,52 @@
 // Persist and reconcile a dockable workspace layout across presets and localStorage.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { focusDockPanel, reconcileDockTree } from '../lib/dockLayout.js';
+import { focusDockPanel, listDockPanes, reconcileDockTree } from '../lib/dockLayout.js';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage.js';
 
 const storageKey = (workspaceId, version) => `portos.dock.${workspaceId}.v${version}`;
 
-function loadInitialState(key, defaultLayout, presets, panelIds, followDefault) {
-  const saved = safeReadJsonStorage(key, null);
-  if (saved && saved.tree) {
+function treeHasHiddenPanels(tree, panelIds) {
+  if (!tree) return false;
+  const valid = new Set(panelIds);
+  return listDockPanes(tree).some((pane) => pane.tabs.some((id) => !valid.has(id)));
+}
+
+function loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, followDefault, isFiltered) {
+  const baseSaved = safeReadJsonStorage(baseKey, null);
+  const isolated = Boolean(isFiltered) || (followDefault && treeHasHiddenPanels(baseSaved?.tree, panelIds));
+  if (isolated) {
+    const filteredSaved = safeReadJsonStorage(filteredKey, null);
+    if (filteredSaved?.tree) {
+      return {
+        isolated: true,
+        tree: followDefault ? filteredSaved.tree : reconcileDockTree(filteredSaved.tree, defaultLayout, panelIds),
+        presetId: typeof filteredSaved.presetId === 'string' ? filteredSaved.presetId : null,
+      };
+    }
+    if (baseSaved?.tree) {
+      return {
+        isolated: true,
+        tree: followDefault ? baseSaved.tree : reconcileDockTree(baseSaved.tree, defaultLayout, panelIds),
+        presetId: typeof baseSaved.presetId === 'string' ? baseSaved.presetId : null,
+      };
+    }
     return {
-      tree: followDefault ? saved.tree : reconcileDockTree(saved.tree, defaultLayout, panelIds),
-      presetId: typeof saved.presetId === 'string' ? saved.presetId : null,
+      isolated: true,
+      tree: followDefault ? null : reconcileDockTree(defaultLayout, defaultLayout, panelIds),
+      presetId: presets?.[0]?.id ?? 'default',
+    };
+  }
+
+  if (baseSaved?.tree) {
+    return {
+      isolated: false,
+      tree: followDefault ? baseSaved.tree : reconcileDockTree(baseSaved.tree, defaultLayout, panelIds),
+      presetId: typeof baseSaved.presetId === 'string' ? baseSaved.presetId : null,
     };
   }
   return {
+    isolated: false,
     tree: followDefault ? null : reconcileDockTree(defaultLayout, defaultLayout, panelIds),
     presetId: presets?.[0]?.id ?? 'default',
   };
@@ -24,24 +56,39 @@ function loadInitialState(key, defaultLayout, presets, panelIds, followDefault) 
  * Manage a DockWorkspace's tree state with safeStorage persistence, preset
  * switching, layout reset, and panel-id reconciliation. With followDefault,
  * the untouched workspace follows its responsive template until edited.
+ * When `isFiltered` is true or the saved all-sections tree contains panels not
+ * in `panelIds`, edits are isolated in a separate filtered storage key so
+ * restoring hidden sections recovers the user's full arrangement.
  */
-export default function useDockLayout({ workspaceId, version = 1, defaultLayout, presets = [], panelIds, followDefault = false }) {
-  const key = storageKey(workspaceId, version);
+export default function useDockLayout({
+  workspaceId,
+  version = 1,
+  defaultLayout,
+  presets = [],
+  panelIds,
+  followDefault = false,
+  isFiltered = false,
+}) {
+  const baseKey = storageKey(workspaceId, version);
+  const filteredKey = `${baseKey}.filtered`;
   const panelKey = panelIds.join('|');
   const panelIdsRef = useRef(panelIds);
   panelIdsRef.current = panelIds;
   const defaultRef = useRef(defaultLayout);
   defaultRef.current = defaultLayout;
+  const presetsRef = useRef(presets);
+  presetsRef.current = presets;
 
-  const [state, setState] = useState(() => loadInitialState(key, defaultLayout, presets, panelIds, followDefault));
+  const [state, setState] = useState(() => loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, followDefault, isFiltered));
 
-  // Reload when workspaceId/version changes (e.g. switching Dashboard layouts).
-  const prevKeyRef = useRef(key);
+  // Reload when workspaceId/version, filter state, or followDefault panel visibility changes.
+  const stateSignature = `${baseKey}\0${isFiltered ? '1' : '0'}\0${followDefault ? panelKey : ''}`;
+  const prevSignatureRef = useRef(stateSignature);
   useEffect(() => {
-    if (prevKeyRef.current === key) return;
-    prevKeyRef.current = key;
-    setState(loadInitialState(key, defaultRef.current, presets, panelIdsRef.current, followDefault));
-  }, [key, presets, followDefault]);
+    if (prevSignatureRef.current === stateSignature) return;
+    prevSignatureRef.current = stateSignature;
+    setState(loadState(baseKey, filteredKey, defaultRef.current, presetsRef.current, panelIdsRef.current, followDefault, isFiltered));
+  }, [stateSignature, baseKey, filteredKey, followDefault, isFiltered]);
 
   // Reconcile when available panel IDs change without wiping user arrangements.
   useEffect(() => {
@@ -64,35 +111,54 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
     return tree ? reconcileDockTree(tree, defaultRef.current, panelIdsRef.current) : defaultRef.current;
   }, [followDefault]);
 
-  const persist = useCallback((nextState) => {
-    safeWriteJsonStorage(key, nextState);
-  }, [key]);
+  const persist = useCallback((nextState, isolated) => {
+    const payload = { tree: nextState.tree, presetId: nextState.presetId };
+    if (isolated) {
+      safeWriteJsonStorage(filteredKey, payload);
+      return;
+    }
+    safeWriteJsonStorage(baseKey, payload);
+    safeRemoveStorage(filteredKey);
+  }, [baseKey, filteredKey]);
 
   const setLayout = useCallback((updater) => {
     setState((prev) => {
       const current = visibleTree(prev.tree);
       const nextTree = typeof updater === 'function' ? updater(current) : updater;
       if (!nextTree || nextTree === current) return prev;
-      const next = { tree: nextTree, presetId: null };
-      persist(next);
+      const next = { isolated: prev.isolated, tree: nextTree, presetId: null };
+      persist(next, prev.isolated);
       return next;
     });
   }, [persist, visibleTree]);
 
   const applyPreset = useCallback((presetId) => {
-    const preset = presets.find((p) => p.id === presetId);
-    const template = preset ? preset.layout : defaultRef.current;
-    const reconciled = reconcileDockTree(template, defaultRef.current, panelIdsRef.current);
-    const next = { tree: reconciled, presetId: preset ? preset.id : presets?.[0]?.id ?? 'default' };
-    setState(next);
-    persist(next);
-  }, [presets, persist]);
+    setState((prev) => {
+      const preset = presetsRef.current.find((p) => p.id === presetId);
+      const template = preset ? preset.layout : defaultRef.current;
+      const reconciled = reconcileDockTree(template, defaultRef.current, panelIdsRef.current);
+      const next = {
+        isolated: prev.isolated,
+        tree: reconciled,
+        presetId: preset ? preset.id : presetsRef.current?.[0]?.id ?? 'default',
+      };
+      persist(next, prev.isolated);
+      return next;
+    });
+  }, [persist]);
 
   const resetLayout = useCallback(() => {
-    safeRemoveStorage(key);
-    const tree = followDefault ? null : reconcileDockTree(defaultRef.current, defaultRef.current, panelIdsRef.current);
-    setState({ tree, presetId: presets?.[0]?.id ?? 'default' });
-  }, [key, presets, followDefault]);
+    setState((prev) => {
+      if (prev.isolated) {
+        safeRemoveStorage(filteredKey);
+      } else {
+        safeRemoveStorage(baseKey);
+        safeRemoveStorage(filteredKey);
+      }
+      const tree = followDefault ? null : reconcileDockTree(defaultRef.current, defaultRef.current, panelIdsRef.current);
+      return { isolated: prev.isolated, tree, presetId: presetsRef.current?.[0]?.id ?? 'default' };
+    });
+  }, [baseKey, filteredKey, followDefault]);
 
   const focusPanel = useCallback((panelId) => {
     setState((prev) => {
@@ -100,7 +166,7 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
       const nextTree = focusDockPanel(current, panelId);
       if (nextTree === current) return prev;
       const next = { ...prev, tree: nextTree };
-      persist(next);
+      persist(next, prev.isolated);
       return next;
     });
   }, [persist, visibleTree]);
