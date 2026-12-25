@@ -41,12 +41,15 @@ const VIVIX_KEY = {
   code: 'VIVIX_NOT_CONFIGURED',
   message: 'No Vivix API key configured — add it in Settings → Credentials or set VIVIX_API_KEY',
 };
-const uploadVivixFrame = (apiKey) => ({ path, aspect, signal }) => uploadConformedFrame({
-  path, aspect,
-  invalidCode: 'VIVIX_INPUT_INVALID',
-  invalidMessage: 'Vivix accepts PNG, JPEG or WebP frames',
-  upload: ({ bytes }) => uploadVivixImage({ apiKey, bytes, signal }),
-});
+const uploadVivixFrame = (apiKey) => async ({ path, aspect, signal }) => {
+  if (!aspect) return { url: await uploadVivixImage({ apiKey, path, signal }), conformed: null };
+  return uploadConformedFrame({
+    path, aspect,
+    invalidCode: 'VIVIX_INPUT_INVALID',
+    invalidMessage: 'Vivix accepts PNG, JPEG or WebP frames',
+    upload: ({ bytes }) => uploadVivixImage({ apiKey, bytes, signal }),
+  });
+};
 
 const runner = createHostedVideoJobRunner({ mode: 'vivix', provider: 'Vivix', cancelRemote: abandonVivixJob });
 export const { getActiveJob, attachSseClient, cancel, cancelAll } = runner;
