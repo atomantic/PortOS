@@ -386,6 +386,103 @@ describe('getSessionSkillContext', () => {
     });
     expect(await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'))).toEqual([]);
   });
+
+  it('regenerates due Applied Numeracy reviews at Level 2 and Level 3 for config, legacy difficulty, and skillId-suffix entries and skips unresolvable entries', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-review-schedule')) return Promise.resolve({
+        skills: {
+          'applied-numeracy:bad': {
+            skillId: 'applied-numeracy:bad',
+            kind: 'applied-numeracy',
+            label: 'Applied Numeracy invalid',
+            drillType: 'applied-numeracy',
+            config: null,
+            nextReviewAt: '2020-01-01T00:00:00.000Z',
+            status: 'fresh',
+          },
+          'applied-numeracy:D9': {
+            skillId: 'applied-numeracy:D9',
+            kind: 'applied-numeracy',
+            label: 'Applied Numeracy out of range',
+            drillType: 'applied-numeracy',
+            config: { difficulty: 9 },
+            nextReviewAt: '2020-01-02T00:00:00.000Z',
+            status: 'fresh',
+          },
+          'applied-numeracy:D2': {
+            skillId: 'applied-numeracy:D2',
+            kind: 'applied-numeracy',
+            label: 'Applied Numeracy level 2',
+            drillType: 'applied-numeracy',
+            config: { difficulty: 2 },
+            nextReviewAt: '2020-01-03T00:00:00.000Z',
+            status: 'fresh',
+          },
+          'applied-numeracy:D3': {
+            skillId: 'applied-numeracy:D3',
+            kind: 'applied-numeracy',
+            label: 'Applied Numeracy level 3',
+            drillType: 'applied-numeracy',
+            // Legacy persisted entry with neither config nor difficulty field — must recover D3 from skillId.
+            config: null,
+            nextReviewAt: '2020-01-04T00:00:00.000Z',
+            status: 'needs-refresh',
+          },
+          'applied-numeracy:legacy-prop': {
+            skillId: 'applied-numeracy:legacy-prop',
+            kind: 'applied-numeracy',
+            label: 'Applied Numeracy legacy prop',
+            drillType: 'applied-numeracy',
+            config: null,
+            difficulty: 2,
+            nextReviewAt: '2020-01-05T00:00:00.000Z',
+            status: 'fresh',
+          },
+        },
+      });
+      if (p.includes('post-config')) return Promise.resolve({
+        mentalMath: { drillTypes: { 'applied-numeracy': { enabled: true } } },
+      });
+      return Promise.resolve(defaultValue);
+    });
+
+    // Limit 3: the 2 invalid entries are skipped without consuming slots, returning the 3 valid reps.
+    const reps = await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'), 3);
+    expect(reps).toHaveLength(3);
+    expect(reps[0]).toMatchObject({
+      skillId: 'applied-numeracy:D2',
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      state: 'due',
+      config: { count: 5, difficulty: 2, review: true, reviewSkillId: 'applied-numeracy:D2' },
+    });
+    expect(reps[1]).toMatchObject({
+      skillId: 'applied-numeracy:D3',
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      state: 'needs-refresh',
+      config: { count: 5, difficulty: 3, review: true, reviewSkillId: 'applied-numeracy:D3' },
+    });
+    expect(reps[2]).toMatchObject({
+      skillId: 'applied-numeracy:legacy-prop',
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      state: 'due',
+      config: { count: 5, difficulty: 2, review: true, reviewSkillId: 'applied-numeracy:legacy-prop' },
+    });
+
+    // generateDrill must produce Level 2 and Level 3 questions and never fall back to Level 1.
+    const d2Drill = generateDrill(reps[0].type, reps[0].config);
+    expect(d2Drill.config.difficulty).toBe(2);
+    expect(d2Drill.questions).toHaveLength(5);
+    expect(d2Drill.questions.every(q => q.difficulty === 2)).toBe(true);
+
+    const d3Drill = generateDrill(reps[1].type, reps[1].config);
+    expect(d3Drill.config.difficulty).toBe(3);
+    expect(d3Drill.questions).toHaveLength(5);
+    expect(d3Drill.questions.every(q => q.difficulty === 3)).toBe(true);
+  });
 });
 
 describe('resolveDrillConfig — maintenance-review bypass (issue #2096)', () => {

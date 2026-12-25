@@ -1,12 +1,26 @@
 /** Builds POST practice recommendations and runnable maintenance review drills. */
 
 import { resolveTopicForDrillType, isTopicEnabled, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
-import { APPLIED_NUMERACY_DRILL_TYPE } from '../../lib/post/postAppliedNumeracy.js';
+import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
 import { mathLadderLevelConfig } from '../../lib/post/postMathLadder.js';
 import { cognitiveLevelConfig } from '../../lib/post/postProgression.js';
 import { getDueReviews } from './meatspacePostReview.js';
 import { normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getPostConfig } from './postConfig.js';
+
+function resolveAppliedNumeracyReviewDifficulty(entry) {
+  for (const candidate of [entry?.config?.difficulty, entry?.difficulty]) {
+    if (APPLIED_NUMERACY_DIFFICULTIES.includes(candidate)) return candidate;
+  }
+  if (typeof entry?.skillId === 'string') {
+    const match = entry.skillId.match(/:D([1-9]\d*)$/);
+    if (match) {
+      const parsed = Number(match[1]);
+      if (APPLIED_NUMERACY_DIFFICULTIES.includes(parsed)) return parsed;
+    }
+  }
+  return null;
+}
 
 /**
  * Ready-to-run "maintenance rep" drill specs for the mastered skills currently
@@ -74,13 +88,15 @@ export async function getPostReviewReps(now = new Date(), limit = 2) {
         },
       });
     } else if (entry.kind === APPLIED_NUMERACY_DRILL_TYPE) {
+      const difficulty = resolveAppliedNumeracyReviewDifficulty(entry);
+      if (difficulty == null) continue;
       reps.push({
         skillId: entry.skillId,
         label: entry.label,
         state: entry.status === 'needs-refresh' ? 'needs-refresh' : 'due',
         module: 'mental-math',
         type: APPLIED_NUMERACY_DRILL_TYPE,
-        config: { count: 5, difficulty: entry.difficulty, review: true, reviewSkillId: entry.skillId },
+        config: { count: 5, difficulty, review: true, reviewSkillId: entry.skillId },
       });
     }
   }

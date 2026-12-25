@@ -358,6 +358,21 @@ describe('the real repository', () => {
     expect(plan.server.files).toContain(test);
   });
 
+  it.each([
+    'server/runtimes/whatsapp/package-lock.json',
+    'server/runtimes/vivix-live/package.json',
+    'server/runtimes/telegram/sdk.mjs.template',
+  ])('routes PR edits to %s to both optional runtime security guards while keeping full: false', (path) => {
+    expect(trackedFiles).toContain(path);
+    const plan = buildCiTestPlan([path], { trackedFiles });
+    expect(plan.full).toBe(false);
+    expect(plan.server.mode).toBe('files');
+    expect(plan.server.files).toEqual(expect.arrayContaining([
+      'scripts/trusted-rebuilds.test.js',
+      'server/services/messageBridges/bridgeSdk.test.js',
+    ]));
+  });
+
   // They read the shipped catalog by its path; no import of theirs and no rule names it (#25245).
   it('answers a change to the shipped provider catalog with the client suites that read it', async () => {
     const seed = 'data.reference/providers.json';

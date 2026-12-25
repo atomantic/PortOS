@@ -342,6 +342,36 @@ describe('summarizeRecallHorizons', () => {
       memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
     });
   });
+
+  it('marks learn and memory horizons unavailable on postConfig failure while keeping skills ok', () => {
+    const mastery = {
+      reviews: {
+        windowDays: 90,
+        trackedCount: 2,
+        dueCount: 0,
+        retentionPct: 90,
+        states: { fresh: 2, due: 0, 'needs-refresh': 0, permanent: 0 },
+        stages: [{ intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 }],
+      },
+      newMaterial: {
+        windowDays: 30,
+        intervals: [{ intervalDays: 1, cards: 2, reviews: 2, passed: 2, recallPct: 100 }],
+      },
+      memoryItems: [{ id: 'm1', title: 'Private', overallPct: 80, dueCount: 0 }],
+      delayedRecall: { reviews: 2, recallPct: 80 },
+      delayedRecall90: { reviews: 2, recallPct: 80 },
+    };
+
+    const unavailable = summarizeRecallHorizons(mastery, { status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(unavailable.skills.status).toBe('ok');
+    expect(unavailable.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(unavailable.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+
+    const nullConfig = summarizeRecallHorizons(mastery, null);
+    expect(nullConfig.skills.status).toBe('ok');
+    expect(nullConfig.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(nullConfig.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+  });
 });
 
 describe('summarizeBenchmark', () => {
@@ -912,6 +942,29 @@ describe('buildPortosMetricsReport', () => {
     });
     expect(learnDrillDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
     expect(learnDrillDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+  });
+
+  it('marks config-gated learning blocks unavailable when postConfig fails to load while keeping skillRetention ok', () => {
+    const report = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
+    expect(report.post.learning.status).toBe('ok');
+    expect(report.post.learning.configStatus).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(report.post.learning.skillRetentionPct).toBe(75);
+    expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
+    expect(report.post.learning.difficulty.multiplication).toMatchObject({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+      level: 2,
+      floorLevel: 1,
+    });
   });
 
   it('keeps partial unavailable sub-stores consistent across summary fields and recall horizons, while preserving real zeros', () => {
