@@ -16,6 +16,7 @@ import {
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
 import { usePostSession } from './usePostSession';
+import { scoreDrill } from '../../../../../server/services/meatspace/postDrillGenerators.js';
 
 beforeEach(() => {
   localStorage.clear();
@@ -1636,17 +1637,27 @@ describe('usePostSession — finishEarly()', () => {
     expect(result.current.state).toBe('drilling');
   });
 
-  it('finalizes drill 1 from answered questions only when called mid-drill for non-benchmark runs', async () => {
+  it('pads remaining questions as unanswered when finishing drill 1 early so persisted completion reflects partial work', async () => {
+    const eightQuestions = [
+      { prompt: '6 x 7', expected: 42 },
+      { prompt: '8 x 9', expected: 72 },
+      { prompt: '5 x 5', expected: 25 },
+      { prompt: '4 x 8', expected: 32 },
+      { prompt: '7 x 7', expected: 49 },
+      { prompt: '9 x 6', expected: 54 },
+      { prompt: '3 x 9', expected: 27 },
+      { prompt: '8 x 8', expected: 64 },
+    ];
     generatePostDrill.mockResolvedValueOnce({
       type: 'multiplication',
-      config: { count: 3 },
-      questions: [
-        { prompt: '6 × 7', expected: 42 },
-        { prompt: '8 × 9', expected: 72 },
-        { prompt: '5 × 5', expected: 25 },
-      ],
+      config: { count: 8 },
+      questions: eightQuestions,
     });
-    submitPostSession.mockResolvedValueOnce({ id: 'partial-drill-1', score: 95, tasks: [{ type: 'multiplication', score: 95 }] });
+    submitPostSession.mockImplementationOnce(async (body) => ({
+      id: 'partial-drill-1',
+      score: 28,
+      tasks: body.tasks,
+    }));
 
     const { result } = renderHook(() => usePostSession());
     await act(async () => {
@@ -1662,16 +1673,74 @@ describe('usePostSession — finishEarly()', () => {
     expect(finished).toBe(true);
     expect(result.current.state).toBe('complete');
     expect(result.current.drillResults).toHaveLength(1);
-    expect(result.current.drillResults[0].questions).toHaveLength(1);
-    expect(result.current.drillResults[0].questions[0]).toMatchObject({ prompt: '6 × 7', answered: 42, correct: true });
-    expect(result.current.sessionScore).toBeGreaterThan(0);
+    const partialTask = result.current.drillResults[0];
+    expect(partialTask.questions).toHaveLength(8);
+    expect(partialTask.questions[0]).toMatchObject({ prompt: '6 x 7', answered: 42, correct: true });
+    expect(partialTask.questions.slice(1)).toEqual(
+      eightQuestions.slice(1).map((q) => ({
+        prompt: q.prompt,
+        expected: q.expected,
+        answered: null,
+        correct: false,
+        responseMs: 0,
+      }))
+    );
 
     await act(async () => {
       await result.current.saveSession({});
     });
     expect(submitPostSession).toHaveBeenCalledTimes(1);
-    expect(submitPostSession.mock.calls[0][0].tasks[0].questions).toHaveLength(1);
+    const submittedTask = submitPostSession.mock.calls[0][0].tasks[0];
+    expect(submittedTask.questions).toHaveLength(8);
+    expect(submittedTask.questions.filter(q => q.answered != null)).toHaveLength(1);
+    expect(submittedTask.questions.filter(q => q.answered === null)).toHaveLength(7);
     expect(localStorage.getItem('post.activeRun')).toBeNull();
+
+    // Verify server math scoring records 1/8 completion (0.125), never 100%.
+    const rescored = scoreDrill('multiplication', submittedTask.questions, 60000, submittedTask.config);
+    expect(rescored.answeredCount).toBe(1);
+    expect(rescored.totalCount).toBe(8);
+    expect(rescored.accuracy).toBe(1);
+    expect(rescored.completion).toBeCloseTo(1 / 8, 5);
+  });
+
+  it('pads remaining questions without duplicating the feedback question when finishing a training drill early', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 4 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '8 × 9', expected: 72 },
+        { prompt: '5 × 5', expected: 25 },
+        { prompt: '4 × 8', expected: 32 },
+      ],
+    });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'partial-train-1', attempts: [] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: twoDrills, training: true });
+    });
+    // In training mode, submitAnswer pauses on feedback (lastAnswer set, currentQuestionIndex still 0).
+    act(() => { result.current.submitAnswer('42'); });
+    expect(result.current.lastAnswer).toMatchObject({ prompt: '6 × 7', answered: 42, correct: true });
+    expect(result.current.currentQuestionIndex).toBe(0);
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults[0].questions).toHaveLength(4);
+    expect(result.current.drillResults[0].questions.map(q => q.prompt)).toEqual(['6 × 7', '8 × 9', '5 × 5', '4 × 8']);
+
+    await act(async () => {
+      await result.current.saveSession({});
+    });
+    expect(submitTrainingRun).toHaveBeenCalledTimes(1);
+    const attempt = submitTrainingRun.mock.calls[0][0].attempts[0];
+    expect(attempt.questionCount).toBe(4);
+    expect(attempt.correctCount).toBe(1);
+    expect(attempt.completion).toBeCloseTo(0.25, 5);
   });
 
   it('rejects mid-drill finishEarly() for fixed benchmark runs even after answering questions', async () => {
@@ -1700,5 +1769,163 @@ describe('usePostSession — finishEarly()', () => {
     expect(finished).toBe(false);
     expect(result.current.state).toBe('drilling');
     expect(result.current.drillResults).toHaveLength(0);
+  });
+});
+
+describe('usePostSession — multi-tab localStorage run ownership', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  const makeDrill = (prompt, expected) => ({
+    type: 'multiplication',
+    config: { count: 2 },
+    questions: [
+      { prompt, expected },
+      { prompt: '9 × 9', expected: 81 },
+    ],
+  });
+
+  it('prevents an idle or stale tab from clearing or overwriting a different live run without explicit overwrite', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce(makeDrill('2 × 3', 6))
+      .mockResolvedValueOnce(makeDrill('4 × 5', 20));
+
+    const tabA = renderHook(() => usePostSession());
+    const tabB = renderHook(() => usePostSession());
+
+    // Tab B starts a live run.
+    await act(async () => {
+      await tabB.result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    const runIdB = tabB.result.current.runId;
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+
+    // Idle Tab A calling reset() must NOT clear Tab B's snapshot.
+    act(() => { tabA.result.current.reset(); });
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+
+    // Idle Tab A calling startSession() without overwrite must be blocked.
+    let blockedStart;
+    await act(async () => {
+      blockedStart = await tabA.result.current.startSession({
+        drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }],
+      });
+    });
+    expect(blockedStart).toBeNull();
+    expect(generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(tabA.result.current.state).toBe('idle');
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+
+    // Tab A explicitly overwriting replaces Tab B's snapshot.
+    await act(async () => {
+      await tabA.result.current.startSession({
+        drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }],
+        overwrite: true,
+      });
+    });
+    const runIdA = tabA.result.current.runId;
+    expect(runIdA).not.toBe(runIdB);
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdA,
+      state: 'drilling',
+    });
+
+    // Now stale Tab B answering, finishing early, or resetting must NOT overwrite or clear Tab A's newer run.
+    act(() => { tabB.result.current.submitAnswer('6'); });
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdA,
+      state: 'drilling',
+    });
+
+    act(() => { tabB.result.current.finishEarly(); });
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdA,
+      state: 'drilling',
+    });
+
+    act(() => { tabB.result.current.reset(); });
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdA,
+      state: 'drilling',
+    });
+  });
+
+  it.each([
+    ['resolves', (resolve) => resolve({ id: 'saved-tab-a', score: 90, tasks: [] })],
+    ['rejects', (_resolve, reject) => reject(new Error('network error'))],
+  ])('keeps Tab B snapshot intact when Tab A stale save %s after Tab B starts a new run', async (_outcome, settleA) => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '3 × 4', expected: 12 }],
+      })
+      .mockResolvedValueOnce(makeDrill('7 × 8', 56));
+
+    let resolveSaveA;
+    let rejectSaveA;
+    submitPostSession.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      resolveSaveA = resolve;
+      rejectSaveA = reject;
+    }));
+
+    const tabA = renderHook(() => usePostSession());
+    const tabB = renderHook(() => usePostSession());
+
+    // Tab A completes Run A and begins saving.
+    await act(async () => {
+      await tabA.result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    const runIdA = tabA.result.current.runId;
+    act(() => { tabA.result.current.submitAnswer('12'); });
+    expect(tabA.result.current.state).toBe('complete');
+
+    let savePromiseA;
+    act(() => { savePromiseA = tabA.result.current.saveSession(); });
+    expect(tabA.result.current.state).toBe('saving');
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdA,
+      state: 'saving',
+    });
+
+    // Tab B starts Run B with explicit overwrite while Tab A's save is still in flight.
+    await act(async () => {
+      await tabB.result.current.startSession({
+        drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }],
+        overwrite: true,
+      });
+    });
+    const runIdB = tabB.result.current.runId;
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+
+    // Tab A's stale save settles and Tab A resets (as PostTab.handleSaved does).
+    await act(async () => {
+      settleA(resolveSaveA, rejectSaveA);
+      await savePromiseA;
+    });
+    act(() => { tabA.result.current.reset(); });
+
+    // Tab B's live run snapshot must remain untouched.
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+    expect(tabB.result.current.runId).toBe(runIdB);
+    expect(tabB.result.current.state).toBe('drilling');
   });
 });

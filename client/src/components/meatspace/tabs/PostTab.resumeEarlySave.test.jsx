@@ -332,7 +332,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/learn'));
   });
 
-  it('enables Finish and save during drill 1 after one answer and saves only answered questions', async () => {
+  it('enables Finish and save during drill 1 after one answer and pads remaining questions as unanswered', async () => {
     api.generatePostDrill.mockResolvedValueOnce({
       type: 'multiplication',
       config: { count: 3, timeLimitSec: 60 },
@@ -356,7 +356,51 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
     await waitFor(() => expect(api.submitPostSession).toHaveBeenCalledTimes(1));
     expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
-    expect(api.submitPostSession.mock.calls[0][0].tasks[0].questions).toHaveLength(1);
+    const savedQuestions = api.submitPostSession.mock.calls[0][0].tasks[0].questions;
+    expect(savedQuestions).toHaveLength(3);
+    expect(savedQuestions[0]).toMatchObject({ prompt: '6 × 7', answered: 42, correct: true });
+    expect(savedQuestions.slice(1)).toEqual([
+      { prompt: '8 × 9', expected: 72, answered: null, correct: false, responseMs: 0 },
+      { prompt: '9 × 9', expected: 81, answered: null, correct: false, responseMs: 0 },
+    ]);
     expect(await screen.findByText('Saved to history')).toBeInTheDocument();
+  });
+
+  it('prevents a stale idle tab from silently replacing a newer live run written in another tab', async () => {
+    await openLauncher();
+
+    // Simulate another open tab starting a live run after this tab mounted idle.
+    const foreignRun = {
+      runId: 'foreign-tab-run-1',
+      state: 'drilling',
+      drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+      currentDrillIndex: 0,
+      currentDrill: {
+        type: 'multiplication',
+        config: { count: 2 },
+        timeLimitSec: 60,
+        questions: [{ prompt: '7 × 8', expected: 56 }, { prompt: '8 × 8', expected: 64 }],
+      },
+      currentQuestionIndex: 0,
+      answers: [],
+      drillResults: [],
+      sessionScore: 0,
+      isTraining: false,
+      conditions: {},
+      savedAt: Date.now(),
+    };
+    localStorage.setItem('post.activeRun', JSON.stringify(foreignRun));
+
+    // Clicking Full Test in the stale tab must surface the overwrite banner instead of overwriting.
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).runId).toBe('foreign-tab-run-1');
+
+    // Explicit overwrite proceeds and replaces the snapshot.
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).runId).not.toBe('foreign-tab-run-1');
   });
 });

@@ -207,8 +207,8 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   );
 
   // `started` is the generated first drill, `left` that nobody is waiting for it any more.
-  async function startRun(options) {
-    const started = await session.startSession(options);
+  async function startRun(options, { overwrite = false } = {}) {
+    const started = await session.startSession(overwrite ? { ...options, overwrite: true } : options);
     if (hereRef.current === location.pathname) return { started };
     if (hereRef.current && started) session.reset();
     return { left: true };
@@ -233,7 +233,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   } : null;
 
   async function handleStart(options, { confirmedOverwrite = false } = {}) {
-    if (hasRestorableRun && !confirmedOverwrite) {
+    if (!confirmedOverwrite && (hasRestorableRun || session.syncFromStorage?.())) {
       setPendingStart(options ? { kind: 'session', options } : null);
       if (location.pathname !== '/post/launcher') {
         navigate(`/post/launcher${buildReturnToQuery(location.search)}`);
@@ -241,7 +241,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       return;
     }
     setPendingStart(null);
-    const { started } = await startRun(options);
+    const { started } = await startRun(options, { overwrite: confirmedOverwrite });
     if (!started) return;
     reportStarted();
     navigate(`/post/session/run${buildReturnToQuery(location.search)}`);
@@ -249,11 +249,11 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
 
   // Replaces the start link in history, so Back leaves POST instead of starting another drill.
   async function handleStartOne(drill, { confirmedOverwrite = false } = {}) {
-    if (hasRestorableRun && !confirmedOverwrite) {
+    if (!confirmedOverwrite && (hasRestorableRun || session.syncFromStorage?.())) {
       if (location.pathname !== '/post/launcher') navigate('/post/launcher', { replace: true });
       return;
     }
-    const { started, left } = drill ? await startRun({ drills: [drill] }) : {};
+    const { started, left } = drill ? await startRun({ drills: [drill] }, { overwrite: confirmedOverwrite }) : {};
     if (left) return;
     if (!started) {
       navigate('/post/launcher', { replace: true });
