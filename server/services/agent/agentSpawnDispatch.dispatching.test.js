@@ -91,6 +91,7 @@ import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { completeAgent, registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { createAgentSpawnContext } from './agentSpawnPreparation.js';
+import { currentGitMutationLifetime, withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 
 const task = { id: 'task-example', taskType: 'user', description: 'example', metadata: {} };
@@ -422,13 +423,19 @@ describe('dispatchAgentRun ownership window', () => {
   const jobMetadata = { autonomousJob: true, jobId: 'job-example' };
   const jobSpawnedCalls = () => cosEvents.emit.mock.calls.filter(([event]) => event === 'job:spawned');
 
-  it('launches an unpersisted scheduled job with its original task and notifies CoS once', async () => {
+  it('launches an unpersisted scheduled job with its original task and notifies CoS once outside the Git scope', async () => {
     const context = newContext();
     context.task = { ...task, id: 'job-example-123', metadata: jobMetadata };
     f.updateResult = { error: 'Task not found' };
-    await dispatchAgentRun(context);
+    let jobSpawnedLifetime = 'not-called';
+    cosEvents.emit.mockImplementation((event) => {
+      if (event === 'job:spawned') jobSpawnedLifetime = currentGitMutationLifetime();
+    });
+    await withGitMutationLifetime(() => dispatchAgentRun(context));
     expect(spawnDirectly.mock.calls[0][0].task).toBe(context.task);
     expect(jobSpawnedCalls()).toEqual([['job:spawned', { jobId: jobMetadata.jobId }]]);
+    expect(jobSpawnedLifetime).toBeUndefined();
+    cosEvents.emit.mockReset();
   });
 
   it.each([

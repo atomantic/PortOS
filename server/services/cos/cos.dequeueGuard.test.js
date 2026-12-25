@@ -22,7 +22,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 const STATE_ERROR = 'corrupt cos-state.json';
 
 // Runs inside every scheduled cycle's first state read, i.e. in its async context.
-const probe = vi.hoisted(() => ({ run: null }));
+const probe = vi.hoisted(() => ({ run: null, handBack: null }));
+
+vi.mock('../blockedPrRemediation.js', () => ({
+  handBackBlockedPrRemediation: vi.fn(async (data) => probe.handBack?.(data)),
+}));
 
 vi.mock('./cosState.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -100,6 +104,41 @@ describe('scheduled spawns leave the triggering Git scope (#25333)', () => {
     await vi.waitFor(() => expect(results).toHaveLength(4));
     probe.run = null;
     expect(results).toEqual(['ran', 'ran', 'ran', 'ran']);
+    expect(await lateCall).toBe('GIT_MUTATION_LIFETIME_CLOSED');
+  });
+
+  it('lets agent:completed dequeue and blocked-task PR hand-back run Git after the scope closed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const git = () => execGit(['--version'], process.cwd()).then(() => 'ran', err => err.code);
+    const dequeueResults = [];
+    const handBackResults = [];
+    probe.run = async () => { dequeueResults.push(await git()); };
+    probe.handBack = async () => {
+      await Promise.resolve();
+      handBackResults.push(await git());
+    };
+
+    let lateCall;
+    await withGitMutationLifetime(async () => {
+      lateCall = new Promise(resolve => setImmediate(() => resolve(git())));
+      cosEvents.emit('agent:completed', { id: 'agent-refused', taskId: 'task-refused', result: { success: false } });
+      cosEvents.emit('tasks:changed', {
+        action: 'updated',
+        type: 'internal',
+        previousStatus: 'pending',
+        task: { id: 'task-pr', status: 'blocked', metadata: { prRemediationFollowUp: true } },
+      });
+    });
+
+    await vi.waitFor(() => {
+      expect(dequeueResults).toHaveLength(2);
+      expect(handBackResults).toHaveLength(2);
+    });
+    probe.run = null;
+    probe.handBack = null;
+    expect(dequeueResults).toEqual(['ran', 'ran']);
+    expect(handBackResults).toEqual(['ran', 'ran']);
     expect(await lateCall).toBe('GIT_MUTATION_LIFETIME_CLOSED');
   });
 });

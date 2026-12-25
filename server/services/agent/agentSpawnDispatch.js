@@ -44,6 +44,7 @@ import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { currentTaskTypeName } from '../../lib/taskTypeRenames.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { updateClaimOwnership } from '../cos/cosClaimOwnership.js';
 import { getTaskDurationEstimate } from '../taskLearning.js';
 
@@ -465,7 +466,9 @@ async function persistInProgressDispatch(d, prep) {
     { ...task, status: expectedDispatchStatus, metadata: expectedDispatchMetadata });
 
   if (task.metadata?.autonomousJob && task.metadata?.jobId) {
-    cosEvents.emit('job:spawned', { jobId: task.metadata.jobId });
+    // Leave workspace prep's Git scope so re-arming the job's next timer does
+    // not capture a lifetime that closes as soon as dispatch returns.
+    outsideGitMutationLifetime(() => cosEvents.emit('job:spawned', { jobId: task.metadata.jobId }));
   }
   return { dispatchedTask };
 }

@@ -18,6 +18,7 @@ import {
   BOOT_GRACE_MS,
 } from './eventScheduler.js';
 import { cosEvents } from './cos/cosEvents.js';
+import { currentGitMutationLifetime, withGitMutationLifetime } from '../lib/gitMutationLifetime.js';
 import { matchesCronField } from '../lib/cronFields.js';
 import * as timezone from '../lib/timezone.js';
 
@@ -924,6 +925,32 @@ describe('schedule() lifecycle with fake timers', () => {
     expect(stats.totalEvents).toBe(2);
     expect(stats.activeEvents).toBe(1); // stat-b paused
     expect(stats.byType).toEqual({ once: 1, interval: 1 });
+  });
+
+  it('runs scheduled handlers outside the caller Git mutation lifetime (simple and chained timers)', async () => {
+    const observed = [];
+    await withGitMutationLifetime(async () => {
+      schedule({
+        id: 'git-scope-simple',
+        type: 'once',
+        delayMs: 1000,
+        handler: () => { observed.push(['simple', currentGitMutationLifetime()]); },
+      });
+      schedule({
+        id: 'git-scope-chained',
+        type: 'once',
+        delayMs: 2147483647 + 1000,
+        handler: () => { observed.push(['chained', currentGitMutationLifetime()]); },
+      });
+    });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2147483647);
+
+    expect(observed).toEqual([
+      ['simple', undefined],
+      ['chained', undefined],
+    ]);
   });
 });
 

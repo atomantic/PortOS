@@ -18,6 +18,7 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({ completeAgent }));
 vi.mock('./agentRunTracking.js', () => ({ completeAgentRun }));
 
 import { prepareAgentSpawn, createAgentSpawnContext } from './agentSpawnPreparation.js';
+import { currentGitMutationLifetime, withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { getTaskById, updateTask } from '../cos/cosTaskStore.js';
 import { releaseAppReviewMarker } from '../appActivity.js';
@@ -291,6 +292,30 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
     await context.blockAndBail({ reason: 'setup error', persist: false });
     expect(completeAgentRun).not.toHaveBeenCalled();
     expect(completeAgent).not.toHaveBeenCalled();
+  });
+
+  it('retires a registered run outside the spawn Git mutation lifetime while keeping cleanupOnError inside it', async () => {
+    const context = registeredContext();
+    const observed = {};
+    completeAgentRun.mockImplementationOnce(async () => {
+      observed.completeAgentRun = currentGitMutationLifetime();
+    });
+    completeAgent.mockImplementationOnce(async () => {
+      observed.completeAgent = currentGitMutationLifetime();
+    });
+    context.cleanupOnError = vi.fn(async () => {
+      observed.cleanupOnError = currentGitMutationLifetime();
+    });
+
+    let outerStore;
+    await withGitMutationLifetime(async () => {
+      outerStore = currentGitMutationLifetime();
+      await context.blockAndBail({ reason: 'bind refused', category: 'worktree-failed' });
+    });
+
+    expect(observed.completeAgentRun).toBeUndefined();
+    expect(observed.completeAgent).toBeUndefined();
+    expect(observed.cleanupOnError).toBe(outerStore);
   });
 });
 
