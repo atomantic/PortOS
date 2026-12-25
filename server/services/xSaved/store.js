@@ -208,23 +208,51 @@ export async function requirePostRow(accountId, remoteId) {
 
 const canonicalUrl = (handle, remoteId) => `https://x.com/${handle || 'i'}/status/${remoteId}`;
 
+const UPSERT_SAVED_BATCH_SQL = `INSERT INTO x_saved_posts
+  (account_id, remote_id, sources, source_url, author_handle, body, remote_created_at, state)
+  SELECT $1, t.remote_id, ARRAY[$2::text], t.source_url, t.author_handle, t.body, t.remote_created_at, t.state
+  FROM unnest(
+    $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::text[]
+  ) AS t(remote_id, source_url, author_handle, body, remote_created_at, state)
+  ON CONFLICT (account_id, remote_id) DO UPDATE SET
+    sources = CASE WHEN $2::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources
+      ELSE array_append(x_saved_posts.sources, $2::text) END,
+    state = CASE WHEN x_saved_posts.state = 'baseline' AND EXCLUDED.state = 'new' THEN 'new' ELSE x_saved_posts.state END,
+    triage_task_id = CASE WHEN $2 = 'manual' AND x_saved_posts.state = 'baseline' AND EXCLUDED.state = 'new'
+      THEN NULL ELSE x_saved_posts.triage_task_id END,
+    updated_at = NOW()
+  WHERE NOT ($2::text = ANY(x_saved_posts.sources))
+    OR ($2 = 'manual' AND x_saved_posts.state = 'baseline' AND EXCLUDED.state = 'new')
+  RETURNING remote_id, (xmax = 0) AS inserted, state`;
+
+export async function upsertSavedBatch(accountId, items, source, dbQuery = query) {
+  const unique = [];
+  const seen = new Set();
+  for (const item of items) {
+    const remoteId = item?.post?.remoteId;
+    if (remoteId != null) {
+      if (seen.has(remoteId)) continue;
+      seen.add(remoteId);
+    }
+    unique.push(item);
+  }
+  if (!unique.length) return [];
+  const col = (pick) => unique.map(pick);
+  const { rows } = await dbQuery(UPSERT_SAVED_BATCH_SQL, [
+    accountId,
+    source,
+    col(({ post }) => post.remoteId),
+    col(({ post }) => canonicalUrl(post.authorHandle, post.remoteId)),
+    col(({ post }) => post.authorHandle || ''),
+    col(({ post }) => (post.body || '').slice(0, 10_000)),
+    col(({ post }) => (post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null)),
+    col(({ state }) => state),
+  ]);
+  return rows;
+}
+
 export async function upsertSaved(accountId, post, source, state, dbQuery = query) {
-  const { rows } = await dbQuery(
-    `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, author_handle, body, remote_created_at, state)
-     VALUES ($1, $2, ARRAY[$3::text], $4, $5, $6, $7, $8)
-     ON CONFLICT (account_id, remote_id) DO UPDATE SET
-       sources = CASE WHEN $3::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources
-         ELSE array_append(x_saved_posts.sources, $3::text) END,
-       state = CASE WHEN x_saved_posts.state = 'baseline' AND $8 = 'new' THEN 'new' ELSE x_saved_posts.state END,
-       triage_task_id = CASE WHEN $3 = 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new'
-         THEN NULL ELSE x_saved_posts.triage_task_id END,
-       updated_at = NOW()
-     WHERE NOT ($3::text = ANY(x_saved_posts.sources))
-       OR ($3 = 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new')
-     RETURNING (xmax = 0) AS inserted, state`,
-    [accountId, post.remoteId, source, canonicalUrl(post.authorHandle, post.remoteId), post.authorHandle || '',
-      (post.body || '').slice(0, 10_000), post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null, state],
-  );
+  const rows = await upsertSavedBatch(accountId, [{ post, state }], source, dbQuery);
   return rows[0];
 }
 
