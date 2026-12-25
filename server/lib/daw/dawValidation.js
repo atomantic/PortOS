@@ -4,7 +4,7 @@ import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
-import { DAW_CODE_SOURCE_MAX, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
+import { DAW_AUTOMATION_MAX_POINTS, DAW_CODE_SOURCE_MAX, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 export const dawClientId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, 'Expected a valid client identifier');
@@ -33,8 +33,34 @@ const eqPatch = z.strictObject({
   midDb: levelValue.optional(),
   highDb: levelValue.optional(),
 }).refine((patch) => Object.keys(patch).length > 0, 'Provide an EQ band to update');
+const isStrictlyIncreasingPoints = (points) => points.every((point, index) => index === 0 || point.atSec > points[index - 1].atSec);
+const automationLaneSchema = (valueSchema, { holdOnly = false } = {}) => z.strictObject({
+  enabled: z.boolean().default(true),
+  points: z.array(z.strictObject({
+    atSec: second,
+    value: valueSchema,
+    shape: holdOnly ? z.literal('hold').default('hold') : z.enum(['linear', 'hold']).default('linear'),
+  })).max(DAW_AUTOMATION_MAX_POINTS).refine(isStrictlyIncreasingPoints, 'Automation point times must be strictly increasing'),
+});
+const panValue = z.number().min(-1).max(1);
+const laneGainValue = z.number().min(-60).max(12);
+const muteValue = z.union([z.literal(0), z.literal(1)]);
+const laneAutomation = z.strictObject({
+  gainDb: automationLaneSchema(laneGainValue).optional(),
+  pan: automationLaneSchema(panValue).optional(),
+  muted: automationLaneSchema(muteValue, { holdOnly: true }).optional(),
+});
+const groupAutomation = z.strictObject({
+  gainDb: automationLaneSchema(levelValue).optional(),
+  pan: automationLaneSchema(panValue).optional(),
+  muted: automationLaneSchema(muteValue, { holdOnly: true }).optional(),
+});
+const masterAutomation = z.strictObject({
+  gainDb: automationLaneSchema(levelValue).optional(),
+  pan: automationLaneSchema(panValue).optional(),
+});
 const strip = {
-  id, name: title, pan: z.number().min(-1).max(1).default(0), eq,
+  id, name: title, pan: panValue.default(0), eq,
   muted: z.boolean().default(false), solo: z.boolean().default(false),
 };
 const master = z.strictObject({
@@ -43,6 +69,7 @@ const master = z.strictObject({
   targetLufs: z.number().min(-24).max(-6).nullable().default(null),
   preserveDynamics: z.boolean().default(false),
   eq,
+  automation: masterAutomation.default({}),
 });
 const clip = z.strictObject({
   id, label: title, audioFilename: filename,
@@ -58,7 +85,7 @@ const clip = z.strictObject({
 const unique = (items) => new Set(items).size === items.length;
 const records = (schema, max) => z.array(schema).max(max).refine((items) => unique(items.map((item) => item.id)), 'IDs must be unique');
 const laneIds = z.array(id).max(32).refine(unique, 'Lane IDs must be unique');
-const group = z.strictObject({ ...strip, gainDb: level });
+const group = z.strictObject({ ...strip, gainDb: level, automation: groupAutomation.default({}) });
 const synthSource = z.string().max(DAW_SYNTH_SOURCE_MAX);
 const synthTrackName = z.string().min(1).max(60);
 const synthMix = z.strictObject({
@@ -70,7 +97,8 @@ const synthMix = z.strictObject({
 });
 const lane = z.strictObject({
   ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'tonejs', 'strudel', 'ai', 'midi', 'lyrics']), color: color.optional(),
-  groupId: id.nullish(), gainDb: z.number().min(-60).max(12).default(0),
+  groupId: id.nullish(), gainDb: laneGainValue.default(0),
+  automation: laneAutomation.default({}),
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
   clips: records(clip, 128).default([]),
   synthSource: synthSource.optional(),
@@ -162,6 +190,7 @@ const mixLaneOp = z.strictObject({
   duckByLaneId: id.nullable().optional(),
   duckAmount: z.number().min(0).max(1).optional(),
   synthMix: synthMix.nullable().optional(),
+  automation: laneAutomation.optional(),
 }).refine(hasFields(['op', 'laneId']), 'Provide at least one lane field to update');
 
 const moveClipOp = z.strictObject({
@@ -235,6 +264,7 @@ const updateGroupOp = z.strictObject({
   muted: z.boolean().optional(),
   solo: z.boolean().optional(),
   eq: eqPatch.optional(),
+  automation: groupAutomation.optional(),
 }).refine(hasFields(['op', 'groupId']), 'Provide at least one group field to update');
 
 const updateMasterOp = z.strictObject({
@@ -244,6 +274,7 @@ const updateMasterOp = z.strictObject({
   targetLufs: z.number().min(-24).max(-6).nullable().optional(),
   preserveDynamics: z.boolean().optional(),
   eq: eqPatch.optional(),
+  automation: masterAutomation.optional(),
 }).refine(hasFields(['op']), 'Provide at least one master field to update');
 
 export const dawEditOpSchema = z.discriminatedUnion('op', [

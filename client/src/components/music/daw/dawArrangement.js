@@ -6,10 +6,21 @@
  */
 
 import { uuidv4 } from '../../../lib/uuid.js';
+import { DAW_AUTOMATION_MAX_POINTS, DAW_MAX_SECONDS } from '../../../../../server/lib/daw/dawLimits.js';
 
 export const DAW_SAMPLE_RATE = 48000;
 const MIN_SPAN = 1 / DAW_SAMPLE_RATE;
 export const HISTORY_LIMIT = 100;
+export const AUTOMATION_TARGETS = {
+  lane: ['gainDb', 'pan', 'muted'],
+  group: ['gainDb', 'pan', 'muted'],
+  master: ['gainDb', 'pan'],
+};
+export const AUTOMATION_META = {
+  gainDb: { label: 'Gain', min: -60, max: 12, busMin: -24, defaultValue: 0, holdOnly: false },
+  pan: { label: 'Pan', min: -1, max: 1, busMin: -1, defaultValue: 0, holdOnly: false },
+  muted: { label: 'Mute', min: 0, max: 1, busMin: 0, defaultValue: 0, holdOnly: true },
+};
 export const SNAP_MODES = [
   { id: 'bar', label: 'Bar' },
   { id: 'beat', label: 'Beat' },
@@ -166,11 +177,142 @@ export const mapClip = (session, laneId, clipId, change) => mapLane(session, lan
 export function audibleLaneIds({ lanes, groups }) {
   const byId = new Map(groups.map((group) => [group.id, group]));
   const anySolo = lanes.some((lane) => lane.solo || lane.synthMix?.solo?.length > 0) || groups.some((group) => group.solo);
+  const staticallyMuted = (owner) => {
+    const muteCurve = hasActiveAutomation(owner, 'muted') ? owner.automation.muted : null;
+    if (muteCurve) return muteCurve.points.every((point) => point.value === 1);
+    return Boolean(owner?.muted);
+  };
   return new Set(lanes.filter((lane) => {
     const group = byId.get(lane.groupId);
     const laneSolo = lane.solo || lane.synthMix?.solo?.length > 0;
-    return !lane.muted && !group?.muted && (!anySolo || laneSolo || group?.solo);
+    return !staticallyMuted(lane) && !staticallyMuted(group) && (!anySolo || laneSolo || group?.solo);
   }).map((lane) => lane.id));
+}
+
+export function automationRange(target, ownerKind = 'lane') {
+  const meta = AUTOMATION_META[target];
+  if (!meta) return { min: 0, max: 1 };
+  return { min: ownerKind === 'lane' ? meta.min : meta.busMin, max: meta.max };
+}
+
+export const automationCurveOf = (owner, target) => owner?.automation?.[target] ?? null;
+
+export const hasActiveAutomation = (owner, target) => {
+  const curve = automationCurveOf(owner, target);
+  return Boolean(curve?.enabled && curve.points?.length > 0);
+};
+
+export const hasOverriddenAutomation = (owner, target) => {
+  const curve = automationCurveOf(owner, target);
+  return Boolean(curve && !curve.enabled && curve.points?.length > 0);
+};
+
+export function clampAutomationValue(value, target, ownerKind = 'lane') {
+  if (target === 'muted') return value >= 0.5 ? 1 : 0;
+  const { min, max } = automationRange(target, ownerKind);
+  const clamped = Math.min(max, Math.max(min, Number.isFinite(value) ? value : 0));
+  return Math.round(clamped * 1000) / 1000;
+}
+
+/** Evaluate an enabled piecewise linear/hold automation curve at `atSec`, extending endpoints to boundaries. */
+export function evaluateAutomationCurve(curve, atSec, fallbackValue = 0) {
+  if (!curve?.enabled || !curve.points?.length) return fallbackValue;
+  const pts = curve.points;
+  if (atSec <= pts[0].atSec) return pts[0].value;
+  if (atSec >= pts[pts.length - 1].atSec) return pts[pts.length - 1].value;
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].atSec <= atSec) lo = mid;
+    else hi = mid;
+  }
+  const p0 = pts[lo];
+  const p1 = pts[lo + 1];
+  if (p0.shape === 'hold' || p1.atSec <= p0.atSec) return p0.value;
+  const t = (atSec - p0.atSec) / (p1.atSec - p0.atSec);
+  return p0.value + (p1.value - p0.value) * t;
+}
+
+/** Insert or replace a breakpoint while maintaining strictly increasing `atSec` and native value bounds. */
+export function upsertAutomationPoint(curve, point, target, ownerKind = 'lane') {
+  const atSec = Math.min(DAW_MAX_SECONDS, Math.max(0, round(point.atSec)));
+  const value = clampAutomationValue(point.value, target, ownerKind);
+  const shape = target === 'muted' ? 'hold' : (point.shape === 'hold' ? 'hold' : 'linear');
+  const nextPoint = { atSec, value, shape };
+  const existing = curve?.points ? [...curve.points] : [];
+  const replaceIdx = existing.findIndex((p) => Math.abs(p.atSec - atSec) < MIN_SPAN);
+  if (replaceIdx !== -1) {
+    existing[replaceIdx] = nextPoint;
+    return { enabled: curve ? curve.enabled : true, points: existing };
+  }
+  if (existing.length >= DAW_AUTOMATION_MAX_POINTS) return curve;
+  const insertAt = existing.findIndex((p) => p.atSec > atSec);
+  if (insertAt === -1) existing.push(nextPoint);
+  else existing.splice(insertAt, 0, nextPoint);
+  return { enabled: curve ? curve.enabled : true, points: existing };
+}
+
+/** Move breakpoint `index`, clamping its time strictly between neighbors so ordering stays valid. */
+export function moveAutomationPoint(curve, index, next, target, ownerKind = 'lane') {
+  if (!curve?.points || index < 0 || index >= curve.points.length) return curve;
+  const pts = [...curve.points];
+  const prev = pts[index - 1];
+  const after = pts[index + 1];
+  const minTime = prev ? prev.atSec + MIN_SPAN : 0;
+  const maxTime = after ? after.atSec - MIN_SPAN : DAW_MAX_SECONDS;
+  if (minTime > maxTime) return curve;
+  const atSec = Math.min(maxTime, Math.max(minTime, round(next.atSec)));
+  const value = clampAutomationValue(next.value, target, ownerKind);
+  const shape = target === 'muted' ? 'hold' : pts[index].shape;
+  pts[index] = { ...pts[index], atSec, value, shape };
+  return { ...curve, points: pts };
+}
+
+/** Remove breakpoint `index`; returns null when no points remain so the lane clears cleanly. */
+export function deleteAutomationPoint(curve, index) {
+  if (!curve?.points || index < 0 || index >= curve.points.length) return curve;
+  const points = curve.points.filter((_, i) => i !== index);
+  return points.length ? { ...curve, points } : null;
+}
+
+/** Flip a breakpoint's segment shape between `linear` and `hold` (`muted` stays `hold`). */
+export function toggleAutomationPointShape(curve, index, target) {
+  if (!curve?.points || index < 0 || index >= curve.points.length || target === 'muted') return curve;
+  const points = curve.points.map((pt, i) => (i === index ? { ...pt, shape: pt.shape === 'hold' ? 'linear' : 'hold' } : pt));
+  return { ...curve, points };
+}
+
+/** Return the updated `automation` field for a lane/group/master after replacing or clearing one target curve. */
+export function setOwnerAutomation(owner, target, nextCurve) {
+  const current = { ...(owner?.automation ?? {}) };
+  if (!nextCurve || !nextCurve.points?.length) delete current[target];
+  else current[target] = nextCurve;
+  return { automation: current };
+}
+
+/** Enable or disable an existing automation curve on an owner without losing its breakpoints. */
+export function setAutomationEnabled(owner, target, enabled) {
+  const curve = automationCurveOf(owner, target);
+  if (!curve) return {};
+  return setOwnerAutomation(owner, target, { ...curve, enabled: Boolean(enabled) });
+}
+
+/**
+ * Apply a manual strip edit (`gainDb`, `pan`, `muted`): any matching enabled
+ * automation lane is disabled in the same undo step while keeping its points.
+ */
+export function applyManualStripEdit(owner, fields) {
+  let automation = null;
+  for (const target of ['gainDb', 'pan', 'muted']) {
+    if (!Object.hasOwn(fields, target)) continue;
+    const curve = owner?.automation?.[target];
+    if (curve?.enabled) {
+      automation ??= { ...(owner.automation ?? {}) };
+      automation[target] = { ...curve, enabled: false };
+    }
+  }
+  return automation ? { ...fields, automation } : fields;
 }
 
 /** Normalize a Synth lane's per-track mix overrides. */

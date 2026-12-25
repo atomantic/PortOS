@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope, duplicateClip, emptyHistory, HISTORY_LIMIT, pushHistory,
-  redoHistory, rewriteHistory, sessionPatch, setClipRate, snapSeconds, splitClip, toggleClipLoop, trimClipEnd, trimClipStart, undoHistory,
+  applyManualStripEdit, arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope,
+  deleteAutomationPoint, duplicateClip, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
+  mapLane, moveAutomationPoint, pushHistory, redoHistory, rewriteHistory, sessionPatch,
+  setAutomationEnabled, setClipRate, snapSeconds, splitClip, toggleAutomationPointShape,
+  toggleClipLoop, trimClipEnd, trimClipStart, undoHistory, upsertAutomationPoint,
 } from './dawArrangement.js';
 
 const clip = (fields = {}) => ({
@@ -110,5 +113,77 @@ describe('rewriteHistory', () => {
     const renamed = rewriteHistory({ past: ['old'], present: 'old', future: ['other'] }, (step) => (step === 'old' ? 'new' : step));
     expect(renamed).toEqual({ past: ['new'], present: 'new', future: ['other'] });
     expect(undoHistory(renamed).present).toBe('new');
+  });
+});
+
+describe('automation curves and manual-override undo semantics', () => {
+  it('evaluates linear and hold segments and extends endpoints to boundaries', () => {
+    const curve = {
+      enabled: true,
+      points: [
+        { atSec: 2, value: -12, shape: 'linear' },
+        { atSec: 4, value: 0, shape: 'hold' },
+        { atSec: 6, value: -6, shape: 'linear' },
+      ],
+    };
+    expect(evaluateAutomationCurve(curve, 0, 3)).toBe(-12);
+    expect(evaluateAutomationCurve(curve, 3, 3)).toBe(-6);
+    expect(evaluateAutomationCurve(curve, 5, 3)).toBe(0);
+    expect(evaluateAutomationCurve(curve, 6, 3)).toBe(-6);
+    expect(evaluateAutomationCurve(curve, 10, 3)).toBe(-6);
+    expect(evaluateAutomationCurve({ ...curve, enabled: false }, 3, 3)).toBe(3);
+  });
+
+  it('inserts, moves within neighbor bounds, toggles shape, and deletes breakpoints', () => {
+    let curve = upsertAutomationPoint(null, { atSec: 2, value: -6, shape: 'linear' }, 'gainDb', 'lane');
+    curve = upsertAutomationPoint(curve, { atSec: 0, value: -12, shape: 'linear' }, 'gainDb', 'lane');
+    curve = upsertAutomationPoint(curve, { atSec: 4, value: 0, shape: 'linear' }, 'gainDb', 'lane');
+    expect(curve.points.map((p) => p.atSec)).toEqual([0, 2, 4]);
+
+    // Moving point 1 past point 2 clamps strictly before point 2.
+    const moved = moveAutomationPoint(curve, 1, { atSec: 5, value: 20 }, 'gainDb', 'lane');
+    expect(moved.points[1].atSec).toBeLessThan(4);
+    expect(moved.points[1].value).toBe(12);
+
+    const held = toggleAutomationPointShape(moved, 1, 'gainDb');
+    expect(held.points[1].shape).toBe('hold');
+
+    const muteCurve = upsertAutomationPoint(null, { atSec: 1, value: 0.8, shape: 'linear' }, 'muted', 'lane');
+    expect(muteCurve.points[0]).toEqual({ atSec: 1, value: 1, shape: 'hold' });
+    expect(toggleAutomationPointShape(muteCurve, 0, 'muted').points[0].shape).toBe('hold');
+    expect(deleteAutomationPoint(muteCurve, 0)).toBeNull();
+  });
+
+  it('disables enabled automation on manual strip edit in one undo step and restores both on undo', () => {
+    const initial = session({
+      lanes: [lane('vox', {
+        gainDb: 0,
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -12, shape: 'linear' }, { atSec: 2, value: 0, shape: 'linear' }] },
+        },
+      })],
+    });
+    let history = emptyHistory(initial);
+    const overridden = mapLane(history.present, 'vox', (item) => applyManualStripEdit(item, { gainDb: -4 }));
+    history = pushHistory(history, overridden);
+
+    expect(history.present.lanes[0].gainDb).toBe(-4);
+    expect(history.present.lanes[0].automation.gainDb.enabled).toBe(false);
+    expect(history.present.lanes[0].automation.gainDb.points).toHaveLength(2);
+
+    const undone = undoHistory(history);
+    expect(undone.present.lanes[0].gainDb).toBe(0);
+    expect(undone.present.lanes[0].automation.gainDb.enabled).toBe(true);
+
+    const reenabled = mapLane(overridden, 'vox', (item) => setAutomationEnabled(item, 'gainDb', true));
+    expect(reenabled.lanes[0].automation.gainDb.enabled).toBe(true);
+  });
+
+  it('keeps lanes with active unmuting automation audible in audibleLaneIds', () => {
+    const lanes = [
+      lane('a', { muted: true, automation: { muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }] } } }),
+      lane('b', { muted: false, automation: { muted: { enabled: true, points: [{ atSec: 0, value: 1, shape: 'hold' }] } } }),
+    ];
+    expect([...audibleLaneIds({ lanes, groups: [] })]).toEqual(['a']);
   });
 });

@@ -215,3 +215,81 @@ describe('DawTimeline lane color picker and reordering', () => {
     expect(current.lanes[1].groupId).toBe('grp-1');
   });
 });
+
+describe('DawTimeline automation overlay and manual override', () => {
+  const makeLane = (id, name, extra = {}) => ({
+    id, name, kind: 'audio', gainDb: 0, pan: 0, muted: false, solo: false,
+    eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [], automation: {}, ...extra,
+  });
+
+  it('adds, drags (one edit), toggles linear/hold, deletes breakpoints, and re-enables after manual override', async () => {
+    const user = userEvent.setup();
+    let current = baseSession({
+      master: { gainDb: 0, limiterTruePeak: true, eq: { lowDb: 0, midDb: 0, highDb: 0 }, automation: {} },
+      groups: [{ id: 'grp-1', name: 'Drums Bus', gainDb: 0, pan: 0, muted: false, solo: false, eq: { lowDb: 0, midDb: 0, highDb: 0 }, automation: {} }],
+      lanes: [makeLane('lane-1', 'Lead')],
+    });
+    const onEdit = vi.fn((updater) => { current = updater(current); });
+
+    function AutoHarness() {
+      const [value, setValue] = useState(current);
+      current = value;
+      return (
+        <DawTimeline
+          session={value} seconds={16} sources={{}} engine={{ position: () => 0, lanePeak: () => 0 }}
+          playing={false} positionRevision={0} pxPerSec={40} snap="bar" selection={null}
+          automationMode
+          onSelect={() => {}} onEdit={(updater) => { onEdit(updater); setValue(updater); }} onSeek={() => {}}
+        />
+      );
+    }
+    render(<AutoHarness />);
+
+    // Bus and Master automation rows are rendered in automation mode.
+    expect(screen.getByRole('region', { name: 'Drums Bus Gain automation' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Master Gain automation' })).toBeInTheDocument();
+
+    const overlay = screen.getByRole('region', { name: 'Lead Gain automation' });
+    overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 100 });
+
+    // Click to add a breakpoint at x = 80 (2s, snapped to bar 2)
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 80, clientY: 50 });
+    expect(current.lanes[0].automation.gainDb.points).toHaveLength(1);
+    expect(current.lanes[0].automation.gainDb.points[0].atSec).toBe(2);
+    expect(current.lanes[0].automation.gainDb.points[0].shape).toBe('linear');
+
+    // Right-click toggles linear -> hold
+    const pointBtn = overlay.querySelector('[data-automation-point="0"]');
+    fireEvent.contextMenu(pointBtn);
+    expect(current.lanes[0].automation.gainDb.points[0].shape).toBe('hold');
+
+    // Drag with Alt (free timing) and Shift (fine value) commits ONE edit on pointer up
+    const editsBeforeDrag = onEdit.mock.calls.length;
+    fireEvent.pointerDown(pointBtn, { button: 0, clientX: 80, clientY: 50, pointerId: 1 });
+    fireEvent.pointerMove(pointBtn, { clientX: 100, clientY: 40, altKey: true, shiftKey: true, pointerId: 1 });
+    fireEvent.pointerUp(pointBtn, { clientX: 100, clientY: 40, altKey: true, shiftKey: true, pointerId: 1 });
+    expect(onEdit.mock.calls.length).toBe(editsBeforeDrag + 1);
+    expect(current.lanes[0].automation.gainDb.points[0].atSec).toBeCloseTo(2.5, 2);
+
+    // Manual mute toggle disables mute automation only when mute automation is enabled;
+    // clicking Mute on Lead after adding a mute point disables it, and Re-enable restores it.
+    await user.selectOptions(screen.getByLabelText('Lead automation parameter'), 'muted');
+    const muteOverlay = screen.getByRole('region', { name: 'Lead Mute automation' });
+    muteOverlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 100 });
+    fireEvent.pointerDown(muteOverlay, { button: 0, clientX: 80, clientY: 10 });
+    expect(current.lanes[0].automation.muted.enabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Mute Lead' }));
+    expect(current.lanes[0].muted).toBe(true);
+    expect(current.lanes[0].automation.muted.enabled).toBe(false);
+    expect(current.lanes[0].automation.muted.points).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Re-enable Lead Mute automation' }));
+    expect(current.lanes[0].automation.muted.enabled).toBe(true);
+
+    // Double-click deletes the breakpoint
+    const mutePoint = muteOverlay.querySelector('[data-automation-point="0"]');
+    fireEvent.doubleClick(mutePoint);
+    expect(current.lanes[0].automation.muted).toBeUndefined();
+  });
+});

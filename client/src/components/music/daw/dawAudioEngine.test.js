@@ -13,6 +13,7 @@ function fakeAudio() {
   const param = (value = 0) => ({
     value,
     events: [],
+    cancelScheduledValues(t) { this.events.push(['cancel', t]); },
     setValueAtTime(v, t) { this.events.push(['set', v, t]); },
     linearRampToValueAtTime(v, t) { this.events.push(['ramp', v, t]); },
   });
@@ -326,5 +327,73 @@ describe('createDawEngine', () => {
     await engine.setLiveSynth('synth', scored(4));
     engine.setSession(session([]));
     expect(synths.made[1].stopped).toBe(true);
+  });
+
+  it('schedules gain, pan (with zero crossing), and mute automation across mid-ramp seeks and loop wraps', async () => {
+    const automatedLane = lane('vox', {
+      clips: [clip({ startSec: 0, inSec: 0, outSec: 8, durationSec: 8 })],
+      automation: {
+        gainDb: { enabled: true, points: [{ atSec: 0, value: -12, shape: 'linear' }, { atSec: 4, value: 0, shape: 'linear' }] },
+        pan: { enabled: true, points: [{ atSec: 0, value: -1, shape: 'linear' }, { atSec: 4, value: 1, shape: 'linear' }] },
+        muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }, { atSec: 2, value: 1, shape: 'hold' }] },
+      },
+    });
+    const { engine, context, timers } = setup([automatedLane], {
+      loopRange: { startSec: 1, endSec: 3 },
+    });
+    await decodeInto(engine, 'a.wav', 10);
+
+    // Mid-ramp seek at t = 1s (quarter way from -12 dB to 0 dB => -9 dB; pan = -0.5 => left 1, right 0.5).
+    engine.seek(1);
+    await engine.resume();
+    const [, voxStrip] = context().nodes.filter((n) => n.type === 'gain' && n.channelCountMode === 'explicit').map(readStrip);
+
+    const gainEvents = voxStrip.input.gain.events.filter(([kind]) => kind !== 'cancel');
+    expect(gainEvents[0][0]).toBe('set');
+    expect(gainEvents[0][1]).toBeCloseTo(10 ** (-9 / 20), 4);
+    expect(gainEvents[0][2]).toBeCloseTo(0.03, 5);
+    // Loop end at t = 3s interpolates -3 dB.
+    expect(gainEvents[1][0]).toBe('ramp');
+    expect(gainEvents[1][1]).toBeCloseTo(10 ** (-3 / 20), 4);
+    expect(gainEvents[1][2]).toBeCloseTo(2.03, 5);
+
+    // Pan crosses 0 at t = 2s (audio time 1.03s), where both left and right are 1.
+    const leftEvents = voxStrip.left.gain.events.filter(([kind]) => kind !== 'cancel');
+    const rightEvents = voxStrip.right.gain.events.filter(([kind]) => kind !== 'cancel');
+    expect(leftEvents).toEqual([
+      ['set', 1, expect.closeTo(0.03, 5)],
+      ['ramp', 1, expect.closeTo(1.03, 5)],
+      ['ramp', 0.5, expect.closeTo(2.03, 5)],
+    ]);
+    expect(rightEvents).toEqual([
+      ['set', 0.5, expect.closeTo(0.03, 5)],
+      ['ramp', 1, expect.closeTo(1.03, 5)],
+      ['ramp', 1, expect.closeTo(2.03, 5)],
+    ]);
+
+    // Mute flips from unmuted (gate=1) to muted (gate=0) at t = 2s (audio time 1.03s).
+    const muteEvents = voxStrip.gate.gain.events.filter(([kind]) => kind !== 'cancel');
+    expect(muteEvents).toEqual([
+      ['set', 1, expect.closeTo(0.03, 5)],
+      ['set', 0, expect.closeTo(1.03, 5)],
+    ]);
+
+    // Loop wrap schedules the next pass starting at passEnd = 2.03s with the exact loop-start value (-9 dB).
+    context().currentTime = 1.8;
+    timers[0].fn();
+    const afterWrapGain = voxStrip.input.gain.events.filter(([kind]) => kind !== 'cancel');
+    expect(afterWrapGain.at(-2)).toEqual(['set', expect.closeTo(10 ** (-9 / 20), 4), expect.closeTo(2.03, 5)]);
+    expect(afterWrapGain.at(-1)).toEqual(['ramp', expect.closeTo(10 ** (-3 / 20), 4), expect.closeTo(4.03, 5)]);
+
+    // Disabling automation while playing immediately cancels and restores manual gainDb (-6 dB).
+    engine.setSession(session([{
+      ...automatedLane,
+      gainDb: -6,
+      automation: {
+        ...automatedLane.automation,
+        gainDb: { ...automatedLane.automation.gainDb, enabled: false },
+      },
+    }], { loopRange: { startSec: 1, endSec: 3 } }));
+    expect(voxStrip.input.gain.value).toBeCloseTo(10 ** (-6 / 20), 4);
   });
 });

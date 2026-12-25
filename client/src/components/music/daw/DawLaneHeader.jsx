@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { LANE_KIND_LABELS, mapLane } from './dawArrangement.js';
+import {
+  AUTOMATION_META, AUTOMATION_TARGETS, applyManualStripEdit, automationCurveOf,
+  hasActiveAutomation, hasOverriddenAutomation, LANE_KIND_LABELS, mapLane,
+  setAutomationEnabled, setOwnerAutomation,
+} from './dawArrangement.js';
 import { CommitSlider } from './DawFields';
 
 const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -102,9 +106,14 @@ export function RemoveLane({ lane, className, onEdit }) {
 export default function DawLaneHeader({
   lane, color, engine, playing, groups, selected, onSelect, onEdit,
   canMoveUp = false, canMoveDown = false, onMoveUp = null, onMoveDown = null,
+  automationMode = false, automationTarget = 'gainDb', onAutomationTargetChange = null,
 }) {
   const [colorOpen, setColorOpen] = useState(false);
-  const change = (fields) => onEdit((session) => mapLane(session, lane.id, () => fields));
+  const change = (fields) => onEdit((session) => mapLane(session, lane.id, (current) => applyManualStripEdit(current, fields)));
+  const selectedCurve = automationCurveOf(lane, automationTarget);
+  const overriddenTargets = AUTOMATION_TARGETS.lane.filter((t) => hasOverriddenAutomation(lane, t));
+  const selectedOverridden = hasOverriddenAutomation(lane, automationTarget);
+  const selectedActive = hasActiveAutomation(lane, automationTarget);
   return (
     <div className={`space-y-1 p-2 ${selected ? 'bg-port-accent/10' : ''}`}>
       <div className="flex min-w-0 items-center gap-1.5">
@@ -159,6 +168,63 @@ export default function DawLaneHeader({
         format={(db) => `${db > 0 ? '+' : ''}${db}`} onCommit={(gainDb) => change({ gainDb })} />
       <CommitSlider label={`${lane.name} pan`} value={lane.pan} defaultValue={0} min={-1} max={1} step={0.05}
         format={(pan) => (pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`)} onCommit={(pan) => change({ pan })} />
+      {(automationMode || overriddenTargets.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+          {automationMode && (
+            <select
+              aria-label={`${lane.name} automation parameter`}
+              className="min-h-6 rounded border border-port-border bg-port-bg px-1 text-[10px] text-port-text"
+              value={automationTarget}
+              onChange={(event) => onAutomationTargetChange?.(event.target.value)}
+            >
+              {AUTOMATION_TARGETS.lane.map((target) => (
+                <option key={target} value={target}>
+                  {AUTOMATION_META[target].label}{hasActiveAutomation(lane, target) ? ' •' : ''}
+                </option>
+              ))}
+            </select>
+          )}
+          {selectedOverridden ? (
+            <button
+              type="button"
+              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+              aria-label={`Re-enable ${lane.name} ${AUTOMATION_META[automationTarget].label} automation`}
+              onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setAutomationEnabled(current, automationTarget, true)))}
+            >
+              Re-enable
+            </button>
+          ) : !automationMode && overriddenTargets.length > 0 ? (
+            <button
+              type="button"
+              className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+              aria-label={`Re-enable ${lane.name} ${AUTOMATION_META[overriddenTargets[0]].label} automation`}
+              onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setAutomationEnabled(current, overriddenTargets[0], true)))}
+            >
+              Re-enable {AUTOMATION_META[overriddenTargets[0]].label}
+            </button>
+          ) : automationMode && selectedCurve?.points?.length > 0 ? (
+            <>
+              <button
+                type="button"
+                className="min-h-6 rounded border border-port-border px-1.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent"
+                aria-label={`Toggle ${lane.name} ${AUTOMATION_META[automationTarget].label} automation`}
+                aria-pressed={selectedActive}
+                onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setAutomationEnabled(current, automationTarget, !selectedActive)))}
+              >
+                {selectedActive ? 'On' : 'Off'}
+              </button>
+              <button
+                type="button"
+                className="min-h-6 rounded border border-port-border px-1.5 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text"
+                aria-label={`Clear ${lane.name} ${AUTOMATION_META[automationTarget].label} automation`}
+                onClick={() => onEdit((session) => mapLane(session, lane.id, (current) => setOwnerAutomation(current, automationTarget, null)))}
+              >
+                Clear
+              </button>
+            </>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

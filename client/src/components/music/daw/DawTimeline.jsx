@@ -11,8 +11,14 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, Code2, X } from '../../icons';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { studioColor } from '../studio/studioCode';
-import { BAR_SLOP, barNumberAt, barSeconds, mapLane, moveLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
+import {
+  AUTOMATION_META, AUTOMATION_TARGETS, applyManualStripEdit, automationCurveOf,
+  BAR_SLOP, barNumberAt, barSeconds, hasActiveAutomation, hasOverriddenAutomation,
+  mapLane, moveLane, setAutomationEnabled, setOwnerAutomation, snapSeconds,
+  synthTrackMixOf, updateSynthTrackMix,
+} from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
+import DawAutomationOverlay from './DawAutomationOverlay';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
 import DawSynthTrackRow from './DawSynthTrackRow';
@@ -181,7 +187,7 @@ function SynthGroupHeader({
 }) {
   const mix = synthTrackMixOf(lane);
   const hasIntensity = score.tracks.some((track) => typeof track.intensity === 'number');
-  const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
+  const change = (fields) => onEdit((current) => mapLane(current, lane.id, (item) => applyManualStripEdit(item, fields)));
   return (
     <div className="flex border-b border-port-border bg-port-card/70">
       <div className="sticky left-0 z-10 shrink-0 border-r border-port-border port-opaque-surface" style={{ width: `${headerWidthRem}rem` }}>
@@ -245,12 +251,100 @@ function SynthGroupHeader({
   );
 }
 
+function AutomationBusRow({
+  owner, ownerKind, ownerName, color, target, onTargetChange,
+  session, seconds, width, pxPerSec, snap, headerWidthRem, interactive, onCommitCurve, onToggleEnabled,
+}) {
+  const targets = AUTOMATION_TARGETS[ownerKind];
+  const curve = automationCurveOf(owner, target);
+  const overridden = hasOverriddenAutomation(owner, target);
+  const active = hasActiveAutomation(owner, target);
+  return (
+    <div role="group" aria-label={`${ownerName} automation`} className={`flex border-b border-port-border bg-port-card/40 ${INSET_RING}`}>
+      <div className="sticky left-0 z-10 flex shrink-0 flex-wrap items-center gap-1 border-r border-port-border bg-port-card port-opaque-surface px-2 py-1.5"
+        style={{ width: `${headerWidthRem}rem` }}>
+        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-port-text">{ownerName}</span>
+        <select
+          aria-label={`${ownerName} automation parameter`}
+          className="min-h-6 rounded border border-port-border bg-port-bg px-1 text-[10px] text-port-text"
+          value={target}
+          onChange={(event) => onTargetChange(event.target.value)}
+        >
+          {targets.map((item) => (
+            <option key={item} value={item}>
+              {AUTOMATION_META[item].label}{hasActiveAutomation(owner, item) ? ' •' : ''}
+            </option>
+          ))}
+        </select>
+        {overridden ? (
+          <button
+            type="button"
+            className="min-h-6 rounded border border-port-warning/60 bg-port-warning/15 px-1.5 text-[10px] text-port-text hover:border-port-accent"
+            aria-label={`Re-enable ${ownerName} ${AUTOMATION_META[target].label} automation`}
+            onClick={() => onToggleEnabled(true)}
+          >
+            Re-enable
+          </button>
+        ) : curve?.points?.length > 0 ? (
+          <>
+            <button
+              type="button"
+              className="min-h-6 rounded border border-port-border px-1 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent"
+              aria-label={`Toggle ${ownerName} ${AUTOMATION_META[target].label} automation`}
+              aria-pressed={active}
+              onClick={() => onToggleEnabled(!active)}
+            >
+              {active ? 'On' : 'Off'}
+            </button>
+            <button
+              type="button"
+              className="min-h-6 rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text"
+              aria-label={`Clear ${ownerName} ${AUTOMATION_META[target].label} automation`}
+              onClick={() => onCommitCurve(null)}
+            >
+              Clear
+            </button>
+          </>
+        ) : null}
+      </div>
+      <div className="relative h-14 shrink-0" style={{ width }}>
+        <DawAutomationOverlay
+          owner={owner} ownerKind={ownerKind} ownerName={ownerName} target={target} color={color}
+          session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
+          interactive={interactive} onCommit={onCommitCurve}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function DawTimeline({
   session, seconds, sources, live = null, engine, playing, positionRevision, pxPerSec, snap,
   selection, onSelect, onOpenCode = null, onEdit, onSeek, footer = null, flush = false,
   follow = false, onFollowChange = null, onPxPerSecChange = null, scrollContainerRef = null,
+  automationMode = false,
 }) {
   const width = seconds * pxPerSec;
+  const [targetsByOwner, setTargetsByOwner] = useState({});
+  const targetFor = (ownerKey) => targetsByOwner[ownerKey] ?? 'gainDb';
+  const setTargetFor = (ownerKey, nextTarget) => setTargetsByOwner((prev) => ({ ...prev, [ownerKey]: nextTarget }));
+  const commitLaneAutomation = (laneId, target, nextCurve) => onEdit((current) => mapLane(current, laneId, (item) => setOwnerAutomation(item, target, nextCurve)));
+  const commitGroupAutomation = (groupId, target, nextCurve) => onEdit((current) => ({
+    ...current,
+    groups: current.groups.map((group) => (group.id === groupId ? { ...group, ...setOwnerAutomation(group, target, nextCurve) } : group)),
+  }));
+  const toggleGroupAutomation = (groupId, target, enabled) => onEdit((current) => ({
+    ...current,
+    groups: current.groups.map((group) => (group.id === groupId ? { ...group, ...setAutomationEnabled(group, target, enabled) } : group)),
+  }));
+  const commitMasterAutomation = (target, nextCurve) => onEdit((current) => ({
+    ...current,
+    master: { ...current.master, ...setOwnerAutomation(current.master, target, nextCurve) },
+  }));
+  const toggleMasterAutomation = (target, enabled) => onEdit((current) => ({
+    ...current,
+    master: { ...current.master, ...setAutomationEnabled(current.master, target, enabled) },
+  }));
   // An undo can remove the lane that has the keyboard: the timeline takes over.
   const lanesRef = useSwapFocus(session.lanes.length);
   const lastProgrammaticScrollRef = useRef(null);
@@ -348,6 +442,16 @@ export default function DawTimeline({
                   onMoveUp={moveUp}
                   onMoveDown={moveDown}
                 />
+                {automationMode && (
+                  <AutomationBusRow
+                    owner={lane} ownerKind="lane" ownerName={lane.name} color={lane.color || studioColor(index)}
+                    target={targetFor(`lane:${lane.id}`)} onTargetChange={(next) => setTargetFor(`lane:${lane.id}`, next)}
+                    session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
+                    headerWidthRem={HEADER_WIDTH_REM} interactive={automationMode}
+                    onCommitCurve={(nextCurve) => commitLaneAutomation(lane.id, targetFor(`lane:${lane.id}`), nextCurve)}
+                    onToggleEnabled={(enabled) => onEdit((current) => mapLane(current, lane.id, (item) => setAutomationEnabled(item, targetFor(`lane:${lane.id}`), enabled)))}
+                  />
+                )}
                 {synthScore.tracks.map((track, trackIndex) => (
                   <DawSynthTrackRow
                     key={track.name}
@@ -371,23 +475,57 @@ export default function DawTimeline({
               </div>
             );
           }
+          const laneColor = lane.color || studioColor(index);
+          const laneTarget = targetFor(`lane:${lane.id}`);
           return (
             <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={`flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader
-                  lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
+                  lane={lane} color={laneColor} engine={engine} playing={playing} groups={session.groups}
                   selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit}
                   canMoveUp={canMoveUp} canMoveDown={canMoveDown} onMoveUp={moveUp} onMoveDown={moveDown}
+                  automationMode={automationMode} automationTarget={laneTarget}
+                  onAutomationTargetChange={(next) => setTargetFor(`lane:${lane.id}`, next)}
                 />
               </div>
-              <DawClipTrack
-                lane={lane} color={lane.color || studioColor(index)} session={session} sources={sources} width={width}
-                pxPerSec={pxPerSec} snap={snap} selectedClipId={selection?.laneId === lane.id ? selection.clipId : null}
-                onSelect={(clipId) => onSelect({ laneId: lane.id, clipId, synthTrack: null })} onEdit={onEdit} onSeek={onSeek}
-              />
+              <div className="relative shrink-0" style={{ width }}>
+                <DawClipTrack
+                  lane={lane} color={laneColor} session={session} sources={sources} width={width}
+                  pxPerSec={pxPerSec} snap={snap} selectedClipId={selection?.laneId === lane.id ? selection.clipId : null}
+                  onSelect={(clipId) => onSelect({ laneId: lane.id, clipId, synthTrack: null })} onEdit={onEdit} onSeek={onSeek}
+                />
+                <DawAutomationOverlay
+                  owner={lane} ownerKind="lane" ownerName={lane.name} target={laneTarget} color={laneColor}
+                  session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
+                  interactive={automationMode} onCommit={(nextCurve) => commitLaneAutomation(lane.id, laneTarget, nextCurve)}
+                />
+              </div>
             </div>
           );
         })}
+        {automationMode && (session.groups ?? []).map((group, groupIndex) => {
+          const groupTarget = targetFor(`group:${group.id}`);
+          return (
+            <AutomationBusRow
+              key={group.id} owner={group} ownerKind="group" ownerName={group.name} color={studioColor(groupIndex + 4)}
+              target={groupTarget} onTargetChange={(next) => setTargetFor(`group:${group.id}`, next)}
+              session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
+              headerWidthRem={HEADER_WIDTH_REM} interactive={automationMode}
+              onCommitCurve={(nextCurve) => commitGroupAutomation(group.id, groupTarget, nextCurve)}
+              onToggleEnabled={(enabled) => toggleGroupAutomation(group.id, groupTarget, enabled)}
+            />
+          );
+        })}
+        {automationMode && session.master && (
+          <AutomationBusRow
+            owner={session.master} ownerKind="master" ownerName="Master" color="#f59e0b"
+            target={targetFor('master')} onTargetChange={(next) => setTargetFor('master', next)}
+            session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
+            headerWidthRem={HEADER_WIDTH_REM} interactive={automationMode}
+            onCommitCurve={(nextCurve) => commitMasterAutomation(targetFor('master'), nextCurve)}
+            onToggleEnabled={(enabled) => toggleMasterAutomation(targetFor('master'), enabled)}
+          />
+        )}
         {footer}
         <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: `${HEADER_WIDTH_REM}rem` }}>
           <Playhead

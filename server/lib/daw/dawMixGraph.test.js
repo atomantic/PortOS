@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dawSessionSchema, dawPatchSchema } from './dawValidation.js';
-import { planDawLaneGraph, planDawMixGraph, selectDawLanes } from './dawMixGraph.js';
+import { buildAutomationExpr, planDawLaneGraph, planDawMixGraph, selectDawLanes } from './dawMixGraph.js';
 
 const clip = { id: 'clip', label: 'Loop', audioFilename: 'tone.wav', startSec: 1, durationSec: 3, inSec: 0.5, outSec: 1.5 };
 const lane = (id, extra = {}) => ({ id, name: id, kind: 'audio', clips: [clip], ...extra });
@@ -69,5 +69,128 @@ describe('DAW render planning', () => {
     expect(planned.graph).toContain('volume=1dB,treble=f=6000:g=-1,aresample=192000,alimiter=');
     expect(planned.graph.match(/atrim=start_sample=48480:end_sample=144000/g)).toHaveLength(3);
     expect(planned.stems).toEqual([{ id: 'g', kind: 'group', label: '[stem0]' }, { id: 'c', kind: 'lane', label: '[stem1]' }]);
+  });
+});
+
+describe('DAW automation validation and FFmpeg filter graphs', () => {
+  it('defaults automation to {} and validates target ranges, hold-only mute, and strictly increasing times', () => {
+    const base = session({ lanes: [lane('a')], groups: [{ id: 'g', name: 'Bus' }] });
+    expect(base.lanes[0].automation).toEqual({});
+    expect(base.groups[0].automation).toEqual({});
+    expect(base.master.automation).toEqual({});
+
+    const valid = session({
+      lanes: [lane('a', {
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -12, shape: 'linear' }, { atSec: 2, value: 0, shape: 'hold' }] },
+          pan: { enabled: true, points: [{ atSec: 0, value: -1, shape: 'linear' }, { atSec: 2, value: 1, shape: 'linear' }] },
+          muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }, { atSec: 1, value: 1, shape: 'hold' }] },
+        },
+      })],
+      groups: [{
+        id: 'g', name: 'Bus',
+        automation: { gainDb: { enabled: false, points: [{ atSec: 0, value: -6, shape: 'linear' }] } },
+      }],
+      master: {
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -3, shape: 'linear' }, { atSec: 4, value: 0, shape: 'linear' }] },
+          pan: { enabled: true, points: [{ atSec: 0, value: -0.5, shape: 'hold' }] },
+        },
+      },
+    });
+    expect(valid.lanes[0].automation.gainDb.points).toHaveLength(2);
+    expect(valid.master.automation.pan.points[0].value).toBe(-0.5);
+
+    // Non-strictly increasing timestamps
+    expect(() => session({
+      lanes: [lane('a', { automation: { gainDb: { enabled: true, points: [{ atSec: 1, value: 0 }, { atSec: 1, value: -6 }] } } })],
+    })).toThrow(/strictly increasing/);
+    // Out-of-range group gainDb (-25 < -24)
+    expect(() => session({
+      groups: [{ id: 'g', name: 'Bus', automation: { gainDb: { enabled: true, points: [{ atSec: 0, value: -25 }] } } }],
+    })).toThrow();
+    // Mute must be hold-only and 0|1
+    expect(() => session({
+      lanes: [lane('a', { automation: { muted: { enabled: true, points: [{ atSec: 0, value: 1, shape: 'linear' }] } } })],
+    })).toThrow();
+    expect(() => session({
+      lanes: [lane('a', { automation: { muted: { enabled: true, points: [{ atSec: 0, value: 0.5, shape: 'hold' }] } } })],
+    })).toThrow();
+    // Master does not allow muted automation
+    expect(() => session({
+      master: { automation: { muted: { enabled: true, points: [{ atSec: 0, value: 1, shape: 'hold' }] } } },
+    })).toThrow();
+  });
+
+  it('includes a muted lane in selectDawLanes when active mute automation unmutes part of it', () => {
+    const mix = session({
+      lanes: [
+        lane('a', { muted: true, automation: { muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }, { atSec: 2, value: 1, shape: 'hold' }] } } }),
+        lane('b', { muted: false, automation: { muted: { enabled: true, points: [{ atSec: 0, value: 1, shape: 'hold' }] } } }),
+      ],
+    });
+    expect(selectDawLanes(mix).map((item) => item.id)).toEqual(['a']);
+  });
+
+  it('compiles lane, bus, and master gain/pan/mute automation into FFmpeg volume and channelsplit/join graphs', () => {
+    const mix = session({
+      groups: [{
+        id: 'g', name: 'Bus', gainDb: -2,
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -6, shape: 'linear' }, { atSec: 2, value: 0, shape: 'linear' }] },
+          muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }, { atSec: 1.5, value: 1, shape: 'hold' }] },
+        },
+      }],
+      lanes: [lane('a', {
+        groupId: 'g',
+        gainDb: -3,
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -6, shape: 'linear' }, { atSec: 2, value: 0, shape: 'linear' }] },
+          pan: { enabled: true, points: [{ atSec: 0, value: -1, shape: 'linear' }, { atSec: 2, value: 1, shape: 'linear' }] },
+          muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }, { atSec: 1, value: 1, shape: 'hold' }] },
+        },
+      })],
+      master: {
+        gainDb: 1,
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -6, shape: 'hold' }, { atSec: 2, value: 0, shape: 'linear' }] },
+          pan: { enabled: true, points: [{ atSec: 0, value: -0.5, shape: 'linear' }, { atSec: 2, value: 0.5, shape: 'linear' }] },
+        },
+      },
+    });
+    const lanePlan = planDawLaneGraph(mix.lanes[0]);
+    expect(lanePlan.graph).toContain("volume='if(lt(t,");
+    expect(lanePlan.graph).toContain(':eval=frame');
+    expect(lanePlan.graph).toContain('channelsplit=channel_layout=stereo[lane_pl0][lane_pr0]');
+    expect(lanePlan.graph).toContain('join=inputs=2:channel_layout=stereo');
+    // Zero-crossing at t = 1 is split explicitly in the pan expression.
+    expect(lanePlan.graph).toContain('lt(t,1)');
+
+    const mixPlan = planDawMixGraph({ ...mix, range: { startSec: 0, endSec: 2 }, stems: true });
+    expect(mixPlan.graph).toContain("volume='if(lt(t,");
+    expect(mixPlan.graph).toContain('channelsplit=channel_layout=stereo[master_pl0][master_pr0]');
+    expect(mixPlan.graph).toContain('join=inputs=2:channel_layout=stereo');
+    expect(mixPlan.stems).toEqual([{ id: 'g', kind: 'group', label: '[stem0]' }]);
+  });
+
+  it('falls back to static filters when automation is disabled and builds balanced expressions for large curves', () => {
+    const [track] = session({
+      lanes: [lane('a', {
+        gainDb: -4,
+        pan: 0.5,
+        automation: {
+          gainDb: { enabled: false, points: [{ atSec: 0, value: -12, shape: 'linear' }] },
+          pan: { enabled: false, points: [{ atSec: 0, value: -1, shape: 'linear' }] },
+        },
+      })],
+    }).lanes;
+    const plan = planDawLaneGraph(track);
+    expect(plan.graph).toContain('volume=-4dB');
+    expect(plan.graph).toContain('pan=stereo|c0=0.5*c0|c1=1*c1');
+    expect(plan.graph).not.toContain('eval=frame');
+
+    const many = Array.from({ length: 128 }, (_, i) => ({ atSec: i * 0.5, value: i % 2 ? 0 : -6, shape: 'linear' }));
+    const expr = buildAutomationExpr(many, (v) => v);
+    expect(expr).toContain('if(lt(t,');
   });
 });
