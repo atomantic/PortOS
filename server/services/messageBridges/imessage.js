@@ -6,7 +6,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { runSqliteWorker } from '../../lib/sqliteWorker.js';
 import { chatBridgeMessage } from './chatBridgeMessage.js';
 import { chatDbPath, readRecentImessageInbox } from '../imessageSync.js';
-import { readBlocklist, blocklistKey } from '../imessagePrivacy.js';
+import { readBlocklist, blocklistKey, withImessagePrivacyLock } from '../imessagePrivacy.js';
 import { getAccount, supportsImessageAccount } from '../messageAccounts.js';
 
 const runScript = promisify(execFile);
@@ -68,14 +68,21 @@ export function prepareImessageDelivery(draft, chatId, replyToId) {
   return { delivery: { chatId, replyToId } };
 }
 
+async function checkSendAccount(accountId) {
+  const current = await getAccount(accountId);
+  if (!supportsImessageAccount() || current?.type !== 'imessage' || !current.enabled) {
+    return failure(409, 'IMESSAGE_ACCOUNT_UNAVAILABLE', 'This Mac’s iMessage account is unavailable.');
+  }
+  return null;
+}
+
 /** Compare against the target chat after dispatch. Script success alone cannot confirm a send. */
 export function sendImessageDraft(account, draft, { chatId, replyToId }) {
   return queueSend(async () => {
-    const current = await getAccount(account.id);
-    if (!supportsImessageAccount() || current?.type !== 'imessage' || !current.enabled) {
-      return failure(409, 'IMESSAGE_ACCOUNT_UNAVAILABLE', 'This Mac’s iMessage account is unavailable.');
-    }
-    const blocked = new Set((await readBlocklist()).handles);
+    const initialRefusal = await checkSendAccount(account.id);
+    if (initialRefusal) return initialRefusal;
+
+    let replyHandle;
     let lastRow;
     try {
       // Require the actual source message in the same chat, over iMessage. Never infer a recipient
@@ -85,19 +92,33 @@ export function sendImessageDraft(account, draft, { chatId, replyToId }) {
         chatId,
         messageGuid: replyToId,
       });
-      if (!verification.reply || blocked.has(blocklistKey(verification.reply.handle))) {
+      if (!verification.reply) {
         return failure(404, 'IMESSAGE_REPLY_NOT_FOUND', 'This message is no longer in that iMessage conversation.');
       }
+      replyHandle = verification.reply.handle;
       lastRow = verification.lastRow;
     } catch {
       return failure(503, 'IMESSAGE_DATABASE_UNAVAILABLE', CHAT_ERROR);
     }
 
-    // The program is fixed. The GUID and text follow the option terminator as literal argv.
-    await runScript('/usr/bin/osascript', ['-e', SEND_SCRIPT, '--', chatId, draft.body], {
-      timeout: 20_000,
-      env: {},
-    }).catch(() => { throw new Error('Messages.app did not confirm dispatch'); });
+    // Recheck account state and blocklist under the privacy lock at the dispatch boundary so an
+    // account disable or sender block that landed while verification was queued cannot be bypassed.
+    const dispatchRefusal = await withImessagePrivacyLock(async () => {
+      const accountRefusal = await checkSendAccount(account.id);
+      if (accountRefusal) return accountRefusal;
+      const blocked = new Set((await readBlocklist()).handles);
+      if (blocked.has(blocklistKey(replyHandle))) {
+        return failure(404, 'IMESSAGE_REPLY_NOT_FOUND', 'This message is no longer in that iMessage conversation.');
+      }
+
+      // The program is fixed. The GUID and text follow the option terminator as literal argv.
+      await runScript('/usr/bin/osascript', ['-e', SEND_SCRIPT, '--', chatId, draft.body], {
+        timeout: 20_000,
+        env: {},
+      }).catch(() => { throw new Error('Messages.app did not confirm dispatch'); });
+      return null;
+    });
+    if (dispatchRefusal) return dispatchRefusal;
 
     for (let attempt = 0; attempt < 15; attempt += 1) {
       const { guids } = await runSqliteWorker('imessage:findSentMatches', {

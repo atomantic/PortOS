@@ -58,10 +58,16 @@ function getSqliteWorker() {
   worker.on('exit', (code) => stop(new Error(`SQLite scan worker stopped (exit code ${code})`)));
 
   const run = (op, payload = {}) => new Promise((resolve, reject) => {
-    lastId += 1;
-    waiting.set(lastId, { resolve, reject });
+    const id = ++lastId;
+    waiting.set(id, { resolve, reject });
     worker.ref();
-    worker.postMessage({ id: lastId, op, payload });
+    try {
+      worker.postMessage({ id, op, payload });
+    } catch (err) {
+      waiting.delete(id);
+      if (!waiting.size) worker.unref();
+      reject(err);
+    }
   });
 
   active = { worker, run, stop };

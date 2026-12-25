@@ -161,6 +161,32 @@ describe('sqliteWorker lifecycle and concurrency', () => {
     expect(nextWorker).not.toBe(originalWorker);
   });
 
+  it('cleans pending entry and unrefs when postMessage throws synchronously', async () => {
+    await runSqliteWorker('imessage:checkSetup', { dbPath: chatDbPath });
+    const worker = getActiveSqliteWorkerForTests();
+    expect(worker).not.toBeNull();
+
+    const refSpy = vi.spyOn(worker, 'ref');
+    const unrefSpy = vi.spyOn(worker, 'unref');
+    try {
+      // Functions cannot be structured-cloned and cause postMessage() to throw synchronously.
+      await expect(
+        runSqliteWorker('imessage:checkSetup', { dbPath: chatDbPath, bad: () => {} }),
+      ).rejects.toThrow();
+      expect(refSpy).toHaveBeenCalledTimes(1);
+      expect(unrefSpy).toHaveBeenCalledTimes(1);
+
+      // Worker remains usable and does not retain leaked entries after the failure.
+      const ok = await runSqliteWorker('imessage:checkSetup', { dbPath: chatDbPath });
+      expect(ok).toEqual({ messageCount: 2500 });
+      expect(refSpy).toHaveBeenCalledTimes(2);
+      expect(unrefSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      refSpy.mockRestore();
+      unrefSpy.mockRestore();
+    }
+  });
+
   it('terminates cleanly via stopSqliteWorker()', async () => {
     await runSqliteWorker('imessage:checkSetup', { dbPath: chatDbPath });
     expect(getActiveSqliteWorkerForTests()).not.toBeNull();
