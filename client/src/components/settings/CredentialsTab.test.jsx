@@ -93,6 +93,25 @@ describe('CredentialsTab', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Credential inventory unavailable');
   });
 
+  it('does not render a self-link when configurePath is the credentials page', async () => {
+    mock.getCredentialInventory.mockResolvedValue({
+      headline: 'Credential status',
+      credentials: [{
+        id: 'google-cloud',
+        label: 'Google Cloud',
+        unlocks: 'Image generation.',
+        tier: 'metered',
+        configurePath: '/settings/credentials',
+        configured: false,
+        source: 'none',
+        unavailableFeatures: [],
+      }],
+    });
+    render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
+    expect(await screen.findByText('Google Cloud')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open Google Cloud settings' })).toBeNull();
+  });
+
   it('renders verification failures as unknown instead of not configured', async () => {
     mock.getCredentialInventory.mockResolvedValue({
       headline: 'Credential status',

@@ -23,6 +23,7 @@ import { compareHarnessVersions } from '../lib/harnessOutput.js';
 import { softwareChangedAt } from '../lib/softwareJobLog.js';
 import { isSupportedBlenderVersion, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { DECISION_CLASSIFIER_ENGINES, reduceEmbeddingHeadStatus, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
+import { LOCAL_MODEL_ENGINES } from '../lib/ui/copyGlossary.js';
 import { ABUSE_GUARD_PAGE_PATH } from '../lib/navManifest.js';
 
 const PROBE_TIMEOUT_MS = 20_000;
@@ -224,7 +225,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EOL_WARNING_DAYS = 365;
 
 function postgresUpdateHow({ mode, major, build }) {
-  if (mode === 'docker') return 'The pinned image arrives with a PortOS update; then run `npm run setup:db`, which recreates the container on the existing volume.';
+  if (mode === 'docker') return 'The pinned image arrives with a PortOS update; then run npm run setup:db, which recreates the container on the existing volume.';
   if (/homebrew/i.test(build || '')) return `Upgrade postgresql@${major} and pgvector in the Homebrew section below, which checks that pgvector still loads afterwards.`;
   return `Update the system PostgreSQL ${major} package and pgvector together, then restart the server.`;
 }
@@ -343,9 +344,9 @@ const shortRevision = (revision) => (typeof revision === 'string' && revision ? 
 const issueText = (issue) => [issue?.message, issue?.action].filter((part) => typeof part === 'string' && part).join(' ') || null;
 
 const DECISION_ENGINE_ROWS = Object.freeze({
-  jev: { name: 'OpenJEV decision scorer', reduce: reduceJevStatus },
-  'laya-mlx': { name: 'Laya-MLX decision classifier', reduce: reduceLayaStatus },
-  'embedding-head': { name: 'Embedding-head decision engine', reduce: reduceEmbeddingHeadStatus },
+  jev: { name: LOCAL_MODEL_ENGINES.jev.name, reduce: reduceJevStatus },
+  'laya-mlx': { name: LOCAL_MODEL_ENGINES['laya-mlx'].name, reduce: reduceLayaStatus },
+  'embedding-head': { name: LOCAL_MODEL_ENGINES['embedding-head'].name, reduce: reduceEmbeddingHeadStatus },
 });
 const DECISION_ENGINE_STATES = Object.freeze({
   ready: 'current', incomplete: 'attention', 'not-installed': 'missing', installing: 'missing', unsupported: 'unsupported', unavailable: 'unknown',

@@ -382,7 +382,7 @@ describe('Settings routes — instance feature participation', () => {
     const res = await request(buildApp()).get('/api/settings/features');
 
     expect(res.status).toBe(200);
-    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'post', label: 'POST', enabled: true }));
+    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'post', label: 'Brain Training', enabled: true }));
     // Integration-backed features ride the same list; the suite pins their
     // detector responses so this default is independent of this host's setup.
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'datadog', enabled: false, source: 'auto' }));

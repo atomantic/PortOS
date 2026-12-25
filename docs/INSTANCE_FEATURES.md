@@ -78,6 +78,31 @@ needs no settings migration. Malformed group settings fail toward `false`,
 matching the per-feature override's own posture. An ungrouped feature is
 completely unaffected.
 
+## Sidebar domains
+
+`NAV_DOMAINS` in `server/lib/instanceFeatureRegistry.js` lists the optional
+top-level sidebar sections: Create, Brain, Models, Dev Tools, Identity,
+Calendar, Chief of Staff, Comms, Health, and Brain Training. Every domain
+defaults to visible.
+
+`SECTION_DOMAIN` in `server/lib/navManifest.js` maps a real section label to
+one of those ids. `NAV_COMMANDS` copies that id onto each page in the section.
+The sidebar and the command palette drop a section while its domain is off.
+The route still opens from a bookmark, a direct link, or voice navigation.
+
+Visibility is stored on `settings.navDomains` as `{ [domainId]: { enabled } }`.
+No stored map shows every domain. A malformed map hides them. Settings >
+Features and `PUT /api/settings/features/domains` write the flags, and can
+store `hideFirstRunCard` in the same settings write.
+
+A dashboard first-run mission (`client/src/lib/firstRunMissions.js`) scopes
+the same map: it shows that mission's domains and hides the rest. The write
+does not touch `settings.instanceFeatures`.
+
+Sidebar domains are navigation-only. They are not `INSTANCE_FEATURES`. Hiding
+Health or Brain Training from the sidebar does not turn off health tracking,
+reminders, metrics, or sync.
+
 ## A toggle that arms background work reconciles at toggle time
 
 A subsystem gated on "feature on AND credential present" and started once in

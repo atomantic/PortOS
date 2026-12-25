@@ -29,11 +29,12 @@
 // ungrouped feature is completely unaffected — this is additive.
 import { DECISION_CLASSIFIERS_PAGE_BREADCRUMB } from './navManifest.js';
 import { isPlainObject } from './objects.js';
+import { WORKSPACES } from './ui/copyGlossary.js';
 
 export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'post',
-    label: 'POST',
+    label: WORKSPACES.brainTraining.label,
     description: 'Daily cognitive practice, progress metrics, and reminder prompts.',
     defaultEnabled: true,
   }),
@@ -85,14 +86,14 @@ export const INSTANCE_FEATURES = Object.freeze([
   }),
   Object.freeze({
     id: 'cos-task-templates',
-    label: 'CoS task templates',
+    label: `${WORKSPACES.chiefOfStaff.label} task templates`,
     description: 'Quick reusable task templates in the Chief of Staff task form.',
     defaultEnabled: false,
   }),
   Object.freeze({
     id: 'health',
     label: 'Health tracking',
-    description: 'Personal health tracking, MeatSpace records, and MortalLoom iCloud sync.',
+    description: 'Personal health tracking, Health records, and MortalLoom iCloud sync.',
     // Health and MortalLoom were previously always visible. Keep existing
     // installs on that behavior until the user explicitly changes the flag.
     defaultEnabled: true,
@@ -241,7 +242,7 @@ export const NAV_DOMAINS = Object.freeze([
   Object.freeze({
     id: 'brain-training',
     label: 'Brain Training',
-    description: 'Brain Training navigation in the sidebar and command palette (does not alter POST reminders or metrics).',
+    description: `Brain Training navigation in the sidebar and command palette (does not alter ${WORKSPACES.brainTraining.label} reminders or metrics).`,
     defaultEnabled: true,
   }),
 ]);

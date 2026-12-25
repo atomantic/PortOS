@@ -253,7 +253,7 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
               )}
               {cat.archivable && cat.key === 'health' && (
                 <span className="basis-full sm:basis-auto sm:flex-1 min-w-0 text-xs text-gray-500">
-                  Moves days older than 365 days into a backup archive and removes them from active health history. Newer days stay in place. Download the archive from Backups to keep a separate copy.
+                  Moves days older than 365 days into a backup archive and removes them from active health history. Newer days stay in place. The archive is saved under data/backup/ (listed in Backup Archives below). Keeping a separate copy means copying the file from data/backup/ on the host, or running a snapshot in Settings → Backup.
                 </span>
               )}
               {categoryPurgeable && (busy ? (
