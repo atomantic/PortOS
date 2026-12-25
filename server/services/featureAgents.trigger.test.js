@@ -341,6 +341,9 @@ describe('triggerFeatureAgent', () => {
       await expect(secondDone).resolves.toMatchObject({ status: 'completed' });
       expect(wake).not.toHaveBeenCalled();
       expect(await getDueFeatureAgents()).toEqual([]);
+      expect(await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent))).toMatchObject({
+        reason: 'Feature Agent is not due', deferred: true,
+      });
       await vi.advanceTimersByTimeAsync(5 * 60000 - 1);
       expect(wake).not.toHaveBeenCalled();
       expect(await getDueFeatureAgents()).toEqual([]);
