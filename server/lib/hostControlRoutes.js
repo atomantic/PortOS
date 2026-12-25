@@ -457,6 +457,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/local-llm/conversational-gemma/status',
   // Spawns the host `mtplx forge discover` CLI and makes outbound Hugging Face lookups per request.
   'GET /api/local-llm/mtplx/models/search',
+  // Live Hugging Face and Civitai searches spend stored tokens, bust caches, or write repo metadata cache.
+  'GET /api/local-llm/huggingface-search',
+  'GET /api/loras/suggestions',
+  'GET /api/loras/search',
+  'GET /api/loras/search/video',
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
   'GET /api/eidoverse/world/status',
   // Host-probing, directory-creating, and path-disclosing GET routes (#21919).

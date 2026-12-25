@@ -336,7 +336,7 @@ describe('local LLM playground routes', () => {
     // mocked to a no-op, simulating HF being unreachable.)
     listModels.mockResolvedValue([{ id: 'lmstudio-community/gemma-4-12B-it-GGUF', quantization: 'Q4_K_M' }]);
 
-    const res = await request(makeApp()).get('/api/local-llm/catalog?backend=lmstudio&variants=1');
+    const res = await request(makeApp({ enabled: false })).get('/api/local-llm/catalog?backend=lmstudio&variants=1');
 
     expect(res.status).toBe(200);
     expect(enrichCatalogWithVariants).toHaveBeenCalled();
