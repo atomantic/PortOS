@@ -11,6 +11,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import AvatarCreator from './AvatarCreator.jsx';
 import ChannelAgentEditor from './ChannelAgentEditor';
+import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
 import { avatarImageSrc, countChannelAgentOverrides, useAvatarLibrary } from './useAvatarLibrary';
 
 const key = 'satphone-key inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold uppercase tracking-wider disabled:opacity-45';
@@ -18,7 +19,7 @@ const LABEL_MAX = 24;
 const EMPTY_AVATARS = [];
 const resolveAvatarPreview = async () => null;
 
-function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAvatar, onAgent }) {
+function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAvatar, onAgent, onRenderer, onSelectRig }) {
   const [picking, setPicking] = useState(false);
   const [tuning, setTuning] = useState(() => tuneRequestSeq > 0);
   const [lastTuneSeq, setLastTuneSeq] = useState(tuneRequestSeq);
@@ -85,6 +86,19 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
           {tunedCount > 0 && <span aria-hidden="true" className="font-mono text-[10px]">{tunedCount}</span>}
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="min-w-0 flex-1 text-xs text-port-text-muted">
+          Avatar renderer
+          <select aria-label={`Channel ${number} avatar renderer`} value={channel.renderer || 'auto'} onChange={event => onRenderer(event.target.value)}
+            className="mt-1 min-h-11 w-full rounded-lg border border-port-border bg-port-card px-2 text-xs text-port-text">
+            <option value="auto">Automatic (AvatarForcing)</option>
+            <option value="still">Still portrait</option>
+            <option value="rigged" disabled={!channel.rig}>Rigged 3D · experimental</option>
+          </select>
+        </label>
+        {channel.rig && <span className="max-w-full break-all text-xs text-port-text-muted" title={channel.rig.mediaKey}>Rig: {channel.rig.mediaKey}</span>}
+      </div>
+      <RiggedAvatarAuthoring key={`${number}:${channel.avatar || 'default'}`} avatarFilename={channel.avatar} onSelectRig={onSelectRig} />
       {tuning && <ChannelAgentEditor number={number} agent={channel.agent} defaults={agentDefaults} onSave={onAgent} />}
       {picking && (
         <div role="group" aria-label={`Avatars for channel ${number}`} className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
@@ -130,7 +144,8 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
   const removingRef = useRef(false);
 
   // Each edit names one channel and field; the server merges it, so overlapping edits all land.
-  const editChannel = (index, change) => patchAvatarChannel(index, change).then(updateData).catch(() => {});
+  const saveChannel = (index, change) => patchAvatarChannel(index, change).then(updateData);
+  const editChannel = (index, change) => saveChannel(index, change).catch(() => {});
   const fileAvatar = useCallback((filename) => {
     addAvatarToLibrary(filename).then((next) => {
       updateData(next);
@@ -198,6 +213,8 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
                 onLabel={(label) => editChannel(index, { label })}
                 onAvatar={(avatar) => editChannel(index, { avatar })}
                 onAgent={(agent) => editChannel(index, { agent })}
+                onRenderer={(renderer) => editChannel(index, { renderer })}
+                onSelectRig={(rig) => saveChannel(index, { rig: { ...rig, sourceAvatar: channel.avatar ?? null } })}
               />
             ))}
           </ol>

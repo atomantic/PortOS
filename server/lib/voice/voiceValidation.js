@@ -9,6 +9,7 @@ import { mediaFilenameSchema, nonEmptyString } from '../sharedSchemas.js';
 import { MAX_AVATAR_WAV_BYTES } from '../uploadLimits.js';
 import { HHMM_RE } from '../timezone.js';
 import { TTS_ENGINE_IDS } from './engines.js';
+import { isRigMediaKey, VOICE_AVATAR_RENDERERS } from './riggedAvatar.js';
 import { VOICE_TEXT_MAX_CHARS } from '../apiContractSchemas.js';
 import { AVATAR_CHANNEL_COUNT, AVATAR_CHANNEL_LABEL_MAX, CHANNEL_AGENT_LIMITS, VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from './channels.js';
 
@@ -49,6 +50,12 @@ const voiceAvatarChannelSchema = z.object({
   label: z.string().trim().max(AVATAR_CHANNEL_LABEL_MAX),
   avatar: mediaFilenameSchema.nullable(),
   agent: voiceChannelAgentSchema.optional(),
+  renderer: z.enum(VOICE_AVATAR_RENDERERS).optional(),
+  rig: z.object({
+    mediaKey: z.string().refine(isRigMediaKey, 'Select a local GLB model'),
+    sourceAvatar: mediaFilenameSchema.nullable(),
+    camera: z.object({ height: z.number().positive().finite(), target: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]) }).strict().optional(),
+  }).strict().nullable().optional(),
 }).strict();
 
 export const voiceAvatarChannelsSchema = z.object({
@@ -63,7 +70,7 @@ const voiceChannelAgentPatchSchema = z.object(Object.fromEntries(
 
 /** One channel's edit; the server merges `agent` field by field (mergeChannelAgentPatch). */
 export const voiceAvatarChannelPatchSchema = voiceAvatarChannelSchema.extend({ agent: voiceChannelAgentPatchSchema.optional() }).partial()
-  .refine((body) => Object.keys(body).length > 0, 'Send label, avatar or agent');
+  .refine((body) => Object.keys(body).length > 0, 'Send label, avatar, agent or renderer settings');
 export const voiceAvatarChannelParamsSchema = z.object({
   index: z.coerce.number().int().min(0).max(AVATAR_CHANNEL_COUNT - 1),
 }).strict();

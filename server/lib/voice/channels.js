@@ -8,6 +8,7 @@
  */
 
 import { TTS_ENGINE_IDS } from './engines.js';
+import { normalizeVoiceRig, VOICE_AVATAR_RENDERERS } from './riggedAvatar.js';
 
 export const VOICE_CHANNELS_SETTINGS_KEY = 'voiceAvatarChannels';
 export const AVATAR_CHANNEL_COUNT = 6;
@@ -94,10 +95,16 @@ export function normalizeChannels(raw, { isSafeFilename = () => true } = {}) {
   const channels = Array.from({ length: AVATAR_CHANNEL_COUNT }, (_, index) => {
     const entry = list[index];
     if (!entry || typeof entry !== 'object') return blankChannel();
+    const avatar = typeof entry.avatar === 'string' && isSafeFilename(entry.avatar) ? entry.avatar : null;
+    const candidateRig = normalizeVoiceRig(entry.rig);
+    const rig = candidateRig && candidateRig.sourceAvatar === avatar ? candidateRig : null;
+    const renderer = entry.renderer === 'rigged' && !rig ? 'still' : VOICE_AVATAR_RENDERERS.includes(entry.renderer) ? entry.renderer : 'auto';
     return {
       label: text(entry.label, AVATAR_CHANNEL_LABEL_MAX),
-      avatar: typeof entry.avatar === 'string' && isSafeFilename(entry.avatar) ? entry.avatar : null,
+      avatar,
       agent: normalizeChannelAgent(entry.agent),
+      ...(renderer !== 'auto' && { renderer }),
+      ...(rig && { rig }),
     };
   });
   const active = Number.isInteger(raw?.active) && raw.active >= 0 && raw.active < AVATAR_CHANNEL_COUNT ? raw.active : 0;

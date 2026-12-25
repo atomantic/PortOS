@@ -18,7 +18,8 @@ export const useAvatarRuntime = (enabled = true, { autoStart = false } = {}) => 
   const attempted = useRef(false);
   const { data, updateData } = resource;
   useEffect(() => {
-    if (!autoStart || !enabled || attempted.current || !shouldAutoStartAvatar(data)) return;
+    if (!autoStart) { attempted.current = false; return; }
+    if (!enabled || attempted.current || !shouldAutoStartAvatar(data)) return;
     attempted.current = true;
     changeVoiceAvatar('autostart').then((next) => { if (next) updateData?.(next); }).catch(() => {});
   }, [autoStart, enabled, data, updateData]);

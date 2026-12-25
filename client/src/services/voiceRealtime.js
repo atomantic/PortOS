@@ -18,6 +18,7 @@ import { primeWebKitAudioContext } from './voiceAudioContext.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { getVoiceOutputVisualizer, getVoiceVolume, isVoiceMuted, onVoiceAudioPrefs } from './voicePlayback.js';
 import { encodePcmToWav } from '../lib/audioRecorder.js';
+import { registerVoiceRigOutput, resetVoiceRigOutput } from './voiceRigAudio.js';
 import { captureTimeMs, createPlaybackReference, deviceTimeMs, inputLatencyOf, supportsPlaybackReference } from './voicePlaybackReference.js';
 
 const MIC_RATE = 16000;
@@ -216,6 +217,7 @@ export const startRealtimeCall = async (handlers = {}) => {
   let nextAt = 0;
   // Output volume and mute follow the voice widget's controls.
   const outGain = outCtx.createGain();
+  const unregisterRigOutput = registerVoiceRigOutput(outCtx, outGain);
   if (tap) { outGain.connect(tap); tap.connect(outCtx.destination); } else outGain.connect(outCtx.destination);
   const offPrefs = onVoiceAudioPrefs(({ volume, muted }) => { outGain.gain.value = muted ? 0 : volume; });
   outGain.gain.value = isVoiceMuted() ? 0 : getVoiceVolume();
@@ -299,6 +301,7 @@ export const startRealtimeCall = async (handlers = {}) => {
   }, 100);
 
   const stopReply = (rec) => {
+    if (isAudible(rec)) resetVoiceRigOutput(outGain);
     if (rec.stopped) return;
     rec.stopped = true;
     rec.release();
@@ -380,6 +383,7 @@ export const startRealtimeCall = async (handlers = {}) => {
     for (const [event, fn] of Object.entries(listeners)) socket.off(event, fn);
     clearInterval(segmentTimer);
     offPrefs();
+    unregisterRigOutput();
     stopAll();
     node.port.onmessage = null;
     if (tap) { tap.port.onmessage = null; tap.disconnect(); }

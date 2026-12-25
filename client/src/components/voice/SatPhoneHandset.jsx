@@ -124,8 +124,8 @@ export default function SatPhoneHandset({
           isFloating={isFloating}
           stage={stage}
           capturing={capturing}
-          runningAvatar={runningAvatar}
-          avatarData={avatarData}
+          runningAvatar={runningAvatar && (!channel?.renderer || channel.renderer === 'auto')}
+          avatarData={(!channel?.renderer || channel.renderer === 'auto') ? avatarData : null}
           showSetup={showFloatingSetup}
           setupControlsId={floatingSetupId}
           onToggleSetup={() => setShowFloatingSetup((value) => !value)}
@@ -150,7 +150,7 @@ export default function SatPhoneHandset({
           agentName={onAirAgentName}
           runningAvatar={runningAvatar}
           avatarIdlePaused={avatarIdlePaused}
-          connecting={avatarData?.phase === 'starting' || realtimeConnecting}
+          connecting={((!channel?.renderer || channel.renderer === 'auto') && avatarData?.phase === 'starting') || realtimeConnecting}
           stage={stage}
           capturing={capturing}
           signalLevel={signalLevel}

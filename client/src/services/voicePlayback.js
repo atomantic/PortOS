@@ -14,10 +14,12 @@ import {
 } from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
+import { registerVoiceRigOutput, resetVoiceRigOutput } from './voiceRigAudio.js';
 import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
 import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voice/echo.js';
 
 let outputGain = null;
+let unregisterRigOutput = null;
 let outputAnalyser = null;
 let outputAnalyserBuf = null;
 let outputFreqBuf = null;
@@ -259,6 +261,8 @@ const ensureContextRunning = async (ctx) => {
 
 const ensureOutputGraph = (ctx) => {
   if (outputGain && outputGain._ctx === ctx) return outputGain;
+  unregisterRigOutput?.();
+  unregisterRigOutput = null;
   outputGain = null;
   outputAnalyser = null;
   outputAnalyserBuf = null;
@@ -280,6 +284,7 @@ const ensureOutputGraph = (ctx) => {
     gain.connect(ctx.destination);
   }
   outputGain = gain;
+  unregisterRigOutput = registerVoiceRigOutput(ctx, gain);
   return outputGain;
 };
 
@@ -303,6 +308,7 @@ export function prepareVoicePlayback() {
 }
 
 const stopPlayback = () => {
+  if (outputGain) resetVoiceRigOutput(outputGain);
   playback.decodeGeneration += 1;
   playback.animation?.stop();
   playback.animation = null;

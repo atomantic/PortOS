@@ -9,6 +9,7 @@ import { BROWSER_FIXTURE_PHASE_MS, BROWSER_FIXTURE_STARTUP_MS, startBrowserFixtu
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voice/modelCatalog.js';
+import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
 
 const chrome = resolveTestChrome();
 // Optional developer smoke against a running runtime on a separate loopback test server.
@@ -45,10 +46,35 @@ function sampleWave() {
   return wave;
 }
 
+
+function rigFixtureGlb() {
+  const names = [...RIG_MOUTH_TARGETS];
+  const pos = new Float32Array([-.35,-.4,0,.35,-.4,0,0,.45,0]);
+  const delta = new Float32Array([0,-.04,0,0,-.04,0,0,0,0]);
+  const binary = Buffer.concat([Buffer.from(pos.buffer), Buffer.from(delta.buffer)]);
+  const doc = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    buffers: [{ byteLength: binary.length }],
+    bufferViews: [{ buffer: 0, byteLength: pos.byteLength, target: 34962 }, { buffer: 0, byteOffset: pos.byteLength, byteLength: delta.byteLength, target: 34962 }],
+    accessors: [{ bufferView: 0, componentType: 5126, type: 'VEC3', count: 3, min: [-.35,-.4,0], max: [.35,.45,0] },
+      { bufferView: 1, componentType: 5126, type: 'VEC3', count: 3, min: [0,-.04,0], max: [0,0,0] }],
+    meshes: [{ extras: { targetNames: names }, weights: names.map(() => 0), primitives: [{ attributes: { POSITION: 0 }, targets: names.map(() => ({ POSITION: 1 })), material: 0 }] }],
+    materials: [{ doubleSided: true, extensions: { KHR_materials_unlit: {} }, pbrMetallicRoughness: { baseColorFactor: [1,.4,.2,1] } }],
+    extensionsUsed: ['KHR_materials_unlit'],
+  };
+  const text = JSON.stringify(doc);
+  const json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4, ' '));
+  const header = Buffer.alloc(20);
+  header.write('glTF'); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + json.length + 8 + binary.length, 8);
+  header.writeUInt32LE(json.length, 12); header.write('JSON', 16);
+  const binHeader = Buffer.alloc(8); binHeader.writeUInt32LE(binary.length, 0); binHeader.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([header, json, binHeader, binary]);
+}
+
 function stubApi(page, enabled = true, avatar = {}) {
   return page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/api/voice/public/synthesize') return route.fulfill({ body: avatarWav || sampleWave(), contentType: 'audio/wav' });
+    if (path === '/api/voice/public/synthesize') return route.fulfill({ body: avatar.wav || avatarWav || sampleWave(), contentType: 'audio/wav' });
     if (path.startsWith('/api/voice/avatar/') && avatarTarget) return route.continue();
     if (path === '/api/voice/avatar/runtime') {
       const { action } = route.request().postDataJSON();
@@ -75,7 +101,7 @@ function stubApi(page, enabled = true, avatar = {}) {
       '/api/voice/avatar/status': avatar.status ?? { supported: true, installed: true, phase: 'running' },
       '/api/voice/avatar/library': {
         collectionId: 'avatars', collectionName: 'Avatars', avatars: [], active: 0,
-        channels: Array.from({ length: 6 }, () => ({ label: '', avatar: null })),
+        channels: avatar.channels ?? Array.from({ length: 6 }, () => ({ label: '', avatar: null })),
       },
       '/api/palette/manifest': { nav: [{ id: 'nav.settings.voice-call', path: '/voice/call', label: 'Voice Call' }] },
       '/api/voice/status': { services: {} },
@@ -645,6 +671,49 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await page.close();
     }
   });
+
+  it.skipIf(avatarTarget)('opens a rigged channel without starting AvatarForcing and preserves interruptible voice playback', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference' });
+    const actual = process.env.PORTOS_TEST_VOICE_RIG_GLB;
+    const rig = { mediaKey: 'speech-rig.glb', sourceAvatar: null, ...(actual && { camera: { height: .3555555556, target: [0,0,.055] } }) };
+    const channels = Array.from({ length: 6 }, (_, index) => index === 0 ? { label: 'Rig test', avatar: null, renderer: 'rigged', rig } : { label: '', avatar: null });
+    const avatar = { channels, status: { supported: true, installed: true, phase: 'stopped', autoStart: true },
+      ...(process.env.PORTOS_TEST_VOICE_RIG_WAV && { wav: readFileSync(process.env.PORTOS_TEST_VOICE_RIG_WAV) }) };
+    const runtimeRequests = [];
+    await page.addInitScript(() => {
+      const Base = window.AudioWorkletNode;
+      window.rigTestVisemes = [];
+      window.rigTestNodes = 0;
+      if (Base) window.AudioWorkletNode = class extends Base {
+        constructor(context, name, options) {
+          super(context, name, options);
+          if (name === 'headworklet') {
+            window.rigTestNodes += 1;
+            this.port.addEventListener('message', ({ data }) => { if (data.event === 'viseme') window.rigTestVisemes.push(data.viseme); });
+          }
+        }
+      };
+    });
+    page.on('request', request => {
+      if (/\/voice\/avatar\/(runtime|frames|idle)$/.test(new URL(request.url()).pathname)) runtimeRequests.push(request.url());
+    });
+    try {
+      await stubApi(page, true, avatar);
+      await page.route('**/data/models/speech-rig.glb', route => route.fulfill({ body: actual ? readFileSync(actual) : rigFixtureGlb(), contentType: 'model/gltf-binary' }));
+      await page.goto(`${fixture.origin}voice-console-test`);
+      await page.locator('[data-rig-ready="true"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await speakLine(page);
+      await page.getByText('Speaking', { exact: true }).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.waitForFunction(() => window.rigTestNodes > 0);
+      if (process.env.PORTOS_TEST_VOICE_RIG_WAV) await page.waitForFunction(() => window.rigTestVisemes.length > 0);
+      await page.getByRole('button', { name: /interrupt/i }).click();
+      expect(runtimeRequests).toEqual([]);
+      expect(await page.locator('[data-rig-ready="true"]').count()).toBe(1);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('[data-rig-ready="false"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      expect(runtimeRequests).toEqual([]);
+    } finally { await page.close(); }
+  }, TEST_TIMEOUT_MS);
 
   it('lets the user switch the voice LLM inline and streams continuous AvatarForcing idle frames', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1100, height: 820 }, reducedMotion: 'no-preference' });
