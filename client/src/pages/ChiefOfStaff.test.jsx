@@ -991,4 +991,38 @@ describe('ChiefOfStaff dashboard decisions', () => {
     expect(await within(decisions).findByText('Skipped task types')).toBeInTheDocument();
     expect(within(decisions).queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('does not fetch rigged avatars on /cos/dashboard and fetches them on /cos/config', async () => {
+    const { unmount } = await renderSettledAt('dashboard');
+    expect(api.getRiggedAvatars).not.toHaveBeenCalled();
+    unmount();
+
+    await renderSettledAt('config');
+    await waitFor(() => expect(api.getRiggedAvatars).toHaveBeenCalledTimes(1));
+  });
+
+  it('supports desktop collapse/expand on CallRail and keeps a consistent 320px rail width across tabs', async () => {
+    localStorage.removeItem('cos-panel-collapsed');
+    const { container } = await renderSettledAt('dashboard');
+    const shell = container.querySelector('.cos-wide\\:grid');
+    expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
+    expect(shell?.className).not.toContain('24rem');
+
+    const collapseBtn = await screen.findByRole('button', { name: 'Collapse Call rail' });
+    fireEvent.click(collapseBtn);
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
+    expect(shell?.className).toContain('cos-wide:grid-cols-[0px_1fr]');
+
+    const expandBtn = screen.getByRole('button', { name: 'Expand Call rail' });
+    fireEvent.click(expandBtn);
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('false');
+    expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
+
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    await act(async () => {
+      fireEvent.click(within(nav).getByRole('link', { name: 'Tasks', exact: true }));
+    });
+    expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
+    localStorage.removeItem('cos-panel-collapsed');
+  });
 });

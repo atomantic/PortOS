@@ -255,5 +255,38 @@ describe('avatar routes', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ records: [] });
     });
+
+    it('returns an empty degraded payload instead of 503 when PostgreSQL is unreachable', async () => {
+      listModels.mockRejectedValue(Object.assign(new Error('PostgreSQL is not reachable'), {
+        status: 503,
+        code: 'DATABASE_UNAVAILABLE',
+      }));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const res = await request(buildApp()).get('/api/avatar/rigged');
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          records: [],
+          degraded: true,
+          reason: 'DATABASE_UNAVAILABLE',
+        });
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('still surfaces unexpected non-database errors through error middleware', async () => {
+      listModels.mockRejectedValue(new Error('unexpected failure'));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await request(buildApp()).get('/api/avatar/rigged');
+        expect(res.status).toBe(500);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
   });
 });

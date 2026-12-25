@@ -36,6 +36,29 @@ export { SPEAKING_MS } from './useCosAvatarState';
 const COS_PAGE_SUBSCRIBE = { taskLists: 'invalidate' };
 const COS_PAGE_RELEASE = { taskLists: 'full' };
 
+// Local-only timeout (not polling): bounds the actionable-insights read so
+// DecisionsPanel exits 'Checking what needs you…' within 2s on a degraded backend.
+const INSIGHTS_READ_TIMEOUT_MS = 1800;
+
+function readInsightsBounded(signal) {
+  if (signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timerId);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(value);
+    };
+    const onAbort = () => finish(null);
+    const timerId = setTimeout(() => finish(null), INSIGHTS_READ_TIMEOUT_MS);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    getCosActionableInsights({ cachedHealth: true, silent: true })
+      .then(finish, () => finish(null));
+  });
+}
+
 function pruneBlockedTaskInsight(prev, taskId) {
   if (!Array.isArray(prev)) return prev;
   return prev.flatMap(insight => {
@@ -376,11 +399,19 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       // instead of waiting on the slower siblings in secondaryRead.
       const appsRead = needs.apps ? readApps() : Promise.resolve();
       const learningSeq = ++learningSeqRef.current;
+      // Insights commits independently as soon as its bounded read settles so
+      // DecisionsPanel never stalls behind learning, health, providers, or apps.
+      const insightsRead = needs.tasks
+        ? awaitSlice('tasks', readInsightsBounded(controller.signal)).then((insightsData) => {
+            if (!controller.signal.aborted && queueSeqRef.current === queueSeq && tasksCurrent()) {
+              applyInsightsRead(insightsData);
+            }
+            return insightsData;
+          })
+        : Promise.resolve(null);
       const secondaryRead = Promise.all([
         getCosLearningSummary({ silent: true }).catch(() => null),
         getCosLearningDurations({ silent: true }).then(value => ({ value }), () => null),
-        // Preserve the last good insights on a transient refresh failure.
-        needs.tasks ? awaitSlice('tasks', getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null)) : Promise.resolve(null)
       ]);
 
       const [statusRead, tasksRead] = await coreRead;
@@ -403,10 +434,10 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const runningAgent = initialAgents.find(a => a.status === 'running');
       setActiveAgentMeta(runningAgent?.metadata || null);
 
-      const [learningSummaryData, durationsRead, insightsData] = await secondaryRead;
+      const [learningSummaryData, durationsRead] = await secondaryRead;
       // All three self-committing reads are barriers, not values: the state derivation
       // below reads what `healthRead` wrote (via `healthRef`), so it must not run before they settle.
-      await Promise.all([healthRead, providersRead, appsRead]);
+      await Promise.all([healthRead, providersRead, appsRead, insightsRead]);
       // Health events may have delivered a newer snapshot while these reads settled.
       if (controller.signal.aborted) return;
       if (learningSeqRef.current === learningSeq) {
@@ -414,10 +445,6 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
         durationsFailedRef.current = !durationsRead;
         if (durationsRead) setLearningDurations(durationsRead.value);
       }
-      // Apply a real insights payload (including a legitimately-empty []); a null
-      // from a failed/transient fetch preserves the last-good array so the banner
-      // doesn't flicker empty on a blip.
-      if (queueSeqRef.current === queueSeq && tasksCurrent()) applyInsightsRead(insightsData);
 
       // Status and agents may have moved on (an agent slice read, a spawn event, a
       // pause) while the ancillary reads settled; derive from the newest of both.
@@ -446,7 +473,12 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     const tasksEpoch = sliceEpochRef.current.tasks;
     const tasksCurrent = () => needsRef.current.tasks && sliceEpochRef.current.tasks === tasksEpoch;
     const insightsRead = needsRef.current.tasks
-      ? awaitSlice('tasks', getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null))
+      ? awaitSlice('tasks', readInsightsBounded(controller.signal)).then((insightsData) => {
+          if (!controller.signal.aborted && queueSeqRef.current === queueSeq && tasksCurrent()) {
+            applyInsightsRead(insightsData);
+          }
+          return insightsData;
+        })
       : Promise.resolve(null);
     request.promise = Promise.all([
       readStatus(),
@@ -462,8 +494,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
         if (['coding', 'thinking'].includes(agentStateRef.current)) settleAgentState({ ifChanged: true });
       }
       if (tasksCurrent()) applyTasksRead(tasksRead);
-      const insightsData = await insightsRead;
-      if (!controller.signal.aborted && queueSeqRef.current === queueSeq && tasksCurrent()) applyInsightsRead(insightsData);
+      await insightsRead;
     }).finally(() => {
       if (queuePending.current === request) queuePending.current = null;
       if (request.dirty && !controller.signal.aborted) refreshQueueData();
@@ -482,12 +513,14 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     const epoch = sliceEpochRef.current.tasks;
     const queueSeq = queueSeqRef.current;
     const current = () => !controller.signal.aborted && sliceEpochRef.current.tasks === epoch && queueSeqRef.current === queueSeq;
-    const insightsRead = getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null);
+    const insightsRead = readInsightsBounded(controller.signal).then((insightsData) => {
+      if (current()) applyInsightsRead(insightsData);
+      return insightsData;
+    });
     const tasksRead = await readTasks(controller.signal);
     if (!current()) return;
     applyTasksRead(tasksRead);
-    const insightsData = await insightsRead;
-    if (current()) applyInsightsRead(insightsData);
+    await insightsRead;
   }, [readTasks, applyTasksRead, applyInsightsRead]);
 
   const readAgentsSlice = useCallback(async () => {

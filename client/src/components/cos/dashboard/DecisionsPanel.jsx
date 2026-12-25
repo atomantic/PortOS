@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import { AlertCircle, Check, ChevronRight, GitBranch, Play, Scale, Unlock } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
@@ -13,6 +13,9 @@ const QUEUE_ECHO_TYPES = new Set(['tasks']);
 // Records listed per insight before "Show more": the card keeps its natural
 // height, so a 30-branch reconcile must not bury the decisions under it.
 const RECORDS_SHOWN = 4;
+// Local-only timeout (not polling): ensures DecisionsPanel never stays stuck on
+// 'Checking what needs you…' past 2s if the insights read stalls.
+const DECISIONS_LOAD_TIMEOUT_MS = 1800;
 const ROW_BUTTON = 'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3';
 
 function RecordRow({ children }) {
@@ -27,9 +30,26 @@ function RecordRow({ children }) {
 export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState({});
+  const [timedOut, setTimedOut] = useState(false);
+  const [retrySeq, setRetrySeq] = useState(0);
   const { isApproving, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
   const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
+
+  useEffect(() => {
+    if (decisions !== null || insightsFailed) {
+      setTimedOut(false);
+      return undefined;
+    }
+    const timerId = setTimeout(() => setTimedOut(true), DECISIONS_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timerId);
+  }, [decisions, insightsFailed, retrySeq]);
+
+  const handleRetry = () => {
+    setTimedOut(false);
+    setRetrySeq((n) => n + 1);
+    onRetryInsights?.();
+  };
 
   return (
     <DashboardPanel
@@ -41,10 +61,23 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
       tone={urgent ? 'warning' : 'accent'}
       bodyClassName="p-2"
     >
-      {decisions === null && (insightsFailed
-        ? <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
+      {decisions === null && (insightsFailed || timedOut
+        ? <ListLoadError what="decisions" onRetry={handleRetry} className="m-1" />
         : <PanelEmpty>Checking what needs you…</PanelEmpty>)}
-      {decisions?.length === 0 && <PanelEmpty>Nothing is waiting on you.</PanelEmpty>}
+      {decisions?.length === 0 && (
+        <div className="flex items-center justify-between gap-3 px-3 py-4">
+          <p className="text-sm text-port-text-muted">Nothing is waiting on you.</p>
+          {(onRefresh || onRetryInsights) && (
+            <button
+              type="button"
+              onClick={onRefresh || onRetryInsights}
+              className="port-btn port-btn-secondary min-h-9 shrink-0 rounded-md px-2.5 text-xs pointer-coarse:min-h-11"
+            >
+              Refresh
+            </button>
+          )}
+        </div>
+      )}
       {decisions?.length > 0 && (
         <ul className="flex flex-col gap-2">
           {decisions.map(insight => {

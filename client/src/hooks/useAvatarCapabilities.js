@@ -80,15 +80,16 @@ export function coverageSummary(coverage) {
 
 /**
  * The install's verified animated records for the avatar selectors. Fetches
- * once on mount; `refresh` re-reads (e.g. after a retarget completes
+ * once when `enabled` is true; `refresh` re-reads (e.g. after a retarget completes
  * elsewhere). Failures resolve to an empty list with `error` set — the
  * selectors render their built-in styles regardless, so a rigging-lane outage
  * must never take down the CoS config screen.
+ * @param {{enabled?: boolean}} [options]
  * @returns {{records: object[], loading: boolean, error: Error|null, refresh: Function}}
  */
-export function useAvatarCapabilities() {
+export function useAvatarCapabilities({ enabled = true } = {}) {
   const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(enabled));
   const [error, setError] = useState(null);
 
   const refresh = useCallback(async () => {
@@ -106,8 +107,12 @@ export function useAvatarCapabilities() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     refresh();
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   return { records, loading, error, refresh };
 }

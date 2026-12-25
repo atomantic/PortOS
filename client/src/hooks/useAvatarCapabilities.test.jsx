@@ -115,4 +115,19 @@ describe('useAvatarCapabilities', () => {
     expect(result.current.records).toEqual([]);
     expect(result.current.error).not.toBe(null);
   });
+
+  it('skips fetching while disabled and fetches once enabled turns true', async () => {
+    api.getRiggedAvatars.mockResolvedValue({ records: [{ variant: 'rigged-image3d-1' }] });
+    const { result, rerender } = renderHook(({ enabled }) => useAvatarCapabilities({ enabled }), {
+      initialProps: { enabled: false },
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.records).toEqual([]);
+    expect(api.getRiggedAvatars).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.records).toHaveLength(1));
+    expect(api.getRiggedAvatars).toHaveBeenCalledTimes(1);
+    expect(api.getRiggedAvatars).toHaveBeenCalledWith({ silent: true });
+  });
 });

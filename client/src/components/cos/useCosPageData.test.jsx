@@ -27,7 +27,8 @@ vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } })
 
 import useCosPageData from './useCosPageData';
 import { getApps } from '../../services/apiApps.js';
-import { getCosActionableInsights, getCosStatus, getCosTasks, getCosAgents } from '../../services/apiAgents.js';
+import { getProviders } from '../../services/apiProviders.js';
+import { getCosActionableInsights, getCosHealth, getCosLearningSummary, getCosStatus, getCosTasks, getCosAgents } from '../../services/apiAgents.js';
 
 describe('useCosPageData agent output buffers', () => {
   beforeEach(() => socket.reset());
@@ -162,5 +163,37 @@ describe('useCosPageData header pending count', () => {
     act(() => result.current.handleUserTaskAdded(task('fresh', 'pending')));
     expect(result.current.tasks.user.grouped.pending.map(t => t.id)).toEqual(['fresh']);
     expect(result.current.tasks.user.grouped.in_progress.map(t => t.id)).toEqual(['spawning']);
+  });
+});
+
+describe('useCosPageData decoupled actionable insights', () => {
+  beforeEach(() => socket.reset());
+  afterEach(() => vi.useRealTimers());
+
+  it('commits actionable insights immediately without waiting for health, providers, apps, or learning reads', async () => {
+    const never = () => new Promise(() => {});
+    getCosHealth.mockImplementationOnce(never);
+    getProviders.mockImplementationOnce(never);
+    getApps.mockImplementationOnce(never);
+    getCosLearningSummary.mockImplementationOnce(never);
+    getCosActionableInsights.mockResolvedValueOnce({ insights: [] });
+
+    const { result, unmount } = renderHook(() => useCosPageData({ activeTab: 'dashboard', selectedTask: null }));
+    await waitFor(() => expect(result.current.insights).toEqual([]));
+    expect(result.current.insightsFailed).toBe(false);
+    unmount();
+  });
+
+  it('marks insightsFailed within 2s when actionable insights stalls', async () => {
+    vi.useFakeTimers();
+    getCosActionableInsights.mockImplementationOnce(() => new Promise(() => {}));
+
+    const { result, unmount } = renderHook(() => useCosPageData({ activeTab: 'dashboard', selectedTask: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1900);
+    });
+    expect(result.current.insights).toBeNull();
+    expect(result.current.insightsFailed).toBe(true);
+    unmount();
   });
 });

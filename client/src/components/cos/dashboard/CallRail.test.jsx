@@ -101,4 +101,22 @@ describe('Chief of Staff call rail', () => {
     expect(rail().getByRole('link', { name: 'Set up voice' })).toHaveAttribute('href', '/voice/call');
     expect(library.enabledArgs.every(arg => arg === false)).toBe(true);
   });
+
+  it('renders a desktop collapse button when onToggleDesktop is provided and hides on desktop when collapsed', () => {
+    const onToggleDesktop = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <CallRail desktopCollapsed={false} onToggleDesktop={onToggleDesktop} />
+      </MemoryRouter>
+    );
+    fireEvent.click(rail().getByRole('button', { name: 'Collapse Call rail' }));
+    expect(onToggleDesktop).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <CallRail desktopCollapsed onToggleDesktop={onToggleDesktop} />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('complementary', { name: /^Call/ }).className).toContain('cos-wide:hidden');
+  });
 });
