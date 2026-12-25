@@ -60,6 +60,29 @@ describe('migrate-semantic-tokens codemod', () => {
     expect(result.manualReview.every((r) => r.reason.includes('uncertain string literal'))).toBe(true);
   });
 
+  it('does not rewrite ASI-separated data, comparison literals, or arbitrary nested helper arguments', () => {
+    const input = [
+      "const buttonClass = 'text-gray-500'",
+      "const prompt = 'Use text-gray-400 in the generated HTML'",
+      "const value = 'text-gray-300'",
+      'const Card = <div className={value === "text-gray-300" ? "text-gray-200" : format("text-gray-400")} />',
+      'const cls = cn("bg-gray-800", format("text-gray-500"))',
+    ].join('\n');
+    const result = transformSource(input, 'SafeValues.jsx');
+    expect(result.code).toContain("const buttonClass = 'text-port-text-muted'");
+    expect(result.code).toContain("const prompt = 'Use text-gray-400 in the generated HTML'");
+    expect(result.code).toContain("const value = 'text-gray-300'");
+    expect(result.code).toContain('value === "text-gray-300" ? "text-port-text" : format("text-gray-400")');
+    expect(result.code).toContain('cn("bg-port-card", format("text-gray-500"))');
+  });
+
+  it('reports but never rewrites a source file that cannot be parsed', () => {
+    const input = 'const buttonClass = "text-gray-400"; const =';
+    const result = transformSource(input, 'Invalid.jsx');
+    expect(result.code).toBe(input);
+    expect(result.manualReview.map(item => item.token)).toEqual(['text-gray-400']);
+  });
+
   it('is idempotent across repeated runs', () => {
     const input = '<button className="text-gray-400 hover:text-white bg-gray-800 border-gray-700">Go</button>';
     const first = transformSource(input, 'Idempotent.jsx');
@@ -72,6 +95,7 @@ describe('migrate-semantic-tokens codemod', () => {
 
   it('preserves fixed-light ink including light grays and hover variants in .always-dark and .bg-black scrims across multiline and nested overlays', () => {
     const input = [
+      '<>',
       '<div',
       '  id="lightbox"',
       '  onClick={() => count > 0}',
@@ -100,6 +124,7 @@ describe('migrate-semantic-tokens codemod', () => {
       '  Scrim button',
       '</button>',
       '<p className="text-gray-200 hover:text-gray-300 text-white">Normal themed text</p>',
+      '</>',
     ].join('\n');
 
     const result = transformSource(input, 'MediaOverlay.jsx');
@@ -118,9 +143,11 @@ describe('migrate-semantic-tokens codemod', () => {
 
   it('preserves text-white on solid semantic/status fills and leaves status hues untouched', () => {
     const input = [
+      '<>',
       '<button className="bg-red-600 text-white hover:bg-red-500">Delete</button>',
       '<span className="bg-port-accent text-white">Badge</span>',
       '<span className="text-amber-400 bg-green-500/10 border-blue-500">Status</span>',
+      '</>',
     ].join('\n');
 
     const result = transformSource(input, 'Status.jsx');
@@ -130,8 +157,10 @@ describe('migrate-semantic-tokens codemod', () => {
 
   it('flags ambiguous opacity modifiers for manual review instead of blindly rewriting them', () => {
     const input = [
+      '<>',
       '<span className="bg-gray-400/10 border-gray-500/40 text-gray-400">Draft</span>',
       '<span className="text-white/80">Soft white</span>',
+      '</>',
     ].join('\n');
 
     const result = transformSource(input, 'Opacity.jsx');

@@ -27,6 +27,7 @@
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseGuardSource, walkBabelAst } from './lib/guardCorpus.js';
 
 const NEUTRAL_FAMILIES = 'gray|slate|zinc|neutral|stone';
 const VARIANT_PREFIX = '(?:(?:hover|focus|active|group-hover|focus-within|focus-visible|disabled|placeholder):)*';
@@ -372,125 +373,105 @@ export function findFixedDarkRanges(source) {
   return ranges;
 }
 
-/**
- * Finds the end of a JS expression starting at `start` (used for initializers
- * of explicit class-named variables, parameters, and object properties).
- */
-function findInitializerEnd(source, start) {
-  let i = start;
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  let braceDepth = 0;
+// Use the repository's existing Babel parser rather than guessing where an
+// initializer ends. Only a literal that contributes to a class value is safe
+// to rewrite: conditions, arbitrary helper arguments, and unrelated data are not.
+function classValueContexts(ast) {
+  const selected = new Map();
+  const className = node => node?.type === 'Identifier' ? node.name : node?.type === 'StringLiteral' ? node.value : '';
+  const isClassName = node => CLASS_IDENT_RE.test(className(node));
+  const isClassHelper = node => node?.type === 'CallExpression' && node.callee.type === 'Identifier' && CLASS_HELPER_NAMES.has(node.callee.name);
 
-  while (i < source.length) {
-    const afterComment = skipComment(source, i);
-    if (afterComment !== i) {
-      i = afterComment;
-      continue;
+  function collect(node, context = node, objectMode = null) {
+    if (!node) return;
+    switch (node.type) {
+      case 'StringLiteral':
+      case 'TemplateElement':
+        selected.set(node.start, { start: context.start, end: context.end });
+        break;
+      case 'TemplateLiteral':
+        node.quasis.forEach(quasi => collect(quasi, context));
+        node.expressions.forEach(expr => collect(expr, context));
+        break;
+      case 'ConditionalExpression':
+        collect(node.consequent, context, objectMode);
+        collect(node.alternate, context, objectMode);
+        break;
+      case 'LogicalExpression':
+        // The left operand of && is a predicate, never a class string.
+        if (node.operator !== '&&') collect(node.left, context, objectMode);
+        collect(node.right, context, objectMode);
+        break;
+      case 'ArrayExpression':
+        node.elements.forEach(item => collect(item, context, objectMode));
+        break;
+      case 'ObjectExpression':
+        // Class maps contain class values; clsx/ classNames object arguments
+        // contain class keys, not class-valued predicates.
+        for (const prop of node.properties) {
+          if (prop.type !== 'ObjectProperty' || prop.computed) continue;
+          if (objectMode === 'values') collect(prop.value, context, objectMode);
+          if (objectMode === 'keys') collect(prop.key, context);
+        }
+        break;
+      case 'CallExpression':
+        if (isClassHelper(node)) collectHelper(node, context);
+        break;
+      default:
+        // Function calls, member lookups, binary comparisons, tagged templates,
+        // spreads and other dynamic expressions cannot be established as classes.
+        break;
     }
-    const ch = source[i];
-    if (ch === '"' || ch === "'") {
-      i = skipQuoted(source, i);
-      continue;
-    }
-    if (ch === '`') {
-      i = skipTemplate(source, i);
-      continue;
-    }
-    if (ch === '(') parenDepth += 1;
-    else if (ch === ')') {
-      if (parenDepth === 0) return i;
-      parenDepth -= 1;
-    } else if (ch === '[') bracketDepth += 1;
-    else if (ch === ']') {
-      if (bracketDepth === 0) return i;
-      bracketDepth -= 1;
-    } else if (ch === '{') braceDepth += 1;
-    else if (ch === '}') {
-      if (braceDepth === 0) return i;
-      braceDepth -= 1;
-    } else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
-      if (ch === ';' || ch === ',') return i;
-    }
-    i += 1;
   }
-  return source.length;
+  function collectHelper(node, context = node) {
+    const { name } = node.callee;
+    if (name === 'cva') {
+      // Only its base string is known; configuration/variant data needs review.
+      collect(node.arguments[0], context);
+      return;
+    }
+    const objectMode = ['clsx', 'cn', 'classNames', 'classnames'].includes(name) ? 'keys' : null;
+    node.arguments.forEach(arg => collect(arg, context, objectMode));
+  }
+
+  walkBabelAst(ast, node => {
+    if (node.type === 'JSXAttribute' && node.name.type === 'JSXIdentifier'
+        && (['className', 'class'].includes(node.name.name) || /ClassName$/i.test(node.name.name))) {
+      const value = node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
+      collect(value);
+    } else if (node.type === 'VariableDeclarator' && isClassName(node.id)) {
+      collect(node.init, node.init, 'values');
+    } else if (node.type === 'AssignmentPattern' && isClassName(node.left)) {
+      collect(node.right, node.right, 'values');
+    } else if (node.type === 'AssignmentExpression' && node.operator === '=' && node.left.type === 'Identifier' && isClassName(node.left)) {
+      collect(node.right, node.right, 'values');
+    } else if (node.type === 'ObjectProperty' && !node.computed && isClassName(node.key)) {
+      collect(node.value, node.value, 'values');
+    } else if (isClassHelper(node)) {
+      collectHelper(node);
+    }
+  });
+  return selected;
 }
 
-/**
- * Computes character offset ranges `[{ start, end }]` that are positively
- * identified as class-string contexts:
- *   1. JSX `className`, `*ClassName`, and `class` attributes (strings or `{...}`)
- *   2. Class helper calls (`clsx`, `cn`, `classNames`, `classnames`, `twMerge`, `cva`)
- *   3. Explicit class-named bindings/properties (`cls`, `*Class`, `*Classes`, `*ClassName`, etc.)
- */
-function findClassContextRanges(source) {
-  const ranges = [];
-  let i = 0;
-
-  while (i < source.length) {
-    const afterComment = skipComment(source, i);
-    if (afterComment !== i) {
-      i = afterComment;
-      continue;
-    }
-    const ch = source[i];
-    if (ch === '"' || ch === "'") {
-      i = skipQuoted(source, i);
-      continue;
-    }
-    if (ch === '`') {
-      i = skipTemplate(source, i);
-      continue;
-    }
-    if (ch === '<' && isJsxTagStartContext(source, i)) {
-      const tag = parseJsxOpeningTag(source, i);
-      if (tag) {
-        for (const r of tag.classRanges) ranges.push(r);
-        i = tag.end;
-        continue;
-      }
-    }
-    if (/[A-Za-z_$]/.test(ch)) {
-      const identStart = i;
-      while (i < source.length && /[A-Za-z0-9_$]/.test(source[i])) i += 1;
-      const ident = source.slice(identStart, i);
-
-      let prevIdx = identStart - 1;
-      while (prevIdx >= 0 && /\s/.test(source[prevIdx])) prevIdx -= 1;
-      const prevChar = prevIdx >= 0 ? source[prevIdx] : '';
-
-      let nextIdx = i;
-      while (nextIdx < source.length && /\s/.test(source[nextIdx])) nextIdx += 1;
-
-      // 1. Known class helper calls: clsx(...), cn(...), twMerge(...), etc.
-      if (CLASS_HELPER_NAMES.has(ident) && prevChar !== '.' && source[nextIdx] === '(') {
-        const callEnd = skipBalanced(source, nextIdx, '(', ')');
-        ranges.push({ start: nextIdx, end: callEnd });
-        continue;
-      }
-
-      // 2. Explicit class-named assignments, default params, or object properties.
-      if (CLASS_IDENT_RE.test(ident)) {
-        if (source[nextIdx] === '=' && source[nextIdx + 1] !== '=' && source[nextIdx + 1] !== '>') {
-          const exprStart = nextIdx + 1;
-          const exprEnd = findInitializerEnd(source, exprStart);
-          ranges.push({ start: exprStart, end: exprEnd });
-          continue;
-        }
-        if (source[nextIdx] === ':' && (prevChar === '{' || prevChar === ',' || prevChar === '')) {
-          const exprStart = nextIdx + 1;
-          const exprEnd = findInitializerEnd(source, exprStart);
-          ranges.push({ start: exprStart, end: exprEnd });
-          continue;
-        }
-      }
-      continue;
-    }
-    i += 1;
+function parsedStringSpans(source) {
+  let ast;
+  try {
+    ast = parseGuardSource(source, { plugins: ['jsx'] });
+  } catch {
+    return null;
   }
-
-  return ranges;
+  if (ast.errors?.length) return null;
+  const contexts = classValueContexts(ast);
+  const spans = [];
+  walkBabelAst(ast, node => {
+    if (node.type === 'StringLiteral') {
+      spans.push({ start: node.start + 1, end: node.end - 1, context: contexts.get(node.start) });
+    } else if (node.type === 'TemplateElement') {
+      spans.push({ start: node.start, end: node.end, context: contexts.get(node.start) });
+    }
+  });
+  return spans.sort((a, b) => a.start - b.start);
 }
 
 /**
@@ -558,13 +539,6 @@ function findStringSpans(source, startIndex = 0, endIndex = source.length) {
   return spans;
 }
 
-function enclosingClassRange(offset, classRanges) {
-  for (const range of classRanges) {
-    if (offset >= range.start && offset < range.end) return range;
-  }
-  return null;
-}
-
 function lineNumberAt(source, index) {
   let line = 1;
   for (let i = 0; i < index; i += 1) {
@@ -575,8 +549,8 @@ function lineNumberAt(source, index) {
 
 export function transformSource(source, filePath = '<input>') {
   const fixedDarkRanges = findFixedDarkRanges(source);
-  const classRanges = findClassContextRanges(source);
-  const spans = findStringSpans(source);
+  // Parse failure is report-only: the lexical fallback never authorizes a write.
+  const spans = parsedStringSpans(source) ?? findStringSpans(source);
   const replacements = [];
   const manualReview = [];
 
@@ -585,8 +559,8 @@ export function transformSource(source, filePath = '<input>') {
 
   for (const span of spans) {
     const text = source.slice(span.start, span.end);
-    const classRange = enclosingClassRange(span.start, classRanges);
-    const isClassLiteral = classRange !== null;
+    const classRange = span.context;
+    const isClassLiteral = Boolean(classRange);
     const contextText = classRange ? source.slice(classRange.start, classRange.end) : text;
     const hasSolidFill = SOLID_FILL_RE.test(contextText);
     const hasFixedInContext = FIXED_DARK_RE.test(contextText) && !THEMED_SURFACE_RE.test(contextText);
