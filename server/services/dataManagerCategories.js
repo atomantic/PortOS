@@ -1,5 +1,6 @@
 import { machineLocalArchiveExcludes } from './backup/excludes.js';
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';
+import { LOCAL_MODEL_ENGINES, WORKSPACES } from '../lib/ui/copyGlossary.js';
 
 // Names archiveCategory produces: `<category>-<timestamp>[-<uuid>].tar.gz`
 // (the uuid is absent on archives written before same-second collisions were
@@ -170,16 +171,16 @@ export const CATEGORIES = {
   // `data/backup/` — growing the directory an operator opened this page to
   // shrink, and blowing the shared tar timeout on the way. The few kilobytes
   // worth keeping (the heads) are already in every snapshot.
-  'jev': { label: 'jev Project Heads', description: 'Trained project-specific scorer heads, their training corpora, and cached frozen-encoder outputs — machine-local; a head is not regenerable once its corpus is stale, and the cache beside it is bulk that rebuilds', archivable: false, deletable: false },
+  'jev': { label: `${LOCAL_MODEL_ENGINES.jev.name} Project Heads`, description: 'Trained project-specific scorer heads, their training corpora, and cached frozen-encoder outputs — machine-local; a head is not regenerable once its corpus is stale, and the cache beside it is bulk that rebuilds', archivable: false, deletable: false },
   'jira-reports': { label: 'Jira Reports', description: 'Generated Jira reports — regenerable from Jira', archivable: true, deletable: true, purgeScope: 'category' },
   'loops': { label: 'Loops', description: 'Output history from scheduled loop runs', archivable: true, deletable: false },
   'lora-datasets': { label: 'LoRA Datasets', description: 'Training images and captions for LoRA runs — uploaded source material, not regenerable', archivable: false, deletable: false },
   // Measured local-model assessments are reproducible. Preserve the shadow
   // counters (jev's and the abuse guard candidate's), which share this
   // directory but record observations of real traffic.
-  'local-llm': { label: 'Local Model Assessments', description: 'Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; jev and abuse guard agreement counters are kept', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()) },
+  'local-llm': { label: 'Local Model Assessments', description: `Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; ${LOCAL_MODEL_ENGINES.jev.name} and Abuse Guard agreement counters are kept`, archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()) },
   'loras': { label: 'LoRAs', description: 'Trained and downloaded LoRA adapters — included in backups by default; a trained one is not regenerable without hours of GPU retraining', archivable: false, deletable: false },
-  'meatspace': { label: 'MeatSpace', description: 'Body metrics, blood tests, eyes', archivable: true, deletable: false },
+  'meatspace': { label: WORKSPACES.health.label, description: 'Body metrics, blood tests, eyes', archivable: true, deletable: false },
   'footage-archive': { label: 'Footage Archive', description: 'Imported catalog metadata and optional offline footage retained on this instance', archivable: true, deletable: false },
   'media-collections': { label: 'Media Collections', description: 'Media collection records', archivable: true, deletable: false },
   'media-sketches': { label: 'Media Sketches', description: 'Saved sketch canvases used as render inputs', archivable: true, deletable: false },
@@ -231,7 +232,7 @@ export const CATEGORIES = {
   // Not execution logs: one JSON config per onboard tool, spliced into CoS
   // prompts. Image Gen settings are the only writer, so a purge would drop
   // "Available Tools" after the next restart and reclaim almost nothing.
-  'tools': { label: 'Tools', description: 'Onboard tool registry listed in CoS agent prompts — rebuilt only when Image Gen settings are saved', archivable: true, deletable: false },
+  'tools': { label: 'Tools', description: `Onboard tool registry listed in ${WORKSPACES.chiefOfStaff.label} agent prompts — rebuilt only when Image Gen settings are saved`, archivable: true, deletable: false },
   'training-runs': { label: 'LoRA Training Runs', description: 'Retired training checkpoints and previews; delete it from the LoRAs page. May contain unique adapters.', archivable: false, deletable: false, busyCheck: async (state) => (await import('./dataManagerBusy.js')).trainingRunsBusy(state) },
   'universes': { label: 'Universes', description: 'Universe Builder records — bibles, canon, and style references', archivable: true, deletable: false },
   'update-detached': { label: 'Update Control', description: 'Control files for a detached self-update run — safe to purge when no update is running', archivable: false, deletable: true, purgeScope: 'category', busyCheck: async (state) => (await import('./dataManagerBusy.js')).updateDetachedBusy(state) },

@@ -76,7 +76,7 @@ export const CREDENTIALS = Object.freeze([
   Object.freeze({
     id: 'github',
     label: 'GitHub',
-    unlocks: 'CoS agent PRs, `gh` on spawned CLIs, and the GitHub Dev Tools page.',
+    unlocks: 'Chief of Staff agent PRs, gh on spawned CLIs, and the GitHub Dev Tools page.',
     tier: 'free',
     getUrl: 'https://github.com/settings/tokens',
     envVars: Object.freeze(['GH_TOKEN', 'GITHUB_TOKEN']),
@@ -277,7 +277,7 @@ export const CREDENTIALS = Object.freeze([
     id: 'eidoverse-visitor-token',
     privateStore: true,
     label: 'Eidoverse Visitor Bridge',
-    unlocks: 'The managed-visitor broker\'s shared host credential, letting an app the owner explicitly provisions (e.g. Fly Garden) admit a paused body into an allowlisted Eidoverse world.',
+    unlocks: 'The managed-visitor broker\'s shared host credential, letting an app the owner explicitly provisions admit a paused body into an allowlisted Eidoverse world.',
     tier: 'none',
     getUrl: null,
     envVars: Object.freeze(['PORTOS_EIDOVERSE_VISITOR_TOKEN']),

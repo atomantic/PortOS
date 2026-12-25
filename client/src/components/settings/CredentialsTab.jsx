@@ -175,7 +175,7 @@ export function CredentialsTab() {
                 </div>
               )}
               <div className="flex flex-wrap gap-2 pt-1">
-                {credential.configurePath && (
+                {credential.configurePath && credential.configurePath !== '/settings/credentials' && (
                   <Link
                     to={credential.configurePath}
                     className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-white rounded transition-colors"

@@ -406,7 +406,7 @@ describe('decision classifier and Prompt Guard rows', () => {
   it('maps the Jev status to current, attention with its repair message, missing and unknown', () => {
     const home = { path: '/models/decision-classifiers/jev', label: 'Local Classifier' };
     expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: true, setupState: 'ready' })).toMatchObject({
-      id: 'jev', name: 'OpenJEV decision scorer', group: 'Local AI', home, state: 'current', installed: true, version: 'f8187e6', action: null,
+      id: 'jev', name: 'Local Classifier', group: 'Local AI', home, state: 'current', installed: true, version: 'f8187e6', action: null,
     });
     expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: false, setupState: 'incomplete', runtimeIssue: mismatch })).toMatchObject({
       state: 'attention', installed: true, version: null, action: null,
@@ -423,7 +423,7 @@ describe('decision classifier and Prompt Guard rows', () => {
   it('maps the Laya-MLX status to unsupported, current, attention and missing', () => {
     const base = { revision: LAYA_REVISION, supported: true, ready: false, installing: false, installError: null };
     expect(decisionEngineRow('laya-mlx', { ...base, supported: false })).toMatchObject({
-      id: 'laya-mlx', name: 'Laya-MLX decision classifier', group: 'Local AI', state: 'unsupported', installed: false,
+      id: 'laya-mlx', name: 'Fast Local Model', group: 'Local AI', state: 'unsupported', installed: false,
       home: { path: '/models/decision-classifiers/laya-mlx', label: 'Fast Local Model' },
     });
     expect(decisionEngineRow('laya-mlx', { ...base, ready: true })).toMatchObject({ state: 'current', installed: true, version: 'ba40c87', action: null });
@@ -439,7 +439,7 @@ describe('decision classifier and Prompt Guard rows', () => {
   it('maps the embedding head to unsupported off this machine, current with an adopted head, attention when every head is stale, and missing', () => {
     const local = { ok: true, provider: 'ollama', model: 'example-embed' };
     expect(decisionEngineRow('embedding-head', { embeddings: { ok: false, code: 'embedding-head-provider-not-local' } })).toMatchObject({
-      id: 'embedding-head', name: 'Embedding-head decision engine', group: 'Local AI', state: 'unsupported', installed: false,
+      id: 'embedding-head', name: 'Embedding head', group: 'Local AI', state: 'unsupported', installed: false,
       home: { path: '/models/decision-classifiers/embedding-head', label: 'Embedding head' }, summary: expect.stringContaining('never leave'),
     });
     expect(decisionEngineRow('embedding-head', { embeddings: local, adopted: 1, stale: 0 })).toMatchObject({ state: 'current', installed: true, version: null, action: null });
@@ -500,7 +500,7 @@ describe('decision classifier and Prompt Guard rows', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     statusReads.jev.mockRejectedValue(new Error('probe failed'));
     const { components } = await getSoftwareInventory({ collectors: COLLECTORS.filter(({ id }) => id === 'jev') });
-    expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'OpenJEV decision scorer', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Local Classifier' } })]);
+    expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'Local Classifier', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Local Classifier' } })]);
   });
 });
 

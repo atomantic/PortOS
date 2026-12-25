@@ -239,7 +239,7 @@ function certStep({
       id,
       title,
       magicDnsReady ? 'action' : 'blocked',
-      'The macOS App Store CLI cannot write PortOS certificate files. Install the writable CLI with `brew install tailscale`, then retry.',
+      'The macOS App Store CLI cannot write PortOS certificate files. Install the writable CLI with brew install tailscale, then retry.',
       magicDnsReady ? { type: 'command', label: 'Install writable CLI', command: 'brew install tailscale' } : null,
     );
   }

@@ -15,7 +15,7 @@ import ShellSessionTabs from '../components/shell/ShellSessionTabs';
 import ShellProviderLauncher from '../components/shell/ShellProviderLauncher';
 import InfoTooltip from '../components/ui/InfoTooltip';
 import Kbd from '../components/ui/Kbd';
-import { useLocation } from '../lib/router/index.js';
+import { Link, useLocation } from '../lib/router/index.js';
 import ShellSourceSwitch from '../components/shell/ShellSourceSwitch';
 import ItermShellView from '../components/shell/ItermShellView';
 import PageHeader from '../components/PageHeader';
@@ -314,7 +314,7 @@ function PortosShellView() {
 
       {hostControlForbidden && (
         <div role="alert" className="shrink-0 px-3 py-2 rounded-lg border border-port-warning/40 bg-port-warning/10 text-sm text-port-warning">
-          The shell only runs for a local connection while no instance password is set. Set an instance password in Settings to use the shell remotely.
+          The shell only runs for a local connection while no instance password is set. Set an instance password in <Link to="/settings/security" className="underline">Settings → Security</Link> to use the shell remotely.
         </div>
       )}
 
