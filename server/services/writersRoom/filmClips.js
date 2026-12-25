@@ -95,6 +95,7 @@ const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
 
 /** Why a shot is not queued, or null when it is. `stillOf` is its default still take. */
 function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip = false }) {
+  if (shot.creditsCard) return 'is a credits card';
   if (!stable.has(shot.sceneId)) return 'needs its own [[SHOT]] note before a clip can be filed under it';
   if (rendering.has(shot.sceneId)) return 'a clip is already rendering';
   if (!allowExistingClip && hasUsableFilmClip(shot)) return 'already has a clip';

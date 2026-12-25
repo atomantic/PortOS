@@ -1,10 +1,12 @@
 /** Parse a screenplay into timed Film shots and spoken and sound cues, with stable blocking identities. */
+import { CREDITS_OUTRO_BG_IMAGE_PATTERN, normalizeCreditsOutro } from '../musicVideo/musicVideoCreditsOutro.js';
 import { TAKE_REASONS, normalizeTakeReasons } from '../productionRules/takeReasons.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 
 const heading = /^(?:INT\.?\/EXT|INT|EXT|I\/E|EST)\.?\s+/i;
 const marker = /^\[\[SHOT\s+([\w-]+)\s+(\d+(?:\.\d{1,3})?)s(?:\s*\|\s*(.*?))?\]\]$/i;
 const chapterMarker = /^\[\[CHAPTER\s+([a-z][a-z0-9-]{0,63})\s*\|\s*([^[\]\r\n]{1,120}?)\s*\]\]$/i;
+const creditsMarker = /^\[\[CREDITS (%[A-Z0-9][^[\]\r\n]*)\]\]$/i;
 const sound = /^\[\[SOUND\s+(.+?)\]\]$/i;
 // Script text may come from an import. A take can only name a gallery file.
 const take = /^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i;
@@ -19,6 +21,20 @@ const FILM_NOTE_MAX = 500;
 const noteText = span => span.slice(2, -2).trim().replace(/^NOTE\b\s*/i, '');
 const speaker = /^\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
 const voiceOver = /\(V\.?\s*O\.?\)/i;
+
+function readCreditsCard(line) {
+  if (!line.startsWith('[[CREDITS ')) return null;
+  const match = line.match(creditsMarker);
+  if (!match) return null;
+  try {
+    const { credits, artworkImageId = null } = JSON.parse(decodeURIComponent(match[1]));
+    const normalized = normalizeCreditsOutro(credits);
+    if (!normalized || (artworkImageId != null && !CREDITS_OUTRO_BG_IMAGE_PATTERN.test(artworkImageId))) return null;
+    return { credits: normalized, artworkImageId };
+  } catch {
+    return null;
+  }
+}
 
 function readBlocks(lines) {
   const action = [], narration = [], dialogue = [], blocks = [];
@@ -45,7 +61,7 @@ export function filmScript(body) {
   const chapterIds = new Set();
   const ids = new Set();
   let label = 'Opening', section = null, startSec = 0;
-  let note = null, lines = [], sounds = [], takes = [];
+  let note = null, creditsCard = null, lines = [], sounds = [], takes = [];
   let offset = 0, sourceStart = 0, chapter = null, headingStart = 0, markerStart = 0;
   function flush(end) {
     const blocks = readBlocks(lines);
@@ -78,11 +94,13 @@ export function filmScript(body) {
     chapter.endSec = endSec;
     scenes.push({ sceneId, number, heading: label, section: section.number, chapterId: chapter.id, startSec, endSec, sourceStart, sourceEnd,
       markerStart: note ? markerStart : sourceStart, markerText: note?.[0] ?? '', seconds: note?.[2] ?? '8',
-      direction: note?.[3] || '', estimated: !note, ...blocks, sound: sounds.join('\n'), takes, notes: pendingNotes });
+      direction: note?.[3] || '', estimated: !note, ...blocks, sound: sounds.join('\n'), takes, notes: pendingNotes,
+      ...(creditsCard ? { creditsCard } : {}) });
     pendingNotes = [];
     startSec = endSec;
     sounds = [];
     takes = [];
+    creditsCard = null;
     note = null;
   }
   let titlePage = false;
@@ -96,6 +114,7 @@ export function filmScript(body) {
     const cut = line.match(marker);
     const cue = line.match(sound);
     const media = line.match(take);
+    const credits = note && readCreditsCard(line);
     if (chapterNote && chapterNote[2].trim()) {
       flush(lineStart);
       if (chapter) chapter.sourceEnd = lineStart;
@@ -124,6 +143,10 @@ export function filmScript(body) {
       markerStart = lineStart + raw.indexOf(line);
     } else if (cue) {
       sounds.push(cue[1]);
+    } else if (credits && !creditsCard) {
+      if (lineStart === sourceStart) sourceStart = offset;
+      const start = lineStart + raw.indexOf(line);
+      creditsCard = { ...credits, start, end: start + line.length };
     } else if (media && note) {
       if (lineStart === sourceStart) sourceStart = offset;
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
@@ -388,7 +411,7 @@ export function moveFilmShotCut(body, sceneId, edge, t) {
 
 // Where a shot's last line (its note, takes and text) ends, before the blank gap that separates it from what follows.
 function filmShotEnd(body, shot) {
-  let at = Math.max(shot.sourceEnd, shot.markerStart + shot.markerText.length, ...shot.takes.map(item => item.end));
+  let at = Math.max(shot.sourceEnd, shot.markerStart + shot.markerText.length, ...shot.takes.map(item => item.end), shot.creditsCard?.end ?? 0);
   while (at > 0 && /[\r\n]/.test(body[at - 1])) at -= 1;
   return at;
 }
@@ -407,7 +430,7 @@ const lineIndent = (body, at) => body.slice(body.lastIndexOf('\n', at - 1) + 1, 
 export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved = [] } = {}) {
   const { scenes } = filmScript(body);
   const matches = scenes.filter(shot => shot.sceneId === sceneId);
-  if (matches.length !== 1 || matches[0].estimated || !Number.isFinite(atSec)) return null;
+  if (matches.length !== 1 || matches[0].estimated || matches[0].creditsCard || !Number.isFinite(atSec)) return null;
   const [shot] = matches;
   const first = roundMs(atSec - shot.startSec);
   const second = roundMs(shot.endSec - atSec);
@@ -428,6 +451,35 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved
     body: `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${takeNote}${marked.slice(at + shift)}`,
     newId, firstSec: first, take: carried,
   };
+}
+
+/**
+ * File a credits design as a versioned shot with a normal gallery take. Older
+ * Film readers treat the encoded line as a director's note and can play the take.
+ */
+export function writeFilmCreditsShot(body, shotId, { credits, artworkImageId = null, filename, reserved = [] }) {
+  let target = uniqueShot(body, shotId);
+  if (shotId != null && !target?.creditsCard) return null;
+  if (!target) {
+    const inserted = insertFilmShotAfter(body, null, { id: 'credits', seconds: credits.durationSec, direction: 'Credits card', reserved });
+    if (!inserted) return null;
+    body = inserted.body;
+    shotId = inserted.sceneId;
+    target = uniqueShot(body, shotId);
+  }
+  const serialized = `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits, artworkImageId }))}]]`;
+  const existing = target.creditsCard;
+  if (existing) body = body.slice(0, existing.start) + serialized + body.slice(existing.end);
+  else {
+    const at = target.markerStart + target.markerText.length;
+    const eol = body.includes('\r\n') ? '\r\n' : '\n';
+    body = body.slice(0, at) + eol + serialized + body.slice(at);
+  }
+  const timed = setFilmShotLength(body, shotId, credits.durationSec);
+  if (timed == null) return null;
+  const linked = insertFilmTake(timed, shotId, filename, 'Credits card');
+  const next = moveFilmTakeFirst(linked, shotId, filename);
+  return uniqueShot(next, shotId)?.takes[0]?.filename === filename ? { body: next, shotId } : null;
 }
 
 /**
@@ -525,6 +577,7 @@ export function filmShotMergeBlock(scenes, sceneId, side) {
   if (!other) return side === 'next' ? 'This is the last shot: there is no next shot.' : 'This is the first shot: there is no previous shot.';
   const kept = scenes[index];
   if ([kept, other].some(shot => scenes.filter(item => item.sceneId === shot.sceneId).length !== 1)) return `Shot IDs must be unique to merge. Rename the duplicate in Script.`;
+  if (kept.creditsCard || other.creditsCard) return 'Edit the credits card as its own shot.';
   if (kept.estimated || other.estimated) return 'Both shots need explicit [[SHOT]] notes to merge. Add them in Script.';
   if (kept.section !== other.section) return `Shot ${other.sceneId} is in another scene. Move it in Script first.`;
   const [first, second] = side === 'next' ? [kept, other] : [other, kept];

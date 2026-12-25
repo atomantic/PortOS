@@ -15,6 +15,7 @@ import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
+import { saveFilmCreditsShot } from '../services/apiFilm.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import FilmImportNotices from '../components/film/shell/FilmImportNotices.jsx';
@@ -90,6 +91,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const playingShotRef = useRef(null);
   // A "Play changes" or "Compare" from the header, held until the lazily loaded workspace takes it.
   const [changeRequest, setChangeRequest] = useState(null);
+  const [creditSaving, setCreditSaving] = useState(false);
   const [scriptEditReset, setScriptEditReset] = useState(0);
   // Auditions and the narration take are valid in any copy of this text, so they outlive the workspace remount a new version causes.
   const [takes, setTakes] = useState({});
@@ -118,11 +120,42 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const slotsBusy = draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy;
   // Reads of changes made elsewhere wait for every write in flight.
   // Only requests in flight make a read unsafe; a failed slot save waits for Retry without freezing incoming updates.
-  const writing = busy || soundtrack.inFlight || finishing.inFlight || previz.inFlight;
+  const writing = creditSaving || busy || soundtrack.inFlight || finishing.inFlight || previz.inFlight;
   sync.busyRef.current = writing;
   const { flush } = sync;
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
+  const saveCredits = async (input) => {
+    const baseDraft = { id: revision.id, contentHash: revision.contentHash };
+    setCreditSaving(true);
+    try {
+      const result = await saveFilmCreditsShot(workId, { ...input, baseDraft }, { silent: true });
+      if (draft.bodyRef.current === draft.savedBodyRef.current) {
+        trackWrite(previous => {
+          if (previous.activeDraftVersionId !== baseDraft.id) return previous;
+          const saved = result.work.drafts.find(item => item.id === baseDraft.id);
+          if (!previous.drafts.some(item => item.id === saved.id && item.contentHash === baseDraft.contentHash)) return previous;
+          return {
+            ...previous,
+            activeDraftBody: result.work.activeDraftBody,
+            updatedAt: result.work.updatedAt,
+            drafts: previous.drafts.map(item => item.id === saved.id ? {
+              ...saved, soundtrack: item.soundtrack, finishing: item.finishing, previz: item.previz, audioCue: item.audioCue,
+            } : item),
+          };
+        });
+        setScriptEditReset(value => value + 1);
+      } else {
+        request('body');
+      }
+      return result.shotId;
+    } catch (error) {
+      request('body');
+      throw error;
+    } finally {
+      setCreditSaving(false);
+    }
+  };
   const { setPoster, saveStyle } = useFilmWorkSettings({ workId, draft, mounted, onChange });
   const switchVersion = async (draftId) => {
     if (await draft.switchToDraft(draftId)) {
@@ -242,6 +275,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             disabled={draft.switchingDraft}
             saving={draft.saving}
             onSave={draft.handleSave}
+            onSaveCredits={saveCredits}
             dirty={draft.dirty}
             onChange={editBody}
             onReplaceBody={replaceBody}

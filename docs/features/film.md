@@ -65,6 +65,20 @@ same amount. Undo reverses it, and **Save draft** keeps it.
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
 
+### Shot text and credits
+
+In the **Shot editor**, choose **Add text effect** for a title, location, or
+other line over the picture. Set the text, font, size, and position, then choose
+**Fade in**, **Slide in**, or **Type on**. The entrance starts at the shot's
+in point. Text stays on screen until the cut. The Stage and prepared MP4 cut
+show the effect.
+
+In **Shots**, choose **Add credits card** to append a timed credits shot. Use
+the same layouts, credit blocks, social labels, and image backgrounds as
+Music Video credits. **Use finished artwork** holds a complete uploaded
+design for the selected length. Select the shot and choose **Edit credits**
+to revise its duration or design.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.

@@ -59,7 +59,7 @@ function TextField({ id, label, value, placeholder = '', list, onCommit, multili
   );
 }
 
-function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorCommit }) {
+function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorCommit, film }) {
   const [picking, setPicking] = useState(false);
   const [imageError, setImageError] = useState(false);
   const shotStills = (project?.scenes || [])
@@ -104,12 +104,12 @@ function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorC
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <label htmlFor={id('quote')} className="inline-flex min-h-11 items-center gap-2 text-sm">
           <input id={id('quote')} type="checkbox" checked={credits.quoteTitle !== false} onChange={(e) => commit({ quoteTitle: e.target.checked })} />
-          Quote song title
+          {film ? 'Quote film title' : 'Quote song title'}
         </label>
-        <label htmlFor={id('show-performer')} className="inline-flex min-h-11 items-center gap-2 text-sm">
+        {!film && <label htmlFor={id('show-performer')} className="inline-flex min-h-11 items-center gap-2 text-sm">
           <input id={id('show-performer')} type="checkbox" checked={credits.showPerformer !== false} onChange={(e) => commit({ showPerformer: e.target.checked })} />
           Show “Performed by”
-        </label>
+        </label>}
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
         {[['titleFont', 'Title font', 'title'], ['bodyFont', 'Credits font', 'body']].map(([key, label, fallback]) => (
@@ -230,16 +230,10 @@ export default function CreditsOutroPanel({ project, onEditLocal, onSave, showPr
       });
   };
   const toggle = (enabled) => (enabled && !credits ? fill() : commit({ enabled }));
-  const lines = credits?.lines || [];
-  const socials = credits?.socials || [];
-  const setLine = (index, patch) => commit({ lines: lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
-  const removeLine = (index) => commit({ lines: lines.filter((_, i) => i !== index) });
-  const addLine = () => commit({ lines: [...lines, { role: 'New credit', name: '' }] });
   const refill = () => {
     const { title: _title, artist: _artist, lines: _lines, footer: _footer, ...settings } = credits;
     return fill({ ...settings, quoteTitle: credits.quoteTitle !== false });
   };
-  const lengths = !credits || LENGTHS.includes(credits.durationSec) ? LENGTHS : [...LENGTHS, credits.durationSec].sort((a, b) => a - b);
   const id = (key) => `mv-credits-${key}`;
   return (
     <section aria-label="Credits ending" className="space-y-2 rounded-lg border border-port-border bg-port-card p-2">
@@ -261,74 +255,95 @@ export default function CreditsOutroPanel({ project, onEditLocal, onSave, showPr
               <CreditsOutroCanvas credits={credits} t={credits.durationSec / 2} durationSec={credits.durationSec} />
             </figure>
           )}
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
-            <TextField id={id('title')} label="Song title" value={credits.title} onCommit={(title) => commit({ title })} />
-            {credits.showPerformer !== false && <TextField id={id('artist')} label="Performed by" value={credits.artist} onCommit={(artist) => commit({ artist })} />}
-            <div>
-              <label htmlFor={id('length')} className="mb-0.5 block text-xs text-port-text-muted">Length</label>
-              <select id={id('length')} value={credits.durationSec} onChange={(e) => commit({ durationSec: Number(e.target.value) })} className={FIELD}>
-                {lengths.map((sec) => <option key={sec} value={sec}>{sec}s</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor={id('layout')} className="mb-0.5 block text-xs text-port-text-muted">Layout</label>
-              <select id={id('layout')} value={credits.layout} onChange={(e) => commit({ layout: e.target.value })} className={FIELD}>
-                {Object.entries(LAYOUT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <button type="button" className="min-h-11 rounded border border-port-border px-3 text-sm hover:text-port-accent"
-              onClick={() => commit({
-                layout: 'grid', style: 'analog-16mm', titleFont: 'condensed', bodyFont: 'mono', quoteTitle: false,
-                fadeOut: false, accentColor: '#ffc178', labelColor: '#e8dacf', backgroundColor: '#100d1b', textColor: '#f4efe6',
-              })}>
-              Apply 16mm end card
-            </button>
-            <label className="inline-flex min-h-11 items-center gap-2 text-sm">
-              <input type="checkbox" checked={credits.fadeOut !== false} onChange={(e) => commit({ fadeOut: e.target.checked })} />
-              Fade out to black
-            </label>
-          </div>
-          <CreditsAppearance key={project.id} project={project} credits={credits} commit={commit} onColorEdit={editColor} onColorCommit={flushPendingColor} id={id} />
-          <fieldset className="min-w-0 space-y-1">
-            <legend className="mb-0.5 text-xs text-port-text-muted">Credit blocks</legend>
-            <p className="text-xs text-port-text-muted">Give each block an optional heading and your own text. In Grid, each block gets its own cell.</p>
-            <datalist id={id('roles')}>
-              {CREDITS_OUTRO_ROLES.map((role) => <option key={role} value={role} />)}
-            </datalist>
-            {lines.map((line, i) => (
-              <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1.5 rounded border border-port-border p-2">
-                <TextField id={id(`role-${i}`)} label={`Block ${i + 1} heading`} value={line.role} placeholder="Optional" list={id('roles')}
-                  onCommit={(role) => setLine(i, { role })} />
-                <button type="button" onClick={() => removeLine(i)} aria-label={`Remove credit block ${i + 1}`}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-port-text-muted hover:border-port-accent">
-                  <X size={14} aria-hidden="true" />
-                </button>
-                <div className="col-span-2">
-                  <TextField id={id(`name-${i}`)} label={`Block ${i + 1} text`} value={line.name} placeholder="Names or other text" multiline
-                    onCommit={(name) => setLine(i, { name })} />
-                </div>
-              </div>
-            ))}
-            <div className="flex flex-wrap gap-2">
-              {lines.length < CREDITS_OUTRO_LIMITS.linesMax && (
-                <button type="button" onClick={addLine}
-                  className="flex min-h-[44px] items-center gap-1 rounded border border-port-border px-2 text-xs pointer-fine:sm:min-h-0 sm:py-1">
-                  <Plus size={14} aria-hidden="true" /> Add credit block
-                </button>
-              )}
-              <button type="button" onClick={refill} disabled={filling}
-                className="flex min-h-[44px] items-center gap-1 rounded border border-port-border px-2 text-xs text-port-text-muted pointer-fine:sm:min-h-0 sm:py-1">
-                <RotateCcw size={14} aria-hidden="true" /> Refill from song &amp; artist
-              </button>
-            </div>
-          </fieldset>
-          <CreditsSocials socials={socials} id={id} onChange={(next) => commit({ socials: next })} />
-          <TextField id={id('footer')} label="Closing line" value={credits.footer} placeholder="Optional" onCommit={(footer) => commit({ footer })} />
+          <CreditsCardFields project={project} credits={credits} id={id} commit={commit} onColorEdit={editColor}
+            onColorCommit={flushPendingColor} onRefill={refill} filling={filling} />
           <p className="text-xs text-port-text-muted">Plays after the song{project.statsOutro?.enabled ? ' and the cutting room floor' : ''}. {credits.layout === 'grid' ? 'Every credit shows on one screen.' : 'Rolls up when it is taller than the frame.'}</p>
         </fieldset>
       )}
     </section>
+  );
+}
+
+export function CreditsCardLength({ id, value, onChange }) {
+  const lengths = LENGTHS.includes(value) ? LENGTHS : [...LENGTHS, value].sort((a, b) => a - b);
+  return (
+    <div>
+      <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">Length</label>
+      <select id={id} value={value} onChange={(event) => onChange(Number(event.target.value))} className={FIELD}>
+        {lengths.map(sec => <option key={sec} value={sec}>{sec}s</option>)}
+      </select>
+    </div>
+  );
+}
+
+export function CreditsCardFields({ project, credits, id, commit, onColorEdit = commit, onColorCommit, film = false, onRefill, filling }) {
+  const lines = credits?.lines || [];
+  const socials = credits?.socials || [];
+  const setLine = (index, patch) => commit({ lines: lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
+  const removeLine = (index) => commit({ lines: lines.filter((_, i) => i !== index) });
+  const addLine = () => commit({ lines: [...lines, { role: 'New credit', name: '' }] });
+  return (
+    <>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+        <TextField id={id('title')} label={film ? 'Film title' : 'Song title'} value={credits.title} onCommit={(title) => commit({ title })} />
+        {!film && credits.showPerformer !== false && <TextField id={id('artist')} label="Performed by" value={credits.artist} onCommit={(artist) => commit({ artist })} />}
+        <CreditsCardLength id={id('length')} value={credits.durationSec} onChange={(durationSec) => commit({ durationSec })} />
+        <div>
+          <label htmlFor={id('layout')} className="mb-0.5 block text-xs text-port-text-muted">Layout</label>
+          <select id={id('layout')} value={credits.layout} onChange={(e) => commit({ layout: e.target.value })} className={FIELD}>
+            {Object.entries(LAYOUT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button type="button" className="min-h-11 rounded border border-port-border px-3 text-sm hover:text-port-accent"
+          onClick={() => commit({
+            layout: 'grid', style: 'analog-16mm', titleFont: 'condensed', bodyFont: 'mono', quoteTitle: false,
+            fadeOut: false, accentColor: '#ffc178', labelColor: '#e8dacf', backgroundColor: '#100d1b', textColor: '#f4efe6',
+          })}>
+          Apply 16mm end card
+        </button>
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={credits.fadeOut !== false} onChange={(e) => commit({ fadeOut: e.target.checked })} />
+          Fade out to black
+        </label>
+      </div>
+      <CreditsAppearance key={project?.id} project={project} credits={credits} commit={commit} onColorEdit={onColorEdit} onColorCommit={onColorCommit} id={id} film={film} />
+      <fieldset className="min-w-0 space-y-1">
+        <legend className="mb-0.5 text-xs text-port-text-muted">Credit blocks</legend>
+        <p className="text-xs text-port-text-muted">Give each block an optional heading and your own text. In Grid, each block gets its own cell.</p>
+        <datalist id={id('roles')}>
+          {CREDITS_OUTRO_ROLES.map((role) => <option key={role} value={role} />)}
+        </datalist>
+        {lines.map((line, i) => (
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1.5 rounded border border-port-border p-2">
+            <TextField id={id(`role-${i}`)} label={`Block ${i + 1} heading`} value={line.role} placeholder="Optional" list={id('roles')}
+              onCommit={(role) => setLine(i, { role })} />
+            <button type="button" onClick={() => removeLine(i)} aria-label={`Remove credit block ${i + 1}`}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-port-text-muted hover:border-port-accent">
+              <X size={14} aria-hidden="true" />
+            </button>
+            <div className="col-span-2">
+              <TextField id={id(`name-${i}`)} label={`Block ${i + 1} text`} value={line.name} placeholder="Names or other text" multiline
+                onCommit={(name) => setLine(i, { name })} />
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          {lines.length < CREDITS_OUTRO_LIMITS.linesMax && (
+            <button type="button" onClick={addLine}
+              className="flex min-h-[44px] items-center gap-1 rounded border border-port-border px-2 text-xs pointer-fine:sm:min-h-0 sm:py-1">
+              <Plus size={14} aria-hidden="true" /> Add credit block
+            </button>
+          )}
+          {onRefill && <button type="button" onClick={onRefill} disabled={filling}
+            className="flex min-h-[44px] items-center gap-1 rounded border border-port-border px-2 text-xs text-port-text-muted pointer-fine:sm:min-h-0 sm:py-1">
+            <RotateCcw size={14} aria-hidden="true" /> Refill from song &amp; artist
+          </button>}
+        </div>
+      </fieldset>
+      <CreditsSocials socials={socials} id={id} onChange={(next) => commit({ socials: next })} />
+      <TextField id={id('footer')} label="Closing line" value={credits.footer} placeholder="Optional" onCommit={(footer) => commit({ footer })} />
+    </>
   );
 }

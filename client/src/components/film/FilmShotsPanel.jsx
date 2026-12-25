@@ -49,9 +49,10 @@ function RenderShotsFold({ rendering, failed, unreadable, children }) {
   );
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
+  const renderScenes = useMemo(() => scenes.filter(item => !item.creditsCard), [scenes]);
   useEffect(() => {
     const row = current.current;
     const list = row?.closest('ol');
@@ -120,11 +121,14 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
       )}
 
       <div className="mx-2 my-0.5 flex flex-wrap items-center gap-1.5">
-        <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
+        {shot.creditsCard && onAddCredits
+          ? <button type="button" className="port-studio-btn" onClick={() => onOpenEditor(shot)}>Edit credits</button>
+          : <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>}
         {onStudy && <button type="button" className="port-studio-btn" onClick={onStudy}>Scene Study</button>}
         {onAdd && (
           <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} aria-label="Add shot" title="Insert a new 5s shot after this one and open it for editing">Add</button>
         )}
+        {onAddCredits && <button type="button" className="port-studio-btn" onClick={onAddCredits}>Add credits card</button>}
         <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={shotActions} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
@@ -134,10 +138,10 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
           failed={failedStills.size + failedClips.size}
           unreadable={Boolean(stills?.loadError || clips?.loadError)}
         >
-          {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
+          {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={renderScenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
           {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
-          {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
-          {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
+          {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={renderScenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
+          {clips && <FilmClipsBatch {...clips} scenes={renderScenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
         </RenderShotsFold>
       )}
       <ol aria-label="Shot list" className="@container min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">

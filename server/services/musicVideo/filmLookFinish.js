@@ -28,6 +28,7 @@ import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmLookRuntimeSource, hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { filmLookGpuRuntimeSource } from '../../lib/film/filmLookGpu.js';
+import { shotTextCard } from '../../lib/film/shotText.js';
 import { normalizeTitleCard, titleCardVisible, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { shotCamera, shotFilmLook } from '../../lib/musicVideo/musicVideoFilmLook.js';
 import { admitFilmLookWeb, encodeFilmLookWeb } from './filmLookWebEncoder.js';
@@ -40,7 +41,7 @@ export const sweepFilmLookScratch = () => rm(join(PATHS.data, FILM_LOOK_FINISH_S
 
 /** Whether a footage render of `project` gets the finishing pass. */
 export const filmLookFinishNeeded = (project, { shotLooks = false } = {}) => !isFilmLookNeutral(project?.filmLook)
-  || (shotLooks && (project?.scenes || []).some(scene => shotFilmLook(project, scene)));
+  || (shotLooks && (project?.scenes || []).some(scene => scene.textEffect || shotFilmLook(project, scene)));
 
 // Select on output frames, as the document preview does: latest-starting shot
 // wins and gaps/endings use the project look. Consecutive equal looks share a pass.
@@ -397,7 +398,9 @@ export async function applyFilmLookFinish(options) {
 async function finishFilmLookWindow({ project, look: lookInput, path, jobId, signal, onProgress, offsetSec = 0, sourceOffsetSec = offsetSec, sourcePath = path, windowGeometry = null, windowOnly = false, allowWeb = true, workers, useGpu, titleCard = null, titleCardUntilSec = null, label = 'Music-video film look' }) {
   const started = performance.now();
   const look = normalizeFilmLook(lookInput === undefined ? project?.filmLook : lookInput);
-  if ((!look || isFilmLookNeutral(look)) && !windowOnly && !titleCardVisible(normalizeTitleCard(titleCard))) return false;
+  const shotCards = (project?.scenes || []).filter(scene => scene.textEffect)
+    .map(({ textEffect, startSec, endSec }) => shotTextCard(textEffect, startSec, endSec));
+  if (!shotCards.length && (!look || isFilmLookNeutral(look)) && !windowOnly && !titleCardVisible(normalizeTitleCard(titleCard))) return false;
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jobId)) throw new Error('Invalid film look job id');
   const { findFfmpeg, installEncodedVideo, runFfmpegProcess, probeVideoCodecSignature, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
   const { openComposition } = await import('../htmlComposition/browser.js');
@@ -416,7 +419,9 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
   const card = titleCardVisible(given) ? { ...given, steady: true } : null;
   // Loaded only for a pass that draws a card: the runtime embeds the bundled faces.
   const initScripts = [filmLookRuntimeSource(look),
-    ...(card ? [(await import('./titleCardFonts.js')).titleCardRuntime(card, { untilSec: titleCardUntilSec })] : [])];
+    ...(card || shotCards.length
+      ? [(await import('./titleCardFonts.js')).titleCardRuntime(card, { untilSec: titleCardUntilSec, shotCards })]
+      : [])];
   let page;
   try {
     await rm(scratch, { recursive: true, force: true });
@@ -462,7 +467,8 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
     let useWeb = false;
     if (allowWeb && drawPath.gpu && frames >= 240) {
       // The check must see the frames the encoder flattens the card onto, not only frames without it.
-      const checkTimes = card ? titleCardCheckTimes(card, { offsetSec, durationSec, untilSec: titleCardUntilSec }) : [];
+      const cardWindow = { offsetSec, durationSec, untilSec: titleCardUntilSec };
+      const checkTimes = (card ? [card] : shotCards).slice(0, 3).flatMap(title => titleCardCheckTimes(title, cardWindow));
       useWeb = await admitFilmLookWeb(page, contract, scratch, { signal, offsetSec, checkTimes }).catch((error) => {
         signal?.throwIfAborted();
         console.warn(`⚠️ film look: ${label} [${jobId.slice(0, 8)}]: WebCodecs check declined (${error.message})`);

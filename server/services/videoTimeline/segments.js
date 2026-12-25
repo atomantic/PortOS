@@ -35,6 +35,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
 import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
+import { normalizeShotText } from '../../lib/film/shotText.js';
 import { shotGlitchSchema } from '../../lib/film/shotEffectsValidation.js';
 import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
@@ -58,7 +59,8 @@ export const TIMELINE_SCHEMA_VERSION = 2;
 // Wipes are not carried: they stay preview-only (Film shots keep them).
 const segmentFinish = (raw) => {
   const filmLook = normalizeFilmLook(raw?.filmLook);
-  return { ...(filmLook ? { filmLook } : {}), ...(raw?.mirror === true ? { mirror: true } : {}), ...segmentEffects(raw) };
+  const textEffect = normalizeShotText(raw?.textEffect);
+  return { ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}), ...(raw?.mirror === true ? { mirror: true } : {}), ...segmentEffects(raw) };
 };
 
 /** A segment's cut effect, cut glitches and in-shot glitches alone, valid ones only (the render's input). */
@@ -481,15 +483,17 @@ export const segmentDuration = (segment) => (segment.type === 'still'
 export function timelineFinishing(project, resolvedSegments) {
   const finishing = project?.finishing ?? null;
   const stored = project?.segments || [];
-  if (!stored.some((segment) => segment.filmLook)) return finishing;
+  if (!stored.some((segment) => segment.filmLook || segment.textEffect)) return finishing;
   let cursor = 0;
   const scenes = [];
   for (const resolved of resolvedSegments) {
     const startSec = cursor;
     cursor += resolved.duration;
     // `index` points back at the stored segment this resolved entry came from.
-    const filmLook = stored[resolved.index]?.filmLook;
-    if (filmLook && resolved.duration > 0) scenes.push({ startSec, endSec: cursor, filmLook });
+    const { filmLook, textEffect } = stored[resolved.index] ?? {};
+    if ((filmLook || textEffect) && resolved.duration > 0) {
+      scenes.push({ startSec, endSec: cursor, ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
+    }
   }
   return { filmLook: isFilmLookNeutral(finishing?.filmLook) ? null : finishing.filmLook, scenes };
 }

@@ -355,3 +355,52 @@ it('prepares a film longer than ten minutes with its score', async () => {
   const edited = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`).send({ audio: cut.body.audio, expectedUpdatedAt: cut.body.updatedAt });
   expect(edited.status, JSON.stringify(edited.body)).toBe(200);
 });
+
+it('files a credits shot, edits its layout without moving other shots, and cuts it with the opener text', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Station', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const body = 'EXT. PLATFORM\r\n[[SHOT platform 3s]]\r\n[[TAKE platform.png]]\r\nA train departs.';
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const baseFor = ({ drafts, activeDraftVersionId: id }) => ({ id, contentHash: drafts.find(draft => draft.id === id).contentHash });
+  const revision = baseFor(saved);
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  for (const image of ['platform.png', 'credits-one.png', 'credits-two.png']) await writeFile(join(ROOT(), 'images', image), 'fixture');
+  const credits = {
+    durationSec: 6, title: 'Last train [[SHOT fake 12s]]', layout: 'grid', socials: [{ platform: 'instagram', handle: '@rail' }],
+    lines: [{ role: 'Director', name: 'A. Example\nB. Example' }],
+  };
+  const fileCredits = (payload) => request(app).put(`${base}/film/credits-shot`).send(payload);
+  const input = { baseDraft: revision, credits, artworkImageId: 'credits-one.png' };
+  expect((await fileCredits({ ...input, artworkImageId: '../bad.png' })).status).toBe(400);
+  expect((await fileCredits({ ...input, artworkImageId: 'missing.png' })).status).toBe(404);
+  const added = await fileCredits(input);
+  expect(added.status, JSON.stringify(added.body)).toBe(200);
+  expect(added.body.shotId).toBe('credits');
+  expect(added.body.work.activeDraftBody.startsWith(body)).toBe(true);
+  expect((await fileCredits(input)).status).toBe(409);
+  const edited = await fileCredits({
+    baseDraft: baseFor(added.body.work), shotId: added.body.shotId,
+    credits: { ...credits, durationSec: 8 }, artworkImageId: 'credits-two.png',
+  });
+  expect(edited.status).toBe(200);
+  const draft = baseFor(edited.body.work);
+  const { filmScript } = await import('../../lib/film/filmScript.js');
+  const scenes = filmScript(edited.body.work.activeDraftBody).scenes;
+  expect(scenes.map(shot => [shot.sceneId, shot.startSec, shot.endSec])).toEqual([['platform', 0, 3], ['credits', 3, 11]]);
+  expect(scenes[1].creditsCard).toMatchObject({ credits: { ...credits, durationSec: 8 }, artworkImageId: 'credits-two.png' });
+  expect(scenes[1].takes.map(take => take.filename)).toEqual(['credits-two.png', 'credits-one.png']);
+  expect(scenes[1].notes).toEqual([]);
+
+  const textEffect = { text: 'A memory', font: 'mono', position: 'lower-left', entrance: 'type', size: 70, entranceSec: 0.8 };
+  const finish = await request(app).put(`${base}/versions/${draft.id}/finishing`).send({ baseRevision: null, shots: { platform: { textEffect } } });
+  expect(finish.status).toBe(200);
+  expect(finish.body.shots).toEqual({ platform: { textEffect } });
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send({
+    target: 'film', draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: null, finishingRevision: finish.body.revision,
+  });
+  expect(cut.status, JSON.stringify(cut.body)).toBe(201);
+  expect((await getProject(cut.body.id)).segments).toMatchObject([
+    { assetFile: 'platform.png', durationSec: 3, textEffect },
+    { assetFile: 'credits-two.png', durationSec: 8 },
+  ]);
+});
