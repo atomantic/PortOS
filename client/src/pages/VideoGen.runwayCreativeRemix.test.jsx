@@ -172,7 +172,7 @@ describe('VideoGen embedded Runway Creative remix handoff', () => {
     expect(within(creative).getByText('previz.png')).toBeInTheDocument();
 
     // `remix` is stripped from router state while `backend=runway` stays intact.
-    expect(currentLocation.search).toBe('?backend=runway');
+    await waitFor(() => expect(currentLocation.search).toBe('?backend=runway'));
     expect(state.getVideoHistoryItem).not.toHaveBeenCalled();
     expect(screen.queryByText(/no longer in your history/i)).toBeNull();
     expect(state.generateVideo).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('VideoGen embedded Runway Creative remix handoff', () => {
     expect(promptBox).toHaveValue(CLIP_RECORD.prompt);
     expect(within(creative).getByRole('combobox', { name: 'Output' })).toHaveValue('video');
     expect(within(creative).getByRole('combobox', { name: 'Duration' })).toHaveValue('6');
-    expect(currentLocation.search).toBe('?backend=runway');
+    await waitFor(() => expect(currentLocation.search).toBe('?backend=runway'));
 
     // User edits the prompt, then background refreshes fire (VideoGen completion + storage).
     fireEvent.change(promptBox, { target: { value: 'Edited prompt before refresh' } });
@@ -206,7 +206,7 @@ describe('VideoGen embedded Runway Creative remix handoff', () => {
     expect(within(creative).getByRole('combobox', { name: 'Output' })).toHaveValue('image');
     expect(within(creative).getByRole('combobox', { name: 'Model' })).toHaveValue(STILL.id);
     expect(within(creative).getByRole('combobox', { name: 'Aspect ratio' })).toHaveValue('1:1');
-    expect(currentLocation.search).toBe('?backend=runway');
+    await waitFor(() => expect(currentLocation.search).toBe('?backend=runway'));
 
     // Zero VideoGen history lookups with prefixed ids, zero spurious errors, zero renders submitted.
     expect(state.getVideoHistoryItem).not.toHaveBeenCalled();
