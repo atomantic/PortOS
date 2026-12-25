@@ -3,8 +3,8 @@
  *
  * The code gets an OffscreenCanvas in a dedicated worker, so there is no document, window or link to reach: it cannot
  * navigate, open or read anything. The page that makes the worker carries a policy the worker inherits, with no source
- * allowed for connections, imports or nested workers, so the browser refuses every request. `titleCodeProblem` only
- * tells the agent early; this is the boundary. Browser-safe: builds source text, runs nothing.
+ * allowed for connections or outside scripts, so the browser refuses every request. The code can still start a worker
+ * from a blob of its own, which inherits the same policy. `titleCodeProblem` only tells the agent early; this is the boundary. Browser-safe: builds source text, runs nothing.
  */
 import { TITLE_DESIGN_PAINTER_SOURCE, titleDesignExpression } from './titleDesign.js';
 

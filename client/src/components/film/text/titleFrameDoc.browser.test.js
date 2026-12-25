@@ -46,8 +46,11 @@ describe.skipIf(!chrome)('the editor frame of a designed title in a real browser
 
   it('draws the title and reports the code\'s own errors', async () => {
     const page = await open('function render(ctx, env) { ctx.fillStyle = \'#fff\'; ctx.fillRect(0, 0, env.title.length * 100, env.height); }');
-    await expect.poll(async () => (await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 300 } })).equals(
-      await page.screenshot({ clip: { x: 450, y: 0, width: 190, height: 300 } }))).toBe(false);
+    // The bar ends at 13 of 19.2 parts of the width: the left patch turns white, the right one keeps the page's black.
+    const patch = (x) => page.screenshot({ clip: { x, y: 100, width: 100, height: 100 } });
+    const black = await patch(500);
+    await expect.poll(async () => (await patch(100)).equals(black)).toBe(false);
+    expect((await patch(500)).equals(black)).toBe(true);
     expect(await messages(page)).toMatchObject([{ type: 'ready' }]);
     await page.close();
     for (const code of ['function render(ctx, env) { env.title.missing.part; }', 'function render(ctx, env) { env.title; } }']) {
