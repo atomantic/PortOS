@@ -1,6 +1,6 @@
 # AI Providers — harnesses, services, presets
 
-**Models → Providers** (`/ai`) is where PortOS decides how an AI run is composed. A run is five independent choices, and the page is three views over them:
+**Models → Providers** (`/ai/presets`) is where PortOS decides how an AI run is composed. A run is five independent choices, and the page is three views over them:
 
 ```
 Harness  ×  Method  ×  Service  ×  Model  ×  Effort

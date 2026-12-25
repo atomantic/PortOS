@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import { Link } from '../../lib/router/index.js';
+import { PROVIDERS_PAGE_PATH } from '../../../../server/lib/navManifest.js';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
@@ -146,7 +147,7 @@ export default function ProviderFallbacks() {
 
       {!providers.length && (
         <p className="text-sm text-port-text-muted">
-          A step needs an enabled provider. <Link to="/ai" className="text-port-accent hover:underline">Open Providers</Link>
+          A step needs an enabled provider. <Link to={PROVIDERS_PAGE_PATH} className="text-port-accent hover:underline">Open Providers</Link>
         </p>
       )}
 

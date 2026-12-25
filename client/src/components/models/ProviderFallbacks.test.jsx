@@ -52,6 +52,7 @@ describe('ProviderFallbacks', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('No fallback list yet.')).toBeInTheDocument();
     expect(screen.queryByText(/Could not load the fallback list/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Providers' })).toHaveAttribute('href', '/ai/presets');
   });
 
   it('keeps a composed provider, model, and effort on the same row and omits its client key when saving', async () => {

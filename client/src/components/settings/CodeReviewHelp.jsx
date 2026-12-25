@@ -35,11 +35,11 @@ export default function CodeReviewHelp() {
         <p>Standalone / legacy backend is the direct CLI, local runtime, and Copilot list. Those identities do not pick a provider account.</p>
       </Section>
       <Section title="Review access">
-        <p>CLI providers review in the task checkout and may inspect surrounding code using their normal harness capabilities. They are instructed to report findings without applying changes; this is not an enforced sandbox. API providers receive the diff without repository tools. A tool-free transport is not required for code review.</p>
+        <p>CLI providers use the strictest review mode their harness enforces: read-only sandboxes (such as Codex) may inspect surrounding code in the task checkout without writing, no-tool harnesses (such as Claude Code and Grok) review only the diff with tools disabled, and harnesses without an enforced mode run in a throwaway scratch directory with the diff inlined and no forge or cloud credentials (not an OS sandbox). API providers receive the diff without repository tools. A tool-free transport is not required for code review.</p>
         <p>Public claim-comment screening remains a separate, enforced tool-free stage.</p>
       </Section>
       <Section title="Row controls">
-        <p>Optional (~opt) still runs the reviewer, but an inconclusive result does not block the merge. A hard failure still does.</p>
+        <p>Optional (~opt) still runs the reviewer, but an inconclusive result, timeout, or provider/transport failure does not block the merge. An unresolved accepted finding, rejection, failed build or test, or push failure still blocks.</p>
         <p>Max caps review, fix, and re-review rounds. Blank uses the reviewer’s built-in cap. 0 means loop until clean.</p>
         <p>Stop mode, under the tiers, decides whether every reviewer must finish or the loop can stop earlier. It applies when two or more reviewers are configured.</p>
       </Section>

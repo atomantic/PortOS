@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
+import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import { RefreshCw, AlertTriangle, Check, Database, X } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import toast from '../ui/Toast';
@@ -261,7 +262,7 @@ export default function EmbeddingsTab() {
               <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
               <span>
                 No installed embedding models detected on {provider}. Install one in{' '}
-                <Link to="/models/llms?source=recommended" className="underline hover:text-amber-300">LLMs</Link>
+                <Link to="/models/llms?source=recommended" className="underline hover:text-amber-300">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>
                 {' '}(e.g. <code className="text-amber-300">nomic-embed-text</code> on Ollama).
               </span>
             </div>

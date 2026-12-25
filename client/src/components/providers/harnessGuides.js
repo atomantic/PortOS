@@ -3,7 +3,7 @@
  *
  * The local-runtime claims mirror the server's binding table (`server/lib/provider/providerHarnesses.js`)
  * and the service transports in `server/lib/serviceDefinitions.js`: Claude Code needs an Anthropic-wire
- * service (Ollama, SGLang), Codex's local mode covers Ollama and LM Studio, Pi reaches only the providers
+ * service (Ollama, SGLang, Splash, oMLX, Rapid-MLX), Codex's local mode covers Ollama and LM Studio, Pi reaches only the providers
  * it ships, and OpenCode and Hermes take any OpenAI-compatible endpoint. Update both when a binding changes.
  */
 
@@ -13,7 +13,7 @@ export const HARNESS_GUIDES = Object.freeze({
     strengths: [
       'Most mature tool loop: subagents, MCP, hooks and skills.',
       'PortOS passes the effort level on every run.',
-      'Locally it works through Ollama or SGLang, which speak the Anthropic API.',
+      'Locally it works through Ollama, SGLang, Splash, oMLX, or Rapid-MLX, which speak the Anthropic API.',
     ],
     limits: [
       'Large system prompt plus tool definitions: give a local model 64K or more of context.',

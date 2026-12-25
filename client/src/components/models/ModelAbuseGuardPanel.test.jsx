@@ -246,3 +246,9 @@ it('says that the guard status could not be read instead of listing every check 
   expect(screen.queryByText(/of \d checks ready/)).toBeNull();
   expect(screen.queryByRole('button', { name: /Install model-abuse guard/ })).toBeNull();
 });
+
+it('links to Model Library by its current navigation label', async () => {
+  await renderPanel();
+  const link = screen.getByRole('link', { name: 'Model Library' });
+  expect(link).toHaveAttribute('href', '/models/llms?source=recommended');
+});

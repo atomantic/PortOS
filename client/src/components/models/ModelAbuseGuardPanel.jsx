@@ -1,4 +1,5 @@
 import { Link } from '../../lib/router/index.js';
+import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, ShieldCheck } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
@@ -138,7 +139,7 @@ export default function ModelAbuseGuardPanel() {
         <div className="mt-3 space-y-2 text-xs leading-relaxed text-gray-400 max-w-2xl">
           <p>Deterministic checks and a local classifier screen content before isolated, tool-free analysis and server-validated actions. A passing scan does not grant trust, prove attachments safe, or authorize private-record access. Classifiers can miss attacks and flag legitimate security examples.</p>
           <p>This installer uses the pinned Llama Prompt Guard 2 86M model for multilingual detection, scanning overlapping 512-token windows. Screening needs no chat model or cloud account. Status refreshes make no model calls.</p>
-          <p>Private message analysis also needs a local API provider. Install a text model in <Link className="text-port-accent hover:underline" to="/models/llms?source=recommended">LLMs</Link>, then choose its provider below.</p>
+          <p>Private message analysis also needs a local API provider. Install a text model in <Link className="text-port-accent hover:underline" to="/models/llms?source=recommended">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>, then choose its provider below.</p>
         </div>
       </details>
       <div className="space-y-3">
