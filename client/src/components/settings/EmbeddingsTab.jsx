@@ -122,19 +122,24 @@ export default function EmbeddingsTab() {
   const ready = state === 'ready';
   useEffect(() => { if (ready) refreshModels(); }, [ready]);
 
+  // Installed matches only. Known 768-dim names stay in the datalist even when
+  // nothing is installed, so the empty-model warning cannot key off that list.
+  const installedEmbeddingModels = useMemo(() => {
+    if (provider === 'none') return [];
+    return (models[provider] || []).filter((id) => EMBEDDING_HINT_RE.test(id));
+  }, [provider, models]);
+
   const candidateModels = useMemo(() => {
     if (provider === 'none') return [];
-    const installed = models[provider] || [];
-    const filtered = installed.filter((id) => EMBEDDING_HINT_RE.test(id));
     const known = KNOWN_768_DIM[provider] || [];
     // Combine, dedupe, preserve order: filtered installed first, then known not-yet-installed.
     const seen = new Set();
     const out = [];
-    for (const m of [...filtered, ...known]) {
+    for (const m of [...installedEmbeddingModels, ...known]) {
       if (!seen.has(m)) { seen.add(m); out.push(m); }
     }
     return out;
-  }, [provider, models]);
+  }, [provider, installedEmbeddingModels]);
 
   const modelsLoadError = modelsError
     || (backendListErrors[provider] ? new Error(String(backendListErrors[provider])) : null);
@@ -257,7 +262,7 @@ export default function EmbeddingsTab() {
           {modelsLoadError && (
             <ListLoadError what="installed models" error={modelsLoadError} onRetry={refreshModels} retrying={modelsLoading} />
           )}
-          {candidateModels.length === 0 && !modelsLoading && !modelsLoadError && (
+          {installedEmbeddingModels.length === 0 && !modelsLoading && !modelsLoadError && (
             <div className="flex items-start gap-2 text-xs text-port-warning">
               <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
               <span>
