@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { POSITION_INVARIANCE_FAILURE, shiftSourceText } from './lib/positionInvariance.js';
-import { buildManifestFromTimings, MANIFEST_RELATIVE_PATH } from './rebalance-server-shards.js';
+import { buildManifestFromTimings, findGreenMainRunsWithArtifacts, MANIFEST_RELATIVE_PATH } from './rebalance-server-shards.js';
 import {
   DEFAULT_CO_LOCATED_GROUPS, aggregateTimingRuns, formatShardPrediction, overlayTimings, parseVitestLogTimings, rebalanceServerShards,
 } from './lib/serverShardRebalance.js';
@@ -288,5 +288,225 @@ describe('rebalanceServerShards', () => {
     expect(jobs.client).toContain('PORTOS_CI_TIMINGS_FILE:');
     expect(jobs.client).toContain('name: Upload client test timings');
     expect(jobs.client).toContain('name: client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}');
+  });
+});
+
+describe('findGreenMainRunsWithArtifacts', () => {
+  const NOW = Date.parse('2026-12-24T12:00:00Z');
+  const daysAgo = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+
+  it('filters client queries to schedule and workflow_dispatch and never probes push runs', async () => {
+    const requestedPaths = [];
+    const artifactProbes = [];
+    const gh = async ([, path]) => {
+      requestedPaths.push(path);
+      if (path.includes('event=schedule')) {
+        return JSON.stringify({
+          workflow_runs: [
+            { id: 101, event: 'schedule', conclusion: 'success', created_at: daysAgo(1) },
+            // Defensive check: even if a push run appeared, it must not be probed.
+            { id: 102, event: 'push', conclusion: 'success', created_at: daysAgo(2) },
+          ],
+        });
+      }
+      if (path.includes('event=workflow_dispatch')) {
+        return JSON.stringify({
+          workflow_runs: [
+            { id: 201, event: 'workflow_dispatch', conclusion: 'success', created_at: daysAgo(3) },
+          ],
+        });
+      }
+      const runId = Number(/\/runs\/(\d+)\/artifacts/.exec(path)?.[1]);
+      artifactProbes.push(runId);
+      return JSON.stringify({
+        artifacts: [{ name: 'client-test-timings-1of6', expired: false }],
+      });
+    };
+
+    const found = await findGreenMainRunsWithArtifacts('client', 20, { gh, now: NOW });
+    expect(found).toEqual([
+      { runId: 101, artifactCount: 1 },
+      { runId: 201, artifactCount: 1 },
+    ]);
+    expect(requestedPaths.filter((p) => p.includes('/workflows/ci.yml/runs'))).toEqual([
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&event=schedule&per_page=100&page=1',
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&event=workflow_dispatch&per_page=100&page=1',
+    ]);
+    expect(artifactProbes).toEqual([101, 201]);
+  });
+
+  it('orders merged schedule and workflow_dispatch runs newest-first before checking artifacts', async () => {
+    const probed = [];
+    const gh = async ([, path]) => {
+      if (path.includes('event=schedule')) {
+        return JSON.stringify({
+          workflow_runs: [
+            { id: 300, event: 'schedule', conclusion: 'success', created_at: daysAgo(1) },
+            { id: 100, event: 'schedule', conclusion: 'success', created_at: daysAgo(5) },
+          ],
+        });
+      }
+      if (path.includes('event=workflow_dispatch')) {
+        return JSON.stringify({
+          workflow_runs: [
+            { id: 400, event: 'workflow_dispatch', conclusion: 'success', created_at: daysAgo(0.5) },
+            { id: 200, event: 'workflow_dispatch', conclusion: 'success', created_at: daysAgo(3) },
+          ],
+        });
+      }
+      const runId = Number(/\/runs\/(\d+)\/artifacts/.exec(path)?.[1]);
+      probed.push(runId);
+      return JSON.stringify({
+        artifacts: [
+          { name: 'client-test-timings-1of6', expired: false },
+          { name: 'client-test-timings-2of6', expired: false },
+        ],
+      });
+    };
+
+    const found = await findGreenMainRunsWithArtifacts('client', 3, { gh, now: NOW });
+    expect(probed).toEqual([400, 300, 200]);
+    expect(found).toEqual([
+      { runId: 400, artifactCount: 2 },
+      { runId: 300, artifactCount: 2 },
+      { runId: 200, artifactCount: 2 },
+    ]);
+  });
+
+  const parsePage = (path) => Number(new URLSearchParams(path.split('?')[1]).get('page'));
+
+  it('paginates across multiple pages for both server and client and deduplicates run IDs', async () => {
+    const mkPage = (startId, count, event, baseDays) => Array.from({ length: count }, (_, i) => ({
+      id: startId - i,
+      event,
+      conclusion: 'success',
+      created_at: daysAgo(baseDays + i * 0.01),
+    }));
+
+    const serverRunQueries = [];
+    const serverArtifactProbes = [];
+    const serverGh = async ([, path]) => {
+      if (path.includes('/workflows/ci.yml/runs')) {
+        serverRunQueries.push(path);
+        const page = parsePage(path);
+        if (page === 1) return JSON.stringify({ workflow_runs: mkPage(1000, 100, 'push', 1) });
+        if (page === 2) {
+          // Include a duplicate run ID (901) from page 1 to verify deduplication.
+          return JSON.stringify({
+            workflow_runs: [
+              { id: 901, event: 'push', conclusion: 'success', created_at: daysAgo(1.99) },
+              { id: 899, event: 'push', conclusion: 'success', created_at: daysAgo(3) },
+            ],
+          });
+        }
+        return JSON.stringify({ workflow_runs: [] });
+      }
+      const runId = Number(/\/runs\/(\d+)\/artifacts/.exec(path)?.[1]);
+      serverArtifactProbes.push(runId);
+      const hasArtifact = runId === 901 || runId === 899;
+      return JSON.stringify({
+        artifacts: hasArtifact ? [{ name: 'server-test-timings-1of4', expired: false }] : [],
+      });
+    };
+
+    const serverFound = await findGreenMainRunsWithArtifacts('server', 2, { gh: serverGh, now: NOW });
+    expect(serverFound).toEqual([
+      { runId: 901, artifactCount: 1 },
+      { runId: 899, artifactCount: 1 },
+    ]);
+    expect(serverRunQueries).toEqual([
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100&page=1',
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100&page=2',
+    ]);
+    expect(serverArtifactProbes.filter((id) => id === 901)).toHaveLength(1);
+
+    const clientRunQueries = [];
+    const clientGh = async ([, path]) => {
+      if (path.includes('event=schedule')) {
+        clientRunQueries.push(path);
+        const page = parsePage(path);
+        if (page === 1) return JSON.stringify({ workflow_runs: mkPage(2000, 100, 'schedule', 1) });
+        if (page === 2) return JSON.stringify({ workflow_runs: mkPage(1900, 10, 'schedule', 4) });
+        return JSON.stringify({ workflow_runs: [] });
+      }
+      if (path.includes('event=workflow_dispatch')) {
+        clientRunQueries.push(path);
+        return JSON.stringify({ workflow_runs: [] });
+      }
+      const runId = Number(/\/runs\/(\d+)\/artifacts/.exec(path)?.[1]);
+      return JSON.stringify({
+        artifacts: runId === 1900 ? [{ name: 'client-test-timings-1of6', expired: false }] : [],
+      });
+    };
+
+    const clientFound = await findGreenMainRunsWithArtifacts('client', 1, { gh: clientGh, now: NOW });
+    expect(clientFound).toEqual([{ runId: 1900, artifactCount: 1 }]);
+    expect(clientRunQueries).toEqual([
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&event=schedule&per_page=100&page=1',
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&event=workflow_dispatch&per_page=100&page=1',
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&event=schedule&per_page=100&page=2',
+    ]);
+  });
+
+  it('stops paginating and skips artifact probes once runs exceed the 14-day retention window', async () => {
+    const requestedPages = [];
+    const probed = [];
+    const gh = async ([, path]) => {
+      if (path.includes('event=schedule')) {
+        const page = parsePage(path);
+        requestedPages.push(`schedule:${page}`);
+        const pageRuns = Array.from({ length: 100 }, (_, i) => ({
+          id: 5000 - i,
+          event: 'schedule',
+          conclusion: 'success',
+          // First 2 runs are inside 14 days; the rest are older than 14 days.
+          created_at: daysAgo(i < 2 ? 12 + i : 14.5 + i * 0.1),
+        }));
+        return JSON.stringify({ workflow_runs: pageRuns });
+      }
+      if (path.includes('event=workflow_dispatch')) {
+        const page = parsePage(path);
+        requestedPages.push(`workflow_dispatch:${page}`);
+        return JSON.stringify({
+          workflow_runs: [
+            { id: 6000, event: 'workflow_dispatch', conclusion: 'success', created_at: daysAgo(15) },
+          ],
+        });
+      }
+      const runId = Number(/\/runs\/(\d+)\/artifacts/.exec(path)?.[1]);
+      probed.push(runId);
+      return JSON.stringify({
+        artifacts: [{ name: 'client-test-timings-1of6', expired: false }],
+      });
+    };
+
+    const found = await findGreenMainRunsWithArtifacts('client', 20, { gh, now: NOW });
+    expect(found).toEqual([
+      { runId: 5000, artifactCount: 1 },
+      { runId: 4999, artifactCount: 1 },
+    ]);
+    expect(probed).toEqual([5000, 4999]);
+    // Never fetches schedule:2 even though page 1 had 100 runs, because page 1 crossed the 14-day cutoff.
+    expect(requestedPages).toEqual(['schedule:1', 'workflow_dispatch:1']);
+  });
+
+  it('respects the bounded page cap when full pages keep returning non-matching runs', async () => {
+    const pagesFetched = [];
+    const gh = async ([, path]) => {
+      const page = parsePage(path);
+      pagesFetched.push(page);
+      return JSON.stringify({
+        workflow_runs: Array.from({ length: 100 }, (_, i) => ({
+          id: 9000 - page * 100 - i,
+          event: 'push',
+          conclusion: 'failure',
+          created_at: daysAgo(1),
+        })),
+      });
+    };
+
+    const found = await findGreenMainRunsWithArtifacts('server', 5, { gh, now: NOW, maxPages: 3 });
+    expect(found).toEqual([]);
+    expect(pagesFetched).toEqual([1, 2, 3]);
   });
 });
