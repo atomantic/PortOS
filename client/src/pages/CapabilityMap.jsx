@@ -8,6 +8,7 @@ import {
 } from '../components/icons';
 import { getCapabilities, updateSettings } from '../services/apiSystem.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import LoadFailedState from '../components/ui/LoadFailedState';
 import NetworkSetupGuide from '../components/NetworkSetupGuide.jsx';
 import { useSocketResource } from '../hooks/useSocketResource';
 
@@ -45,13 +46,13 @@ function CapabilityRow({ cap, id }) {
     >
       <Icon size={18} className={`${style.color} shrink-0`} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-white truncate">{cap.label}</span>
-          <span className={`text-xs px-1.5 py-0.5 rounded ${style.bg} ${style.color} border ${style.border}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="max-w-full font-semibold text-white truncate">{cap.label}</span>
+          <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${style.bg} ${style.color} border ${style.border}`}>
             {style.label}
           </span>
         </div>
-        <p className="text-sm text-gray-400 truncate">{cap.summary}</p>
+        <p className="text-sm text-gray-400 break-words leading-snug">{cap.summary}</p>
       </div>
       <ChevronRight size={16} className="text-gray-600 group-hover:text-port-accent shrink-0" />
     </Link>
@@ -61,7 +62,7 @@ function CapabilityRow({ cap, id }) {
 function CapabilityMapContent() {
   const [savedPreference, setSavedPreference] = useState(null);
   const [saving, setSaving] = useState(false);
-  const { data, loading, error } = useSocketResource(
+  const { data, loading, error, refetch } = useSocketResource(
     () => getCapabilities({ silent: true }),
     { namespace: 'readiness', events: READINESS_EVENTS, matchesEvent: matchesReadinessEvent },
   );
@@ -79,7 +80,7 @@ function CapabilityMapContent() {
   }
 
   if (!data) {
-    return <div className="p-6 text-gray-400">Capability map unavailable.</div>;
+    return <LoadFailedState title="Capability map unavailable." hint={error?.message} onRetry={refetch} />;
   }
 
   const preference = savedPreference ?? data.networkSetupPreference ?? '';
@@ -108,6 +109,9 @@ function CapabilityMapContent() {
     [optionalSummary.warn, 'degraded'],
     [optionalSummary.unconfigured, 'not set up'],
   ].filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`);
+  const jumpName = problemCounts.length
+    ? `${problemCounts.join(' · ')}. Activating scrolls to the first affected row.`
+    : 'Activating scrolls to the first affected row.';
   const jumpToFirstAffected = () => {
     const el = document.getElementById(`capability-${firstAffected.id}`);
     el?.scrollIntoView?.({ block: 'center' });
@@ -133,7 +137,7 @@ function CapabilityMapContent() {
       <label htmlFor="network-setup-preference" className="block text-sm text-gray-300">Networking preference</label>
       <select id="network-setup-preference" value={preference} disabled={saving}
         onChange={(event) => savePreference(event.target.value)}
-        className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm text-white">
+        className="w-full min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border bg-port-bg p-2 text-base text-white sm:text-sm">
         <option value="" disabled>Choose an option (optional)</option>
         <option value="tailscale">Tailscale — private device access</option>
         <option value="tailcat">Tailcat — bridge instances</option>
@@ -157,7 +161,14 @@ function CapabilityMapContent() {
 
   return (
     <div className="space-y-4">
-      {error && <p role="status" className="text-port-warning">Capability refresh failed. Showing the last available reading.</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="status" className="text-port-warning">Capability refresh failed. Showing the last available reading.</p>
+          <button type="button" onClick={refetch} className="port-btn port-btn-secondary min-h-[44px] pointer-fine:sm:min-h-0 px-3 text-xs">
+            Retry
+          </button>
+        </div>
+      )}
       <div className="flex items-center justify-end gap-3 flex-wrap">
         <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border ${setup.complete ? STATUS_STYLE.ok.border : STATUS_STYLE.warn.border} ${setup.complete ? STATUS_STYLE.ok.color : STATUS_STYLE.warn.color} ${setup.complete ? STATUS_STYLE.ok.bg : STATUS_STYLE.warn.bg}`}>
           {setup.complete ? <CheckCircle size={16} /> : <AlertTriangle size={16} />}
@@ -195,6 +206,8 @@ function CapabilityMapContent() {
           </div>
           {firstAffected ? (
             <button type="button" onClick={jumpToFirstAffected}
+              title="Jump to first capability needing attention"
+              aria-label={jumpName}
               className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ${overallStyle.border} ${overallStyle.color} ${overallStyle.bg}`}>
               <OverallIcon size={15} />
               <span>{problemCounts.join(' · ')}</span>

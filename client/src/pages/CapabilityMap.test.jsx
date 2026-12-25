@@ -3,12 +3,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import { awaitEnabled } from '../test/enabledBarrier.js';
 
-const fixture = vi.hoisted(() => ({ override: null }));
+const fixture = vi.hoisted(() => ({ override: null, absent: false, error: null, refetch: vi.fn() }));
 
 vi.mock('../hooks/useSocketResource', () => ({
   useSocketResource: () => ({
     loading: false,
-    data: fixture.override ?? {
+    error: fixture.error,
+    refetch: fixture.refetch,
+    data: fixture.absent ? null : (fixture.override ?? {
       networkSetupPreference: 'tailscale',
       setup: { total: 1, ready: 0, remaining: 1, complete: false },
       summary: { ok: 0, warn: 2, error: 0, unconfigured: 1, total: 3, overall: 'warn' },
@@ -39,7 +41,7 @@ vi.mock('../hooks/useSocketResource', () => ({
         { id: 'providers', label: 'Providers', settingsPath: '/ai', status: 'error', summary: '1 enabled · 0 ready · 1 needs setup', setupRequired: true, setupComplete: false },
         { id: 'calendar', label: 'Calendar', settingsPath: '/calendar/config', status: 'unconfigured', summary: 'No accounts', setupRequired: false, setupComplete: false },
       ],
-    },
+    }),
   }),
 }));
 
@@ -68,6 +70,11 @@ describe('CapabilityMap setup walkthrough', () => {
     expect(screen.getByText('Subscription CLI')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Optional capabilities' })).toBeInTheDocument();
     expect(screen.getByText('Calendar')).toBeInTheDocument();
+    const summary = screen.getByText('No accounts');
+    expect(summary).toHaveClass('break-words', 'leading-snug');
+    expect(summary).not.toHaveClass('truncate');
+    expect(screen.getByText('Calendar').parentElement).toHaveClass('flex-wrap');
+    expect(screen.getByLabelText('Networking preference')).toHaveClass('min-h-[44px]', 'pointer-fine:sm:min-h-0', 'text-base', 'sm:text-sm');
     expect(screen.getByText('1 not set up')).toBeInTheDocument();
     expect(screen.queryByText('2 degraded')).not.toBeInTheDocument();
   });
@@ -117,11 +124,45 @@ describe('CapabilityMap with setup complete', () => {
       expect(screen.getAllByText('Setup options')).toHaveLength(2);
       expect(screen.getAllByText('Setup options')[0].closest('details')).not.toHaveAttribute('open');
       expect(screen.getByLabelText('Networking preference').closest('details')).not.toHaveAttribute('open');
-      expect(screen.getByRole('button', { name: '1 error · 1 degraded · 1 not set up' })).toBeInTheDocument();
+      const jump = screen.getByRole('button', { name: /1 error · 1 degraded · 1 not set up/ });
+      expect(jump).toHaveAttribute('title', 'Jump to first capability needing attention');
+      expect(jump).toHaveAccessibleName(/Activating scrolls to the first affected row/);
       fireEvent.click(screen.getAllByText('Setup options')[1]);
       expect(screen.getByLabelText('Networking preference').closest('details')).toHaveAttribute('open');
     } finally {
       fixture.override = null;
+    }
+  });
+});
+
+describe('CapabilityMap load failures', () => {
+  it('renders LoadFailedState and retries a failed initial load', () => {
+    fixture.absent = true;
+    fixture.error = new Error('Capabilities unread');
+    fixture.refetch.mockClear();
+    try {
+      render(<MemoryRouter><CapabilityMap /></MemoryRouter>);
+      expect(screen.getByRole('alert')).toHaveTextContent('Capability map unavailable.');
+      expect(screen.getByText('Capabilities unread')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(fixture.refetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fixture.absent = false;
+      fixture.error = null;
+    }
+  });
+
+  it('retries a failed refresh while keeping the last reading', () => {
+    fixture.error = new Error('Refresh failed');
+    fixture.refetch.mockClear();
+    try {
+      render(<MemoryRouter><CapabilityMap /></MemoryRouter>);
+      expect(screen.getByRole('status')).toHaveTextContent('Capability refresh failed. Showing the last available reading.');
+      expect(screen.getByText('Calendar')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(fixture.refetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fixture.error = null;
     }
   });
 });
