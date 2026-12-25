@@ -30,12 +30,12 @@ const normalizeCodeLang = (language) => (language === 'walzer' ? 'synth' : langu
 
 export async function listDawProjects() {
   const store = await prepareDawSessionsBackend();
-  const [tracks, sessions, allIds] = await Promise.all([
+  const [tracks, projects] = await Promise.all([
     listTracks(),
-    store.listSummaries(),
-    store.listIds({ includeDeleted: true }),
+    store.listSummaries({ includeDeleted: true }),
   ]);
-  const known = new Set(allIds);
+  const known = new Set(projects.map(({ id }) => id));
+  const sessions = projects.flatMap(({ deleted, ...summary }) => (deleted ? [] : [summary]));
   const codeByTrack = new Map(listCodeSongs(tracks).map(({ trackId, language }) => [trackId, normalizeCodeLang(language)]));
   const library = tracks.flatMap((track) => {
     if (known.has(stableProjectId(track.id))) return [];

@@ -11,8 +11,14 @@ const store = createLwwRecordFileBackend({
 });
 const write = createFileWriteQueue();
 
-export const { list, listIds, get } = store;
-export const listSummaries = async () => (await store.list()).map(sessionSummary);
+export const { list, get } = store;
+export async function listSummaries({ includeDeleted = false } = {}) {
+  const records = await store.list({ includeDeleted });
+  if (!includeDeleted) return records.map(sessionSummary);
+  return records.map((record) => (
+    record.deleted ? { id: record.id, deleted: true } : { ...sessionSummary(record), deleted: false }
+  ));
+}
 export const create = (input) => write(() => store.create(input));
 export const createIfAbsent = (record) => write(() => store.createIfAbsent(record));
 export const update = (id, patch) => write(() => store.update(id, patch));

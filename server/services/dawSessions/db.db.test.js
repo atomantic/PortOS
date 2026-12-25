@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
+import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
-import { create, get, list, listIds, listSummaries, remove, update } from './db.js';
+import { create, get, list, listSummaries, remove, update } from './db.js';
 import { sessionSummary } from './logic.js';
 
 const health = await checkHealth();
@@ -40,7 +40,7 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
     expect(rows).toEqual([{ action: 'tombstone' }]);
   });
 
-  it('projects byte-equivalent summaries in SQL across edge cases and exposes tombstones via listIds', async () => {
+  it('projects byte-equivalent summaries in SQL across edge cases and exposes tombstones via single-snapshot listSummaries({ includeDeleted: true })', async () => {
     const largeSource = `// ${'x'.repeat(128 * 1024)}\nPbind(\\degree, 0)`;
     const zeroLanes = await create({ title: 'Zero lanes', bpm: 127.5 });
     const repeatedKinds = await create({
@@ -70,11 +70,10 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
     createdIds.push(zeroLanes.id, repeatedKinds.id, linked.id, tombstoned.id);
     await remove(tombstoned.id);
 
-    const [summaries, fullList, liveIds, allIds] = await Promise.all([
+    const [summaries, allSummaries, fullList] = await Promise.all([
       listSummaries(),
+      listSummaries({ includeDeleted: true }),
       list(),
-      listIds(),
-      listIds({ includeDeleted: true }),
     ]);
 
     const testIds = new Set([zeroLanes.id, repeatedKinds.id, linked.id]);
@@ -96,7 +95,50 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
       title: 'Linked session', trackId: 'track-summary-test', laneCount: 1, kinds: ['midi'],
     });
     expect(summaries.some((row) => row.id === tombstoned.id)).toBe(false);
-    expect(liveIds).not.toContain(tombstoned.id);
-    expect(allIds).toContain(tombstoned.id);
+
+    const projectedAllLive = allSummaries
+      .filter((row) => testIds.has(row.id))
+      .map(({ deleted, ...summary }) => {
+        expect(deleted).toBe(false);
+        return summary;
+      });
+    expect(projectedAllLive).toEqual(expected);
+    expect(allSummaries.find((row) => row.id === tombstoned.id)).toEqual({ id: tombstoned.id, deleted: true });
+  });
+
+  it('observes a single coherent MVCC snapshot across concurrent conversion and deletion', async () => {
+    const existing = await create({ title: 'To be deleted', trackId: 'track-pg-del' });
+    createdIds.push(existing.id);
+
+    let notifyMutated;
+    const mutated = new Promise((resolve) => { notifyMutated = resolve; });
+    let releaseCommit;
+    const allowCommit = new Promise((resolve) => { releaseCommit = resolve; });
+
+    let convertedId = null;
+    const writer = withTransaction(async (client) => {
+      const converted = await create({ title: 'Converted in tx', trackId: 'track-pg-convert' }, { client });
+      convertedId = converted.id;
+      createdIds.push(convertedId);
+      await remove(existing.id, { client });
+      notifyMutated();
+      await allowCommit;
+    });
+
+    await mutated;
+    // Before commit: single snapshot sees neither the uncommitted conversion nor the uncommitted deletion.
+    const preCommit = await listSummaries({ includeDeleted: true });
+    expect(preCommit.some((row) => row.id === convertedId)).toBe(false);
+    expect(preCommit.find((row) => row.id === existing.id)).toMatchObject({ id: existing.id, deleted: false });
+
+    releaseCommit();
+    await writer;
+
+    // After commit: single snapshot sees both atomically.
+    const postCommit = await listSummaries({ includeDeleted: true });
+    expect(postCommit.find((row) => row.id === convertedId)).toMatchObject({
+      id: convertedId, title: 'Converted in tx', trackId: 'track-pg-convert', deleted: false,
+    });
+    expect(postCommit.find((row) => row.id === existing.id)).toEqual({ id: existing.id, deleted: true });
   });
 });
