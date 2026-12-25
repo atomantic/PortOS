@@ -43,7 +43,7 @@ describe('imageReadOneShotArgs', () => {
   it('confines Antigravity image reads via session settings, strips widening flags, and keeps --print last', () => {
     const { args, imageRead } = imageReadOneShotArgs(
       cli('antigravity-cli', 'agy'),
-      ['--model', 'gemini-4-neon', '--effort', 'high', '--dangerously-skip-permissions', '--mode', 'auto', '--add-dir', '/example/outside', '--settings', '{"toolPermission":"always-proceed"}', '--sandbox', '--continue', '--print'],
+      ['--model', 'gemini-4-neon', '--effort', 'high', '--dangerously-skip-permissions', '--mode', 'auto', '--add-dir', '/example/outside', '--settings', '{"toolPermission":"always-proceed"}', '--sandbox', '--continue', '--remote-control', '--hub', '--hub-port', '4400', '--print'],
     );
     expect(imageRead).toBe('read-tool');
     expect(args).not.toContain('--dangerously-skip-permissions');
@@ -51,6 +51,9 @@ describe('imageReadOneShotArgs', () => {
     expect(args).not.toContain('--add-dir');
     expect(args).not.toContain('--sandbox');
     expect(args).not.toContain('--continue');
+    expect(args).not.toContain('--remote-control');
+    expect(args).not.toContain('--hub');
+    expect(args).not.toContain('--hub-port');
     expect(args).toContain('--disable-slash-commands');
     expect(args[args.indexOf('--settings') + 1]).toBe(ANTIGRAVITY_IMAGE_READ_SETTINGS);
     const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
