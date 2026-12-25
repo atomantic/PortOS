@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import {
   schedule,
@@ -928,29 +929,45 @@ describe('schedule() lifecycle with fake timers', () => {
   });
 
   it('runs scheduled handlers outside the caller Git mutation lifetime (simple and chained timers)', async () => {
-    const observed = [];
-    await withGitMutationLifetime(async () => {
-      schedule({
-        id: 'git-scope-simple',
-        type: 'once',
-        delayMs: 1000,
-        handler: () => { observed.push(['simple', currentGitMutationLifetime()]); },
-      });
-      schedule({
-        id: 'git-scope-chained',
-        type: 'once',
-        delayMs: 2147483647 + 1000,
-        handler: () => { observed.push(['chained', currentGitMutationLifetime()]); },
-      });
+    // Vitest's fake clock runs timer callbacks in the advanceTimers context
+    // instead of the arming context. Bind each setTimeout callback with the
+    // AsyncLocalStorage snapshot active when it is armed, matching Node's real timer behavior.
+    const fakeSetTimeout = globalThis.setTimeout;
+    const timeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, delay, ...args) => {
+      const bound = AsyncLocalStorage.snapshot();
+      return fakeSetTimeout(() => bound(fn, ...args), delay);
     });
 
-    await vi.advanceTimersByTimeAsync(1000);
-    await vi.advanceTimersByTimeAsync(2147483647);
+    try {
+      const observed = [];
+      let rawObserved;
+      await withGitMutationLifetime(async () => {
+        setTimeout(() => { rawObserved = currentGitMutationLifetime(); }, 500);
+        schedule({
+          id: 'git-scope-simple',
+          type: 'once',
+          delayMs: 1000,
+          handler: () => { observed.push(['simple', currentGitMutationLifetime()]); },
+        });
+        schedule({
+          id: 'git-scope-chained',
+          type: 'once',
+          delayMs: 2147483647 + 1000,
+          handler: () => { observed.push(['chained', currentGitMutationLifetime()]); },
+        });
+      });
 
-    expect(observed).toEqual([
-      ['simple', undefined],
-      ['chained', undefined],
-    ]);
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2147483647);
+
+      expect(rawObserved?.closed).toBe(true);
+      expect(observed).toStrictEqual([
+        ['simple', undefined],
+        ['chained', undefined],
+      ]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 });
 

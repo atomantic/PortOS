@@ -104,7 +104,9 @@ it('leaves a triggering Git mutation lifetime before re-arming scheduled jobs', 
   });
   await setImmediate();
 
-  expect(observed).toEqual({
+  expect(registerSingleJobSchedule).toHaveBeenCalledTimes(1);
+  expect(handleJobSpawnFailed).toHaveBeenCalledTimes(1);
+  expect(observed).toStrictEqual({
     'job:spawned': undefined,
     'job:spawn-failed': undefined,
   });

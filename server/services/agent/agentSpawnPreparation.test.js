@@ -313,9 +313,14 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
       await context.blockAndBail({ reason: 'bind refused', category: 'worktree-failed' });
     });
 
-    expect(observed.completeAgentRun).toBeUndefined();
-    expect(observed.completeAgent).toBeUndefined();
-    expect(observed.cleanupOnError).toBe(outerStore);
+    expect(completeAgentRun).toHaveBeenCalledTimes(1);
+    expect(completeAgent).toHaveBeenCalledTimes(1);
+    expect(context.cleanupOnError).toHaveBeenCalledTimes(1);
+    expect(observed).toStrictEqual({
+      completeAgentRun: undefined,
+      completeAgent: undefined,
+      cleanupOnError: outerStore,
+    });
   });
 });
 
