@@ -168,15 +168,16 @@ export default function Review() {
     });
   };
 
+  const reviewReturnTo = actionId
+    ? `/review/${encodeURIComponent(actionId)}?view=${actionView}`
+    : `/review?view=${actionView}`;
+
   const handleQueueDrill = (item) => {
     if (!item.drillTo) return;
     const externalUrl = safeExternalHttpUrl(item.drillTo);
     if (externalUrl) window.open(externalUrl, '_blank', 'noopener,noreferrer');
     else {
-      const returnTo = actionId
-        ? `/review/${encodeURIComponent(actionId)}?view=${actionView}`
-        : `/review?view=${actionView}`;
-      navigate(appendPostReturnPath(normalizeBrainScanReportPath(item.drillTo), returnTo));
+      navigate(appendPostReturnPath(normalizeBrainScanReportPath(item.drillTo), reviewReturnTo));
     }
   };
 
@@ -334,6 +335,7 @@ export default function Review() {
                         harnessWarningDays={harnessWarningDays}
                         onHarnessWarningDays={saveHarnessWarningDays}
                         actionLink={`/review/${encodeURIComponent(item.id)}?view=${actionView}`}
+                        returnTo={reviewReturnTo}
                         detailOpen={item.id === actionId}
                         resolving={resolvingQueueIds.has(item.id)}
                       />

@@ -151,10 +151,10 @@ describe('canonical action previews', () => {
     ]);
     const moreOptions = screen.getAllByRole('link', { name: 'More options', hidden: true });
     expect(moreOptions.map((link) => link.getAttribute('href'))).toEqual([
-      '/post/launcher?from=dashboard',
-      '/post/launcher?from=dashboard',
-      '/post/launcher?from=dashboard',
-      '/post/launcher?from=review',
+      '/post/launcher?from=dashboard&returnTo=%2F',
+      '/post/launcher?from=dashboard&returnTo=%2F',
+      '/post/launcher?from=dashboard&returnTo=%2F',
+      '/post/launcher?from=review&returnTo=%2F',
     ]);
     expect(mock.reportPostFunnelStep.mock.calls).toEqual([
       ['shown', 'dashboard'],

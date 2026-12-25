@@ -97,7 +97,7 @@ export default function DailyPostWidget() {
           </span>
         ) : (
           // Above the stretched link, and tall without making the header row taller.
-          <span className="relative z-10 -my-3 -mr-2 ml-auto"><PostMoreOptionsLink from="dashboard" /></span>
+          <span className="relative z-10 -my-3 -mr-2 ml-auto"><PostMoreOptionsLink from="dashboard" returnTo="/" /></span>
         )}
       </div>
 

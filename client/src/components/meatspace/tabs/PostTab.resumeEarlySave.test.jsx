@@ -29,11 +29,13 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
     goals: {},
   }),
   getPostSessions: async () => [],
+  getPostSession: async (id) => ({ id, date: '2026-12-25', score: 92, tasks: [] }),
   getPostStats: async () => ({ currentStreak: 0 }),
   getPostReviewReps: async () => ({ reps: [] }),
   getPostRecommendations: async () => ({ recommendations: [] }),
   getMemoryItems: async () => [],
-  getLearnDecks: async () => [],
+  getLearnDecks: async () => [{ id: 'deck-1', title: 'Capital Cities', cardCount: 2, dueCount: 2, learnedCount: 0 }],
+  getStarterDecks: async () => [],
   getPostCognitiveProgress: async () => ({}),
   getMorseProgress: async () => ({ settings: { wpm: 18, farnsworthWpm: 12 } }),
   getPostProgress: async () => ({ series: { byDay: [] } }),
@@ -46,6 +48,8 @@ const PostTab = (await import('./PostTab')).default;
 await Promise.all([
   import('../post/DrillTransition'),
   import('../post/PostSessionResults'),
+  import('../post/PostSessionDetail'),
+  import('../post/LearnCards'),
 ]);
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -58,16 +62,19 @@ function PostShell() {
     <>
       <button type="button" onClick={() => navigate('/post/launcher')}>Go to launcher</button>
       <button type="button" onClick={() => navigate('/post/launcher?start=one')}>Open one-drill link</button>
+      <button type="button" onClick={() => navigate('/post/learn')}>Go to learn</button>
       <PostTab tab={tab} subtab={subtab} />
       <div data-testid="loc">{pathname}{search}</div>
     </>
   );
 }
 
-async function openLauncher() {
+async function openLauncher(initialEntry = '/post/launcher') {
   render(
-    <MemoryRouter initialEntries={['/post/launcher']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
+        <Route path="/" element={<div data-testid="loc">/</div>} />
+        <Route path="/review" element={<div data-testid="loc">/review</div>} />
         <Route path="/post/:tab" element={<PostShell />} />
         <Route path="/post/:tab/:subtab" element={<PostShell />} />
       </Routes>
@@ -101,7 +108,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Finish & save completed drills' })).toBeInTheDocument());
 
-    const snapshotBeforeNav = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    const snapshotBeforeNav = JSON.parse(localStorage.getItem('post.activeRun'));
     expect(snapshotBeforeNav.drillResults).toHaveLength(1);
 
     // Navigate back to the launcher.
@@ -116,14 +123,14 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
     expect(screen.getByRole('button', { name: 'Finish & save completed drills' })).toBeInTheDocument();
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).runStartedAt).toBe(snapshotBeforeNav.runStartedAt);
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).runStartedAt).toBe(snapshotBeforeNav.runStartedAt);
 
-    // Navigate back to launcher and discard: clears sessionStorage snapshot.
+    // Navigate back to launcher and discard: clears localStorage snapshot.
     fireEvent.click(screen.getByRole('button', { name: 'Go to launcher' }));
     await waitFor(() => expect(screen.getByRole('region', { name: 'In-progress session' })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'In-progress session' })).toBeNull());
-    expect(sessionStorage.getItem('post.activeRun')).toBeNull();
+    expect(localStorage.getItem('post.activeRun')).toBeNull();
   });
 
   it('finishes early from DrillTransition, opens PostSessionResults, and auto-saves the completed drills', async () => {
@@ -185,7 +192,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     expect(banner.textContent).toMatch(/Loading next drill/);
     expect(banner.textContent).toMatch(/1 of 2 drills completed/);
     expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).drillResults).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).drillResults).toHaveLength(1);
 
     // Resolve drill 2 generation while still on the launcher, cancel overwrite, and resume.
     await act(async () => { resolveNextDrill(); });
@@ -199,7 +206,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
     expect(screen.getByText('2^5')).toBeInTheDocument();
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).drillResults).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).drillResults).toHaveLength(1);
   });
 
   it('distinguishes a pending save and holds ?start=one until confirmed or the save finishes', async () => {
@@ -235,5 +242,165 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     await act(async () => { resolveSave(); });
     await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?start=one'));
+  });
+
+  it('preserves validated returnTo from launcher start through run and saved summary, and honors it on training completion', async () => {
+    api.submitTrainingRun.mockResolvedValue({ id: 'train-1', attempts: [{ id: 'a1', drillType: 'multiplication' }] });
+    await openLauncher('/post/launcher?from=dashboard&returnTo=%2F');
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?returnTo=%2F'));
+
+    // Scored run started from launcher preserves returnTo on /post/session/run and /post/session/:id.
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?returnTo=%2F'));
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish & save completed drills' }));
+    await waitFor(() => expect(api.submitPostSession).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/saved-early?returnTo=%2F'));
+    expect(await screen.findByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
+  });
+
+  it('navigates training runs directly to validated returnTo on save', async () => {
+    api.submitTrainingRun.mockResolvedValue({ id: 'train-return', attempts: [{ id: 'a1', drillType: 'multiplication' }] });
+    await openLauncher('/post/launcher?from=review&returnTo=%2Freview');
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?returnTo=%2Freview'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full Training' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?returnTo=%2Freview'));
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish and save' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/review'));
+  });
+
+  it('routes Learn Cards practice clicks during an active run to the launcher overwrite banner and returns to /post/learn after save', async () => {
+    api.generatePostDrill.mockImplementation(async (type, config) => {
+      if (type === 'learn-cards') {
+        return {
+          type: 'learn-cards',
+          selfPaced: true,
+          config,
+          questions: [{ prompt: 'France?', expected: 'Paris', cardId: 'c1' }],
+        };
+      }
+      return {
+        type,
+        config,
+        questions: [
+          { prompt: '6 × 7', expected: 42 },
+          { prompt: '8 × 9', expected: 72 },
+        ],
+      };
+    });
+    api.submitTrainingRun.mockResolvedValue({
+      id: 'learn-train-1',
+      attempts: [{ id: 'a1', drillType: 'learn-cards' }],
+    });
+
+    await openLauncher();
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
+
+    // Leave mid-drill to Learn Cards and click Practice while the scored run is active.
+    fireEvent.click(screen.getByRole('button', { name: 'Go to learn' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/learn'));
+
+    const practiceBtn = await screen.findByRole('button', { name: /Practice 2 cards/i });
+    fireEvent.click(practiceBtn);
+
+    // Lands on launcher with overwrite confirmation banner pre-populated for the Learn Cards run.
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher'));
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+
+    // Confirming Replace & start launches the Learn Cards run.
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
+    expect(await screen.findByText('France?')).toBeInTheDocument();
+
+    // Complete and finish the Learn Cards training run -> returns to /post/learn.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Paris' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/learn'));
+  });
+
+  it('enables Finish and save during drill 1 after one answer and pads remaining questions as unanswered', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 3, timeLimitSec: 60 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '8 × 9', expected: 72 },
+        { prompt: '9 × 9', expected: 81 },
+      ],
+    });
+
+    await openLauncher();
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Finish and save' })).toBeNull();
+
+    // Answer question 1 -> Finish and save appears on question 2.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(await screen.findByText('8 × 9')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
+    await waitFor(() => expect(api.submitPostSession).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    const savedQuestions = api.submitPostSession.mock.calls[0][0].tasks[0].questions;
+    expect(savedQuestions).toHaveLength(3);
+    expect(savedQuestions[0]).toMatchObject({ prompt: '6 × 7', answered: 42, correct: true });
+    expect(savedQuestions.slice(1)).toEqual([
+      { prompt: '8 × 9', expected: 72, answered: null, correct: false, responseMs: 0 },
+      { prompt: '9 × 9', expected: 81, answered: null, correct: false, responseMs: 0 },
+    ]);
+    expect(await screen.findByText('Saved to history')).toBeInTheDocument();
+  });
+
+  it('prevents a stale idle tab from silently replacing a newer live run written in another tab', async () => {
+    await openLauncher();
+
+    // Simulate another open tab starting a live run after this tab mounted idle.
+    const foreignRun = {
+      runId: 'foreign-tab-run-1',
+      state: 'drilling',
+      drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+      currentDrillIndex: 0,
+      currentDrill: {
+        type: 'multiplication',
+        config: { count: 2 },
+        timeLimitSec: 60,
+        questions: [{ prompt: '7 × 8', expected: 56 }, { prompt: '8 × 8', expected: 64 }],
+      },
+      currentQuestionIndex: 0,
+      answers: [],
+      drillResults: [],
+      sessionScore: 0,
+      isTraining: false,
+      conditions: {},
+      savedAt: Date.now(),
+    };
+    localStorage.setItem('post.activeRun', JSON.stringify(foreignRun));
+
+    // Clicking Full Test in the stale tab must surface the overwrite banner instead of overwriting.
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).runId).toBe('foreign-tab-run-1');
+
+    // Explicit overwrite proceeds and replaces the snapshot.
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).runId).not.toBe('foreign-tab-run-1');
   });
 });

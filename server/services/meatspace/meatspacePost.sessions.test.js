@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
-import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps } from './meatspacePost.js';
+import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps, deriveTaskCompletion } from './meatspacePost.js';
 import { resolveDrillConfig } from './meatspacePostAdaptive.js';
 import { generateCognitiveDrill } from './meatspacePostCognitive.js';
 
@@ -524,5 +524,51 @@ describe('cognitive generators honor the shared pair contract (#9460)', () => {
       .toMatchObject({ startLength: 4, maxLength: 6 });
     expect(generateCognitiveDrill('reaction-time', { minDelayMs: 500, maxDelayMs: 900 }).config)
       .toMatchObject({ minDelayMs: 500, maxDelayMs: 900 });
+  });
+});
+
+describe('submitPostSession — partial early-finished drill completion', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    let sessionsStore = { sessions: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-sessions')) return Promise.resolve(sessionsStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      if (String(path).includes('post-sessions')) sessionsStore = data;
+      return Promise.resolve(undefined);
+    });
+  });
+
+  it('persists 1/8 completion (0.125) rather than 100% when an early-finished drill pads unanswered placeholders', async () => {
+    const saved = await submitPostSession({
+      id: '22222222-2222-4222-8222-222222222222',
+      cadence: 'daily',
+      modules: ['mental-math'],
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        config: { count: 8 },
+        totalMs: 4000,
+        questions: [
+          { prompt: '6 x 7', expected: 42, answered: 42, correct: true, responseMs: 1200 },
+          { prompt: '8 x 9', expected: 72, answered: null, correct: false, responseMs: 0 },
+          { prompt: '5 x 5', expected: 25, answered: null, correct: false, responseMs: 0 },
+          { prompt: '4 x 8', expected: 32, answered: null, correct: false, responseMs: 0 },
+          { prompt: '7 x 7', expected: 49, answered: null, correct: false, responseMs: 0 },
+          { prompt: '9 x 6', expected: 54, answered: null, correct: false, responseMs: 0 },
+          { prompt: '3 x 9', expected: 27, answered: null, correct: false, responseMs: 0 },
+          { prompt: '8 x 8', expected: 64, answered: null, correct: false, responseMs: 0 },
+        ],
+      }],
+    });
+
+    const [task] = saved.tasks;
+    expect(task.answeredCount).toBe(1);
+    expect(task.totalCount).toBe(8);
+    expect(task.accuracy).toBe(1);
+    expect(task.completion).toBeCloseTo(1 / 8, 5);
+    expect(deriveTaskCompletion(task)).toBeCloseTo(1 / 8, 5);
   });
 });

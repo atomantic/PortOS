@@ -12,7 +12,7 @@ import {
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
-import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../../lib/safeStorage.js';
+import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
 import { isRecallMatch } from '../../../../../server/lib/post/postMemoryText.js';
@@ -22,15 +22,17 @@ import {
   WORDPLAY_LLM_DRILL_TYPES, LLM_TRAINING_CORRECT_THRESHOLD, appliedNumeracyAnswerCorrect,
 } from './constants';
 
-// sessionStorage key for the single in-progress run. Single-user tool → one
-// active run at a time, so a single key is enough. Restored on refresh so a
-// mid-drill reload resumes the same drill queue + completed results, and a
-// reload on the completed-but-unsaved results screen keeps the results.
+// localStorage key for the single in-progress run. Single-user tool → one
+// active run at a time, so a single key is enough. Restored across reloads
+// and tab closes within 24 hours so an interrupted run resumes cleanly.
 const RUN_STORAGE_KEY = 'post.activeRun';
+const RUN_STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
 // Only an active or completed-unsaved run is worth resuming. A run that was
 // still generating a drill (`loading`) lost its in-flight request to the
 // reload, and an `idle`/`saved` run has nothing live to restore.
 const RESTORABLE_STATES = new Set(['drilling', 'between-drills', 'complete']);
+// Sentinel representing a legacy persisted snapshot that predates `runId`.
+const LEGACY_UNIDENTIFIED_RUN = Symbol('legacy-unidentified-run');
 // How late the end of a timed drill can be noticed while someone is still there.
 const LAPSE_GRACE_MS = 5000;
 
@@ -39,22 +41,60 @@ const LAPSE_GRACE_MS = 5000;
 // which is exactly what `uuidv4` guarantees.
 const newRunId = () => uuidv4();
 
-function loadRunSnapshot() {
+function clearRunSnapshot() {
+  safeRemoveStorage(RUN_STORAGE_KEY);
+}
+
+function readRawRunSnapshot() {
   // Missing, inaccessible (Safari private mode) and corrupt all collapse to the
   // fallback here, which the checks below already treat as "start fresh".
-  const snap = safeReadJsonSession(RUN_STORAGE_KEY, null);
+  const snap = safeReadJsonStorage(RUN_STORAGE_KEY, null);
   if (!snap || typeof snap !== 'object') return null;
-  if (snap.state === 'saving') {
-    // Both scored and training saves use stable client run/attempt ids, so an
-    // interrupted request can safely return to the results screen and retry.
-    snap.state = 'complete';
+  if (snap.savedAt != null) {
+    const savedAtMs = typeof snap.savedAt === 'number'
+      ? snap.savedAt
+      : (typeof snap.savedAt === 'string' ? Date.parse(snap.savedAt) : NaN);
+    if (!Number.isFinite(savedAtMs) || Date.now() - savedAtMs > RUN_STORAGE_TTL_MS) {
+      clearRunSnapshot();
+      return null;
+    }
   }
-  if (!RESTORABLE_STATES.has(snap.state)) return null;
   return snap;
 }
 
-function clearRunSnapshot() {
-  safeRemoveSession(RUN_STORAGE_KEY);
+function isLiveRunSnapshot(snap) {
+  return Boolean(snap && typeof snap === 'object' && (RESTORABLE_STATES.has(snap.state) || snap.state === 'saving'));
+}
+
+function isDifferentLiveRun(stored, ownerRunId) {
+  if (!isLiveRunSnapshot(stored)) return false;
+  if (stored.runId) return stored.runId !== ownerRunId;
+  return ownerRunId !== LEGACY_UNIDENTIFIED_RUN;
+}
+
+function clearRunSnapshotIfOwned(ownerRunId) {
+  if (!ownerRunId) return false;
+  const stored = safeReadJsonStorage(RUN_STORAGE_KEY, null);
+  if (!stored || typeof stored !== 'object') return false;
+  if (stored.runId) {
+    if (stored.runId !== ownerRunId) return false;
+  } else if (ownerRunId !== LEGACY_UNIDENTIFIED_RUN) {
+    return false;
+  }
+  clearRunSnapshot();
+  return true;
+}
+
+function loadRunSnapshot() {
+  const snap = readRawRunSnapshot();
+  if (!snap) return null;
+  if (snap.state === 'saving') {
+    // Both scored and training saves use stable client run/attempt ids, so an
+    // interrupted request can safely return to the results screen and retry.
+    return { ...snap, state: 'complete' };
+  }
+  if (!RESTORABLE_STATES.has(snap.state)) return null;
+  return snap;
 }
 
 function computeSessionScoreFromResults(results) {
@@ -158,6 +198,22 @@ function countFillBlankAnswers(answers = []) {
   };
 }
 
+function buildUnansweredQuestions(drill, startIndex) {
+  return (drill?.questions || []).slice(startIndex).map(q => {
+    const hasFillBlankAnswers = Array.isArray(q.answers) && q.answers.length > 0;
+    const answered = hasFillBlankAnswers ? buildFillBlankAnswerEntries(q, null) : null;
+    return {
+      prompt: q.prompt,
+      expected: q.answerDisplay || q.expected,
+      answered,
+      correct: false,
+      responseMs: 0,
+      ...(q.method ? { method: q.method } : {}),
+      ...questionAttribution(q),
+    };
+  });
+}
+
 function isStaleComposedMemoryError(drillSpec, err) {
   return Boolean(
     drillSpec?.config?.dueOnly
@@ -247,16 +303,23 @@ export function usePostSession() {
   const finishDrillRef = useRef(null);
   // Monotonic per-run token incremented on every startSession/reset so an
   // in-flight async save or drill request from an earlier run never mutates
-  // a newer run's state, score, or live sessionStorage snapshot.
+  // a newer run's state, score, or live localStorage snapshot.
   const runGenerationRef = useRef(0);
+  const ownedRunIdRef = useRef(restored ? (restored.runId ?? LEGACY_UNIDENTIFIED_RUN) : null);
+  const authorizedOverwriteRunIdRef = useRef(null);
+  const skipNextPersistRef = useRef(false);
   const isCurrentRun = useCallback((generation) => runGenerationRef.current === generation, []);
 
-  // Persist the live run to sessionStorage on every meaningful change; clear it
-  // once idle/saved (nothing live to resume). Kept minimal — only the fields
-  // needed to rebuild the runner and results screen after a reload.
+  // Persist the live run to localStorage on every meaningful change; clear it
+  // once idle/saved only when this owner still owns the stored runId.
   useEffect(() => {
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     if (state === STATES.IDLE || state === STATES.SAVED) {
-      clearRunSnapshot();
+      clearRunSnapshotIfOwned(ownedRunIdRef.current);
+      ownedRunIdRef.current = null;
       return;
     }
     // While a drill is generating (initial start, next drill, or LLM scoring),
@@ -266,12 +329,21 @@ export function usePostSession() {
     // refresh during generation. Keeping the last good snapshot lets a refresh
     // resume at the between-drills screen instead of dropping the whole run.
     if (state === STATES.LOADING) return;
+    const ownerRunId = runId || ownedRunIdRef.current;
+    const canOverwrite = Boolean(runId && authorizedOverwriteRunIdRef.current === runId);
+    if (canOverwrite) {
+      authorizedOverwriteRunIdRef.current = null;
+    } else {
+      const stored = readRawRunSnapshot();
+      if (isDifferentLiveRun(stored, ownerRunId)) return;
+    }
     // Best-effort: this effect fires on every drill-state change, and a private-mode
     // QuotaExceededError here used to take the whole training run down (#5689).
-    safeWriteJsonSession(RUN_STORAGE_KEY, {
+    safeWriteJsonStorage(RUN_STORAGE_KEY, {
       runId, state, drills, currentDrillIndex, currentDrill, currentQuestionIndex,
       answers, drillResults, sessionScore, isTraining, conditions, legacyTags, sessionPlan,
       benchmark, lapsed,
+      savedAt: Date.now(),
       // Persist the timing anchors (mutated synchronously on each question/drill
       // transition, just before the state change that fires this effect) so a
       // refresh resumes the clock instead of restarting it.
@@ -282,13 +354,55 @@ export function usePostSession() {
     });
   }, [runId, state, drills, currentDrillIndex, currentDrill, currentQuestionIndex, answers, drillResults, sessionScore, isTraining, conditions, legacyTags, sessionPlan, benchmark, lapsed]);
 
-  const startSession = useCallback(async ({ drills: drillConfigs, training = false, conditions: sessionConditions = {}, plan = null, benchmark: benchmarkMetadata = null } = {}) => {
+  const syncFromStorage = useCallback(() => {
+    const snap = loadRunSnapshot();
+    if (!snap || !isDifferentLiveRun(snap, ownedRunIdRef.current)) return false;
+    skipNextPersistRef.current = true;
+    ownedRunIdRef.current = snap.runId ?? LEGACY_UNIDENTIFIED_RUN;
+    authorizedOverwriteRunIdRef.current = null;
+    runGenerationRef.current += 1;
+    setState(snap.state);
+    setDrills(snap.drills ?? []);
+    setCurrentDrillIndex(snap.currentDrillIndex ?? 0);
+    setCurrentDrill(snap.currentDrill ?? null);
+    setCurrentQuestionIndex(snap.currentQuestionIndex ?? 0);
+    setAnswers(snap.answers ?? []);
+    setDrillResults(snap.drillResults ?? []);
+    setSessionScore(snap.sessionScore ?? 0);
+    setSavedSession(null);
+    setIsTraining(snap.isTraining ?? false);
+    setRunId(snap.runId ?? null);
+    setConditions(snap.conditions ?? {});
+    setLegacyTags(snap.legacyTags ?? (snap.tags && !snap.conditions ? snap.tags : null));
+    setSessionPlan(snap.sessionPlan ?? null);
+    setBenchmark(snap.benchmark ?? null);
+    setLapsed(snap.lapsed ?? false);
+    setDrillError(null);
+    setLastAnswer(
+      snap.state === STATES.DRILLING && snap.answers?.length > snap.currentQuestionIndex
+        ? snap.answers.at(-1)
+        : null
+    );
+    questionStartRef.current = snap.questionStartedAt ?? Date.now();
+    drillStartRef.current = snap.drillStartedAt ?? Date.now();
+    runStartedAtRef.current = snap.runStartedAt ?? null;
+    runCompletedAtRef.current = snap.runCompletedAt ?? null;
+    return true;
+  }, []);
+
+  const startSession = useCallback(async ({ drills: drillConfigs, training = false, conditions: sessionConditions = {}, plan = null, benchmark: benchmarkMetadata = null, overwrite = false } = {}) => {
     // drills: [{ type, config, timeLimitSec }]
     if (!drillConfigs?.length) {
       toast.error('No drills configured');
       return;
     }
+    const previousOwnedRunId = ownedRunIdRef.current;
+    const existingStored = readRawRunSnapshot();
+    if (!overwrite && isDifferentLiveRun(existingStored, previousOwnedRunId)) {
+      return null;
+    }
     const generation = ++runGenerationRef.current;
+    const nextRunId = newRunId();
     setState(STATES.LOADING);
     // A training run never carries benchmark metadata.
     const effectiveBenchmark = training ? null : benchmarkMetadata || null;
@@ -305,7 +419,7 @@ export function usePostSession() {
     runCompletedAtRef.current = null;
     // New run → new client-side id (also the future /post/session/:id) and the
     // conditions to submit, so both survive a mid-run refresh via the snapshot.
-    setRunId(newRunId());
+    setRunId(nextRunId);
     setConditions(sessionConditions || {});
     // A fresh run never inherits a PRIOR (possibly abandoned) run's legacy
     // tags — those belong only to the resumed run they were restored with.
@@ -339,6 +453,13 @@ export function usePostSession() {
         continue;
       }
       if (!drill) return null;
+      const latestStored = readRawRunSnapshot();
+      if (!overwrite && isDifferentLiveRun(latestStored, previousOwnedRunId)) {
+        setState(STATES.IDLE);
+        return null;
+      }
+      ownedRunIdRef.current = nextRunId;
+      authorizedOverwriteRunIdRef.current = nextRunId;
       setDrills(activeDrills);
       setCurrentDrill({ ...drill, timeLimitSec: first.timeLimitSec });
       setCurrentQuestionIndex(0);
@@ -354,14 +475,14 @@ export function usePostSession() {
     return null;
   }, []);
 
-  const finishDrill = useCallback((finalAnswers) => {
+  const buildDrillResult = useCallback((drill, finalAnswers) => {
     const totalMs = Date.now() - drillStartRef.current;
-    const timeLimitMs = (currentDrill?.timeLimitSec || 120) * 1000;
+    const timeLimitMs = (drill?.timeLimitSec || 120) * 1000;
 
     // Compute score. Multi-blank recall earns one unit per generated blank;
     // question-level correctness remains an all-blanks pass/fail flag for
     // review display and legacy readers.
-    const isFillBlank = currentDrill.type === 'memory-fill-blank';
+    const isFillBlank = drill.type === 'memory-fill-blank';
     const scored = isFillBlank
       ? countFillBlankAnswers(finalAnswers)
       : { correct: finalAnswers.filter(a => a.correct).length, total: finalAnswers.length };
@@ -371,27 +492,30 @@ export function usePostSession() {
     const totalResponseMs = answered.reduce((sum, a) => sum + a.responseMs, 0);
     const avgResponseMs = answered.length > 0 ? totalResponseMs / answered.length : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
-    const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
+    const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
     // Learn is untimed recall, so its score is the share recalled (as the server scores it).
     const score = isLearnDrill
       ? Math.round(correctRatio * 100)
       : Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
 
-    const isMemoryDrill = MEMORY_DRILL_TYPES.includes(currentDrill.type);
-    const result = {
+    const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
+    return {
       id: newRunId(),
       module: isMemoryDrill ? 'memory' : isLearnDrill ? 'learn' : 'mental-math',
-      type: currentDrill.type,
-      config: currentDrill.config,
+      type: drill.type,
+      config: drill.config,
       questions: finalAnswers,
       // Memory drills: carry the drilled item's id through to session submit so
       // the server can map this review back to it and advance its
       // spaced-repetition schedule (mirrors the MemoryBuilder practice flow).
-      ...(isMemoryDrill && currentDrill.memoryItemId ? { memoryItemId: currentDrill.memoryItemId } : {}),
+      ...(isMemoryDrill && drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
       score,
       totalMs
     };
+  }, []);
 
+  const finishDrill = useCallback((finalAnswers) => {
+    const result = buildDrillResult(currentDrill, finalAnswers);
     const newResults = [...drillResults, result];
     setDrillResults(newResults);
 
@@ -402,7 +526,7 @@ export function usePostSession() {
       setSessionScore(computeSessionScoreFromResults(newResults));
       setState(STATES.COMPLETE);
     }
-  }, [currentDrill, drillResults, currentDrillIndex, drills]);
+  }, [buildDrillResult, currentDrill, drillResults, currentDrillIndex, drills]);
 
   // Keep ref current so submitAnswer and timeExpired always call the latest finishDrill
   finishDrillRef.current = finishDrill;
@@ -557,24 +681,12 @@ export function usePostSession() {
     if (Date.now() - drillStartRef.current > limitMs + LAPSE_GRACE_MS) setLapsed(true);
 
     // Mark remaining questions as unanswered
-    const remaining = (currentDrill.questions || []).slice(currentQuestionIndex).map(q => {
-      const hasFillBlankAnswers = Array.isArray(q.answers) && q.answers.length > 0;
-      const answered = hasFillBlankAnswers ? buildFillBlankAnswerEntries(q, null) : null;
-      return {
-        prompt: q.prompt,
-        expected: q.answerDisplay || q.expected,
-        answered,
-        correct: false,
-        responseMs: 0,
-        ...(q.method ? { method: q.method } : {}),
-        ...questionAttribution(q)
-      };
-    });
+    const remaining = buildUnansweredQuestions(currentDrill, answers.length);
 
     const finalAnswers = [...answers, ...remaining];
     setAnswers(finalAnswers);
     finishDrillRef.current(finalAnswers);
-  }, [state, currentDrill, currentQuestionIndex, answers]);
+  }, [state, currentDrill, answers]);
 
   const completeLlmDrill = useCallback(async (drillResult) => {
     const generation = runGenerationRef.current;
@@ -642,15 +754,33 @@ export function usePostSession() {
   }, [drillResults, currentDrillIndex, drills]);
 
   const finishEarly = useCallback(() => {
-    if (state !== STATES.BETWEEN_DRILLS || benchmark || drillResults.length === 0) {
-      return false;
+    if (benchmark) return false;
+    if (state === STATES.BETWEEN_DRILLS) {
+      if (drillResults.length === 0) return false;
+      setDrillError(null);
+      runCompletedAtRef.current = new Date().toISOString();
+      setSessionScore(computeSessionScoreFromResults(drillResults));
+      setState(STATES.COMPLETE);
+      return true;
     }
-    setDrillError(null);
-    runCompletedAtRef.current = new Date().toISOString();
-    setSessionScore(computeSessionScoreFromResults(drillResults));
-    setState(STATES.COMPLETE);
-    return true;
-  }, [state, benchmark, drillResults]);
+    if (state === STATES.DRILLING && currentDrill && answers.length > 0) {
+      // Pad remaining questions as unanswered (matching timeExpired) so server
+      // scoring and deriveTaskCompletion preserve true partial completion.
+      const remaining = buildUnansweredQuestions(currentDrill, answers.length);
+      const finalAnswers = [...answers, ...remaining];
+      setAnswers(finalAnswers);
+      const partialResult = buildDrillResult(currentDrill, finalAnswers);
+      const newResults = [...drillResults, partialResult];
+      setDrillResults(newResults);
+      setLastAnswer(null);
+      setDrillError(null);
+      runCompletedAtRef.current = new Date().toISOString();
+      setSessionScore(computeSessionScoreFromResults(newResults));
+      setState(STATES.COMPLETE);
+      return true;
+    }
+    return false;
+  }, [state, benchmark, drillResults, currentDrill, answers, buildDrillResult]);
 
   const saveSession = useCallback(async (overrideConditions = {}) => {
     const saveGeneration = runGenerationRef.current;
@@ -698,7 +828,7 @@ export function usePostSession() {
           : undefined;
         const answeredCount = isLlmDrill
           ? (r.responses || []).length
-          : (r.questions || []).filter((question) => question?.answered != null).length;
+          : (r.questions || []).filter((question) => hasAnsweredValue(question?.answered)).length;
         const inputMode = r.inputMode || (
           isLlmDrill || [...MEMORY_DRILL_TYPES, ...LEARN_DRILL_TYPES].includes(r.type) || r.type === 'applied-numeracy'
             ? 'text'
@@ -807,6 +937,9 @@ export function usePostSession() {
     if (expectedGeneration !== undefined && expectedGeneration !== runGenerationRef.current) {
       return;
     }
+    const prevOwnedRunId = ownedRunIdRef.current;
+    ownedRunIdRef.current = null;
+    authorizedOverwriteRunIdRef.current = null;
     runGenerationRef.current += 1;
     setState(STATES.IDLE);
     setDrills([]);
@@ -827,7 +960,7 @@ export function usePostSession() {
     setBenchmark(null);
     setLapsed(false);
     setLastAnswer(null);
-    clearRunSnapshot();
+    clearRunSnapshotIfOwned(prevOwnedRunId);
   }, []);
 
   return {
@@ -847,6 +980,7 @@ export function usePostSession() {
     runId,
     runGeneration: runGenerationRef.current,
     isCurrentRun,
+    syncFromStorage,
     sessionPlan,
     benchmark,
     lapsed,

@@ -170,6 +170,44 @@ describe('PostTab saved-run routing (#4441)', () => {
     });
     expect(screen.getByTestId('loc').textContent).toBe('/post/session/run');
   });
+
+  it('does not overwrite a different live run when practicing a saved weak drill', async () => {
+    const startSession = vi.fn().mockResolvedValue({ type: 'applied-numeracy' });
+    POST_SESSION_OVERRIDE.current = {
+      state: 'complete',
+      drills: [
+        { type: 'multiplication', domain: 'math', config: { count: 10 }, timeLimitSec: 120 },
+        { type: 'applied-numeracy', domain: 'math', config: { count: 5, review: true, reviewSkillId: 'skill-1' }, timeLimitSec: 120 },
+      ],
+      currentDrillIndex: 1,
+      currentDrill: null,
+      drillCount: 2,
+      drillResults: [
+        { type: 'multiplication', score: 85, questions: [] },
+        { type: 'applied-numeracy', score: 50, questions: [] },
+      ],
+      sessionScore: 68,
+      isTraining: false,
+      saveSession: vi.fn().mockResolvedValue({ id: 'scored-run', training: false }),
+      startSession,
+      syncFromStorage: vi.fn().mockReturnValue(true),
+      reset: vi.fn(),
+    };
+    render(
+      <MemoryRouter initialEntries={['/post/session/run']}>
+        <Routes>
+          <Route path="/post/*" element={<><PostTab tab="session" subtab="run" /><LocationProbe /></>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const practiceBtn = await screen.findByRole('button', { name: 'Practice untimed' });
+    await act(async () => { fireEvent.click(practiceBtn); });
+
+    expect(POST_SESSION_OVERRIDE.current.saveSession).toHaveBeenCalledTimes(1);
+    expect(startSession).not.toHaveBeenCalled();
+    expect(POST_SESSION_OVERRIDE.current.syncFromStorage).toHaveBeenCalled();
+    expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
+  });
 });
 
 describe('PostTab morse deep-linking', () => {

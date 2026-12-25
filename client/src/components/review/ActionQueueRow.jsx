@@ -363,6 +363,7 @@ export default function ActionQueueRow({
   harnessWarningDays,
   onHarnessWarningDays,
   actionLink,
+  returnTo = '/review',
   detailOpen = false,
   resolving = false,
 }) {
@@ -483,7 +484,7 @@ export default function ActionQueueRow({
             <ArrowRight size={16} /> {item.drillLabel || 'Open source'}
           </button>
         )}
-        {item.id === 'product:daily-post' && <PostMoreOptionsLink from="review" />}
+        {item.id === 'product:daily-post' && <PostMoreOptionsLink from="review" returnTo={returnTo} />}
       </div>
     </div>
   );

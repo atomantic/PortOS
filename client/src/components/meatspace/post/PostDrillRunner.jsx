@@ -50,10 +50,13 @@ export default function PostDrillRunner({ session }) {
     drillStartedAt,
     state,
     isTraining,
+    benchmark,
+    answers = [],
     lastAnswer,
     submitAnswer,
     skipQuestion,
     acknowledgeAnswer,
+    finishEarly,
     timeExpired
   } = session;
 
@@ -184,6 +187,7 @@ export default function PostDrillRunner({ session }) {
   const answerClass = isLearnDrill ? 'max-w-full text-xl font-semibold break-words' : 'text-3xl font-mono font-bold';
   const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
   const isEstimation = currentDrill.type === 'estimation';
+  const canFinishEarly = !benchmark && answers.length > 0;
   const inputCopy = INPUT_COPY[currentDrill.type] || DEFAULT_INPUT_COPY;
   const timePct = timeLimitMs > 0 ? (timeLeft / timeLimitMs) * 100 : 0;
   const progressPct = totalQuestions > 0 ? ((currentQuestionIndex + 1) / totalQuestions) * 100 : 0;
@@ -260,11 +264,24 @@ export default function PostDrillRunner({ session }) {
         </div>
 
         <button
+          type="button"
           onClick={acknowledgeAnswer}
           className="w-full px-6 py-3 bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2 font-medium rounded-lg transition-colors"
         >
           Next
         </button>
+
+        {canFinishEarly && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => finishEarly?.()}
+              className="port-btn port-btn-secondary min-h-11 px-4 text-sm"
+            >
+              Finish and save
+            </button>
+          </div>
+        )}
 
         <div className="space-y-1">
           <div className="flex justify-between text-xs text-port-text-muted">
@@ -392,14 +409,24 @@ export default function PostDrillRunner({ session }) {
       </form>
       )}
 
-      {/* Skip */}
-      <div className="text-center">
+      {/* Skip / Finish early */}
+      <div className="flex flex-wrap items-center justify-center gap-3">
         <button
+          type="button"
           onClick={() => { skipQuestion(); clearAnswer(); }}
           className={`text-sm text-port-text-muted hover:text-port-text transition-colors ${isLearnDrill ? 'min-h-11 px-4' : ''}`}
         >
           {isLearnDrill ? 'Show the answer' : 'Skip'}
         </button>
+        {canFinishEarly && (
+          <button
+            type="button"
+            onClick={() => finishEarly?.()}
+            className="port-btn port-btn-secondary min-h-11 px-4 text-sm"
+          >
+            Finish and save
+          </button>
+        )}
       </div>
 
       {/* Progress bar */}

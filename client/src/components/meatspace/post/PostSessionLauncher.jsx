@@ -74,6 +74,8 @@ export default function PostSessionLauncher({
   stats,
   statsWeek,
   activeRun = null,
+  externalPendingStart = null,
+  onClearExternalPendingStart = null,
   onResumeRun = null,
   onDiscardRun = null,
   onStart,
@@ -178,6 +180,7 @@ export default function PostSessionLauncher({
 
   function requestStart(options) {
     if (activeRun) {
+      onClearExternalPendingStart?.();
       setPendingStart({ kind: 'session', options });
       return;
     }
@@ -185,17 +188,20 @@ export default function PostSessionLauncher({
   }
 
   const effectivePendingStart = pendingStart || (
-    startOne && activeRun && !dismissedStartOne && oneDrillPick?.drill
-      ? { kind: 'one', pick: oneDrillPick }
-      : (startBenchmark && activeRun && !dismissedStartBenchmark
-        ? { kind: 'benchmark' }
-        : null)
+    activeRun && externalPendingStart
+      ? externalPendingStart
+      : (startOne && activeRun && !dismissedStartOne && oneDrillPick?.drill
+        ? { kind: 'one', pick: oneDrillPick }
+        : (startBenchmark && activeRun && !dismissedStartBenchmark
+          ? { kind: 'benchmark' }
+          : null))
   );
 
   function handleConfirmOverwrite() {
     if (!effectivePendingStart) return;
     const toStart = effectivePendingStart;
     setPendingStart(null);
+    onClearExternalPendingStart?.();
     setDismissedStartOne(true);
     setDismissedStartBenchmark(true);
     if (toStart.kind === 'one') {
@@ -222,6 +228,7 @@ export default function PostSessionLauncher({
       onBenchmarkStartConsumed?.();
     }
     setPendingStart(null);
+    onClearExternalPendingStart?.();
   }
 
   function handleStart() {
@@ -495,6 +502,7 @@ export default function PostSessionLauncher({
                 onClick={() => {
                   invalidatePendingBenchmark();
                   setPendingStart(null);
+                  onClearExternalPendingStart?.();
                   onResumeRun?.();
                 }}
                 className="port-btn port-btn-primary px-4 py-2 text-sm"
@@ -507,6 +515,7 @@ export default function PostSessionLauncher({
                 onClick={() => {
                   invalidatePendingBenchmark();
                   setPendingStart(null);
+                  onClearExternalPendingStart?.();
                   onDiscardRun?.();
                 }}
                 className="port-btn port-btn-danger px-3 py-2 text-sm"
