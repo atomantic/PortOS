@@ -174,11 +174,12 @@ export function buildNightlyReport({ failedJobs, failedTests = null, base, head,
 
 
 /** Read the current attempts of recent main runs, newest original run first. */
-async function readMainRuns(target, fetchImpl, logger) {
-  const url = `${target.repoPath}/actions/workflows/ci.yml/runs?branch=main&per_page=${RUNS_PER_PAGE}`;
+async function readMainRuns(target, fetchImpl, logger, { event } = {}) {
+  const eventQuery = event ? `&event=${encodeURIComponent(event)}` : '';
+  const url = `${target.repoPath}/actions/workflows/ci.yml/runs?branch=main&per_page=${RUNS_PER_PAGE}${eventQuery}`;
   const body = await githubJson(fetchImpl, url, target.token, { timeoutMs: API_TIMEOUT_MS, logger });
   if (!Array.isArray(body?.workflow_runs)) return null;
-  const runs = body.workflow_runs.filter(isMainRun);
+  const runs = body.workflow_runs.filter((run) => isMainRun(run) && (!event || run.event === event));
   if (!runs.every(isUsableRun)) return null;
   return runs.sort((a, b) => b.run_number - a.run_number);
 }
@@ -251,18 +252,31 @@ export async function readRunCoverageTier(run, target, fetchImpl, { stopAtPush =
  * - `schedule` (`full`): latest earlier green `schedule` run with passing `Full CI Gate`.
  * - `push`: latest earlier green `push` or `schedule` run with passing `Server tests` or `Full CI Gate`.
  */
-async function findLastGreenRun(runs, current, target, fetchImpl) {
+async function findLastGreenRun(runs, current, target, fetchImpl, logger) {
   const requiredTier = runEventTier(current);
-  for (const run of runs) {
-    if (run.run_number >= current.run_number || run.status !== 'completed' || run.conclusion !== 'success') continue;
-    if (requiredTier === 'full' && run.event !== 'schedule') continue;
-    const tier = await readRunCoverageTier(run, target, fetchImpl, { stopAtPush: requiredTier === 'push' });
-    // Fail closed on unreadable jobs so we never skip over an unverified green run.
-    if (tier === null) return null;
-    if (!tierCovers(tier, requiredTier)) continue;
-    return { sha: run.head_sha, runId: run.id };
-  }
-  return null;
+  const visited = new Set();
+  const findQualifyingRun = async (candidates) => {
+    for (const run of candidates) {
+      if (visited.has(run.id)) continue;
+      if (run.run_number >= current.run_number || run.status !== 'completed' || run.conclusion !== 'success') continue;
+      if (requiredTier === 'full' && run.event !== 'schedule') continue;
+      visited.add(run.id);
+      const tier = await readRunCoverageTier(run, target, fetchImpl, { stopAtPush: requiredTier === 'push' });
+      // Fail closed on unreadable jobs so we never skip over an unverified green run.
+      if (tier === null) return { failed: true, base: null };
+      if (!tierCovers(tier, requiredTier)) continue;
+      return { failed: false, base: { sha: run.head_sha, runId: run.id } };
+    }
+    return { failed: false, base: null };
+  };
+
+  const firstPass = await findQualifyingRun(runs);
+  if (firstPass.failed || firstPass.base || requiredTier !== 'full') return firstPass.base;
+
+  const scheduleRuns = await readMainRuns(target, fetchImpl, logger, { event: 'schedule' });
+  if (!scheduleRuns) return null;
+  const fallbackPass = await findQualifyingRun(scheduleRuns);
+  return fallbackPass.base;
 }
 
 const hasTierMarker = (body) => String(body ?? '').split('\n').some((line) => RECOVERY_TIER_LINE.test(line.trim()));
@@ -511,7 +525,7 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
   }
   if (red && listedRun && !capacityOnly) {
     failedJobs = outcomes?.failed ?? null;
-    lastGreen = await findLastGreenRun(runs, current, target, fetchImpl);
+    lastGreen = await findLastGreenRun(runs, current, target, fetchImpl, logger);
     let pulls = null;
     let truncated = false;
     if (lastGreen) {
