@@ -9,6 +9,9 @@ import {
   LINT_MODES,
   SERVER_LINT_ARGS,
   SHARED_LINT_ARGS,
+  UI_COPY_CHECK,
+  UI_COPY_GLOSSARY,
+  UI_COPY_TRIGGER_FILES,
   buildLintArgs,
   buildServerLintArgs,
   buildSharedLintArgs,
@@ -17,6 +20,7 @@ import {
   selectSharedFiles,
   touchesClientLintConfig,
   touchesLintConfig,
+  triggersFullUiCopyCheck,
 } from './run-ci-lint.js';
 
 // Full-tree runs also execute the runtime lint fixture from the copied repo root.
@@ -346,6 +350,14 @@ describe('CI lint runner', () => {
     }
   });
 
+  it('triggers full UI copy checks when the checker or copyGlossary.js changes', () => {
+    expect(UI_COPY_TRIGGER_FILES).toEqual([UI_COPY_CHECK, UI_COPY_GLOSSARY]);
+    expect(triggersFullUiCopyCheck(['scripts/check-ui-copy.js'])).toBe(true);
+    expect(triggersFullUiCopyCheck(['server/lib/ui/copyGlossary.js'])).toBe(true);
+    expect(triggersFullUiCopyCheck(['server/lib/ui/copyGlossary.js', 'client/src/components/GoodCopy.jsx'])).toBe(true);
+    expect(triggersFullUiCopyCheck(['server/services/a.js', 'client/src/components/App.jsx'])).toBe(false);
+  });
+
   it('fails client lint when banned internal terms are added to standard JSX text', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-uicopy-'));
     try {
@@ -358,16 +370,42 @@ describe('CI lint runner', () => {
         join(dir, 'client', 'src', 'components', 'BadCopy.jsx'),
         'export default function BadCopy() { return <p>Check CoS tasks</p>; }\n',
       );
+      writeFileSync(
+        join(dir, 'client', 'src', 'components', 'GoodCopy.jsx'),
+        'export default function GoodCopy() { return <p>Check Chief of Staff tasks</p>; }\n',
+      );
 
-      const result = spawnSync(process.execPath, [join(dir, 'scripts', 'run-ci-lint.js')], {
+      const run = (files) => spawnSync(process.execPath, [join(dir, 'scripts', 'run-ci-lint.js')], {
         cwd: dir,
-        env: { ...process.env, CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(['client/src/components/BadCopy.jsx']) },
+        env: { ...process.env, CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(files) },
         encoding: 'utf8',
         timeout: 7_000,
       });
 
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('BadCopy.jsx:1 [CoS]');
+      const badCopyEdit = run(['client/src/components/BadCopy.jsx']);
+      expect(badCopyEdit.status).toBe(1);
+      expect(badCopyEdit.stderr).toContain('BadCopy.jsx:1 [CoS]');
+
+      const glossaryEdit = run(['server/lib/ui/copyGlossary.js']);
+      expect(glossaryEdit.status).toBe(1);
+      expect(glossaryEdit.stdout).toContain('Running server lint in files mode (1 file(s)).');
+      expect(glossaryEdit.stdout).toContain('Running UI copy check.');
+      expect(glossaryEdit.stderr).toContain('BadCopy.jsx:1 [CoS]');
+
+      const glossaryWithCleanJsx = run(['server/lib/ui/copyGlossary.js', 'client/src/components/GoodCopy.jsx']);
+      expect(glossaryWithCleanJsx.status).toBe(1);
+      expect(glossaryWithCleanJsx.stdout).toContain('Running UI copy check.');
+      expect(glossaryWithCleanJsx.stderr).toContain('BadCopy.jsx:1 [CoS]');
+
+      const checkerEdit = run(['scripts/check-ui-copy.js']);
+      expect(checkerEdit.status).toBe(1);
+      expect(checkerEdit.stdout).toContain('Running UI copy check.');
+      expect(checkerEdit.stderr).toContain('BadCopy.jsx:1 [CoS]');
+
+      const unrelatedServerEdit = run(['server/services/a.js']);
+      expect(unrelatedServerEdit.status, unrelatedServerEdit.stderr).toBe(0);
+      expect(unrelatedServerEdit.stdout).toContain('Running server lint in files mode (1 file(s)).');
+      expect(unrelatedServerEdit.stdout).not.toContain('Running UI copy check.');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -6,6 +6,7 @@ import GoalProgressWidget from './GoalProgressWidget';
 
 const mocks = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
   resource: { data: null, loading: false },
 }));
 
@@ -13,6 +14,9 @@ vi.mock('../../../hooks/useSocketResource', () => ({
   useSocketResource: () => mocks.resource,
 }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: vi.fn() }));
+vi.mock('../../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: mocks.reportPostFunnelStep,
+}));
 // useInstanceFeatures reads apiAppShell.js directly, not the api barrel (#16562).
 vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -93,6 +97,43 @@ describe('GoalProgressWidget related pages', () => {
     await renderWidget();
 
     expect(screen.getByRole('link', { name: /Finish the film/ }).getAttribute('href')).toBe('/goals/list/g-film');
+  });
+
+  it('reports a dashboard POST shown impression only when the post goal link enters the viewport', async () => {
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {}
+      disconnect() {}
+      trigger(isIntersecting) {
+        this.callback([{ isIntersecting }]);
+      }
+    });
+    try {
+      await renderWidget();
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toBeTruthy());
+      expect(observers).toHaveLength(1);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+      act(() => observers[0].trigger(true));
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not report a POST shown impression when the post feature is disabled', async () => {
+    mocks.getInstanceFeatures.mockResolvedValue({
+      features: [{ id: 'post', enabled: false }, { id: 'health', enabled: false }],
+    });
+    await renderWidget();
+
+    expect(screen.queryByRole('link', { name: 'Daily POST' })).toBeNull();
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });
 

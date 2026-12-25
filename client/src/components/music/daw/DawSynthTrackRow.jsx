@@ -86,7 +86,7 @@ function SynthWindowRegions({ name, windows, bars, widthPx, color, onEdit }) {
     if (draggedRef.current) event.stopPropagation();
     draggedRef.current = false;
   };
-  const edge = 'absolute inset-y-0 z-10 w-2 touch-none cursor-ew-resize pointer-coarse:w-4 hover:bg-white/25';
+  const edge = 'absolute inset-y-0 z-10 w-2 touch-none cursor-ew-resize pointer-coarse:w-4 hover:bg-port-text/25';
 
   return (
     <div data-synth-regions={name} className="pointer-events-none absolute inset-0">
@@ -160,7 +160,7 @@ export default function DawSynthTrackRow({
             <SynthTrackMeter engine={engine} laneId={lane.id} trackIndex={trackIndex} color={color} playing={playing} />
             <button
               type="button"
-              className="min-w-0 flex-1 truncate text-left font-mono text-xs font-medium text-gray-100 hover:text-port-accent"
+              className="min-w-0 flex-1 truncate text-left font-mono text-xs font-medium text-port-text hover:text-port-accent"
               title={`Inspect ${track.name}`}
               aria-pressed={selected}
               onClick={onSelect}
@@ -172,7 +172,7 @@ export default function DawSynthTrackRow({
                 ≥{Math.round(track.intensity * 100)}
               </span>
             )}
-            <span className="shrink-0 rounded bg-port-border px-1 text-[9px] uppercase tracking-wide text-gray-300">Synth</span>
+            <span className="shrink-0 rounded bg-port-border px-1 text-[9px] uppercase tracking-wide text-port-text-muted">Synth</span>
           </div>
           <div className="flex items-center gap-1">
             <button type="button" className={TOGGLE} aria-label={`Mute ${track.name}`} aria-pressed={isMuted} onClick={() => toggleFlag('muted')}>M</button>
@@ -192,6 +192,7 @@ export default function DawSynthTrackRow({
         </div>
       </div>
       <div
+        data-daw-range-track={track.name}
         className="relative h-16 shrink-0 bg-port-bg/60"
         style={{ width }}
         onPointerUp={(event) => {
@@ -202,7 +203,7 @@ export default function DawSynthTrackRow({
         }}
       >
         <div
-          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border transition-opacity ${selected ? 'border-port-text' : 'border-black/25'} ${asleep ? 'opacity-40' : ''}`}
+          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border transition-opacity ${selected ? 'border-port-text' : 'border-port-border'} ${asleep ? 'opacity-40' : ''}`}
           style={{ width: spanPx, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
           onPointerUp={(event) => {
             if (event.button > 0 || event.target.closest('[data-synth-regions]')) return;

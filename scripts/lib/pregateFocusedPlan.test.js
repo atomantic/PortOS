@@ -79,6 +79,19 @@ describe('downgradeFullPlan scoped plans', () => {
     ]));
   });
 
+  it.each([
+    'client/src/index.css',
+    'client/src/styles/tokens.css',
+    'client/src/styles/themes/day.css',
+    'client/src/styles/themes/wizardry.css',
+  ])('adds both client guards when only %s changed', (cssPath) => {
+    const downgraded = downgradeFullPlan(scoped({ mode: 'skip', files: [] }), [...tracked, cssPath], [cssPath]);
+    expect(downgraded.client.mode).toBe('files');
+    expect(downgraded.client.files).toEqual(expect.arrayContaining([
+      'client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js',
+    ]));
+  });
+
   it('still lints everything and runs client guards for a full plan', () => {
     const downgraded = downgradeFullPlan(planWith({ full: true }), tracked, []);
     expect(downgraded.lint).toEqual({ mode: 'full', files: [] });
@@ -107,6 +120,37 @@ describe('focused local policy', () => {
     expect(local.server).toEqual({ mode: 'files', files: ['server/lib/a.test.js', 'scripts/tool.test.js'] });
     expect(local.client.files).toContain('client/src/Card.test.jsx');
     expect(resolvePlanStages(local, { skip: { db: true, browser: true, build: true, smoke: true } }).every(stage => !['db', 'browser', 'build', 'smoke'].includes(stage.suite))).toBe(true);
+  });
+
+  it('selects both client guards for CSS-only diffs and skips them for server-only and docs-only diffs', async () => {
+    const clientGuards = [
+      'client/src/test/guards/a11y.guard.test.js',
+      'client/src/test/guards/ui.guard.test.js',
+    ];
+    const tracked = [
+      ...clientGuards,
+      'client/src/index.css',
+      'client/src/styles/tokens.css',
+      'client/src/styles/themes/day.css',
+      'client/src/styles/themes/wizardry.css',
+      'server/lib/foo.js',
+      'docs/README.md',
+    ];
+    for (const cssPath of [
+      'client/src/index.css',
+      'client/src/styles/tokens.css',
+      'client/src/styles/themes/day.css',
+      'client/src/styles/themes/wizardry.css',
+    ]) {
+      const local = await focusedLocalPlan(planWith({ full: false }), tracked, [cssPath], () => null);
+      expect(local.client.mode, cssPath).toBe('files');
+      expect(local.client.files, cssPath).toEqual(expect.arrayContaining(clientGuards));
+    }
+
+    for (const nonClientPath of ['server/lib/foo.js', 'docs/README.md']) {
+      const local = await focusedLocalPlan(planWith({ full: false }), tracked, [nonClientPath], () => null);
+      expect(local.client, nonClientPath).toEqual({ mode: 'skip', files: [] });
+    }
   });
 });
 

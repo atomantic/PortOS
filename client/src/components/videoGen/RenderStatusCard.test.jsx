@@ -97,8 +97,16 @@ describe('RenderStatusCard', () => {
 
 describe('RenderStatusCard — RenderPracticeOffer', () => {
   beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
     postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('shows RenderPracticeOffer while generating and hides it when idle', async () => {

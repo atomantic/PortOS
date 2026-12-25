@@ -60,6 +60,8 @@ export const UMBREL_IMAGE = 'portos-umbrel-pilot:local';
 export const UMBREL_RECIPE_INPUTS = Object.freeze([
   UMBREL_RECIPE_PATH,
   'docker/umbrel/Dockerfile.dockerignore',
+  'docker/umbrel/debian-inrelease.sha256',
+  'docker/umbrel/verify-snapshot.sh',
   'docker/umbrel/entrypoint.sh',
   'package.json',
   'client/package.json',
@@ -221,6 +223,7 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
     throw new Error(`${UMBREL_RECIPE_PATH}: missing recipe input(s): ${missingUmbrelInputs.join(', ')}`);
   }
   const effectiveUmbrelDockerfile = umbrelFilesByName.get(UMBREL_RECIPE_PATH);
+  const [, umbrelSnapshot] = lineValue(effectiveUmbrelDockerfile, /^ARG DEBIAN_SNAPSHOT=(\S+)\s*$/m, 'ARG DEBIAN_SNAPSHOT', UMBREL_RECIPE_PATH);
   const umbrelFroms = [...String(effectiveUmbrelDockerfile ?? '').matchAll(/^FROM\s+(?:--platform=\S+\s+)?(\S+)/gm)].map((match) => match[1]);
   if (umbrelFroms.length < 2) throw new Error(`${UMBREL_RECIPE_PATH}: expected build and runtime FROM stages`);
   for (const ref of umbrelFroms) {
@@ -264,6 +267,7 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
       recipeHash: hashRecipeFiles(normalizedUmbrelFiles),
       imageRef: UMBREL_IMAGE,
       baseImage: umbrelBaseImage,
+      debianSnapshot: umbrelSnapshot,
       expectedPackageTypes: ['deb', 'npm'],
     },
     'eidoverse-rapier': {

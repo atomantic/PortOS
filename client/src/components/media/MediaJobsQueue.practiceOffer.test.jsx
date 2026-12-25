@@ -77,6 +77,11 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     vi.clearAllMocks();
     localStorage.clear();
     __resetInstanceFeatureCache();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
     getGpuQuietHours.mockReset().mockResolvedValue({ reservation: { reserved: false } });
     listMediaHolds.mockReset().mockResolvedValue([]);
     listQueueMediaJobs.mockReset().mockResolvedValue([]);
@@ -85,6 +90,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 

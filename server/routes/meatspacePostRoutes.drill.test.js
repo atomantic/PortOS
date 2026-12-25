@@ -251,6 +251,91 @@ describe('POST /api/meatspace/post/drill', () => {
     expect(r.status).toBe(400);
     expect(resolveDrillConfig).not.toHaveBeenCalled();
   });
+
+  // ===========================================================================
+  // Benchmark protocol resolution — bypasses resolveDrillConfig
+  // ===========================================================================
+
+  describe('Benchmark protocol resolution', () => {
+    it('resolves form task configs server-side, bypasses resolveDrillConfig, and ignores client overrides', async () => {
+      generateDrill.mockReturnValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 5, steps: 8 },
+        questions: [],
+      });
+
+      const first = await request(app).post('/api/meatspace/post/drill').send({
+        type: 'doubling-chain',
+        config: { startValue: 99, steps: 4, review: true, reviewSkillId: 'doubling-chain:L0' },
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          formId: 'a',
+          taskIndex: 0,
+        },
+      });
+
+      expect(first.status).toBe(200);
+      expect(resolveDrillConfig).not.toHaveBeenCalled();
+      expect(generateDrill).toHaveBeenCalledWith('doubling-chain', { startValue: 5, steps: 8 });
+      expect(first.body.adaptive).toBeUndefined();
+      expect(first.body.progression).toBeUndefined();
+      expect(first.body.isReview).toBeUndefined();
+      expect(first.body.config).toEqual({ startValue: 5, steps: 8 });
+
+      generateDrill.mockReturnValueOnce({
+        type: 'task-switching',
+        config: {
+          seed: 'post-foundation-a',
+          count: 12,
+          ruleCount: 2,
+          switchRatePct: 50,
+          cueStimulusIntervalMs: 700,
+          incongruentPct: 50,
+          responseDeadlineMs: 2200,
+        },
+        trials: [],
+      });
+
+      const second = await request(app).post('/api/meatspace/post/drill').send({
+        type: 'task-switching',
+        config: { switchRatePct: 25, cueStimulusIntervalMs: 900, incongruentPct: 30, responseDeadlineMs: 2500 },
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          formId: 'a',
+          taskIndex: 1,
+        },
+      });
+
+      expect(second.status).toBe(200);
+      expect(resolveDrillConfig).not.toHaveBeenCalled();
+      expect(generateDrill).toHaveBeenLastCalledWith('task-switching', {
+        seed: 'post-foundation-a',
+        count: 12,
+        ruleCount: 2,
+        switchRatePct: 50,
+        cueStimulusIntervalMs: 700,
+        incongruentPct: 50,
+        responseDeadlineMs: 2200,
+      });
+    });
+
+    it.each([
+      ['unknown formId', { type: 'doubling-chain', benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, formId: 'z', taskIndex: 0 } }],
+      ['out-of-range taskIndex', { type: 'doubling-chain', benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, formId: 'a', taskIndex: 2 } }],
+      ['mismatched drill type', { type: 'task-switching', benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, formId: 'a', taskIndex: 0 } }],
+      ['mismatched LLM drill type', { type: 'word-association', benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, formId: 'a', taskIndex: 0 } }],
+      ['unknown protocolId', { type: 'doubling-chain', benchmark: { protocolId: 'other-protocol', protocolVersion: 1, formId: 'a', taskIndex: 0 } }],
+      ['mismatched protocolVersion', { type: 'doubling-chain', benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 2, formId: 'a', taskIndex: 0 } }],
+    ])('rejects %s with HTTP 400 INVALID_BENCHMARK', async (_label, payload) => {
+      const r = await request(app).post('/api/meatspace/post/drill').send(payload);
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe('INVALID_BENCHMARK');
+      expect(resolveDrillConfig).not.toHaveBeenCalled();
+      expect(generateDrill).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // =============================================================================

@@ -41,11 +41,30 @@ beforeEach(() => {
 });
 
 describe('Learn deck list', () => {
+  it('keeps LearnCardForm collapsed behind Create custom deck at zero decks and shows StarterDecks first', async () => {
+    getLearnDecks.mockResolvedValue([]);
+    getStarterDecks.mockResolvedValue([
+      { id: 'one', title: 'Starter one', description: 'About one.', cardCount: 5 },
+    ]);
+    renderPage();
+
+    const starterHeading = await screen.findByRole('heading', { name: 'Starter decks' });
+    const createBtn = screen.getByRole('button', { name: 'Create custom deck' });
+    expect(starterHeading.compareDocumentPosition(createBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByLabelText('Deck name')).toBeNull();
+
+    fireEvent.click(createBtn);
+    expect(screen.getByLabelText('Deck name')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Deck name')).toBeNull();
+  });
+
   it('creates a deck from a pasted list and says which lines it leaves out', async () => {
     getLearnDecks.mockResolvedValue([]);
     createLearnDeck.mockResolvedValue(deck());
     const { onOpenDeck } = renderPage();
-    fireEvent.change(await screen.findByLabelText('Deck name'), { target: { value: ' Example deck ' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create custom deck' }));
+    fireEvent.change(screen.getByLabelText('Deck name'), { target: { value: ' Example deck ' } });
     pasteCards('Prompt one | Alpha\nno answer here\nPrompt two :: Beta');
     expect(screen.getByText('2 cards ready')).toBeInTheDocument();
     expect(screen.getByText(/Line 2 will be left out/)).toBeInTheDocument();
@@ -58,26 +77,44 @@ describe('Learn deck list', () => {
     });
   });
 
-  it('adds a starter deck on request and stops offering it', async () => {
+  it('adds a starter deck and immediately launches training on Add and practice', async () => {
     getLearnDecks.mockResolvedValue([]);
     getStarterDecks.mockResolvedValue([
       { id: 'one', title: 'Starter one', description: 'About one.', cardCount: 5 },
       { id: 'two', title: 'Starter two', description: 'About two.', cardCount: 6 },
     ]);
-    addStarterDeck.mockResolvedValue(deck({ title: 'Starter one', starterId: 'one', dueCount: 5 }));
-    renderPage();
+    addStarterDeck.mockResolvedValue(deck({ id: 'starter-deck-1', title: 'Starter one', starterId: 'one', dueCount: 5 }));
+    const { onPractice, onOpenDeck } = renderPage();
     expect(await screen.findByRole('link', { name: 'do a one-minute drill' })).toHaveAttribute('href', '/post/launcher?start=one');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Starter one' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add and practice Starter one' }));
     expect(await screen.findByText('5 due')).toBeInTheDocument();
     expect(addStarterDeck.mock.calls[0][0]).toBe('one');
-    expect(screen.queryByRole('button', { name: 'Add Starter one' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add Starter two' })).toBeInTheDocument();
+    expect(onPractice).toHaveBeenCalledWith({
+      training: true,
+      drills: [{ type: 'learn-cards', domain: 'learn', config: { count: 10, deckId: 'starter-deck-1' } }],
+    });
+    expect(onOpenDeck).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Add and practice Starter one' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add and practice Starter two' })).toBeInTheDocument();
+  });
+
+  it('opens the added starter deck without starting practice on Add only', async () => {
+    getLearnDecks.mockResolvedValue([]);
+    getStarterDecks.mockResolvedValue([
+      { id: 'one', title: 'Starter one', description: 'About one.', cardCount: 5 },
+    ]);
+    addStarterDeck.mockResolvedValue(deck({ id: 'starter-deck-2', title: 'Starter one', starterId: 'one', dueCount: 5 }));
+    const { onPractice, onOpenDeck } = renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Starter one only' }));
+    await waitFor(() => expect(onOpenDeck).toHaveBeenCalledWith('starter-deck-2'));
+    expect(addStarterDeck.mock.calls[0][0]).toBe('one');
+    expect(onPractice).not.toHaveBeenCalled();
   });
 
   it('loads a chosen file and names the deck after it', async () => {
     getLearnDecks.mockResolvedValue([]);
     renderPage();
-    await screen.findByLabelText('Deck name');
+    fireEvent.click(await screen.findByRole('button', { name: 'Create custom deck' }));
     const file = new File(['Prompt one\tAlpha'], 'example-list.tsv', { type: 'text/tab-separated-values' });
     fireEvent.change(screen.getByLabelText('Choose a file'), { target: { files: [file] } });
     expect(await screen.findByText('1 card ready')).toBeInTheDocument();
@@ -88,7 +125,8 @@ describe('Learn deck list', () => {
     getLearnDecks.mockResolvedValue([]);
     createLearnDeck.mockRejectedValue(new Error('Example failure'));
     const { onOpenDeck } = renderPage();
-    fireEvent.change(await screen.findByLabelText('Deck name'), { target: { value: 'Example deck' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create custom deck' }));
+    fireEvent.change(screen.getByLabelText('Deck name'), { target: { value: 'Example deck' } });
     pasteCards('Prompt one | Alpha');
     fireEvent.click(screen.getByRole('button', { name: 'Create deck' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Example failure');

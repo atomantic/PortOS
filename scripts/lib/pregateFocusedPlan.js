@@ -3,7 +3,7 @@
  * the change. The CLI owns stage execution.
  */
 
-import { getAlwaysRunTests, structuralTestsFor } from './ciPlanRules.js';
+import { getAlwaysRunTests, isClientGuardInput, structuralTestsFor } from './ciPlanRules.js';
 import { guardRunnerFor, isGuardTest } from './guardScanners.js';
 import { nearestTests } from './nearestTests.js';
 
@@ -24,8 +24,8 @@ export function downgradeFullPlan(plan, trackedFiles, changedFiles = []) {
   const clientStructuralGuards = structuralGuards.filter((path) => path.startsWith('client/'));
   // Client tree guards join the local gate by their suffix, the same name the
   // planner selects them by, so there is no second list (guards under hooks/ included).
-  // Selected like CI (ciPlanRules): only when the plan is full or a client source changed.
-  const touchesClient = plan.full || changedFiles.some((path) => /^client\/src\/.*\.jsx?$/.test(path));
+  // Selected like CI (ciPlanRules): only when the plan is full or a client source or stylesheet changed.
+  const touchesClient = plan.full || changedFiles.some(isClientGuardInput);
   const clientGuards = touchesClient
     ? trackedFiles.filter((path) => path.startsWith('client/src/') && isGuardTest(path))
     : [];

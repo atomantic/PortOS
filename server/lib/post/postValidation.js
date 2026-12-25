@@ -467,12 +467,23 @@ export const postConfigUpdateSchema = z.object({
   }).optional()
 }).partial();
 
+// Benchmark drill generation descriptor: selects a fixed task from a registered
+// benchmark form so the server resolves protocol parameters directly instead of
+// applying adaptive or progressive ladder overrides.
+export const postBenchmarkDrillSchema = z.object({
+  protocolId: z.string().trim().min(1).max(100),
+  protocolVersion: z.number().int().min(1).max(100),
+  formId: z.string().trim().min(1).max(100),
+  taskIndex: z.number().int().min(0),
+});
+
 // Drill generation request
 export const postDrillRequestSchema = z.object({
   type: z.enum(DRILL_TYPES),
   config: drillTypeConfigSchema.optional().default({}),
   providerId: z.string().optional(),
-  model: z.string().optional()
+  model: z.string().optional(),
+  benchmark: postBenchmarkDrillSchema.optional(),
 });
 
 // Score only the fields the scorer consumes. Cached drills can predate the
@@ -627,6 +638,7 @@ export const memoryItemUpdateSchema = z.object({
     elements: z.record(z.object({
       correct: z.number().int().min(0),
       attempts: z.number().int().min(0),
+      lastPracticed: z.string().nullable().optional(),
       recent: z.array(z.union([z.literal(0), z.literal(1)])).max(10).optional(),
       masteredAt: z.string().optional(),
       masterySource: z.enum(['verified', 'attested']).optional(),
