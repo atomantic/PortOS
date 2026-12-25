@@ -88,7 +88,7 @@ function applyEditOp(state, edit) {
       const index = findLaneIndex(state.lanes, edit.laneId);
       const lane = state.lanes[index];
       const next = { ...lane };
-      for (const field of ['name', 'gainDb', 'pan', 'muted', 'solo', 'groupId', 'duckByLaneId', 'duckAmount', 'automation']) {
+      for (const field of ['name', 'gainDb', 'pan', 'muted', 'solo', 'groupId', 'duckByLaneId', 'duckAmount', 'automation', 'sends']) {
         if (edit[field] !== undefined) next[field] = edit[field];
       }
       if (edit.eq !== undefined) next.eq = mergeEq(lane.eq, edit.eq);
@@ -196,7 +196,7 @@ function applyEditOp(state, edit) {
       if (index === -1) throw notFound('DAW mix group not found');
       const group = state.groups[index];
       const next = { ...group };
-      for (const field of ['name', 'gainDb', 'pan', 'muted', 'solo', 'automation']) {
+      for (const field of ['name', 'gainDb', 'pan', 'muted', 'solo', 'automation', 'sends']) {
         if (edit[field] !== undefined) next[field] = edit[field];
       }
       if (edit.eq !== undefined) next.eq = mergeEq(group.eq, edit.eq);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyManualStripEdit, arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope,
   deleteAutomationPoint, duplicateClip, duplicateTimeRange, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
-  mapLane, moveAutomationPoint, pushHistory, redoHistory, rewriteHistory, sessionPatch,
+  mapLane, moveAutomationPoint, pushHistory, redoHistory, removeDawReturn, rewriteHistory, sessionPatch,
   setAutomationEnabled, setClipRate, snapSeconds, splitClip, toggleAutomationPointShape,
   toggleClipLoop, trimClipEnd, trimClipStart, undoHistory, upsertAutomationPoint,
 } from './dawArrangement.js';
@@ -134,6 +134,22 @@ describe('history and saving', () => {
     expect(pushHistory(history, 'd').future).toEqual([]);
     for (let i = 0; i < HISTORY_LIMIT + 10; i += 1) history = pushHistory(history, i);
     expect(history.past).toHaveLength(HISTORY_LIMIT);
+  });
+
+  it('removes every incoming send with the return in one undo step', () => {
+    const legacy = session();
+    const before = {
+      ...legacy,
+      lanes: [{ id: 'a', sends: { room: 1, echo: 0.5 } }],
+      groups: [{ id: 'g', sends: { room: 0.4 } }],
+      returns: [{ id: 'room' }, { id: 'echo', sends: { room: 0.8 } }],
+    };
+    const after = removeDawReturn(before, 'room');
+    expect(after.lanes[0].sends).toEqual({ echo: 0.5 });
+    expect(after.groups[0].sends).toEqual({});
+    expect(after.returns).toEqual([{ id: 'echo', sends: {} }]);
+    expect(undoHistory(pushHistory(emptyHistory(before), after)).present).toBe(before);
+    expect(sessionPatch(undoHistory(pushHistory(emptyHistory(legacy), before)).present).returns).toEqual([]);
   });
 
   it('sends only the fields a client may edit', () => {

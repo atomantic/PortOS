@@ -14,7 +14,7 @@ import { studioColor } from '../studio/studioCode';
 import {
   AUTOMATION_META, AUTOMATION_TARGETS, applyManualStripEdit, automationCurveOf,
   BAR_SLOP, barNumberAt, barSeconds, hasActiveAutomation, hasOverriddenAutomation,
-  mapLane, moveLane, setAutomationEnabled, setOwnerAutomation, snapSeconds,
+  mapLane, moveLane, setAutomationEnabled, setDawSend, setOwnerAutomation, snapSeconds,
   synthTrackMixOf, updateSynthTrackMix,
 } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
@@ -22,6 +22,7 @@ import DawAutomationOverlay from './DawAutomationOverlay';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
 import DawSynthTrackRow from './DawSynthTrackRow';
+import { DawSendPopover } from './DawSendControls';
 
 export const HEADER_WIDTH_REM = 14;
 export const MIN_PX_PER_SEC = 4;
@@ -219,6 +220,8 @@ function SynthGroupHeader({
               <Code2 className="h-3 w-3" />
             </button>
           )}
+          <DawSendPopover owner={lane} returns={session.returns}
+            onSend={(id, gain) => onEdit((current) => mapLane(current, lane.id, (item) => setDawSend(item, id, gain)))} />
           {session.lanes.length > 1 && (
             <RemoveLane lane={lane} onEdit={onEdit}
               className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
@@ -556,7 +559,7 @@ export default function DawTimeline({
             <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane data-daw-lane-id={lane.id} className={`relative flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader
-                  lane={lane} color={laneColor} engine={engine} playing={playing} groups={session.groups}
+                  lane={lane} color={laneColor} engine={engine} playing={playing} groups={session.groups} returns={session.returns}
                   selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit}
                   canMoveUp={canMoveUp} canMoveDown={canMoveDown} onMoveUp={moveUp} onMoveDown={moveDown}
                   automationMode={automationMode} automationTarget={laneTarget}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dawSessionSchema, dawPatchSchema } from './dawValidation.js';
+import { orderDawReturns } from './dawReturnRouting.js';
 import { buildAutomationExpr, planDawLaneGraph, planDawMixGraph, selectDawLanes } from './dawMixGraph.js';
 
 const clip = { id: 'clip', label: 'Loop', audioFilename: 'tone.wav', startSec: 1, durationSec: 3, inSec: 0.5, outSec: 1.5 };
@@ -192,5 +193,49 @@ describe('DAW automation validation and FFmpeg filter graphs', () => {
     const many = Array.from({ length: 128 }, (_, i) => ({ atSec: i * 0.5, value: i % 2 ? 0 : -6, shape: 'linear' }));
     const expr = buildAutomationExpr(many, (v) => v);
     expect(expr).toContain('if(lt(t,');
+  });
+});
+
+describe('DAW aux returns', () => {
+  const reverb = { kind: 'reverb', decaySec: 0.5, predelaySec: 0.1, dampHz: 6000, lowcutHz: 100 };
+  const delay = { kind: 'delay', timeSec: 0.25, beats: 0.5, feedback: 0.5, toneHz: 3000, pingPong: true };
+  const bus = (id, fields = {}) => ({ id, name: id, effect: reverb, ...fields });
+
+  it('defaults legacy sessions to no returns and rejects dangling, self and multi-hop sends', () => {
+    expect(session().returns).toEqual([]);
+    expect(() => session({ lanes: [lane('a', { sends: { missing: 0 } })] })).toThrow(/missing.*send/);
+    expect(() => session({ groups: [{ id: 'g', name: 'Group', sends: { missing: 0.5 } }] })).toThrow(/missing.*send/);
+    expect(() => session({ returns: [bus('a', { sends: { a: 1 } })] })).toThrow(/circular.*send/);
+    const returns = [bus('a', { sends: { b: 1 } }), bus('b', { sends: { c: 1 } }), bus('c', { sends: { a: 1 } })];
+    expect(() => session({ returns })).toThrow(/circular.*send/);
+    returns[2].sends.a = 0;
+    expect(orderDawReturns(session({ returns: returns.reverse() })).map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('taps lanes and group post-fader, uses upstream returns first and aligns wet stems', () => {
+    const arrangement = session({
+      bpm: 100,
+      lanes: [lane('a', { groupId: 'g', sends: { echo: 0.25 } }), lane('b', { sends: { echo: 0.75 } })],
+      groups: [{ id: 'g', name: 'Group', gainDb: -3, sends: { echo: 0.5 } }],
+      returns: [bus('room', { gainDb: -6 }), bus('echo', { effect: delay, sends: { room: 1 } })],
+    });
+    const plan = planDawMixGraph({ ...arrangement, stems: true }, { fullEndSec: 4 });
+    expect(plan.stems).toEqual([
+      { id: 'g', kind: 'group', label: '[stem0]' }, { id: 'b', kind: 'lane', label: '[stem1]' },
+      { id: 'echo', kind: 'return', label: '[stem2]' }, { id: 'room', kind: 'return', label: '[stem3]' },
+    ]);
+    expect(plan.graph).toContain('[lane0]asplit=2[laneDry0][send0]');
+    expect(plan.graph).toContain('[laneDry0]anull,volume=-3dB[group0];[group0]asplit=2');
+    expect(plan.graph).toContain('volume=0.25[tap0]');
+    expect(plan.graph).toContain('volume=0.75[tap1]');
+    expect(plan.graph).toContain('[tap0][tap1][tap2]amix=inputs=3');
+    expect(plan.graph).toContain('adelay=14400S:all=1[return0_delay0]');
+    expect(plan.graph).toContain('pan=stereo|c0=c1|c1=c0,volume=0.5,adelay=14400S');
+    expect(plan.graph).toContain('[tap3]anull[return1_sum]');
+    expect(plan.graph).toContain('afir=dry=1:wet=1:irnorm=-1');
+    expect(plan.impulses).toEqual([reverb]);
+    expect(plan.range.endSec).toBeCloseTo(4 + 14 * 0.3 + 0.03 + 0.6, 4);
+    const exact = { startSec: 0.3, endSec: 1 };
+    expect(planDawMixGraph({ ...arrangement, range: exact }).range).toEqual(exact);
   });
 });

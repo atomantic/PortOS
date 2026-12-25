@@ -7,9 +7,10 @@ import { focusGroup } from '../../../lib/a11yKeyboard';
 import {
   AUTOMATION_META, AUTOMATION_TARGETS, applyManualStripEdit, automationCurveOf,
   hasActiveAutomation, hasOverriddenAutomation, LANE_KIND_LABELS, mapLane,
-  setAutomationEnabled, setOwnerAutomation,
+  setAutomationEnabled, setDawSend, setOwnerAutomation,
 } from './dawArrangement.js';
 import { CommitSlider } from './DawFields';
+import { DawSendPopover } from './DawSendControls';
 
 const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const REORDER_BTN = 'inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -104,7 +105,7 @@ export function RemoveLane({ lane, className, onEdit }) {
 }
 
 export default function DawLaneHeader({
-  lane, color, engine, playing, groups, selected, onSelect, onEdit,
+  lane, color, engine, playing, groups, returns, selected, onSelect, onEdit,
   canMoveUp = false, canMoveDown = false, onMoveUp = null, onMoveDown = null,
   automationMode = false, automationTarget = 'gainDb', onAutomationTargetChange = null,
 }) {
@@ -168,6 +169,8 @@ export default function DawLaneHeader({
         format={(db) => `${db > 0 ? '+' : ''}${db}`} onCommit={(gainDb) => change({ gainDb })} />
       <CommitSlider label={`${lane.name} pan`} value={lane.pan} defaultValue={0} min={-1} max={1} step={0.05}
         format={(pan) => (pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`)} onCommit={(pan) => change({ pan })} />
+      <DawSendPopover owner={lane} returns={returns}
+        onSend={(id, gain) => onEdit((session) => mapLane(session, lane.id, (current) => setDawSend(current, id, gain)))} />
       {(automationMode || overriddenTargets.length > 0) && (
         <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
           {automationMode && (

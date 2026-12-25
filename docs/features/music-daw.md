@@ -178,13 +178,21 @@ or other JavaScript needs the browser to compile it.
 
 ### Mixer
 
-The **Mixer** panel below the timeline holds the master strip and the mix buses.
+The **Mixer** panel below the timeline holds the master strip, mix buses and return buses.
 
 - **Master:** level, three EQ bands, a true-peak limiter, and the loudness target
   (with optional **Preserve dynamics**) a bounce normalizes to.
 - **Mix buses:** add up to eight buses, each with level, pan, EQ, mute and solo.
   Route a lane to a bus from its header. Removing a bus sends its lanes to the
   master.
+- **Return buses:** add up to four shared stereo Reverb or Delay buses. Use
+  **Sends** in a lane header or inspector to set how much of that lane reaches
+  each return. Mix buses and returns can also feed returns. Sends follow the
+  source's fader, EQ, pan and mute or solo settings. Double-click a send slider
+  to disconnect it. Removing a return clears its incoming sends in one undo step.
+- A return has its own level, pan, EQ, mute and solo. Return solo auditions the
+  selected wet paths. Delay can run in seconds or follow a note division at the
+  session tempo. Ping-pong alternates the channels on successive echoes.
 - **Duck under** in the lane inspector ducks a lane under another lane (for
   example a pad under the vocal), by the chosen amount.
 - **Output track:** the track the session was opened from or last bounced to.
@@ -196,8 +204,10 @@ The **Mixer** panel below the timeline holds the master strip and the mix buses.
 
 **Bounce** saves pending edits, then renders the session on the server.
 
-- Bounce the full mix, or the mix plus every lane and bus as aligned stems.
-- Bounce the whole arrangement or only the loop range.
+- Bounce the full mix, or include aligned stems for audible lanes, mix buses
+  and active returns.
+- Full bounces include effect tails. Loop-range bounces end at the exact loop
+  boundary.
 - Choose WAV (24-bit), FLAC or MP3 (320k).
 - Save the mix as a take on a new or existing track, or keep it as a library
   file only. Each file has a download link.

@@ -18,4 +18,4 @@ export const MUSIC_SCHEMA_VERSIONS = Object.freeze({
 });
 
 // Machine-local formats are deliberately absent from peer schema metadata.
-export const LOCAL_MUSIC_SCHEMA_VERSIONS = Object.freeze({ dawSessions: 1 });
+export const LOCAL_MUSIC_SCHEMA_VERSIONS = Object.freeze({ dawSessions: 2 });

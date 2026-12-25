@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { commitOnEnterToGroup } from '../../../lib/a11yKeyboard.js';
 
-const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white';
+const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-port-text';
 
 /**
  * A field draft that restarts from the saved value when that changes. It adjusts during render: an effect would
@@ -30,7 +30,7 @@ export function CommitNumber({ id, label, value, min, max, step = 'any', integer
   };
   return (
     <div role="group" aria-label={label} className={className}>
-      <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-gray-500">{label}</label>
+      <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">{label}</label>
       <input
         id={id} type="number" inputMode="decimal" min={min} max={max} step={step} value={draft} className={FIELD}
         onChange={(event) => setDraft(event.target.value)}
@@ -55,7 +55,7 @@ export function CommitText({ id, label, value, maxLength, allowBlank = false, on
   };
   return (
     <div role="group" aria-label={label} className={className}>
-      <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-gray-500">{label}</label>
+      <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">{label}</label>
       <input
         id={id} value={draft} maxLength={maxLength} className={FIELD}
         onChange={(event) => setDraft(event.target.value)}

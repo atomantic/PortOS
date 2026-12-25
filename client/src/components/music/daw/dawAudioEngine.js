@@ -20,6 +20,8 @@
  * `liveSynth`, `captureStream` and `dispose`.
  */
 
+import { dawReturnMonitor, orderDawReturns, sendEntries } from '../../../../../server/lib/daw/dawReturnRouting.js';
+import { connectDawSends, createDawReturnEffect, measureDawDelayFeedback, pruneDawSends } from './dawReturnAudio.js';
 import { acquireAudioSession, resumeAudioContext } from '../../../lib/audioContext.js';
 import {
   arrangementSeconds, audibleLaneIds, clipEnvelope, clipPlaySeconds, dbToGain,
@@ -73,7 +75,7 @@ function createStrip(context) {
   right.connect(merger, 0, 1);
   merger.connect(gate);
   gate.connect(meter);
-  return { input, eq, left, right, gate, meter, output: meter, target: null, scratch: new Float32Array(meter.fftSize) };
+  return { input, eq, left, right, gate, meter, output: meter, target: null, sends: new Map(), scratch: new Float32Array(meter.fftSize) };
 }
 
 function expandPanPoints(points) {
@@ -137,8 +139,8 @@ function applyStrip(strip, { gainDb = 0, pan = 0, eq }, open) {
 
 function route(strip, target) {
   if (strip.target === target) return;
-  if (strip.target) strip.output.disconnect();
-  strip.output.connect(target);
+  if (strip.target) strip.output.disconnect(strip.target);
+  if (target) strip.output.connect(target);
   strip.target = target;
 }
 
@@ -169,6 +171,10 @@ export function createDawEngine({
   const buffers = new Map();
   const strips = new Map();
   const groups = new Map();
+  const returns = new Map();
+  let returnOrder = [];
+  let feedbackLatency = 0;
+  let feedbackProbe = null;
   // laneId → { session, seconds, ready }: Synth lanes playing live on this context.
   const live = new Map();
   let voices = [];
@@ -280,7 +286,48 @@ export function createDawEngine({
     }
   };
 
-  const syncMix = () => {
+  const releaseStrip = (strip) => {
+    route(strip, null);
+    pruneDawSends(strip, new Map(), returns);
+  };
+
+  const syncReturns = (reset = false) => {
+    if (!feedbackProbe && returnOrder.some(({ effect }) => effect.kind === 'delay' && effect.feedback > 0)) {
+      const host = context;
+      // Run off the live clock. A browser without offline rendering can still play the native delay.
+      feedbackProbe = measureDawDelayFeedback(host.sampleRate).then((frames) => {
+        if (context !== host || feedbackLatency === frames) return;
+        feedbackLatency = frames;
+        syncMix();
+      });
+    }
+
+    const ids = new Set(returnOrder.map(({ id }) => id));
+    for (const [id, { strip, effect }] of returns) {
+      if (ids.has(id)) continue;
+      releaseStrip(strip);
+      for (const node of effect.nodes) node.disconnect();
+      returns.delete(id);
+    }
+    const { dry, wet } = dawReturnMonitor(returnOrder);
+    const owners = [];
+    for (const bus of returnOrder) {
+      const stamp = JSON.stringify([bus.effect, bus.effect.beats ? session.bpm : null, bus.effect.feedback ? feedbackLatency : 0]);
+      const existing = returns.get(bus.id);
+      const strip = existing?.strip ?? createStrip(context);
+      if (reset || existing?.stamp !== stamp) {
+        for (const node of existing?.effect.nodes ?? []) node.disconnect();
+        const effect = createDawReturnEffect(context, bus.effect, session.bpm, strip.input, feedbackLatency);
+        returns.set(bus.id, { strip, effect, stamp });
+      }
+      applyStrip(strip, bus, !bus.muted);
+      route(strip, wet.has(bus.id) ? master.trim : null);
+      owners.push([strip, bus]);
+    }
+    return { dry, owners };
+  };
+
+  const syncMix = (resetReturns = false) => {
     if (!context || !session) return;
     const { master: mix } = session;
     applyStrip(master.strip, { eq: mix.eq }, true);
@@ -294,9 +341,10 @@ export function createDawEngine({
     limiter.attack.value = 0.003;
     limiter.release.value = 0.1;
 
+    const { dry, owners } = syncReturns(resetReturns);
     for (const [id, strip] of groups) {
       if (session.groups.some((group) => group.id === id)) continue;
-      strip.output.disconnect();
+      releaseStrip(strip);
       groups.delete(id);
     }
     for (const group of session.groups) {
@@ -306,11 +354,12 @@ export function createDawEngine({
         ? !group.automation.muted.points.every((point) => point.value === 1)
         : !group.muted;
       applyStrip(strip, group, groupOpen);
-      route(strip, master.trim);
+      route(strip, dry ? master.trim : null);
+      owners.push([strip, group]);
     }
     for (const [id, strip] of strips) {
       if (session.lanes.some((lane) => lane.id === id)) continue;
-      strip.output.disconnect();
+      releaseStrip(strip);
       strips.delete(id);
       dropLive(id);
     }
@@ -319,9 +368,14 @@ export function createDawEngine({
       if (!strips.has(lane.id)) strips.set(lane.id, createStrip(context));
       const strip = strips.get(lane.id);
       applyStrip(strip, lane, audible.has(lane.id));
-      route(strip, groups.get(lane.groupId)?.input ?? master.trim);
+      route(strip, groups.get(lane.groupId)?.input ?? (dry ? master.trim : null));
+      owners.push([strip, lane]);
       applySynthMix(lane);
     }
+    // Disconnect stale edges first, so replacing A → B with B → A never briefly feeds back.
+    const sendPlans = owners.map(([strip, owner]) => [strip, new Map(sendEntries(owner))]);
+    for (const [strip, sends] of sendPlans) pruneDawSends(strip, sends, returns);
+    for (const [strip, sends] of sendPlans) connectDawSends(context, strip, sends, returns);
     if (state === 'playing' && currentPass) {
       const now = context.currentTime;
       const from = position();
@@ -484,23 +538,26 @@ export function createDawEngine({
   const rescheduleFrom = (from, at, continueLinearly = false) => {
     clearTimers();
     stopVoices();
+    if (returnOrder.length) syncMix(true);
     anchors = [];
     setState('playing');
     playPass(from, at, continueLinearly);
   };
 
   const playFrom = async (from) => {
-    ensureContext();
+    const host = ensureContext();
     syncMix();
     releaseOutput ??= acquireAudioSession('playback');
-    await resumeAudioContext(context);
-    rescheduleFrom(from, context.currentTime + START_LEAD_SEC);
+    await resumeAudioContext(host);
+    if (feedbackProbe) await feedbackProbe;
+    if (context === host) rescheduleFrom(from, host.currentTime + START_LEAD_SEC);
   };
 
   const halt = (next) => {
     held = position();
     clearTimers();
     stopVoices();
+    if (returnOrder.length) syncMix(true);
     anchors = [];
     releaseOutput?.();
     releaseOutput = null;
@@ -509,7 +566,10 @@ export function createDawEngine({
 
   return {
     setSession(next) {
+      const ordered = orderDawReturns(next);
+      if (!ordered) throw new Error('Invalid DAW return routing');
       const previousKey = key;
+      returnOrder = ordered;
       session = next;
       key = scheduleKey(next);
       syncMix();
@@ -635,6 +695,7 @@ export function createDawEngine({
       master = null;
       strips.clear();
       groups.clear();
+      returns.clear();
       buffers.clear();
       state = 'stopped';
       return closing?.close?.();

@@ -205,3 +205,31 @@ it('refuses external artwork with an explicit export error', async () => {
     }
   } finally { await closeLoopbackServer(server); }
 });
+
+it('round-trips return buses and post-fader sends in a version 7 bundle', async () => {
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  const send = { room: 0.42 };
+  const room = { id: 'room', name: 'Room', effect: { kind: 'reverb', decaySec: 1, predelaySec: 0.05, dampHz: 7000, lowcutHz: 120 } };
+  try {
+    const created = await fetch(`${base}/sessions`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Return fixture', lanes: [{ id: 'lane', name: 'Track', kind: 'audio', sends: send }], returns: [room] }),
+    });
+    expect(created.status).toBe(201);
+    const session = await created.json();
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const entries = readZipArchive(zip);
+    const manifest = JSON.parse(entries.find((entry) => entry.name === 'manifest.json').read().toString());
+    expect(manifest).toMatchObject({ version: 7, session: { lanes: [{ sends: send }], returns: [room] } });
+    const form = new FormData();
+    form.append('file', new Blob([zip]), 'returns.zip');
+    const imported = await fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    expect(imported.status).toBe(201);
+    expect(await imported.json()).toMatchObject({ lanes: [{ sends: send }], returns: [room] });
+  } finally {
+    await closeLoopbackServer(server);
+  }
+});
