@@ -200,6 +200,25 @@ describe('Layout — manifest-derived sidebar structure', () => {
     expect(api.getApps).toHaveBeenCalledWith({ silent: true, view: 'nav' });
   });
 
+  it('promotes Start a Story to top-level Writing and keeps Create to 16 or fewer top-level sidebar rows', async () => {
+    await renderLayout('/');
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    await act(async () => fireEvent.click(within(nav).getByRole('button', { name: 'Expand Create' })));
+
+    // Start a Story is immediately visible in Create -> Writing without expanding Writers Room.
+    expect(within(nav).getByRole('link', { name: 'Start a Story', exact: true })).toHaveAttribute('href', '/start-story');
+    expect(within(nav).queryByRole('link', { name: 'FableLoom', exact: true })).not.toBeInTheDocument();
+
+    // Creative Commissions is command-palette-only (not a Create sidebar row).
+    expect(within(nav).queryByRole('link', { name: 'Creative Commissions', exact: true })).not.toBeInTheDocument();
+
+    // Verify top-level Create rows count is <= 16 while Writers Room / Catalog / Game / Music / 3D nest secondary tools.
+    const createTopLevel = Object.keys(NAV_PRESENTATION)
+      .map((path) => NAV_COMMANDS.find((c) => c.path === path))
+      .filter((cmd) => cmd?.section === 'Create' && (!cmd.parentPath || NAV_PRESENTATION[cmd.path]?.dynamic));
+    expect(createTopLevel.length).toBeLessThanOrEqual(16);
+  });
+
   it('keeps NAV_PRESENTATION presentation-only and keyed to live manifest paths', () => {
     const manifestPaths = new Set(NAV_COMMANDS.map((command) => command.path));
     expect(Object.keys(NAV_PRESENTATION).filter((path) => !manifestPaths.has(path))).toEqual([]);
@@ -800,7 +819,7 @@ describe('Layout — persistent mobile touch targets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Expand Create' })));
 
-    expect(screen.getByRole('link', { name: 'Authors' })).toHaveAttribute('href', '/authors');
+    expect(screen.getByRole('link', { name: 'Start a Story' })).toHaveAttribute('href', '/start-story');
   });
 
   it('enlarges grandchild navigation links to at least 44px on mobile viewports while staying compact on desktop', async () => {
@@ -1013,7 +1032,8 @@ describe('Layout — dynamic third-level navigation', () => {
     expect(screen.getByRole('link', { name: 'Media Gen' })).toHaveAttribute('href', '/media');
     expect(screen.getByRole('link', { name: 'Casting' })).toHaveAttribute('href', '/catalog/casting');
     expect(screen.getByRole('link', { name: 'Writers Room' })).toHaveAttribute('href', '/writers-room');
-    // World Builder's tabs belong to one world, so they get no rows of their own.
+    // World Builder lives under 3D, and its project tabs get no rows of their own.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand 3D' }));
     expect(screen.getAllByRole('link', { name: /^World Builder/ })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Catalog' }));

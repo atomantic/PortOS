@@ -59,8 +59,8 @@ const looms = [
   },
 ];
 
-const renderPage = async () => {
-  const result = render(<MemoryRouter><FableLoom /></MemoryRouter>);
+const renderPage = async (entry = '/fableloom') => {
+  const result = render(<MemoryRouter initialEntries={[entry]}><FableLoom /></MemoryRouter>);
   await act(async () => {});
   return result;
 };
@@ -219,6 +219,24 @@ describe('FableLoom index', () => {
       providerId: 'codex', model: 'gpt-5.6', effort: 'high',
     }, { silent: true }));
     expect(navigate).toHaveBeenCalledWith('/fableloom/loom-9/plan');
+  });
+
+  it('opens the creation form with universe preselected when launched with ?universeId=', async () => {
+    createLoom.mockResolvedValue({ id: 'loom-10' });
+    const user = userEvent.setup();
+    await renderPage('/fableloom?universeId=uni-1');
+
+    const universeSelect = await screen.findByLabelText('Universe (canon + style for AI)');
+    await waitFor(() => expect(universeSelect).toHaveValue('uni-1'));
+
+    await user.type(screen.getByLabelText('Name'), 'Echoes of Aria');
+    await user.type(screen.getByLabelText('Audience communication medium'), 'A whispered signal.');
+    await user.click(screen.getByRole('button', { name: 'Create loom' }));
+
+    await waitFor(() => expect(createLoom).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Echoes of Aria', universeId: 'uni-1' }),
+      { silent: true },
+    ));
   });
 
   it('deletes a loom after inline confirmation', async () => {

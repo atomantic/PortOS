@@ -189,7 +189,6 @@ export const NAV_PRESENTATION = {
   '/catalog/casting': { icon: Drama },
   '/catalog/environments': { icon: Mountain },
   '/catalog/objects': { icon: Package },
-  '/creative-commission': { icon: CalendarClock },
   '/code-animation': { icon: FileCode2 },
   '/code-animation/run': { icon: Play },
   '/code-animation/gallery': { icon: Images },

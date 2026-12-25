@@ -8,8 +8,8 @@
  */
 
 import { sortByLabel } from '../lib/sortByLabel.js';
-import { useCallback, useMemo, useState } from 'react';
-import { Link, useNavigate } from '../lib/router/index.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Sparkles, Trash2, Waypoints } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import ProviderModelSelector from '../components/ProviderModelSelector';
@@ -43,6 +43,8 @@ const LOOM_EVENTS = ['fableloom:changed'];
 
 export default function FableLoom() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const incomingUniverseId = (searchParams.get('universeId') || '').trim();
   const fetchLooms = useCallback(() => listLooms({ silent: true }), []);
   const loomsResource = useSocketListResource(fetchLooms, { events: LOOM_EVENTS });
   const { items: looms, setItems: setLooms } = loomsResource;
@@ -52,9 +54,17 @@ export default function FableLoom() {
   const seriesResource = useListResource(fetchSeries);
   const universes = universesResource.items;
   const series = seriesResource.items;
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState(emptyForm());
+  const [showForm, setShowForm] = useState(() => Boolean(incomingUniverseId));
+  const [form, setForm] = useState(() => ({ ...emptyForm(), universeId: incomingUniverseId }));
   const [planRoute, setPlanRoute] = useState({ providerId: '', model: '', effort: '' });
+
+  // When launched from Start a Story with ?universeId=, open the new-loom form
+  // and preselect that universe.
+  useEffect(() => {
+    if (!incomingUniverseId) return;
+    setForm((prev) => ({ ...prev, universeId: incomingUniverseId }));
+    setShowForm(true);
+  }, [incomingUniverseId]);
   const { providers, loading: providersLoading } = useProviderModels({
     allowDefault: true, enabled: showForm, silent: true, withEffort: true,
   });
