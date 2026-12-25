@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import TabPills, { tabButtonId } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { BrainCircuit, CheckCircle2, ChevronDown, ChevronUp, Compass, Film, Loader2, Map as MapIcon, Plus, Save, Send, Sparkles, Swords, Trash2, Users } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -190,7 +190,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
       </div>
       <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-5xl mx-auto">
-          <div hidden={requestedSection !== 'arc'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'arc')} id="series-section-arc" tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-none">
+          <TabPanel prefix="series-section" tabId="arc" errorLabel="Arc" resetKey={requestedSection} hidden={requestedSection !== 'arc'} tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-none">
             {sectionMounted('arc') && (
               <>
                 <SeriesDesignEditor
@@ -213,9 +213,9 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
                 </FormField>
               </>
             )}
-          </div>
+          </TabPanel>
 
-          <div hidden={requestedSection !== 'challenges'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'challenges')} id="series-section-challenges" tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="challenges" errorLabel="Plot points" resetKey={requestedSection} hidden={requestedSection !== 'challenges'} tabIndex={-1} className="focus:outline-none">
             {sectionMounted('challenges') && (
               <PlanCollection
                 title="Plot points"
@@ -233,9 +233,9 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
                 onMove={(index, direction) => moveItem('plotPoints', index, direction)}
               />
             )}
-          </div>
+          </TabPanel>
 
-          <div hidden={requestedSection !== 'quests'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'quests')} id="series-section-quests">
+          <TabPanel prefix="series-section" tabId="quests" errorLabel="Side quests" resetKey={requestedSection} hidden={requestedSection !== 'quests'}>
             {sectionMounted('quests') && (
               <PlanCollection
                 title="Side quests"
@@ -251,8 +251,8 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
                 onMove={(index, direction) => moveItem('sideQuests', index, direction)}
               />
             )}
-          </div>
-          <div hidden={requestedSection !== 'cast'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'cast')} id="series-section-cast" tabIndex={-1} className="focus:outline-none">
+          </TabPanel>
+          <TabPanel prefix="series-section" tabId="cast" errorLabel="Cast" resetKey={requestedSection} hidden={requestedSection !== 'cast'} tabIndex={-1} className="focus:outline-none">
             {sectionMounted('cast') && (
               <CastEvolutionPlan
                 loom={loom}
@@ -261,13 +261,13 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
                 onChange={(characterEvolutions) => changePlan((current) => ({ ...current, characterEvolutions }))}
               />
             )}
-          </div>
+          </TabPanel>
 
-          <div hidden={requestedSection !== 'episodes'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'episodes')} id="series-section-episodes">
+          <TabPanel prefix="series-section" tabId="episodes" errorLabel="Episodes" resetKey={requestedSection} hidden={requestedSection !== 'episodes'}>
             {sectionMounted('episodes') && <EpisodeBeatReadiness loom={loom} />}
-          </div>
+          </TabPanel>
 
-          <div hidden={requestedSection !== 'editorial'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'editorial')} id="series-section-editorial" tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="editorial" errorLabel="Editorial" resetKey={requestedSection} hidden={requestedSection !== 'editorial'} tabIndex={-1} className="focus:outline-none">
             {sectionMounted('editorial') && (
               <>
                 <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} onStoryRefresh={onLoomUpdate} />
@@ -276,9 +276,9 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
                 </details>
               </>
             )}
-          </div>
+          </TabPanel>
 
-          <div hidden={requestedSection !== 'handoffs'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'handoffs')} id="series-section-handoffs" tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="handoffs" errorLabel="Handoffs" resetKey={requestedSection} hidden={requestedSection !== 'handoffs'} tabIndex={-1} className="focus:outline-none">
             {sectionMounted('handoffs') && (
               <SeriesDeliveryPlan
                 plan={plan}
@@ -286,7 +286,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
                 onChange={changePlan}
               />
             )}
-          </div>
+          </TabPanel>
         </div>
       </div>
     </section>

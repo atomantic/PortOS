@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
 import { Download, AlertTriangle, Check, Package, Compass } from '../components/icons';
 import EmptyState from '../components/EmptyState';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
@@ -245,7 +245,7 @@ export default function Loras() {
         resetKey={view}
       >
       {view === VIEW_DISCOVER && (
-        <div id={`${VIEW_PANEL_PREFIX}-${VIEW_DISCOVER}`} role="tabpanel" aria-labelledby={tabButtonId(VIEW_PANEL_PREFIX, VIEW_DISCOVER)} className="space-y-6">
+        <TabPanel prefix={VIEW_PANEL_PREFIX} tabId={VIEW_DISCOVER} isolate={false} className="space-y-6">
           {lastInstalled && (
             <Banner
               tone="success"
@@ -284,11 +284,11 @@ export default function Loras() {
             onInstallVideo={installs.installVideoSuggestion}
             onInstall={installs.installSuggestion}
           />
-        </div>
+        </TabPanel>
       )}
 
       {view === VIEW_INSTALLED && (
-        <div id={`${VIEW_PANEL_PREFIX}-${VIEW_INSTALLED}`} role="tabpanel" aria-labelledby={tabButtonId(VIEW_PANEL_PREFIX, VIEW_INSTALLED)}>
+        <TabPanel prefix={VIEW_PANEL_PREFIX} tabId={VIEW_INSTALLED} isolate={false}>
           <h2 className="text-lg font-semibold text-white mb-3">Installed</h2>
           {loading && <PageSkeleton header="none" label="Loading installed LoRAs" layout="grid" cards={6} />}
           {error && (
@@ -322,7 +322,7 @@ export default function Loras() {
               ? <InstalledGroups loras={visibleLoras} deleting={deleting} onDelete={handleDelete} onUpdated={handleUpdated} deleteConfirm={deleteConfirm} />
               : <LoraGrid loras={visibleLoras} deleting={deleting} onDelete={handleDelete} onUpdated={handleUpdated} deleteConfirm={deleteConfirm} />
           )}
-        </div>
+        </TabPanel>
       )}
 
       {view === VIEW_INSTALLED && <RetiredTrainingData />}

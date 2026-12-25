@@ -30,7 +30,7 @@ import PageHeader from '../components/PageHeader';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, formatDateTime } from '../lib/formatters';
@@ -744,7 +744,7 @@ export default function XPage() {
       )}
       <TabPills tabs={selected ? TABS : TABS.map(tab => ({ ...tab, disabled: tab.id !== 'accounts' }))} activeTab={activeTab}
         onChange={(tab) => { if (accountId) navigate(xAccountPath(accountId, tab)); }} ariaLabel="X sections" mobileCompact controlsIdPrefix="x-panel" />
-      <section role="tabpanel" id={`x-panel-${activeTab}`} aria-labelledby={tabButtonId('x-panel', activeTab)} className="flex-1 overflow-auto p-4">
+      <TabPanel prefix="x-panel" tabId={activeTab} isolate={false} className="flex-1 overflow-auto p-4">
         <TabbedSectionOutlet
           label={TABS.find((t) => t.id === activeTab)?.label || activeTab}
           resetKey={`${accountId ?? ''}:${activeTab}`}
@@ -763,7 +763,7 @@ export default function XPage() {
             </>
           )}
         </TabbedSectionOutlet>
-      </section>
+      </TabPanel>
     </div>
   );
 }

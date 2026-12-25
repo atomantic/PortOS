@@ -1,13 +1,14 @@
 /**
- * Rule: Every multi-tab page under `client/src/pages/` must isolate its tab outlets
+ * Rule: Every multi-tab page under `client/src/pages/` and multi-tab workspace
+ * component under `client/src/components/` must isolate its tab outlets
  * inside `PageLayout` (with `navigation` and without `isolateBody={false}`),
  * `TabPanel` (without `isolate={false}`), `TabbedSectionOutlet`, or `SectionErrorBoundary`,
- * and pages combining outer and inner boundaries must opt out at the outer layer to avoid
+ * and hubs combining outer and inner boundaries must opt out at the outer layer to avoid
  * double-wrapping.
  * Fix: Use `PageLayout` with `navigation`, `TabPanel`, or `TabbedSectionOutlet` around tab
  * outlets, and pass `isolateBody={false}` / `isolate={false}` when an inner boundary owns isolation.
  * What this guard cannot see:
- *   - Scoped to git-tracked non-test `client/src/pages/*.jsx` modules (comments masked).
+ *   - Scoped to git-tracked non-test `.jsx` modules under `client/src/pages/` and `client/src/components/` (comments masked).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -18,9 +19,21 @@ import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
 
 const CLIENT_ROOT = join(REPO_ROOT, 'client');
 const PAGE_FILE_RE = /^src\/pages\/[^/]+\.jsx$/;
+const COMPONENT_FILE_RE = /^src\/components\/.+\.jsx$/;
 
-// Tab navigation primitives that identify a multi-tab page workspace.
-const TAB_NAV_RE = /<(?:TabPills|GroupedRouteTabsHeader|RouteTabsHeader|[A-Z]\w*TabsHeader)\b/;
+// Pure tab-strip header/chrome components that render only navigation controls
+// while their parent workspace owns the tabpanel and error boundary.
+const PURE_TAB_STRIP_COMPONENTS = new Set([
+  'src/components/models/ModelsTabsHeader.jsx',
+  'src/components/settings/SettingsTabsHeader.jsx',
+  'src/components/shell/ShellSourceSwitch.jsx',
+  'src/components/ui/RouteTabsHeader.jsx',
+  'src/components/ui/SectionTabsHeader.jsx',
+  'src/components/ui/dock/DockPaneChrome.jsx',
+]);
+
+// Route/section tab-header primitives that identify a multi-tab workspace.
+const HEADER_TAB_NAV_RE = /<(?:GroupedRouteTabsHeader|RouteTabsHeader|[A-Z]\w*TabsHeader)\b/;
 const SECTION_BOUNDARY_RE = /<(?:SectionErrorBoundary|TabbedSectionOutlet)\b/;
 function findTagMatches(source, tagName) {
   const results = [];
@@ -50,6 +63,13 @@ function findTagMatches(source, tagName) {
   return results;
 }
 
+function hasTabNavigation(source) {
+  if (HEADER_TAB_NAV_RE.test(source)) return true;
+  // `TabPills variant="filter"` renders toggle chips (`role="group"`), not a tablist with panels.
+  const tabPillsTags = findTagMatches(source, 'TabPills');
+  return tabPillsTags.some((attrs) => !/\bvariant\s*=\s*(?:["']filter["']|\{\s*["']filter["']\s*\})/.test(attrs));
+}
+
 function hasActivePageLayoutIsolation(source) {
   const tags = findTagMatches(source, 'PageLayout');
   return tags.some((attrs) => {
@@ -61,12 +81,16 @@ function hasActivePageLayoutIsolation(source) {
 
 function hasActiveTabPanelIsolation(source) {
   const tags = findTagMatches(source, 'TabPanel');
-  return tags.some((attrs) => !/\bisolate=\{\s*false\s*\}/.test(attrs));
+  if (tags.some((attrs) => !/\bisolate=\{\s*false\s*\}/.test(attrs))) return true;
+  // GalleryPickerShell wraps its scroll region in TabPanel when passed `tabPanel={...}`.
+  const shellTags = findTagMatches(source, 'GalleryPickerShell');
+  return shellTags.some((attrs) => /\btabPanel=/.test(attrs));
 }
 
 export function checkTabErrorIsolation(rawSource, file) {
+  if (PURE_TAB_STRIP_COMPONENTS.has(file)) return [];
   const source = maskComments(rawSource);
-  if (!TAB_NAV_RE.test(source)) return [];
+  if (!hasTabNavigation(source)) return [];
 
   const hasPageLayoutIsolation = hasActivePageLayoutIsolation(source);
   const hasTabPanelIsolation = hasActiveTabPanelIsolation(source);
@@ -76,7 +100,7 @@ export function checkTabErrorIsolation(rawSource, file) {
 
   if (!hasPageLayoutIsolation && !hasTabPanelIsolation && !hasExplicitBoundary) {
     violations.push(
-      `${file}: multi-tab page renders tab outlets outside PageLayout, TabPanel, TabbedSectionOutlet, or SectionErrorBoundary`,
+      `${file}: multi-tab workspace renders tab outlets outside PageLayout, TabPanel, TabbedSectionOutlet, or SectionErrorBoundary`,
     );
   }
 
@@ -95,27 +119,40 @@ export function checkTabErrorIsolation(rawSource, file) {
   return violations;
 }
 
-describe('multi-tab page error isolation conventions', () => {
-  const pageFiles = trackedSourceFiles(CLIENT_ROOT).filter((file) => PAGE_FILE_RE.test(file));
+describe('multi-tab workspace error isolation conventions', () => {
+  const allTracked = trackedSourceFiles(CLIENT_ROOT);
+  const pageFiles = allTracked.filter((file) => PAGE_FILE_RE.test(file));
+  const componentFiles = allTracked.filter((file) => COMPONENT_FILE_RE.test(file));
 
-  it('scans a populated client/src/pages directory', () => {
+  it('scans populated client/src/pages and client/src/components directories', () => {
     expect(pageFiles.length).toBeGreaterThan(50);
+    expect(componentFiles.length).toBeGreaterThan(200);
   });
 
-  it('requires every multi-tab page to isolate tab outlets without double-wrapping', () => {
-    const violations = pageFiles.flatMap((file) =>
+  it('requires every multi-tab page and component to isolate tab outlets without double-wrapping', () => {
+    const violations = [...pageFiles, ...componentFiles].flatMap((file) =>
       checkTabErrorIsolation(readText(join(CLIENT_ROOT, file)), file),
     );
     expect(violations).toEqual([]);
   });
 
-  it('rejects an unprotected multi-tab page and double-wrapped boundaries while clearing valid patterns', () => {
+  it('rejects unprotected multi-tab hubs and double-wrapped boundaries while clearing valid patterns', () => {
     const unprotected = `
       export default function BadHub() {
         return (
           <div className="flex flex-col h-full">
             <TabPills tabs={TABS} activeTab={tab} onChange={setTab} />
             <div className="flex-1 overflow-auto">{renderTab()}</div>
+          </div>
+        );
+      }
+    `;
+    const filterChipsOnly = `
+      export default function FilterBar() {
+        return (
+          <div>
+            <TabPills variant="filter" tabs={FILTERS} activeTab={filter} onChange={setFilter} />
+            <ul>{rows}</ul>
           </div>
         );
       }
@@ -169,12 +206,25 @@ describe('multi-tab page error isolation conventions', () => {
         );
       }
     `;
+    const validComponent = `
+      export default function GoodComponentHub() {
+        return (
+          <div>
+            <TabPills tabs={TABS} activeTab={tab} onChange={setTab} controlsIdPrefix="cmp" />
+            <TabPanel prefix="cmp" tabId={tab}>{renderTab()}</TabPanel>
+          </div>
+        );
+      }
+    `;
 
     expect(checkTabErrorIsolation(unprotected, 'src/pages/BadHub.jsx')).toHaveLength(1);
+    expect(checkTabErrorIsolation(unprotected, 'src/components/BadComponentHub.jsx')).toHaveLength(1);
+    expect(checkTabErrorIsolation(filterChipsOnly, 'src/components/FilterBar.jsx')).toEqual([]);
     expect(checkTabErrorIsolation(doublePageLayout, 'src/pages/DoubleHub.jsx')).toHaveLength(1);
     expect(checkTabErrorIsolation(doubleTabPanel, 'src/pages/DoublePanelHub.jsx')).toHaveLength(1);
     expect(checkTabErrorIsolation(validPageLayout, 'src/pages/GoodPageLayoutHub.jsx')).toEqual([]);
     expect(checkTabErrorIsolation(validOptOut, 'src/pages/GoodOptOutHub.jsx')).toEqual([]);
     expect(checkTabErrorIsolation(validOutlet, 'src/pages/GoodOutletHub.jsx')).toEqual([]);
+    expect(checkTabErrorIsolation(validComponent, 'src/components/GoodComponentHub.jsx')).toEqual([]);
   });
 });

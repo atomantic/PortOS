@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GalleryPickerShell from '../media/GalleryPickerShell';
 import CatalogPickerPane from '../media/CatalogPickerPane';
 import MoodBoardPickerPane from '../media/MoodBoardPickerPane';
-import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
+import TabPills from '../ui/TabPills';
 import { normalizeImage } from '../media/normalize';
 import { listImageGalleryFacets, uploadGalleryImage } from '../../services/apiImageVideo';
 import { listUniverseNames } from '../../services/apiUniverseBuilder';
@@ -224,7 +224,7 @@ export default function GalleryImagePicker({
       title={SOURCE_COPY[source].title}
       ariaLabel={SOURCE_COPY[source].ariaLabel}
       sourceTabs={<TabPills tabs={SOURCE_TABS} activeTab={source} onChange={setSource} size="sm" ariaLabel="Image source" controlsIdPrefix={SOURCE_TAB_PREFIX} />}
-      panelProps={{ role: 'tabpanel', id: tabPanelId(SOURCE_TAB_PREFIX, source), 'aria-labelledby': tabButtonId(SOURCE_TAB_PREFIX, source) }}
+      tabPanel={{ prefix: SOURCE_TAB_PREFIX, tabId: source }}
       body={source === 'catalog' ? <CatalogPickerPane excluded={held} onPick={handleSourcePick} />
         : source === 'mood-boards' ? <MoodBoardPickerPane excluded={held} onPick={handleSourcePick} initialBoardId={moodBoardId} /> : null}
       searchId="gallery-picker-search"

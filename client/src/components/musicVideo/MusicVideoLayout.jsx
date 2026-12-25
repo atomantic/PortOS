@@ -3,7 +3,7 @@ import RecordThreadsStrip from '../threads/RecordThreadsStrip.jsx';
 import { ArrowRight, Bookmark, BookOpen, Bot, Box, Check, Clapperboard, Film, History, Images, LayoutGrid, Music, PanelLeftClose, PanelLeftOpen, Pencil, Play, Scissors, Send, Settings, Trash2, Users } from '../icons';
 import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
-import TabPills from '../ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../ui/TabPills.jsx';
 import Pill from '../ui/Pill.jsx';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { formatUsd } from '../../lib/formatters.js';
@@ -363,9 +363,10 @@ export default function MusicVideoLayout({
           <StepRail stages={progress.stages} stage={stage} onStageChange={onStageChange} needsYouStage={needsYouStage} notes={notes} collapsed={railCollapsed} onToggle={toggleRail} />
         </div>
         {/* Labelled by its own heading: from md the phone tab bar is hidden and the step list drives it. */}
-        <div
-          role="tabpanel"
-          id={`mv-stage-${stage}`}
+        <TabPanel
+          prefix="mv-stage"
+          tabId={stage}
+          errorLabel={stageEntry?.title || stageEntry?.label}
           aria-labelledby={`mv-step-title-${stage}`}
           className={`min-w-0 space-y-3 ${expandedDock ? 'xl:col-start-2 xl:row-start-2' : ''}`}
         >
@@ -383,7 +384,7 @@ export default function MusicVideoLayout({
           )}
           {children}
           {!playerFirst && review}
-        </div>
+        </TabPanel>
         {/* Resize the same mounted player with grid placement, preserving playback and preview settings. */}
         {sideDock ? <div ref={dockRef} className={expandedDock ? 'min-w-0 max-xl:order-first max-xl:col-span-full xl:col-start-2 xl:row-start-1 xl:scroll-mt-[calc(var(--mv-header-h,9rem)+1rem)]' : DOCK_CLASSES}>{dock}</div> : null}
       </div>
