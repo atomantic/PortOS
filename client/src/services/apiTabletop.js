@@ -65,4 +65,4 @@ export const importTabletopDeck = (id, body, options) =>
 
 // Print-ready PDF; `query` is the print settings as query parameters.
 export const downloadTabletopPrintPdf = (id, query) =>
-  fetchExportDownload(rawFetch(`/tabletop/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`, { timeoutMs: 0 }), 'print.pdf');
+  fetchExportDownload(rawFetch(`/tabletop/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`), 'print.pdf');

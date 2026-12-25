@@ -85,10 +85,10 @@ export default function Apps() {
   const { data: qualityByApp, loading: qualityLoading, error: qualityError, refetch: refetchQuality } = useSocketResource(fetchQualitySummaries, { events: APP_EVENTS });
   const apps = useMemo(() => (data ?? []).map((app) => {
     if (isNonPm2App(app)) return app;
+    if (statusError) return { ...app, overallStatus: 'unknown', degraded: true, pm2Status: {} };
     const live = statusByApp?.get(app.id);
     if (live) return { ...app, ...live };
     if (app.overallStatus) return app;
-    if (statusError) return { ...app, overallStatus: 'unknown', degraded: true };
     if (statusLoading) return { ...app, overallStatus: 'pending', degraded: false };
     return { ...app, overallStatus: 'unknown', degraded: true };
   }), [data, statusByApp, statusLoading, statusError]);

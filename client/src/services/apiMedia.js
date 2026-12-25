@@ -327,7 +327,6 @@ export const cleanImage = async (file, steps = {}) => {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body,
-    timeoutMs: 0,
   });
 
   // GPU FLUX round-trip: the server enqueued a job and returned 202 + JSON
@@ -359,7 +358,7 @@ async function readCleanImageResponse(response, defaultMimeType) {
 // media-job channel), or throws on a hard failure (404/JOB_FAILED). The result
 // is ephemeral; call `saveCleanResult` to keep it in the gallery.
 export const fetchCleanResult = async (jobId) => {
-  const response = await rawFetch(`/image-clean/result/${encodeURIComponent(jobId)}`, { timeoutMs: 0 });
+  const response = await rawFetch(`/image-clean/result/${encodeURIComponent(jobId)}`);
   if (response.status === 409) {
     const err = await response.json().catch(() => ({}));
     if (err?.code === 'RESULT_NOT_READY') return { pending: true };

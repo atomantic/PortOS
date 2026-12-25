@@ -10,7 +10,7 @@ const MAX_PENDING_AVATAR_FRAME_LENGTH = 256_000;
 
 export async function streamVoiceAvatar(wav, { signal, onFrame }) {
   const response = await rawFetch('/voice/avatar/frames', {
-    method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav, signal, timeoutMs: 0,
+    method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav, signal,
   });
   await readNdjsonStream(response, onFrame, { maxPendingLength: MAX_PENDING_AVATAR_FRAME_LENGTH });
 }
@@ -21,7 +21,6 @@ export async function streamVoiceAvatarIdle({ stage = 'idle', signal, onFrame })
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ stage }),
     signal,
-    timeoutMs: 0,
   });
   await readNdjsonStream(response, onFrame, { maxPendingLength: MAX_PENDING_AVATAR_FRAME_LENGTH });
 }

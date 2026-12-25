@@ -380,6 +380,52 @@ describe('Apps collection load states', () => {
     expect(screen.queryByText('Live app status could not be loaded.')).toBeNull();
   });
 
+  it('marks prior status unknown and disables PM2 actions on failed refresh, then recovers on retry', async () => {
+    const user = userEvent.setup();
+    const { overallStatus: _omit, ...metaApp } = APPS[0];
+    getApps.mockResolvedValue([metaApp]);
+    getAppStatuses
+      .mockResolvedValueOnce([{
+        id: 'app-alpha',
+        overallStatus: 'online',
+        pm2Status: { 'example-server': { status: 'online' } },
+        degraded: false,
+      }])
+      .mockRejectedValueOnce(new Error('Request timed out — try again'))
+      .mockResolvedValueOnce([{
+        id: 'app-alpha',
+        overallStatus: 'stopped',
+        pm2Status: { 'example-server': { status: 'stopped' } },
+        degraded: false,
+      }]);
+
+    render(<MemoryRouter><Apps /></MemoryRouter>);
+    expect(await screen.findByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop Example App' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Restart Example App' })).toBeEnabled();
+
+    // Trigger a live status refresh that fails (e.g., via apps:changed socket event).
+    const appsChangedHandlers = socket.on.mock.calls
+      .filter(([event]) => event === 'apps:changed')
+      .map(([, handler]) => handler);
+    await act(async () => {
+      appsChangedHandlers.forEach((handler) => handler());
+    });
+
+    expect(await screen.findByRole('status', { name: 'Status: Unknown' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop Example App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart Example App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start Example App' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeEnabled();
+    expect(screen.getByText('Live app status could not be loaded.')).toBeInTheDocument();
+
+    // Recover via inline Retry.
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('status', { name: 'Status: Stopped' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Example App' })).toBeEnabled();
+    expect(screen.queryByText('Live app status could not be loaded.')).toBeNull();
+  });
+
   it('renders the app controls before quality summaries resolve', async () => {
     let resolveQuality;
     getAppQualitySummaries.mockReturnValueOnce(new Promise(resolve => { resolveQuality = resolve; }));

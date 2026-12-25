@@ -419,7 +419,6 @@ export async function streamLocalLlmTest(payload, { signal, onToken } = {}) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     signal,
-    timeoutMs: 0,
   }), signal);
   let result = null;
   await readStreamFrames(response, {

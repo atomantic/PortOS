@@ -10,8 +10,6 @@ import { coalesce } from '../lib/coalesce';
 import { useSocketSubscription } from './useSocketSubscription';
 import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
-export const DEFAULT_SOCKET_RESOURCE_TIMEOUT_MS = 15_000;
-
 /**
  * Read once, then reconcile a resource on room events, reconnect and tab show.
  * Omit namespace for globally broadcast events. fetchFn receives
@@ -25,10 +23,10 @@ export const DEFAULT_SOCKET_RESOURCE_TIMEOUT_MS = 15_000;
  * subscribeWhen gates room membership on the current data while keeping reads active.
  * Pass subscribeConnect to customize global connection reconciliation.
  * Optional coalesceMs batches socket events arriving across multiple turns.
- * Optional requestTimeoutMs bounds a read (defaults to DEFAULT_SOCKET_RESOURCE_TIMEOUT_MS;
- * pass 0 to disable); navigation/unmount aborts its signal even without a timeout.
+ * Optional requestTimeoutMs bounds a read; navigation/unmount aborts its signal
+ * even without a timeout.
  */
-export function useSocketResource(fetchFn, { namespace, events, subscribeConnect, resourceKey = null, matchesEvent = () => true, compare, enabled = true, subscribeWhen, requestTimeoutMs = DEFAULT_SOCKET_RESOURCE_TIMEOUT_MS, coalesceMs = 0, immediate = true }) {
+export function useSocketResource(fetchFn, { namespace, events, subscribeConnect, resourceKey = null, matchesEvent = () => true, compare, enabled = true, subscribeWhen, requestTimeoutMs, coalesceMs = 0, immediate = true }) {
   const [state, setState] = useState({ key: resourceKey, data: null, loading: true, error: null });
   const hasSubscriptionGate = Boolean(subscribeWhen);
   const roomEnabled = enabled && (!subscribeWhen || subscribeWhen(state.key === resourceKey ? state.data : null));

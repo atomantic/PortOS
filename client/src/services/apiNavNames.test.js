@@ -37,9 +37,7 @@ describe('shared nav reads', () => {
     await expect(pa).rejects.toMatchObject({ name: 'AbortError' });
     await expect(pb).resolves.toEqual([{ id: 'u1', name: 'One' }]);
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    const sharedSignal = global.fetch.mock.calls[0][1].signal;
-    expect(sharedSignal).not.toBe(a.signal);
-    expect(sharedSignal?.aborted).toBe(false);
+    expect(global.fetch.mock.calls[0][1].signal).toBeUndefined();
   });
 
   it('reuses the snapshot within the TTL and refetches after it', async () => {

@@ -93,7 +93,6 @@ async function postForSseFrames(endpoint, payload, onEvent) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
-    timeoutMs: 0,
   }));
   const completed = await readStreamFrames(response, {
     format: 'sse',

@@ -34,7 +34,7 @@ export const refreshHarnessModels = (id, options) => request(
 export async function runHarnessAction(runtime, action, { signal, onProgress } = {}) {
   const response = await openStreamResponse(rawFetch(
     `/harnesses/action?runtime=${encodeURIComponent(runtime)}&action=${encodeURIComponent(action)}`,
-    { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, timeoutMs: 0 },
+    { method: 'POST', signal, headers: { 'Content-Type': 'application/json' } },
   ), signal);
   let failure = null;
   let complete = null;
