@@ -14,7 +14,8 @@ describe('VIDEO_MODEL_DISCLOSURES', () => {
     for (const [id, spec] of Object.entries(VIDEO_MODEL_DISCLOSURES)) {
       const newlyReviewed = ['fasth3_v2_int8', 'fasth3_v2_int6', 'minimax_h3_4bit', 'minimax_h3_6bit'].includes(id);
       // Re-reviewed when the weights moved to dgrauet/ltx-2.5-mlx-q8 (#20707).
-      const expected = id === 'ltx25_mlx_q8' ? '2026-11-29' : newlyReviewed ? '2026-09-19' : VIDEO_DISCLOSURE_REVIEWED_AT;
+      const reviewDates = { ltx25_mlx_q8: '2026-11-29', ltx23_sulphur_q4: '2026-12-25' };
+      const expected = reviewDates[id] ?? (newlyReviewed ? '2026-09-19' : VIDEO_DISCLOSURE_REVIEWED_AT);
       expect(spec.disclosure.reviewedAt, id).toBe(expected);
     }
     expect(VIDEO_DISCLOSURE_REVIEWED_AT).toMatch(/^\d{4}-\d{2}-\d{2}$/);
