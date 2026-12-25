@@ -112,6 +112,7 @@ describe('summarizeDifficulty', () => {
         estimation: { level: 0, floorLevel: 0 },
       },
       cognitive: {},
+      morse: null,
     });
   });
 
