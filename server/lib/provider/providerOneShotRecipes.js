@@ -184,11 +184,16 @@ export const ANTIGRAVITY_IMAGE_READ_SETTINGS = JSON.stringify({
 });
 
 const ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED = [
-  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project', '--hub-port', '-i', '--prompt-interactive',
+  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project', '--hub-port', '-i', '--prompt-interactive', '--input-format',
 ];
 const ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS = [
   '--sandbox', '--disable-slash-commands', '-c', '--continue', '--remote-agent', '--new-project', '--remote-control', '--hub',
 ];
+// Go's `flag` package accepts `-flag` identically to `--flag`, so every double-dash
+// spelling must also drop its single-dash equivalent (and `=value` form).
+const withSingleDashFlags = (flags) => flags.flatMap((flag) => (flag.startsWith('--') ? [flag, flag.slice(1)] : [flag]));
+const ANTIGRAVITY_IMAGE_READ_VALUED_FLAGS = withSingleDashFlags(ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED);
+const ANTIGRAVITY_IMAGE_READ_BOOL_FLAGS = withSingleDashFlags(ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS);
 
 export function antigravityImageReadArgs(args) {
   let printFlag = null;
@@ -197,8 +202,8 @@ export function antigravityImageReadArgs(args) {
     if (ANTIGRAVITY_PRINT_FLAGS.includes(arg)) printFlag = arg;
     else withoutPrint.push(arg);
   }
-  const cleared = dropOptions(withoutPrint, ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED)
-    .filter((arg) => typeof arg !== 'string' || !ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS.some((flag) => flagMatches(arg, flag)));
+  const cleared = dropOptions(withoutPrint, ANTIGRAVITY_IMAGE_READ_VALUED_FLAGS)
+    .filter((arg) => typeof arg !== 'string' || !ANTIGRAVITY_IMAGE_READ_BOOL_FLAGS.some((flag) => flagMatches(arg, flag)));
   return [
     ...cleared,
     '--disable-slash-commands',
