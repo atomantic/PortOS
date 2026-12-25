@@ -77,6 +77,24 @@ describe('DawTimeline scroll area', () => {
   });
 });
 
+describe('DawTimeline playhead and the sticky track headers', () => {
+  it('clips the playhead where it has scrolled under the track header column', () => {
+    mount({ position: 2 });
+    const timeline = document.querySelector('[data-daw-timeline]');
+    const clip = timeline.querySelector('[data-playhead-clip]');
+    expect(clip).toContainElement(timeline.querySelector('[data-playhead]'));
+    expect(clip.style.clipPath).toBe('');
+
+    timeline.scrollLeft = 180;
+    fireEvent.scroll(timeline);
+    expect(clip.style.clipPath).toBe('inset(0 0 0 180px)');
+
+    timeline.scrollLeft = 0;
+    fireEvent.scroll(timeline);
+    expect(clip.style.clipPath).toBe('');
+  });
+});
+
 describe('DawTimeline ruler keys', () => {
   it('moves one bar from where the song is now, not from where it was last drawn, and stops at the last bar', async () => {
     const user = userEvent.setup();

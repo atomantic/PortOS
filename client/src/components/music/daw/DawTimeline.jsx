@@ -158,13 +158,27 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop, audit
   );
 }
 
-/** One line across the lanes, moved straight from the engine clock while playing. */
+/**
+ * One line across the lanes, moved straight from the engine clock while playing.
+ *
+ * The line lives in the lanes' content coordinates, so scrolling right slides it left under the sticky
+ * track headers. The wrapper clips its left `scrollLeft` px, which is exactly the part that has slid
+ * under the header column, so the playhead only shows over the lane/timeline area.
+ */
 function Playhead({ engine, playing, pxPerSec, revision, follow = false, scrollRef = null, lastProgrammaticScrollRef = null }) {
   const ref = useRef(null);
+  const clipRef = useRef(null);
   useEffect(() => {
+    const scroller = scrollRef?.current ?? null;
+    const clip = () => {
+      if (!clipRef.current) return;
+      const hidden = Math.max(0, scroller?.scrollLeft ?? 0);
+      clipRef.current.style.clipPath = hidden > 0 ? `inset(0 0 0 ${hidden}px)` : '';
+    };
     const place = () => {
       const x = (engine?.position() ?? 0) * pxPerSec;
       if (ref.current) ref.current.style.transform = `translateX(${x}px)`;
+      clip();
       if (follow && playing && scrollRef?.current) {
         const el = scrollRef.current;
         const visibleWidth = el.clientWidth - timelineHeaderPx(el);
@@ -172,18 +186,29 @@ function Playhead({ engine, playing, pxPerSec, revision, follow = false, scrollR
           const target = Math.max(0, x - visibleWidth * 0.25);
           if (lastProgrammaticScrollRef) lastProgrammaticScrollRef.current = target;
           el.scrollLeft = target;
+          clip();
         }
       }
     };
     place();
-    if (!playing) return undefined;
-    let frame = requestAnimationFrame(function tick() {
-      place();
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
+    scroller?.addEventListener('scroll', clip, { passive: true });
+    let frame = null;
+    if (playing) {
+      frame = requestAnimationFrame(function tick() {
+        place();
+        frame = requestAnimationFrame(tick);
+      });
+    }
+    return () => {
+      scroller?.removeEventListener('scroll', clip);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
   }, [engine, playing, pxPerSec, revision, follow, scrollRef, lastProgrammaticScrollRef]);
-  return <span ref={ref} aria-hidden="true" data-playhead className="pointer-events-none absolute inset-y-0 left-0 z-20 w-0.5 bg-port-accent" />;
+  return (
+    <div ref={clipRef} aria-hidden="true" data-playhead-clip className="pointer-events-none absolute inset-0 z-20">
+      <span ref={ref} aria-hidden="true" data-playhead className="pointer-events-none absolute inset-y-0 left-0 z-20 w-0.5 bg-port-accent" />
+    </div>
+  );
 }
 
 function SynthGroupHeader({
