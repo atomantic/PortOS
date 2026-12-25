@@ -536,12 +536,27 @@ export function safeDate(d) {
 export function filterBySearch(items, search, fields) {
   if (!search) return items;
   const q = search.toLowerCase();
-  return items.filter(item =>
-    fields.some(field => {
-      const val = field.includes('.') ? field.split('.').reduce((o, k) => o?.[k], item) : item[field];
-      return val?.toLowerCase?.().includes(q);
-    })
-  );
+  const parsedFields = fields.map(field => (field.includes('.') ? field.split('.') : field));
+  return items.filter(item => {
+    for (let i = 0; i < parsedFields.length; i++) {
+      const field = parsedFields[i];
+      let val;
+      if (typeof field === 'string') {
+        val = item?.[field];
+      } else {
+        val = item;
+        for (let j = 0; j < field.length && val != null; j++) {
+          val = val[field[j]];
+        }
+      }
+      if (typeof val === 'string') {
+        if (val.toLowerCase().includes(q)) return true;
+      } else if (val?.toLowerCase?.().includes(q)) {
+        return true;
+      }
+    }
+    return false;
+  });
 }
 
 /**

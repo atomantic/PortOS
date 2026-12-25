@@ -29,7 +29,7 @@ vi.mock('../lib/fileUtils.js', () => {
     return parsed;
   }),
   UUID_RE: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-  safeDate: (d) => { const t = new Date(d).getTime(); return Number.isNaN(t) ? 0 : t; },
+  safeDate: vi.fn((d) => { const t = new Date(d).getTime(); return Number.isNaN(t) ? 0 : t; }),
   filterBySearch: (items, search, fields) => {
     if (!search) return items;
     const q = search.toLowerCase();
@@ -115,8 +115,8 @@ vi.mock('./userTimezone.js', () => ({
 }));
 
 import { readdir, unlink } from 'node:fs/promises';
-import { tryReadFile as readFile, atomicWrite } from '../lib/fileUtils.js';
-import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
+import { tryReadFile as readFile, atomicWrite, safeDate } from '../lib/fileUtils.js';
+import { getMessages, getMessage, getThread, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
 import { autoLogTouchpoints } from './tribe.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested } from './messageAccounts.js';
 import { syncGmail } from './messageGmailSync.js';
@@ -417,6 +417,100 @@ describe('aggregatePagedMessages', () => {
     const { messages, total } = aggregatePagedMessages(caches, { limit: 0, offset: 0 });
     expect(total).toBe(6);
     expect(messages).toEqual([]);
+  });
+
+  it('returns empty messages and exact total when offset exceeds total', () => {
+    const caches = buildCaches(2, 4);
+    const { messages, total } = aggregatePagedMessages(caches, { limit: 5, offset: 20 });
+    expect(total).toBe(8);
+    expect(messages).toEqual([]);
+  });
+
+  it('matches stable full-sort output on equal timestamps within and across accounts', () => {
+    const caches = [
+      { id: 'acct-a', cache: { messages: [
+        { id: 'a-0', date: '2026-01-02T00:00:00Z' },
+        { id: 'a-1', date: '2026-01-03T00:00:00Z' },
+        { id: 'a-2', date: '2026-01-03T00:00:00Z' },
+        { id: 'a-3', date: '2026-01-03T00:00:00Z' },
+        { id: 'a-4', date: '2026-01-01T00:00:00Z' },
+      ] } },
+      { id: 'acct-b', cache: { messages: [
+        { id: 'b-0', date: '2026-01-03T00:00:00Z' },
+        { id: 'b-1', date: '2026-01-03T00:00:00Z' },
+        { id: 'b-2', date: '2026-01-02T00:00:00Z' },
+      ] } },
+    ];
+    const refAll = caches
+      .flatMap(({ id, cache }) => cache.messages.map(m => ({ ...m, accountId: m.accountId || id })))
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    for (const [offset, limit] of [[0, 2], [1, 3], [0, 4], [2, 4], [0, 20]]) {
+      const { messages, total } = aggregatePagedMessages(caches, { offset, limit });
+      expect(total).toBe(8);
+      expect(messages.map(m => m.id)).toEqual(refAll.slice(offset, offset + limit).map(m => m.id));
+    }
+  });
+
+  it('matches full-sort output when invalid and missing dates are mixed with valid dates', () => {
+    const caches = [
+      { id: 'acct-a', cache: { messages: [
+        { id: 'a-bad-1', date: 'not-a-date' },
+        { id: 'a-valid', date: '2026-01-05T00:00:00Z' },
+        { id: 'a-missing' },
+        { id: 'a-bad-2', date: '' },
+      ] } },
+      { id: 'acct-b', cache: { messages: [
+        { id: 'b-null', date: null },
+        { id: 'b-valid', date: '2026-01-04T00:00:00Z' },
+      ] } },
+    ];
+    const parse = d => { const t = new Date(d).getTime(); return Number.isNaN(t) ? 0 : t; };
+    const refAll = caches
+      .flatMap(({ id, cache }) => cache.messages.map(m => ({ ...m, accountId: m.accountId || id })))
+      .sort((a, b) => parse(b.date) - parse(a.date));
+
+    for (const [offset, limit] of [[0, 2], [1, 3], [0, 10]]) {
+      const { messages, total } = aggregatePagedMessages(caches, { offset, limit });
+      expect(total).toBe(6);
+      expect(messages.map(m => m.id)).toEqual(refAll.slice(offset, offset + limit).map(m => m.id));
+    }
+  });
+
+  it('matches full-sort output when perAccountCap >= filtered.length', () => {
+    const caches = buildCaches(3, 4);
+    const refAll = caches
+      .flatMap(({ id, cache }) => cache.messages.map(m => ({ ...m, accountId: m.accountId || id })))
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    const { messages, total } = aggregatePagedMessages(caches, { limit: 50, offset: 0 });
+    expect(total).toBe(12);
+    expect(messages.map(m => m.id)).toEqual(refAll.map(m => m.id));
+  });
+
+  it('calls safeDate at most once per message during aggregatePagedMessages', () => {
+    const caches = buildCaches(4, 50); // 200 messages total
+    safeDate.mockClear();
+
+    const { messages, total } = aggregatePagedMessages(caches, { limit: 10, offset: 0, withCounts: true });
+    expect(total).toBe(200);
+    expect(messages).toHaveLength(10);
+    expect(safeDate.mock.calls.length).toBeLessThanOrEqual(200);
+  });
+
+  it('sorts getThread chronologically while parsing each message date at most once', async () => {
+    const threadMessages = [
+      { id: 'm3', threadId: 't1', date: '2026-01-03T00:00:00Z' },
+      { id: 'm1', threadId: 't1', date: '2026-01-01T00:00:00Z' },
+      { id: 'm2', threadId: 't1', date: '2026-01-02T00:00:00Z' },
+      { id: 'other', threadId: 't2', date: '2026-01-04T00:00:00Z' },
+    ];
+    readFile.mockResolvedValue(JSON.stringify({ messages: threadMessages }));
+    safeDate.mockClear();
+
+    const result = await getThread(VALID_UUID, 't1');
+    expect(result.map(m => m.id)).toEqual(['m1', 'm2', 'm3']);
+    expect(safeDate).toHaveBeenCalledTimes(3);
   });
 });
 
