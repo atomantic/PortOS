@@ -18,10 +18,16 @@ on:
 permissions:
   contents: read
 
+# Serialize review requests per PR; never cancel an in-flight request before it posts.
+concurrency:
+  group: auto-reviewer-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   request:
     name: Request review
     if: >-
+      !github.event.pull_request.draft &&
       github.event.pull_request.user.login == 'google-labs-stitch[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -38,8 +44,8 @@ jobs:
           ACTION: ${{ github.event.action }}
         run: |
           if [ "$ACTION" = synchronize ]; then
-            latest=$(gh api "repos/$REPO/pulls/$PR_NUMBER/reviews?per_page=100" \
-              --jq 'map(select(.user.login == "picodot")) | last | .state')
+            latest=$(gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews?per_page=100" \
+              --jq 'flatten(1) | map(select(.user.login == "picodot")) | last | .state // ""')
             if [ "$latest" != CHANGES_REQUESTED ]; then
               echo "picodot requested no changes in the latest review, so this push needs no new one."
               exit 0
