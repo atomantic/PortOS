@@ -73,6 +73,14 @@ export default function FableLoom() {
   const universeNames = useMemo(() => new Map(universes.map((u) => [u.id, u.name])), [universes]);
   const seriesNames = useMemo(() => new Map(series.map((s) => [s.id, s.name])), [series]);
 
+  const unresolvedUniverseState = !form.universeId || (universesResource.state === 'ready' && universeNames.has(form.universeId))
+    ? null
+    : universesResource.state === 'loading'
+      ? 'loading'
+      : universesResource.state === 'error'
+        ? 'error'
+        : 'missing';
+
   const planProvider = providers.find((provider) => provider.id === planRoute.providerId);
   const planRouteBody = {
     ...(planRoute.providerId ? { providerId: planRoute.providerId } : {}),
@@ -103,9 +111,16 @@ export default function FableLoom() {
     navigate(`/fableloom/${loom.id}/plan`);
   }, { errorMessage: 'Could not create the loom' });
 
+  const canCreate = Boolean(
+    !creating
+    && !unresolvedUniverseState
+    && form.name.trim()
+    && (form.participationMode !== 'helper' || form.audienceCommunicationMedium.trim()),
+  );
+
   const handleCreate = (event) => {
     event.preventDefault();
-    if (!form.name.trim() || creating) return;
+    if (!canCreate) return;
     runCreate(event.nativeEvent.submitter?.value === 'draft');
   };
 
@@ -190,13 +205,38 @@ export default function FableLoom() {
                 <select
                   className={fieldClass}
                   value={form.universeId}
+                  aria-invalid={unresolvedUniverseState === 'missing' || unresolvedUniverseState === 'error' || undefined}
                   onChange={(e) => setForm((p) => ({ ...p, universeId: e.target.value }))}
                 >
                   <option value="">No universe</option>
+                  {unresolvedUniverseState && (
+                    <option value={form.universeId} disabled>
+                      {unresolvedUniverseState === 'loading'
+                        ? `Loading requested universe (${form.universeId})…`
+                        : unresolvedUniverseState === 'error'
+                          ? `Unverified universe (${form.universeId})`
+                          : `Unavailable universe (${form.universeId})`}
+                    </option>
+                  )}
                   {sortByLabel(universes).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
+                {unresolvedUniverseState === 'loading' && (
+                  <p role="status" className="mt-1.5 text-xs text-port-text-muted">
+                    Checking requested universe “{form.universeId}”… Choose “No universe” to create without waiting.
+                  </p>
+                )}
+                {unresolvedUniverseState === 'missing' && (
+                  <p role="alert" className="mt-1.5 text-xs text-port-error">
+                    Requested universe “{form.universeId}” was not found. Choose another universe or “No universe” to continue.
+                  </p>
+                )}
                 {universesResource.state === 'error' && (
                   <ListLoadError what="universes" error={universesResource.error} onRetry={universesResource.retry} className="mt-2" />
+                )}
+                {unresolvedUniverseState === 'error' && (
+                  <p className="mt-1.5 text-xs text-port-warning">
+                    Requested universe “{form.universeId}” could not be verified. Retry loading universes or choose “No universe” to continue.
+                  </p>
                 )}
               </FormField>
               <FormField label="Part of series (optional)" labelClassName={labelClass}>
@@ -268,7 +308,7 @@ export default function FableLoom() {
               <button
                 type="submit"
                 value="empty"
-                disabled={creating || !form.name.trim() || (form.participationMode === 'helper' && !form.audienceCommunicationMedium.trim())}
+                disabled={!canCreate}
                 className="px-4 py-2 rounded border border-port-border text-sm hover:border-port-accent disabled:opacity-50"
               >
                 {creating ? 'Creating…' : 'Create loom'}
@@ -276,7 +316,7 @@ export default function FableLoom() {
               <button
                 type="submit"
                 value="draft"
-                disabled={creating || providersLoading || !form.name.trim() || (form.participationMode === 'helper' && !form.audienceCommunicationMedium.trim())}
+                disabled={!canCreate || providersLoading}
                 className="port-btn port-btn-primary flex gap-1.5"
               >
                 <Sparkles size={14} /> {creating ? 'Creating…' : 'Create & draft plan'}

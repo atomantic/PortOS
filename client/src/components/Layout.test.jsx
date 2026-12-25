@@ -209,8 +209,10 @@ describe('Layout — manifest-derived sidebar structure', () => {
     expect(within(nav).getByRole('link', { name: 'Start a Story', exact: true })).toHaveAttribute('href', '/start-story');
     expect(within(nav).queryByRole('link', { name: 'FableLoom', exact: true })).not.toBeInTheDocument();
 
-    // Creative Commissions is command-palette-only (not a Create sidebar row).
+    // Creative Commissions is nested under Creative Director rather than a top-level Create row.
     expect(within(nav).queryByRole('link', { name: 'Creative Commissions', exact: true })).not.toBeInTheDocument();
+    await act(async () => fireEvent.click(within(nav).getByRole('button', { name: 'Expand Creative Director' })));
+    expect(within(nav).getByRole('link', { name: 'Creative Commissions', exact: true })).toHaveAttribute('href', '/creative-commission');
 
     // Verify top-level Create rows count is <= 16 while Writers Room / Catalog / Game / Music / 3D nest secondary tools.
     const createTopLevel = Object.keys(NAV_PRESENTATION)

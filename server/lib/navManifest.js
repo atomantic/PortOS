@@ -113,7 +113,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.code-animation.gallery', path: '/code-animation/gallery', label: 'Code Animation Gallery', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.create.code-animation.production', path: '/code-animation/production', label: 'Code Animation Production', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'production', tabLabel: 'Production' },
   { id: 'nav.create.creative-director', path: '/creative-director', label: 'Creative Director', section: 'Create', navGroup: 'Production', previousPaths: ['/video', '/video/:id', '/video/:id/:tab', '/video/:id/:tab/:sceneId', '/media/creative-director', '/media/creative-director/:id', '/media/creative-director/:id/:tab', '/media/creative-director/:id/:tab/:sceneId'] },
-  { id: 'nav.create.creative-commission', path: '/creative-commission', label: 'Creative Commissions', section: 'Create' },
+  { id: 'nav.create.creative-commission', path: '/creative-commission', label: 'Creative Commissions', section: 'Create', parentPath: '/creative-director' },
   { id: 'nav.create.creative-commission.new', path: '/creative-commission/new', label: 'New Creative Commission', section: 'Create' },
   { id: 'nav.create.film', path: '/film', label: 'Film', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.fableloom', path: '/fableloom', label: 'FableLoom', section: 'Create', parentPath: '/writers-room' },

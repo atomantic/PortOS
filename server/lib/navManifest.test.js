@@ -172,13 +172,13 @@ describe('navManifest — shape invariants', () => {
 
     for (const promotedId of [
       'nav.create.creative-director',
-      'nav.create.creative-commission',
       'nav.create.music-video',
       'nav.create.storyboards',
     ]) {
       const cmd = NAV_COMMANDS.find((c) => c.id === promotedId);
       expect(cmd?.parentPath, `${promotedId} should be a top-level Create tool`).toBeUndefined();
     }
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.creative-commission')?.parentPath).toBe('/creative-director');
 
     const runway = NAV_COMMANDS.find((c) => c.id === 'nav.media.runway');
     expect(runway?.path).toBe('/media/video?backend=runway');
@@ -482,6 +482,7 @@ describe('nav contract — instance-feature gating', () => {
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.tabletop')?.parentPath).toBe('/game');
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.decks')?.parentPath).toBe('/game');
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.media.sprites')?.parentPath).toBe('/game');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.creative-commission')?.parentPath).toBe('/creative-director');
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.creative-commission')?.navGroup).toBeUndefined();
   });
 

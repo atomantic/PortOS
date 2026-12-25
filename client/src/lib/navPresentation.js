@@ -194,6 +194,7 @@ export const NAV_PRESENTATION = {
   '/code-animation/gallery': { icon: Images },
   '/code-animation/production': { icon: Film },
   '/creative-director': { icon: Clapperboard },
+  '/creative-commission': { icon: CalendarClock },
   '/pipeline/editorial-checks': { icon: ListChecks },
   '/film': { icon: Film },
   '/fableloom': { icon: Waypoints },
