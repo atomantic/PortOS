@@ -1,7 +1,7 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from '../lib/router/index.js';
+import { Link, Navigate, useParams } from '../lib/router/index.js';
 import {
   BookOpen, Bot, Braces, CheckCircle2, Copy, ExternalLink, RadioTower, Search,
 } from '../components/icons';
@@ -78,13 +78,25 @@ const METHOD_STYLE = {
   DELETE: 'text-red-300 bg-red-500/10 border-red-500/30',
 };
 
-function Stat({ label, value, hint }) {
+const FILTER_INPUT_CLASS = 'w-full min-h-[44px] pointer-coarse:min-h-11 sm:min-h-0 rounded-lg border border-port-border bg-port-bg py-2 pl-9 pr-3 text-base sm:text-sm text-white';
+const FILTER_SELECT_CLASS = 'w-full lg:w-auto min-w-0 min-h-[44px] pointer-coarse:min-h-11 sm:min-h-0 rounded-lg border border-port-border bg-port-bg px-2 py-2 text-base sm:text-sm text-white';
+const FILTER_FIELD_CLASS = 'flex w-full min-w-0 flex-col gap-1 text-xs text-gray-400 lg:w-auto lg:shrink-0 lg:flex-row lg:items-center lg:gap-2';
+
+function Stat({ label, value, hint, className = '' }) {
   return (
-    <div className="rounded-lg border border-port-border bg-port-card px-3 py-2 min-w-0">
+    <div className={`rounded-lg border border-port-border bg-port-card px-3 py-2 min-w-0${className ? ` ${className}` : ''}`}>
       <div className="text-xl font-bold text-white">{value ?? '—'}</div>
       <div className="text-xs font-medium text-gray-300">{label}</div>
       {hint && <div className="text-[11px] text-gray-500 truncate">{hint}</div>}
     </div>
+  );
+}
+
+function ClearFiltersButton({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex min-h-[44px] pointer-coarse:min-h-11 sm:min-h-0 items-center text-xs text-port-accent hover:underline">
+      Clear filters
+    </button>
   );
 }
 
@@ -105,6 +117,13 @@ function CatalogView({ catalog, error, onRetry, retrying }) {
   }, [catalog, coverage, domain, method, query]);
 
   const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${coverage}|${domain}|${method}|${query}`);
+  const filtersActive = query !== '' || method !== 'all' || domain !== 'all' || coverage !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setMethod('all');
+    setDomain('all');
+    setCoverage('all');
+  };
 
   if (error) return <LoadFailedState title="API catalog unavailable" hint={error} onRetry={onRetry} retrying={retrying} />;
   if (!catalog) {
@@ -127,38 +146,38 @@ function CatalogView({ catalog, error, onRetry, retrying }) {
         <Stat label="Domains" value={catalog.stats.domains} hint={`${catalog.stats.mounts} mounts`} />
         <Stat label="Modeled" value={catalog.stats.modeled} hint="Detailed schemas" />
         <Stat label="Generated" value={catalog.stats.generated} hint="Discoverable inventory" />
-        <Stat label="Spec version" value="3.1" hint="OpenAPI" />
+        <Stat className="col-span-2 md:col-span-1" label="Spec version" value="3.1" hint="OpenAPI" />
       </div>
 
       <div className="rounded-xl border border-port-border bg-port-card p-3 space-y-3">
-        <div className="flex flex-col lg:flex-row gap-2">
-          <label className="relative flex-1 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+          <label className="relative w-full min-w-0 flex-1">
             <span className="sr-only">Search API operations</span>
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search method, path, summary, or domain"
-              className="w-full rounded-lg border border-port-border bg-port-bg py-2 pl-9 pr-3 text-sm text-white"
+              className={FILTER_INPUT_CLASS}
             />
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Method
-            <select value={method} onChange={(event) => setMethod(event.target.value)} className="rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Method</span>
+            <select value={method} onChange={(event) => setMethod(event.target.value)} className={FILTER_SELECT_CLASS}>
               <option value="all">All</option>
               {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((value) => <option key={value}>{value}</option>)}
             </select>
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Domain
-            <select value={domain} onChange={(event) => setDomain(event.target.value)} className="max-w-52 rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Domain</span>
+            <select value={domain} onChange={(event) => setDomain(event.target.value)} className={`${FILTER_SELECT_CLASS} lg:max-w-52`}>
               <option value="all">All domains</option>
               {catalog.domains.map((value) => <option key={value.id} value={value.id}>{value.label} ({value.operations})</option>)}
             </select>
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Contract
-            <select value={coverage} onChange={(event) => setCoverage(event.target.value)} className="rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Contract</span>
+            <select value={coverage} onChange={(event) => setCoverage(event.target.value)} className={FILTER_SELECT_CLASS}>
               <option value="all">All</option>
               <option value="modeled">Modeled</option>
               <option value="generated">Generated</option>
@@ -167,7 +186,8 @@ function CatalogView({ catalog, error, onRetry, retrying }) {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <span>{formatCount(filtered.length)} matching operations</span>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {filtersActive && <ClearFiltersButton onClick={clearFilters} />}
             <Link to="/settings/api-access" className="text-port-accent hover:underline">Configure external access</Link>
             <a href="/api/api-docs/internal/openapi.json" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">
               Open JSON <ExternalLink size={11} />
@@ -201,7 +221,12 @@ function CatalogView({ catalog, error, onRetry, retrying }) {
               </div>
             </div>
           ))}
-          {filtered.length === 0 && <div className="bg-port-card p-8 text-center text-sm text-gray-500">No operations match these filters.</div>}
+          {filtered.length === 0 && (
+            <div className="bg-port-card p-8 text-center text-sm text-gray-500">
+              <p>No operations match these filters.</p>
+              {filtersActive && <div className="mt-3 flex justify-center"><ClearFiltersButton onClick={clearFilters} /></div>}
+            </div>
+          )}
         </div>
       </div>
       {remaining > 0 && (
@@ -282,6 +307,11 @@ function RestReferenceView({ catalog, catalogError, onRetryCatalog, retryingCata
   }, [method, operations, query]);
 
   const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${method}|${query}|${surface}`);
+  const filtersActive = query !== '' || method !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setMethod('all');
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -325,20 +355,20 @@ function RestReferenceView({ catalog, catalogError, onRetryCatalog, retryingCata
               <Stat label="Spec version" value={isInternal ? (catalog?.stats?.specVersion || '—') : (publicSpec?.info?.version || '—')} hint={isInternal ? 'Internal surface' : 'Exposed surface'} />
             </div>
             <div className="rounded-xl border border-port-border bg-port-card p-3 space-y-3">
-              <div className="flex flex-col lg:flex-row gap-2">
-                <label className="relative flex-1 min-w-0">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+                <label className="relative w-full min-w-0 flex-1">
                   <span className="sr-only">Search OpenAPI operations</span>
                   <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Search method, path, summary, or tag"
-                    className="w-full rounded-lg border border-port-border bg-port-bg py-2 pl-9 pr-3 text-sm text-white"
+                    className={FILTER_INPUT_CLASS}
                   />
                 </label>
-                <label className="flex items-center gap-2 text-xs text-gray-400">
-                  Method
-                  <select value={method} onChange={(event) => setMethod(event.target.value)} className="rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+                <label className={FILTER_FIELD_CLASS}>
+                  <span>Method</span>
+                  <select value={method} onChange={(event) => setMethod(event.target.value)} className={FILTER_SELECT_CLASS}>
                     <option value="all">All</option>
                     {HTTP_METHODS.map((value) => <option key={value}>{value}</option>)}
                   </select>
@@ -346,9 +376,12 @@ function RestReferenceView({ catalog, catalogError, onRetryCatalog, retryingCata
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
                 <span>{formatCount(filtered.length)} matching operations</span>
-                <a href={specPath} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">
-                  Open JSON <ExternalLink size={11} />
-                </a>
+                <div className="flex flex-wrap items-center gap-3">
+                  {filtersActive && <ClearFiltersButton onClick={clearFilters} />}
+                  <a href={specPath} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">
+                    Open JSON <ExternalLink size={11} />
+                  </a>
+                </div>
               </div>
             </div>
             <div className="rounded-xl border border-port-border overflow-hidden">
@@ -374,7 +407,12 @@ function RestReferenceView({ catalog, catalogError, onRetryCatalog, retryingCata
                     </div>
                   </div>
                 ))}
-                {filtered.length === 0 && <div className="bg-port-card p-8 text-center text-sm text-gray-500">No operations match these filters.</div>}
+                {filtered.length === 0 && (
+                  <div className="bg-port-card p-8 text-center text-sm text-gray-500">
+                    <p>No operations match these filters.</p>
+                    {filtersActive && <div className="mt-3 flex justify-center"><ClearFiltersButton onClick={clearFilters} /></div>}
+                  </div>
+                )}
               </div>
             </div>
             {remaining > 0 && (
@@ -439,6 +477,13 @@ function EventCatalogView() {
     PAGE_SIZE,
     `${coverage}|${direction}|${domain}|${query}`,
   );
+  const filtersActive = query !== '' || direction !== 'all' || domain !== 'all' || coverage !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setDirection('all');
+    setDomain('all');
+    setCoverage('all');
+  };
 
   if (error) return <LoadFailedState title="Event catalog unavailable" hint={error} onRetry={retry} retrying={retrying} />;
   if (!catalog) {
@@ -461,34 +506,34 @@ function EventCatalogView() {
         <Stat label="Client → server" value={catalog.stats.clientToServer} hint="Commands and subscriptions" />
         <Stat label="Server → client" value={catalog.stats.serverToClient} hint="Progress and live state" />
         <Stat label="Modeled payloads" value={catalog.stats.modeled} hint="Runtime-backed schemas" />
-        <Stat label="Spec version" value="3.0" hint="AsyncAPI" />
+        <Stat className="col-span-2 md:col-span-1" label="Spec version" value="3.0" hint="AsyncAPI" />
       </div>
 
       <div className="rounded-xl border border-port-border bg-port-card p-3 space-y-3">
-        <div className="flex flex-col lg:flex-row gap-2">
-          <label className="relative flex-1 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+          <label className="relative w-full min-w-0 flex-1">
             <span className="sr-only">Search Socket.IO events</span>
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search event, summary, or domain" className="w-full rounded-lg border border-port-border bg-port-bg py-2 pl-9 pr-3 text-sm text-white" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search event, summary, or domain" className={FILTER_INPUT_CLASS} />
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Direction
-            <select value={direction} onChange={(event) => setDirection(event.target.value)} className="rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Direction</span>
+            <select value={direction} onChange={(event) => setDirection(event.target.value)} className={FILTER_SELECT_CLASS}>
               <option value="all">All</option>
               <option value="client-to-server">Client → server</option>
               <option value="server-to-client">Server → client</option>
             </select>
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Domain
-            <select value={domain} onChange={(event) => setDomain(event.target.value)} className="max-w-52 rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Domain</span>
+            <select value={domain} onChange={(event) => setDomain(event.target.value)} className={`${FILTER_SELECT_CLASS} lg:max-w-52`}>
               <option value="all">All domains</option>
               {catalog.domains.map((value) => <option key={value.id} value={value.id}>{value.label} ({value.events})</option>)}
             </select>
           </label>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Contract
-            <select value={coverage} onChange={(event) => setCoverage(event.target.value)} className="rounded-lg border border-port-border bg-port-bg px-2 py-2 text-sm text-white">
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Contract</span>
+            <select value={coverage} onChange={(event) => setCoverage(event.target.value)} className={FILTER_SELECT_CLASS}>
               <option value="all">All</option>
               <option value="modeled">Modeled</option>
               <option value="generated">Generated</option>
@@ -497,7 +542,10 @@ function EventCatalogView() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <span>{formatCount(events.length)} matching events</span>
-          <a href="/api/api-docs/asyncapi.json" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open AsyncAPI JSON <ExternalLink size={11} /></a>
+          <div className="flex flex-wrap items-center gap-3">
+            {filtersActive && <ClearFiltersButton onClick={clearFilters} />}
+            <a href="/api/api-docs/asyncapi.json" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open AsyncAPI JSON <ExternalLink size={11} /></a>
+          </div>
         </div>
       </div>
 
@@ -524,7 +572,12 @@ function EventCatalogView() {
             </div>
           </div>
         ))}
-        {events.length === 0 && <div className="bg-port-card p-8 text-center text-sm text-gray-500">No events match these filters.</div>}
+        {events.length === 0 && (
+          <div className="bg-port-card p-8 text-center text-sm text-gray-500">
+            <p>No events match these filters.</p>
+            {filtersActive && <div className="mt-3 flex justify-center"><ClearFiltersButton onClick={clearFilters} /></div>}
+          </div>
+        )}
       </div>
       {remainingEvents > 0 && (
         <button type="button" onClick={showMoreEvents} className="block mx-auto rounded-lg border border-port-border bg-port-card px-4 py-2 text-sm text-white hover:border-port-accent">
@@ -540,6 +593,9 @@ function AgentToolsView() {
   const [error, setError] = useState('');
   const [retrying, setRetrying] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [query, setQuery] = useState('');
+  const [grant, setGrant] = useState('all');
+  const [scope, setScope] = useState('all');
   const requestIdRef = useRef(0);
 
   useEffect(() => {
@@ -567,6 +623,29 @@ function AgentToolsView() {
     if (retrying) return;
     setRetrying(true);
     setRetryCount((count) => count + 1);
+  };
+
+  const filteredTools = useMemo(() => {
+    const tools = data?.catalog?.tools;
+    if (!Array.isArray(tools)) return [];
+    const agentTools = Array.isArray(data?.agentCatalog?.tools) ? data.agentCatalog.tools : [];
+    const agentNames = new Set(agentTools.map((tool) => tool.name));
+    const needle = query.trim().toLowerCase();
+    return tools.filter((tool) => {
+      const granted = Boolean(tool.granted);
+      if (grant === 'granted' && !granted) return false;
+      if (grant === 'disabled' && granted) return false;
+      const toolScope = agentNames.has(tool.name) ? 'mcp' : 'mind-only';
+      if (scope !== 'all' && toolScope !== scope) return false;
+      if (!needle) return true;
+      return `${tool.name || ''} ${tool.providerName || ''} ${tool.description || ''}`.toLowerCase().includes(needle);
+    });
+  }, [data, grant, query, scope]);
+  const filtersActive = query !== '' || grant !== 'all' || scope !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setGrant('all');
+    setScope('all');
   };
 
   if (error) return <LoadFailedState title="Agent tool catalog unavailable" hint={error} onRetry={retry} retrying={retrying} />;
@@ -618,7 +697,41 @@ function AgentToolsView() {
           </div>
         </div>
       </div>
-      {catalog.tools.map((tool) => (
+      <div className="rounded-xl border border-port-border bg-port-card p-3 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+          <label className="relative w-full min-w-0 flex-1">
+            <span className="sr-only">Search agent tools</span>
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search name, provider, or description"
+              className={FILTER_INPUT_CLASS}
+            />
+          </label>
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Grant</span>
+            <select value={grant} onChange={(event) => setGrant(event.target.value)} className={FILTER_SELECT_CLASS}>
+              <option value="all">All</option>
+              <option value="granted">Granted</option>
+              <option value="disabled">Disabled</option>
+            </select>
+          </label>
+          <label className={FILTER_FIELD_CLASS}>
+            <span>Scope</span>
+            <select value={scope} onChange={(event) => setScope(event.target.value)} className={FILTER_SELECT_CLASS}>
+              <option value="all">All</option>
+              <option value="mind-only">Mind-only</option>
+              <option value="mcp">MCP</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+          <span>{formatCount(filteredTools.length)} matching tools</span>
+          {filtersActive && <ClearFiltersButton onClick={clearFilters} />}
+        </div>
+      </div>
+      {filteredTools.map((tool) => (
         <div key={tool.name} className="rounded-xl border border-port-border bg-port-card p-4 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <code className="text-port-accent">{tool.name}</code>
@@ -650,6 +763,12 @@ function AgentToolsView() {
           </details>
         </div>
       ))}
+      {filteredTools.length === 0 && (
+        <div className="rounded-xl border border-port-border bg-port-card p-8 text-center text-sm text-gray-500">
+          <p>No tools match these filters.</p>
+          {filtersActive && <div className="mt-3 flex justify-center"><ClearFiltersButton onClick={clearFilters} /></div>}
+        </div>
+      )}
       <div className="rounded-xl border border-port-warning/30 bg-port-warning/5 p-4">
         <h3 className="text-sm font-medium text-port-warning">Hard boundaries</h3>
         <ul className="mt-2 list-disc pl-5 text-xs text-gray-400 space-y-1">
@@ -663,7 +782,6 @@ function AgentToolsView() {
 
 export default function ApiExplorer() {
   const { tab = 'catalog' } = useParams();
-  const navigate = useNavigate();
   const [apiCatalog, setApiCatalog] = useState(null);
   const [apiCatalogError, setApiCatalogError] = useState('');
   const [apiCatalogRetrying, setApiCatalogRetrying] = useState(false);
@@ -722,7 +840,7 @@ export default function ApiExplorer() {
         icon={Braces}
         title="API Explorer"
         subtitle="PortOS HTTP, event, and semantic agent contracts"
-        actions={<button type="button" onClick={() => navigate('/settings/api-access')} className="text-xs text-port-accent hover:underline">API access settings</button>}
+        actions={<Link to="/settings/api-access" className="inline-flex min-h-[44px] pointer-coarse:min-h-11 sm:min-h-0 items-center text-xs text-port-accent hover:underline">API access settings</Link>}
       />
       <RouteTabsHeader tabs={TABS} activeTab={tab} ariaLabel="API Explorer sections" />
       <TabPanel tabId={tab} isolate={false} aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
