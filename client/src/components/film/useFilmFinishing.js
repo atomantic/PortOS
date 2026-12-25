@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { splitShotText } from '../../../../server/lib/film/shotText.js';
 import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
@@ -10,8 +11,11 @@ import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
 const EMPTY_SHOTS = {};
 
-function applyShotPatch(shots, sceneId, patch) {
-  const cleaned = cleanShotFinishing({ ...shots[sceneId], ...patch });
+// `textFields` changes only those fields of the shot's text, so a title design that lands while words are typed is kept.
+function applyShotPatch(shots, sceneId, { textFields, ...patch }) {
+  const entry = { ...shots[sceneId], ...patch };
+  if (textFields) entry.textEffect = { ...entry.textEffect, ...textFields };
+  const cleaned = cleanShotFinishing(entry);
   const next = { ...shots };
   if (cleaned) next[sceneId] = cleaned;
   else delete next[sceneId];
@@ -95,16 +99,17 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       const glitches = Array.isArray(from.glitches) ? from.glitches : [];
       const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
         .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
+      const [firstText, laterText] = splitShotText(from.textEffect, firstSec);
       const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
       const shots = applyShotPatch(state.shots, fromId, {
-        transitionOut: undefined, wipeOut: undefined, cutEffect: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec),
+        transitionOut: undefined, wipeOut: undefined, cutEffect: undefined, textEffect: firstText, glitches: glitches.filter((glitch) => glitch.atSec < firstSec),
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, glitches: later,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, textEffect: laterText, glitches: later,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       }) };
     });
@@ -124,7 +129,8 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   // A slider drag previews here (playback follows it) and commits once in `settleShot`.
   const previewShot = useCallback((sceneId, patch) => {
     const live = liveShotsRef.current;
-    const next = { ...live, [sceneId]: { ...live?.[sceneId], ...patch } };
+    const before = live?.[sceneId];
+    const next = { ...live, [sceneId]: { ...before, ...patch, ...(patch.textFields ? { textFields: { ...before?.textFields, ...patch.textFields } } : {}) } };
     liveShotsRef.current = next;
     setLiveShots(next);
   }, []);

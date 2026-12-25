@@ -1,7 +1,8 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
-import { SHOT_TEXT_ENTRANCES } from './shotText.js';
-import { TITLE_CARD_FONTS, TITLE_CARD_LIMITS, TITLE_CARD_POSITIONS } from '../musicVideo/musicVideoTitleCard.js';
+import { SHOT_TEXT_ENTRANCES, SHOT_TEXT_EXITS, SHOT_TEXT_LIMITS, SHOT_TEXT_POSITIONS, SHOT_TEXT_STYLES } from './shotText.js';
+import { TITLE_DESIGN_LIMITS, titleCodeProblem } from './title/titleDesign.js';
+import { TITLE_CARD_FONTS } from '../musicVideo/musicVideoTitleCard.js';
 import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
@@ -69,13 +70,39 @@ export const filmShotPromptSchema = z.string().superRefine((value, ctx) => {
   }
 });
 
+// An agent-designed title's code and its earlier versions (title/titleDesign.js).
+const titleDesignSchema = z.object({
+  brief: z.string().max(TITLE_DESIGN_LIMITS.briefMax).optional(),
+  active: z.string().min(1).max(64),
+  off: z.boolean().optional(),
+  versions: z.array(z.object({
+    id: z.string().min(1).max(64),
+    code: z.string().max(TITLE_DESIGN_LIMITS.codeMax).superRefine((code, ctx) => {
+      const problem = titleCodeProblem(code);
+      if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    }),
+    note: z.string().max(TITLE_DESIGN_LIMITS.noteMax).optional(),
+    model: z.string().max(200).optional(),
+    createdAt: z.string().max(40).optional(),
+  }).strict()).min(1).max(TITLE_DESIGN_LIMITS.versionsMax),
+}).strict();
+
+// Text over a shot (shotText.js). `startSec` and `endSec` count from the shot's in point; without `endSec` it stays until the cut.
 export const shotTextSchema = z.object({
-  text: z.string().trim().min(1).max(TITLE_CARD_LIMITS.textMax),
+  text: z.string().trim().min(1).max(SHOT_TEXT_LIMITS.textMax),
+  subtitle: z.string().trim().max(SHOT_TEXT_LIMITS.textMax).optional(),
   font: z.enum(TITLE_CARD_FONTS).optional(),
-  position: z.enum(TITLE_CARD_POSITIONS).optional(),
+  position: z.enum(SHOT_TEXT_POSITIONS).optional(),
+  style: z.enum(SHOT_TEXT_STYLES).optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').optional(),
+  size: z.number().int().min(SHOT_TEXT_LIMITS.sizeMin).max(SHOT_TEXT_LIMITS.sizeMax).optional(),
+  startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).optional(),
+  endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().optional(),
   entrance: z.enum(SHOT_TEXT_ENTRANCES).optional(),
-  entranceSec: z.number().min(0.1).max(3).optional(),
-  size: z.number().int().min(TITLE_CARD_LIMITS.sizeMin).max(TITLE_CARD_LIMITS.sizeMax).optional(),
+  entranceSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional(),
+  exit: z.enum(SHOT_TEXT_EXITS).optional(),
+  exitSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional(),
+  design: titleDesignSchema.nullable().optional(),
 }).strict();
 
 export const shotFinishingSchema = z.object({

@@ -79,6 +79,20 @@ describe('useFilmFinishing splitShot (#24977)', () => {
   });
 });
 
+it('keeps a title design that lands while the words are being typed', async () => {
+  vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 3 });
+  const workWith = (revision, textEffect) => ({ id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision, shots: { door: { textEffect } } } }] });
+  const words = { text: 'Harbor', font: 'serif', position: 'center', entrance: 'fade', entranceSec: 0.8, size: 70 };
+  const design = { active: 'v1', versions: [{ id: 'v1', code: 'function render(ctx, env) { ctx.fillText(env.title, 0, 0); }' }] };
+  const { result, rerender } = renderHook(({ work }) => useFilmFinishing({ work, onChange: vi.fn() }), { initialProps: { work: workWith(1, words) } });
+  act(() => { result.current.previewShot('door', { textFields: { text: 'Harbor D' } }); });
+  act(() => { result.current.previewShot('door', { textFields: { subtitle: 'A summer' } }); });
+  rerender({ work: workWith(2, { ...words, design }) });
+  act(() => { result.current.settleShot(); });
+  await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(saveWritersRoomFinishing).mock.calls[0][2].shots.door.textEffect).toMatchObject({ text: 'Harbor D', subtitle: 'A summer', design });
+});
+
 describe('useFilmFinishing split of a retimed shot (#25487)', () => {
   const body = 'INT. HALL - DAY\n\n[[SHOT door 4s]]\n[[TAKE door.mp4]]';
   // The source second the cut shows at film time `t`: `[clipStartSec, clipStartSec + length × rate]`, backwards when reversed.

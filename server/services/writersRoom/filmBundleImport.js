@@ -9,6 +9,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { writersRoomWorkUpdateSchema } from '../../lib/writersRoomValidation.js';
 import { catalogMediaAttachSchema } from '../../lib/catalog/catalogValidation.js';
 import { z } from '../../lib/schema/index.js';
+import { finishingWithDesignsOff } from '../../lib/film/title/titleDesign.js';
 import { sanitizeBibleList } from '../../lib/story/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
 import { filmBundleAssetLocalName, publishFilmBundleAssets } from './filmBundleAssets.js';
@@ -173,7 +174,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
         return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
-          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: source.finishing } : {}),
+          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: finishingWithDesignsOff(source.finishing) } : {}),
           ...(source.previz ? { previz: remapFilmPrevizIngredients(source.previz, identityMap) } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));

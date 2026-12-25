@@ -7,6 +7,7 @@ import { filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
 import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { shotTextForCut } from '../../lib/film/shotText.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { FILM_DIALOGUE_FILE_PREFIX, isFollowShotsFile } from '../../lib/musicFilename.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
@@ -60,7 +61,7 @@ const shotFinish = (finishing, shot) => {
   return {
     ...(filmLook ? { filmLook } : {}),
     ...(mirror ? { mirror: true } : {}),
-    ...(textEffect ? { textEffect } : {}),
+    ...(textEffect ? { textEffect: shotTextForCut(textEffect) } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
     ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
   };

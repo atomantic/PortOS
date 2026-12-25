@@ -12,7 +12,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Type, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
@@ -31,6 +31,8 @@ import useFilmTimelineAudio from './soundtrack/useFilmTimelineAudio.js';
 import useFollowShots from './soundtrack/useFollowShots.js';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
+import FilmTextPanel from './text/FilmTextPanel.jsx';
+import { shotTextWindow } from '../../../../server/lib/film/shotText.js';
 import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
@@ -118,7 +120,7 @@ export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
-  dockLayout, panelRequest = null, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
+  dockLayout, panelRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
   // Cleared on leaving the script. Clearing while it is closed would also drop an Edit shot click made as the page shows.
@@ -273,6 +275,11 @@ export default function FilmWorkspace({
   // #25113: one Camera row marking where the declared setup changes and which shots have none; each marker selects its shot.
   const cameraRows = useMemo(() => filmCameraRows(plan.scenes, finishing.cameras, finishing.shots), [plan.scenes, finishing.cameras, finishing.shots]);
   const cameraMarkers = useMemo(() => filmCameraMarkers(cameraRows), [cameraRows]);
+  const textCues = useMemo(() => plan.scenes.flatMap((scene) => {
+    const effect = finishing.shots?.[scene.sceneId]?.textEffect;
+    const window = effect && shotTextWindow(effect, scene.startSec, scene.endSec);
+    return window ? [{ id: `text-${scene.sceneId}`, ...window, text: effect.text, scene }] : [];
+  }), [plan.scenes, finishing.shots]);
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
   const currentShotId = shot?.sceneId;
@@ -319,6 +326,10 @@ export default function FilmWorkspace({
   const cameraCueRow = cameraMarkers.length ? [{
     label: 'Camera',
     cues: cameraMarkers.map((marker) => ({ ...marker, onSelect: () => select(plan.scenes.find((item) => item.sceneId === marker.sceneId)) })),
+  }] : [];
+  const textCueRow = textCues.length ? [{
+    label: 'Text',
+    cues: textCues.map(({ scene, ...cue }) => ({ ...cue, onSelect: () => { select(scene); openText?.(); } })),
   }] : [];
   const shotCamera = useMemo(
     () => (currentShotId ? filmShotCamera({ cameras: finishing.cameras, shots: finishing.shots }, currentShotId) : null),
@@ -612,7 +623,10 @@ export default function FilmWorkspace({
     if (neighbour) select(neighbour);
   };
   const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
-  const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
+  // The page's way also moves a phone, which shows one panel at a time.
+  const showPanel = onFocusPanel ?? openPanel;
+  const openEffects = () => showPanel('effects');
+  const openText = finishing.available ? () => showPanel('text') : null;
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
@@ -622,6 +636,7 @@ export default function FilmWorkspace({
   const stageVisible = !reading && stagePane?.activeTab === 'stage';
   const effectsVisible = effectsPane?.activeTab === 'effects';
   const lookVisible = lookPane?.activeTab === 'look';
+  const textVisible = findPaneForPanel(dockLayout, 'text')?.activeTab === 'text';
   const blockingVisible = findPaneForPanel(dockLayout, 'blocking')?.activeTab === 'blocking';
   const activeTakeFallback = take && !take.video && src ? src : (shot ? posters.get(shot.sceneId) || null : null);
   const playheadFrameSrc = useFilmPlayheadFrame({
@@ -631,7 +646,7 @@ export default function FilmWorkspace({
     time: playback.position.t,
     playing: playback.position.playing,
     songClock: playback.read,
-    active: ready && !staleShot && (lookVisible || effectsVisible),
+    active: ready && !staleShot && (lookVisible || effectsVisible || textVisible),
     captureWhilePlaying: lookVisible,
     revision: `${shot?.sceneId || ''}:${src || ''}:${stage3d ? '3d' : '2d'}:${orbit ? 'orbit' : 'cam'}`,
   });
@@ -720,6 +735,8 @@ export default function FilmWorkspace({
           onAddCredits={onSaveCredits ? () => setCreditEditor({}) : null}
           onMerge={disabled ? null : mergeShot}
           onRemove={disabled ? null : removeShot}
+          textEffect={finishing.shots[shot.sceneId]?.textEffect}
+          onText={openText}
           onOpenEditor={reviewShot}
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
@@ -860,7 +877,7 @@ export default function FilmWorkspace({
           playheadPicture={playheadFrameSrc}
           sections={plan.sections}
           sectionLabel="Scenes"
-          cueTracks={[...plan.tracks, ...cueRow, ...cameraCueRow]}
+          cueTracks={[...plan.tracks, ...textCueRow, ...cueRow, ...cameraCueRow]}
           fitLabel="Fit the whole film"
           activeSceneId={shot.sceneId}
           songClock={playback.read}
@@ -873,7 +890,7 @@ export default function FilmWorkspace({
           onEditShot={finishing.available ? finishing.patchShot : null}
           onMoveCut={disabled ? null : moveCut}
           onSplitShot={disabled || shot.creditsCard ? null : splitShot}
-          shotActions={filmShotActions({ scenes: plan.scenes, shot, onMerge: disabled ? null : mergeShot, onRemove: disabled ? null : removeShot })}
+          shotActions={filmShotActions({ scenes: plan.scenes, shot, onMerge: disabled ? null : mergeShot, onRemove: disabled ? null : removeShot, textEffect: finishing.shots[shot.sceneId]?.textEffect, onText: openText })}
           onReorder={disabled ? null : reorderShot}
           onOpenEffects={openEffects}
           libraryEl={effectsVisible ? effectsEl : null}
@@ -972,6 +989,16 @@ export default function FilmWorkspace({
           )}
         </div>
       ) : null,
+    },
+    {
+      id: 'text',
+      title: 'Text',
+      icon: Type,
+      badge: Object.keys(finishing.shots ?? {}).filter((id) => liveShotIds.includes(id) && finishing.shots[id].textEffect).length || null,
+      content: textVisible ? (ready && !staleShot && shot ? (
+        <FilmTextPanel key={`${activeDraftId}:${shot.sceneId}`} workId={workId} draftId={activeDraftId} shot={shot} finishing={finishing}
+          picture={playheadFrameSrc ?? posters.get(shot.sceneId)} stable={stableIds.has(shot.sceneId)} dirty={dirty || saving || disabled} />
+      ) : <p className="text-xs text-port-text-muted">Select a timed shot to put a title or caption over it.</p>) : null,
     },
     {
       id: 'look',
@@ -1096,7 +1123,8 @@ export default function FilmWorkspace({
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
           onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
-          onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
+          onEditScript={() => { setReviewing(false); editShot(shot.sceneId); }}
+          onOpenText={openText && (() => { setReviewing(false); openText(); })}
           onSave={onSave} dirty={dirty} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
           repairOwner={repairOwner} finishingShots={finishing.shots}

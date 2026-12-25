@@ -49,7 +49,7 @@ function RenderShotsFold({ rendering, failed, unreadable, children }) {
   );
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   const renderScenes = useMemo(() => scenes.filter(item => !item.creditsCard), [scenes]);
@@ -94,7 +94,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
       title: 'Append a timed credits card shot to this film.',
       onSelect: onAddCredits,
     },
-    ...filmShotActions({ scenes, shot, onMerge, onRemove }),
+    ...filmShotActions({ scenes, shot, onMerge, onRemove, textEffect, onText }),
   ].filter(Boolean);
   return (
     <div className="flex h-full min-h-0 flex-col">

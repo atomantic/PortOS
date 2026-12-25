@@ -52,10 +52,11 @@ describe('soundtrackWireVersion', () => {
 });
 
 describe('finishingWireVersion', () => {
-  it('returns 9 for animated shot text, 8 for clip sound above 100%, and 1 otherwise', () => {
+  it('returns 10 for timed or designed shot text, 9 for text any version 9 peer can hold, 8 for clip sound above 100%, and 1 otherwise', () => {
     const textEffect = { text: 'A memory' };
     expect(finishingWireVersion({ shots: { a: { textEffect } } })).toBe(9);
     expect(finishingWireVersion({ shots: { a: { textEffect, clipVolume: 1.5 } } })).toBe(9);
+    for (const newer of [{ startSec: 1 }, { subtitle: 'B' }, { design: {} }]) expect(finishingWireVersion({ shots: { a: { textEffect: { ...textEffect, ...newer } } } })).toBe(10);
     expect(finishingWireVersion({ shots: { loud: { clipVolume: 2 }, titled: { textEffect } } })).toBe(9);
     expect(finishingWireVersion({ shots: { a: {}, b: { clipVolume: 1.5 } } })).toBe(8);
     expect([undefined, {}, { shots: { a: null, b: { clipVolume: 1 } } }].map(finishingWireVersion)).toEqual([1, 1, 1]);

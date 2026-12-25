@@ -157,13 +157,13 @@ function threeShaderProblem({ type, args }) {
 export async function openComposition(directory, {
   signal, validateAssets, streamMedia = false, mediaMode = 'code-images-video', ownedBrowser = false, initScripts = [],
   isolation = 'legacy', contentSecurityPolicy, freezeNetworkConstructors = true, onEvent, previewBridge = false,
-  refuseUnknown = 'fail', lockLoopback = false, onOwnerCleanupFailure,
+  refuseUnknown = 'fail', lockLoopback = false, blobWorkers = false, onOwnerCleanupFailure,
 } = {}) {
   const assets = await snapshotAssets(directory, { streamMedia });
   await validateAssets?.(assets);
   signal?.throwIfAborted();
   const connectOptions = {
-    signal, mediaMode, initScripts, contentSecurityPolicy, freezeNetworkConstructors, onEvent, previewBridge, refuseUnknown, lockLoopback,
+    signal, mediaMode, initScripts, contentSecurityPolicy, freezeNetworkConstructors, onEvent, previewBridge, refuseUnknown, lockLoopback, blobWorkers,
   };
   if (ownedBrowser) {
     const { launchCompositionBrowser } = await import('./ownedBrowser.js');
@@ -194,7 +194,7 @@ export async function openComposition(directory, {
 
 async function connectComposition(assets, {
   signal, mediaMode, version, initScripts = [], transport, contentSecurityPolicy, freezeNetworkConstructors = true,
-  onEvent, previewBridge = false, refuseUnknown = 'fail', lockLoopback = false, lifecycleFacts,
+  onEvent, previewBridge = false, refuseUnknown = 'fail', lockLoopback = false, blobWorkers = false, lifecycleFacts,
 }) {
   const { webSocketDebuggerUrl } = version || {};
   if (!transport && !webSocketDebuggerUrl) throw new Error('Managed browser has no CDP endpoint');
@@ -267,7 +267,9 @@ async function connectComposition(assets, {
     if (contextLost && method === 'Page.captureScreenshot') await requireWholePicture();
     return response;
   }
-  const policyCsp = contentSecurityPolicy || CSP.replace('img-src http: https:', mediaMode === 'code-only' ? "img-src 'none'" : 'img-src http: https:').replace("media-src 'self'", mediaMode !== 'code-images-video' ? "media-src 'none'" : "media-src 'self'");
+  const basePolicy = contentSecurityPolicy || CSP.replace('img-src http: https:', mediaMode === 'code-only' ? "img-src 'none'" : 'img-src http: https:').replace("media-src 'self'", mediaMode !== 'code-images-video' ? "media-src 'none'" : "media-src 'self'");
+  // `blobWorkers` (designed titles) lets the page run generated code in a worker. The worker inherits this policy, so it can request nothing.
+  const policyCsp = blobWorkers ? basePolicy.replace("worker-src 'none'", 'worker-src blob:').replace(/connect-src [^;]+/, "connect-src 'none'") : basePolicy;
   // The page may cancel a paused request (a source swapped or re-requested
   // with CORS mid-load); its interception is then gone, which is not a fault.
   const fulfill = response => send('Fetch.fulfillRequest', response).catch(error => {
@@ -425,7 +427,8 @@ async function connectComposition(assets, {
     await send('Runtime.addBinding', { name: '__portosFailure' });
     await send('Runtime.addBinding', { name: '__portosContextLost' });
     if (previewBridge) await send('Runtime.addBinding', { name: '__portosPreview' });
-    const networkFreeze = freezeNetworkConstructors ? NETWORK_FREEZE_SCRIPT : '';
+    const freeze = blobWorkers ? NETWORK_FREEZE_SCRIPT.replace("['Worker', ", '[') : NETWORK_FREEZE_SCRIPT;
+    const networkFreeze = freezeNetworkConstructors ? freeze : '';
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       const report = globalThis.__portosRefused;
       addEventListener('securitypolicyviolation', event => report(event.blockedURI));

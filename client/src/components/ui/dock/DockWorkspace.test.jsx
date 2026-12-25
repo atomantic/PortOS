@@ -71,6 +71,24 @@ describe('DockWorkspace', () => {
     }
   });
 
+  it('makes the panel picked on a phone the open tab of the layout, so a panel that draws only while open is not blank', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    function Lazy() {
+      const [layout, setLayout] = useState(() => createDockPane('main', ['stage', 'text'], 'stage'));
+      return <DockWorkspace layout={layout} onLayoutChange={setLayout} panels={[
+        { id: 'stage', title: 'Stage', content: <p>Picture</p> },
+        { id: 'text', title: 'Text', content: layout.activeTab === 'text' ? <p>Words</p> : null },
+      ]} />;
+    }
+    try {
+      render(<Lazy />);
+      fireEvent.click(screen.getByRole('tab', { name: 'Text' }));
+      expect(screen.getByText('Words')).toBeVisible();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it('keeps visible text labels on all mobile dock tabs even when five or more tabs have icons', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     const DummyIcon = () => <svg aria-hidden="true" />;

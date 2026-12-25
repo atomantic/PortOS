@@ -399,7 +399,7 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
   const started = performance.now();
   const look = normalizeFilmLook(lookInput === undefined ? project?.filmLook : lookInput);
   const shotCards = (project?.scenes || []).filter(scene => scene.textEffect)
-    .map(({ textEffect, startSec, endSec }) => shotTextCard(textEffect, startSec, endSec));
+    .map(({ textEffect, startSec, endSec }) => shotTextCard(textEffect, startSec, endSec)).filter(Boolean);
   if (!shotCards.length && (!look || isFilmLookNeutral(look)) && !windowOnly && !titleCardVisible(normalizeTitleCard(titleCard))) return false;
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jobId)) throw new Error('Invalid film look job id');
   const { findFfmpeg, installEncodedVideo, runFfmpegProcess, probeVideoCodecSignature, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
@@ -432,7 +432,9 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
     }
     signal?.throwIfAborted();
     const openSvgPage = async (pageSignal) => {
-      const opened = await openComposition(directory, { signal: pageSignal, streamMedia: true, ownedBrowser: true, initScripts });
+      const opened = await openComposition(directory, {
+        signal: pageSignal, streamMedia: true, ownedBrowser: true, initScripts, blobWorkers: shotCards.some(({ designCode }) => designCode),
+      });
       await opened.send('Emulation.setDefaultBackgroundColorOverride', BLACK_BASE).catch(async (error) => {
         await opened.close().catch(() => {});
         throw error;

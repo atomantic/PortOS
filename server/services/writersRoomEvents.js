@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 //
 //   'scene-image'      → { workId, analysisId, sceneId, image }
 //   'film-development' → { workId, artifactId }  (a Film Development library changed)
+//   'film-title'       → { workId, runs }  (the designed titles in progress, services/writersRoom/filmTitle/designs.js)
 //   'work-changed'     → { workId, draftId, part }  (a work's saved state changed; part is
 //                        body | soundtrack | finishing | previz | meta | spend | analysis)
 //

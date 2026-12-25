@@ -9,6 +9,26 @@ export const CREATIVE_SOCKET_CONTRACTS = {
       properties: { workId: { type: 'string' }, artifactId: { type: ['string', 'null'] } },
     },
   },
+  'writers-room:film-title': {
+    direction: 'server-to-client',
+    summary: "The designed titles in progress for a Film work changed; `runs` replaces the page's list. A finished design leaves the list and arrives with the shot's finishing.",
+    payloadSchema: {
+      type: 'object', required: ['workId', 'runs'], additionalProperties: false,
+      properties: {
+        workId: { type: 'string' },
+        runs: {
+          type: 'array',
+          items: {
+            type: 'object', required: ['draftId', 'shotId', 'status', 'stage', 'startedAt'], additionalProperties: false,
+            properties: {
+              draftId: { type: 'string' }, shotId: { type: 'string' }, status: { type: 'string', enum: ['running', 'failed'] },
+              stage: { type: ['string', 'null'], enum: ['designing', 'checking', 'fixing', null] }, startedAt: { type: 'string' }, message: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  },
   'writers-room:film-cuts': {
     direction: 'server-to-client',
     summary: "A cut prepared from a Film work was created or deleted in Video Timeline; refetch that work's cut list.",

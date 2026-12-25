@@ -23,6 +23,7 @@ import { filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdPara
 import {
   filmReferenceRunActionSchema, filmReferenceRunIdSchema, filmReferenceTakePreviewSchema, filmReferenceTakeQuerySchema, filmReferenceTakeSchema,
 } from '../../lib/film/reference/referenceTakeValidation.js';
+import { filmTitleDesignSchema, filmTitleShotSchema } from '../../lib/film/title/titleDesignValidation.js';
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
 const router = Router();
@@ -325,6 +326,32 @@ router.post('/works/:id/film/elevenlabs/read', asyncHandler(async (req, res) => 
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomFinishingSchema, req.body ?? {});
   res.json(await saveDraftFinishing(req.params.id, req.params.draftId, data));
+}));
+
+// Agent-designed titles over a shot. Preview calls no model; a design is one request per click (and one correction when
+// its check fails). It answers as soon as the run starts; the result arrives with the shot's finishing.
+router.get('/works/:id/film/title-designs', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listTitleDesignRuns } = await import('../../services/writersRoom/filmTitle/designs.js');
+  res.json({ runs: listTitleDesignRuns(req.params.id) });
+}));
+
+router.post('/works/:id/versions/:draftId/title-design/preview', asyncHandler(async (req, res) => {
+  const input = validateRequest(filmTitleDesignSchema, req.body ?? {});
+  const { previewTitleDesign } = await import('../../services/writersRoom/filmTitle/designs.js');
+  res.json(await previewTitleDesign(req.params.id, req.params.draftId, input));
+}));
+
+router.post('/works/:id/versions/:draftId/title-design', asyncHandler(async (req, res) => {
+  const input = validateRequest(filmTitleDesignSchema, req.body ?? {});
+  const { startTitleDesign } = await import('../../services/writersRoom/filmTitle/designs.js');
+  res.status(202).json({ runs: await startTitleDesign(req.params.id, req.params.draftId, input) });
+}));
+
+router.post('/works/:id/versions/:draftId/title-design/dismiss', asyncHandler(async (req, res) => {
+  const { shotId } = validateRequest(filmTitleShotSchema, req.body ?? {});
+  const { dismissTitleDesignFailure } = await import('../../services/writersRoom/filmTitle/designs.js');
+  res.json({ runs: dismissTitleDesignFailure(req.params.id, req.params.draftId, shotId) });
 }));
 
 router.put('/works/:id/versions/:draftId/previz', asyncHandler(async (req, res) => {

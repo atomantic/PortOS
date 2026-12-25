@@ -286,6 +286,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             dockLayout={dock.layout}
             panelRequest={dock.panelRequest}
             onDockLayoutChange={dock.setLayout}
+            onFocusPanel={handleFocusPanel}
             castLoaded={castLoaded}
             onLoadCast={() => setCastLoaded(true)}
             missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}

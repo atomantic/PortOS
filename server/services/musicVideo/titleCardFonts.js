@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from '../../lib/musicVideo/musicVideoTitleCard.js';
+import { titleDesignsSource } from '../../lib/film/title/titleWorker.js';
 
 const TITLE_CARD_FONTS_DIR = join(import.meta.dirname, 'titleCardFonts');
 
@@ -27,5 +28,26 @@ function titleCardFontSources() {
   return cached;
 }
 
-/** titleCardRuntimeSource with the bundled faces registered; `options` are its own (`untilSec`). */
-export const titleCardRuntime = (card, options = {}) => titleCardRuntimeSource(card, { ...options, fonts: titleCardFontSources() });
+// A page that draws lyrics declares these two itself. The finishing pass that paints Film shot text is a bare page, so its runtime brings them.
+let lyricFaces = null;
+function lyricFontSources() {
+  const dir = join(import.meta.dirname, 'documentTemplates', 'shared', 'fonts');
+  lyricFaces ??= Object.fromEntries([['MV Archivo', 'archivo-variable.woff2'], ['MV Mono', 'ibm-plex-mono-500.woff2']].map(([family, file]) => [
+    family, `data:font/woff2;base64,${readFileSync(pathWithin(dir, file)).toString('base64')}`,
+  ]));
+  return lyricFaces;
+}
+
+/**
+ * titleCardRuntimeSource with the bundled faces registered; `options` are its own (`untilSec`, `shotCards`). A shot card
+ * with a design needs a page opened with `blobWorkers`; `probe` records the letters it draws in `__drawnText`.
+ */
+export const titleCardRuntime = (card, { shotCards = [], probe = false, ...options } = {}) => {
+  const codes = [];
+  const cards = shotCards.map(({ designCode, ...shotCard }) => (designCode ? { ...shotCard, design: codes.push(designCode) - 1 } : shotCard));
+  const fonts = cards.length ? { ...titleCardFontSources(), ...lyricFontSources() } : titleCardFontSources();
+  return titleCardRuntimeSource(card, {
+    ...options, shotCards: cards, fonts,
+    designSource: codes.length ? titleDesignsSource(codes, { faces: fonts, probe }) : '',
+  });
+};

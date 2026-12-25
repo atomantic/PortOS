@@ -18,7 +18,7 @@ const clip = { name: 'Clip', filename: 'door.mp4', src: '/data/videos/door.mp4',
 function Editor({ choices }) {
   const shortfalls = useFilmTakeShortfalls(choices);
   return <FilmShotEditor shot={shot} scenes={[shot]} choices={choices} shortfalls={shortfalls}
-    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditText={vi.fn()} onSave={vi.fn()} />;
+    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />;
 }
 
 beforeEach(() => {
