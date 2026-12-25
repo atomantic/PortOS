@@ -45,9 +45,10 @@ export default function FilmVersionList({ workId, drafts, activeId, disabled, on
   const [open, setOpen] = useState(false);
   const active = drafts.find((item) => item.id === activeId);
   return (
-    <div className="space-y-1 text-xs">
-      <button type="button" className="port-studio-btn w-full text-left" aria-expanded={open} disabled={disabled} onClick={() => setOpen((value) => !value)}>
-        Active version: {active?.label}
+    <div className="min-w-0 max-w-full space-y-1 text-xs">
+      {/* A long version name ends in an ellipsis instead of widening the Project menu; the title keeps the full name. */}
+      <button type="button" className="port-studio-btn max-w-full text-left" title={`Active version: ${active?.label ?? ''}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen((value) => !value)}>
+        <span className="min-w-0 truncate">Active version: {active?.label}</span>
       </button>
       {open && !disabled && <Versions workId={workId} drafts={drafts} activeId={activeId}
         onPick={(id) => { setOpen(false); if (id !== activeId) onPick(id); }} />}
