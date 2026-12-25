@@ -1,4 +1,6 @@
-import { readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -41,9 +43,32 @@ function hasTopLevelConcurrency(yaml) {
   return block.lines.some((line) => /^\s+group:\s*\S+/.test(line));
 }
 
+/** Extract the literal `run: |` script body from a workflow step. */
+function extractRunScript(yaml) {
+  const lines = yaml.split('\n');
+  const start = lines.findIndex((line) => /^\s+run:\s*\|-?\s*$/.test(line));
+  if (start === -1) return null;
+  const runIndent = lines[start].match(/^(\s*)/)[1].length;
+  const body = [];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line.trim()) {
+      body.push('');
+      continue;
+    }
+    const indent = line.match(/^(\s*)/)[1].length;
+    if (indent <= runIndent) break;
+    body.push(line);
+  }
+  const nonEmpty = body.filter((line) => line.trim().length > 0);
+  if (nonEmpty.length === 0) return null;
+  const minIndent = Math.min(...nonEmpty.map((line) => line.match(/^(\s*)/)[1].length));
+  return body.map((line) => line.slice(minIndent)).join('\n').trimEnd();
+}
+
 /**
  * Verify auto-reviewer.yml retains its PR-scoped serialization, draft filter,
- * and paginated review lookup guards.
+ * checkout-free boundary, pipefail, and standalone-jq paginated review lookup.
  */
 function findAutoReviewerGuardViolations(yaml) {
   const violations = [];
@@ -69,14 +94,161 @@ function findAutoReviewerGuardViolations(yaml) {
     violations.push('request job condition must exclude draft PRs with !github.event.pull_request.draft');
   }
 
-  const hasPaginatedSlurp = activeLines.some((line) =>
-    /\bgh\s+api\b/.test(line) && /--paginate\b/.test(line) && /--slurp\b/.test(line),
-  );
-  if (!hasPaginatedSlurp) {
+  const usesCheckout = activeLines.some((line) => /\bactions\/checkout\b/.test(line));
+  if (usesCheckout) {
+    violations.push('auto-reviewer.yml must remain checkout-free (no actions/checkout)');
+  }
+
+  const script = extractRunScript(yaml) ?? '';
+  const joinedScript = script.replace(/\\\n\s*/g, ' ');
+
+  const hasPipefail = /(?:^|\n)\s*set\s+(?:-[a-zA-Z]*o\s+pipefail|-[a-zA-Z]*\s+-o\s+pipefail)/.test(script);
+  if (!hasPipefail) {
+    violations.push('run script must enable pipefail so gh api failures propagate');
+  }
+
+  const ghApiLines = joinedScript.split('\n').filter((line) => /\bgh\s+api\b/.test(line));
+  const slurpCalls = ghApiLines.filter((line) => /--paginate\b/.test(line) && /--slurp\b/.test(line));
+  if (slurpCalls.length === 0) {
     violations.push('synchronize review lookup must pass both --paginate and --slurp to gh api');
+  }
+  const combinesSlurpWithGhJq = slurpCalls.some((line) => {
+    const beforePipe = line.split('|')[0];
+    return /(?:^|\s)(?:--jq|-q|--template|-t)(?:\s|=|$)/.test(beforePipe);
+  });
+  if (combinesSlurpWithGhJq) {
+    violations.push('gh api --slurp cannot be combined with --jq/-q; pipe to standalone jq instead');
+  }
+  const pipesSlurpToJq = slurpCalls.some((line) => /\|\s*jq\b/.test(line));
+  if (slurpCalls.length > 0 && !pipesSlurpToJq) {
+    violations.push('synchronize review lookup must pipe gh api --paginate --slurp to standalone jq');
   }
 
   return violations;
+}
+
+/**
+ * Stub `gh` CLI enforcing upstream `gh api` flag validation
+ * (cli/cli pkg/cmd/api/api.go: --slurp cannot be combined with --jq/--template
+ * and requires --paginate) and recording every invocation for assertions.
+ */
+const GH_SHIM_SCRIPT = `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$GH_STUB_LOG"
+
+if [ "\${1:-}" != "api" ]; then
+  echo "unexpected gh subcommand: \${1:-}" >&2
+  exit 1
+fi
+shift
+
+method="GET"
+has_paginate=0
+has_slurp=0
+has_jq=0
+has_template=0
+endpoint=""
+fields=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --paginate) has_paginate=1; shift ;;
+    --slurp) has_slurp=1; shift ;;
+    --jq|-q) has_jq=1; shift 2 ;;
+    --jq=*|-q=*) has_jq=1; shift ;;
+    --template|-t) has_template=1; shift 2 ;;
+    --template=*|-t=*) has_template=1; shift ;;
+    -X|--method) method="$2"; shift 2 ;;
+    -f|--raw-field) fields+=("$2"); shift 2 ;;
+    -*) echo "unexpected flag: $1" >&2; exit 1 ;;
+    *) endpoint="$1"; shift ;;
+  esac
+done
+
+if [ "$has_slurp" -eq 1 ] && [ "$has_paginate" -eq 0 ]; then
+  echo "the --slurp flag requires --paginate" >&2
+  exit 1
+fi
+if [ "$has_slurp" -eq 1 ] && { [ "$has_jq" -eq 1 ] || [ "$has_template" -eq 1 ]; }; then
+  echo "the --slurp flag cannot be used with --jq or --template" >&2
+  exit 1
+fi
+
+case "$method $endpoint" in
+  "GET repos/atomantic/PortOS/pulls/42/reviews?per_page=100")
+    if [ "\${GH_STUB_REVIEWS_EXIT:-0}" -ne 0 ]; then
+      echo "simulated reviews API failure" >&2
+      exit "\${GH_STUB_REVIEWS_EXIT}"
+    fi
+    printf '%s\\n' "\${GH_STUB_REVIEWS_JSON:-[]}"
+    ;;
+  "GET repos/atomantic/PortOS/pulls/42/requested_reviewers")
+    if [ "\${GH_STUB_REQUESTED_EXIT:-0}" -ne 0 ]; then
+      echo "simulated requested_reviewers API failure" >&2
+      exit "\${GH_STUB_REQUESTED_EXIT}"
+    fi
+    printf '%s\\n' "\${GH_STUB_REQUESTED_JSON}"
+    ;;
+  "POST repos/atomantic/PortOS/pulls/42/requested_reviewers")
+    if [ "\${fields[0]:-}" != "reviewers[]=picodot" ]; then
+      echo "unexpected POST fields: \${fields[*]:-}" >&2
+      exit 1
+    fi
+    printf '{}\\n'
+    ;;
+  *)
+    echo "unexpected gh api call: $method $endpoint" >&2
+    exit 1
+    ;;
+esac
+`;
+
+/** Execute the extracted auto-reviewer.yml run script against the validating `gh` shim and real `jq`. */
+function runAutoReviewerScript(script, {
+  action = 'synchronize',
+  reviewsJson = '[]',
+  reviewsExit = 0,
+  requestedJson = '{"users":[]}',
+  requestedExit = 0,
+} = {}) {
+  const tempDir = mkdtempSync(join(tmpdir(), 'auto-reviewer-test-'));
+  try {
+    const ghPath = join(tempDir, 'gh');
+    const logPath = join(tempDir, 'gh.log');
+    writeFileSync(ghPath, GH_SHIM_SCRIPT, 'utf8');
+    chmodSync(ghPath, 0o755);
+    writeFileSync(logPath, '', 'utf8');
+
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${tempDir}:${process.env.PATH ?? ''}`,
+        REPO: 'atomantic/PortOS',
+        PR_NUMBER: '42',
+        ACTION: action,
+        GH_STUB_LOG: logPath,
+        GH_STUB_REVIEWS_JSON: reviewsJson,
+        GH_STUB_REVIEWS_EXIT: String(reviewsExit),
+        GH_STUB_REQUESTED_JSON: requestedJson,
+        GH_STUB_REQUESTED_EXIT: String(requestedExit),
+      },
+    });
+
+    const calls = readFileSync(logPath, 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      calls,
+    };
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 }
 
 describe('GitHub Actions concurrency contract', () => {
@@ -98,12 +270,14 @@ describe('GitHub Actions concurrency contract', () => {
 
 describe('auto-reviewer.yml workflow guards', () => {
   const autoReviewerYaml = readText(join(WORKFLOWS_DIR, 'auto-reviewer.yml'));
+  const runScript = extractRunScript(autoReviewerYaml);
 
-  it('retains concurrency, draft exclusion, and paginated slurp review lookup', () => {
+  it('retains concurrency, draft exclusion, checkout-free boundary, pipefail, and standalone-jq slurp lookup', () => {
     expect(findAutoReviewerGuardViolations(autoReviewerYaml)).toEqual([]);
+    expect(runScript).toBeTruthy();
   });
 
-  it('fails when concurrency, draft filter, or pagination flags are dropped', () => {
+  it('fails when concurrency, draft filter, pagination, standalone jq, pipefail, or checkout-free guards are broken', () => {
     const withoutConcurrency = autoReviewerYaml.replace(
       /^concurrency:\n(?: {2}.*\n)+/m,
       '',
@@ -124,6 +298,16 @@ describe('auto-reviewer.yml workflow guards', () => {
       'request job condition must exclude draft PRs with !github.event.pull_request.draft',
     );
 
+    const withCheckout = `${autoReviewerYaml}\n      - uses: actions/checkout@v4\n`;
+    expect(findAutoReviewerGuardViolations(withCheckout)).toContain(
+      'auto-reviewer.yml must remain checkout-free (no actions/checkout)',
+    );
+
+    const withoutPipefail = autoReviewerYaml.replace('set -euo pipefail\n', '');
+    expect(findAutoReviewerGuardViolations(withoutPipefail)).toContain(
+      'run script must enable pipefail so gh api failures propagate',
+    );
+
     const withoutPaginate = autoReviewerYaml.replace('--paginate ', '');
     expect(findAutoReviewerGuardViolations(withoutPaginate)).toContain(
       'synchronize review lookup must pass both --paginate and --slurp to gh api',
@@ -133,5 +317,106 @@ describe('auto-reviewer.yml workflow guards', () => {
     expect(findAutoReviewerGuardViolations(withoutSlurp)).toContain(
       'synchronize review lookup must pass both --paginate and --slurp to gh api',
     );
+
+    const withSlurpAndGhJq = autoReviewerYaml.replace('| jq -r ', '--jq ');
+    expect(findAutoReviewerGuardViolations(withSlurpAndGhJq)).toContain(
+      'gh api --slurp cannot be combined with --jq/-q; pipe to standalone jq instead',
+    );
+  });
+
+  it('requests picodot on synchronize when paginated reviews (>100) end in CHANGES_REQUESTED', () => {
+    const page1 = [
+      { user: { login: 'picodot' }, state: 'APPROVED' },
+      { user: null, state: 'COMMENTED' },
+      ...Array.from({ length: 98 }, () => ({ user: { login: 'other-reviewer' }, state: 'COMMENTED' })),
+    ];
+    const page2 = [{ user: { login: 'picodot' }, state: 'CHANGES_REQUESTED' }];
+    const result = runAutoReviewerScript(runScript, {
+      action: 'synchronize',
+      reviewsJson: JSON.stringify([page1, page2]),
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toEqual([
+      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+      'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+    ]);
+  });
+
+  it('does not re-request picodot on synchronize after approval', () => {
+    const page1 = [{ user: { login: 'picodot' }, state: 'CHANGES_REQUESTED' }];
+    const page2 = [{ user: { login: 'picodot' }, state: 'APPROVED' }];
+    const result = runAutoReviewerScript(runScript, {
+      action: 'synchronize',
+      reviewsJson: JSON.stringify([page1, page2]),
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toEqual([
+      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+    ]);
+  });
+
+  it('requests picodot on synchronize when no review exists yet and picodot is not requested (concurrency coalescing)', () => {
+    for (const reviewsJson of ['[]', '[[]]', JSON.stringify([[{ user: { login: 'other' }, state: 'COMMENTED' }]])]) {
+      const result = runAutoReviewerScript(runScript, {
+        action: 'synchronize',
+        reviewsJson,
+        requestedJson: JSON.stringify({ users: [{ login: 'someone-else' }], teams: [] }),
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.calls).toEqual([
+        'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+        'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
+        'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+      ]);
+    }
+  });
+
+  it('does not duplicate request on synchronize when no review exists yet and picodot is already requested', () => {
+    const result = runAutoReviewerScript(runScript, {
+      action: 'synchronize',
+      reviewsJson: '[[]]',
+      requestedJson: JSON.stringify({ users: [{ login: 'picodot' }], teams: [] }),
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toEqual([
+      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+      'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
+    ]);
+  });
+
+  it('requests picodot directly on opened and ready_for_review', () => {
+    for (const action of ['opened', 'ready_for_review']) {
+      const result = runAutoReviewerScript(runScript, { action });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.calls).toEqual([
+        'api -X POST repos/atomantic/PortOS/pulls/42/requested_reviewers -f reviewers[]=picodot',
+      ]);
+    }
+  });
+
+  it('propagates gh api failures via pipefail without posting a review request', () => {
+    const reviewsFailure = runAutoReviewerScript(runScript, {
+      action: 'synchronize',
+      reviewsExit: 1,
+    });
+    expect(reviewsFailure.status).not.toBe(0);
+    expect(reviewsFailure.calls).toEqual([
+      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+    ]);
+
+    const requestedFailure = runAutoReviewerScript(runScript, {
+      action: 'synchronize',
+      reviewsJson: '[[]]',
+      requestedExit: 1,
+    });
+    expect(requestedFailure.status).not.toBe(0);
+    expect(requestedFailure.calls).toEqual([
+      'api --paginate --slurp repos/atomantic/PortOS/pulls/42/reviews?per_page=100',
+      'api repos/atomantic/PortOS/pulls/42/requested_reviewers',
+    ]);
   });
 });

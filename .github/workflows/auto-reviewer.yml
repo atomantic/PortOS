@@ -43,10 +43,18 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
         run: |
+          set -euo pipefail
           if [ "$ACTION" = synchronize ]; then
             latest=$(gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews?per_page=100" \
-              --jq 'flatten(1) | map(select(.user.login == "picodot")) | last | .state // ""')
-            if [ "$latest" != CHANGES_REQUESTED ]; then
+              | jq -r 'flatten(1) | map(select(.user.login == "picodot")) | last | .state // ""')
+            if [ -z "$latest" ]; then
+              requested=$(gh api "repos/$REPO/pulls/$PR_NUMBER/requested_reviewers" \
+                | jq -r 'any(.users[]?; .login == "picodot")')
+              if [ "$requested" = true ]; then
+                echo "picodot is already requested for review, so this push needs no new request."
+                exit 0
+              fi
+            elif [ "$latest" != CHANGES_REQUESTED ]; then
               echo "picodot requested no changes in the latest review, so this push needs no new one."
               exit 0
             fi
