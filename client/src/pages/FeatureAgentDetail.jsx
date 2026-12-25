@@ -95,7 +95,7 @@ export default function FeatureAgentDetail() {
   if (!isCreate && !agent) {
     return (
       <div className="flex flex-col h-full items-center justify-center">
-        <p className="text-gray-400">Feature agent not found</p>
+        <p className="text-port-text-muted">Feature agent not found</p>
         <Link to="/feature-agents" className="text-port-accent text-sm mt-2 hover:underline">Back to list</Link>
       </div>
     );
@@ -106,7 +106,7 @@ export default function FeatureAgentDetail() {
       {/* Header */}
       <PageHeader
         leading={
-          <Link to="/feature-agents" aria-label="Back to feature agents" className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-port-text hover:bg-port-border/50 rounded-lg transition-colors">
+          <Link to="/feature-agents" aria-label="Back to feature agents" className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-port-text-muted hover:text-port-text hover:bg-port-border/50 rounded-lg transition-colors">
             <ArrowLeft size={18} />
           </Link>
         }

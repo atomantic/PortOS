@@ -43,9 +43,9 @@ function AgentRuns({ agentId }) {
   if (runs.length === 0) {
     return (
       <div className="text-center py-16">
-        <Play size={48} className="mx-auto text-gray-600 mb-4" />
-        <h2 className="text-lg font-medium text-gray-400 mb-2">No Runs Yet</h2>
-        <p className="text-sm text-gray-600">Activate the agent or trigger a manual run to see history here.</p>
+        <Play size={48} className="mx-auto text-port-text-subtle mb-4" />
+        <h2 className="text-lg font-medium text-port-text-muted mb-2">No Runs Yet</h2>
+        <p className="text-sm text-port-text-subtle">Activate the agent or trigger a manual run to see history here.</p>
       </div>
     );
   }
@@ -63,22 +63,22 @@ function AgentRuns({ agentId }) {
             onClick={() => setExpanded(prev => ({ ...prev, [rowKey]: !prev[rowKey] }))}
             className="w-full flex items-center gap-3 p-3 text-left hover:bg-port-border/30 rounded-lg transition-colors"
           >
-            {expanded[rowKey] ? <ChevronDown aria-hidden="true" size={14} className="text-gray-500 shrink-0" /> : <ChevronRight aria-hidden="true" size={14} className="text-gray-500 shrink-0" />}
+            {expanded[rowKey] ? <ChevronDown aria-hidden="true" size={14} className="text-port-text-muted shrink-0" /> : <ChevronRight aria-hidden="true" size={14} className="text-port-text-muted shrink-0" />}
             <span className={`text-xs px-2 py-0.5 rounded shrink-0 ${
               run.status === 'completed' ? 'bg-port-success/10 text-port-success' :
               run.status === 'error' ? 'bg-port-error/10 text-port-error' :
-              'bg-gray-500/10 text-gray-400'
+              'bg-port-border/50 text-port-text-muted'
             }`}>
               {run.status || 'unknown'}
             </span>
-            <span className="text-sm text-gray-300 flex-1 truncate">{run.summary || 'No summary'}</span>
-            <span className="text-xs text-gray-600 shrink-0">{timeAgo(run.completedAt)}</span>
+            <span className="text-sm text-port-text flex-1 truncate">{run.summary || 'No summary'}</span>
+            <span className="text-xs text-port-text-subtle shrink-0">{timeAgo(run.completedAt)}</span>
           </button>
 
           {expanded[rowKey] && (
             <div className="px-4 pb-3 space-y-2 border-t border-port-border mt-1 pt-2">
-              {run.branchName && <p className="text-xs font-mono text-gray-400 break-all">{run.branchName}</p>}
-              {run.outcome && <p className="text-xs text-gray-500">Outcome: {run.outcome}</p>}
+              {run.branchName && <p className="text-xs font-mono text-port-text-muted break-all">{run.branchName}</p>}
+              {run.outcome && <p className="text-xs text-port-text-muted">Outcome: {run.outcome}</p>}
               {run.agentId && (
                 <Link to={agentPath(run.agentId)} className="text-xs text-port-accent underline">View agent transcript</Link>
               )}
