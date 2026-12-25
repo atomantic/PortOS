@@ -31,17 +31,24 @@ function writePassingRuntimeFixture(dir) {
   writeFileSync(join(dir, 'scripts', 'fixtures', 'biome', 'runtime-lint.mjs'), '');
 }
 
+function copyLintRunnerFiles(dir) {
+  for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+    cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
+  }
+  cpSync(
+    join(import.meta.dirname, '..', 'server', 'lib', 'ui', 'copyGlossary.js'),
+    join(dir, 'server', 'lib', 'ui', 'copyGlossary.js'),
+  );
+}
+
 describe('CI lint runner', () => {
   it('runs the workspaces concurrently and reports each result in order', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-runner-'));
     try {
-      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
-        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
-      }
+      copyLintRunnerFiles(dir);
 
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
       mkdirSync(dirname(fakeBiome), { recursive: true });
-      mkdirSync(join(dir, 'server'));
       writePassingRuntimeFixture(dir);
       writeFileSync(fakeBiome, `
         const { readdirSync, writeFileSync } = require('node:fs');
@@ -102,13 +109,10 @@ describe('CI lint runner', () => {
   it('runs the runtime lint fixture only when its file or the full server tree is selected', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-fixture-'));
     try {
-      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
-        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
-      }
+      copyLintRunnerFiles(dir);
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
       mkdirSync(dirname(fakeBiome), { recursive: true });
       writeFileSync(fakeBiome, 'process.exitCode = 0;\n');
-      mkdirSync(join(dir, 'server'));
       const marker = join(dir, 'fixture.ran');
       mkdirSync(join(dir, 'scripts', 'fixtures', 'biome'), { recursive: true });
       writeFileSync(join(dir, 'scripts', 'fixtures', 'biome', 'runtime-lint.mjs'),
@@ -271,12 +275,9 @@ describe('CI lint runner', () => {
   it('scopes server and shared workspaces independently in files mode unless lint config changed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-scoped-'));
     try {
-      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
-        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
-      }
+      copyLintRunnerFiles(dir);
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
       mkdirSync(dirname(fakeBiome), { recursive: true });
-      mkdirSync(join(dir, 'server'));
       writePassingRuntimeFixture(dir);
       writeFileSync(fakeBiome, `
         const { basename } = require('node:path');
@@ -346,9 +347,7 @@ describe('CI lint runner', () => {
   it('fails client lint when banned internal terms are added to standard JSX text', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-uicopy-'));
     try {
-      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
-        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
-      }
+      copyLintRunnerFiles(dir);
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
       mkdirSync(dirname(fakeBiome), { recursive: true });
       writeFileSync(fakeBiome, 'process.exitCode = 0;\n');
