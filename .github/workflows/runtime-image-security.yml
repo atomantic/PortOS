@@ -168,7 +168,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/umbrel-buildx-cache
-          key: umbrel-buildx-${{ matrix.arch }}-${{ hashFiles('docker/umbrel/Dockerfile', 'docker/umbrel/Dockerfile.dockerignore', 'docker/umbrel/entrypoint.sh', 'package.json', 'client/package.json', 'client/package-lock.json', 'client/.npmrc', 'server/package.json', 'server/package-lock.json', 'server/.npmrc', 'scripts/trusted-rebuilds.js') }}
+          key: umbrel-buildx-${{ matrix.arch }}-${{ hashFiles('docker/umbrel/Dockerfile', 'docker/umbrel/Dockerfile.dockerignore', 'docker/umbrel/debian-inrelease.sha256', 'docker/umbrel/verify-snapshot.sh', 'docker/umbrel/entrypoint.sh', 'package.json', 'client/package.json', 'client/package-lock.json', 'client/.npmrc', 'server/package.json', 'server/package-lock.json', 'server/.npmrc', 'scripts/trusted-rebuilds.js') }}
 
       - name: Build the Umbrel recipe
         if: matrix.target == 'umbrel'

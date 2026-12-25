@@ -54,7 +54,12 @@ describe('target derivation from the recipes', () => {
     expect(targets.supercollider.recipeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(targets.supercollider.architectures).toEqual(['amd64', 'arm64']);
     expect(targets.umbrel.baseImage).toMatch(/^node:26-trixie-slim@sha256:[0-9a-f]{64}$/);
+    expect(targets.umbrel.debianSnapshot).toMatch(/^\d{8}T\d{6}Z$/);
     expect(targets.umbrel.recipeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(UMBREL_RECIPE_INPUTS).toEqual(expect.arrayContaining([
+      'docker/umbrel/debian-inrelease.sha256',
+      'docker/umbrel/verify-snapshot.sh',
+    ]));
     expect(targets.umbrel).toMatchObject({
       id: 'umbrel',
       kind: 'image',
@@ -86,6 +91,8 @@ describe('target derivation from the recipes', () => {
     const divergedDigest = `sha256:${'0'.repeat(64)}`;
     const divergedUmbrel = sources.umbrelDockerfile.replace(/\nFROM ([^\s@]+)@sha256:[0-9a-f]{64}\n/, `\nFROM $1@${divergedDigest}\n`);
     expect(() => deriveTargets({ ...sources, umbrelDockerfile: divergedUmbrel })).toThrow('different base image digests');
+    const unpinnedSnapshotUmbrel = sources.umbrelDockerfile.replace(/^ARG DEBIAN_SNAPSHOT=\S+\s*$/m, '');
+    expect(() => deriveTargets({ ...sources, umbrelDockerfile: unpinnedSnapshotUmbrel })).toThrow('could not find ARG DEBIAN_SNAPSHOT');
   });
 
   it('changes the Umbrel recipeHash when any lockfile, manifest, npmrc, trusted-rebuild, or entrypoint input changes and fails closed if any input is missing', () => {
@@ -264,6 +271,24 @@ describe('verifyRun', () => {
     scan.source.target = '/scanner/other';
     expect(() => verifyRun({ target: 'eidoverse-rapier', arch: 'any', sbomPath: write('npm-sbom.json', sbom),
       scanPath: write('npm-scan.json', scan), outDir: join(dir, 'out'), summarize: () => {} })).toThrow('does not match the supplied SBOM');
+  });
+
+  it('records a non-null recipe.debianSnapshot in provenance.json for umbrel', () => {
+    const outDir = join(dir, 'umbrel-out');
+    const code = verifyRun({
+      target: 'umbrel',
+      arch: 'amd64',
+      sbomPath: write('umbrel-sbom.json', sbomFor(['deb', 'npm'])),
+      scanPath: write('umbrel-scan.json', scanFor([])),
+      outDir,
+      env: { GITHUB_SHA: 'c'.repeat(40), GITHUB_RUN_ID: '9' },
+      imageId: 'sha256:umbrel',
+      summarize: () => {},
+    });
+    expect(code).toBe(0);
+    const provenance = JSON.parse(readFileSync(join(outDir, 'provenance.json'), 'utf8'));
+    expect(provenance.recipe.debianSnapshot).toBe(targets.umbrel.debianSnapshot);
+    expect(provenance.recipe.debianSnapshot).toMatch(/^\d{8}T\d{6}Z$/);
   });
 });
 
