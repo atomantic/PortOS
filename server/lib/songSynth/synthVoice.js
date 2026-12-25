@@ -1,9 +1,12 @@
 /** Initializes and renders pitched Synth voices, including oscillators, physical models and modulation. */
 
 import { automationValue, clamp, decayCoef, makeSvf, runSvf, scoopRatio, tuneSvf, TWO_PI } from './synthDsp.js';
+import { chopIndexForNote, isChoppedSample, SYNTH_SAMPLE_RATE } from './songSynthSample.js';
 
 const CONTROL = 16;
 const SYNTH_LEVEL = 0.3;
+const CHOP_EDGE_FADE_FRAMES = Math.round(SYNTH_SAMPLE_RATE * 0.001);
+const CHOP_CHOKE_SECONDS = 0.001;
 const VOWEL_FORMANTS = {
   a: [800, 1150, 2900], e: [400, 1700, 2600], i: [300, 2200, 3000], o: [450, 800, 2830], u: [325, 700, 2530],
 };
@@ -74,12 +77,17 @@ function cycleMip(mips, t, dt) {
 
 function readSlice(v, position) {
   const { pcm, sample } = v.layer;
-  const start = Math.floor(sample.start * pcm.length);
-  const end = Math.ceil(sample.end * pcm.length);
-  if (position < 0 || position >= end - start) return 0;
+  const start = v.sliceStart ?? Math.floor(sample.start * pcm.length);
+  const end = v.sliceEnd ?? Math.ceil(sample.end * pcm.length);
+  const length = end - start;
+  if (length <= 0 || position < 0 || position >= length) return 0;
   const at = sample.reverse ? Math.max(start, end - 1 - position) : start + position;
   const i = Math.floor(at);
-  return pcm[i] + (pcm[Math.min(end - 1, i + 1)] - pcm[i]) * (at - i);
+  const value = pcm[i] + (pcm[Math.min(end - 1, i + 1)] - pcm[i]) * (at - i);
+  if (v.edgeFade > 0) {
+    return value * Math.min(1, position / v.edgeFade, (length - position) / v.edgeFade);
+  }
+  return value;
 }
 
 // Two overlapping Hann windows decouple playback speed from grain pitch.
@@ -272,7 +280,7 @@ function followMotion(v) {
   }
   if (m.attack || m.velattack) v.attackInc = 1 / Math.max(1, (p.attack ?? 0.003) * (1 + (1 - (p.velocity ?? 1)) * (p.velattack ?? 0)) * sampleRate);
   if (m.decay) v.decayMul = decayCoef(p.decay ?? 0.2, sampleRate);
-  if (m.release) v.releaseMul = decayCoef(p.release ?? 0.08, sampleRate);
+  if (m.release && !v.choked) v.releaseMul = decayCoef(p.release ?? 0.08, sampleRate);
   if (m.sustain) v.sustain = p.sustain ?? 0.8;
   if (m.fmdecay) v.fmMul = p.fmdecay ? decayCoef(p.fmdecay, sampleRate) : 1;
   if (m.fmh) v.fmInc = freq * (p.fmh ?? 2) / sampleRate;
@@ -290,7 +298,7 @@ function followMotion(v) {
   v.vibDelay = p.vibdelay ?? 0.25;
   v.lfoDelay = p.lfodelay ?? 0;
   v.keytrack = p.keytrack ?? 0;
-  v.level = SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1);
+  v.level = v.chopSilent ? 0 : SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1);
 }
 
 function modulate(v) {
@@ -455,13 +463,31 @@ export function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   const p = note.p || {};
   const pan = p.pan ?? 0.5;
   const freq = midiToHz(note.n ?? 60);
+  const sample = layer.sample;
+  const chopped = isChoppedSample(sample);
+  let sliceStart;
+  let sliceEnd;
+  let edgeFade = 0;
+  let chopSilent = false;
+  if (chopped) {
+    const chopIndex = chopIndexForNote(sample, note.n ?? 60);
+    if (chopIndex < 0) {
+      sliceStart = 0;
+      sliceEnd = 0;
+      chopSilent = true;
+    } else {
+      sliceStart = Math.floor(sample.cuts[chopIndex] * layer.pcm.length);
+      sliceEnd = Math.min(layer.pcm.length, Math.ceil(sample.cuts[chopIndex + 1] * layer.pcm.length));
+      edgeFade = Math.min(CHOP_EDGE_FADE_FRAMES, Math.floor((sliceEnd - sliceStart) / 2));
+    }
+  }
   // Fixed per-note pseudo-random start phases keep a render repeatable.
   let seed = (Math.imul((note.t * 1000) | 0, 2654435761) ^ Math.imul(((note.n ?? 60) * 64) | 0, 40503)) >>> 0;
   const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const unisonState = initUnisonArrays(p, note.s, layer, freq, pan, sampleRate, next);
   const linked = p.articulation === 'legato' && layer.lastEnd >= note.t - 1e-6;
   const previous = layer.voices.at(-1);
-  const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq && (p.articulation !== 'legato' || linked) ? layer.lastFreq / freq : 1;
+  const glideFrom = !chopped && (p.glide ?? 0) > 0 && layer.lastFreq && (p.articulation !== 'legato' || linked) ? layer.lastFreq / freq : 1;
   layer.lastFreq = freq;
   layer.lastEnd = note.t + note.d;
   const voice = {
@@ -469,8 +495,10 @@ export function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     extended: p.scoop || layer.motion || layer.routes || note.expression || p.drift || p.velcut || p.velmorph,
     kind: 'synth', freq, delay, noteTime: note.t, sampleRate,
     balance: 0, blend: p.blend ?? 0, feedback: 0,
-    rate: layer.sample ? 48000 / sampleRate * 2 ** (((note.n ?? 60) - layer.sample.root) / 12) : 1,
-    level: SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1),
+    rate: sample ? (chopped ? SYNTH_SAMPLE_RATE / sampleRate : SYNTH_SAMPLE_RATE / sampleRate * 2 ** (((note.n ?? 60) - sample.root) / 12)) : 1,
+    level: chopSilent ? 0 : SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1),
+    sliceStart, sliceEnd, edgeFade, chopSilent,
+    chokeAge: undefined, chokeMul: 1, choked: false,
     drive: p.drive ?? 0,
     sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
     noise: p.noise ?? 0, rng: (seed | 1) >>> 0, crackleOdds: Math.round((14 / sampleRate) * 4294967296),
@@ -482,6 +510,16 @@ export function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     ...initPhysicalModels(p, unisonState.wave, unisonState.inc, skipSeconds, sampleRate, next),
     ...initVoiceModulation(p, layer.motion, freq, glideFrom, sampleRate),
   };
+  if (chopped && sample.choke && !chopSilent) {
+    const chokeMul = decayCoef(CHOP_CHOKE_SECONDS, sampleRate);
+    for (const prior of layer.voices) {
+      if (prior.kind !== 'synth' || prior.chopSilent || prior.noteTime >= note.t - 1e-6) continue;
+      const chokeAt = prior.age + Math.max(0, delay - prior.delay);
+      prior.gate = Math.min(prior.gate, chokeAt);
+      prior.chokeAge = prior.chokeAge === undefined ? chokeAt : Math.min(prior.chokeAge, chokeAt);
+      prior.chokeMul = chokeMul;
+    }
+  }
   if (previous?.kind === 'synth' && (linked || p.articulation === 'mono')) {
     if (linked) voice.env = previous.env;
     previous.gate = previous.age + Math.max(1, delay - previous.delay);
@@ -693,6 +731,12 @@ export function renderSynthVoice(voice, left, right, frames) {
     if (voice.control === 0) stepControlRate(voice);
     voice.control -= 1;
 
+    if (voice.chokeAge !== undefined && voice.age >= voice.chokeAge) {
+      voice.stage = 2;
+      voice.releaseMul = voice.chokeMul;
+      voice.chokeAge = undefined;
+      voice.choked = true;
+    }
     if (voice.stage === 0) {
       voice.env += voice.attackInc;
       if (voice.env >= 1) { voice.env = 1; voice.stage = 1; }
