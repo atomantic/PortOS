@@ -115,4 +115,36 @@ describe('useSocketResource', () => {
     await act(async () => { stalled.resolve('stale'); });
     expect(result.current).toMatchObject({ data: 'reconciled', error: null });
   });
+
+  it('does not impose a blanket timeout when requestTimeoutMs is omitted and recovers with REQUEST_TIMEOUT when configured', async () => {
+    vi.useFakeTimers();
+    const slow = Promise.withResolvers();
+    const loadSlow = vi.fn().mockReturnValueOnce(slow.promise);
+    const { result: unbounded } = renderHook(() => useSocketResource(loadSlow, { events }));
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(loadSlow.mock.calls[0][0].signal.aborted).toBe(false);
+    expect(unbounded.current.loading).toBe(true);
+    await act(async () => { slow.resolve('done'); });
+    expect(unbounded.current).toMatchObject({ data: 'done', error: null, loading: false });
+
+    const stalled = Promise.withResolvers();
+    const load = vi.fn()
+      .mockReturnValueOnce(stalled.promise)
+      .mockResolvedValueOnce('recovered');
+    const { result } = renderHook(() => useSocketResource(load, { events, requestTimeoutMs: 500 }));
+
+    expect(result.current.loading).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+    expect(load.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toMatchObject({
+      code: 'REQUEST_TIMEOUT',
+      message: expect.stringContaining('timed out'),
+    });
+
+    await act(async () => { await result.current.refetch(); });
+    expect(result.current).toMatchObject({ data: 'recovered', error: null, loading: false });
+  });
 });

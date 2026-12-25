@@ -72,11 +72,17 @@ export function useSocketResource(fetchFn, { namespace, events, subscribeConnect
           const abortController = new AbortController();
           activeRequest = abortController;
           const request = { reconcile, events: invalidations, signal: abortController.signal };
-          const timeout = requestTimeoutMs
-            ? setTimeout(() => abortController.abort(), requestTimeoutMs) : null;
+          let timedOut = false;
+          const timeout = requestTimeoutMs > 0
+            ? setTimeout(() => {
+              timedOut = true;
+              abortController.abort();
+            }, requestTimeoutMs) : null;
           const aborted = new Promise((_, reject) => {
             abortController.signal.addEventListener('abort', () => reject(
-              new DOMException('Resource read canceled or timed out', 'AbortError')
+              timedOut
+                ? Object.assign(new Error('Request timed out — try again'), { code: 'REQUEST_TIMEOUT' })
+                : new DOMException('Resource read canceled', 'AbortError')
             ), { once: true });
           });
           reconcile = false;

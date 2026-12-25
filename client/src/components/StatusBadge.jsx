@@ -38,6 +38,13 @@ const statusConfig = {
     pulse: false,
     glyph: { variant: 'warning-tri', state: 'error', animated: true },
   },
+  pending: {
+    badge: 'bg-port-border/60 text-port-text-muted',
+    dot: 'bg-port-text-muted',
+    text: 'Checking…',
+    pulse: true,
+    glyph: { variant: 'pulse-dot', state: 'idle', animated: true },
+  },
   unknown: {
     badge: 'bg-gray-600/20 text-gray-400',
     dot: 'bg-gray-600',

@@ -25,6 +25,7 @@ const buttonNames = () => screen.queryAllByRole('button').map((b) => b.getAttrib
 
 // Every surface must offer the same controls for the same app state.
 const STATES = [
+  ['pending', { overallStatus: 'pending' }, ['Checking Example App status']],
   ['stopped', { overallStatus: 'stopped' }, ['Start Example App']],
   ['crashed', { overallStatus: 'error' }, ['Start Example App']],
   ['online', { overallStatus: 'online' }, ['Restart Example App', 'Stop Example App']],
@@ -55,6 +56,13 @@ describe('AppLifecycleControls', () => {
     expect(button.disabled).toBe(true);
     resolveStart({});
     await screen.findByRole('button', { name: 'Start Example App', busy: false });
+  });
+
+  it('disables PM2-dependent lifecycle controls while live status is pending', () => {
+    renderControls({ overallStatus: 'pending' }, 'row');
+    const button = screen.getByRole('button', { name: 'Checking Example App status' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
   });
 
   it('refreshes from the Status unavailable button', async () => {

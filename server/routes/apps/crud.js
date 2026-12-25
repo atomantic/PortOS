@@ -34,7 +34,7 @@ import { hasDeployScript } from '../../services/appDeployer.js';
 import { checkScripts } from '../../services/xcodeScripts.js';
 import { applyEcosystemPortEdits } from '../../services/appPortConfig.js';
 import { isRepo } from '../../services/git/status.js';
-import { enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
+import { enrichAppsMetadata, enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
 import { loadApp, pathExists, deriveAppPorts } from './shared.js';
 import { computeOverallStatus, readPm2HomeMaps, deriveProcessStatuses } from '../../services/appRuntime/appPm2Status.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
@@ -90,13 +90,34 @@ router.get('/quality/summaries', asyncHandler(async (_req, res) => {
   })));
 }));
 
+// Keep live PM2/lifecycle status reads decoupled from registered app metadata.
+router.get('/status', asyncHandler(async (_req, res) => {
+  const rawApps = await appsService.getAllApps();
+  const enriched = await enrichAppsWithPm2Status(rawApps, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
+  res.json(enriched.map(({ id, overallStatus, degraded = false, pm2Status = {}, uiPort, devUiPort, apiPort }) => ({
+    id, overallStatus, degraded, pm2Status, uiPort, devUiPort, apiPort,
+  })));
+}));
+
 // GET /api/apps - List all apps with PM2 status. `view=nav` is the cheap
-// sidebar projection; `view=probe` returns only the fields the peer UI consumes.
+// sidebar projection; `view=metadata` serves registered app records without
+// waiting on PM2; `view=probe` returns only the fields the peer UI consumes.
 router.get('/', asyncHandler(async (req, res) => {
   const { includeQuality, view } = validateRequest(appListQuerySchema, req.query);
   const rawApps = await appsService.getAllApps();
   if (view === 'nav') {
     res.json(rawApps.map(({ id, name, icon, archived, type }) => ({ id, name, icon, archived, type })));
+    return;
+  }
+
+  if (view === 'metadata') {
+    const metaApps = await enrichAppsMetadata(rawApps);
+    if (!requestHasHostControl(req)) {
+      res.json(metaApps.map(openApp));
+      return;
+    }
+    const apps = await Promise.all(metaApps.map(withGitRepoFlag));
+    res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
     return;
   }
 
