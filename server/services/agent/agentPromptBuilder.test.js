@@ -1341,6 +1341,9 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
       expect(task.metadata).not.toHaveProperty('slashdoCommand');
       expect(prompt).toContain('create or update a PR');
       expect(prompt).toContain('no PR is needed');
+      expect(prompt).toContain('A verified no-op is a completed outcome');
+      expect(prompt).toContain('untracked files are candidates');
+      expect(prompt).toContain('adapt and verify it');
       expect(prompt).toContain('preserve the exact prepared commit pointer');
       expect(prompt).toContain('never a direct push to the default branch');
       expect(prompt).not.toContain('`/do:push`');

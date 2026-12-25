@@ -136,6 +136,18 @@ describe('xcodeScripts', () => {
       expect(result.missing).toHaveLength(0);
     });
 
+    it('recognizes a repo-specific iOS screenshot helper without claiming macOS support', () => {
+      const files = new Set(['/tmp/test', '/tmp/test/deploy.sh', '/tmp/test/scripts/screenshots.sh']);
+      existsSync.mockImplementation(path => files.has(posixPath(path)));
+      const result = checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
+      expect(result.present).toContainEqual({
+        name: 'take_screenshots.sh',
+        description: 'iOS/iPad screenshot automation',
+        path: 'scripts/screenshots.sh',
+      });
+      expect(result.missing.map(script => script.name)).toEqual(['take_screenshots_macos.sh']);
+    });
+
     it('should return empty arrays when repoPath does not exist', () => {
       existsSync.mockReturnValue(false);
       const result = checkScripts({ type: 'xcode', repoPath: '/nonexistent' });
@@ -366,6 +378,16 @@ describe('xcodeScripts', () => {
       );
       expect(result.skipped).toContain('deploy.sh');
       expect(result.installed).toHaveLength(0);
+      expect(writeFile).not.toHaveBeenCalled();
+    });
+
+    it('skips installing a starter when the project already has a conventional replacement', async () => {
+      existsSync.mockImplementation(path => posixPath(path) === '/tmp/x/scripts/screenshots.sh');
+      const result = await installScripts(
+        { type: 'xcode', repoPath: '/tmp/x', name: 'MyApp' },
+        ['take_screenshots.sh']
+      );
+      expect(result).toEqual({ installed: [], skipped: ['take_screenshots.sh'], errors: [] });
       expect(writeFile).not.toHaveBeenCalled();
     });
 
