@@ -12,8 +12,10 @@ import { stat } from 'node:fs/promises';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { invalidateMeatspace, invalidateMortalLoomChanges, meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { safeJSONParse, sleep } from '../../lib/fileUtils.js';
-import { ICLOUD_NOT_MATERIALIZED, isMaterializationBackedOff, materializeAndWait, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
+import { ICLOUD_NOT_MATERIALIZED, isEvictedStats, isMaterializationBackedOff, materializeAndWait, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
 import { isPlainObject } from '../../lib/objects.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
+import { storeFailure } from '../mortalLoomCommit.js';
 import { getSettings, settingsEvents } from '../settings.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
 import { canonicalizePath, isPathAtOrInsideDir } from '../../lib/pathContainment.js';
@@ -124,32 +126,22 @@ export function warnEvictedOnce(detail) {
  * Read + parse the store at `path`, distinguishing absent from unreadable so
  * strict readers (#2742) can tell a trustworthy empty from a failure:
  *  - `{ present: false, ok: true,  store: null }` — genuinely absent (ENOENT)
- *  - `{ present: true,  ok: false, store: null }` — present but evicted/unreadable/corrupt
+ *  - `{ present: true,  ok: false, store: null }` — unreadable or corrupt, with `evicted: true` only for a dataless file
  *  - `{ present: true,  ok: true,  store: {...} }` — read + parsed successfully
  */
 export async function readStoreAtPathResult(path) {
   if (!path) return { present: false, ok: true, store: null };
-  let unreadable = false;
-  // `readIfMaterialized` screens with `stat()` before reading so an evicted
-  // APFS dataless file rejects with ICLOUD_NOT_MATERIALIZED instead of blocking
-  // a libuv threadpool slot forever.
-  const raw = await withTransientRetry(() => readIfMaterialized(path, { label: 'MortalLoom store' })).catch((err) => {
+  let raw;
+  try {
+    raw = await withTransientRetry(() => readIfMaterialized(path, { label: 'MortalLoom store' }));
+  } catch (err) {
     if (err.code === ICLOUD_NOT_MATERIALIZED) {
-      warnEvictedOnce(`skipping read until iCloud materializes it: ${path}`);
-      unreadable = true;
-      return null;
+      warnEvictedOnce('waiting for iCloud to download it');
+      return { present: true, ok: false, store: null, evicted: true };
     }
-    if (err.code === 'ENOENT') {
-      return null;
-    }
-    console.warn(`⚠️ MortalLoom store unavailable (${err.code || err.errno || 'unknown'}): ${path}`);
-    unreadable = true;
-    return null;
-  });
-  if (raw === null || raw === undefined) {
-    return unreadable
-      ? { present: true, ok: false, store: null }
-      : { present: false, ok: true, store: null };
+    if (err.code === 'ENOENT') return { present: false, ok: true, store: null };
+    console.warn(`⚠️ MortalLoom store unavailable (${err.code || err.errno || 'unknown'})`);
+    return { present: true, ok: false, store: null };
   }
   const parsed = safeJSONParse(raw, null, { context: path });
   if (!isPlainObject(parsed)) return { present: true, ok: false, store: null };
@@ -170,18 +162,37 @@ export async function isMortalLoomEnabled() {
   return Boolean(s?.mortalloom?.enabled && (!isVitestRunner() || normalizePath(s.mortalloom.path)));
 }
 
-/**
- * Single-read snapshot of `{ enabled, ok, store }` (#2742), collapsing
- * enabled-check + path resolution into one settings I/O. `ok` is false ONLY
- * when sync is enabled and the store is present-and-unreadable.
- */
-export async function readEnabledStore() {
+// A successful brctl exit only queues the download. Share a short wait for
+// local blocks, never a blocking read or a mutable parsed store.
+const downloadWait = createSingleFlight();
+async function waitForLocalBytes(path) {
+  for (const delay of [100, 200, 400, 800]) {
+    if (isMaterializationBackedOff(path)) break;
+    await sleep(delay);
+    const st = await stat(path).catch(() => null);
+    if (st && !isEvictedStats(path, st)) return true;
+  }
+  return false;
+}
+
+/** Resolve sync and path from one settings snapshot. Only strict reads wait for iCloud. */
+export async function readEnabledStore({ strict = false } = {}) {
   const s = await getSettings();
   if (!s?.mortalloom?.enabled) return { enabled: false, ok: true, store: null };
   const path = normalizePath(s.mortalloom.path);
   if (!path) return { enabled: false, ok: true, store: null };
-  const { present, ok, store } = await readStoreAtPathResult(path);
-  return { enabled: true, ok: ok || !present, store };
+  let result = await readStoreAtPathResult(path);
+  if (strict && result.evicted) {
+    if (await downloadWait.run(path, () => waitForLocalBytes(path))) {
+      result = await readStoreAtPathResult(path);
+    }
+    // A known file disappearing mid-download is not a trustworthy empty.
+    if (result.evicted || !result.present) {
+      if (watchedPath === path) refreshAfterEviction = true;
+      throw storeFailure('notCurrent');
+    }
+  }
+  return { enabled: true, ok: result.ok, store: result.store };
 }
 
 // === Background watcher & boot initialization ===
@@ -193,8 +204,15 @@ let didInitialPin = false;
 // One server watcher for external iCloud changes, including atomic replacement
 // and recovery after transient unreadability; never one poll per browser.
 let watchedPath = null;
+let refreshAfterEviction = false;
 let storeWatchTimer = null;
 let watchGeneration = 0;
+
+function invalidateStore() {
+  invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar', 'bloodPressure']);
+  meatspaceEvents.emit('death-clock:changed', {});
+  dashboardEvents.emit('goals:changed');
+}
 
 // Background watching and eviction pinning belong to the `health` instance feature.
 function isMortalLoomBackgroundActive(settings) {
@@ -207,11 +225,11 @@ function configureStoreWatcher(settings) {
   if (storeWatchTimer) clearInterval(storeWatchTimer);
   storeWatchTimer = null;
   watchedPath = path;
+  refreshAfterEviction = false;
   const generation = ++watchGeneration;
   if (!path) return;
   let previous = null;
-  // ino:size:mtimeMs skips read/parse/compare/clone when unchanged; iCloud
-  // atomic replacement changes the inode so external updates still reload.
+  // Eviction can drop the local blocks without changing the inode, size or mtime.
   let lastFileStamp = null;
   let pending = false;
   let dirty = false;
@@ -223,22 +241,27 @@ function configureStoreWatcher(settings) {
         dirty = false;
         let st = null;
         try { st = await stat(path); } catch { /* classified by the full read below */ }
-        const stamp = st ? `${st.ino}:${st.size}:${st.mtimeMs}` : null;
+        const stamp = st && !isEvictedStats(path, st) ? `${st.ino}:${st.size}:${st.mtimeMs}` : null;
         if (generation !== watchGeneration) return;
-        if (previous !== null && stamp !== null && stamp === lastFileStamp) continue;
+        if (!refreshAfterEviction && previous !== null && stamp !== null && stamp === lastFileStamp) continue;
         const result = await readStoreAtPathResult(path);
         if (generation !== watchGeneration) return;
         // Retain the last good snapshot through eviction/read failures.
-        if (result.ok) {
-          lastFileStamp = result.present ? stamp : null;
+        if (!result.ok) continue;
+        lastFileStamp = result.present ? stamp : null;
+        // A request can fail and recover between ticks without any data or stamp change.
+        if (refreshAfterEviction && result.present) {
+          refreshAfterEviction = false;
+          invalidateStore();
+        } else {
           invalidateMortalLoomChanges(previous, result.store);
-          // Goal horizons are derived from the synced birth date, so it invalidates them too.
+          // The synced birth date also changes goal horizons.
           if (JSON.stringify(previous?.goals) !== JSON.stringify(result.store?.goals)
             || previous?.profile?.birthDate !== result.store?.profile?.birthDate) {
             dashboardEvents.emit('goals:changed');
           }
-          previous = structuredClone(result.store);
         }
+        previous = structuredClone(result.store);
       } while (dirty);
     } finally {
       pending = false;
@@ -254,6 +277,7 @@ export function _resetMortalLoomInitForTest() {
   if (storeWatchTimer) clearInterval(storeWatchTimer);
   storeWatchTimer = null;
   watchedPath = null;
+  refreshAfterEviction = false;
   watchGeneration += 1;
   listenerAttached = false;
   didInitialPin = false;
@@ -273,9 +297,7 @@ export async function initMortalLoomStore() {
       const nextPath = active ? normalizePath(settings.mortalloom.path) : null;
       if (nextPath !== watchedPath) {
         configureStoreWatcher(settings);
-        invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar', 'bloodPressure']);
-        meatspaceEvents.emit('death-clock:changed', {});
-        dashboardEvents.emit('goals:changed');
+        invalidateStore();
       }
       if (!active) {
         // Clear dedup cache so a future off -> on toggle re-triggers materialization.

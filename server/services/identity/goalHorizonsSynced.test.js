@@ -2,6 +2,9 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import express from '../../lib/http/index.js';
+import * as icloud from '../../lib/icloudFile.js';
+import { request } from '../../lib/testHelper.js';
 
 const sync = vi.hoisted(() => ({ enabled: false }));
 vi.mock('../../lib/fileUtils.js', async (original) => makePathsProxy(await original(), {
@@ -48,6 +51,31 @@ beforeEach(async () => {
   await mkdir(PATHS.data, { recursive: true });
 });
 afterAll(cleanupTempDataRoots);
+
+it('reports pending iCloud sync on the goals routes without serving the local mirror or logging a route fault', async () => {
+  const { default: identity } = await import('../../routes/identity.js');
+  const app = express();
+  app.use('/api/digital-twin/identity', identity);
+  await local(null);
+  sync.enabled = true;
+  const evicted = Object.assign(new Error('evicted'), { code: icloud.ICLOUD_NOT_MATERIALIZED });
+  const read = vi.spyOn(icloud, 'readIfMaterialized').mockRejectedValue(evicted);
+  const backoff = vi.spyOn(icloud, 'isMaterializationBackedOff').mockReturnValue(true);
+  const errors = vi.spyOn(console, 'error');
+  try {
+    for (const route of ['goals', 'goals/tree']) {
+      const { status, body } = await request(app).get(`/api/digital-twin/identity/${route}`);
+      expect(status).toBe(409);
+      expect(body).toMatchObject({ code: 'MORTALLOOM_NOT_CURRENT', error: expect.stringMatching(/wait for iCloud/i) });
+      expect(body).not.toHaveProperty('goals');
+    }
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    backoff.mockRestore();
+    errors.mockRestore();
+  }
+});
 
 it('derives goal horizons from the synced birth date without rewriting the local mirror', async () => {
   await local('1970-03-01');

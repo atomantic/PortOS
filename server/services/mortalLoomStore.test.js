@@ -1020,7 +1020,10 @@ describe('evicted (dataless) iCloud store', () => {
     icloud._resetICloudFileStateForTest();
   });
 
-  afterEach(() => platformSpy.mockRestore());
+  afterEach(() => {
+    platformSpy.mockRestore();
+    vi.useRealTimers();
+  });
 
   it('never issues a readFile against the evicted store', async () => {
     // THE regression assertion: pre-fix this called readFile and (on a real
@@ -1029,14 +1032,84 @@ describe('evicted (dataless) iCloud store', () => {
     expect(readFileMock).not.toHaveBeenCalled();
   });
 
-  it('reads as present-but-unreadable, never as a trustworthy empty', async () => {
-    // Classifying an evicted store as "absent" would let a strict read report a
-    // trustworthy 0 (and updateStore seed a fresh store on top of the user's
-    // real, merely-offloaded data). Present-but-unreadable throws instead.
-    await expect(store.mlArrayIfEnabled('goals', { strict: true }))
-      .rejects.toThrow(/unreadable for key: goals/);
-    // A non-strict read of the same state falls through to local data.
+  it('shares the wait for a queued download across concurrent strict requests', async () => {
+    vi.useFakeTimers();
+    const child = fakeBrctlChild();
+    spawnMock.mockReturnValue(child);
+    setTimeout(() => child.emit('exit', 0), 40);
+    setTimeout(() => {
+      expect(readFileMock).not.toHaveBeenCalled();
+      statMock.mockResolvedValue({ ...DATALESS_STATS, blocks: 984 });
+      readFileMock.mockResolvedValue(JSON.stringify({ goals: [{ id: 'synced' }], profile: {} }));
+    }, 350);
+    const [goals, profile, daily] = await Promise.all([
+      store.mlArrayIfEnabled('goals', { strict: true }),
+      store.mlGetProfileIfEnabled({ strict: true }),
+      store.readDailyLogIfEnabled({ strict: true }),
+      vi.advanceTimersByTimeAsync(1500),
+    ]);
+    expect(goals).toEqual([{ id: 'synced' }]);
+    expect(profile).toEqual({});
+    expect(daily.entries).toEqual([]);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(readFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds strict reads and reports pending sync, never a trustworthy empty or a server fault', async () => {
+    vi.useFakeTimers();
+    await Promise.all([
+      expect(store.mlArrayIfEnabled('goals', { strict: true })).rejects.toMatchObject({
+        status: 409, code: 'MORTALLOOM_NOT_CURRENT', message: expect.stringMatching(/wait for iCloud/i),
+      }),
+      vi.advanceTimersByTimeAsync(1500),
+    ]);
     await expect(store.mlArrayIfEnabled('goals')).resolves.toBeNull();
+    expect(readFileMock).not.toHaveBeenCalled();
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('never falls back to local goals if the known file disappears on the guarded retry', async () => {
+    vi.useFakeTimers();
+    statMock.mockResolvedValueOnce(DATALESS_STATS).mockResolvedValue({ ...DATALESS_STATS, blocks: 984 });
+    readFileMock.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    await Promise.all([
+      expect(store.mlArrayIfEnabled('goals', { strict: true })).rejects.toMatchObject({ code: 'MORTALLOOM_NOT_CURRENT' }),
+      vi.advanceTimersByTimeAsync(1500),
+    ]);
+    expect(readFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes subscribers once after a failed request even if iCloud restores the same file between ticks', async () => {
+    vi.useFakeTimers();
+    store._resetMortalLoomInitForTest();
+    settingsEvents.removeAllListeners();
+    const { dashboardEvents } = await import('./dashboardEvents.js');
+    const changed = vi.fn();
+    dashboardEvents.on('goals:changed', changed);
+    const local = { ...DATALESS_STATS, blocks: 984, ino: 1, mtimeMs: 1000 };
+    try {
+      statMock.mockResolvedValue(local);
+      readFileMock.mockResolvedValue(JSON.stringify({ goals: [{ id: 'same' }] }));
+      await store.initMortalLoomStore();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changed).toHaveBeenCalledTimes(1);
+      changed.mockClear();
+      statMock.mockResolvedValue({ ...local, blocks: 0 });
+      await Promise.all([
+        expect(store.mlArrayIfEnabled('goals', { strict: true })).rejects.toMatchObject({ code: 'MORTALLOOM_NOT_CURRENT' }),
+        vi.advanceTimersByTimeAsync(1500),
+      ]);
+      expect(changed).not.toHaveBeenCalled();
+      statMock.mockResolvedValue(local);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(readFileMock).toHaveBeenCalledTimes(2);
+    } finally {
+      store._resetMortalLoomInitForTest();
+      settingsEvents.removeAllListeners();
+      dashboardEvents.off('goals:changed', changed);
+    }
   });
 
   it('kicks a background brctl download so the next read can succeed', async () => {
