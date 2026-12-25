@@ -513,6 +513,10 @@ describe('socket.js — initSocket', () => {
     emitRecordUpdated('fableLoom', 'loom-example');
     emitRecordInvalidated('storySession', 'stb-example');
     emitRecordInvalidated('dawSession', 'daw-example');
+    emitRecordInvalidated('dawSession', 'daw-collab', {
+      meta: { revision: 3, lastExternalEdit: { client: 'claude', op: 'mix-lane', at: '2026-12-01T00:00:00.000Z' } },
+    });
+    emitRecordInvalidated('dawSession', 'daw-deleted', { deleted: true });
     // Kinds with a documented reason for no client channel are not forwarded.
     emitRecordUpdated('commissionFeedback', 'fb-example');
     expect(io.emitted.some(([, payload]) => payload?.id === 'fb-example')).toBe(false);
@@ -543,6 +547,11 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted.filter(([name]) => name === 'storyboard:changed')).toEqual(
       Array.from({ length: 3 }, () => ['storyboard:changed', { id: 'sb-example' }]),
     );
+    expect(io.emitted.filter(([name]) => name === 'daw:changed')).toEqual([
+      ['daw:changed', { id: 'daw-example' }],
+      ['daw:changed', { id: 'daw-collab', revision: 3, lastExternalEdit: { client: 'claude', op: 'mix-lane', at: '2026-12-01T00:00:00.000Z' } }],
+      ['daw:changed', { id: 'daw-deleted', deleted: true }],
+    ]);
   });
 
   it('delivers FableLoom snapshots only to subscribed operator views', () => {

@@ -200,8 +200,27 @@ export const CREATIVE_SOCKET_CONTRACTS = {
   }),
   'daw:changed': Object.freeze({
     direction: 'server-to-client',
-    summary: 'A DAW project was created, saved, imported or deleted after persistence; refetch the project list.',
-    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+    summary: 'A DAW project was created, saved, imported or deleted after persistence; open editors compare revision to adopt remote changes or flag conflicts.',
+    payloadSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string' },
+        revision: { type: 'integer', minimum: 1 },
+        deleted: { type: 'boolean' },
+        lastExternalEdit: {
+          type: 'object',
+          required: ['client', 'op', 'at'],
+          properties: {
+            client: { type: 'string' },
+            op: { type: 'string' },
+            at: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
   }),
   'track:changed': Object.freeze({
     direction: 'server-to-client',

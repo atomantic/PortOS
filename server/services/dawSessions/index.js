@@ -7,6 +7,7 @@ import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { afterMusicCommit } from '../musicMembershipMutation.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
+import { applySessionEdits, createSessionMutation, summarizeEditOp } from './logic.js';
 
 const { selectBackend } = createRecordStoreBackendSelector({
   label: 'DAW sessions', loadFileBackend: () => import('./file.js'), loadDbBackend: () => import('./db.js'),
@@ -23,13 +24,30 @@ export async function getDawSession(id) {
 export { selectBackend as prepareDawSessionsBackend };
 
 /** Tell open pages about a saved session, once the transaction it was written in commits. Sessions stay on this machine, so nothing is pushed to peers. */
-function announce(session) {
-  afterMusicCommit(() => emitRecordInvalidated('dawSession', session.id));
+function announce(session, { deleted = false } = {}) {
+  const meta = !deleted && Number.isInteger(session?.revision) && session.revision >= 1
+    ? { revision: session.revision, ...(session.lastExternalEdit ? { lastExternalEdit: session.lastExternalEdit } : {}) }
+    : undefined;
+  afterMusicCommit(() => emitRecordInvalidated('dawSession', session.id, { deleted, ...(meta ? { meta } : {}) }));
   return session;
 }
 export const createDawSession = async (input, options) => announce(await (await selectBackend()).create(input, options));
 export const createDawSessionIfAbsent = async (record) => announce(await (await selectBackend()).createIfAbsent(record));
 export const getDawImport = async (id, options) => (await selectBackend()).get(id, { ...options, includeDeleted: true });
 export const createDawImport = async (input, options) => announce(await (await selectBackend()).createImported(input, options));
-export const patchDawSession = async (id, patch, options) => announce(await (await selectBackend()).update(id, patch, options));
-export const deleteDawSession = async (id) => announce(await (await selectBackend()).remove(id));
+export async function patchDawSession(id, patch, options = {}) {
+  const { expectedRevision, editClient, editOp, ...backendOptions } = options;
+  const hasMutationMeta = expectedRevision !== undefined || editClient !== undefined || editOp !== undefined;
+  const change = hasMutationMeta
+    ? createSessionMutation(patch, { expectedRevision, editClient, editOp, clearExternalEdit: typeof patch !== 'function' && !editClient })
+    : patch;
+  return announce(await (await selectBackend()).update(id, change, backendOptions));
+}
+export async function applyDawEdits(id, { expectedRevision, client, edits }, options = {}) {
+  const mutation = createSessionMutation(
+    (current) => applySessionEdits(current, edits),
+    { expectedRevision, editClient: client, editOp: summarizeEditOp(edits), clearExternalEdit: !client },
+  );
+  return announce(await (await selectBackend()).update(id, mutation, options));
+}
+export const deleteDawSession = async (id) => announce(await (await selectBackend()).remove(id), { deleted: true });

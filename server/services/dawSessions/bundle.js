@@ -185,7 +185,10 @@ export function parseDawBundleManifest(raw) {
 }
 
 async function collectDawBundle(id, readMedia, maxMediaBytes, missingStatus) {
-  const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, bundleImport: _bundleImport, ...fields } = await getDawSession(id);
+  const {
+    id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted,
+    bundleImport: _bundleImport, revision: _revision, lastExternalEdit: _lastExternalEdit, ...fields
+  } = await getDawSession(id);
   const session = validateRequest(dawSessionSchema, fields);
   const tracks = [];
   const trackIds = trackIdsOf(session);

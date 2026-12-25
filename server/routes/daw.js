@@ -5,8 +5,9 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../lib/schemaVersions/music.js';
 import { dawIngredientPrepareSchema, dawSunoSubmitSchema } from '../lib/daw/dawSunoValidation.js';
-import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawOpenTrackSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
-import { createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
+import { dawBounceSchema, dawCreateSchema, dawEditsSchema, dawImportSchema, dawOpenTrackSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
+import { applyDawEdits, createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
+import { stripSessionMeta } from '../services/dawSessions/logic.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
 import { compileMissingSynthScores, dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
@@ -93,8 +94,16 @@ router.get('/sessions/:id', asyncHandler(async (req, res) => {
 
 router.patch('/sessions/:id', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const patch = validateRequest(dawPatchSchema, req.body);
-  res.json(await patchDawSession(validateRequest(dawSessionId, req.params.id), patch));
+  const { expectedRevision, client, ...patch } = validateRequest(dawPatchSchema, req.body);
+  res.json(await patchDawSession(validateRequest(dawSessionId, req.params.id), patch, {
+    expectedRevision, editClient: client, editOp: 'patch',
+  }));
+}));
+
+router.post('/sessions/:id/edits', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(dawEditsSchema, req.body);
+  res.json(await applyDawEdits(validateRequest(dawSessionId, req.params.id), body));
 }));
 
 router.delete('/sessions/:id', asyncHandler(async (req, res) => {
@@ -112,8 +121,7 @@ router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const requested = validateRequest(dawBounceSchema, req.body ?? {});
   const sessionId = validateRequest(dawSessionId, req.params.id);
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, bundleImport: _bundleImport, bounces: _bounces, ...arrangement } =
-    await getDawSession(sessionId);
+  const { bounces: _bounces, ...arrangement } = stripSessionMeta(await getDawSession(sessionId));
   if ((_bounces?.length ?? 0) >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
   if (requested.laneIds?.some((id) => !arrangement.lanes.some((lane) => lane.id === id))) {
     throw new ServerError('Requested lane is missing from the session', { status: 400, code: 'VALIDATION_ERROR' });
