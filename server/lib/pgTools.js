@@ -36,8 +36,6 @@ function pickPgTool(serverMajor, candidates) {
   return [...candidates].sort((a, b) => b.major - a.major)[0].binary;
 }
 
-export { pickPgTool as pickPgDump };
-
 async function discoverPgToolCandidates(tool) {
   const paths = [tool];
   const kegDirs = ['/opt/homebrew/opt', '/usr/local/opt', '/Applications/Postgres.app/Contents/Versions'];

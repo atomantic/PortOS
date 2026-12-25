@@ -92,7 +92,7 @@ export function levenshtein(a, b) {
   return prev[t.length];
 }
 
-// Default thresholds for `nameSimilaritySignals` — mirrored by the registry
+// Default thresholds for `analyzeNamePair` — mirrored by the registry
 // check's configSchema defaults so the helper is usable standalone with sensible
 // behavior and the UI knobs map 1:1 onto these option keys.
 const DEFAULT_SIGNAL_OPTS = Object.freeze({
@@ -175,10 +175,6 @@ export function analyzeNamePair(a, b, opts = {}) {
   if (phoneticMatch) signals.push('same phonetic key');
   return { signals, distance, phoneticMatch };
 }
-
-// The confusability signal list for a name pair — the `signals` view of
-// analyzeNamePair, for callers (and tests) that only need the reasons.
-export const nameSimilaritySignals = (a, b, opts = {}) => analyzeNamePair(a, b, opts).signals;
 
 // A first-letter histogram over a list of names: Map<letter, name[]> keyed by the
 // lowercased first letter of the article-stripped name (entries with no letters

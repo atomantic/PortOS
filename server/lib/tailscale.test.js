@@ -17,7 +17,6 @@ import {
   hasOnlySandboxedTailscale,
   __resetTailscaleStatusCache,
   getTailscaleStatus,
-  isTailscaleUp,
   MACOS_TAILSCALE_APP_BUNDLE
 } from './tailscale.js';
 
@@ -150,7 +149,7 @@ describe('hasOnlySandboxedTailscale', () => {
   });
 });
 
-describe('getTailscaleStatus / isTailscaleUp', () => {
+describe('getTailscaleStatus', () => {
   let originalPath;
 
   beforeEach(() => {
@@ -187,14 +186,12 @@ describe('getTailscaleStatus / isTailscaleUp', () => {
       peers: [],
     });
     expect(execFile).not.toHaveBeenCalled();
-    expect(await isTailscaleUp()).toBe(false);
   });
 
   it('reports running when BackendState is Running', async () => {
     mockStatusJSON({ BackendState: 'Running' });
     const status = await getTailscaleStatus();
     expect(status).toMatchObject({ available: true, running: true, state: 'Running', reason: 'running' });
-    expect(await isTailscaleUp()).toBe(true);
   });
 
   it('shares and briefly caches local status probes', async () => {
@@ -250,7 +247,6 @@ describe('getTailscaleStatus / isTailscaleUp', () => {
     mockStatusJSON({ BackendState: 'Stopped' });
     const status = await getTailscaleStatus();
     expect(status).toMatchObject({ available: true, running: false, state: 'Stopped', reason: 'tailscale-stopped' });
-    expect(await isTailscaleUp()).toBe(false);
   });
 
   it('degrades to not-running when the CLI errors', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySheetPointer, applySheetPointerToCharacter, listSheetPointers, readSheetPointer } from './sheetPointers.js';
+import { applySheetPointerToCharacter, listSheetPointers, readSheetPointer } from './sheetPointers.js';
 
 describe('persisted reference-sheet layout', () => {
   it('round-trips both legacy and named sheets without mutating the canon snapshot', () => {
@@ -29,10 +29,7 @@ describe('persisted reference-sheet layout', () => {
     expect(applySheetPointerToCharacter(empty, 'standard', null)).toBe(empty);
   });
 
-  it('preserves the browser default variant without changing the server variant contract', () => {
-    const character = { referenceSheetImageRef: 'standard.png' };
-    expect(applySheetPointer(character, undefined, 'standard.png')).toBe(character);
-    expect(applySheetPointer({}, '', 'standard.png')).toEqual({ referenceSheetImageRef: 'standard.png' });
+  it('preserves the server variant contract for empty variant keys', () => {
     expect(applySheetPointerToCharacter({}, '', 'named.png')).toEqual({ referenceSheets: { '': 'named.png' } });
   });
 

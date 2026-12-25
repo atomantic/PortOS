@@ -15,18 +15,14 @@ import {
   getOriginInfo,
   readOriginRemoteUrl,
   redactRemoteUrlCredentials,
-  isUpstreamOwner,
-  isUpstreamFullName
+  isUpstreamOwner
 } from './gitRemote.js';
 
 describe('upstream identity helpers', () => {
-  it('matches upstream owners and full names case-insensitively', () => {
+  it('matches upstream owners case-insensitively', () => {
     expect(isUpstreamOwner('Atomantic/PortOS')).toBe(true);
     expect(isUpstreamOwner('ATOMANTIC')).toBe(true);
     expect(isUpstreamOwner('other/PortOS')).toBe(false);
-    expect(isUpstreamFullName('Atomantic/PortOS')).toBe(true);
-    expect(isUpstreamFullName('  ATOMANTIC/PORTOS  ')).toBe(true);
-    expect(isUpstreamFullName('atomantic/other')).toBe(false);
   });
 });
 

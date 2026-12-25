@@ -422,19 +422,6 @@ function deserializeIndex(data) {
   }
 }
 
-/**
- * Get index statistics
- * @param {Object} index - The index
- * @returns {Object} - Statistics about the index
- */
-function getIndexStats(index) {
-  return {
-    totalDocuments: index.totalDocs,
-    totalTerms: Object.keys(index.terms).length,
-    avgDocumentLength: Math.round(index.avgDocLength * 100) / 100
-  }
-}
-
 export {
   tokenize,
   calculateIDF,
@@ -446,7 +433,6 @@ export {
   createEmptyIndex,
   serializeIndex,
   deserializeIndex,
-  getIndexStats,
   STOP_WORDS,
   DEFAULT_K1,
   DEFAULT_B

@@ -64,8 +64,7 @@ export function softmax(logits, temperature = 1) {
  * weights only. A class with no row gets no weight toward it.
  *
  * A generator that yields after each step and returns `{ weights, bias }`, so a
- * server can give the event loop back between steps and stop on a cancel;
- * `fitLogisticRegression` runs it to the end.
+ * server can give the event loop back between steps and stop on a cancel.
  */
 export function* logisticRegressionSteps({ features, labels, classes, iterations, learningRate, l2 }) {
   const rows = features.length;
@@ -109,13 +108,6 @@ export function* logisticRegressionSteps({ features, labels, classes, iterations
     yield step;
   }
   return { weights: weights.map((row) => Array.from(row)), bias: Array.from(bias) };
-}
-
-export function fitLogisticRegression(params) {
-  const steps = logisticRegressionSteps(params);
-  let next = steps.next();
-  while (!next.done) next = steps.next();
-  return next.value;
 }
 
 const negativeLogLikelihood = (logitRows, labels, temperature) => logitRows
