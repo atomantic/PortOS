@@ -537,6 +537,27 @@ describe('fields an older sender cannot hold (#25325)', () => {
     expect(mergeWorkRecord(local, remote, from(8)).next.drafts[0]).toMatchObject({ soundtrack: basic, finishing: capped });
   });
 
+  it('keeps animated shot text from a version 8 sender and lets version 9 replace or clear it', () => {
+    const textEffect = { text: 'A memory' };
+    const local = work();
+    local.drafts[0].finishing = { revision: 'f1', shots: { a: { textEffect, clipVolume: 3 } } };
+    const stripped = { revision: 'f2', shots: { a: { clipVolume: 1 } } };
+    const remote = edit();
+    remote.drafts[0].finishing = stripped;
+    for (const version of [7, 8]) {
+      const { next } = mergeWorkRecord(local, remote, from(version));
+      expect(next.drafts[0].finishing, `v${version}`).toEqual(local.drafts[0].finishing);
+      expect(next.title, `v${version}`).toBe('Renamed');
+      expect(next.updatedAt, `v${version}`).toBe('2026-01-05T00:00:00.001Z');
+    }
+    const replaced = mergeWorkRecord(local, remote, from(9)).next;
+    expect(replaced.drafts[0].finishing).toEqual(stripped);
+    expect(replaced.updatedAt).toBe('2026-01-05T00:00:00.000Z');
+    const clearing = edit();
+    expect(mergeWorkRecord(local, clearing, from(9)).next.drafts[0]).not.toHaveProperty('finishing');
+    expect(mergeWorkRecord(local, clearing, from(8)).next.drafts[0].finishing).toEqual(local.drafts[0].finishing);
+  });
+
   it('restores nothing into a tombstone or over one', () => {
     const tombstone = { deleted: true, deletedAt: '2026-01-05T00:00:00.000Z' };
     const deleted = mergeWorkRecord(withSoundtrack(cued, newer), edit(undefined, tombstone), from(1)).next;
