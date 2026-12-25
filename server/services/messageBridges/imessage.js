@@ -101,15 +101,16 @@ export function sendImessageDraft(account, draft, { chatId, replyToId }) {
       return failure(503, 'IMESSAGE_DATABASE_UNAVAILABLE', CHAT_ERROR);
     }
 
-    // Recheck account state and blocklist under the privacy lock at the dispatch boundary so an
-    // account disable or sender block that landed while verification was queued cannot be bypassed.
+    // Recheck blocklist and account state under the privacy lock at the dispatch boundary.
+    // Read the blocklist before the final account check so an account disable/delete completing
+    // while verification or blocklist I/O waits is observed immediately before osascript starts.
     const dispatchRefusal = await withImessagePrivacyLock(async () => {
-      const accountRefusal = await checkSendAccount(account.id);
-      if (accountRefusal) return accountRefusal;
       const blocked = new Set((await readBlocklist()).handles);
       if (blocked.has(blocklistKey(replyHandle))) {
         return failure(404, 'IMESSAGE_REPLY_NOT_FOUND', 'This message is no longer in that iMessage conversation.');
       }
+      const accountRefusal = await checkSendAccount(account.id);
+      if (accountRefusal) return accountRefusal;
 
       // The program is fixed. The GUID and text follow the option terminator as literal argv.
       await runScript('/usr/bin/osascript', ['-e', SEND_SCRIPT, '--', chatId, draft.body], {

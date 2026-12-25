@@ -141,6 +141,32 @@ describe('sendImessageDraft dispatch-boundary recheck', () => {
     expect(mocks.execFile).not.toHaveBeenCalled();
   });
 
+  it('refuses send without invoking osascript if account is disabled while readBlocklist waits', async () => {
+    const blocklistStarted = Promise.withResolvers();
+    const blocklistGate = Promise.withResolvers();
+    mocks.runSqliteWorker.mockResolvedValueOnce({ reply: { handle: 'peer@example.com' }, lastRow: 10 });
+    mocks.readBlocklist.mockImplementationOnce(async () => {
+      blocklistStarted.resolve();
+      return blocklistGate.promise;
+    });
+
+    const sendPromise = sendImessageDraft(ACCOUNT, DRAFT, DELIVERY);
+    await blocklistStarted.promise;
+
+    // Disable the account while readBlocklist is awaiting I/O inside the privacy lock.
+    mocks.getAccount.mockResolvedValue({ ...ACCOUNT, enabled: false });
+    blocklistGate.resolve({ handles: [], updatedAt: null });
+
+    const result = await sendPromise;
+    expect(result).toEqual({
+      success: false,
+      status: 409,
+      code: 'IMESSAGE_ACCOUNT_UNAVAILABLE',
+      error: 'This Mac’s iMessage account is unavailable.',
+    });
+    expect(mocks.execFile).not.toHaveBeenCalled();
+  });
+
   it('preserves post-send ambiguity error without retrying osascript', async () => {
     mocks.runSqliteWorker
       .mockResolvedValueOnce({ reply: { handle: 'peer@example.com' }, lastRow: 10 })
