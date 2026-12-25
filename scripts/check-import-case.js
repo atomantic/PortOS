@@ -1,24 +1,28 @@
 #!/usr/bin/env node
 
 /**
- * Fail a pull request whose relative imports spell a path in a case that
- * differs from the tracked file.
+ * Fail a pull request or local pregate run whose relative imports spell a path
+ * in a case that differs from the tracked (or working-tree) file.
  *
  * macOS (APFS) and Windows (NTFS) resolve `./Foo.js` to a tracked `foo.js`;
- * Linux does not. A pregate run on macOS therefore cannot see this one class
- * of Linux-only failure, so the impact job, which always runs, checks it here.
+ * Linux does not. Resolving relative specifiers against Git's exact spellings
+ * lets both hosted CI (the always-run `impact` job) and local pregate catch
+ * this class of Linux-only failure before push.
  *
- * For every changed JavaScript module (or every tracked one, when no base is
- * known), each relative specifier — static `import`/`export … from`, a literal
- * dynamic `import('./x')`, and `new URL('./x', import.meta.url)` — is resolved
- * against `git ls-files` with exact spelling, trying the usual extension and
- * index completions. A specifier that matches a tracked path only
- * case-insensitively is a mismatch; one that matches nothing at all is left
- * to the module loader (an alias, a generated file, a package path).
+ * For every changed JavaScript module (or every present one, when no base is
+ * known or a case-only rename occurred), each relative specifier — static
+ * `import`/`export … from`, a literal dynamic `import('./x')`, and
+ * `new URL('./x', import.meta.url)` — is resolved against the repo's exact
+ * file spellings, trying the usual extension and index completions. A
+ * specifier that matches a file only case-insensitively is a mismatch; one
+ * that matches nothing at all is left to the module loader (an alias, a
+ * generated file, a package path).
  *
- *   node scripts/check-import-case.js [--base <sha>]   # default: $CI_BASE_SHA, then $CI_GATED_BASE_SHA
+ *   node scripts/check-import-case.js [--base <sha>] [--worktree]
+ *     # default base: $CI_BASE_SHA, then $CI_GATED_BASE_SHA
  *
- * ZERO external dependencies — this runs before `npm ci` in the impact job.
+ * ZERO external dependencies — this runs before `npm ci` in the impact job
+ * and during local pregate even when node_modules is missing or drifted.
  */
 
 import { dirname, posix } from 'node:path';
@@ -96,12 +100,10 @@ export function foldTracked(tracked) {
 }
 
 const gitOptions = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 };
-const gitPaths = (args, cwd) => readWorktreeGit(cwd, args, gitOptions).split('\0').filter(Boolean);
+const gitPaths = (args, cwd) => readWorktreeGit(cwd, ['--no-optional-locks', ...args], gitOptions).split('\0').filter(Boolean);
 
-function gatedChangedPaths(gatedBaseSha, cwd, folded) {
-  // The green push base may be a disconnected shallow commit. Compare the
-  // two trees directly, without asking git to find a merge base.
-  const diff = runWorktreeGit(cwd, ['diff', '--name-status', '-z', '--no-renames', `${gatedBaseSha}..HEAD`, '--'], gitOptions);
+function diffChangedPaths(diffArgs, cwd, folded) {
+  const diff = runWorktreeGit(cwd, ['--no-optional-locks', 'diff', '--name-status', '-z', '--no-renames', ...diffArgs], gitOptions);
   if (diff.error || diff.status !== 0) return null;
   const fields = diff.stdout.split('\0');
   const changed = [];
@@ -118,19 +120,55 @@ function gatedChangedPaths(gatedBaseSha, cwd, folded) {
   return changed;
 }
 
+function gatedChangedPaths(gatedBaseSha, cwd, folded) {
+  // The green push base may be a disconnected shallow commit. Compare the
+  // two trees directly, without asking git to find a merge base.
+  return diffChangedPaths([`${gatedBaseSha}..HEAD`, '--'], cwd, folded);
+}
+
+function worktreePresentFiles(cwd) {
+  const present = new Set(gitPaths(['ls-files', '-z'], cwd));
+  for (const deleted of gitPaths(['ls-files', '--deleted', '-z'], cwd)) present.delete(deleted);
+  const untracked = gitPaths(['ls-files', '--others', '--exclude-standard', '-z'], cwd);
+  for (const path of untracked) present.add(path);
+  return { present, untracked };
+}
+
+function worktreeChangedPaths({ cwd, baseSha, gatedBaseSha, folded, untracked }) {
+  const committed = baseSha
+    ? diffChangedPaths([`${baseSha}...HEAD`, '--'], cwd, folded)
+    : gatedBaseSha ? gatedChangedPaths(gatedBaseSha, cwd, folded) : null;
+  if (committed === null) return null;
+  const staged = diffChangedPaths(['--cached', 'HEAD', '--'], cwd, folded);
+  if (staged === null) return null;
+  const unstaged = diffChangedPaths(['--'], cwd, folded);
+  if (unstaged === null) return null;
+  return [...new Set([...committed, ...staged, ...unstaged, ...untracked])];
+}
+
+const isNodeModulesPath = (path) => path.startsWith('node_modules/') || path.includes('/node_modules/');
+
 /**
- * Check the changed modules (or every tracked module) of a checkout.
+ * Check the changed modules (or every tracked/present module) of a checkout.
  *
- * @param {{cwd?: string, baseSha?: string|null, gatedBaseSha?: string|null}} [options]
+ * @param {{cwd?: string, baseSha?: string|null, gatedBaseSha?: string|null, worktree?: boolean}} [options]
  * @returns {{checked: number, mismatches: Array<object>}}
  */
-export function checkImportCase({ cwd = process.cwd(), baseSha = null, gatedBaseSha = null } = {}) {
-  const tracked = new Set(gitPaths(['ls-files', '-z'], cwd));
-  const folded = foldTracked(tracked);
-  const changed = baseSha
-    ? gitPaths(['diff', '--name-only', '-z', '--diff-filter=ACMR', `${baseSha}...HEAD`, '--'], cwd)
-    : gatedBaseSha ? gatedChangedPaths(gatedBaseSha, cwd, folded) : null;
-  const modules = (changed ?? [...tracked]).filter((path) => tracked.has(path) && MODULE_RE.test(path) && !path.includes('/node_modules/'));
+export function checkImportCase({ cwd = process.cwd(), baseSha = null, gatedBaseSha = null, worktree = false } = {}) {
+  let present;
+  let untracked = [];
+  if (worktree) {
+    ({ present, untracked } = worktreePresentFiles(cwd));
+  } else {
+    present = new Set(gitPaths(['ls-files', '-z'], cwd));
+  }
+  const folded = foldTracked(present);
+  const changed = worktree
+    ? worktreeChangedPaths({ cwd, baseSha, gatedBaseSha, folded, untracked })
+    : baseSha
+      ? gitPaths(['diff', '--name-only', '-z', '--diff-filter=ACMR', `${baseSha}...HEAD`, '--'], cwd)
+      : gatedBaseSha ? gatedChangedPaths(gatedBaseSha, cwd, folded) : null;
+  const modules = (changed ?? [...present]).filter((path) => present.has(path) && MODULE_RE.test(path) && !isNodeModulesPath(path));
   const { read } = createGuardCorpus(cwd);
   const mismatches = modules.flatMap((file) => {
     let source;
@@ -139,7 +177,7 @@ export function checkImportCase({ cwd = process.cwd(), baseSha = null, gatedBase
     } catch {
       return [];
     }
-    return importCaseMismatches(file, source, tracked, folded);
+    return importCaseMismatches(file, source, present, folded);
   });
   return { checked: modules.length, mismatches };
 }
@@ -148,12 +186,15 @@ function parseArgs(argv) {
   const options = {
     baseSha: process.env.CI_BASE_SHA || null,
     gatedBaseSha: process.env.CI_GATED_BASE_SHA || null,
+    worktree: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === '--base') {
       options.baseSha = argv[index + 1] || null;
       options.gatedBaseSha = null;
       index += 1;
+    } else if (argv[index] === '--worktree') {
+      options.worktree = true;
     } else {
       throw new Error(`Unknown option: ${argv[index]}.`);
     }

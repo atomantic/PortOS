@@ -189,7 +189,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     write('scripts/repo-health-audit.js', 'process.exit(1);\n');
     const result = run();
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check, client/server lint.');
     expect(readFileSync(join(fixture.root, '.cache/events'), 'utf8')).toBe('lint\n');
     expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
   });
@@ -201,7 +201,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     const result = run();
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('Lint is left to hosted CI');
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check.');
     expect(readFileSync(join(fixture.root, '.cache/events'), 'utf8')).toBe('');
     expect(run('--tests').status).toBe(1);
   });
@@ -559,7 +559,22 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     const before = snapshot();
     const result = run('--skip-lint');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check.');
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('rejects a local relative import case mismatch without mutating .git/index', () => {
+    write('src/Foo.js', 'export const foo = 1;\n');
+    git('add', 'src/Foo.js');
+    git('commit', '-qm', 'add Foo module');
+    fixture.base = git('rev-parse', 'HEAD');
+    write('src/caller.js', "import { foo } from './foo.js';\n");
+    const before = snapshot();
+    const result = run('--skip-lint');
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain("import src/caller.js: './foo.js' → tracked as src/Foo.js");
+    expect(result.stderr).toContain('import case check failed');
+    expect(result.stdout).not.toContain('Pregate passed');
     expect(snapshot()).toEqual(before);
   });
 
@@ -588,6 +603,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     const result = run('--plan-only', '--skip-lint');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(`hidden-content scan: node scripts/scan-diff-hidden-content.js --base ${fixture.base} --worktree`);
+    expect(result.stdout).toContain(`import case check: node scripts/check-import-case.js --base ${fixture.base} --worktree`);
     expect(result.stdout).not.toContain('▶️');
     expect(result.stderr).toBe('');
     expect(snapshot()).toEqual(before);
@@ -620,7 +636,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     expect(result.status, result.stderr).toBe(0);
     const head = git('rev-parse', 'HEAD').slice(0, 9);
     expect(result.stdout).toContain(`Planning against ${fixture.base} (${fixture.base.slice(0, 9)}).`);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, import case check.');
     expect(result.stdout).not.toContain('Receipt:');
     expect(existsSync(join(fixture.root, '.cache/pregate'))).toBe(false);
 

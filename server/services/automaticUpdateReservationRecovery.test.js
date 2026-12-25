@@ -216,6 +216,13 @@ describe('automatic recovery for a waiting update', () => {
     gate.deferredUpdate.finish(update.id, false);
   });
 
+  it('names what is still running', () => {
+    const check = (activity, runners = []) => () => assertInactiveActivity(activity, runners, { waitingUpdate: true });
+    expect(check(idle())).not.toThrow();
+    expect(check({ ...idle(), jobs: [{ status: 'running' }] }, [{}])).toThrow('Running, or not known to be finished: media jobs, agents.');
+    expect(check(null)).toThrow(/media jobs, agents, the Persistent Mind, AI calls, 3D models, app operations, renders, an update, a backup\.$/);
+  });
+
   it('keeps every reservation when a live job appears or activity is unreadable', async () => {
     seedHistoricalReservations();
     waitForUpdate();

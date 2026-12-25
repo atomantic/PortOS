@@ -265,7 +265,7 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
           recoveryBlocked = true;
           if (error.message !== recoveryMessage) {
             recoveryMessage = error.message;
-            emit(`STEP:waiting:running:Recovery is waiting: ${error.message}`);
+            emit(`STEP:waiting:running:The update waits. ${error.message}`);
           }
         }
       }

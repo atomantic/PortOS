@@ -844,6 +844,13 @@ describe('MediaLightbox — local image execution provenance', () => {
     expect(screen.getByText('Unknown (legacy runner)')).toBeTruthy();
   });
 
+  it('shows the provenance stored on a normalized gallery record', () => {
+    const item = normalizeImage({ filename: 'frame.png', modelId: 'qwen-image-2.1', executionProvenance: { state: 'confirmed', effectiveDevice: 'mps', placement: 'mps' } });
+    render(<MediaLightbox item={item} onClose={() => {}} />);
+    expect(screen.getByText('Confirmed · mps')).toBeTruthy();
+    expect(screen.queryByText('Unknown (legacy runner)')).toBeNull();
+  });
+
   it('does not mistake a malformed marker for confirmed execution', () => {
     render(<MediaLightbox item={{ ...imageItem, executionProvenance: { state: 'malformed' } }} onClose={() => {}} />);
     expect(screen.getByText('Unknown (invalid runner marker)')).toBeTruthy();

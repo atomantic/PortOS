@@ -18,7 +18,7 @@ import { planWith, DEFAULT_OPTIONS } from './pregateTestFixtures.js';
 
 describe('repository hygiene stage', () => {
   it('is omitted when the focused plan says the diff cannot affect it', () => {
-    expect(resolvePlanStages(planWith(), { hygiene: false }).map((stage) => stage.suite)).toEqual(['scan', 'server']);
+    expect(resolvePlanStages(planWith(), { hygiene: false }).map((stage) => stage.suite)).toEqual(['scan', 'importCase', 'server']);
   });
 
   it('shares the slot only when the plan asks for it', () => {
@@ -47,11 +47,15 @@ describe('repository hygiene stage', () => {
 describe('resolvePlanStages', () => {
   it('runs only the scopes the plan selected', () => {
     const stages = resolvePlanStages(planWith());
-    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'server tests']);
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'import case check', 'repository hygiene', 'server tests']);
+    expect(stages[1]).toEqual({
+      name: 'import case check', suite: 'importCase', script: 'check-import-case.js',
+      args: ['--worktree'], env: {},
+    });
   });
 
   it('hands each runner the plan\'s own selector lists', () => {
-    const [, , stage] = resolvePlanStages(planWith({
+    const [, , , stage] = resolvePlanStages(planWith({
       server: { mode: 'files', files: ['server/lib/a.test.js', 'server/lib/b.test.js'] },
     }));
     expect(stage.script).toBe('run-ci-tests.js');
@@ -69,12 +73,16 @@ describe('resolvePlanStages', () => {
       lint: { mode: 'files', files: ['client/src/App.jsx'] },
       client: { mode: 'files', files: ['client/src/App.test.jsx'] },
     }), { baseSha: 'resolved-base' });
-    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'client/server lint', 'server tests', 'client tests']);
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'import case check', 'repository hygiene', 'client/server lint', 'server tests', 'client tests']);
     expect(stages[0]).toEqual({
       name: 'hidden-content scan', suite: 'scan', script: 'scan-diff-hidden-content.js',
       args: ['--base', 'resolved-base', '--worktree'], env: {},
     });
-    expect(stages[2].env).toEqual({ CI_LINT_MODE: 'files', CI_LINT_FILES: '["client/src/App.jsx"]' });
+    expect(stages[1]).toEqual({
+      name: 'import case check', suite: 'importCase', script: 'check-import-case.js',
+      args: ['--base', 'resolved-base', '--worktree'], env: {},
+    });
+    expect(stages[3].env).toEqual({ CI_LINT_MODE: 'files', CI_LINT_FILES: '["client/src/App.jsx"]' });
     for (const stage of stages.filter((item) => item.script === 'run-ci-tests.js')) {
       expect(stage.env.CI_BASE_SHA).toBe('resolved-base');
     }
@@ -85,7 +93,7 @@ describe('resolvePlanStages', () => {
       planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }),
       { skipLint: true },
     );
-    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'server tests']);
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'import case check', 'repository hygiene', 'server tests']);
   });
 
   it('runs each focused structural guard once while retaining direct regressions in both workspaces', () => {
@@ -99,7 +107,7 @@ describe('resolvePlanStages', () => {
     };
     const stages = resolvePlanStages(plan, { guardPlan });
     expect(stages.map(stage => stage.name)).toEqual([
-      'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards', 'server tests'
+      'hidden-content scan', 'import case check', 'repository hygiene', 'server structural guards', 'client structural guards', 'server tests'
     ]);
     for (const scope of ['server', 'client']) {
       const files = stages.filter(stage => stage.suite === scope).flatMap(stage => JSON.parse(stage.env.CI_TEST_FILES));
@@ -180,7 +188,7 @@ describe('resolvePlanStages', () => {
     // A full plan runs CI's shard split one shard per stage.
     const unit = (scope) => Array.from({ length: FULL_SUITE_SHARDS[scope] }, (_, index) => `${scope} tests (shard ${index + 1}/${FULL_SUITE_SHARDS[scope]})`);
     expect(stages.map(stage => stage.name)).toEqual([
-      'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards',
+      'hidden-content scan', 'import case check', 'repository hygiene', 'server structural guards', 'client structural guards',
       'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'python lint (ruff)', ...unit('server'), ...unit('client'), 'client build',
       'boot smoke', 'browser suites', 'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
@@ -312,12 +320,13 @@ describe('resource suite stages', () => {
   it('orders every selected stage the way CI depends on them, DB suite last', () => {
     const stages = resolvePlanStages(fullPlan, { baseSha: 'base', databaseEnv });
     expect(stages.map((stage) => stage.name)).toEqual([
-      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'python lint (ruff)', 'server tests', 'client tests',
+      'hidden-content scan', 'import case check', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'python lint (ruff)', 'server tests', 'client tests',
       'client build', 'boot smoke', 'browser suites',
       'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
     expect(stages.map(describeStageCommand)).toEqual([
       'node scripts/scan-diff-hidden-content.js --base base --worktree',
+      'node scripts/check-import-case.js --base base --worktree',
       'node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced',
       'node scripts/run-ci-lint.js',
       'node scripts/run-actionlint.js',
@@ -360,8 +369,8 @@ describe('resource suite stages', () => {
     expect(names({ browser: true })).not.toContain('browser');
     expect(names({ build: true })).not.toContain('build');
     expect(names({ smoke: true })).not.toContain('smoke');
-    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'ruff', 'server', 'client']);
-    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'ruff', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
+    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'importCase', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'ruff', 'server', 'client']);
+    expect(names({})).toEqual(['scan', 'importCase', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'ruff', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
   });
 
   it('runs the real native macOS probe and suite locally only on a selected Mac', () => {
@@ -387,7 +396,7 @@ describe('resource suite stages', () => {
   });
 
   it('plans no resource stage the planner did not select', () => {
-    expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
+    expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'importCase', 'hygiene', 'server']);
   });
 });
 
@@ -455,7 +464,7 @@ describe('uncoveredSuites', () => {
     const uncovered = uncoveredSuites(selected, { prerequisites, options: { skipBrowser: true, skipBuild: true, skipSmoke: true } });
     const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
     const stages = resolvePlanStages(selected, { skip });
-    expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
+    expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'importCase', 'hygiene', 'server']);
     expect(uncovered.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', ...CI_ONLY.map(([suite]) => suite)]);
     expect(uncovered.find(({ suite }) => suite === 'db').reason).toBe('prerequisite missing: Postgres not reachable (ECONNREFUSED)');
   });

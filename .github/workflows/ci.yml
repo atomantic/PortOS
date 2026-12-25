@@ -338,8 +338,10 @@ jobs:
 
       - name: Provide numpy for the CTC Viterbi tests
         if: steps.tool-selection.outputs.numpy == 'true'
+        env:
+          CTC_VENV_CACHE_HIT: ${{ steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit }}
         run: |
-          if [ "${{ steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
+          if [ "$CTC_VENV_CACHE_HIT" != "true" ]; then
             # One package's hashed stanzas; fails when the lock no longer pins it.
             stanza() {
               awk -v pin="^$1==" '$0 ~ pin { if (collecting) print block; block = $0; collecting = 1; found = 1; next }

@@ -212,8 +212,8 @@ describe('fresh updater recovery against a running server', () => {
     f.state.apps.self = { repoPath: f.root };
     f.state.activity.appOperations = [{ appId: 'self', type: 'update', startedAt: Date.parse(f.update.requestedAt) - 100,
       steps: [{ step: 'app-update', status: 'running' }, { step: 'starting', status: 'running' }] }];
-    await expect(f.recovery.run()).rejects.toThrow('running work');
-    await expect(f.recovery.run()).rejects.toThrow('running work');
+    await expect(f.recovery.run()).rejects.toThrow('not known to be finished: app operations.');
+    await expect(f.recovery.run()).rejects.toThrow('not known to be finished: app operations.');
     expect(f.gate.operations()).toHaveLength(2);
     f.state.activity.appOperations = [];
     f.state.clock = 5000;
@@ -223,7 +223,7 @@ describe('fresh updater recovery against a running server', () => {
   it('checks the configured runner even when the server reports no active agents', async () => {
     const f = await fixture();
     f.state.runnerAgents = [{ id: 'agent-still-running' }];
-    await expect(f.recovery.run()).rejects.toThrow('running work');
+    await expect(f.recovery.run()).rejects.toThrow('not known to be finished: agents.');
     expect(f.gate.operations()).toHaveLength(2);
   });
 
@@ -234,7 +234,7 @@ describe('fresh updater recovery against a running server', () => {
     f.state.activity.appOperations = [{ appId: 'self', type: 'update', startedAt: Date.parse(f.update.requestedAt) - 100,
       steps: [{ step: 'app-update', status: 'running' },
         { step: 'starting', status: 'done', timestamp: Date.parse(f.update.requestedAt) + 100 }] }];
-    await expect(f.recovery.run()).rejects.toThrow('running work');
+    await expect(f.recovery.run()).rejects.toThrow('not known to be finished: app operations.');
     f.state.activity.appOperations[0].deferredUpdateOwnerPid = f.update.ownerPid;
     f.state.clock = 5000;
     expect(await f.recovery.run()).toMatchObject({ disposition: 'automatically-abandoned' });

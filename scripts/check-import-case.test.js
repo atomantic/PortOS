@@ -184,6 +184,77 @@ describe('checkImportCase against a repository', () => {
     }
   });
 
+  it('checks staged, unstaged, untracked, deleted, and case-only renamed files in --worktree mode', () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-import-case-worktree-'));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Example', '-c', 'user.email=ci@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
+    const write = (path, body) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), body);
+    };
+    try {
+      git('init', '-q', '-b', 'main');
+      git('config', 'core.hooksPath', join(root, 'empty-hooks'));
+      write('.gitignore', 'ignored/\n');
+      write('src/Foo.js', 'export const foo = 1;\n');
+      write('src/Deleted.js', 'export const gone = 1;\n');
+      write('src/latent.js', "import { foo } from './foo.js';\n");
+      write('src/clean.js', "import { foo } from './Foo.js';\n");
+      git('add', '--all');
+      git('commit', '-qm', 'base');
+      const base = git('rev-parse', 'HEAD');
+
+      // Clean worktree against base checks nothing and ignores latent mismatches.
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true })).toEqual({ checked: 0, mismatches: [] });
+
+      // Untracked module with case mismatch is checked; gitignored and node_modules files are ignored.
+      write('src/untracked.js', "import { foo } from './foo.js';\n");
+      write('ignored/bad.js', "import { foo } from './foo.js';\n");
+      write('node_modules/pkg/bad.js', "import { foo } from './foo.js';\n");
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true })).toEqual({
+        checked: 1,
+        mismatches: [{ file: 'src/untracked.js', specifier: './foo.js', resolved: 'src/foo.js', tracked: 'src/Foo.js' }],
+      });
+
+      // Untracked target is part of the present file set.
+      write('src/UntrackedTarget.js', 'export const u = 1;\n');
+      write('src/untracked.js', "import { u } from './untrackedtarget.js';\n");
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true }).mismatches).toEqual([
+        { file: 'src/untracked.js', specifier: './untrackedtarget.js', resolved: 'src/untrackedtarget.js', tracked: 'src/UntrackedTarget.js' },
+      ]);
+      rmSync(join(root, 'src/untracked.js'));
+      rmSync(join(root, 'src/UntrackedTarget.js'));
+
+      // Unstaged edit introducing a mismatch is caught without mutating .git/index.
+      git('update-index', '--refresh');
+      const indexBefore = readFileSync(join(root, '.git', 'index'));
+      write('src/clean.js', "import { foo } from './foo.js';\n");
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true }).mismatches.map((m) => m.file)).toEqual(['src/clean.js']);
+      expect(readFileSync(join(root, '.git', 'index'))).toEqual(indexBefore);
+
+      // Staged edit introducing a mismatch is caught.
+      git('add', 'src/clean.js');
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true }).mismatches.map((m) => m.file)).toEqual(['src/clean.js']);
+      write('src/clean.js', "import { foo } from './Foo.js';\n");
+      git('add', 'src/clean.js');
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true })).toEqual({ checked: 0, mismatches: [] });
+
+      // Deleting a tracked file removes it from the present set and does not trigger a full-tree scan.
+      rmSync(join(root, 'src/Deleted.js'));
+      write('src/afterDelete.js', "import { gone } from './deleted.js';\n");
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true })).toEqual({ checked: 1, mismatches: [] });
+      rmSync(join(root, 'src/afterDelete.js'));
+      git('checkout', '--', 'src/Deleted.js');
+
+      // Staged case-only rename triggers full-tree fallback and catches unchanged importers.
+      git('mv', 'src/Foo.js', 'src/tmp.js');
+      git('mv', 'src/tmp.js', 'src/FOO.js');
+      expect(checkImportCase({ cwd: root, baseSha: base, worktree: true }).mismatches.map((m) => m.file).sort())
+        .toEqual(['src/clean.js', 'src/latent.js']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('is wired into the impact job before the planner runs', () => {
     const workflow = readFileSync(join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const { impact } = workflowJobs(workflow);
