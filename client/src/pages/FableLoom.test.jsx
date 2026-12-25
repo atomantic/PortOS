@@ -131,10 +131,16 @@ describe('FableLoom index', () => {
     expect(await screen.findByRole('heading', { name: 'Loom editor' })).toBeInTheDocument();
   });
 
-  it('shows the empty state when there are no looms', async () => {
+  it('shows the empty state when there are no looms and demotes the header CTA to secondary', async () => {
     listLooms.mockResolvedValue([]);
     await renderPage();
     await waitFor(() => expect(screen.getByText(/No branching narratives yet/)).toBeInTheDocument());
+    expect(screen.getByText('Branching narratives readers play through as a graph of scenes.')).toBeInTheDocument();
+    const headerButton = screen.getByRole('button', { name: /New loom/ });
+    const emptyButton = screen.getByRole('button', { name: /Create your first loom/ });
+    expect(headerButton.className).toContain('port-btn-secondary');
+    expect(headerButton.className).not.toContain('port-btn-primary');
+    expect(emptyButton.className).toContain('port-btn-primary');
   });
 
   it('shows a retriable error instead of the empty copy when looms fail to load', async () => {

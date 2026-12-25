@@ -110,12 +110,12 @@ export default function FableLoom() {
       <PageHeader
         icon={Waypoints}
         title="FableLoom"
-        subtitle="Branching narratives readers play through by chatting their intents — every episode is a graph of scenes with multiple endings."
+        subtitle="Branching narratives readers play through as a graph of scenes."
         actions={(
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="port-btn port-btn-primary flex gap-1.5"
+            className={`port-btn ${looms.length === 0 ? 'port-btn-secondary' : 'port-btn-primary'} flex gap-1.5`}
           >
             <Plus size={15} /> New loom
           </button>

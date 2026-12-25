@@ -3,9 +3,9 @@
 import { ABUSE_GUARD_PAGE_PATH, NAV_COMMANDS, SECTION_DOMAIN, SECTION_FEATURE } from '../../../server/lib/navManifest.js';
 
 const sections = [...new Set(NAV_COMMANDS.map(({ section }) => section))];
-const rows = NAV_COMMANDS.map(({ path, label, section, feature, domain, parentPath, tabLabel, navGroup, tabId, tabGroup }) => {
+const rows = NAV_COMMANDS.map(({ path, label, section, feature, domain, parentPath, tabLabel, navGroup, tabId, tabGroup, navPriority }) => {
   // Keep IDs only for section tabs, which the sidebar groups and highlights.
-  const row = [path, label, sections.indexOf(section), feature, parentPath, tabLabel, navGroup, tabGroup ? undefined : tabId, domain];
+  const row = [path, label, sections.indexOf(section), feature, parentPath, tabLabel, navGroup, tabGroup ? undefined : tabId, domain, navPriority];
   while (row.at(-1) === undefined) row.pop();
   return row;
 });

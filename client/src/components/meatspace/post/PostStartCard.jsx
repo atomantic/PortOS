@@ -32,8 +32,8 @@ export default function PostStartCard({
     <>
       <PrimaryIcon size={18} className="shrink-0" />
       <span className="min-w-0 flex-1 text-left">
-        <span className="block font-medium truncate">{primaryAction.label}</span>
-        {primaryAction.detail && <span className="block text-xs truncate">{primaryAction.detail}</span>}
+        <span className="block font-medium leading-snug break-words">{primaryAction.label}</span>
+        {primaryAction.detail && <span className="block text-xs leading-snug break-words opacity-90">{primaryAction.detail}</span>}
       </span>
       <ArrowRight size={16} className="shrink-0" />
     </>
@@ -99,28 +99,22 @@ export default function PostStartCard({
       <div className="flex flex-col sm:flex-row gap-3">
         {domainCount >= 2 && (
           <button
+            type="button"
             onClick={handleQuickSession}
             disabled={!quickPlan.selected.length}
-            className={`flex-1 flex items-center justify-center gap-2 px-6 py-3 ${
-              mode === 'train'
-                ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2'
-                : 'bg-port-success hover:bg-port-success/80 text-white'
-            } disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg transition-colors`}
+            className="port-btn port-btn-tint flex-1 px-4 py-3 gap-2 whitespace-normal text-center"
           >
-            <Timer size={18} />
+            <Timer size={18} className="shrink-0" />
             Quick {quickDurationMin} Min ({domainCount} domains)
           </button>
         )}
         <button
+          type="button"
           onClick={handleStart}
           disabled={!hasSessionDrills}
-          className={`flex-1 flex items-center justify-center gap-2 px-6 py-3 ${
-            mode === 'train'
-              ? 'bg-port-accent-2/70 hover:bg-port-accent-2/80 text-port-on-accent-2'
-              : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'
-          } disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg transition-colors`}
+          className="port-btn port-btn-secondary flex-1 px-4 py-3 gap-2 whitespace-normal text-center"
         >
-          {mode === 'train' ? <Dumbbell size={18} /> : <Play size={18} />}
+          {mode === 'train' ? <Dumbbell size={18} className="shrink-0" /> : <Play size={18} className="shrink-0" />}
           {mode === 'train' ? 'Full Training' : 'Full POST'}
         </button>
       </div>
@@ -131,40 +125,48 @@ export default function PostStartCard({
             type="button"
             onClick={handleBenchmarkSession}
             disabled={benchmarkState === 'loading'}
-            className="w-full flex items-center justify-center gap-2 px-6 py-2.5 bg-port-card border border-port-accent text-port-accent hover:bg-port-accent/10 disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg transition-colors"
+            className="port-btn port-btn-secondary w-full px-4 py-2.5 gap-2 whitespace-normal text-center"
           >
-            <Target size={17} />
+            <Target size={17} className="shrink-0" />
             {benchmarkState === 'loading' ? 'Loading Benchmark...' : 'Fixed Benchmark POST'}
           </button>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-port-text-muted">
             Versioned two-drill battery with alternating forms for comparable progress.
           </p>
           {benchmarkError && <p role="alert" className="text-xs text-port-error">{benchmarkError}</p>}
         </div>
       )}
 
-      {/* Mode toggle — compact, on the same card as the starts it governs */}
-      <div className="flex items-center gap-2">
+      {/* Mode toggle — quiet segmented control on the same card as the starts it governs */}
+      <div
+        role="group"
+        aria-label="Session mode"
+        className="flex items-center gap-1 rounded-lg border border-port-border bg-port-bg/70 p-1"
+      >
         <button
+          type="button"
+          aria-pressed={mode === 'test'}
           onClick={() => setMode('test')}
-          className={`flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
             mode === 'test'
-              ? 'bg-port-accent text-port-on-accent'
-              : 'bg-port-bg border border-port-border text-gray-400 hover:text-white'
+              ? 'bg-port-card text-port-text border border-port-border shadow-xs'
+              : 'border border-transparent text-port-text-muted hover:text-port-text'
           }`}
         >
-          <Zap size={14} />
+          <Zap size={13} aria-hidden="true" />
           Test
         </button>
         <button
+          type="button"
+          aria-pressed={mode === 'train'}
           onClick={() => setMode('train')}
-          className={`flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+          className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
             mode === 'train'
-              ? 'bg-port-accent-2 text-port-on-accent-2'
-              : 'bg-port-bg border border-port-border text-gray-400 hover:text-white'
+              ? 'bg-port-card text-port-text border border-port-border shadow-xs'
+              : 'border border-transparent text-port-text-muted hover:text-port-text'
           }`}
         >
-          <Dumbbell size={14} />
+          <Dumbbell size={13} aria-hidden="true" />
           Train
         </button>
       </div>
