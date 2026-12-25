@@ -63,13 +63,37 @@ const UNSET_PROVIDER = '__unset__';
 // Chip key for rows pinned to a provider that is gone or switched off.
 const NEEDS_ATTENTION = '__attention__';
 
+// Built-in choices such as embeddings "Disabled" (`id: 'none'`) live on the
+// entry's `providerOptions`. They are not rows in `data.providers`, so absence
+// from that list is not "this provider was deleted".
+const declaredProviderOption = (entry, id) => {
+  if (!id || !Array.isArray(entry?.providerOptions)) return undefined;
+  return entry.providerOptions.find((option) => option?.id === id);
+};
+
+const rowProviderName = (providers, entry, id) =>
+  declaredProviderOption(entry, id)?.name || providerName(providers, id);
+
+// A real provider record wins over a built-in option of the same id, so a
+// switched-off install provider still shows its record name and warning.
+const listedProviderName = (providers, assignments, id) => {
+  if ((providers || []).some((provider) => provider.id === id)) return providerName(providers, id);
+  for (const entry of assignments || []) {
+    const name = declaredProviderOption(entry, id)?.name;
+    if (name) return name;
+  }
+  return providerName(providers, id);
+};
+
 // Composite ids (`harness.method@service`) are not stored provider records, so
-// their absence from the list says nothing about them.
-const providerState = (providers, id) => {
+// their absence from the list says nothing about them. A built-in option that
+// is not a provider record is a valid pin, not a missing one.
+const providerState = (providers, id, entry) => {
   if (!id || isCompositeProviderId(id)) return 'ok';
   const provider = providers.find((p) => p.id === id);
-  if (!provider) return 'missing';
-  return provider.enabled === false ? 'disabled' : 'ok';
+  if (provider) return provider.enabled === false ? 'disabled' : 'ok';
+  if (declaredProviderOption(entry, id)) return 'ok';
+  return 'missing';
 };
 
 function ProviderStateWarning({ state, usesDefault }) {
@@ -228,7 +252,7 @@ export default function AiAssignmentsTab() {
   }, [area, assignmentType, data.assignments, query]);
 
   const needsAttention = useCallback(
-    (entry) => providerState(data.providers, entry.providerId) !== 'ok',
+    (entry) => providerState(data.providers, entry.providerId, entry) !== 'ok',
     [data.providers]
   );
   const anyNeedsAttention = (data.assignments || []).some(needsAttention);
@@ -264,10 +288,10 @@ export default function AiAssignmentsTab() {
       .sort((a, b) => b[1] - a[1])
       .map(([id, count]) => ({
         id,
-        label: id === UNSET_PROVIDER ? 'Default / unset' : providerName(data.providers, id),
+        label: id === UNSET_PROVIDER ? 'Default / unset' : listedProviderName(data.providers, data.assignments, id),
         count,
       })),
-  ]), [anyNeedsAttention, data.providers, needsAttention, preProviderFiltered, providerCounts]);
+  ]), [anyNeedsAttention, data.assignments, data.providers, needsAttention, preProviderFiltered, providerCounts]);
 
   const hasUnsavedDrafts = (data.assignments || []).some((entry) => drafts[entry.id] && !sameDraft(entry, drafts[entry.id]));
   const anySaving = Object.values(saving).some(Boolean);
@@ -347,7 +371,7 @@ export default function AiAssignmentsTab() {
     const dirty = !sameDraft(entry, draft);
     const providerWarning = (
       <ProviderStateWarning
-        state={providerState(data.providers, draft.providerId)}
+        state={providerState(data.providers, draft.providerId, entry)}
         usesDefault={entry.missingProviderUsesDefault}
       />
     );
@@ -377,9 +401,9 @@ export default function AiAssignmentsTab() {
                 title={`Edit ${entry.label}`}
                 className="max-w-full min-h-[36px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 py-1.5 text-left text-sm text-white hover:border-port-accent"
               >
-                {providerName(data.providers, draft.providerId)}
+                {rowProviderName(data.providers, entry, draft.providerId)}
               </button>
-            ) : <div className="text-sm text-gray-300 py-2">{providerName(data.providers, draft.providerId)}</div>}
+            ) : <div className="text-sm text-gray-300 py-2">{rowProviderName(data.providers, entry, draft.providerId)}</div>}
             {providerWarning}
           </>
         ),
@@ -402,7 +426,7 @@ export default function AiAssignmentsTab() {
     const provider = (
       <>
         {entry.providerEditable === false ? (
-          <div className="text-sm text-gray-300 py-2">{providerName(data.providers, draft.providerId)}</div>
+          <div className="text-sm text-gray-300 py-2">{rowProviderName(data.providers, entry, draft.providerId)}</div>
         ) : (
           // Provider-only: this row's model cell is a select OR a
           // free-text pin depending on what the entry's filter left

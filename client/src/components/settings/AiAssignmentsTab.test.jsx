@@ -498,6 +498,58 @@ describe('AiAssignmentsTab unusable providers', () => {
     expect(await screen.findByText('Fine row')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Needs attention/ })).not.toBeInTheDocument();
   });
+
+  it('treats a built-in Disabled sentinel as a choice, and still flags real providers', async () => {
+    // Embeddings `none` is a built-in option, not a deleted provider record.
+    // A switched-off provider that is also listed there must still warn.
+    const embeddingOptions = [
+      { id: 'none', name: 'Disabled' },
+      { id: 'ollama', name: 'Ollama' },
+      { id: 'lmstudio', name: 'LM Studio' },
+    ];
+    getAiAssignments.mockResolvedValue({
+      providers: [...providers, { id: 'lmstudio', name: 'LM Studio', type: 'api', enabled: false, models: [] }],
+      activeProvider: 'openai',
+      assignments: [
+        entry({
+          id: 'settings.embeddings',
+          label: 'Vector embeddings',
+          providerId: 'none',
+          providerOptions: embeddingOptions,
+          providerTypes: [],
+        }),
+        entry({
+          id: 'settings.embeddings.off',
+          label: 'Switched-off embeddings',
+          providerId: 'lmstudio',
+          providerOptions: embeddingOptions,
+          providerTypes: [],
+        }),
+        entry({ id: 'gone', label: 'Gone task', providerId: 'retired' }),
+      ],
+    });
+    render(<MemoryRouter><AiAssignmentsTab /></MemoryRouter>);
+
+    const closed = await screen.findByRole('button', { name: 'Edit Vector embeddings' });
+    expect(closed).toHaveTextContent('Disabled');
+    expect(closed).not.toHaveTextContent(/\bnone\b/);
+    expect(rowOf('Vector embeddings').textContent).not.toMatch(MISSING);
+    expect(rowOf('Switched-off embeddings').textContent).toMatch(OFF);
+    expect(rowOf('Gone task').textContent).toMatch(MISSING);
+    expect(screen.getByRole('button', { name: /Needs attention\s*2/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Disabled\s*1$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^none\b/ })).not.toBeInTheDocument();
+
+    await openRow('Vector embeddings');
+    expect(rowOf('Vector embeddings').textContent).not.toMatch(MISSING);
+    expect(screen.getByLabelText('Provider for Vector embeddings')).toHaveValue('none');
+    expect(screen.getByRole('option', { name: 'Disabled' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Needs attention\s*2/ }));
+    expect(screen.queryByText('Vector embeddings')).not.toBeInTheDocument();
+    expect(screen.getByText('Switched-off embeddings')).toBeInTheDocument();
+    expect(screen.getByText('Gone task')).toBeInTheDocument();
+  });
 });
 
 describe('AiAssignmentsTab deferred row editors', () => {
