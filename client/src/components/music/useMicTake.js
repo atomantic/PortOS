@@ -20,7 +20,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
  * @param {(take: object) => void} [options.onDrop] - a finished take that was never saved is going away.
  * @param {number} [options.maxMs] - stop by itself after this long.
  */
-export default function useMicTake({ constraints = true, save, run, capture, onDrop, maxMs }) {
+export default function useMicTake({ constraints = true, save, run, capture, onDrop, maxMs, sessionKey }) {
   const [recording, setRecording] = useState(null); // { startedAt, stream }
   const [take, setTake] = useState(null); // { blob, stamp, ...capture() } until it is saved
   const [saving, setSaving] = useState(false);
@@ -32,6 +32,13 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
   const openingRef = useRef(false);
   const takeRef = useRef(null);
   const mounted = useMounted();
+  const sessionKeyRef = useRef(sessionKey);
+  const generationRef = useRef(0);
+  if (sessionKeyRef.current !== sessionKey) {
+    sessionKeyRef.current = sessionKey;
+    generationRef.current += 1;
+  }
+  const prevResetKey = useRef(sessionKey);
   const latest = useRef(null);
   latest.current = { save, run, capture, onDrop };
   const supported = Boolean(globalThis.navigator?.mediaDevices?.getUserMedia && globalThis.MediaRecorder);
@@ -51,6 +58,7 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
     recorderRef.current = null;
     if (!recorder) return;
     recorder.onstop = null;
+    recorder.onerror = null;
     if (recorder.state !== 'inactive') recorder.stop();
     recorder.stream.getTracks().forEach((track) => track.stop());
   };
@@ -59,6 +67,20 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
     takeRef.current = null;
     if (dropped) latest.current.onDrop?.(dropped);
   };
+  useEffect(() => {
+    if (prevResetKey.current === sessionKey) return;
+    prevResetKey.current = sessionKey;
+    openingRef.current = false;
+    dropRecorder();
+    dropTake();
+    setRecording(null);
+    setTake(null);
+    setSaving(false);
+    setOpening(false);
+    setTried(false);
+    setElapsed(0);
+    setError('');
+  }, [sessionKey]);
   useEffect(() => () => { dropRecorder(); dropTake(); }, []);
 
   const stop = () => {
@@ -75,25 +97,30 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
     };
   }, [recording, maxMs]);
 
-  const persist = (next) => {
+  const persist = (next, gen = generationRef.current) => {
+    if (generationRef.current !== gen) return;
     keep(next);
     setTried(true);
     setSaving(true);
     const action = async () => {
       try {
         await latest.current.save(next);
+        if (generationRef.current !== gen) return;
         takeRef.current = null;
         if (mounted.current) setTake(null);
       } finally {
-        if (mounted.current) setSaving(false);
+        if (mounted.current && generationRef.current === gen) setSaving(false);
       }
     };
     if (latest.current.run) latest.current.run(action);
-    else action().catch((err) => { if (mounted.current) setError(err?.message || 'Could not save the recording'); });
+    else action().catch((err) => {
+      if (mounted.current && generationRef.current === gen) setError(err?.message || 'Could not save the recording');
+    });
   };
 
   const start = async () => {
     if (openingRef.current || recorderRef.current || takeRef.current) return;
+    const gen = generationRef.current;
     openingRef.current = true;
     setOpening(true);
     setError('');
@@ -101,8 +128,8 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
     const closeMicrophone = () => stream?.getTracks().forEach((track) => track.stop());
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
-      // The panel was closed while the browser asked for the microphone.
-      if (!mounted.current) {
+      // The panel was closed or session changed while the browser asked for the microphone.
+      if (!mounted.current || generationRef.current !== gen) {
         closeMicrophone();
         return;
       }
@@ -114,15 +141,16 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
       recorder.onerror = () => {
         failed = true;
         closeMicrophone();
-        if (mounted.current) setError('Microphone recording failed.');
+        if (mounted.current && generationRef.current === gen) setError('Microphone recording failed.');
       };
       recorder.onstop = () => {
         closeMicrophone();
-        recorderRef.current = null;
+        if (recorderRef.current === recorder) recorderRef.current = null;
+        if (!mounted.current || generationRef.current !== gen) return;
         setRecording(null);
         const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
         const next = { ...extra, blob: new Blob(chunks, { type: recorder.mimeType }), stamp };
-        if (!failed) persist(next);
+        if (!failed) persist(next, gen);
         // A cut-off recording is saved only when asked.
         else if (next.blob.size) {
           setTried(false);
@@ -135,10 +163,14 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
       setRecording({ startedAt: Date.now(), stream });
     } catch (err) {
       closeMicrophone();
-      setError(err?.name === 'NotAllowedError' ? 'Allow microphone access in the browser to record.' : err?.message || 'Could not open the microphone');
+      if (mounted.current && generationRef.current === gen) {
+        setError(err?.name === 'NotAllowedError' ? 'Allow microphone access in the browser to record.' : err?.message || 'Could not open the microphone');
+      }
     } finally {
-      openingRef.current = false;
-      if (mounted.current) setOpening(false);
+      if (generationRef.current === gen) {
+        openingRef.current = false;
+        if (mounted.current) setOpening(false);
+      }
     }
   };
 
@@ -148,10 +180,14 @@ export default function useMicTake({ constraints = true, save, run, capture, onD
     persist(takeRef.current);
   };
   const discard = () => {
+    generationRef.current += 1;
+    openingRef.current = false;
     dropRecorder();
     dropTake();
     setRecording(null);
     setTake(null);
+    setSaving(false);
+    setOpening(false);
     setError('');
   };
 

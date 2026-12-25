@@ -113,6 +113,8 @@ export default function VoiceStudio() {
         </p>
       );
     }
+  } else if (sampleProfile) {
+    mode = 'sample';
   } else if (detail.error) {
     mode = 'error';
     workspaceContent = <p role="alert">Voice not found or unavailable. Select another voice from the library.</p>;

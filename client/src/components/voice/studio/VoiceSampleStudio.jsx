@@ -50,6 +50,12 @@ export default function VoiceSampleStudio(props) {
     prevFocusTick.current = focusEditorTick;
     dock.showPanel('editor');
   }, [focusEditorTick, dock.showPanel]);
+  const prevConfirmSession = useRef(sessionKey);
+  useEffect(() => {
+    if (prevConfirmSession.current === sessionKey) return;
+    prevConfirmSession.current = sessionKey;
+    setConfirm(false);
+  }, [sessionKey]);
   const isDesignMode = mode === 'design';
   const isSampleMode = mode === 'sample';
   const modeTabs = (

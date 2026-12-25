@@ -26,6 +26,12 @@ function createInitialDraft(initialGenerator, reference) {
 
 function useBaseTake(reference, initial, initialGenerator, sessionKey) {
   const mounted = useMounted();
+  const sessionKeyRef = useRef(sessionKey);
+  const generationRef = useRef(0);
+  if (sessionKeyRef.current !== sessionKey) {
+    sessionKeyRef.current = sessionKey;
+    generationRef.current += 1;
+  }
   const [recording, setRecording] = useState(null);
   const [draft, setDraft] = useState(() => createInitialDraft(initialGenerator, reference));
   const patch = fields => setDraft(current => ({ ...current, ...fields }));
@@ -35,10 +41,13 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const importControllerRef = useRef(null);
   const prevSessionKey = useRef(sessionKey);
   useEffect(() => {
     if (prevSessionKey.current === sessionKey) return;
     prevSessionKey.current = sessionKey;
+    importControllerRef.current?.abort();
+    importControllerRef.current = null;
     setRecording(null);
     setDraft(createInitialDraft(initialGenerator, reference));
     setGenerator(initialGenerator);
@@ -48,48 +57,60 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
     setError('');
     setAttempt(0);
   }, [sessionKey, initialGenerator, reference]);
+  useEffect(() => () => {
+    importControllerRef.current?.abort();
+    importControllerRef.current = null;
+  }, []);
   const referenceId = reference?.id;
   useEffect(() => {
     if (!referenceId) return undefined;
+    const gen = generationRef.current;
     const controller = new AbortController();
     setBusy('Opening recording…');
     setError('');
     loadSample(reference, controller.signal).then(data => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || generationRef.current !== gen) return;
       setRecording(data);
       setRange({ start: initial?.start ?? 0, end: initial?.end ?? data.samples.length });
     }).catch(err => {
-      if (!controller.signal.aborted) setError(err.message);
-    }).finally(() => { if (!controller.signal.aborted) setBusy(''); });
+      if (!controller.signal.aborted && generationRef.current === gen) setError(err.message);
+    }).finally(() => {
+      if (!controller.signal.aborted && generationRef.current === gen) setBusy('');
+    });
     // The base is immutable. Output invalidations must not reset a local selection.
     return () => controller.abort();
   }, [referenceId, attempt, sessionKey]);
 
-  const accept = async (blob, label, recipe) => {
+  const accept = async (blob, label, recipe, gen = generationRef.current) => {
     const data = await decodeSample(blob);
-    if (!mounted.current) return;
+    if (!mounted.current || generationRef.current !== gen) return;
     setRecording(data);
     setName(label.slice(0, 160));
     setRange({ start: 0, end: data.samples.length });
     setGenerator(recipe);
     setError('');
   };
-  const mic = useMicTake({ constraints: MIC, maxMs: (MAX_SAMPLE_SECONDS - 0.5) * 1000,
+  const mic = useMicTake({ constraints: MIC, maxMs: (MAX_SAMPLE_SECONDS - 0.5) * 1000, sessionKey,
     save: ({ blob }) => accept(blob, 'Microphone take') });
-  const lock = useRef(false);
+  const lockRef = useRef(null);
   const importTake = async (file, recipe) => {
-    if (lock.current || mic.unsaved || mic.opening) return;
-    lock.current = true;
+    const gen = generationRef.current;
+    if (lockRef.current === gen || mic.unsaved || mic.opening) return;
+    lockRef.current = gen;
+    const controller = new AbortController();
+    importControllerRef.current = controller;
     setBusy(recipe ? 'Generating base voice…' : 'Decoding recording…');
     setError('');
     try {
-      const blob = file || new Blob([await renderStudioBase(recipe, options)], { type: 'audio/wav' });
-      if (mounted.current) await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || 'AuK voice', recipe);
+      const blob = file || new Blob([await renderStudioBase(recipe, { ...options, signal: controller.signal })], { type: 'audio/wav' });
+      if (!mounted.current || generationRef.current !== gen) return;
+      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || 'AuK voice', recipe, gen);
     } catch (err) {
-      if (mounted.current) setError(err.message);
+      if (mounted.current && generationRef.current === gen && err?.name !== 'AbortError') setError(err.message);
     } finally {
-      lock.current = false;
-      if (mounted.current) setBusy('');
+      if (importControllerRef.current === controller) importControllerRef.current = null;
+      if (lockRef.current === gen) lockRef.current = null;
+      if (mounted.current && generationRef.current === gen) setBusy('');
     }
   };
   return { ...recording, generator, name, setName, range, setRange, mic, busy, error, draft, patch,
@@ -98,6 +119,12 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
 
 export default function useVoiceEditor({ profile, reference, recipe, generator, sessionKey, onCreated, onChanged, onDeleted }) {
   const mounted = useMounted();
+  const sessionKeyRef = useRef(sessionKey);
+  const generationRef = useRef(0);
+  if (sessionKeyRef.current !== sessionKey) {
+    sessionKeyRef.current = sessionKey;
+    generationRef.current += 1;
+  }
   const initial = profile?.sample?.outputs?.[0];
   const take = useBaseTake(reference, initial, generator, sessionKey);
   const [settings, setSettings] = useState(() => initial?.settings ?? recipe?.settings ?? NEUTRAL_VOICE);
@@ -117,7 +144,7 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
     setBusy('');
     setError('');
   }, [sessionKey, initial?.settings, recipe?.settings]);
-  const lock = useRef(false);
+  const lockRef = useRef(null);
   const { start, end } = take.range;
   const render = useVoiceRender(take.samples, settings, start, end);
   const unsaved = Boolean(take.samples && (dirty || (!profile && !saved)));
@@ -133,13 +160,14 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
     setLabel('');
   };
   const mutate = async (action, run) => {
-    if (lock.current) return;
-    lock.current = true;
+    const gen = generationRef.current;
+    if (lockRef.current === gen) return;
+    lockRef.current = gen;
     setBusy(action);
     setError('');
     try {
       const result = await run();
-      if (!mounted.current) return;
+      if (!mounted.current || generationRef.current !== gen) return;
       if (action === 'save' || action === 'delete') {
         setSaved(true);
         setDirty(false);
@@ -149,10 +177,10 @@ export default function useVoiceEditor({ profile, reference, recipe, generator, 
       else if (profile) onChanged(result.profile);
       else onCreated(result.profile);
     } catch (err) {
-      if (mounted.current) setError(err.message);
+      if (mounted.current && generationRef.current === gen) setError(err.message);
     } finally {
-      lock.current = false;
-      if (mounted.current) setBusy('');
+      if (lockRef.current === gen) lockRef.current = null;
+      if (mounted.current && generationRef.current === gen) setBusy('');
     }
   };
   const save = () => {

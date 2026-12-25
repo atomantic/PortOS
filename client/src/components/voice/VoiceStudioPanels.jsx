@@ -1,19 +1,20 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AudioLines, Loader2, ArrowLeft, Check, SlidersHorizontal } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useMounted from '../../hooks/useMounted';
-import { useSocketResource } from '../../hooks/useSocketResource';
+import { usePagedCollection } from '../../hooks/usePagedCollection';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { listVoiceDesigns } from '../../services/apiCatalog';
 import { setupVoiceStudio, cancelVoiceStudioSetup, unloadVoiceStudio, designStudioVoice, assignStudioVoice } from '../../services/apiVoice';
 import { formatCount } from '../../lib/formatters';
 
 const DESCRIPTION_LIMIT = 2000;
 const PREVIEW_TEXT_LIMIT = 400;
-const VOICE_DESIGN_EVENTS = ['voice-designs:changed'];
 
 const fieldClass = 'w-full min-w-0 rounded border border-port-border bg-port-bg p-2 text-sm';
 export const buttonClass = 'port-btn port-btn-primary gap-2';
@@ -35,6 +36,10 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
   const mounted = useMounted();
   const [defaults] = useState(() => voiceDesignDefaults({ character, source, design }));
   const [selectedDesignId, setSelectedDesignId] = useState(design?.id || '');
+  const [selectedDesign, setSelectedDesign] = useState(design || null);
+  const [designSearch, setDesignSearch] = useState('');
+  const [designQuery, setDesignQuery] = useState('');
+  const [scheduleDesignSearch] = useCancelableDebounce();
   const [label, setLabel] = useState(defaults.label);
   const [instructions, setInstructions] = useState(defaults.instructions);
   const [text, setText] = useState(defaults.text);
@@ -42,19 +47,27 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
   const [rate, setRate] = useState(defaults.rate);
   const [pitch, setPitch] = useState(defaults.pitch);
   const [duration, setDuration] = useState(defaults.duration);
-  const savedDesigns = useSocketResource(
-    ({ signal }) => listVoiceDesigns({ q: '', cursor: 0 }, { signal, silent: true }),
-    { events: VOICE_DESIGN_EVENTS },
+  const fetchDesigns = useCallback(
+    ({ cursor, signal }) => listVoiceDesigns({ q: designQuery, cursor }, { signal, silent: true }),
+    [designQuery],
   );
-  const designItems = savedDesigns.data?.items || [];
-  const designOptions = design && !designItems.some(item => item.id === design.id)
-    ? [design, ...designItems]
+  const savedDesigns = usePagedCollection(fetchDesigns);
+  const { replaceFirst } = savedDesigns;
+  useSocketEvent('voice-designs:changed', replaceFirst, { reconcile: replaceFirst });
+  const designItems = savedDesigns.items;
+  const pinnedDesign = selectedDesign || design;
+  const designOptions = pinnedDesign && !designItems.some(item => item.id === pinnedDesign.id)
+    ? [pinnedDesign, ...designItems]
     : designItems;
   const pickSavedDirection = id => {
     setSelectedDesignId(id);
-    if (!id) return;
+    if (!id) {
+      setSelectedDesign(null);
+      return;
+    }
     const picked = designOptions.find(item => item.id === id);
     if (!picked) return;
+    setSelectedDesign(picked);
     setLabel(picked.label || '');
     setInstructions(picked.description || '');
   };
@@ -68,11 +81,26 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
     <h2 className="text-lg font-semibold">Design a character voice</h2>
     <p className="text-sm text-port-text-muted">AuK-Flash · local Apple Silicon. Describe timbre, accent, age, and delivery, then audition a short line. Each generation saves a new candidate in your library.</p>
     <fieldset disabled={generating} className="min-w-0 space-y-3">
-      <div>
-        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <label htmlFor="voice-saved-direction" className="block text-sm">Load saved direction</label>
           <Link to="/catalog/voices" className="text-xs text-port-accent hover:underline">Manage in Catalog</Link>
         </div>
+        <input
+          id="voice-saved-direction-search"
+          type="search"
+          aria-label="Search saved directions"
+          value={designSearch}
+          maxLength={120}
+          placeholder="Search saved directions…"
+          onChange={event => {
+            const raw = event.target.value;
+            setDesignSearch(raw);
+            const trimmed = raw.trim();
+            scheduleDesignSearch(() => setDesignQuery(trimmed), 225);
+          }}
+          className={fieldClass}
+        />
         <select
           id="voice-saved-direction"
           value={selectedDesignId}
@@ -84,11 +112,27 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
             <option key={item.id} value={item.id}>{item.label}</option>
           ))}
         </select>
-        {savedDesigns.error && (
-          <p className="mt-1 text-xs text-port-text-muted">
+        {savedDesigns.error ? (
+          <p className="text-xs text-port-text-muted">
             Saved directions unavailable.{' '}
-            <button type="button" className="text-port-accent underline" onClick={savedDesigns.refetch}>Retry</button>
+            <button type="button" className="text-port-accent underline" onClick={savedDesigns.loadMore}>Retry</button>
           </p>
+        ) : savedDesigns.loaded && !designItems.length && designQuery ? (
+          <p className="text-xs text-port-text-muted">No matching saved directions.</p>
+        ) : savedDesigns.hasMore && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-port-text-muted">
+            {savedDesigns.total != null && (
+              <span>Showing {formatCount(designItems.length)} of {formatCount(savedDesigns.total)}</span>
+            )}
+            <button
+              type="button"
+              className="text-port-accent underline disabled:opacity-50"
+              disabled={savedDesigns.loading}
+              onClick={savedDesigns.loadMore}
+            >
+              {savedDesigns.loading ? 'Loading directions…' : 'Load more directions'}
+            </button>
+          </div>
         )}
       </div>
       <div><label htmlFor="voice-label" className="block text-sm mb-1">Voice name</label>

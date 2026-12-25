@@ -23,4 +23,4 @@ const presets = [
     pane('compare-main', ['outputs']), pane('compare-right', ['editor', 'controls', 'library', 'cast']),
   ], [0.55, 0.45]) },
 ];
-export const VOICE_DOCK = { workspaceId: 'voice-studio', version: 2, presets, panelIds, defaultLayout: presets[0].layout };
+export const VOICE_DOCK = { workspaceId: 'voice-studio', presets, panelIds, defaultLayout: presets[0].layout };

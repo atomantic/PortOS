@@ -6,7 +6,14 @@ import * as api from '../services/apiVoice';
 import { getVoiceDesign, listVoiceDesigns } from '../services/apiCatalog';
 vi.mock('../services/apiCatalog', () => ({ getVoiceDesign: vi.fn(), listVoiceDesigns: vi.fn() }));
 import { getUniverse } from '../services/apiUniverseBuilder';
+import socket from '../services/socket';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
+vi.mock('../components/voice/studio/sampleAudio', async () => {
+  const actual = await vi.importActual('../components/voice/studio/sampleAudio');
+  return { ...actual, loadSample: vi.fn() };
+});
+import { loadSample } from '../components/voice/studio/sampleAudio';
+import { NEUTRAL_VOICE } from '../../../server/lib/voice/sampleControls.js';
 vi.mock('../services/apiVoice', () => ({
   listStudioVoices: vi.fn(), getStudioVoice: vi.fn(), getVoiceStudioStatus: vi.fn(), setupVoiceStudio: vi.fn(), cancelVoiceStudioSetup: vi.fn(), unloadVoiceStudio: vi.fn(),
   designStudioVoice: vi.fn(), assignStudioVoice: vi.fn(),
@@ -129,21 +136,89 @@ describe('Voice Studio', () => {
     expect(api.designStudioVoice).not.toHaveBeenCalled();
     expect(api.assignStudioVoice).not.toHaveBeenCalled();
   });
-  it('fills Voice name and Timbre & character direction from the inline saved direction selector', async () => {
-    listVoiceDesigns.mockResolvedValue({
-      items: [
-        { id: 'noir', label: 'Gritty Noir Detective', description: 'Low gravel baritone, unhurried cadence.' },
-        { id: 'ai', label: 'Calm Orbital AI', description: 'Measured neutral alto, crisp consonants.' },
-      ],
-      total: 2,
-      nextCursor: null,
+  it('fills Voice name and Timbre & character direction from the inline saved direction selector with pagination and search', async () => {
+    listVoiceDesigns.mockImplementation(async ({ q, cursor }) => {
+      if (q === 'vintage') {
+        return {
+          items: [{ id: 'vintage', label: 'Vintage Radio Host', description: 'Warm mid-Atlantic announcer.' }],
+          total: 1,
+          nextCursor: null,
+        };
+      }
+      if (cursor === 2) {
+        return {
+          items: [{ id: 'older', label: 'Older Harbor Pilot', description: 'Weathered baritone, steady pace.' }],
+          total: 3,
+          nextCursor: null,
+        };
+      }
+      return {
+        items: [
+          { id: 'noir', label: 'Gritty Noir Detective', description: 'Low gravel baritone, unhurried cadence.' },
+          { id: 'ai', label: 'Calm Orbital AI', description: 'Measured neutral alto, crisp consonants.' },
+        ],
+        total: 3,
+        nextCursor: 2,
+      };
     });
     open('/voices/new');
     const select = await screen.findByLabelText('Load saved direction');
     await screen.findByRole('option', { name: 'Gritty Noir Detective' });
-    fireEvent.change(select, { target: { value: 'noir' } });
-    expect(screen.getByLabelText('Voice name')).toHaveValue('Gritty Noir Detective');
-    expect(screen.getByLabelText('Timbre & character direction')).toHaveValue('Low gravel baritone, unhurried cadence.');
+
+    // Load page 2 so older designs become selectable
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more directions' }));
+    await screen.findByRole('option', { name: 'Older Harbor Pilot' });
+    fireEvent.change(select, { target: { value: 'older' } });
+    expect(screen.getByLabelText('Voice name')).toHaveValue('Older Harbor Pilot');
+    expect(screen.getByLabelText('Timbre & character direction')).toHaveValue('Weathered baritone, steady pace.');
+
+    // Search for an older design directly
+    fireEvent.change(screen.getByLabelText('Search saved directions'), { target: { value: 'vintage' } });
+    await screen.findByRole('option', { name: 'Vintage Radio Host' });
+    fireEvent.change(select, { target: { value: 'vintage' } });
+    expect(screen.getByLabelText('Voice name')).toHaveValue('Vintage Radio Host');
+    expect(screen.getByLabelText('Timbre & character direction')).toHaveValue('Warm mid-Atlantic announcer.');
+  });
+  it('preserves an already-loaded sample and unsaved edits with Retry on a transient detail refresh failure', async () => {
+    const sampleProfile = {
+      id: 'sample-1',
+      label: 'River Sample',
+      library: true,
+      engine: 'sample',
+      approval: { status: 'approved' },
+      sample: {
+        outputs: [{ id: 'out-1', label: 'Take 1', start: 0, end: 4, settings: { ...NEUTRAL_VOICE } }],
+      },
+    };
+    loadSample.mockResolvedValue({
+      samples: new Float32Array([0.1, 0.2, 0.3, 0.4]),
+      baseWav: new ArrayBuffer(16),
+    });
+    api.getStudioVoice
+      .mockResolvedValueOnce({ profile: sampleProfile })
+      .mockRejectedValueOnce(new Error('Transient refresh failure'))
+      .mockResolvedValueOnce({ profile: sampleProfile });
+
+    open('/voices/sample-1');
+    const takeName = await screen.findByLabelText('Output name');
+    fireEvent.change(takeName, { target: { value: 'Unsaved warm cut' } });
+    expect(takeName).toHaveValue('Unsaved warm cut');
+
+    // Simulate a background socket invalidation triggering a failing detail refresh
+    const voiceChangedHandlers = socket.on.mock.calls
+      .filter(([event]) => event === 'voice-studio:changed')
+      .map(([, handler]) => handler);
+    for (const handler of voiceChangedHandlers) handler();
+
+    const alert = await screen.findByText(/Couldn’t refresh this voice\. Your open edit is still available\./);
+    expect(alert).toBeInTheDocument();
+    expect(screen.queryByText(/Voice not found or unavailable/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Output name')).toHaveValue('Unsaved warm cut');
+
+    // Retry clears the warning and keeps the unsaved edit intact
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Couldn’t refresh this voice/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Output name')).toHaveValue('Unsaved warm cut');
   });
   it('keeps DockWorkspace mounted and header actions stable across sample editor, non-sample voice, and design voice', async () => {
     open('/voices');
