@@ -184,10 +184,10 @@ export const ANTIGRAVITY_IMAGE_READ_SETTINGS = JSON.stringify({
 });
 
 const ANTIGRAVITY_IMAGE_READ_DROPPED_VALUED = [
-  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project',
+  '--settings', '--mode', '--add-dir', '--agent', '--conversation', '-r', '--resume', '--project', '--hub-port', '-i', '--prompt-interactive',
 ];
 const ANTIGRAVITY_IMAGE_READ_DROPPED_BOOLS = [
-  '--sandbox', '--disable-slash-commands', '-c', '--continue', '--remote-agent', '--new-project',
+  '--sandbox', '--disable-slash-commands', '-c', '--continue', '--remote-agent', '--new-project', '--remote-control', '--hub',
 ];
 
 export function antigravityImageReadArgs(args) {
