@@ -36,7 +36,7 @@ import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js
 import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
-  SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
+  SNAP_MODES, arrangementSeconds, duplicateClip, duplicateTimeRange, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS, DAW_RESET_PANEL } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
@@ -251,6 +251,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const [browserOpen, setBrowserOpen] = useState(false);
   const [trackOverrideId, setTrackOverrideId] = useState(null);
   const [positionRevision, setPositionRevision] = useState(0);
+  const [timeSelection, setTimeSelection] = useState(null);
+  const [auditionLoop, setAuditionLoop] = useState(null);
   const autoFocusedRef = useRef(null);
 
   const dock = useDockLayout({
@@ -326,6 +328,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
 
   const selectAndFocus = useCallback((next) => {
     setSelection(next);
+    setTimeSelection(null);
     if (!next) return;
     // Selecting a clip inspects its trim/fades; selecting a Synth track keeps Code visible if already viewing it.
     if (next.clipId) dock.focusPanel('inspector');
@@ -337,7 +340,38 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     setPositionRevision((n) => n + 1);
   }, [engine]);
   // The transport seeks through here too, so the timeline's playhead follows its keys while the song is stopped.
-  const deckControls = useMemo(() => controls && { ...controls, seek }, [controls, seek]);
+  const deckControls = useMemo(() => controls && {
+    ...controls, seek,
+    start: () => {
+      if (!timeSelection || auditionLoop) return controls.start();
+      controls.seek(timeSelection.startSec);
+      return controls.resume();
+    },
+  }, [controls, seek, timeSelection, auditionLoop]);
+
+  const selectTimeRange = (range) => {
+    setTimeSelection(range);
+    setSelection(null);
+    if (!engine?.isPlaying()) seek(range.startSec);
+  };
+
+  const duplicateSelection = () => {
+    if (!timeSelection) return;
+    const result = duplicateTimeRange(session, timeSelection);
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+    edit((current) => current === session ? result.session : duplicateTimeRange(current, timeSelection).session);
+    selectTimeRange(result.range);
+  };
+
+  const changeAuditionLoop = (range) => {
+    engine?.setAuditionLoop(range);
+    setAuditionLoop(range);
+    setPositionRevision((n) => n + 1);
+  };
+  const toggleAudition = () => changeAuditionLoop(auditionLoop ? null : timeSelection);
 
   const splitAtPlayhead = (target) => {
     const parts = splitClip(target.clip, engine?.position() ?? 0);
@@ -558,6 +592,19 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
         daw.redo();
         return true;
       }
+      if (mod && !event.altKey && !event.shiftKey && key === 'd' && timeSelection) {
+        if (!event.repeat) duplicateSelection();
+        return true;
+      }
+      if (mod && !event.altKey && !event.shiftKey && key === 'l' && (timeSelection || auditionLoop)) {
+        if (!event.repeat) toggleAudition();
+        return true;
+      }
+      if (key === 'escape' && (timeSelection || auditionLoop)) {
+        setTimeSelection(null);
+        changeAuditionLoop(null);
+        return true;
+      }
       if (mod || event.altKey) return false;
       if (key === 'a') {
         setAutomationMode((on) => !on);
@@ -626,6 +673,9 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             pxPerSec={pxPerSec}
             snap={snap}
             selection={selection}
+            timeSelection={timeSelection}
+            onTimeSelection={selectTimeRange}
+            auditionLoop={auditionLoop}
             follow={follow}
             onFollowChange={setFollow}
             onPxPerSecChange={handlePxPerSecChange}
@@ -817,6 +867,16 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           </button>
           <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={automationMode} onClick={() => setAutomationMode((on) => !on)} title="Toggle timeline automation (A)">
             <Activity className="h-3.5 w-3.5" aria-hidden="true" /> Automation
+          </button>
+        </div>
+
+        <div role="group" aria-label="Range edits" className="flex flex-wrap items-center gap-1 self-center">
+          <button type="button" className="port-studio-btn" disabled={!timeSelection} onClick={duplicateSelection} title="Duplicate time range (⌘/Ctrl+D)">
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Duplicate range
+          </button>
+          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent"
+            disabled={!timeSelection && !auditionLoop} aria-pressed={Boolean(auditionLoop)} onClick={toggleAudition} title="Toggle audition loop (⌘/Ctrl+L)">
+            <Repeat className="h-3.5 w-3.5" aria-hidden="true" /> Audition loop
           </button>
         </div>
 
