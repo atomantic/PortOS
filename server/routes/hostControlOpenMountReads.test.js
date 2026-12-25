@@ -77,7 +77,7 @@ const mounts = [
   ['/api/agents/activity', stub('/run-events/stats', '/run-events/run/:id')],
   ['/api/loops', stub('/', '/:id')],
   ['/api/notifications', stub('/')],
-  ['/api/providers', stub('/bootstraps')],
+  ['/api/providers', stub('/bootstraps', '/services/:slug/credential-pool')],
 ];
 
 const paths = [
@@ -89,6 +89,7 @@ const paths = [
   '/api/apps/example/agents', '/api/apps/example/task-types', '/api/conflict-journal', '/api/conflict-journal/example',
   '/api/agents/activity/run-events/stats', '/api/agents/activity/run-events/run/example',
   '/api/loops', '/api/loops/example', '/api/notifications', '/api/providers/bootstraps',
+  '/api/providers/services/example/credential-pool',
 ];
 
 beforeEach(() => {
@@ -105,6 +106,28 @@ describe('private operator reads behind the host-control gate (#23737)', () => {
     await expectAuthorizedWorkflows({
       auth, mounts, workflows: paths.map((path) => ['get', path, undefined, effect, 200]),
     });
+  });
+
+  it('refuses managed-app credentials and serves signed-in operator sessions on credential-pool reads', async () => {
+    const path = '/api/providers/services/example/credential-pool';
+    const managed = await callRoute(
+      await hostControlApp('127.0.0.1', mounts),
+      ['get', path],
+      { Authorization: 'Bearer mu1_example' },
+    );
+    expect([managed.status, managed.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(effect).not.toHaveBeenCalled();
+
+    const { createSession } = await import('../services/auth.js');
+    auth.enabled = true;
+    const operator = await createSession();
+    const res = await callRoute(
+      await hostControlApp(REMOTE_ADDRESS, mounts),
+      ['get', path],
+      { Authorization: `Bearer ${operator.token}` },
+    );
+    expect(res.status).toBe(200);
+    expect(effect).toHaveBeenCalledTimes(1);
   });
 });
 

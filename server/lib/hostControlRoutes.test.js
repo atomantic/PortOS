@@ -25,6 +25,18 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('OPTIONS', path)).toBe(false);
   });
 
+  it('gates credential-pool reads for slugs and UUIDs while keeping the services list open', () => {
+    const route = 'GET /api/providers/services/:slug/credential-pool';
+    for (const slug of ['openai', '33333333-3333-4333-8333-333333333333']) {
+      const path = `/api/providers/services/${slug}/credential-pool`;
+      expect(hostControlGetRouteFor('GET', path)).toBe(route);
+      expect(isHostControlRoute('GET', path)).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    }
+    expect(isHostControlRoute('GET', '/api/providers/services')).toBe(false);
+    expect(isHostControlRoute('OPTIONS', '/api/providers/services/openai/credential-pool')).toBe(false);
+  });
+
   it('matches nested repository document paths on GET and HEAD (#19495)', () => {
     const route = 'GET /api/apps/:id/documents/*docPath';
     const path = '/API/Apps/example-app/Documents/docs/guide.md';

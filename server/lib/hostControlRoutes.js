@@ -425,6 +425,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Which binaries, args and endpoints a provider can run with (#8721), and the launch wrappers' commands (#26189).
   'GET /api/providers/:id/execution-options',
   'GET /api/providers/bootstraps',
+  // Masked key fingerprints, host env var names, bound origins and pool usage telemetry.
+  'GET /api/providers/services/:slug/credential-pool',
   // The managed browser carries the operator's signed-in sessions and saves
   // downloads silently, so listing its pages/downloads or reading its PM2 logs
   // is operator work (#12488, #18224); browser and harness update checks belong
