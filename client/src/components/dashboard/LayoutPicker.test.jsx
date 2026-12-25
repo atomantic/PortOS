@@ -24,4 +24,24 @@ describe('LayoutPicker dismissal', () => {
     expect(screen.queryByRole('group', { name: 'Dashboard layout menu' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
   });
+
+  it('indicates when a layout contains widgets in hidden domains', async () => {
+    const user = userEvent.setup();
+    render(
+      <LayoutPicker
+        layouts={[
+          { id: 'studio', name: 'Studio', builtIn: true, widgets: ['creative-in-progress', 'open-threads', 'actions'] },
+          { id: 'focus', name: 'Focus', builtIn: true, widgets: ['quick-task', 'upcoming-tasks', 'cos'] },
+        ]}
+        activeLayoutId="studio"
+        isDomainEnabled={(domainId) => domainId === 'create'}
+        onSelect={() => {}}
+        onEdit={() => {}}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Dashboard layout: Studio' }));
+    expect(screen.getByText('1 hidden')).toBeInTheDocument();
+    expect(screen.getByText('All hidden')).toBeInTheDocument();
+  });
 });

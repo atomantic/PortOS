@@ -19,6 +19,7 @@ export const getMotionToolkit = (options) => request('/html-composition/toolkit'
 export const installMotionSkills = (options) => request('/html-composition/toolkit/skills/install', { method: 'POST', ...options });
 
 export const getApp = (id, { includeQuality = false, ...options } = {}) => request(includeQuality ? `/apps/${enc(id)}?includeQuality=true` : `/apps/${enc(id)}`, options);
+export const getAppStatuses = (options) => request('/apps/status', options);
 export const getAppQualitySummaries = (options) => request('/apps/quality/summaries', options);
 export const getAppQualityHistory = (id, days, options) => request(`/apps/${enc(id)}/quality-history?${new URLSearchParams({ days })}`, { silent: true, ...options });
 // Per-lane outcome of filed audit issues (#12088); the table renders its own

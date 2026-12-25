@@ -7,6 +7,7 @@ import {
   FIRST_RUN_PATH,
   FIRST_RUN_QUERY_PARAM,
   OPTIONAL_NAV_DOMAIN_IDS,
+  allNavDomainsEnabledMap,
   getActiveMissionId,
   missionDomainMap,
   parseFirstRunQueryParam,
@@ -14,12 +15,12 @@ import {
 } from './firstRunMissions.js';
 
 describe('firstRunMissions data', () => {
-  it('stages the four PortOS slices on their natural entry points', () => {
-    expect(FIRST_RUN_MISSIONS.map((m) => [m.id, m.to])).toEqual([
-      ['creative-studio', '/start-story'],
-      ['personal-knowledge', '/brain/inbox'],
-      ['run-my-machines', '/apps'],
-      ['delegate-work', '/cos/tasks'],
+  it('stages the four PortOS slices on their natural entry points and built-in dashboard layouts', () => {
+    expect(FIRST_RUN_MISSIONS.map((m) => [m.id, m.to, m.layoutId])).toEqual([
+      ['creative-studio', '/start-story', 'studio'],
+      ['personal-knowledge', '/brain/inbox', 'daily-focus'],
+      ['run-my-machines', '/apps', 'ops'],
+      ['delegate-work', '/cos/tasks', 'agent-watch'],
     ]);
   });
 
@@ -94,6 +95,12 @@ describe('missionDomainMap / getActiveMissionId', () => {
       identity: false,
       'brain-training': false,
     });
+  });
+
+  it('builds a map re-enabling every optional nav domain', () => {
+    const allEnabled = allNavDomainsEnabledMap();
+    expect(Object.keys(allEnabled).sort()).toEqual([...OPTIONAL_NAV_DOMAIN_IDS].sort());
+    expect(Object.values(allEnabled).every((value) => value === true)).toBe(true);
   });
 
   it('identifies the active mission when current navDomains match its scope', () => {

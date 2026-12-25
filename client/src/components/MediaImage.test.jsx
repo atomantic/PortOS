@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
@@ -121,6 +122,18 @@ describe('MediaImage', () => {
     expect(screen.getByText(/Syncing/i)).toBeTruthy();
     rerender(<MediaImage src="/data/images/b.png" alt="a" />);
     expect(screen.queryByText(/Syncing/i)).toBeNull();
+  });
+
+  it('keeps the fallback src when error fires immediately after an async mount (#26942)', async () => {
+    function AsyncMount() {
+      const [ready, setReady] = useState(false);
+      useEffect(() => { Promise.resolve().then(() => setReady(true)); }, []);
+      return ready ? <MediaImage src="/data/images/sheet.png" fallbackSrc="/data/image-refs/sheet.png" alt="sheet" /> : null;
+    }
+    render(<AsyncMount />);
+    const img = await screen.findByAltText('sheet');
+    fireEvent.error(img);
+    expect(img.getAttribute('src')).toBe('/data/image-refs/sheet.png');
   });
 
   it('forwards onError to the caller in addition to setting errored state', () => {
