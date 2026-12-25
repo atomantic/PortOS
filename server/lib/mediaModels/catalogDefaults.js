@@ -466,7 +466,7 @@ export const DEFAULT_REGISTRY = {
           'vae_decoder.safetensors', 'vae_encoder.safetensors', 'vocoder.safetensors',
           'spatial_upscaler_x2_v1_1.safetensors', 'spatial_upscaler_x2_v1_1_config.json',
         ],
-        supportedModes: ['text'],
+        supportedModes: ['text', 'image'],
         samplerLocked: true,
         supportsNegativePrompt: false,
         steps: 8,

@@ -40,7 +40,11 @@ export const VIDEO_RUNTIME_MODES = Object.freeze({
 /** The modes one entry supports. A declared non-empty array always wins (a hand-edited or peer-synced registry is the authority on its entries); an absent, non-array or empty list is "not declared", not "supports nothing" (an empty list would strand the entry in every picker). */
 export const resolveVideoSupportedModes = (entry) => {
   // A pre-distilled checkpoint has no dev DiT for the other LTX pipelines.
-  if (entry?.runtime === 'ltx2' && entry.ltxPipeline === 'distilled') return ['text'];
+  if (entry?.runtime === 'ltx2' && entry.ltxPipeline === 'distilled') {
+    const declared = entry.supportedModes;
+    return Array.isArray(declared) && declared.length > 0
+      ? declared.filter(mode => mode === 'text' || mode === 'image') : ['text'];
+  }
   const declared = entry?.supportedModes;
   if (Array.isArray(declared) && declared.length > 0) return declared;
   return VIDEO_RUNTIME_MODES[entry?.runtime] || VIDEO_BASE_MODES;

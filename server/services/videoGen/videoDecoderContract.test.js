@@ -37,7 +37,7 @@ describe('LTX diffusion decoder contract', () => {
 describe('pre-distilled LTX argv', () => {
   it('selects the pre-distilled pipeline without negative prompts and refuses other modes', async () => {
     const options = {
-      model: { runtime: 'ltx2', ltxPipeline: 'distilled', supportedModes: ['text'], supportsNegativePrompt: false },
+      model: { runtime: 'ltx2', ltxPipeline: 'distilled', supportedModes: ['text', 'image'], supportsNegativePrompt: false },
       ltxModelPath: '/cache/sulphur', textEncoderRepo: '/cache/gemma', prompt: 'toy boat',
       negativePrompt: 'unused', width: 576, height: 320, numFrames: 49, fps: 24, steps: 8, guidance: 1,
       seed: 42, mode: 'text', outputPath: '/tmp/shot.mp4',
@@ -46,7 +46,10 @@ describe('pre-distilled LTX argv', () => {
     expect(args).toContain('--distilled');
     expect(args).not.toContain('--negative-prompt');
     expect(args).toContain('/cache/gemma');
-    await expect(buildLtx2Args({ ...options, mode: 'image', sourceImagePath: '/fixtures/shot.png' }))
-      .rejects.toMatchObject({ code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+    const image = await buildLtx2Args({ ...options, mode: 'image', sourceImagePath: '/fixtures/shot.png' });
+    expect(image.args).toContain('--distilled');
+    expect(image.args[image.args.indexOf('--image') + 1]).toBe('/fixtures/shot.png');
+    await expect(buildLtx2Args({ ...options, mode: 'image', sourceImagePath: '/fixtures/shot.png', lastImagePath: '/fixtures/end.png' }))
+      .rejects.toMatchObject({ code: 'LTX_DISTILLED_I2V_LAST_IMAGE_CONFLICT' });
   });
 });

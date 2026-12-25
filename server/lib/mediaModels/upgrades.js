@@ -566,6 +566,15 @@ const backfillMlxVideoRevisions = (list) => backfillShippedRevisions(list, DEFAU
 //
 // `buckets` limits a row to the video buckets it applies to; a row without one
 // runs for every bucket.
+// The pinned Sulphur Q4 weights have a verified native single-image path.
+const upgradeSulphurImageMode = (entries) => {
+  const shipped = DEFAULT_REGISTRY.video.mlx.find(entry => entry.id === 'ltx23_sulphur_q4');
+  return entries.map(entry => entry?.id === shipped.id && entry.repo === shipped.repo
+    && entry.revision === shipped.revision && entry.runtime === shipped.runtime
+    && entry.ltxPipeline === shipped.ltxPipeline && sameValues(entry.supportedModes, ['text'])
+    ? { ...entry, supportedModes: [...shipped.supportedModes] } : entry);
+};
+
 const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   // FIRST, unconditionally: a withdrawn model has to leave before any later row
   // spends work on it, and before the apply* decorators would hand it a
@@ -576,6 +585,7 @@ const VIDEO_REGISTRY_UPGRADES = Object.freeze([
   // disclosure / speed-profile decorators, which only fill absent blocks.
   Object.freeze({ name: 'upgradeLtx25MlxUpstreamWeights', apply: upgradeLtx25MlxUpstreamWeights }),
   Object.freeze({ name: 'upgradeLtx25AudioControls', apply: upgradeLtx25AudioControls }),
+  Object.freeze({ name: 'upgradeSulphurImageMode', apply: upgradeSulphurImageMode, buckets: [VIDEO_BUCKET_MLX] }),
   // MUST stay ahead of `applyVideoDisclosures`, which only fills an ABSENT
   // disclosure block: this row corrects the stale `estimatedDownloadGb` inside
   // an already-persisted one, and the decorator would never revisit it.

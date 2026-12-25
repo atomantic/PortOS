@@ -12,7 +12,7 @@ describe.skipIf(!pyBin)('generate_ltx2.py', () => {
     expect(source).not.toMatch(/emit_stage\(1, 1, 1, "Loaded"\)/);
   });
 
-  it('routes a pre-distilled text job through the distilled 8/3 pipeline without CFG', () => {
+  it('routes pre-distilled text and image jobs through the distilled 8/3 pipeline without CFG', () => {
     runPython(`${importRunner}
 from unittest.mock import patch
 class Pipeline:
@@ -24,6 +24,7 @@ class Pipeline:
         assert kwargs["stage1_steps"] == 8 and kwargs["stage2_steps"] == 3
         assert kwargs["prompt"] == "toy boat"
         assert "cfg_scale" not in kwargs
+        assert kwargs.get("image") == args.image
         return "example.mp4"
 sys.argv = ["bridge", "--mode", "text", "--distilled", "--prompt", "toy boat", "--model", "example", "--gemma", "gemma", "--output", "example.mp4", "--cfg-scale", "1"]
 args = runner.parse_args()
@@ -31,6 +32,8 @@ args.user_lora_specs = []
 with patch.object(runner, "_resolve_pipeline", return_value=Pipeline) as resolve, patch.object(runner, "configure_streaming_policy", return_value={"requestedMode":"resident","active":False}), patch.object(runner, "_apply_user_loras"), patch.object(runner, "bind_output_fps"), patch.object(runner, "_run_with_ltx_stepwise_preview", side_effect=lambda pipe, args, render: render()):
     assert runner.run_text(args) == "example.mp4"
     resolve.assert_called_once_with("DistilledPipeline")
+    args.mode, args.image = "image", "/fixture.png"
+    assert runner.run_distilled(args) == "example.mp4"
 `);
   });
 

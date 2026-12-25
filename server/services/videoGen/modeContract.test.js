@@ -25,11 +25,13 @@ describe('videoModeContractError — shared gate', () => {
     })).toBeNull();
   });
 
-  it('does not let a pre-distilled text model silently consume other conditioning', () => {
+  it('enforces a pre-distilled model’s declared single-image mode and rejects extra conditioning', () => {
     const model = { runtime: 'ltx2', ltxPipeline: 'distilled', name: 'Distilled', supportedModes: ['text', 'image'] };
     expect(videoModeContractError({ model, mode: 'text' })).toBeNull();
-    expect(videoModeContractError({ model, mode: 'image', hasFirstImage: true }))
-      .toMatchObject({ code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+    expect(videoModeContractError({ model, mode: 'image', hasFirstImage: true })).toBeNull();
+    expect(videoModeContractError({ model, mode: 'image' })).toMatchObject({ code: 'LTX_DISTILLED_I2V_REQUIRES_IMAGE' });
+    expect(videoModeContractError({ model, mode: 'image', hasFirstImage: true, hasLastImage: true })).toMatchObject({ code: 'LTX_DISTILLED_I2V_LAST_IMAGE_CONFLICT' });
+    expect(videoModeContractError({ model: { ...model, supportedModes: ['text'] }, mode: 'image', hasFirstImage: true })).toMatchObject({ code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
     expect(videoModeContractError({ model, mode: 'text', hasFirstImage: true }))
       .toMatchObject({ code: 'LTX_DISTILLED_TEXT_MODE_SOURCE_CONFLICT' });
     expect(videoModeContractError({ model, mode: 'text', audioFile: 'audio.wav' }))

@@ -2144,6 +2144,9 @@ def run_distilled(args: argparse.Namespace) -> str:
     _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
     emit_status("Loaded distilled model")
+    image_kwargs = _image_conditioning_kwargs(
+        pipe.generate_and_save, args.image, args.image_strength, args.i2v_reference_mode
+    )
     return _run_with_ltx_stepwise_preview(pipe, args, lambda: pipe.generate_and_save(
         prompt=args.prompt,
         output_path=args.output,
@@ -2153,6 +2156,7 @@ def run_distilled(args: argparse.Namespace) -> str:
         seed=args.seed,
         stage1_steps=8,
         stage2_steps=3,
+        **image_kwargs,
         **_rate_kwargs(pipe.generate_and_save, args.fps),
     ))
 
@@ -3050,10 +3054,10 @@ def main() -> NoReturn:
     args = parse_args()
     validate_text_encoder_args(args)
     validate_reference_mode_args(args)
-    if args.distilled and (args.mode != "text" or args.image or args.last_image
-                           or args.keyframes_json or args.extend_from_video or args.audio
+    if args.distilled and (args.mode not in ("text", "image") or bool(args.image) != (args.mode == "image")
+                           or args.last_image or args.keyframes_json or args.extend_from_video or args.audio
                            or args.negative_prompt):
-        raise SystemExit("The pre-distilled pipeline supports text-to-video without negative prompts or conditioning files.")
+        raise SystemExit("The pre-distilled pipeline supports text-to-video or a single first-frame image, without negative prompts or extra conditioning.")
     # One-line runtime fingerprint at startup — captured by PortOS onto the
     # render record so garbled output can be tied to a specific ltx/mlx stack.
     emit_runtime_fingerprint("ltx2", ["ltx_pipelines_mlx", "ltx_core_mlx", "mlx", "mlx_metal"])
@@ -3102,7 +3106,7 @@ def main() -> NoReturn:
         args.mode in ("text", "image") or (args.mode == "ic" and args.ic_mode == "ingredients-25")
     ):
         raise SystemExit("Diffusion decoding is not supported for this render mode.")
-    runner = runners[args.mode]
+    runner = run_distilled if args.distilled else runners[args.mode]
     # Opens the speed-profile report (no-op without --speed-profile); the
     # runner fills in which levers applied, and the reconcile below catches the
     # case where the chosen pipeline path never reached the lever at all — e.g.
