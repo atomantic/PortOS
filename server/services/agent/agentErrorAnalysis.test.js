@@ -941,6 +941,25 @@ describe('createInvestigationTask guards (#2615)', () => {
     }, 'internal');
   });
 
+  it('adds a trust-prompt failure from another app to the investigation that is waiting for a restart', async () => {
+    const { reason, error } = describeTrustGateFailure({ trustChoiceReady: false }, 'example');
+    const failed = { id: 'task-2', description: 'audit', taskType: 'internal',
+      metadata: { analysisType: 'code-simplification', app: 'app-b', failureCount: MAX_TASK_RETRIES - 1 } };
+    const errorAnalysis = analyzeAgentFailure('Do you trust the contents of this directory?\n', failed, 'example-model', {
+      completionReason: reason, completionError: error, providerId: 'example-tui',
+    });
+    const { investigationAnalysis } = resolveFailedTaskDecision(failed, errorAnalysis);
+    getAllTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [{
+      id: 'inv-waiting', status: 'blocked', description: 'body',
+      metadata: { blockedCategory: 'runtime-verification', affectedTasks: ['task-1'],
+        investigationFingerprint: `startup-failure:${reason}:example-tui` },
+    }] } });
+    await maybeCreateInvestigationTask('agent-2', failed, investigationAnalysis);
+    expect(addTask).not.toHaveBeenCalled();
+    expect(updateTask).toHaveBeenCalledWith('inv-waiting',
+      expect.objectContaining({ metadata: { affectedTasks: ['task-1', 'task-2'] } }), 'internal');
+  });
+
   it('does not re-write affectedTasks when the failed task is already recorded', async () => {
     const existing = {
       id: 'inv-open', status: 'pending',

@@ -92,12 +92,26 @@ export function isInvestigationTask(task) {
     && task.description.trimStart().startsWith(INVESTIGATION_HEADLINE_PREFIX);
 }
 
+// The provider CLI stopped at its folder-trust prompt before it received the task
+// (describeTrustGateFailure in tuiReadyTracker.js), so neither the task type nor
+// the app is part of the cause.
+const PROVIDER_SCOPED_COMPLETION_REASONS = new Set([
+  'tui-trust-choice-unrecognized',
+  'tui-trust-choice-unconfirmed',
+]);
+
 /**
  * Durable dedup key: same failure category against the same kind of task in the
- * same app is the same cause. NOT keyed on the free-text message, which varies
- * per run. Pure.
+ * same app is the same cause. A failure of the provider CLI's own startup prompt
+ * is keyed on the provider instead, so every task it stops shares one
+ * investigation. NOT keyed on the free-text message, which varies per run. Pure.
  */
 export function buildInvestigationFingerprint(originalTask, analysis) {
+  if (analysis?.providerId && PROVIDER_SCOPED_COMPLETION_REASONS.has(analysis.completionReason)) {
+    return investigationFingerprint({
+      category: analysis.category, kind: analysis.completionReason, scope: analysis.providerId
+    });
+  }
   return investigationFingerprint({
     category: analysis?.category,
     kind: originalTask?.metadata?.analysisType
