@@ -91,7 +91,7 @@ Use **Check saved rule** to run a read-only preview against the Grok media execu
 ### Review a proposed render
 
 Mind can suggest an original image or short video in **Review Hub** without
-running a provider. Grok renders from Mind or X always take this route. Mind can
+running a provider. Grok defaults to this route unless you set it to allow unattended under **Render providers**. Mind can
 also request review for another provider rather than using credits or quota
 unattended. **Review render prompt** opens editable text in Media Gen; it never
 starts a job. Review the text, select Grok or another provider, and click

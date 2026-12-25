@@ -1,5 +1,5 @@
-/** Operator choices for text-only research drafts. A new provider is never
- * eligible merely because it appears in Media Gen's catalog. */
+/** Operator choices for text-only Mind renders. New providers appear from
+ * Media Gen's catalog with non-unattended defaults until explicitly allowed. */
 import { z } from '../schema/index.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES, mediaBackendDefinition } from '../generationModes.js';
 
@@ -18,7 +18,9 @@ export function mindMediaBackend(kind, backend) {
   return Object.hasOwn(modesByKind, kind) && modesByKind[kind].includes(backend) ? mediaBackendDefinition(backend) : null;
 }
 
-export const canDispatchMindMedia = (kind, definition) => definition?.mindDirectDraftKinds?.includes(kind) === true;
+export const canDispatchMindMedia = (kind, definition) => Boolean(
+  definition && Object.hasOwn(modesByKind, kind) && modesByKind[kind].includes(definition.id),
+);
 
 export function mindMediaRule(policy, kind, backend) {
   return policy[kind]?.[backend] ?? mindMediaBackend(kind, backend)?.mindDefaultRule ?? 'suggest';

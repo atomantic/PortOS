@@ -22,15 +22,15 @@ describe('Mind media draft admission', () => {
     expect(evaluateMindMediaDraft(policy, { kind: 'video', backend: 'fal', standalone: true })).toMatch(/off/);
   });
 
-  it('fails closed on unsupported adapters, unknown quotas, and malformed policy', async () => {
+  it('fails closed on mismatched media kinds, unknown quotas, and malformed policy', async () => {
     configure({ video: { grok: 'allow', fal: 'quota' } });
-    await expect(queueMindMediaDraft({ kind: 'video', backend: 'grok', prompt: 'A landscape' })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+    await expect(queueMindMediaDraft({ kind: 'video', backend: 'codex', prompt: 'A landscape', standalone: true })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
     await expect(queueMindMediaDraft({ kind: 'video', backend: 'fal', prompt: 'A landscape' })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
     expect(deps.video).not.toHaveBeenCalled();
     expect(evaluateMindMediaDraft({ video: { local: 'typo' } }, { kind: 'video', backend: 'local' })).toMatch(/off/);
   });
 
-  it('offers Grok and explicit hosted proposals without dispatching or spending', async () => {
+  it('offers Grok by default and explicit hosted proposals without dispatching or spending', async () => {
     configure({ standalone: true });
     deps.propose.mockResolvedValue({ status: 'proposed', proposalId: 'review-draft' });
     for (const input of [{ backend: 'grok' }, { backend: 'fal', review: true }]) {
@@ -44,22 +44,31 @@ describe('Mind media draft admission', () => {
       .rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
   });
 
-  it('offers the shared catalog by kind and lets any compatible provider propose without dispatch', async () => {
+  it('offers the shared catalog by kind and lets any compatible provider propose or run unattended when allowed', async () => {
     const rows = describeMindMediaBackends();
     const { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } = await import('../../lib/generationModes.js');
     expect(rows.filter(row => row.kind === 'image').map(row => row.backend)).toEqual(QUEUEABLE_IMAGE_MODES);
     expect(rows.filter(row => row.kind === 'video').map(row => row.backend)).toEqual(VIDEO_GEN_MODES);
-    for (const { kind, backend, available } of rows) {
-      if (available) continue;
-      configure({ [kind]: { [backend]: 'review' } });
+    expect(rows.every(row => row.available === true)).toBe(true);
+    for (const { kind, backend } of rows) {
+      if (backend === 'local') continue;
+      configure({ standalone: true, [kind]: { [backend]: 'review' } });
       deps.propose.mockResolvedValue({ status: 'proposed', kind, backend });
       await expect(queueMindMediaDraft({ kind, backend, accountId: 'x', remoteId: 'post', prompt: 'An original sketch' }))
         .resolves.toMatchObject({ status: 'proposed', kind, backend });
       await expect(assertMindMediaDispatch({ kind }, { mode: backend, mindResearch: true, mindMediaOrigin: { standalone: true } }))
         .rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+
+      configure({ standalone: true, [kind]: { [backend]: 'allow' } });
+      if (kind === 'image') deps.image.mockResolvedValueOnce({ body: { jobId: `img-${backend}` } });
+      else deps.video.mockResolvedValueOnce({ jobId: `vid-${backend}` });
+      await expect(queueMindMediaDraft({ kind, backend, prompt: 'An original sketch', standalone: true }))
+        .resolves.toMatchObject({ status: 'queued', kind, backend, mediaJobId: `${kind === 'image' ? 'img' : 'vid'}-${backend}` });
+      await expect(assertMindMediaDispatch({ kind }, { mode: backend, mindResearch: true, mindMediaOrigin: { standalone: true } }))
+        .resolves.toBeUndefined();
     }
-    expect(deps.image).not.toHaveBeenCalled();
-    expect(deps.video).not.toHaveBeenCalled();
+    expect(deps.image).toHaveBeenCalledTimes(QUEUEABLE_IMAGE_MODES.length - 1);
+    expect(deps.video).toHaveBeenCalledTimes(VIDEO_GEN_MODES.length - 1);
   });
 
   it('does not propose a disabled provider, mismatched media kind, or malformed rule', async () => {

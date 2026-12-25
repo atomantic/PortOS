@@ -189,4 +189,15 @@ describe('persistent mind wake signals', () => {
     expect(inputs.find((input) => input.id === 'tasks').on).toBe(true);
     expect(inputs.find((input) => input.id === 'issues').on).toBe(false);
   });
+
+  it('lists any non-local render provider approved for unattended use under Research drafts', async () => {
+    xSaved.listMindSavedPosts.mockResolvedValue({ total: 0, posts: [] });
+    const prompt = await readPersistentMindWakeSignalsPrompt(root({
+      persistentMindWakeSignals: {
+        mediaPolicy: { image: { codex: 'allow', runway: 'allow' }, video: { grok: 'allow' } },
+      },
+    }));
+    expect(prompt).toContain('Operator-approved hosted routes: codex (image), runway (image), grok (video).');
+    expect(prompt).toContain('Review-first routes: grok (image).');
+  });
 });
