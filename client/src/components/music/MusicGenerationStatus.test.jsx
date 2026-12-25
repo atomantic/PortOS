@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
@@ -59,7 +59,8 @@ describe('MusicGenerationStatus — RenderPracticeOffer', () => {
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music' });
-    expect(postMock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+    // PostPromptShown reports from a passive useEffect, which can flush after the link commits to the DOM.
+    await waitFor(() => expect(postMock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
   });
 
   it.each([

@@ -393,7 +393,8 @@ describe('ChiptunePanel', () => {
       expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
       const url = new URL(link.getAttribute('href'), 'http://localhost');
       expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music/tracks/track-1' });
-      expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+      // PostPromptShown reports from a passive useEffect, which can flush after the link commits to the DOM.
+      await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
     });
 
     it('renders RenderPracticeOffer while rendering a take', async () => {
@@ -404,7 +405,7 @@ describe('ChiptunePanel', () => {
 
       await screen.findByRole('link', { name: 'One-minute drill' });
       expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
-      expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+      await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
     });
 
     it('omits RenderPracticeOffer when POST is disabled, completed today, or dismissed today', async () => {
