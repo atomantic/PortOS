@@ -16,6 +16,8 @@ const LIBRARY_TABS = [
   { id: 'audio', label: 'Audio', icon: Music },
 ];
 
+const SHOW_MORE_BTN_CLASS = 'port-btn port-btn-secondary mt-2 min-h-[44px] w-full';
+
 
 // One clip or song of the library plays at a time, and never together with the cut: `playersRef` holds the stop
 // function of each side ({ stopCut, stopLibrary }), so neither has to render the other.
@@ -205,12 +207,12 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
                 ))}
               </div>
             ) : !clips.error && (
-              <div className="text-xs text-gray-500 px-1 py-4">
+              <div className="text-xs text-port-text-muted px-1 py-4">
                 {clips.loading ? 'Loading clips…' : collectionId ? emptyCollection('clips', clipQuery) : clipQuery.trim() ? 'No clips match your search.' : 'No clips. Generate some on the Video page.'}
               </div>
             )}
             {clips.hasMore && !clips.error && (
-              <button type="button" onClick={clips.loadMore} disabled={clips.loading} className="min-h-[44px] text-port-accent disabled:opacity-50">
+              <button type="button" onClick={clips.loadMore} disabled={clips.loading} className={SHOW_MORE_BTN_CLASS}>
                 Show more ({clips.total - clips.items.length} remaining)
               </button>
             )}
@@ -231,11 +233,11 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
                 ))}
               </div>
             ) : !stills.error && (
-              <div className="text-xs text-gray-500 px-1 py-4">
+              <div className="text-xs text-port-text-muted px-1 py-4">
                 {stills.loading ? 'Loading images…' : collectionId ? emptyCollection('images', imageQuery) : imageQuery.trim() ? 'No images match your search.' : 'No images. Generate some on the Image page.'}
               </div>
             )}
-            {stills.hasMore && !stills.error && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
+            {stills.hasMore && !stills.error && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className={SHOW_MORE_BTN_CLASS}>Show more ({stills.total - stills.items.length} remaining)</button>}
           </>
         )}
 
@@ -252,9 +254,9 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
             />
             {catalogNotice({ ...musicStatus, retry: retryMusic })}
             {musicTracks.length === 0 ? (
-              !musicStatus.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
+              !musicStatus.loadFailure && <div className="text-xs text-port-text-muted px-1 py-4">No audio in the shared music library.</div>
             ) : visibleTracks.length === 0 ? (
-              <div className="text-xs text-gray-500 px-1 py-4">No audio matches your search.</div>
+              <div className="text-xs text-port-text-muted px-1 py-4">No audio matches your search.</div>
             ) : (
               <div className="grid grid-cols-1 gap-1.5">
                 {visibleTracks.map((track) => (

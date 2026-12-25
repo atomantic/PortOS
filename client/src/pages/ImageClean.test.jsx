@@ -242,13 +242,20 @@ describe('Image Cleaner GPU jobs', () => {
     });
   });
 
-  it('links to model setup outside the disabled GPU option when FLUX is unavailable', async () => {
+  it('links to model setup in the GPU cell outside the disabled button when FLUX is unavailable', async () => {
     getRegenAvailability.mockResolvedValue({ available: false, reason: 'No local FLUX runner installed.' });
     const { container } = renderPage();
     await upload(container);
     toggleStep(/diffusion/i);
-    expect(await screen.findByRole('link', { name: 'Set up a model' })).toHaveAttribute('href', '/models/media');
-    expect(screen.getByRole('link', { name: 'Set up a model' }).closest('button')).toBeNull();
+    const setupLink = await screen.findByRole('link', { name: 'Set up a model' });
+    const gpuButton = screen.getByRole('button', { name: /GPU FLUX round-trip/i });
+    const cpuButton = screen.getByRole('button', { name: /CPU resize-squeeze/i });
+    expect(setupLink).toHaveAttribute('href', '/models/media');
+    expect(setupLink.closest('button')).toBeNull();
+    // Keep GPU + its setup link in one cell so the 2-column grid stays side-by-side with CPU.
+    expect(gpuButton.parentElement).toBe(setupLink.parentElement);
+    expect(gpuButton.parentElement.parentElement).toBe(cpuButton.parentElement);
+    expect(cpuButton.parentElement.children).toHaveLength(2);
   });
 
   it('selects FLUX from availability but waits for an explicit run, then displays and saves the result', async () => {
