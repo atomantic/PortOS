@@ -12,7 +12,7 @@ import {
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
-import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../../lib/safeStorage.js';
+import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
 import { isRecallMatch } from '../../../../../server/lib/post/postMemoryText.js';
@@ -22,11 +22,11 @@ import {
   WORDPLAY_LLM_DRILL_TYPES, LLM_TRAINING_CORRECT_THRESHOLD, appliedNumeracyAnswerCorrect,
 } from './constants';
 
-// sessionStorage key for the single in-progress run. Single-user tool → one
-// active run at a time, so a single key is enough. Restored on refresh so a
-// mid-drill reload resumes the same drill queue + completed results, and a
-// reload on the completed-but-unsaved results screen keeps the results.
+// localStorage key for the single in-progress run. Single-user tool → one
+// active run at a time, so a single key is enough. Restored across reloads
+// and tab closes within 24 hours so an interrupted run resumes cleanly.
 const RUN_STORAGE_KEY = 'post.activeRun';
+const RUN_STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
 // Only an active or completed-unsaved run is worth resuming. A run that was
 // still generating a drill (`loading`) lost its in-flight request to the
 // reload, and an `idle`/`saved` run has nothing live to restore.
@@ -39,11 +39,24 @@ const LAPSE_GRACE_MS = 5000;
 // which is exactly what `uuidv4` guarantees.
 const newRunId = () => uuidv4();
 
+function clearRunSnapshot() {
+  safeRemoveStorage(RUN_STORAGE_KEY);
+}
+
 function loadRunSnapshot() {
   // Missing, inaccessible (Safari private mode) and corrupt all collapse to the
   // fallback here, which the checks below already treat as "start fresh".
-  const snap = safeReadJsonSession(RUN_STORAGE_KEY, null);
+  const snap = safeReadJsonStorage(RUN_STORAGE_KEY, null);
   if (!snap || typeof snap !== 'object') return null;
+  if (snap.savedAt != null) {
+    const savedAtMs = typeof snap.savedAt === 'number'
+      ? snap.savedAt
+      : (typeof snap.savedAt === 'string' ? Date.parse(snap.savedAt) : NaN);
+    if (!Number.isFinite(savedAtMs) || Date.now() - savedAtMs > RUN_STORAGE_TTL_MS) {
+      clearRunSnapshot();
+      return null;
+    }
+  }
   if (snap.state === 'saving') {
     // Both scored and training saves use stable client run/attempt ids, so an
     // interrupted request can safely return to the results screen and retry.
@@ -51,10 +64,6 @@ function loadRunSnapshot() {
   }
   if (!RESTORABLE_STATES.has(snap.state)) return null;
   return snap;
-}
-
-function clearRunSnapshot() {
-  safeRemoveSession(RUN_STORAGE_KEY);
 }
 
 function computeSessionScoreFromResults(results) {
@@ -241,9 +250,9 @@ export function usePostSession() {
   const runGenerationRef = useRef(0);
   const isCurrentRun = useCallback((generation) => runGenerationRef.current === generation, []);
 
-  // Persist the live run to sessionStorage on every meaningful change; clear it
+  // Persist the live run to localStorage on every meaningful change; clear it
   // once idle/saved (nothing live to resume). Kept minimal — only the fields
-  // needed to rebuild the runner and results screen after a reload.
+  // needed to rebuild the runner and results screen after a reload or reopen.
   useEffect(() => {
     if (state === STATES.IDLE || state === STATES.SAVED) {
       clearRunSnapshot();
@@ -258,10 +267,11 @@ export function usePostSession() {
     if (state === STATES.LOADING) return;
     // Best-effort: this effect fires on every drill-state change, and a private-mode
     // QuotaExceededError here used to take the whole training run down (#5689).
-    safeWriteJsonSession(RUN_STORAGE_KEY, {
+    safeWriteJsonStorage(RUN_STORAGE_KEY, {
       runId, state, drills, currentDrillIndex, currentDrill, currentQuestionIndex,
       answers, drillResults, sessionScore, isTraining, conditions, legacyTags, sessionPlan,
       benchmark, lapsed,
+      savedAt: Date.now(),
       // Persist the timing anchors (mutated synchronously on each question/drill
       // transition, just before the state change that fires this effect) so a
       // refresh resumes the clock instead of restarting it.
@@ -337,14 +347,14 @@ export function usePostSession() {
     return null;
   }, []);
 
-  const finishDrill = useCallback((finalAnswers) => {
+  const buildDrillResult = useCallback((drill, finalAnswers) => {
     const totalMs = Date.now() - drillStartRef.current;
-    const timeLimitMs = (currentDrill?.timeLimitSec || 120) * 1000;
+    const timeLimitMs = (drill?.timeLimitSec || 120) * 1000;
 
     // Compute score. Multi-blank recall earns one unit per generated blank;
     // question-level correctness remains an all-blanks pass/fail flag for
     // review display and legacy readers.
-    const isFillBlank = currentDrill.type === 'memory-fill-blank';
+    const isFillBlank = drill.type === 'memory-fill-blank';
     const scored = isFillBlank
       ? countFillBlankAnswers(finalAnswers)
       : { correct: finalAnswers.filter(a => a.correct).length, total: finalAnswers.length };
@@ -354,27 +364,30 @@ export function usePostSession() {
     const totalResponseMs = answered.reduce((sum, a) => sum + a.responseMs, 0);
     const avgResponseMs = answered.length > 0 ? totalResponseMs / answered.length : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
-    const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
+    const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
     // Learn is untimed recall, so its score is the share recalled (as the server scores it).
     const score = isLearnDrill
       ? Math.round(correctRatio * 100)
       : Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
 
-    const isMemoryDrill = MEMORY_DRILL_TYPES.includes(currentDrill.type);
-    const result = {
+    const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
+    return {
       id: newRunId(),
       module: isMemoryDrill ? 'memory' : isLearnDrill ? 'learn' : 'mental-math',
-      type: currentDrill.type,
-      config: currentDrill.config,
+      type: drill.type,
+      config: drill.config,
       questions: finalAnswers,
       // Memory drills: carry the drilled item's id through to session submit so
       // the server can map this review back to it and advance its
       // spaced-repetition schedule (mirrors the MemoryBuilder practice flow).
-      ...(isMemoryDrill && currentDrill.memoryItemId ? { memoryItemId: currentDrill.memoryItemId } : {}),
+      ...(isMemoryDrill && drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
       score,
       totalMs
     };
+  }, []);
 
+  const finishDrill = useCallback((finalAnswers) => {
+    const result = buildDrillResult(currentDrill, finalAnswers);
     const newResults = [...drillResults, result];
     setDrillResults(newResults);
 
@@ -385,7 +398,7 @@ export function usePostSession() {
       setSessionScore(computeSessionScoreFromResults(newResults));
       setState(STATES.COMPLETE);
     }
-  }, [currentDrill, drillResults, currentDrillIndex, drills]);
+  }, [buildDrillResult, currentDrill, drillResults, currentDrillIndex, drills]);
 
   // Keep ref current so submitAnswer and timeExpired always call the latest finishDrill
   finishDrillRef.current = finishDrill;
@@ -618,15 +631,28 @@ export function usePostSession() {
   }, [drillResults, currentDrillIndex, drills]);
 
   const finishEarly = useCallback(() => {
-    if (state !== STATES.BETWEEN_DRILLS || benchmark || drillResults.length === 0) {
-      return false;
+    if (benchmark) return false;
+    if (state === STATES.BETWEEN_DRILLS) {
+      if (drillResults.length === 0) return false;
+      setDrillError(null);
+      runCompletedAtRef.current = new Date().toISOString();
+      setSessionScore(computeSessionScoreFromResults(drillResults));
+      setState(STATES.COMPLETE);
+      return true;
     }
-    setDrillError(null);
-    runCompletedAtRef.current = new Date().toISOString();
-    setSessionScore(computeSessionScoreFromResults(drillResults));
-    setState(STATES.COMPLETE);
-    return true;
-  }, [state, benchmark, drillResults]);
+    if (state === STATES.DRILLING && currentDrill && answers.length > 0) {
+      const partialResult = buildDrillResult(currentDrill, answers);
+      const newResults = [...drillResults, partialResult];
+      setDrillResults(newResults);
+      setLastAnswer(null);
+      setDrillError(null);
+      runCompletedAtRef.current = new Date().toISOString();
+      setSessionScore(computeSessionScoreFromResults(newResults));
+      setState(STATES.COMPLETE);
+      return true;
+    }
+    return false;
+  }, [state, benchmark, drillResults, currentDrill, answers, buildDrillResult]);
 
   const saveSession = useCallback(async (overrideConditions = {}) => {
     const saveGeneration = runGenerationRef.current;

@@ -277,3 +277,66 @@ describe('Music Learn recognition drills', () => {
     expect(screen.getByText('Correct')).toBeInTheDocument();
   });
 });
+
+describe('PostDrillRunner mid-drill finish early', () => {
+  const makeSession = (overrides = {}) => ({
+    currentDrill: {
+      type: 'multiplication',
+      config: { count: 5 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '8 × 9', expected: 72 },
+      ],
+      timeLimitSec: 120,
+    },
+    currentQuestionIndex: 1,
+    currentDrillIndex: 0,
+    drillCount: 1,
+    state: 'drilling',
+    isTraining: false,
+    benchmark: null,
+    answers: [{ prompt: '6 × 7', expected: 42, answered: 42, correct: true, responseMs: 1200 }],
+    lastAnswer: null,
+    submitAnswer: vi.fn(),
+    skipQuestion: vi.fn(),
+    acknowledgeAnswer: vi.fn(),
+    finishEarly: vi.fn(),
+    timeExpired: vi.fn(),
+    ...overrides,
+  });
+
+  it('hides Finish and save before any question is answered', () => {
+    render(<PostDrillRunner session={makeSession({ currentQuestionIndex: 0, answers: [] })} />);
+    expect(screen.queryByRole('button', { name: 'Finish and save' })).toBeNull();
+  });
+
+  it('shows Finish and save for non-benchmark runs with at least one answer and invokes finishEarly', () => {
+    const finishEarly = vi.fn();
+    render(<PostDrillRunner session={makeSession({ finishEarly })} />);
+
+    const btn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(btn).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+  });
+
+  it('never shows Finish and save during fixed benchmark runs', () => {
+    render(<PostDrillRunner session={makeSession({
+      benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, scorerVersion: 'v1', formId: 'a' },
+    })} />);
+
+    expect(screen.queryByRole('button', { name: 'Finish and save' })).toBeNull();
+  });
+
+  it('shows Finish and save on self-paced feedback screens once at least one answer exists', () => {
+    const finishEarly = vi.fn();
+    render(<PostDrillRunner session={makeSession({
+      isTraining: true,
+      lastAnswer: { prompt: '6 × 7', expected: 42, answered: 42, correct: true },
+      finishEarly,
+    })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+  });
+});

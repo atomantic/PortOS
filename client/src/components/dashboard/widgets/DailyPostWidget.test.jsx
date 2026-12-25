@@ -37,7 +37,7 @@ describe('DailyPostWidget', () => {
   });
 
   it.each([
-    [false, [['One drill, about a minute', '/post/launcher?start=one&from=dashboard&returnTo=%2F'], ['More options', '/post/launcher?from=dashboard']], [['shown', 'dashboard']]],
+    [false, [['One drill, about a minute', '/post/launcher?start=one&from=dashboard&returnTo=%2F'], ['More options', '/post/launcher?from=dashboard&returnTo=%2F']], [['shown', 'dashboard']]],
     [true, [['Open Daily Brain Training', '/post/launcher']], []],
   ])('starts one drill, and reports the prompt as shown, only while POST is open (done: %s)', async (completedToday, links, calls) => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });

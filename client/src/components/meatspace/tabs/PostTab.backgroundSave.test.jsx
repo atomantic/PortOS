@@ -132,7 +132,7 @@ describe('PostTab background save run-generation guard', () => {
     expect(loc()).toBe('/post/session/run');
     expect(screen.getByText('9 × 8')).toBeInTheDocument();
 
-    const snapshotBefore = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    const snapshotBefore = JSON.parse(localStorage.getItem('post.activeRun'));
     expect(snapshotBefore).toMatchObject({ state: 'drilling' });
     expect(snapshotBefore.runId).toBeTruthy();
     expect(snapshotBefore.runId).not.toBe(runIdA);
@@ -146,7 +146,7 @@ describe('PostTab background save run-generation guard', () => {
     expect(screen.queryByText('Saved to history')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    const snapshotAfter = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    const snapshotAfter = JSON.parse(localStorage.getItem('post.activeRun'));
     expect(snapshotAfter).toMatchObject({
       runId: snapshotBefore.runId,
       state: 'drilling',
@@ -181,7 +181,7 @@ describe('PostTab background save run-generation guard', () => {
     expect(loc()).toBe('/post/session/run');
     expect(screen.getByText('11 × 12')).toBeInTheDocument();
 
-    const snapshotBefore = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    const snapshotBefore = JSON.parse(localStorage.getItem('post.activeRun'));
     expect(snapshotBefore.state).toBe('drilling');
 
     resolveSubmitA();
@@ -189,7 +189,7 @@ describe('PostTab background save run-generation guard', () => {
 
     expect(loc()).toBe('/post/session/run');
     expect(screen.getByText('11 × 12')).toBeInTheDocument();
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
       runId: snapshotBefore.runId,
       state: 'drilling',
     });

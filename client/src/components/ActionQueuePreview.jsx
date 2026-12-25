@@ -89,7 +89,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
                   <span className="block text-sm text-port-text break-words">{item.title}</span>
                   <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
                 </Link>
-                <PostMoreOptionsLink from={surface} onClick={onSelect} />
+                <PostMoreOptionsLink from={surface} returnTo={returnTo} onClick={onSelect} />
               </li>
             ) : (
               <li key={item.id} data-action-id={item.id}>

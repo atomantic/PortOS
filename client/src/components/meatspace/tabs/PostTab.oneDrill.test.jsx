@@ -243,8 +243,8 @@ describe('PostTab one-tap drill', () => {
   it('leaves saving to the user when the time ran out while the page was closed', async () => {
     const { unmount } = await open();
     unmount();
-    const run = JSON.parse(sessionStorage.getItem('post.activeRun'));
-    sessionStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
+    const run = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
     await open('/post/session/run?start=one');
     expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
     expect(api.submitPostSession).not.toHaveBeenCalled();
@@ -328,8 +328,8 @@ describe('PostTab one-tap drill', () => {
   });
 
   it('guards ?start=benchmark with inline overwrite confirmation when an active run is already in progress', async () => {
-    // Seed an active in-progress run in sessionStorage before opening ?start=benchmark.
-    sessionStorage.setItem('post.activeRun', JSON.stringify({
+    // Seed an active in-progress run in localStorage before opening ?start=benchmark.
+    localStorage.setItem('post.activeRun', JSON.stringify({
       state: 'between-drills',
       drills: [
         { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },

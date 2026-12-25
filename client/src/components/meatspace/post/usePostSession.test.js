@@ -17,6 +17,10 @@ import {
 } from '../../../services/apiMeatspace.js';
 import { usePostSession } from './usePostSession';
 
+beforeEach(() => {
+  localStorage.clear();
+});
+
 describe('usePostSession — Applied Numeracy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -844,9 +848,10 @@ describe('usePostSession — LLM training-log per-question breakdown (issue #211
 describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Unstub FIRST: one case below replaces sessionStorage with a throwing stub,
+    // Unstub FIRST: one case below replaces localStorage with a throwing stub,
     // and a failure there would otherwise leave it installed for every test after.
     vi.unstubAllGlobals();
+    localStorage.clear();
     sessionStorage.clear();
   });
 
@@ -870,7 +875,7 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
     expect(payload.id).toBe(runId); // same id the run started with → retry-safe
   });
 
-  it('persists the in-progress run to sessionStorage and restores it on a fresh mount (refresh)', async () => {
+  it('persists the in-progress run to localStorage with savedAt and restores it on a fresh mount (refresh/reopen)', async () => {
     generatePostDrill.mockResolvedValue({
       type: 'doubling-chain', config: { startValue: 2, steps: 3 },
       questions: [
@@ -887,14 +892,36 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
     act(() => { first.result.current.submitAnswer('4'); }); // answer q1, mid-drill
     const runId = first.result.current.runId;
     expect(first.result.current.state).toBe('drilling');
+    const savedSnap = JSON.parse(localStorage.getItem('post.activeRun'));
+    expect(typeof savedSnap.savedAt).toBe('number');
 
-    // Simulate a page refresh: a brand-new hook instance reads sessionStorage.
+    // Simulate reopening in a new tab: a brand-new hook instance reads localStorage.
     first.unmount();
     const second = renderHook(() => usePostSession());
     expect(second.result.current.runId).toBe(runId);
     expect(second.result.current.state).toBe('drilling');
     expect(second.result.current.currentDrill?.questions).toHaveLength(3);
     expect(second.result.current.answers).toHaveLength(1); // the mid-drill answer survived
+  });
+
+  it('ignores and clears localStorage snapshots older than 24 hours', () => {
+    const expiredAt = Date.now() - (24 * 60 * 60 * 1000) - 1000;
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: '44444444-4444-4444-8444-444444444444',
+      state: 'drilling',
+      drills: [{ type: 'doubling-chain', config: {}, timeLimitSec: 60 }],
+      currentDrillIndex: 0,
+      currentDrill: { type: 'doubling-chain', questions: [{ prompt: '2 x 2', expected: 4 }], timeLimitSec: 60 },
+      currentQuestionIndex: 0,
+      answers: [],
+      drillResults: [],
+      savedAt: expiredAt,
+    }));
+
+    const { result } = renderHook(() => usePostSession());
+    expect(result.current.state).toBe('idle');
+    expect(result.current.runId).toBeNull();
+    expect(localStorage.getItem('post.activeRun')).toBeNull();
   });
 
   it('keeps completed results in the snapshot during next-drill generation (does not drop the run on refresh)', async () => {
@@ -917,7 +944,7 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
 
     // The 'loading' state must NOT have overwritten the stable between-drills
     // snapshot — drill 1's completed result must survive a refresh here.
-    const snap = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    const snap = JSON.parse(localStorage.getItem('post.activeRun'));
     expect(snap.state).toBe('between-drills');
     expect(snap.drillResults).toHaveLength(1);
   });
@@ -943,7 +970,7 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
     expect(result.current.currentDrillIndex).toBe(1);
     expect(result.current.drillError).toBe('provider down');
     expect(result.current.drillResults).toHaveLength(2);
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).drillResults).toHaveLength(2);
+    expect(JSON.parse(localStorage.getItem('post.activeRun')).drillResults).toHaveLength(2);
 
     await act(async () => { await result.current.nextDrill(); }); // retry drill 3
     expect(generatePostDrill).toHaveBeenCalledTimes(4);
@@ -965,13 +992,13 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
     expect(second.result.current.drillStartedAt).toBe(started);
   });
 
-  it('keeps a training run alive when sessionStorage.setItem throws (private mode)', async () => {
-    // Safari private browsing: `sessionStorage` EXISTS, so the old
-    // `typeof sessionStorage === 'undefined'` half-guard passed and the very
+  it('keeps a training run alive when localStorage.setItem throws (private mode)', async () => {
+    // Safari private browsing: `localStorage` EXISTS, so the old
+    // `typeof localStorage === 'undefined'` half-guard passed and the very
     // next setItem threw. That write runs in an effect on every drill-state
     // change, so the throw killed the run mid-session (#5689).
     const store = new Map();
-    vi.stubGlobal('sessionStorage', {
+    vi.stubGlobal('localStorage', {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
       setItem: () => { throw new DOMException('QuotaExceededError', 'QuotaExceededError'); },
       removeItem: (k) => store.delete(k),
@@ -997,7 +1024,7 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
   });
 
   it('restores a training run persisted mid-save for an idempotent retry', () => {
-    sessionStorage.setItem('post.activeRun', JSON.stringify({
+    localStorage.setItem('post.activeRun', JSON.stringify({
       runId: '11111111-1111-4111-8111-111111111111', state: 'saving', isTraining: true,
       drills: [{ type: 'compound-chain' }], currentDrillIndex: 0, currentDrill: null,
       currentQuestionIndex: 0, answers: [],
@@ -1014,7 +1041,7 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
     // `tags` shape and no `conditions` key at all — e.g. a mid-session
     // refresh spanning a deploy. Those values must ride through to the
     // submitted payload's legacy `tags` field, not be silently dropped.
-    sessionStorage.setItem('post.activeRun', JSON.stringify({
+    localStorage.setItem('post.activeRun', JSON.stringify({
       runId: '22222222-2222-4222-8222-222222222222', state: 'complete', isTraining: false,
       drills: [{ type: 'doubling-chain', config: {}, timeLimitSec: 60 }],
       currentDrillIndex: 0, currentDrill: null, currentQuestionIndex: 0, answers: [],
@@ -1037,7 +1064,7 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
   });
 
   it('does NOT resurrect legacy tags for a run resumed from a snapshot that already has conditions', async () => {
-    sessionStorage.setItem('post.activeRun', JSON.stringify({
+    localStorage.setItem('post.activeRun', JSON.stringify({
       runId: '33333333-3333-4333-8333-333333333333', state: 'complete', isTraining: false,
       drills: [{ type: 'doubling-chain', config: {}, timeLimitSec: 60 }],
       currentDrillIndex: 0, currentDrill: null, currentQuestionIndex: 0, answers: [],
@@ -1385,7 +1412,7 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
     const runIdB = result.current.runId;
     expect(result.current.state).toBe('drilling');
     expect(result.current.currentDrill.questions[0].prompt).toBe('9 × 9');
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
       runId: runIdB,
       state: 'drilling',
     });
@@ -1401,7 +1428,7 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
     expect(result.current.drillResults).toEqual([]);
     expect(result.current.savedSession).toBeNull();
     expect(result.current.currentDrill.questions[0].prompt).toBe('9 × 9');
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
       runId: runIdB,
       state: 'drilling',
     });
@@ -1453,7 +1480,7 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
     expect(result.current.drillResults).toEqual([]);
     expect(result.current.savedSession).toBeNull();
     expect(result.current.isTraining).toBe(false);
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
       runId: runIdB,
       state: 'drilling',
     });
@@ -1479,7 +1506,7 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
 
     expect(result.current.state).toBe('drilling');
     expect(result.current.runId).toBe(runIdB);
-    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('post.activeRun'))).toMatchObject({
       runId: runIdB,
       state: 'drilling',
     });
@@ -1489,6 +1516,7 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
 describe('usePostSession — finishEarly()', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     sessionStorage.clear();
   });
 
@@ -1520,7 +1548,7 @@ describe('usePostSession — finishEarly()', () => {
     expect(result.current.state).toBe('complete');
     expect(result.current.sessionScore).toBeGreaterThan(0);
 
-    const snapshot = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    const snapshot = JSON.parse(localStorage.getItem('post.activeRun'));
     expect(snapshot.state).toBe('complete');
     expect(snapshot.runCompletedAt).toBeTruthy();
     expect(snapshot.drillResults).toHaveLength(1);
@@ -1599,12 +1627,78 @@ describe('usePostSession — finishEarly()', () => {
     act(() => { finished = result.current.finishEarly(); });
     expect(finished).toBe(false);
 
-    // drilling (0 completed drills)
+    // drilling (0 answered questions)
     await act(async () => {
       await result.current.startSession({ drills: twoDrills });
     });
     act(() => { finished = result.current.finishEarly(); });
     expect(finished).toBe(false);
     expect(result.current.state).toBe('drilling');
+  });
+
+  it('finalizes drill 1 from answered questions only when called mid-drill for non-benchmark runs', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 3 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '8 × 9', expected: 72 },
+        { prompt: '5 × 5', expected: 25 },
+      ],
+    });
+    submitPostSession.mockResolvedValueOnce({ id: 'partial-drill-1', score: 95, tasks: [{ type: 'multiplication', score: 95 }] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: twoDrills });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.answers).toHaveLength(1);
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.drillResults[0].questions).toHaveLength(1);
+    expect(result.current.drillResults[0].questions[0]).toMatchObject({ prompt: '6 × 7', answered: 42, correct: true });
+    expect(result.current.sessionScore).toBeGreaterThan(0);
+
+    await act(async () => {
+      await result.current.saveSession({});
+    });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(submitPostSession.mock.calls[0][0].tasks[0].questions).toHaveLength(1);
+    expect(localStorage.getItem('post.activeRun')).toBeNull();
+  });
+
+  it('rejects mid-drill finishEarly() for fixed benchmark runs even after answering questions', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '4 × 4', expected: 16 },
+        { prompt: '5 × 5', expected: 25 },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: twoDrills,
+        benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, scorerVersion: 'v1', formId: 'a' },
+      });
+    });
+    act(() => { result.current.submitAnswer('16'); });
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.answers).toHaveLength(1);
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(false);
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.drillResults).toHaveLength(0);
   });
 });
