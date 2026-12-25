@@ -321,6 +321,28 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
 
     expect(screen.getByText(/no longer available/)).toBeInTheDocument();
   });
+
+  it('shows a degraded notice with Retry while keeping built-in avatars and last good records usable', async () => {
+    const onRetryRiggedAvatars = vi.fn();
+    await act(async () => {
+      renderConfig({
+        config: { ...config, avatarStyle: 'svg' },
+        riggedAvatars,
+        riggedAvatarsDegraded: true,
+        riggedAvatarsError: Object.assign(new Error('Rigged avatars unavailable (DATABASE_UNAVAILABLE)'), { degraded: true }),
+        onRetryRiggedAvatars,
+      });
+    });
+
+    const select = screen.getByRole('combobox', { name: 'Default avatar' });
+    const labels = [...select.options].map((option) => option.text);
+    expect(labels).toContain('Digital (SVG)');
+    expect(labels.some((label) => label.includes('Example Dancer'))).toBe(true);
+    const status = screen.getByText(/Custom rigged avatars could not be refreshed/).closest('[role="status"]');
+    expect(status).toBeInTheDocument();
+    fireEvent.click(within(status).getByRole('button', { name: 'Retry' }));
+    expect(onRetryRiggedAvatars).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('persistent mind status', () => {

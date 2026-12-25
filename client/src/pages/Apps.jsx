@@ -1,5 +1,5 @@
 import { openExternalUrl } from '../lib/openExternalUrl.js';
-import { useState, useRef } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
 import { ExternalLink, Gamepad2, RefreshCw, Archive, ArchiveRestore, Trash2, AlertTriangle } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -16,6 +16,7 @@ import { useAppOperation } from '../hooks/useAppOperation';
 import useUrlParams from '../hooks/useUrlParams';
 import {
   getApps,
+  getAppStatuses,
   getAppQualitySummaries,
   launchNativeApp,
   archiveApp,
@@ -33,9 +34,15 @@ const APP_LIST_EVENTS = [...APP_EVENTS, 'processes:changed'];
 const APP_LIST_REQUEST_TIMEOUT_MS = 10_000;
 
 const fetchAppList = async ({ signal }) => {
-  const data = await getApps({ signal, silent: true });
+  const data = await getApps({ view: 'metadata', signal, silent: true });
   if (!Array.isArray(data)) throw new Error('Invalid apps response');
   return data;
+};
+
+const fetchAppStatuses = async ({ signal }) => {
+  const data = await getAppStatuses({ signal, silent: true });
+  if (!Array.isArray(data)) throw new Error('Invalid app status response');
+  return new Map(data.map((entry) => [entry.id, entry]));
 };
 
 const fetchQualitySummaries = async ({ signal }) => {
@@ -65,20 +72,36 @@ export default function Apps() {
 
   const [changesStatus] = useState(createAppStatusFrameFilter);
   const { data, loading, error: loadError, refetch: fetchApps, updateData: setApps } = useSocketResource(fetchAppList, {
+    events: APP_EVENTS,
+    requestTimeoutMs: APP_LIST_REQUEST_TIMEOUT_MS,
+  });
+  const appsRef = useRef([]);
+  const { data: statusByApp, loading: statusLoading, error: statusError, refetch: refetchStatuses } = useSocketResource(fetchAppStatuses, {
     namespace: 'processes',
     events: APP_LIST_EVENTS,
-    matchesEvent: (frame, event) => event !== 'processes:changed' || changesStatus(frame, data),
+    matchesEvent: (frame, event) => event !== 'processes:changed' || changesStatus(frame, appsRef.current),
     requestTimeoutMs: APP_LIST_REQUEST_TIMEOUT_MS,
   });
   const { data: qualityByApp, loading: qualityLoading, error: qualityError, refetch: refetchQuality } = useSocketResource(fetchQualitySummaries, { events: APP_EVENTS });
-  const apps = data ?? [];
+  const apps = useMemo(() => (data ?? []).map((app) => {
+    if (isNonPm2App(app)) return app;
+    if (statusError) return { ...app, overallStatus: 'unknown', degraded: true, pm2Status: {} };
+    const live = statusByApp?.get(app.id);
+    if (live) return { ...app, ...live };
+    if (app.overallStatus) return app;
+    if (statusLoading) return { ...app, overallStatus: 'pending', degraded: false };
+    return { ...app, overallStatus: 'unknown', degraded: true };
+  }), [data, statusByApp, statusLoading, statusError]);
+  appsRef.current = apps;
   const retry = async () => {
     setRetrying(true);
-    await Promise.all([fetchApps(), refetchQuality()]);
+    await Promise.all([fetchApps(), refetchStatuses(), refetchQuality()]);
     setRetrying(false);
   };
 
-  const { operations, restarting, dismiss } = useAppOperation({ onComplete: fetchApps });
+  const { operations, restarting, dismiss } = useAppOperation({
+    onComplete: () => Promise.all([fetchApps(), refetchStatuses()]),
+  });
 
   const handleRemoved = (appId) => {
     setConfirmingDelete(null);
@@ -211,6 +234,23 @@ export default function Apps() {
       />
 
       <div className={`flex-1 min-h-0 overflow-auto p-4 md:p-6 ${operations.length > 0 ? '[--port-sticky-top-offset:8rem] md:[--port-sticky-top-offset:6rem]' : ''}`}>
+        {statusError && !loadError && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
+            <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />
+            <span className="min-w-0 flex-1 text-port-text-muted">Live app status could not be loaded.</span>
+            <button
+              type="button"
+              onClick={() => retry()}
+              disabled={retrying}
+              aria-busy={retrying}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-border px-3 py-1.5 text-xs text-port-text hover:bg-port-border/80 disabled:opacity-50"
+            >
+              <RefreshCw size={14} aria-hidden="true" className={retrying ? 'animate-spin' : ''} />
+              {retrying ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
+
         {qualityError && !loadError && (
           <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
             <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />
@@ -350,7 +390,7 @@ export default function Apps() {
                     {/* Controls */}
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Start/Stop/Restart Button Group - only for PM2 apps */}
-                      <AppLifecycleControls app={app} lifecycle={lifecycle} density="row" onRefresh={fetchApps} />
+                      <AppLifecycleControls app={app} lifecycle={lifecycle} density="row" onRefresh={refetchStatuses} />
 
                       {/* Launch buttons grouped together */}
                       {((!app.lifecycle && app.nativeLaunch) || (app.overallStatus === 'online' && (primaryLaunchUrl || launchUrls.dev))) && (

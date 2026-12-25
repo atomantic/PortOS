@@ -82,6 +82,14 @@ describe('GeneralTab unsaved changes', () => {
     );
   });
 
+  it('gives Latitude and Longitude fields enough width so labels stay on one line', async () => {
+    await renderTab();
+    const latField = screen.getByLabelText('Latitude (-90 to 90)').closest('div');
+    const lonField = screen.getByLabelText('Longitude (-180 to 180)').closest('div');
+    expect(latField).toHaveClass('sm:max-w-[13rem]');
+    expect(lonField).toHaveClass('sm:max-w-[13rem]');
+  });
+
   it('shows a retry state after a failed load and never exposes blank editable settings', async () => {
     getSettings.mockRejectedValueOnce(new Error('settings offline'));
     render(<RouterProvider router={createMemoryRouter([

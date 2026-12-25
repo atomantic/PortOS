@@ -8,7 +8,8 @@
  * offering or playing a rigged-record avatar (CoS avatar selector, CoS playback).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import useMounted from './useMounted';
 import { getRiggedAvatars } from '../services/apiRigging.js';
 
 // Avatar capabilities for rigged + animated records (#5894). A retargeted character carries only the clips its ONE retarget produced while every CoS state wants its own motion; the server reports per-state coverage
@@ -80,34 +81,57 @@ export function coverageSummary(coverage) {
 
 /**
  * The install's verified animated records for the avatar selectors. Fetches
- * once on mount; `refresh` re-reads (e.g. after a retarget completes
- * elsewhere). Failures resolve to an empty list with `error` set — the
- * selectors render their built-in styles regardless, so a rigging-lane outage
- * must never take down the CoS config screen.
- * @returns {{records: object[], loading: boolean, error: Error|null, refresh: Function}}
+ * once when `enabled` is true; `refresh` re-reads (e.g. after a retarget completes
+ * elsewhere). Failures and HTTP 200 `{ degraded: true }` responses preserve the
+ * last good records (default `[]`) while setting `degraded`/`error` so callers
+ * can surface a retry affordance and keep built-in avatar styles usable.
+ * @param {{enabled?: boolean}} [options]
+ * @returns {{records: object[], loading: boolean, degraded: boolean, error: Error|null, refresh: Function}}
  */
-export function useAvatarCapabilities() {
+export function useAvatarCapabilities({ enabled = true } = {}) {
+  const mountedRef = useMounted();
+  const seqRef = useRef(0);
   const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(enabled));
+  const [degraded, setDegraded] = useState(false);
   const [error, setError] = useState(null);
 
   const refresh = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
-    setError(null);
     try {
       const data = await getRiggedAvatars({ silent: true });
+      if (!mountedRef.current || seq !== seqRef.current) return;
+      if (data?.degraded) {
+        const reason = typeof data.reason === 'string' && data.reason ? data.reason : 'DATABASE_UNAVAILABLE';
+        const degradedError = new Error(`Rigged avatars unavailable (${reason})`);
+        degradedError.degraded = true;
+        degradedError.reason = reason;
+        setDegraded(true);
+        setError(degradedError);
+        return;
+      }
       setRecords(Array.isArray(data?.records) ? data.records : []);
+      setDegraded(false);
+      setError(null);
     } catch (err) {
-      setRecords([]);
+      if (!mountedRef.current || seq !== seqRef.current) return;
+      setDegraded(false);
       setError(err);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [mountedRef]);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     refresh();
-  }, [refresh]);
+  }, [enabled, refresh]);
 
-  return { records, loading, error, refresh };
+  return { records, loading, degraded, error, refresh };
 }

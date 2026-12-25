@@ -60,7 +60,8 @@ vi.mock('../components/cos/CosAgentPanel', () => ({
   default: () => null,
   CosStatusPlaceholder: () => null,
 }));
-vi.mock('../hooks/useAvatarCapabilities', () => ({
+vi.mock('../hooks/useAvatarCapabilities', async (importOriginal) => ({
+  ...(await importOriginal()),
   useAvatarCapabilities: () => ({ records: [] }),
 }));
 

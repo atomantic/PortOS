@@ -128,11 +128,36 @@ const riggedAvatarEntry = (record) => {
   };
 };
 
+const DB_UNAVAILABLE_CODES = new Set([
+  'DATABASE_UNAVAILABLE',
+  'DATABASE_MAINTENANCE',
+  'DATABASE_RESTORE_RECOVERY',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+]);
+
+const isDatabaseUnavailableError = (err) =>
+  DB_UNAVAILABLE_CODES.has(err?.code)
+  || (err?.status === 503 && typeof err?.code === 'string' && err.code.startsWith('DATABASE_'));
+
 // The animated records the avatar selectors may offer. Read-only: a DB list
 // filtered to verified retargets, each carrying its coverage — an empty list
 // (no records, none animated yet) is the normal fresh-install answer, not an error.
+// When PostgreSQL is unreachable, degrade cleanly to an empty list rather than
+// failing startup with HTTP 503 so built-in avatars remain usable.
 router.get('/rigged', asyncHandler(async (_req, res) => {
-  const records = await listModels();
+  let records;
+  try {
+    records = await listModels();
+  } catch (err) {
+    if (isDatabaseUnavailableError(err)) {
+      console.log(`⚠️ Rigged avatars degraded — database unavailable (${err.code || err.message})`);
+      return res.json({ records: [], degraded: true, reason: err.code || 'DATABASE_UNAVAILABLE' });
+    }
+    throw err;
+  }
   const ready = records.filter(isAnimatedRecordReady).map(riggedAvatarEntry).filter((entry) => entry.variant);
   res.json({ records: ready });
 }));

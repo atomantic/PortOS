@@ -54,6 +54,54 @@ export function deriveAppPorts(app, processes) {
 // to `unknown` within seconds instead of stalling the page for 15s.
 export const INTERACTIVE_PM2_READ_TIMEOUT_MS = 3_500;
 
+async function enrichAppStaticMetadata(app) {
+  if (usesAppLifecycle(app)) {
+    return {
+      ...app,
+      ...deriveAppPorts(app, []),
+      hasDeployScript: hasDeployScript(app),
+      xcodeScripts: checkScripts(app),
+    };
+  }
+  if (!usesAppPm2(app)) {
+    return {
+      ...app,
+      pm2Status: {},
+      overallStatus: 'n/a',
+      hasDeployScript: hasDeployScript(app),
+      xcodeScripts: checkScripts(app),
+    };
+  }
+
+  let processes = app.processes;
+  if ((!processes || processes.length === 0) && await pathExists(app.repoPath)) {
+    const parsed = await parseEcosystemFromPath(app.repoPath).catch(() => ({ processes: [] }));
+    processes = parsed.processes;
+  }
+  const { uiPort, apiPort, devUiPort } = deriveAppPorts(app, processes);
+
+  return {
+    ...app,
+    processes,
+    uiPort,
+    devUiPort,
+    apiPort,
+    hasDeployScript: hasDeployScript(app),
+    xcodeScripts: checkScripts(app),
+  };
+}
+
+/**
+ * Enrich a list of app records with static metadata (backfilled processes,
+ * derived ports, deploy/Xcode script flags) without waiting on live PM2 or
+ * lifecycle RPC calls. Non-PM2 apps still receive `overallStatus: 'n/a'`;
+ * PM2 and lifecycle apps omit `overallStatus` so the client can render cards
+ * immediately and hydrate live status via `GET /api/apps/status`.
+ */
+export async function enrichAppsMetadata(apps) {
+  return Promise.all(apps.map(enrichAppStaticMetadata));
+}
+
 /**
  * Enrich a list of app records with live PM2 status, backfilled processes, and
  * derived ports. Reads PM2 once per unique `pm2Home`.

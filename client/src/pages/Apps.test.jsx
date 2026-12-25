@@ -31,6 +31,7 @@ vi.mock('../services/apiCore.js', () => ({
 }));
 vi.mock('../services/apiApps.js', () => ({
   getApps: vi.fn(() => Promise.resolve(APPS)),
+  getAppStatuses: vi.fn(() => Promise.resolve([])),
   getAppQualitySummaries: vi.fn(() => Promise.resolve([])),
   getAppRemovalPreview: vi.fn().mockResolvedValue({ remainingCount: 0, inventoryUnavailable: false }),
   deleteApp: vi.fn(() => Promise.resolve({})),
@@ -49,7 +50,7 @@ vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 
-import { getApps, getAppRemovalPreview, deleteApp, archiveApp, getAppQualitySummaries, startApp, stopApp, unarchiveApp } from '../services/apiApps.js';
+import { getApps, getAppStatuses, getAppRemovalPreview, deleteApp, archiveApp, getAppQualitySummaries, startApp, stopApp, unarchiveApp } from '../services/apiApps.js';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 import Apps from './Apps';
@@ -67,11 +68,13 @@ const openRowMenu = async (user) => {
 };
 
 describe('Apps live PM2 status', () => {
-  const app = { ...APPS[0], pm2Home: '/srv/example-pm2', uiPort: 4000, devUiPort: 4001 };
+  const { overallStatus: _omitStatus, ...appMetadata } = APPS[0];
+  const app = { ...appMetadata, pm2Home: '/srv/example-pm2', uiPort: 4000, devUiPort: 4001 };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    getApps.mockResolvedValue([{ ...app, overallStatus: 'stopped' }]);
+    getApps.mockResolvedValue([app]);
+    getAppStatuses.mockResolvedValue([{ id: app.id, overallStatus: 'stopped', pm2Status: {}, degraded: false }]);
   });
 
   const emitProcesses = async (processes, appIds = [app.id]) => {
@@ -85,7 +88,7 @@ describe('Apps live PM2 status', () => {
     expect(screen.getByRole('status', { name: 'Status: Stopped' })).toBeInTheDocument();
 
     const update = async (status, overallStatus, label) => {
-      getApps.mockResolvedValue([{ ...app, overallStatus }]);
+      getAppStatuses.mockResolvedValue([{ id: app.id, overallStatus, pm2Status: {}, degraded: false }]);
       await emitProcesses([{ name: 'example-server', status }]);
       expect(await screen.findByRole('status', { name: `Status: ${label}` })).toBeInTheDocument();
     };
@@ -108,20 +111,21 @@ describe('Apps live PM2 status', () => {
     await update('errored', 'error', 'Error');
     expectStopped();
     expect(getAppQualitySummaries).toHaveBeenCalledTimes(1);
+    expect(getApps).toHaveBeenCalledTimes(1);
   });
 
   it('ignores other PM2 homes and telemetry, but reconciles a failed home read', async () => {
     await renderApps();
     const process = { name: 'example-server', status: 'stopped' };
     await emitProcesses([process]);
-    expect(getApps).toHaveBeenCalledTimes(2);
+    expect(getAppStatuses).toHaveBeenCalledTimes(2);
 
     await emitProcesses([{ ...process, cpu: 20 }]);
     await emitProcesses([process, { name: 'unmanaged', status: 'online' }]);
     await emitProcesses([{ ...process, status: 'online' }], ['other-app']);
-    expect(getApps).toHaveBeenCalledTimes(2);
+    expect(getAppStatuses).toHaveBeenCalledTimes(2);
 
-    getApps.mockResolvedValue([{ ...app, overallStatus: 'unknown', degraded: true }]);
+    getAppStatuses.mockResolvedValue([{ id: app.id, overallStatus: 'unknown', pm2Status: {}, degraded: true }]);
     await emitProcesses(null);
     expect(await screen.findByRole('status', { name: 'Status: Unknown' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeInTheDocument();
@@ -132,6 +136,7 @@ describe('Apps row action hierarchy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getApps.mockResolvedValue(APPS);
+    getAppStatuses.mockResolvedValue([]);
   });
 
   it('keeps Archive and PortOS removal out of the resting row, leaving Manage as the visible action', async () => {
@@ -311,6 +316,8 @@ describe('Apps row action hierarchy', () => {
 describe('Apps collection load states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getApps.mockResolvedValue(APPS);
+    getAppStatuses.mockResolvedValue([]);
   });
 
   it('distinguishes an unavailable collection from empty and retries in place', async () => {
@@ -326,7 +333,97 @@ describe('Apps collection load states', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByRole('link', { name: 'Example App' });
-    expect(getApps).toHaveBeenLastCalledWith({ signal: expect.any(AbortSignal), silent: true });
+    expect(getApps).toHaveBeenLastCalledWith({ view: 'metadata', signal: expect.any(AbortSignal), silent: true });
+  });
+
+  it('renders registered app cards immediately while live PM2 status is pending, then hydrates on resolve', async () => {
+    const { overallStatus: _omit, ...metaApp } = APPS[0];
+    let resolveStatus;
+    getApps.mockResolvedValueOnce([metaApp]);
+    getAppStatuses.mockReturnValueOnce(new Promise((resolve) => { resolveStatus = resolve; }));
+
+    render(<MemoryRouter><Apps /></MemoryRouter>);
+    await screen.findByRole('link', { name: 'Example App' });
+
+    expect(screen.queryByLabelText('Loading apps')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Manage Example App' })).toHaveAttribute('href', '/apps/app-alpha/overview');
+    expect(screen.getByRole('status', { name: 'Status: Checking…' })).toBeInTheDocument();
+    const checkingButton = screen.getByRole('button', { name: 'Checking Example App status' });
+    expect(checkingButton).toBeDisabled();
+    expect(checkingButton).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      resolveStatus([{ id: 'app-alpha', overallStatus: 'online', pm2Status: {}, degraded: false }]);
+    });
+
+    expect(screen.getByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop Example App' })).toBeEnabled();
+  });
+
+  it('degrades rows to Unknown with an inline Retry banner when live app status fails', async () => {
+    const user = userEvent.setup();
+    const { overallStatus: _omit, ...metaApp } = APPS[0];
+    getApps.mockResolvedValueOnce([metaApp]);
+    getAppStatuses
+      .mockRejectedValueOnce(new Error('Request timed out — try again'))
+      .mockResolvedValueOnce([{ id: 'app-alpha', overallStatus: 'online', pm2Status: {}, degraded: false }]);
+
+    render(<MemoryRouter><Apps /></MemoryRouter>);
+    await screen.findByRole('link', { name: 'Example App' });
+
+    expect(await screen.findByRole('status', { name: 'Status: Unknown' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeEnabled();
+    expect(screen.getByText('Live app status could not be loaded.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    expect(screen.queryByText('Live app status could not be loaded.')).toBeNull();
+  });
+
+  it('marks prior status unknown and disables PM2 actions on failed refresh, then recovers on retry', async () => {
+    const user = userEvent.setup();
+    const { overallStatus: _omit, ...metaApp } = APPS[0];
+    getApps.mockResolvedValue([metaApp]);
+    getAppStatuses
+      .mockResolvedValueOnce([{
+        id: 'app-alpha',
+        overallStatus: 'online',
+        pm2Status: { 'example-server': { status: 'online' } },
+        degraded: false,
+      }])
+      .mockRejectedValueOnce(new Error('Request timed out — try again'))
+      .mockResolvedValueOnce([{
+        id: 'app-alpha',
+        overallStatus: 'stopped',
+        pm2Status: { 'example-server': { status: 'stopped' } },
+        degraded: false,
+      }]);
+
+    render(<MemoryRouter><Apps /></MemoryRouter>);
+    expect(await screen.findByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop Example App' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Restart Example App' })).toBeEnabled();
+
+    // Trigger a live status refresh that fails (e.g., via apps:changed socket event).
+    const appsChangedHandlers = socket.on.mock.calls
+      .filter(([event]) => event === 'apps:changed')
+      .map(([, handler]) => handler);
+    await act(async () => {
+      appsChangedHandlers.forEach((handler) => handler());
+    });
+
+    expect(await screen.findByRole('status', { name: 'Status: Unknown' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop Example App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart Example App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start Example App' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeEnabled();
+    expect(screen.getByText('Live app status could not be loaded.')).toBeInTheDocument();
+
+    // Recover via inline Retry.
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('status', { name: 'Status: Stopped' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Example App' })).toBeEnabled();
+    expect(screen.queryByText('Live app status could not be loaded.')).toBeNull();
   });
 
   it('renders the app controls before quality summaries resolve', async () => {

@@ -385,6 +385,11 @@ describe('FirstRunCard essential setup checklist', () => {
 
     const setPasswordLink = screen.getByRole('link', { name: 'Set password' });
     expect(setPasswordLink).toHaveAttribute('href', '/settings/security');
+    expect(setPasswordLink).toHaveClass('whitespace-nowrap', 'shrink-0');
+    const checklistGrid = setPasswordLink.closest('div').parentElement;
+    expect(checklistGrid).toHaveClass('grid', 'grid-cols-1', 'sm:grid-cols-3');
+    expect(screen.getByRole('link', { name: 'Connect provider' })).toHaveClass('whitespace-nowrap', 'shrink-0');
+    expect(screen.getByRole('link', { name: 'Configure' })).toHaveClass('whitespace-nowrap', 'shrink-0');
     fireEvent.click(setPasswordLink);
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/settings/security');

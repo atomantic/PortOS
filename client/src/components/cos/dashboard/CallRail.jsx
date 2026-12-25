@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import '../../voice/satphone.css';
 import { Link } from '../../../lib/router/index.js';
-import { ChevronRight, PhoneOff, Radio, Settings2 } from '../../icons';
+import { ChevronRight, PanelLeftClose, PhoneOff, Radio, Settings2 } from '../../icons';
 import Pill from '../../ui/Pill';
 import AvatarPortrait from '../../voice/AvatarPortrait';
 import { activeChannelOf, useAvatarLibrary } from '../../voice/useAvatarLibrary';
@@ -45,7 +45,7 @@ function StandbyPortrait({ channel, dimmed }) {
  * docks here too. Hang up (here or on the handset) ends the call; leaving the
  * dashboard keeps it live in the floating handset, and coming back docks it here.
  */
-export default function CallRail() {
+export default function CallRail({ desktopCollapsed = false, onToggleDesktop, desktopToggleRef } = {}) {
   const enabled = useVoiceEnabled();
   // A call that carried on while the user was on another page docks again here.
   const callLive = useVoiceCallLive();
@@ -64,76 +64,98 @@ export default function CallRail() {
   }, []);
   const hangUp = () => window.dispatchEvent(new Event(END_CALL_EVENT));
   const docked = enabled && onCall;
+  // When the desktop rail collapses, release the dock host without ending the
+  // call so VoiceWidget floats the live handset instead of portaling into a
+  // hidden <aside>. Expanding re-mounts DockedConsole and re-docks the call.
+  const hostDocked = docked && !desktopCollapsed;
   const live = enabled && callLive;
   const { data: library } = useAvatarLibrary(enabled && !docked);
   const channel = activeChannelOf(library);
 
   return (
-    <aside
-      aria-labelledby="cos-call-rail-title"
-      className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
-        docked ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'max-h-[40vh] overflow-y-auto cos-wide:max-h-none'
-      }`}
-    >
-      <header className="flex min-h-11 shrink-0 items-center gap-2">
-        <Radio size={16} aria-hidden="true" className="shrink-0 text-port-accent" />
-        <h2 id="cos-call-rail-title" className="text-sm font-semibold text-port-text">Call</h2>
-        <Pill tone={live ? 'success' : enabled ? 'accent' : 'muted'} size="xs" className="shrink-0">
-          {live ? 'Live' : enabled ? 'Standby' : 'Voice off'}
-        </Pill>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {docked && (
+    <div className={desktopCollapsed ? 'min-w-0 cos-wide:overflow-hidden' : 'min-w-0 cos-wide:h-full'}>
+      <aside
+        aria-labelledby="cos-call-rail-title"
+        className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
+          desktopCollapsed ? 'cos-wide:hidden' : ''
+        } ${
+          docked ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'max-h-[40vh] overflow-y-auto cos-wide:max-h-none'
+        }`}
+      >
+        <header className="flex min-h-11 shrink-0 items-center gap-2">
+          <Radio size={16} aria-hidden="true" className="shrink-0 text-port-accent" />
+          <h2 id="cos-call-rail-title" className="text-sm font-semibold text-port-text">Call</h2>
+          <Pill tone={live ? 'success' : enabled ? 'accent' : 'muted'} size="xs" className="shrink-0">
+            {live ? 'Live' : enabled ? 'Standby' : 'Voice off'}
+          </Pill>
+          {onToggleDesktop && !desktopCollapsed && (
             <button
+              ref={desktopToggleRef}
               type="button"
-              onClick={hangUp}
-              className="inline-flex min-h-9 items-center gap-1 rounded-md border border-port-error/40 px-2 text-xs text-port-error transition-colors hover:bg-port-error/10 pointer-coarse:min-h-11"
+              onClick={onToggleDesktop}
+              aria-label="Collapse Call rail"
+              title="Collapse Call rail"
+              className="hidden cos-wide:inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-text"
             >
-              <PhoneOff size={13} aria-hidden="true" />
-              Hang up
+              <PanelLeftClose size={15} aria-hidden="true" />
             </button>
           )}
-          <Link
-            to="/voice/call"
-            className="inline-flex min-h-9 items-center gap-0.5 rounded-md px-2 text-xs text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-accent pointer-coarse:min-h-11"
-          >
-            Station
-            <ChevronRight size={12} aria-hidden="true" />
-          </Link>
-        </div>
-      </header>
-
-      {docked ? <DockedConsole /> : (
-        <div className="flex items-start gap-3 cos-wide:flex-col">
-          <StandbyPortrait channel={channel} dimmed={!enabled} />
-          <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">
-            {enabled ? (
-              <>
-                <p className="text-sm text-port-text">Talk to your Chief of Staff about the queue and agents on this screen.</p>
-                <p className="text-xs text-port-text-muted [@media(max-height:500px)]:hidden">Starting the call loads the voice model and the avatar video on this machine.</p>
-                <button
-                  type="button"
-                  onClick={() => setOnCall(true)}
-                  className="port-btn port-btn-tint min-h-11 gap-2 rounded-lg px-4 text-sm font-medium cos-wide:w-full"
-                >
-                  <Radio size={16} aria-hidden="true" />
-                  Start call
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-port-text">Voice is off on this instance.</p>
-                <Link
-                  to="/voice/call"
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-port-border px-4 text-sm text-port-text transition-colors hover:border-port-accent hover:text-port-accent cos-wide:w-full"
-                >
-                  <Settings2 size={16} aria-hidden="true" />
-                  Set up voice
-                </Link>
-              </>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {docked && (
+              <button
+                type="button"
+                onClick={hangUp}
+                className="inline-flex min-h-9 items-center gap-1 rounded-md border border-port-error/40 px-2 text-xs text-port-error transition-colors hover:bg-port-error/10 pointer-coarse:min-h-11"
+              >
+                <PhoneOff size={13} aria-hidden="true" />
+                Hang up
+              </button>
             )}
+            <Link
+              to="/voice/call"
+              className="inline-flex min-h-9 items-center gap-0.5 rounded-md px-2 text-xs text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-accent pointer-coarse:min-h-11"
+            >
+              Station
+              <ChevronRight size={12} aria-hidden="true" />
+            </Link>
           </div>
-        </div>
-      )}
-    </aside>
+        </header>
+
+        {hostDocked ? <DockedConsole /> : docked ? (
+          <p className="text-xs text-port-text-muted">Call is active in the floating controls. Expand the rail to dock it here.</p>
+        ) : (
+          <div className="flex items-start gap-3 cos-wide:flex-col">
+            <StandbyPortrait channel={channel} dimmed={!enabled} />
+            <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">
+              {enabled ? (
+                <>
+                  <p className="text-sm text-port-text">Talk to your Chief of Staff about the queue and agents on this screen.</p>
+                  <p className="text-xs text-port-text-muted [@media(max-height:500px)]:hidden">Starting the call loads the voice model and the avatar video on this machine.</p>
+                  <button
+                    type="button"
+                    onClick={() => setOnCall(true)}
+                    className="port-btn port-btn-tint min-h-11 gap-2 rounded-lg px-4 text-sm font-medium cos-wide:w-full"
+                  >
+                    <Radio size={16} aria-hidden="true" />
+                    Start call
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-port-text">Voice is off on this instance.</p>
+                  <Link
+                    to="/voice/call"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-port-border px-4 text-sm text-port-text transition-colors hover:border-port-accent hover:text-port-accent cos-wide:w-full"
+                  >
+                    <Settings2 size={16} aria-hidden="true" />
+                    Set up voice
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </aside>
+    </div>
   );
 }

@@ -64,7 +64,7 @@ const ACTIONS = {
  * `lifecycle` is the object returned by useAppLifecycleActions. `onRefresh`
  * re-reads the app when its PM2 status could not be read.
  */
-export default function AppLifecycleControls({ app, lifecycle, density = 'row', onRefresh }) {
+export default function AppLifecycleControls({ app, lifecycle, density = 'row', onRefresh, statusPending = false }) {
   if (isNonPm2App(app)) return null;
   const d = DENSITIES[density];
   const pending = lifecycle.pendingFor(app.id);
@@ -95,7 +95,20 @@ export default function AppLifecycleControls({ app, lifecycle, density = 'row', 
   };
 
   let buttons;
-  if (app.overallStatus === 'online') {
+  if (statusPending || app.overallStatus === 'pending') {
+    buttons = (
+      <button
+        type="button"
+        disabled
+        aria-busy="true"
+        className={`${d.button} bg-port-border/50 text-port-text-muted`}
+        aria-label={`Checking ${app.name} status`}
+      >
+        {d.icons && <RefreshCw size={14} aria-hidden="true" className="animate-spin" />}
+        {d.icons ? <span className="text-xs">Checking…</span> : '…'}
+      </button>
+    );
+  } else if (app.overallStatus === 'online') {
     buttons = d.order.map((action, i) => renderButton(action, { joined: i > 0 }));
   } else if (app.degraded) {
     // PM2 read failed, so status is genuinely unknown: don't offer a misleading

@@ -27,7 +27,8 @@ vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } })
 
 import useCosPageData from './useCosPageData';
 import { getApps } from '../../services/apiApps.js';
-import { getCosActionableInsights, getCosStatus, getCosTasks, getCosAgents } from '../../services/apiAgents.js';
+import { getProviders } from '../../services/apiProviders.js';
+import { getCosActionableInsights, getCosHealth, getCosLearningSummary, getCosStatus, getCosTasks, getCosAgents } from '../../services/apiAgents.js';
 
 describe('useCosPageData agent output buffers', () => {
   beforeEach(() => socket.reset());
@@ -113,7 +114,7 @@ it('re-reads cached-health insights when the visible Chief of Staff queue receiv
   getCosActionableInsights.mockResolvedValueOnce({ insights });
   act(() => socket.receive('cos:insights:changed', {}));
   await waitFor(() => expect(result.current.insights).toEqual(insights));
-  expect(getCosActionableInsights).toHaveBeenLastCalledWith({ cachedHealth: true, silent: true });
+  expect(getCosActionableInsights).toHaveBeenLastCalledWith({ cachedHealth: true, silent: true, signal: expect.any(AbortSignal) });
   unmount();
 });
 
@@ -162,5 +163,97 @@ describe('useCosPageData header pending count', () => {
     act(() => result.current.handleUserTaskAdded(task('fresh', 'pending')));
     expect(result.current.tasks.user.grouped.pending.map(t => t.id)).toEqual(['fresh']);
     expect(result.current.tasks.user.grouped.in_progress.map(t => t.id)).toEqual(['spawning']);
+  });
+});
+
+describe('useCosPageData decoupled actionable insights', () => {
+  beforeEach(() => socket.reset());
+  afterEach(() => vi.useRealTimers());
+
+  it('commits actionable insights immediately without waiting for health, providers, apps, or learning reads', async () => {
+    const never = () => new Promise(() => {});
+    getCosHealth.mockImplementationOnce(never);
+    getProviders.mockImplementationOnce(never);
+    getApps.mockImplementationOnce(never);
+    getCosLearningSummary.mockImplementationOnce(never);
+    getCosActionableInsights.mockResolvedValueOnce({ insights: [] });
+
+    const { result, unmount } = renderHook(() => useCosPageData({ activeTab: 'dashboard', selectedTask: null }));
+    await waitFor(() => expect(result.current.insights).toEqual([]));
+    expect(result.current.insightsFailed).toBe(false);
+    unmount();
+  });
+
+  it('marks insightsFailed after 1.8s when slow without discarding a delayed successful response', async () => {
+    vi.useFakeTimers();
+    let resolveInsights;
+    let receivedSignal;
+    getCosActionableInsights.mockImplementationOnce(({ signal }) => {
+      receivedSignal = signal;
+      return new Promise((resolve) => { resolveInsights = resolve; });
+    });
+
+    const { result, unmount } = renderHook(() => useCosPageData({ activeTab: 'dashboard', selectedTask: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1900);
+    });
+    expect(receivedSignal).toBeInstanceOf(AbortSignal);
+    expect(receivedSignal.aborted).toBe(false);
+    expect(result.current.insights).toBeNull();
+    expect(result.current.insightsFailed).toBe(true);
+
+    const delayed = [{ type: 'learning', priority: 'medium', title: 'Delayed insight' }];
+    await act(async () => {
+      resolveInsights({ insights: delayed });
+    });
+    expect(result.current.insights).toEqual(delayed);
+    expect(result.current.insightsFailed).toBe(false);
+    unmount();
+  });
+
+  it('aborts the prior insights request on a superseding retry and ignores its late reply', async () => {
+    vi.useFakeTimers();
+    let resolveFirst;
+    let firstSignal;
+    let resolveSecond;
+    let secondSignal;
+    getCosActionableInsights
+      .mockImplementationOnce(({ signal }) => {
+        firstSignal = signal;
+        return new Promise((resolve) => { resolveFirst = resolve; });
+      })
+      .mockImplementationOnce(({ signal }) => {
+        secondSignal = signal;
+        return new Promise((resolve) => { resolveSecond = resolve; });
+      });
+
+    const { result, unmount } = renderHook(() => useCosPageData({ activeTab: 'dashboard', selectedTask: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1900);
+    });
+    expect(firstSignal.aborted).toBe(false);
+    expect(result.current.insightsFailed).toBe(true);
+
+    await act(async () => {
+      result.current.fetchQueue();
+    });
+    expect(firstSignal.aborted).toBe(true);
+    expect(secondSignal).toBeInstanceOf(AbortSignal);
+    expect(secondSignal.aborted).toBe(false);
+    expect(result.current.insightsFailed).toBe(false);
+
+    // Late resolution from the superseded first request must be ignored.
+    await act(async () => {
+      resolveFirst({ insights: [{ type: 'stale', title: 'Stale insight' }] });
+    });
+    expect(result.current.insights).toBeNull();
+
+    const fresh = [{ type: 'approval', priority: 'high', title: 'Fresh insight' }];
+    await act(async () => {
+      resolveSecond({ insights: fresh });
+    });
+    expect(result.current.insights).toEqual(fresh);
+    expect(result.current.insightsFailed).toBe(false);
+    unmount();
   });
 });
