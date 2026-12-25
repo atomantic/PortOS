@@ -153,7 +153,8 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.route(/\/data\/videos\/(picked|latest)\.mp4$/, (route) => fulfillMedia(route, clipFixture, 'video/mp4'));
       const song = songFixture();
       await page.route('**/data/music/fixture.wav', (route) => fulfillMedia(route, song, 'audio/wav'));
-      await page.goto(`${fixture.origin}shot-editor-test?width=1100&drawer=1&compare=1`);
+      // The Compare takes button gates readiness. Preview media can keep the load event pending.
+      await page.goto(`${fixture.origin}shot-editor-test?width=1100&drawer=1&compare=1`, { waitUntil: 'domcontentloaded' });
       const compare = page.getByRole('button', { name: 'Compare takes', exact: true });
       await compare.click();
       const viewer = page.getByRole('dialog', { name: 'Compare takes', exact: true });
@@ -241,7 +242,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await viewer.waitFor({ state: 'hidden' });
       expect(await page.evaluate(() => window.takeSelections || [])).toEqual([]);
       expect(await page.evaluate(() => window.videoRequests || [])).toEqual([]);
-      await page.reload();
+      await page.reload({ waitUntil: 'domcontentloaded' });
 
       await page.setViewportSize({ width: 1100, height: 900 });
       await compare.click();
