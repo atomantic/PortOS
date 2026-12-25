@@ -10,7 +10,6 @@ import {
   createEmptyIndex,
   serializeIndex,
   deserializeIndex,
-  getIndexStats,
   STOP_WORDS
 } from './bm25.js';
 
@@ -477,22 +476,6 @@ describe('BM25 Algorithm', () => {
       expect(restored.docIds.has('__proto__')).toBe(false);
       expect(restored.terms['constructor']).toBeUndefined();
       expect(restored.terms['alpha'].docFreq).toBe(1);
-    });
-  });
-
-  describe('getIndexStats', () => {
-    it('should return correct statistics', () => {
-      const docs = [
-        { id: 'doc1', text: 'hello world test' },
-        { id: 'doc2', text: 'another test document' },
-        { id: 'doc3', text: 'third document here' }
-      ];
-      const index = buildInvertedIndex(docs);
-      const stats = getIndexStats(index);
-
-      expect(stats.totalDocuments).toBe(3);
-      expect(stats.totalTerms).toBeGreaterThan(0);
-      expect(stats.avgDocumentLength).toBeGreaterThan(0);
     });
   });
 

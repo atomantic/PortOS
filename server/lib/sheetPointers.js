@@ -2,8 +2,7 @@
  *  Browser-safe persisted reference-sheet layout shared by canon consumers.
  *
  * Browser-safe persisted character-sheet layout: `LEGACY_SHEET_VARIANT_ID`, `readSheetPointer`,
- * `listSheetPointers`, identity-preserving `applySheetPointerToCharacter`, and default-variant browser
- * adapter `applySheetPointer`.
+ * `listSheetPointers`, and identity-preserving `applySheetPointerToCharacter`.
  */
 import { isPlainObject } from './objects.js';
 
@@ -61,8 +60,3 @@ export function applySheetPointerToCharacter(character, variant, filename) {
   const { [variant]: _dropped, ...rest } = existing;
   return { ...character, referenceSheets: rest };
 }
-
-/** Browser writes historically default an omitted variant to standard. */
-export const applySheetPointer = (character, variant, filename) => (
-  applySheetPointerToCharacter(character, variant || LEGACY_SHEET_VARIANT_ID, filename)
-);

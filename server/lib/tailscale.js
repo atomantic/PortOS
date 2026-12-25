@@ -1,6 +1,6 @@
 /**
  * Locate the Tailscale CLI binary, flag the sandboxed macOS App-bundle build, and return a normalized
- * backend/MagicDNS/peer snapshot (`getTailscaleStatus` / `isTailscaleUp`).
+ * backend/MagicDNS/peer snapshot (`getTailscaleStatus`).
  */
 
 import { existsSync } from 'node:fs';
@@ -164,15 +164,6 @@ export async function getTailscaleStatus({ force = false } = {}) {
   );
   statusInFlight = tracked;
   return tracked;
-}
-
-/**
- * Convenience boolean: true only when Tailscale is installed AND connected to
- * the tailnet (BackendState === 'Running').
- */
-export async function isTailscaleUp() {
-  const { running } = await getTailscaleStatus();
-  return running;
 }
 
 export function hasOnlySandboxedTailscale() {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  fitLogisticRegression, fitStandardizer, fitTemperature, LOGISTIC_HEAD_TRAINING, logitsOf, predictLogisticHead, softmax, standardize,
+  fitStandardizer, fitTemperature, LOGISTIC_HEAD_TRAINING, logisticRegressionSteps, logitsOf, predictLogisticHead, softmax, standardize,
 } from './logisticHead.js';
 
 // Two separable clusters and a minority third, in three dimensions.
@@ -13,8 +13,10 @@ const rows = [
 const train = () => {
   const standardizer = fitStandardizer(rows.map((row) => row.vector));
   const features = rows.map((row) => standardize(standardizer, row.vector));
-  const fitted = fitLogisticRegression({ features, labels: rows.map((row) => row.label), classes: 3, ...LOGISTIC_HEAD_TRAINING });
-  return { standardizer, features, ...fitted };
+  const steps = logisticRegressionSteps({ features, labels: rows.map((row) => row.label), classes: 3, ...LOGISTIC_HEAD_TRAINING });
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return { standardizer, features, ...next.value };
 };
 
 describe('logistic head', () => {

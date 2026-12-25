@@ -5,7 +5,6 @@ import {
   soundex,
   levenshtein,
   analyzeNamePair,
-  nameSimilaritySignals,
   firstLetterHistogram,
   findFirstLetterClusters,
 } from './nameSimilarity.js';
@@ -70,19 +69,19 @@ describe('levenshtein', () => {
   });
 });
 
-describe('nameSimilaritySignals', () => {
+describe('analyzeNamePair signals', () => {
   it('detects each signal type', () => {
-    expect(nameSimilaritySignals('Sam', 'Sid')).toContain('same first letter');
-    expect(nameSimilaritySignals('Sam', 'Tom', { vowelSkeletonCollision: false })).toContain('same length');
-    expect(nameSimilaritySignals('Blake', 'Jane')).toContain('same vowel pattern');
-    expect(nameSimilaritySignals('Marcus', 'Marvin')).toContain('same opening'); // "mar"
-    expect(nameSimilaritySignals('Brian', 'Ian')).toContain('same ending'); // "an"
-    expect(nameSimilaritySignals('Alina', 'Alana')).toContain('near-identical spelling (edit distance 1)');
-    expect(nameSimilaritySignals('Smith', 'Smyth')).toContain('same phonetic key');
+    expect(analyzeNamePair('Sam', 'Sid').signals).toContain('same first letter');
+    expect(analyzeNamePair('Sam', 'Tom', { vowelSkeletonCollision: false }).signals).toContain('same length');
+    expect(analyzeNamePair('Blake', 'Jane').signals).toContain('same vowel pattern');
+    expect(analyzeNamePair('Marcus', 'Marvin').signals).toContain('same opening'); // "mar"
+    expect(analyzeNamePair('Brian', 'Ian').signals).toContain('same ending'); // "an"
+    expect(analyzeNamePair('Alina', 'Alana').signals).toContain('near-identical spelling (edit distance 1)');
+    expect(analyzeNamePair('Smith', 'Smyth').signals).toContain('same phonetic key');
   });
 
   it('returns no signals for clearly distinct names', () => {
-    expect(nameSimilaritySignals('Zog', 'Bree')).toEqual([]);
+    expect(analyzeNamePair('Zog', 'Bree').signals).toEqual([]);
   });
 
   it('never emits both "same first letter" and "same opening" (no double-count)', () => {
@@ -90,59 +89,59 @@ describe('nameSimilaritySignals', () => {
     // both would double-count one similarity and trip the 2-signal gate on a
     // mere shared prefix. The more specific "same opening" wins; first-letter is
     // suppressed.
-    const sig = nameSimilaritySignals('Marcus', 'Marvin');
+    const sig = analyzeNamePair('Marcus', 'Marvin').signals;
     expect(sig).toContain('same opening');
     expect(sig).not.toContain('same first letter');
     // A shared first letter WITHOUT a shared 3-opening still reports first-letter.
-    expect(nameSimilaritySignals('Sam', 'Sid')).toContain('same first letter');
+    expect(analyzeNamePair('Sam', 'Sid').signals).toContain('same first letter');
   });
 
   it('treats a singular/plural variant of the same noun as inert (not a near-typo)', () => {
     // "readers"/"a reader", "poets"/"a poet", "waiter"/"waiters" are deliberate
     // count distinctions a reader parses effortlessly — they must NOT flag (and
     // especially must not escalate to high via the edit-distance-1 rule).
-    expect(nameSimilaritySignals('readers', 'a reader')).toEqual([]);
-    expect(nameSimilaritySignals('THE POET', 'poets')).toEqual([]);
-    expect(nameSimilaritySignals('a waiter', 'THE WAITERS')).toEqual([]);
-    expect(nameSimilaritySignals('city', 'cities')).toEqual([]);
+    expect(analyzeNamePair('readers', 'a reader').signals).toEqual([]);
+    expect(analyzeNamePair('THE POET', 'poets').signals).toEqual([]);
+    expect(analyzeNamePair('a waiter', 'THE WAITERS').signals).toEqual([]);
+    expect(analyzeNamePair('city', 'cities').signals).toEqual([]);
     expect(analyzeNamePair('readers', 'reader')).toEqual({ signals: [], distance: Infinity, phoneticMatch: false });
     // `-es` plurals collapse only after a sibilant (box/boxes, church/churches).
-    expect(nameSimilaritySignals('box', 'boxes')).toEqual([]);
-    expect(nameSimilaritySignals('church', 'churches')).toEqual([]);
+    expect(analyzeNamePair('box', 'boxes').signals).toEqual([]);
+    expect(analyzeNamePair('church', 'churches').signals).toEqual([]);
     // A SINGULAR name ending in non-sibilant + "es" (James, Charles) must NOT be
     // over-stemmed to "jam"/"charl" and false-collapsed onto a short name.
-    expect(nameSimilaritySignals('James', 'Jam')).not.toEqual([]);
+    expect(analyzeNamePair('James', 'Jam').signals).not.toEqual([]);
     // But two DIFFERENT words that merely both end in "s" are not a plural pair —
     // genuine confusability signals still apply.
-    expect(nameSimilaritySignals('Marcus', 'Atlas')).not.toContain('near-identical spelling (edit distance 1)');
-    expect(nameSimilaritySignals('Alina', 'Alana')).toContain('near-identical spelling (edit distance 1)');
+    expect(analyzeNamePair('Marcus', 'Atlas').signals).not.toContain('near-identical spelling (edit distance 1)');
+    expect(analyzeNamePair('Alina', 'Alana').signals).toContain('near-identical spelling (edit distance 1)');
   });
 
   it('strips a leading article before comparing (epithet casts)', () => {
     // "THE CABARET SINGER" vs "THE CHAPTER SEVENTEEN READER" must NOT collide on
     // the shared "THE" — compared on "cabaret…" / "chapter…" they share only a
     // first letter, not the article-driven opening, so they no longer auto-flag.
-    const sig = nameSimilaritySignals('THE CABARET SINGER', 'THE CHAPTER SEVENTEEN READER');
+    const sig = analyzeNamePair('THE CABARET SINGER', 'THE CHAPTER SEVENTEEN READER').signals;
     expect(sig).not.toContain('same opening');
     // Two epithet names that reduce to the same word are inert (equal forms).
-    expect(nameSimilaritySignals('the reader', 'a reader')).toEqual([]);
+    expect(analyzeNamePair('the reader', 'a reader').signals).toEqual([]);
   });
 
   it('returns no signals when a name has no letters or names are equal', () => {
-    expect(nameSimilaritySignals('', 'Sam')).toEqual([]);
-    expect(nameSimilaritySignals('Sam', 'sam')).toEqual([]);
+    expect(analyzeNamePair('', 'Sam').signals).toEqual([]);
+    expect(analyzeNamePair('Sam', 'sam').signals).toEqual([]);
   });
 
   it('honors the option toggles', () => {
     // flagSameLength off removes the length signal (Sam/Tim are both length 3)
-    expect(nameSimilaritySignals('Sam', 'Tim')).toContain('same length');
-    expect(nameSimilaritySignals('Sam', 'Tim', { flagSameLength: false })).not.toContain('same length');
+    expect(analyzeNamePair('Sam', 'Tim').signals).toContain('same length');
+    expect(analyzeNamePair('Sam', 'Tim', { flagSameLength: false }).signals).not.toContain('same length');
     // vowelSkeletonCollision off removes the vowel signal
-    expect(nameSimilaritySignals('Blake', 'Jane', { vowelSkeletonCollision: false })).not.toContain('same vowel pattern');
+    expect(analyzeNamePair('Blake', 'Jane', { vowelSkeletonCollision: false }).signals).not.toContain('same vowel pattern');
     // usePhonetic off removes the phonetic signal
-    expect(nameSimilaritySignals('Smith', 'Smyth', { usePhonetic: false })).not.toContain('same phonetic key');
+    expect(analyzeNamePair('Smith', 'Smyth', { usePhonetic: false }).signals).not.toContain('same phonetic key');
     // minEditDistance 0 disables the edit-distance signal
-    expect(nameSimilaritySignals('Alina', 'Alana', { minEditDistance: 0 }))
+    expect(analyzeNamePair('Alina', 'Alana', { minEditDistance: 0 }).signals)
       .not.toContain('near-identical spelling (edit distance 1)');
   });
 });
@@ -153,7 +152,6 @@ describe('analyzeNamePair', () => {
     expect(r.distance).toBe(1);
     expect(r.phoneticMatch).toBe(true); // both Soundex A450
     expect(r.signals).toContain('near-identical spelling (edit distance 1)');
-    expect(nameSimilaritySignals('Alina', 'Alana')).toEqual(r.signals); // wrapper agrees
   });
 
   it('reports no phonetic match when usePhonetic is off, and Infinity distance is harmless', () => {

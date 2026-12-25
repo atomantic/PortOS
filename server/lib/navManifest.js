@@ -535,17 +535,6 @@ export const getPageNavTabs = (group) => NAV_COMMANDS
     ...(navGroup ? { navGroup } : {}),
   }));
 
-export const getPageNavGroups = (group) => {
-  const groups = new Map();
-  for (const tab of getPageNavTabs(group)) {
-    if (!tab.navGroup) continue;
-    const groupTabs = groups.get(tab.navGroup) || [];
-    groupTabs.push(tab);
-    groups.set(tab.navGroup, groupTabs);
-  }
-  return [...groups.entries()].map(([label, tabs]) => ({ label, tabs }));
-};
-
 export const PROVIDERS_PAGE_BREADCRUMB = getNavPageForPath(PROVIDERS_PAGE_PATH)?.breadcrumb ?? 'the Providers page';
 export const ABUSE_GUARD_PAGE_BREADCRUMB = getNavPageForPath(ABUSE_GUARD_PAGE_PATH)?.breadcrumb ?? 'the Abuse Guard page';
 export const CODE_REVIEWERS_PAGE_BREADCRUMB = getNavPageForPath(CODE_REVIEWERS_PAGE_PATH)?.breadcrumb ?? 'the Code Reviewers page';
@@ -564,9 +553,6 @@ export const expandPageToken = (text, runtime) => (
     ? text.replaceAll('{page}', getNavPageForPath(runtime?.manageUrl)?.breadcrumb || 'its management page')
     : text
 );
-
-// Every feature id this manifest gates on, for the registry-drift guard.
-export const NAV_FEATURE_IDS = [...new Set(NAV_COMMANDS.map((c) => c.feature).filter(Boolean))].sort();
 
 if (!import.meta.env?.PROD) {
   const seenIds = new Set();

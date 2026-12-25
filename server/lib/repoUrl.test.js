@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { posixPath } from './testHelper.js';
 
 import { join } from 'node:path';
-import { parseRepoUrl, isRepoUrl, repoCloneUrl, repoBrowseUrl, parseGitHubUrl, isGitHubRepoUrl } from './repoUrl.js';
+import { parseRepoUrl, repoCloneUrl, repoBrowseUrl, parseGitHubUrl, isGitHubRepoUrl } from './repoUrl.js';
 
 const REPOS_ROOT = '/data/repos';
 const clonePath = (url) => {
@@ -107,7 +107,6 @@ describe('parseRepoUrl across hosts', () => {
   it('rejects prototype-named hosts without throwing', () => {
     for (const url of ['https://constructor/a/b', 'git@constructor:a/b.git', 'https://__proto__/a/b']) {
       expect(parseRepoUrl(url)).toBeNull();
-      expect(isRepoUrl(url)).toBe(false);
       expect(parseGitHubUrl(url)).toBeNull();
       expect(isGitHubRepoUrl(url)).toBe(false);
     }
@@ -195,8 +194,6 @@ describe('parseRepoUrl across hosts', () => {
     expect(parseRepoUrl('https://bitbucket.org/example-owner/example-repo')).toBeNull();
     expect(parseRepoUrl('https://gitlab.com/../example-group/example-repo')).toBeNull();
     expect(parseRepoUrl('https://gitlab.com/example-group')).toBeNull();
-    expect(isRepoUrl('https://gitlab.com/example-group/example-repo')).toBe(true);
-    expect(isRepoUrl('https://bitbucket.org/example-owner/example-repo')).toBe(false);
   });
 
   it('builds the https clone and browse URLs from the parsed host', () => {

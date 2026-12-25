@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   formatClauseCitation,
-  indexClausesById,
   parsePrdClauses,
   PRD_CLAUSE_SOURCES,
   PRD_MAX_CLAUSE_CHARS,
@@ -102,7 +101,7 @@ describe('parsePrdClauses', () => {
       clauses.push(...parsePrdClauses(await readFile(join(root, sourceFile), 'utf8'), { sourceFile }));
     }
     expect(clauses.length).toBeGreaterThan(50);
-    expect(indexClausesById(clauses).size).toBe(clauses.length);
+    expect(new Set(clauses.map((c) => c.id)).size).toBe(clauses.length);
     expect(clauses.every((clause) => clause.text.length <= PRD_MAX_CLAUSE_CHARS)).toBe(true);
   });
 });

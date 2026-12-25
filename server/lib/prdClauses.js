@@ -4,9 +4,9 @@
  * Chops `PRD.md` / `GOALS.md` into addressable clauses — one per paragraph, top-level list item,
  * blockquote or table data row — each carrying its heading path, source file and line. Clause ids are
  * `<file>#<heading-slug>:<content-hash>` with NO line number and NO document ordinal, so a clause
- * keeps its id when an unrelated paragraph is inserted above it. `indexClausesById` /
- * `formatClauseCitation` render a verdict back to a citation a human can go read. Pure; the files are
- * read by `services/scopeAdherence.js`.
+ * keeps its id when an unrelated paragraph is inserted above it. `formatClauseCitation` renders a
+ * verdict back to a citation a human can go read. Pure; the files are read by
+ * `services/scopeAdherence.js`.
  *
  * `PRD.md` and `GOALS.md` state what the product is supposed to be. Nothing
  * reads them. This module turns that prose into the premise corpus the local
@@ -204,11 +204,6 @@ export function parsePrdClauses(markdown, { sourceFile = 'PRD.md' } = {}) {
 
   flush();
   return clauses;
-}
-
-/** Clause lookup by id, for rendering a verdict's cited clause. */
-export function indexClausesById(clauses) {
-  return new Map((Array.isArray(clauses) ? clauses : []).map((clause) => [clause.id, clause]));
 }
 
 /** `PRD.md § Functional Requirements › AI Agent Orchestration` — a human-readable citation. */
