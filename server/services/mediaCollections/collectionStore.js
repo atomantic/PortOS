@@ -127,6 +127,10 @@ export const SERIES_ID_MAX = 80;
 const sanitizeSource = (raw) => (COLLECTION_SOURCES.includes(raw) ? raw : null);
 export const sanitizePrimaryInstanceId = (raw) => typeof raw === 'string' && raw.length > 0 && raw.length <= 128 ? raw : null;
 
+// The Apple Photos album a collection was imported from, as a hash of an id that only this Mac's Photos library
+// uses. Local-only like `source`.
+export const sanitizePhotosAlbumKey = (raw) => typeof raw === 'string' && /^[0-9a-f]{16}$/.test(raw) ? raw : null;
+
 export const sanitizeCollection = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
   // Reject ids the store can't persist (path-segment allowlist) so a peer-
@@ -181,6 +185,7 @@ export const sanitizeCollection = (raw) => {
   const deletedAt = deleted && typeof raw.deletedAt === 'string' ? raw.deletedAt : (deleted ? updatedAt : null);
   const source = sanitizeSource(raw.source);
   const primaryInstanceId = sanitizePrimaryInstanceId(raw.primaryInstanceId);
+  const photosAlbumKey = sanitizePhotosAlbumKey(raw.photosAlbumKey);
   return {
     id: raw.id,
     name,
@@ -190,6 +195,7 @@ export const sanitizeCollection = (raw) => {
     seriesId,
     ...(source ? { source } : {}),
     ...(primaryInstanceId ? { primaryInstanceId } : {}),
+    ...(photosAlbumKey ? { photosAlbumKey } : {}),
     items,
     ...(Object.keys(removedItems).length ? { removedItems } : {}),
     createdAt,

@@ -1,5 +1,5 @@
 /**
- * Imports one Apple Photos album into the media collection of the same name, one item at a time in the background.
+ * Imports one Apple Photos album into a media collection of its own, one item at a time in the background.
  *
  * A run is transient and repeatable. Each saved file carries a key made from its Photos id, so importing the
  * album again adds only what is new, and a run cut short by a restart or Cancel continues where it stopped.
@@ -19,7 +19,7 @@ import { MAX_GALLERY_UPLOAD_PIXELS } from './imageGen/localGallery.js';
 import { readHeldImage, writeLocalImageSidecarIfMissing } from './imageGen/imageRecords.js';
 import { refreshImageIndex } from './imageGen/sidecarStore.js';
 import {
-  ITEMS_MAX, NAME_MAX_LENGTH, bulkUpdateCollectionItems, createCollection, isOwnerManaged, listCollections,
+  ITEMS_MAX, NAME_MAX_LENGTH, bulkUpdateCollectionItems, createCollection, listCollections,
 } from './mediaCollections.js';
 import { emitToOperators } from './socketIo.js';
 import { loadHistory } from './videoGen/history.js';
@@ -35,7 +35,7 @@ let active = null;
 let lastRun = null;
 
 const changed = () => emitToOperators('media:apple-photos:changed', {});
-const importKey = (itemId) => createHash('sha256').update(itemId).digest('hex').slice(0, 16);
+const importKey = (photosId) => createHash('sha256').update(photosId).digest('hex').slice(0, 16);
 const imageName = (key) => `photos-${key}.jpg`;
 
 export const getPhotosImportStatus = () => ({ supported: applePhotosSupported(), run: active?.run ?? lastRun });
@@ -95,11 +95,18 @@ async function importItem(itemId, key, signal) {
   }
 }
 
-// A collection the user made. One that belongs to a project or board never takes the album's place.
-async function albumCollection(albumName) {
-  const name = albumName.trim().slice(0, NAME_MAX_LENGTH).trim() || 'Photos album';
-  const existing = (await listCollections()).find((c) => !isOwnerManaged(c) && c.name.toLowerCase() === name.toLowerCase());
-  return existing ?? createCollection({ name, description: 'Imported from Apple Photos' });
+// The album's id finds its collection again, whatever either is called by now. A new collection whose name is
+// taken, by another folder's album or by anything else, gets a number.
+async function albumCollection(albumId, albumName) {
+  const photosAlbumKey = importKey(albumId);
+  const collections = await listCollections();
+  const existing = collections.find((c) => c.photosAlbumKey === photosAlbumKey);
+  if (existing) return existing;
+  const taken = new Set(collections.map((c) => c.name.toLowerCase()));
+  const base = albumName.trim() || 'Photos album';
+  let name = base.slice(0, NAME_MAX_LENGTH).trim();
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base.slice(0, NAME_MAX_LENGTH - 6).trim()} (${n})`;
+  return createCollection({ name, description: 'Imported from Apple Photos', photosAlbumKey });
 }
 
 async function importAlbum(albumId, { run, controller: { signal } }) {
@@ -109,7 +116,7 @@ async function importAlbum(albumId, { run, controller: { signal } }) {
   if (album.itemIds.length > ITEMS_MAX) {
     throw new ServerError(`This album has more than ${ITEMS_MAX} items, the most one collection can hold.`, { status: 400, code: 'PHOTOS_ALBUM_TOO_LARGE' });
   }
-  const collection = await albumCollection(album.name);
+  const collection = await albumCollection(albumId, album.name);
   Object.assign(run, { albumName: album.name, collectionId: collection.id, total: album.itemIds.length });
   changed();
 

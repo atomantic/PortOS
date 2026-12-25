@@ -429,7 +429,7 @@ describe('syncWire', () => {
         // A peer that predates the field would sanitize it away, leaving the two
         // installs permanently checksum-mismatched on the mediaCollections
         // category — so it must not cross the wire at all.
-        const stamped = { id: 'c1', name: 'Universe: Example', source: 'auto', items: [] };
+        const stamped = { id: 'c1', name: 'Universe: Example', source: 'auto', photosAlbumKey: '0123456789abcdef', items: [] };
         const unstamped = { id: 'c1', name: 'Universe: Example', items: [] };
         expect(sanitizeRecordForWire('mediaCollection', stamped).source).toBeUndefined();
         expect(JSON.stringify(sanitizeRecordForWire('mediaCollection', stamped)))

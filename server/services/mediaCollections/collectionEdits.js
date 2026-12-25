@@ -19,7 +19,7 @@ export function createCollection(input) {
   return persistNewCollection(input, []);
 }
 
-async function persistNewCollection({ name, description = '', source = 'user' }, items) {
+async function persistNewCollection({ name, description = '', source = 'user', photosAlbumKey = null }, items) {
   // Service-layer guards mirror sanitizeCollection so a direct caller
   // (tests, future internal usage) can't persist a record that the next
   // listCollections() read would silently drop.
@@ -42,6 +42,7 @@ async function persistNewCollection({ name, description = '', source = 'user' },
       description: trimmedDescription,
       coverKey: null,
       source,
+      ...(photosAlbumKey ? { photosAlbumKey } : {}),
       items,
       createdAt: now,
       updatedAt: now,

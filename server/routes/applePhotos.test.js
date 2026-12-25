@@ -30,7 +30,7 @@ vi.mock('../services/videoUpload.js', async (importOriginal) => ({
 }));
 
 const { default: router } = await import('./applePhotos.js');
-const { createCollection, getCollection, listCollections } = await import('../services/mediaCollections.js');
+const { createCollection, getCollection, listCollections, updateCollection } = await import('../services/mediaCollections.js');
 
 const app = express();
 app.use(express.json());
@@ -65,8 +65,8 @@ const finished = () => vi.waitFor(async () => {
   expect(body.run.running).toBe(false);
   return body.run;
 });
-const importAlbum = async () => {
-  expect((await request(app).post(`${base}/import`).send({ albumId: 'album-1' })).status).toBe(202);
+const importAlbum = async (albumId = 'album-1') => {
+  expect((await request(app).post(`${base}/import`).send({ albumId })).status).toBe(202);
   return finished();
 };
 
@@ -129,9 +129,28 @@ describe('Apple Photos import', () => {
     expect((await getCollection(run.collectionId)).items).toHaveLength(3);
   });
 
+  it('gives each album its own collection, and finds it again after either is renamed', async () => {
+    const unrelated = await createCollection({ name: 'Summer' });
+    const item = (id) => ({ [id]: async () => ({ 'a.jpg': await portrait() }) });
+    photosWith('Summer', item('beach'));
+    const first = await importAlbum('folder-a/summer');
+    photosWith('Summer', item('hills'));
+    const second = await importAlbum('folder-b/summer');
+    expect((await getCollection(unrelated.id)).items).toEqual([]);
+    expect((await getCollection(first.collectionId)).name).toBe('Summer (2)');
+    expect((await getCollection(second.collectionId)).name).toBe('Summer (3)');
+
+    await updateCollection(first.collectionId, { name: 'Beach days' });
+    photosWith('Summer by the sea', { ...item('beach'), ...item('dunes') });
+    expect(await importAlbum('folder-a/summer')).toMatchObject({ collectionId: first.collectionId, imported: 1, existing: 1 });
+    const kept = await getCollection(first.collectionId);
+    expect(kept).toMatchObject({ name: 'Beach days' });
+    expect(kept.items).toHaveLength(2);
+  });
+
   it('keeps what was imported when macOS access is withdrawn part way', async () => {
     photosWith('Garden', { one: async () => ({ 'a.jpg': await portrait() }), two: async () => denied, three: async () => denied });
-    const run = await importAlbum();
+    const run = await importAlbum('garden');
     expect(run).toMatchObject({ imported: 1, failed: 0 });
     expect(run.error).toContain('Automation');
     expect((await getCollection(run.collectionId)).items).toHaveLength(1);
@@ -143,7 +162,7 @@ describe('Apple Photos import', () => {
     photos.run = (cmd, args, { signal }) => (args.length < 6 ? read(cmd, args) : new Promise((resolve) => {
       signal.addEventListener('abort', () => resolve({ code: -1, stdout: '', stderr: 'timed out' }));
     }));
-    const { body } = await request(app).post(`${base}/import`).send({ albumId: 'album-1' });
+    const { body } = await request(app).post(`${base}/import`).send({ albumId: 'slow' });
     await vi.waitFor(async () => expect((await request(app).get(base)).body.run.total).toBe(1));
     expect((await request(app).post(`${base}/import`).send({ albumId: 'album-1' })).status).toBe(409);
     expect((await request(app).post(`${base}/cancel`).send({ runId: body.run.runId })).status).toBe(202);
@@ -153,7 +172,7 @@ describe('Apple Photos import', () => {
     const before = (await listCollections()).length;
     await createCollection({ name: 'Unrelated' });
     photosWith('Nothing', {});
-    expect((await importAlbum()).error).toContain('empty');
+    expect((await importAlbum('empty')).error).toContain('empty');
     expect(await listCollections()).toHaveLength(before + 1);
   });
 });
