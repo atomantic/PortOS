@@ -79,6 +79,17 @@ describe('buildInvestigationFingerprint', () => {
     expect(buildInvestigationFingerprint({ id: 't' }, null)).toBe('unknown:task:none');
   });
 
+  it.each(['tui-trust-choice-unrecognized', 'tui-trust-choice-unconfirmed'])('keys %s on the provider, not the task it stopped', (completionReason) => {
+    const analysis = { category: 'startup-failure', completionReason, providerId: 'example-tui' };
+    const audit = { taskType: 'internal', metadata: { analysisType: 'code-simplification', app: 'app-a' } };
+    const other = { taskType: 'internal', metadata: { analysisType: 'ui-runtime-bugs', app: 'app-b' } };
+    const key = `startup-failure:${completionReason}:example-tui`;
+    expect(buildInvestigationFingerprint(audit, analysis)).toBe(key);
+    expect(buildInvestigationFingerprint(other, analysis)).toBe(key);
+    // Without a provider the cause cannot be shared safely.
+    expect(buildInvestigationFingerprint(audit, { ...analysis, providerId: undefined })).toBe('startup-failure:code-simplification:app-a');
+  });
+
   it('builds the same three-segment key for producers with no originating task', () => {
     expect(investigationFingerprint({ category: 'auth-error', kind: 'provider-failure', scope: 'Example CLI' }))
       .toBe('auth-error:provider-failure:Example CLI');
