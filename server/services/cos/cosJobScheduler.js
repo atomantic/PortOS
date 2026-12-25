@@ -158,11 +158,6 @@ const spawningJobTimeouts = new Map();
 // It's released the moment the job is handed off to spawningJobIds /
 // recordDomainUsage or hits any exit path (a `finally` plus the agent handoff
 // cover every path, so the two counters never double-count the same job).
-// Test-only observability: lets the concurrency test assert the reservation
-// counter settles back to zero after a tick (no leak across any exit path).
-export function getScheduledActionReservations() {
-  return pendingCosActionReservations();
-}
 
 function addSpawningJob(jobId) {
   spawningJobIds.add(jobId);

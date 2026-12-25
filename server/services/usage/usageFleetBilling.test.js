@@ -20,8 +20,6 @@ import {
   getApiBilledInstanceIds,
   saveApiBilledInstanceIds,
   setInstanceUsesSubscriptions,
-  USAGE_API_BILLED_SETTINGS_KEY,
-  MAX_API_BILLED_IDS,
 } from './usageFleetBilling.js';
 
 beforeEach(() => {
@@ -40,8 +38,8 @@ describe('normalizeApiBilledInstanceIds', () => {
   });
 
   it('caps the list so a hand-edit cannot grow settings without bound', () => {
-    const ids = Array.from({ length: MAX_API_BILLED_IDS + 5 }, (_, i) => `inst-${i}`);
-    expect(normalizeApiBilledInstanceIds(ids)).toHaveLength(MAX_API_BILLED_IDS);
+    const ids = Array.from({ length: 64 + 5 }, (_, i) => `inst-${i}`);
+    expect(normalizeApiBilledInstanceIds(ids)).toHaveLength(64);
   });
 });
 
@@ -49,7 +47,7 @@ describe('setInstanceUsesSubscriptions', () => {
   it('marks an instance API-billed and reads it back', async () => {
     expect(await setInstanceUsesSubscriptions('inst-peer', false)).toEqual(['inst-peer']);
     expect(await getApiBilledInstanceIds()).toEqual(['inst-peer']);
-    expect(stored[USAGE_API_BILLED_SETTINGS_KEY]).toEqual(['inst-peer']);
+    expect(stored.usageApiBilledInstanceIds).toEqual(['inst-peer']);
   });
 
   it('puts the instance back on subscriptions by removing it from the set', async () => {

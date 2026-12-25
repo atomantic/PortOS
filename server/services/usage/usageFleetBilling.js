@@ -86,5 +86,3 @@ export async function setInstanceUsesSubscriptions(instanceId, usesSubscriptions
   settingsEvents.emit('usage:fleet-billing-updated');
   return normalizeApiBilledInstanceIds(next?.[SETTINGS_KEY]);
 }
-
-export { SETTINGS_KEY as USAGE_API_BILLED_SETTINGS_KEY, MAX_IDS as MAX_API_BILLED_IDS };

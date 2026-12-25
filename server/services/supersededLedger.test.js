@@ -20,7 +20,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 }));
 
 import {
-  ledgerPath, readVerdictLedger, writeVerdictLedger, recordVerdict,
+  ledgerPath, readVerdictLedger, recordVerdict,
   isVerdictFresh, partitionSuperseded, formatSupersededForPrompt, recordVerdictInstruction
 } from './supersededLedger.js';
 
@@ -83,13 +83,13 @@ describe('readVerdictLedger', () => {
   });
 });
 
-describe('writeVerdictLedger / recordVerdict', () => {
-  it('serializes replacement and overlapping verdicts for the same ledger', async () => {
+describe('recordVerdict', () => {
+  it('serializes overlapping verdicts for the same ledger', async () => {
     const original = entry();
     const other = entry({ repoPath: '/other-app' });
     const updated = entry({ tip: 'new-tip' });
     await Promise.all([
-      writeVerdictLedger([original]),
+      recordVerdict(original),
       recordVerdict(other),
       recordVerdict(updated),
     ]);
@@ -100,7 +100,7 @@ describe('writeVerdictLedger / recordVerdict', () => {
   });
 
   it('round-trips through the versioned wrapper', async () => {
-    await writeVerdictLedger([entry()]);
+    await recordVerdict(entry());
     expect(JSON.parse(files.get(PATH)).version).toBe(1);
     expect(await readVerdictLedger()).toHaveLength(1);
   });

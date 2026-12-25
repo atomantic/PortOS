@@ -31,7 +31,6 @@ import {
   buildUsageDigest,
   buildUsageReport,
   getFirstActivityDay,
-  getLimitBlocks,
   getUsage,
   getUsageSummary,
   loadUsage,
@@ -1694,13 +1693,13 @@ describe('usage.js — limit-block ledger (#7408)', () => {
     expect(entry.providerId).toBe('opencode-zen-cli');
     expect(entry.model).toBe('opencode/big-pickle');
     expect(entry.resetHint).toBe('2 hours');
-    expect(getLimitBlocks()).toHaveLength(1);
+    expect(getUsage().blockEvents).toHaveLength(1);
   });
 
   it('ignores a block without a provider id', async () => {
     await loadEmpty();
     expect(await recordLimitBlock({})).toBeNull();
-    expect(getLimitBlocks()).toHaveLength(0);
+    expect(getUsage().blockEvents).toHaveLength(0);
   });
 
   it('coalesces a repeated report of the same incident instead of stacking', async () => {
@@ -1708,10 +1707,10 @@ describe('usage.js — limit-block ledger (#7408)', () => {
     const at = Date.now();
     await recordLimitBlock({ providerId: 'opencode-zen', at });
     await recordLimitBlock({ providerId: 'opencode-zen', at: at + 30_000 });
-    expect(getLimitBlocks()).toHaveLength(1);
+    expect(getUsage().blockEvents).toHaveLength(1);
     // A genuinely later block (past the dedupe window) is a new row.
     await recordLimitBlock({ providerId: 'opencode-zen', at: at + 120_000 });
-    expect(getLimitBlocks()).toHaveLength(2);
+    expect(getUsage().blockEvents).toHaveLength(2);
   });
 
   it('seeds blockEvents on installs that predate the ledger', async () => {
@@ -1719,7 +1718,7 @@ describe('usage.js — limit-block ledger (#7408)', () => {
     delete legacy.blockEvents;
     readJSONFile.mockResolvedValueOnce(legacy);
     await loadUsage();
-    expect(getLimitBlocks()).toEqual([]);
+    expect(getUsage().blockEvents).toEqual([]);
     const entry = await recordLimitBlock({ providerId: 'opencode-zen' });
     expect(entry).not.toBeNull();
   });

@@ -42,7 +42,6 @@ vi.mock('./subscriptionCosts.js', () => ({
 }));
 
 import {
-  getPlanTiers,
   savePlanTiers,
   buildSubscriptionFamilies,
   getSubscriptionOverview,
@@ -64,24 +63,33 @@ beforeEach(() => {
 
 describe('plan tier persistence', () => {
   it('merges a patch, keeping omitted families and clearing the ones sent empty', async () => {
-    await savePlanTiers({ claude: 'Max 20x', codex: 'Pro' });
-    expect(await getPlanTiers()).toEqual({ claude: 'Max 20x', codex: 'Pro' });
+    expect(await savePlanTiers({ claude: 'Max 20x', codex: 'Pro' })).toEqual({ claude: 'Max 20x', codex: 'Pro' });
+    expect((await getSubscriptionOverview()).families.map(({ family, planTier }) => ({ family, planTier })))
+      .toEqual([
+        { family: 'claude', planTier: 'Max 20x' },
+        { family: 'codex', planTier: 'Pro' },
+      ]);
 
     // Omitted keeps, '' clears — the same absent-vs-intentionally-empty split
     // the price map holds, so an editor submitting one row can still remove it.
-    await savePlanTiers({ codex: '' });
-    expect(await getPlanTiers()).toEqual({ claude: 'Max 20x' });
+    expect(await savePlanTiers({ codex: '' })).toEqual({ claude: 'Max 20x' });
+    expect((await getSubscriptionOverview()).families.map(({ family, planTier }) => ({ family, planTier })))
+      .toEqual([{ family: 'claude', planTier: 'Max 20x' }]);
 
-    await savePlanTiers({ claude: null });
-    expect(await getPlanTiers()).toEqual({});
+    expect(await savePlanTiers({ claude: null })).toEqual({});
+    expect((await getSubscriptionOverview()).families).toEqual([]);
   });
 
   it('trims and caps a stored tier, and never stores a whitespace-only label', async () => {
-    await savePlanTiers({ claude: '  Max 5x  ', codex: '   ', agy: 'x'.repeat(200) });
-    const tiers = await getPlanTiers();
+    const tiers = await savePlanTiers({ claude: '  Max 5x  ', codex: '   ', agy: 'x'.repeat(200) });
     expect(tiers.claude).toBe('Max 5x');
     expect(tiers).not.toHaveProperty('codex');
     expect(tiers.agy).toHaveLength(60);
+
+    const { families } = await getSubscriptionOverview();
+    expect(families.find((f) => f.family === 'claude')?.planTier).toBe('Max 5x');
+    expect(families.find((f) => f.family === 'codex')).toBeUndefined();
+    expect(families.find((f) => f.family === 'agy')?.planTier).toHaveLength(60);
   });
 });
 
