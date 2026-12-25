@@ -234,7 +234,7 @@ export default function FableLoom() {
                   <ListLoadError what="universes" error={universesResource.error} onRetry={universesResource.retry} className="mt-2" />
                 )}
                 {unresolvedUniverseState === 'error' && (
-                  <p className="mt-1.5 text-xs text-port-warning">
+                  <p role="status" className="mt-1.5 text-xs text-port-warning">
                     Requested universe “{form.universeId}” could not be verified. Retry loading universes or choose “No universe” to continue.
                   </p>
                 )}
