@@ -30,7 +30,7 @@ function decodeAndPaint(canvas, jpeg, isStillValid, onPainted) {
   }).catch(() => {});
 }
 
-function animateWav(canvas, wav, { stopForReducedMotion, keepFrameOnStop, onPainted, onStop, onUnavailable }) {
+function animateWav(canvas, wav, { renderAfter, stopForReducedMotion, keepFrameOnStop, onStart, onPainted, onStop, onUnavailable }) {
   const abort = new AbortController();
   const frames = new Map();
   const { promise: ready, resolve: primed } = Promise.withResolvers();
@@ -38,21 +38,33 @@ function animateWav(canvas, wav, { stopForReducedMotion, keepFrameOnStop, onPain
   let latest = -1;
   let drawn = -1;
   let loading = false;
+  let started = false;
   let ended = false;
-  streamVoiceAvatar(wav, { signal: abort.signal, onFrame: ({ index, jpeg }) => {
-    if (Number.isInteger(index) && index >= 0 && index < 400 && typeof jpeg === 'string' && index > drawn) {
+  let unavailable = false;
+  const onFrame = ({ index, jpeg }) => {
+    if (!ended && Number.isInteger(index) && index >= 0 && index < 400 && typeof jpeg === 'string' && index > drawn) {
       frames.set(index, jpeg);
       latest = index;
       primed();
     }
-  } }).catch(() => {}).finally(() => {
-    if (!ended && latest < 0) onUnavailable();
+  };
+  // The worker accepts a single speech request. The first frame primes audio,
+  // but only the end of the stream releases the worker for another segment.
+  const rendered = renderAfter.then(() => {
+    if (!ended) return streamVoiceAvatar(wav, { signal: abort.signal, onFrame });
+  }).catch(() => {}).then(() => {
+    unavailable = latest < 0;
+    if (!ended && started && unavailable) onUnavailable();
     primed();
   });
 
   const draw = (clock) => {
-    if (stopForReducedMotion()) return;
+    if (ended || stopForReducedMotion()) return;
     const target = Math.floor(clock() * 25);
+    if (!started && target >= 0) {
+      started = true;
+      onStart(unavailable);
+    }
     const index = Math.min(target, latest);
     if (target - drawn > 5 && !keepFrameOnStop()) canvas.style.visibility = 'hidden';
     if (!loading && index > drawn && target - index <= 3 && frames.has(index)) {
@@ -73,11 +85,13 @@ function animateWav(canvas, wav, { stopForReducedMotion, keepFrameOnStop, onPain
 
   return {
     ready,
+    rendered,
     start(clock) { if (!ended) draw(clock); },
     stop() {
       if (ended) return;
       ended = true;
       abort.abort();
+      frames.clear();
       primed();
       cancelAnimationFrame(frame);
       if (!keepFrameOnStop()) canvas.style.visibility = 'hidden';
@@ -110,7 +124,8 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
 
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let disposed = false;
-    let speechAnimation;
+    const speech = new Set();
+    let renderTail = Promise.resolve();
     let idleAbort;
     let idleRetryTimer;
     let idleRaf = 0;
@@ -145,14 +160,14 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
     const stopForReducedMotion = () => {
       if (!motion?.matches) return false;
       stopIdleStream();
-      speechAnimation?.stop();
+      for (const anim of speech) anim.stop();
       hasPaintedFrame = false;
       target.style.visibility = 'hidden';
       return true;
     };
 
     const paintIdleTick = (now) => {
-      if (disposed || speechAnimation || stopForReducedMotion() || document.hidden) {
+      if (disposed || speech.size || stopForReducedMotion() || document.hidden) {
         idleRaf = 0;
         return;
       }
@@ -166,7 +181,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
         decodeAndPaint(
           target,
           jpeg,
-          () => !disposed && !speechAnimation && !stopForReducedMotion(),
+          () => !disposed && !speech.size && !stopForReducedMotion(),
           () => {
             hasPaintedFrame = true;
             if (replayed) return;
@@ -190,7 +205,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
     };
 
     const startIdleStream = () => {
-      if (!idleEnabled || disposed || speechAnimation || stopForReducedMotion() || document.hidden) return;
+      if (!idleEnabled || disposed || speech.size || stopForReducedMotion() || document.hidden) return;
       stopIdleStream();
       if (idleStageRef.current === 'thinking') {
         holdIdleLoop();
@@ -213,7 +228,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
           if (!idleRaf) idleRaf = requestAnimationFrame(paintIdleTick);
         },
       }).then(() => {
-        if (disposed || abort.signal.aborted || speechAnimation || motion?.matches || document.hidden) return;
+        if (disposed || abort.signal.aborted || speech.size || motion?.matches || document.hidden) return;
         idleAbort = undefined;
         // Wait for queued frames to play out before chaining the next idle chunk
         // so short/fast chunks never spin in a tight fetch loop.
@@ -222,7 +237,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
           : 1200;
         idleRetryTimer = setTimeout(startIdleStream, nextDelayMs);
       }).catch(() => {
-        if (disposed || abort.signal.aborted || speechAnimation || motion?.matches || document.hidden) return;
+        if (disposed || abort.signal.aborted || speech.size || motion?.matches || document.hidden) return;
         idleAbort = undefined;
         idleRetryTimer = setTimeout(startIdleStream, 2000);
       });
@@ -231,30 +246,37 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
     const canKeepCanvas = () => idleEnabled && !disposed && !motion?.matches && hasPaintedFrame;
 
     const detach = bindVoiceOutputVisualizer(wav => {
-      setUnavailable(false);
       if (stopForReducedMotion()) return undefined;
-      speechAnimation?.stop();
       stopIdleStream();
       const anim = animateWav(target, wav, {
+        renderAfter: renderTail,
         stopForReducedMotion,
-        keepFrameOnStop: canKeepCanvas,
+        keepFrameOnStop: () => speech.size > 1 || canKeepCanvas(),
+        onStart: (missingFrames) => {
+          // Realtime prepares clips ahead of playback. Only the audio clock
+          // can tell us when an earlier clip no longer owns the canvas.
+          for (const older of speech) {
+            if (older === anim) break;
+            older.stop();
+          }
+          setUnavailable(missingFrames);
+        },
         onPainted: () => { hasPaintedFrame = true; },
         onStop: () => {
-          if (speechAnimation === anim) speechAnimation = undefined;
-          if (!disposed && !motion?.matches && !document.hidden) {
-            startIdleStream();
-          }
+          speech.delete(anim);
+          if (!speech.size) startIdleStream();
         },
         onUnavailable: () => {
           setUnavailable(true);
         },
       });
-      speechAnimation = anim;
+      speech.add(anim);
+      renderTail = anim.rendered;
       return anim;
     });
 
     const onMotionChange = () => {
-      if (!stopForReducedMotion() && !speechAnimation && !document.hidden) {
+      if (!stopForReducedMotion() && !speech.size && !document.hidden) {
         startIdleStream();
       }
     };
@@ -262,13 +284,13 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
     const onVisibilityChange = () => {
       if (document.hidden) {
         stopIdleStream();
-      } else if (!speechAnimation && !motion?.matches) {
+      } else if (!speech.size && !motion?.matches) {
         startIdleStream();
       }
     };
 
     const onStageChange = () => {
-      if (!speechAnimation && !motion?.matches && !document.hidden) {
+      if (!speech.size && !motion?.matches && !document.hidden) {
         startIdleStream();
       }
     };
@@ -290,7 +312,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
       motion?.removeEventListener?.('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       stopIdleStream();
-      speechAnimation?.stop();
+      for (const anim of speech) anim.stop();
       target.style.visibility = 'hidden';
     };
   }, [running, idleEnabled]);
