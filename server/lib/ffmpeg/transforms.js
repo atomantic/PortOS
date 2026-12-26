@@ -28,14 +28,11 @@ export const AAC_ENCODE_ARGS = Object.freeze(['-c:a', 'aac', '-b:a', '192k']);
 // comment tags would reach the finished file. Positional: place before the output path.
 export const STRIP_METADATA_ARGS = Object.freeze(['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1']);
 
-// even when the clip itself is fine. Mid-clip is reliably the visual peak.
-//
-// Strategy: probe duration via ffprobe and seek to duration/2 (capped at
-// 2.5s — the canonical mid-point of a 5s 24fps LTX clip). When ffprobe is
-// unavailable or returns a tiny duration we fall back to a fixed -ss 1.0
-// rather than frame 0, since 1s is still past the LTX fade-in on every
-// useful clip length. `-ss` BEFORE `-i` is the fast-seek path (keyframe
-// step), which is fine for thumbnails — exact-frame accuracy isn't needed.
+// Single-video thumbnail extraction, at `atSec` or else mid-clip. Not at frame 0,
+// because LTX-2 renders fade IN from black: the first ~0.5s is near-zero even when
+// the clip itself is fine. Mid-clip is reliably the visual peak. 2.5s, the middle
+// of a 5s 24fps LTX clip, is late enough for a longer one, and 1s for a clip whose
+// duration ffprobe cannot read. `-ss` BEFORE `-i` is the fast-seek path.
 //
 // Returns the basename on success, null when ffmpeg is missing or fails —
 // callers should treat null as "no thumbnail" rather than aborting the
@@ -47,18 +44,14 @@ export const generateThumbnail = async (videoPath, jobId, { atSec, outDir = PATH
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) return null;
   const duration = await probeVideoDuration(videoPath);
-  // Cap at 2.5s — the midpoint of a 5s 24fps LTX clip (121 frames). For
-  // longer clips (Extend mode, 10s+) 2.5s is still past the LTX fade-in
-  // and not at an unreliable boundary. For short clips (<2s) seek to the
-  // actual midpoint. Fall back to 1s when ffprobe is unavailable.
-  const stream = Number.isFinite(atSec) && duration ? await probeVideoStreamInfo(videoPath) : null;
-  const lastFrameSec = duration ? Math.max(0, duration - (stream?.fps > 0 ? 1 / stream.fps : 0.001)) : atSec;
-  const seekSec = Number.isFinite(atSec)
-    ? Math.max(0, Math.min(atSec, lastFrameSec))
-    : duration ? Math.min(2.5, Math.max(0.5, duration / 2)) : 1.0;
+  const wantedSec = Number.isFinite(atSec) ? atSec : duration ? Math.min(2.5, duration / 2) : 1;
+  // A seek past the start of the last frame finds nothing.
+  const { fps } = duration ? await probeVideoStreamInfo(videoPath) : {};
+  const lastFrameSec = duration ? duration - (fps > 0 ? 1 / fps : 0.001) : wantedSec;
+  const seekSec = Math.max(0, Math.min(wantedSec, lastFrameSec));
   const result = await runFfmpegProcess({
     bin: ffmpeg,
-    args: ['-ss', seekSec.toFixed(Number.isFinite(atSec) ? 6 : 2), '-i', videoPath, '-vframes', '1', '-q:v', '5', '-y', thumbPath],
+    args: ['-ss', seekSec.toFixed(6), '-i', videoPath, '-vframes', '1', '-q:v', '5', '-y', thumbPath],
     stderrTailBytes: 0,
     timeoutMs: FFMPEG_FRAME_TIMEOUT_MS,
   });
