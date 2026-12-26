@@ -15,7 +15,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { getCosPresence, getWorldV4AgentToken, resolveWorldWsUrl, throwIfAborted, waitWithSignal } from './eidoverseWorldConnection.js';
 import { DEFAULT_EIDOVERSE_PROJECTION_RECIPE } from './eidoverseWorldProjection.js';
-import { configFromState, mutateState, safeText } from './eidoverseWorldState.js';
+import { assertConfigRevision, configChangedError, configFromState, mutateStateIfRevision, safeText } from './eidoverseWorldState.js';
 
 function worldSocketHttpUrl() {
   const url = new URL(resolveWorldWsUrl());
@@ -120,8 +120,8 @@ async function unavailableLibraryAssets(paths, { signal, verifiedPaths = new Set
   return new Set(checks.filter(Boolean));
 }
 
-async function persistAssetLock(resolutions, runtimeVersion) {
-  return mutateState((state) => {
+async function persistAssetLock(resolutions, runtimeVersion, { expectedRevision } = {}) {
+  const result = await mutateStateIfRevision(expectedRevision, (state) => {
     state.assetResolutions = resolutions;
     state.assetRecipeVersion = EIDOVERSE_ASSET_RECIPE_VERSION;
     state.recipe = resolveEidoverseDesign(state.userOverrides, state.assetResolutions);
@@ -142,6 +142,8 @@ async function persistAssetLock(resolutions, runtimeVersion) {
     };
     return configFromState(state, getCosPresence());
   });
+  if (!result.applied) throw configChangedError('Eidoverse world configuration changed during asset resolution.');
+  return result.value;
 }
 
 async function measureAssetLocks(resolutions, overrides, existing, { signal } = {}) {
@@ -169,10 +171,12 @@ async function measureAssetLocks(resolutions, overrides, existing, { signal } = 
     [slot, { ...lock, bounds: await byPath.get(lock.path) }])));
 }
 
-async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signal, v4 } = {}) {
+async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signal, v4, expectedRevision } = {}) {
+  assertConfigRevision(expectedRevision, 'Eidoverse world configuration changed during asset resolution.');
   const overrides = config.design?.userOverrides?.assets || {};
   const measured = await measureAssetLocks(resolutions, overrides, config.design?.assetResolutions || {}, { signal });
   if (!overrides.citySurface) {
+    assertConfigRevision(expectedRevision, 'Eidoverse world configuration changed during asset resolution.');
     // The authored coast fits the shipped footprint. Preserve customized land
     // and district positions rather than raising scenery through their halls.
     const defaultDistricts = DEFAULT_EIDOVERSE_PROJECTION_RECIPE.districts;
@@ -214,10 +218,10 @@ async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signa
       recipeFingerprint: surface.fingerprint, strategy: 'generated', source: 'generated',
       shippedDefault: true, userOverride: false };
   }
-  return persistAssetLock(measured, runtimeVersion);
+  return persistAssetLock(measured, runtimeVersion, { expectedRevision });
 }
 
-export async function resolveAndLockAssets(config, { signal, v4 } = {}) {
+export async function resolveAndLockAssets(config, { signal, v4, expectedRevision } = {}) {
   const runtimeVersion = await preflightEidoverseProtocol({ signal });
   const existing = config.design?.assetResolutions || {};
   const overrides = config.design?.userOverrides?.assets || {};
@@ -245,7 +249,7 @@ export async function resolveAndLockAssets(config, { signal, v4 } = {}) {
     });
   }
   if (lockInspection.current && unavailablePaths.size === 0) {
-    return prepareCityAssetLock(lockInspection.resolutions, config, runtimeVersion, { signal, v4 });
+    return prepareCityAssetLock(lockInspection.resolutions, config, runtimeVersion, { signal, v4, expectedRevision });
   }
 
   const files = await fetchLibraryJson('/library-list', { dir: 'eidoverse/assets/models' }, { signal });
@@ -310,7 +314,7 @@ export async function resolveAndLockAssets(config, { signal, v4 } = {}) {
   };
   const result = await resolveVerified();
 
-  return prepareCityAssetLock(result.resolutions, config, runtimeVersion, { signal, v4 });
+  return prepareCityAssetLock(result.resolutions, config, runtimeVersion, { signal, v4, expectedRevision });
 }
 
 /** Fail closed when the managed renderer cannot isolate browser guest identity. */

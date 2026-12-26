@@ -10,8 +10,10 @@ import { EIDOVERSE_PORT, getEidoverseStatus } from './eidoverse.js';
 import { adoptV4Snapshot, ingestV4Log, V4_HELLO, v4Component, v4StateError } from './eidoverseWorldV4Replica.js';
 import { viewV4Entity } from './eidoverseWorldV4Projection.js';
 import {
+  assertConfigRevision,
   clone,
   ensureEidoverseWorldConfig as ensureConfigWithPresence,
+  ensureEidoverseWorldConfigWithRevision as ensureConfigWithRevisionAndPresence,
   loadState,
   mutateState,
   readEidoverseWorldConfig as readConfigWithPresence,
@@ -24,7 +26,9 @@ import {
 // Eidoverse admits 12 authored verbs per four seconds. Stay just below that
 // public protocol limit so large first-run reconciliations remain reliable.
 export const PROJECTION_VERB_INTERVAL_MS = 350;
-export const worldLock = createMutex();
+// Lock hierarchy: { projectionLock, guestLock } -> connectionLock -> { stateLock, pacing.lock }.
+export const projectionLock = createMutex();
+export const connectionLock = createMutex();
 let cosPresence = null;
 
 export const getCosPresence = () => cosPresence;
@@ -32,6 +36,10 @@ export const readEidoverseWorldConfig = (self) => readConfigWithPresence(self, g
 
 export async function ensureEidoverseWorldConfig() {
   return ensureConfigWithPresence(getCosPresence);
+}
+
+export async function ensureEidoverseWorldConfigWithRevision() {
+  return ensureConfigWithRevisionAndPresence(getCosPresence);
 }
 
 function abortError(signal) {
@@ -654,10 +662,14 @@ export async function assertInstalled() {
   });
 }
 
-export async function closeCosPresenceInternal() {
+export async function closeCosPresenceUnlocked() {
   const current = cosPresence;
   cosPresence = null;
   if (current?.connection) await current.connection.close();
+}
+
+export async function closeCosPresenceInternal() {
+  return connectionLock(() => closeCosPresenceUnlocked());
 }
 async function rememberObservedRoles({ humanRole, cosRole }) {
   return mutateState((state) => {
@@ -883,69 +895,73 @@ async function seedHumanRoleAndCosGrant(config, { signal, verbIntervalMs } = {})
   }), (error) => connection.close().then(() => { throw error; }));
 }
 
-export async function ensureCosPresenceInternal({ fresh = false, signal, verbIntervalMs } = {}) {
+export async function ensureCosPresenceInternal({ fresh = false, signal, verbIntervalMs, expectedRevision } = {}) {
   throwIfAborted(signal);
-  const config = await ensureEidoverseWorldConfig();
-  throwIfAborted(signal);
-  if (!config.cos.enabled) {
-    throw new ServerError('The PortOS CoS presence is disabled in the Eidoverse world configuration.', {
-      status: 409,
-      code: 'EIDOVERSE_COS_DISABLED',
-    });
-  }
-  if (fresh || (cosPresence && (!cosPresence.connection.isOpen()
-    || cosPresence.connection.id !== config.cos.id || cosPresence.connection.world !== config.world))) await closeCosPresenceInternal();
-  if (cosPresence?.connection.isOpen()) {
-    const connection = cosPresence.connection;
-    if (!connection.v4) return cosPresence;
-    const replica = connection.getReplica();
-    if (v4Component(replica, '@world', `roles:${replica.actor}`)?.role) return cosPresence;
-    await closeCosPresenceInternal();
-    throw v4GrantRequired();
-  }
-
-  const pacing = createVerbPacing();
-  // A configured enrollment selects v4 directly and never falls back to
-  // the legacy name-based owner setup if the credential is refused.
-  if (getWorldV4AgentToken(config.world)) {
-    return openV4Presence(config, { signal, pacing });
-  }
-  try {
-    await seedHumanRoleAndCosGrant(config, { signal, verbIntervalMs });
-  } catch (error) {
-    if (error?.code !== 'EIDOVERSE_WORLD_V4_REQUIRED') throw error;
-    return openV4Presence(config, { signal, pacing });
-  }
-
-  let connection;
-  connection = createWorldConnection({
-    world: config.world,
-    id: config.cos.id,
-    avatar: config.cos.avatar,
-    agent: true,
-    onClosed: () => {
-      if (cosPresence?.connection === connection) cosPresence = null;
-    },
-  });
-  return connection.waitForSnapshot({ signal }).then(async (snapshot) => {
-    const cosRole = snapshot?.yourRights?.role || roleFromSnapshot(snapshot, config.cos.id);
-    let humanRole = roleFromSnapshot(snapshot, config.human.id);
-    if (config.human.id !== config.cos.id && cosRole === 'owner' && humanRole !== 'owner') {
-      await sendPacedVerb(connection, 'grant', { id: config.human.id, role: 'owner' }, {
-        signal,
-        pacing,
-        verbIntervalMs,
+  return waitWithSignal(connectionLock(async () => {
+    throwIfAborted(signal);
+    assertConfigRevision(expectedRevision, 'Eidoverse world configuration changed before connecting.');
+    const config = await ensureEidoverseWorldConfig();
+    throwIfAborted(signal);
+    if (!config.cos.enabled) {
+      throw new ServerError('The PortOS CoS presence is disabled in the Eidoverse world configuration.', {
+        status: 409,
+        code: 'EIDOVERSE_COS_DISABLED',
       });
-      humanRole = 'owner';
     }
-    if (cosRole === 'owner') await revokeRetiredOwners(connection, config, { signal, pacing, verbIntervalMs });
-    await rememberObservedRoles({ humanRole, cosRole });
-    return activateCosPresence(connection, snapshot, pacing, signal);
-  }).catch((error) => connection.close().then(() => { throw error; }));
+    if (fresh || (cosPresence && (!cosPresence.connection.isOpen()
+      || cosPresence.connection.id !== config.cos.id || cosPresence.connection.world !== config.world))) await closeCosPresenceUnlocked();
+    if (cosPresence?.connection.isOpen()) {
+      const connection = cosPresence.connection;
+      if (!connection.v4) return cosPresence;
+      const replica = connection.getReplica();
+      if (v4Component(replica, '@world', `roles:${replica.actor}`)?.role) return cosPresence;
+      await closeCosPresenceUnlocked();
+      throw v4GrantRequired();
+    }
+
+    const pacing = createVerbPacing();
+    // A configured enrollment selects v4 directly and never falls back to
+    // the legacy name-based owner setup if the credential is refused.
+    if (getWorldV4AgentToken(config.world)) {
+      return openV4Presence(config, { signal, pacing });
+    }
+    try {
+      await seedHumanRoleAndCosGrant(config, { signal, verbIntervalMs });
+    } catch (error) {
+      if (error?.code !== 'EIDOVERSE_WORLD_V4_REQUIRED') throw error;
+      return openV4Presence(config, { signal, pacing });
+    }
+
+    let connection;
+    connection = createWorldConnection({
+      world: config.world,
+      id: config.cos.id,
+      avatar: config.cos.avatar,
+      agent: true,
+      onClosed: () => {
+        if (cosPresence?.connection === connection) cosPresence = null;
+      },
+    });
+    return connection.waitForSnapshot({ signal }).then(async (snapshot) => {
+      const cosRole = snapshot?.yourRights?.role || roleFromSnapshot(snapshot, config.cos.id);
+      let humanRole = roleFromSnapshot(snapshot, config.human.id);
+      if (config.human.id !== config.cos.id && cosRole === 'owner' && humanRole !== 'owner') {
+        await sendPacedVerb(connection, 'grant', { id: config.human.id, role: 'owner' }, {
+          signal,
+          pacing,
+          verbIntervalMs,
+        });
+        humanRole = 'owner';
+      }
+      if (cosRole === 'owner') await revokeRetiredOwners(connection, config, { signal, pacing, verbIntervalMs });
+      await rememberObservedRoles({ humanRole, cosRole });
+      return activateCosPresence(connection, snapshot, pacing, signal);
+    }).catch((error) => connection.close().then(() => { throw error; }));
+  }), signal);
 }
 
 export function createVerbPacing() {
-  return { lastVerbSentAt: null };
+  return { lastVerbSentAt: null, lock: createMutex() };
 }
 
 export async function sendPacedVerb(connection, verb, args, {
@@ -955,14 +971,18 @@ export async function sendPacedVerb(connection, verb, args, {
   send = connection.sendVerb,
 } = {}) {
   throwIfAborted(signal);
-  if (pacing.lastVerbSentAt !== null) {
-    const wait = verbIntervalMs - (Date.now() - pacing.lastVerbSentAt);
-    if (wait > 0) await abortableDelay(wait, signal);
-  }
-  // The resolved log entry is the world's ack for this verb — callers that
-  // need to know what actually landed (as opposed to what was sent) read it
-  // off the return value; existing fire-and-forget callers keep ignoring it.
-  const entry = await send(verb, args, { signal });
-  pacing.lastVerbSentAt = Date.now();
-  return entry;
+  const run = async () => {
+    throwIfAborted(signal);
+    if (pacing.lastVerbSentAt !== null) {
+      const wait = verbIntervalMs - (Date.now() - pacing.lastVerbSentAt);
+      if (wait > 0) await abortableDelay(wait, signal);
+    }
+    // The resolved log entry is the world's ack for this verb — callers that
+    // need to know what actually landed (as opposed to what was sent) read it
+    // off the return value; existing fire-and-forget callers keep ignoring it.
+    const entry = await send(verb, args, { signal });
+    pacing.lastVerbSentAt = Date.now();
+    return entry;
+  };
+  return waitWithSignal(pacing.lock ? pacing.lock(run) : run(), signal);
 }
