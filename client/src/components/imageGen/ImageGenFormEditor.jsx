@@ -227,84 +227,97 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
   const lastBatchSeed = batchCopySeed(derived.batchSeed, fields.batchCount - 1);
   const batchSeedRange = lastBatchSeed === undefined ? null
     : `seeds ${batchCopySeed(derived.batchSeed, 0)} to ${lastBatchSeed}`;
+  const showEditImageMissing = Boolean(derived.editImageMissing && !derived.providerUnavailable);
+  const showPromptHint = Boolean(derived.needsPrompt && !derived.providerUnavailable);
+  const hasValidationHints = Boolean(derived.unsupportedCloudInputs || showEditImageMissing || showPromptHint);
   return (
     <div
       ref={stickyBarRef}
-      className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+      className="sticky top-0 z-10 -mx-3 flex flex-col gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
       data-testid="image-primary-actions"
     >
-      <button
-        type="submit"
-        disabled={derived.submitBlock.disabled || submitPending}
-        title={derived.submitBlock.reason}
-        aria-describedby={derived.unsupportedCloudInputs ? 'image-gen-unsupported-cloud-inputs' : undefined}
-        className="port-btn port-btn-primary flex min-h-[44px] gap-2"
-      >
-        <Sparkles className="w-4 h-4" /> {generating ? 'Queue' : 'Generate'}
-        {fields.batchCount > 1 && <span className="text-xs">× {fields.batchCount}</span>}
-      </button>
-      {derived.comparisonEligible && styleComparison && (
+      <div className="flex flex-wrap items-center gap-2">
         <button
-          type="button"
-          aria-expanded={styleComparison.open}
-          aria-controls={styleComparison.open ? styleComparison.id : undefined}
-          onClick={styleComparison.toggle}
-          className="min-h-[44px] rounded-lg border border-port-border px-3 text-sm hover:bg-port-border/30"
+          type="submit"
+          disabled={derived.submitBlock.disabled || submitPending}
+          title={derived.submitBlock.reason}
+          aria-describedby={derived.unsupportedCloudInputs ? 'image-gen-unsupported-cloud-inputs' : undefined}
+          className="port-btn port-btn-primary flex min-h-[44px] gap-2"
         >
-          Compare styles
+          <Sparkles className="w-4 h-4" /> {generating ? 'Queue' : 'Generate'}
+          {fields.batchCount > 1 && <span className="text-xs">× {fields.batchCount}</span>}
         </button>
-      )}
-      {derived.unsupportedCloudInputs && (
-        <>
-          <span id="image-gen-unsupported-cloud-inputs" role="status" className="text-xs text-port-warning">
-            This text-only model cannot use the selected images. Clear them or switch to a model that accepts images.
-          </span>
+        {derived.comparisonEligible && styleComparison && (
           <button
             type="button"
-            className="min-h-[44px] rounded-lg border border-port-border px-3 text-xs hover:bg-port-border/30"
-            onClick={() => {
-              images.handleClearInitImage();
-              images.clearReferenceImages();
-            }}
+            aria-expanded={styleComparison.open}
+            aria-controls={styleComparison.open ? styleComparison.id : undefined}
+            onClick={styleComparison.toggle}
+            className="min-h-[44px] rounded-lg border border-port-border px-3 text-sm hover:bg-port-border/30"
           >
-            Clear selected images
+            Compare styles
           </button>
-        </>
-      )}
-      {derived.editImageMissing && (
-        <span className="text-xs text-port-warning">Open Options to upload a source image for this edit model</span>
-      )}
-      {derived.needsPrompt && (
-        <span className="text-xs text-port-warning">{derived.promptHint}</span>
-      )}
-      <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Batch size: number of renders to queue per submit">
-        <span className="select-none" aria-hidden="true">×</span>
-        <DraftNumber integer min={1} max={20} value={fields.batchCount} onCommit={fields.setBatchCount}>
-          {(field) => <input type="number" aria-label="Batch size" className="w-14 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent" {...field} />}
-        </DraftNumber>
-      </label>
-      {fields.batchCount > 1 && batchSeedRange && (
-        <span className="text-xs text-gray-400" title="Each render in the batch uses the next seed">{batchSeedRange}</span>
-      )}
-      {canCancel && (
-        <button
-          type="button"
-          onClick={generation.handleCancel}
-          className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-error px-3 py-2 text-sm font-medium text-white hover:bg-port-error/80"
+        )}
+        <label className="flex items-center gap-1.5 text-xs text-port-text-muted" title="Batch size: number of renders to queue per submit">
+          <span className="select-none font-medium">Batch</span>
+          <span className="select-none" aria-hidden="true">×</span>
+          <DraftNumber integer min={1} max={20} value={fields.batchCount} onCommit={fields.setBatchCount}>
+            {(field) => <input type="number" aria-label="Batch size" className="w-14 min-h-[44px] pointer-fine:sm:min-h-0 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent" {...field} />}
+          </DraftNumber>
+        </label>
+        {fields.batchCount > 1 && batchSeedRange && (
+          <span className="text-xs text-port-text-muted" title="Each render in the batch uses the next seed">{batchSeedRange}</span>
+        )}
+        {canCancel && (
+          <button
+            type="button"
+            onClick={generation.handleCancel}
+            className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-error px-3 py-2 text-sm font-medium text-white hover:bg-port-error/80"
+          >
+            <X className="w-4 h-4" /> Cancel current
+          </button>
+        )}
+        {pendingQueued > 0 && (
+          <span className="text-xs px-2 py-1 rounded bg-port-accent/20 text-port-accent border border-port-accent/30">
+            +{pendingQueued} queued
+          </span>
+        )}
+        {progressPct != null && <span className="text-xs text-port-accent">{progressPct}%</span>}
+        {(generating || error) && (
+          <span role="status" className={`text-xs truncate ${error ? 'text-port-error' : 'text-port-text-muted'}`}>
+            {error ? String(error).split('\n')[0] : stageLabel || statusMsg || 'Working...'}
+          </span>
+        )}
+      </div>
+      {hasValidationHints && (
+        <div
+          className="flex flex-wrap items-center gap-2 text-xs text-port-warning"
+          data-testid="image-action-validation"
         >
-          <X className="w-4 h-4" /> Cancel current
-        </button>
-      )}
-      {pendingQueued > 0 && (
-        <span className="text-xs px-2 py-1 rounded bg-port-accent/20 text-port-accent border border-port-accent/30">
-          +{pendingQueued} queued
-        </span>
-      )}
-      {progressPct != null && <span className="text-xs text-port-accent">{progressPct}%</span>}
-      {(generating || error) && (
-        <span role="status" className={`text-xs truncate ${error ? 'text-port-error' : 'text-gray-400'}`}>
-          {error ? String(error).split('\n')[0] : stageLabel || statusMsg || 'Working...'}
-        </span>
+          {derived.unsupportedCloudInputs && (
+            <>
+              <span id="image-gen-unsupported-cloud-inputs" role="status">
+                This text-only model cannot use the selected images. Clear them or switch to a model that accepts images.
+              </span>
+              <button
+                type="button"
+                className="min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border px-3 py-1 text-xs text-port-text hover:bg-port-border/30"
+                onClick={() => {
+                  images.handleClearInitImage();
+                  images.clearReferenceImages();
+                }}
+              >
+                Clear selected images
+              </button>
+            </>
+          )}
+          {showEditImageMissing && (
+            <span>Open Options to upload a source image for this edit model</span>
+          )}
+          {showPromptHint && (
+            <span>{derived.promptHint}</span>
+          )}
+        </div>
       )}
     </div>
   );

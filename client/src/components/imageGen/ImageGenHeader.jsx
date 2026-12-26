@@ -4,29 +4,29 @@ import {
   Settings as SettingsIcon,
 } from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
-import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
+import { modeLabel } from '../../lib/imageGenBackends';
+import { Link } from '../../lib/router/index.js';
 import { isSelfServeRuntimeRemedy } from './RuntimeRemedyModals';
 import TechnicalDetails from './TechnicalDetails';
 
-const CONNECTED_MODE_LABELS = {
-  __proto__: null,
-  [IMAGE_GEN_MODE.LOCAL]: 'mflux/local',
-  [IMAGE_GEN_MODE.CODEX]: 'codex CLI',
-  [IMAGE_GEN_MODE.GROK]: 'grok CLI',
-  [IMAGE_GEN_MODE.AGY]: 'agy CLI',
-  [IMAGE_GEN_MODE.FAL]: 'fal.ai',
-  [IMAGE_GEN_MODE.RUNWAY]: 'Runway',
-  [IMAGE_GEN_MODE.HIGGSFIELD]: 'Higgsfield',
-  [IMAGE_GEN_MODE.GOOGLE]: 'Google',
-  [IMAGE_GEN_MODE.GEMINI]: 'Gemini Web',
-};
+const ALERT_ACTION_CLASS = 'inline-flex items-center rounded border border-port-border px-2.5 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 font-medium whitespace-nowrap';
 
 export default function ImageGenHeader({ status, backends, remix, actions }) {
   const remedy = status.value?.remedy;
+  const probeAction = status.value?.action;
   // Offered even on a ready runtime: a verdict can be ready yet carry an update.
   const remedyButton = isSelfServeRuntimeRemedy(remedy?.kind) ? (
     <button type="button" onClick={() => actions.onInstallRuntime(remedy.kind)} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">
       {remedy.label}
+    </button>
+  ) : null;
+  const probeActionControl = probeAction?.path ? (
+    <Link to={probeAction.path} className={ALERT_ACTION_CLASS}>
+      {probeAction.label}
+    </Link>
+  ) : probeAction?.target === 'settings' && actions.onOpenSettings ? (
+    <button type="button" onClick={actions.onOpenSettings} className={ALERT_ACTION_CLASS}>
+      {probeAction.label}
     </button>
   ) : null;
   return (
@@ -34,13 +34,13 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
       <div className="flex min-w-0 flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {status.loading ? (
-            <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full border border-port-border bg-port-card text-gray-400">
-              <RefreshCw className="w-3 h-3 animate-spin shrink-0" /> Checking {status.mode}…
+            <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full border border-port-border bg-port-card text-port-text-muted">
+              <RefreshCw className="w-3 h-3 animate-spin shrink-0" /> Checking {modeLabel(status.mode) || status.mode}…
             </span>
           ) : status.value ? (
             status.ready ? (
               <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 px-2 py-1 rounded-full border border-port-success/40 bg-port-success/10 text-port-success">
-                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || modeLabel(status.value.mode) || 'External'}
                 {remedyButton && <> · {status.value.reason} {remedyButton}</>}
               </span>
             ) : (
@@ -56,6 +56,7 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
                 <span className="min-w-0 flex-1 sm:flex-initial">
                   {status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'}
                 </span>
+                {probeActionControl}
                 {remedyButton}
                 <TechnicalDetails text={status.value.technicalDetail} className="pt-1" />
               </div>

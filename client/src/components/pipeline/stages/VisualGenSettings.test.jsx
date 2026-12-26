@@ -52,7 +52,7 @@ describe('VisualGenSettings — "Auto →" label (#6815)', () => {
     // come from the series pin.
     getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true }, agy: { enabled: true } } });
     render(<VisualGenSettingsPanel value={null} onChange={vi.fn()} series={{ id: 'ser-1', imageMode: 'agy' }} />);
-    expect(await screen.findByText(/currently Agy\./)).toBeInTheDocument();
+    expect(await screen.findByText(/currently Gemini via Agy\./)).toBeInTheDocument();
   });
 
   it('falls through a series pin on a disabled backend to the pipeline-visual renderDefaults pin', async () => {

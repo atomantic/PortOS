@@ -399,6 +399,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
   const statusReady = statusReadiness === 'ready';
   const statusUnknown = statusReadiness === 'unknown';
   const notConnected = status && status.connected === false;
+  const providerUnavailable = Boolean(!remoteTargetActive && notConnected);
+  const providerUnavailableReason = status?.reason || 'Selected provider is unavailable';
 
   const handoffs = useImageGenHandoffs({
     searchParams,
@@ -444,11 +446,11 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     [handoffs.remix.pending, 'Restoring this image’s settings…'],
     [localBackendPending, 'Checking the image backend…'],
     [remoteBlocked, remoteBlocked],
+    [providerUnavailable, providerUnavailableReason],
     [editImageMissing, 'This image-edit model needs a source image — open Options and upload one first'],
     [needsPrompt, promptHint],
     [!remoteTargetActive && cloudModelPicker.unavailable, 'Select an available Runway model in Options or update your Settings default.'],
     [unsupportedCloudInputs],
-    [!remoteTargetActive && notConnected],
   ];
   const submitBlock = resolveSubmitBlock([[unsupportedLocalInputs, unsupportedLocalInputs], ...sharedSubmitGates]);
   const comparisonEligible = Boolean(localModel && !isEditOnlyModel && localModel.supportsSeed !== false);
@@ -610,6 +612,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
       defaultLocalModelId,
       statusReady,
       statusUnknown,
+      providerUnavailable,
     },
     actions: {
       handleModelChange,
