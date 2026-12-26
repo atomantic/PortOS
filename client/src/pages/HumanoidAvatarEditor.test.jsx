@@ -99,7 +99,7 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => {
       expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
         'avatar-test1',
-        { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie' },
+        { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie', backend: 'procedural' },
         { silent: true },
       );
     });
@@ -262,5 +262,93 @@ describe('HumanoidAvatarEditor', () => {
     expect(detailsCard).toHaveTextContent(/Voice lip sync & visemes wired/i);
     expect(screen.getByTestId('mock-glb-viewer')).toHaveTextContent('avatar-mh1/model.glb?v=1');
     expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeInTheDocument();
+  });
+
+  it('syncs the backend selector when switching between two saved avatars and preserves per-avatar backend on edit', async () => {
+    const avatarProc = {
+      id: 'avatar-proc',
+      spec: {
+        name: 'Procedural Realistic',
+        style: 'realistic',
+        castIngredientId: null,
+        body: { heightCm: 172, build: 0.5, age: 30, shoulders: 0.5, waist: 0.5, hips: 0.5, limbLength: 0.5, presentation: 'neutral' },
+        face: { jawWidth: 0.5, browDepth: 0.5, noseLength: 0.5, cheekbones: 0.5, eyeSize: 0.5, eyeColor: '#4b6b8a' },
+        skin: { tone: '#d8a98a', roughness: 0.58 },
+        hair: { style: 'short', color: '#2c221e', volume: 0.5 },
+        outfit: { top: 'jacket', topColor: '#262930', bottom: 'jeans', bottomColor: '#2a3b52', footwear: 'boots', footwearColor: '#1f1d1c' },
+      },
+      build: { backend: 'procedural', requestedBackend: 'procedural', license: 'MIT', skeleton: 'mixamo', boneCount: 17, morphCount: 19, byteLength: 32000 },
+      modelUrl: '/api/humanoid-avatars/avatar-proc/model.glb?v=1',
+    };
+    const avatarMhr = {
+      ...avatarProc,
+      id: 'avatar-mhr',
+      spec: { ...avatarProc.spec, name: 'MHR Realistic' },
+      build: { ...avatarProc.build, backend: 'mhr', requestedBackend: 'mhr' },
+      modelUrl: '/api/humanoid-avatars/avatar-mhr/model.glb?v=1',
+    };
+
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [avatarProc, avatarMhr] });
+    mockApi.instructHumanoidAvatar.mockResolvedValueOnce({
+      avatar: avatarProc,
+      instructionResult: { summary: 'Applied hoodie' },
+    });
+
+    render(<HumanoidAvatarEditor />);
+
+    const backendSelect = await screen.findByLabelText('Body backend');
+    expect(backendSelect.value).toBe('procedural');
+
+    const avatarSelect = screen.getByLabelText('Select avatar');
+    fireEvent.change(avatarSelect, { target: { value: 'avatar-mhr' } });
+    expect(backendSelect.value).toBe('mhr');
+
+    fireEvent.change(avatarSelect, { target: { value: 'avatar-proc' } });
+    expect(backendSelect.value).toBe('procedural');
+
+    const input = screen.getByLabelText('Instruct agent to customize avatar');
+    fireEvent.change(input, { target: { value: 'wear a hoodie' } });
+    fireEvent.submit(input.closest('form'));
+
+    await waitFor(() => {
+      expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
+        'avatar-proc',
+        { spec: avatarProc.spec, instructions: 'wear a hoodie', backend: 'procedural' },
+        { silent: true },
+      );
+    });
+  });
+
+  it('displays the fallback reason notice when a cached-only auto seed uses procedural fallback', async () => {
+    const fallbackAvatar = {
+      id: 'avatar-fb',
+      spec: {
+        name: 'Indie Vocalist',
+        style: 'realistic',
+        castIngredientId: null,
+        body: { heightCm: 168, build: 0.4, age: 27, shoulders: 0.44, waist: 0.44, hips: 0.54, limbLength: 0.52, presentation: 'feminine' },
+        face: { jawWidth: 0.44, browDepth: 0.4, noseLength: 0.46, cheekbones: 0.6, eyeSize: 0.56, eyeColor: '#4c7a56' },
+        skin: { tone: '#e2b99b', roughness: 0.58 },
+        hair: { style: 'long', color: '#7a3320', volume: 0.65 },
+        outfit: { top: 'hoodie', topColor: '#6f2232', bottom: 'jeans', bottomColor: '#293d5c', footwear: 'sneakers', footwearColor: '#dcd9d2' },
+      },
+      build: {
+        backend: 'procedural',
+        requestedBackend: 'auto',
+        fallbackFrom: 'mhr',
+        fallbackReason: 'MHR assets not cached locally',
+        license: 'MIT',
+        skeleton: 'mixamo',
+        boneCount: 17,
+        morphCount: 19,
+        byteLength: 32000,
+      },
+      modelUrl: '/api/humanoid-avatars/avatar-fb/model.glb?v=1',
+    };
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [fallbackAvatar] });
+    render(<HumanoidAvatarEditor />);
+    const notice = await screen.findByTestId('backend-fallback-notice');
+    expect(notice.textContent).toContain('MHR assets not cached locally');
+    expect(notice.textContent).toContain('procedural');
   });
 });

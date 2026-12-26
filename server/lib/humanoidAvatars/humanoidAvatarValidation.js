@@ -14,6 +14,7 @@ export const createHumanoidAvatarBodySchema = z.object({
   castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
   attachToCast: z.boolean().optional(),
   backend: backendEnum.optional(),
+  allowDownload: z.boolean().optional(),
 });
 
 export const updateHumanoidAvatarBodySchema = z.object({
@@ -22,6 +23,7 @@ export const updateHumanoidAvatarBodySchema = z.object({
   castIngredientId: z.string().trim().min(1).max(128).nullable().optional(),
   attachToCast: z.boolean().optional(),
   backend: backendEnum.optional(),
+  allowDownload: z.boolean().optional(),
 });
 
 export const instructHumanoidAvatarBodySchema = z.object({
@@ -31,6 +33,7 @@ export const instructHumanoidAvatarBodySchema = z.object({
   spec: z.record(z.string(), z.unknown()).nullable().optional(),
   attachToCast: z.boolean().optional(),
   backend: backendEnum.optional(),
+  allowDownload: z.boolean().optional(),
 });
 
 export const attachHumanoidAvatarCastBodySchema = z.object({

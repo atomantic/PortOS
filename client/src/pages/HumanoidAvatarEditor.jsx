@@ -103,6 +103,8 @@ export default function HumanoidAvatarEditor() {
   const [selectedId, setSelectedId] = useState(null);
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
+  const [backend, setBackend] = useState('auto');
+  const backendOfAvatar = (avatar) => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
   const [lastFeedback, setLastFeedback] = useState('');
@@ -125,7 +127,7 @@ export default function HumanoidAvatarEditor() {
         getHumanoidAvatarPresets({ silent: true }),
         listHumanoidAvatars({}, { silent: true }),
       ]);
-      const castRes = await listCatalogIngredients({ type: 'character', limit: 100, silent: true });
+      const castRes = await listCatalogIngredients({ type: 'character', limit: 100, silent: true }).catch(() => null);
       setPresetsData(presetsRes);
       const loadedAvatars = listRes?.avatars || [];
       setCastList(castRes?.items || castRes?.ingredients || []);
@@ -134,13 +136,16 @@ export default function HumanoidAvatarEditor() {
         selectedIdRef.current = loadedAvatars[0].id;
         setSelectedId(loadedAvatars[0].id);
         replaceDraft(loadedAvatars[0].spec);
+        setBackend(backendOfAvatar(loadedAvatars[0]));
       } else if (presetsRes?.presets?.length) {
         // Seed a first avatar from the first preset so the user lands on a live 3D character.
-        const created = await createHumanoidAvatar({ spec: presetsRes.presets[0].spec }, { silent: true });
+        const initialPreset = presetsRes.presets.find((p) => p.spec?.style === 'realistic') || presetsRes.presets[0];
+        const created = await createHumanoidAvatar({ spec: initialPreset.spec, backend: 'auto', allowDownload: false }, { silent: true });
         setAvatars([created.avatar]);
         selectedIdRef.current = created.avatar.id;
         setSelectedId(created.avatar.id);
         replaceDraft(created.avatar.spec);
+        setBackend(backendOfAvatar(created.avatar));
       }
     } catch (err) {
       toast.error(err?.message || 'Failed to load humanoid avatars');
@@ -167,6 +172,7 @@ export default function HumanoidAvatarEditor() {
     selectedIdRef.current = avatar.id;
     setSelectedId(avatar.id);
     replaceDraft(avatar.spec);
+    setBackend(backendOfAvatar(avatar));
     setDirty(false);
     setLastFeedback('');
   };
@@ -202,9 +208,10 @@ export default function HumanoidAvatarEditor() {
     const specToSave = overrideSpec || draftSpec;
     setBusy(true);
     try {
-      const res = await updateHumanoidAvatar(avatarId, { spec: specToSave }, { silent: true });
+      const res = await updateHumanoidAvatar(avatarId, { spec: specToSave, backend }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, specToSave, res.avatar.spec);
+      setBackend(backendOfAvatar(res.avatar));
       toast.success(isMetaHuman ? 'Saved avatar details' : 'Rebuilt rigged humanoid GLB');
     } catch (err) {
       toast.error(err?.message || 'Failed to rebuild avatar');
@@ -216,7 +223,7 @@ export default function HumanoidAvatarEditor() {
   const handleCreateNew = async (presetSpec = null) => {
     setBusy(true);
     try {
-      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData?.defaultSpec || {} }, { silent: true });
+      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData?.defaultSpec || {}, backend }, { silent: true });
       setAvatars((prev) => [res.avatar, ...prev]);
       selectAvatar(res.avatar);
       toast.success(`Created ${res.avatar.spec.name}`);
@@ -289,7 +296,7 @@ export default function HumanoidAvatarEditor() {
     try {
       // Send the current draft with the instruction so unsaved slider or color
       // edits are kept and the instruction is applied on top of them.
-      const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt }, { silent: true });
+      const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt, backend }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, submitted, res.avatar.spec);
       setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
@@ -721,6 +728,23 @@ export default function HumanoidAvatarEditor() {
               </div>
             </div>
 
+            <label className="block space-y-1">
+              <span className="text-[11px] text-gray-400">Body backend</span>
+              <select
+                aria-label="Body backend"
+                value={backend}
+                onChange={(e) => {
+                  setBackend(e.target.value);
+                  setDirty(true);
+                }}
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+              >
+                <option value="auto">Auto (MHR realistic / Procedural stylized)</option>
+                <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
+                <option value="procedural">Procedural (MIT)</option>
+              </select>
+            </label>
+
             {/* Section tabs */}
             <div className="flex gap-1 border-b border-port-border pb-2">
               {SECTIONS.map((sec) => (
@@ -868,6 +892,39 @@ export default function HumanoidAvatarEditor() {
             </div>
           )}
         </div>
+
+        {selectedAvatar?.build?.fallbackFrom && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs"
+            data-testid="backend-fallback-notice"
+          >
+            <span>
+              Using <strong>{selectedAvatar.build.backend}</strong> fallback ({selectedAvatar.build.fallbackReason || 'MHR assets not cached locally'}).
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!selectedId || !draftSpec) return;
+                setBusy(true);
+                try {
+                  const res = await updateHumanoidAvatar(selectedId, { spec: draftSpec, backend: 'mhr', allowDownload: true }, { silent: true });
+                  setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+                  setDraftSpec(res.avatar.spec);
+                  setBackend(backendOfAvatar(res.avatar));
+                  toast.success('Downloaded Meta MHR v1.2.2 and rebuilt avatar');
+                } catch (err) {
+                  toast.error(err?.message || 'Failed to download Meta MHR assets');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="px-2.5 py-1 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-medium"
+            >
+              Download Meta MHR &amp; rebuild
+            </button>
+          </div>
+        )}
 
         {selectedAvatar?.build && (
           <div className="space-y-1 px-1">

@@ -243,4 +243,75 @@ describe('humanoidAvatarService', () => {
       expect.objectContaining({ allowExternalTextures: false }),
     );
   });
+
+  it('preserves explicit procedural backend across metadata-only edits and omitted-backend instructions', async () => {
+    const emptyCache = await mkdtemp(join(tmpdir(), 'portos-mhr-empty-'));
+    try {
+      const created = await createHumanoidAvatar(
+        { spec: { name: 'Studio Lead', style: 'realistic' }, backend: 'procedural' },
+        { dataDir, mhrAssetsDir: emptyCache, allowDownload: false },
+      );
+      expect(created.avatar.build.backend).toBe('procedural');
+      expect(created.avatar.build.requestedBackend).toBe('procedural');
+
+      const glbPath = await getHumanoidAvatarGlbPath(created.avatar.id, { dataDir });
+      const beforeGlb = await readFile(glbPath);
+      const beforeBuiltAt = created.avatar.build.builtAt;
+
+      // Metadata-only edit (rename) must not rebuild GLB or change backend
+      const renamed = await updateHumanoidAvatar(
+        created.avatar.id,
+        { spec: { name: 'Studio Lead Renamed' } },
+        { dataDir, mhrAssetsDir: emptyCache, allowDownload: false },
+      );
+      expect(renamed.avatar.spec.name).toBe('Studio Lead Renamed');
+      expect(renamed.avatar.build.backend).toBe('procedural');
+      expect(renamed.avatar.build.builtAt).toBe(beforeBuiltAt);
+      const afterRenameGlb = await readFile(glbPath);
+      expect(Buffer.compare(beforeGlb, afterRenameGlb)).toBe(0);
+
+      // Instruction update with omitted backend must preserve procedural instead of switching to MHR
+      const instructed = await updateHumanoidAvatar(
+        created.avatar.id,
+        { instructions: 'wear a green hoodie' },
+        { dataDir, mhrAssetsDir: emptyCache, allowDownload: false },
+      );
+      expect(instructed.avatar.build.backend).toBe('procedural');
+      expect(instructed.avatar.build.requestedBackend).toBe('procedural');
+      expect(instructed.avatar.spec.outfit.top).toBe('hoodie');
+    } finally {
+      await rm(emptyCache, { recursive: true, force: true });
+    }
+  });
+
+  it('threads mhrAssetsDir and allowDownload=false with zero network fetches and surfaces fallback reason', async () => {
+    const emptyCache = await mkdtemp(join(tmpdir(), 'portos-mhr-nofetch-'));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const created = await createHumanoidAvatar(
+        { spec: { name: 'Offline Realistic', style: 'realistic' }, backend: 'auto' },
+        { dataDir, mhrAssetsDir: emptyCache, allowDownload: false },
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(created.avatar.build.backend).toBe('procedural');
+      expect(created.avatar.build.fallbackFrom).toBe('mhr');
+      expect(created.avatar.build.fallbackReason).toContain('download is disabled');
+
+      // Explicit mhr regeneration when offline must fail without overwriting previous GLB
+      const glbPath = await getHumanoidAvatarGlbPath(created.avatar.id, { dataDir });
+      const prevBytes = await readFile(glbPath);
+      await expect(
+        updateHumanoidAvatar(
+          created.avatar.id,
+          { spec: { outfit: { top: 'suit' } }, backend: 'mhr' },
+          { dataDir, mhrAssetsDir: emptyCache, allowDownload: false },
+        ),
+      ).rejects.toThrow(/download is disabled/i);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(Buffer.compare(prevBytes, await readFile(glbPath))).toBe(0);
+    } finally {
+      fetchSpy.mockRestore();
+      await rm(emptyCache, { recursive: true, force: true });
+    }
+  });
 });

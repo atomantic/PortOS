@@ -22,6 +22,7 @@ export const AVATAR_TOOLS = [
       spec: z.record(z.string(), z.unknown()).optional(),
       castIngredientId: z.string().min(1).optional(),
       attachToCast: z.boolean().optional(),
+      backend: z.enum(['auto', 'mhr', 'procedural', 'metahuman', 'makehuman', 'mpfb2']).optional(),
     }),
     parameters: {
       type: 'object',
@@ -31,13 +32,14 @@ export const AVATAR_TOOLS = [
         spec: { type: 'object', description: 'Optional partial HumanoidAvatarSpec JSON patch (body, face, skin, hair, outfit, style, name).' },
         castIngredientId: { type: 'string', description: 'Optional Cast catalog ingredient id to link this avatar to.' },
         attachToCast: { type: 'boolean', description: 'When true and castIngredientId is set, attach the rigged GLB directly to the Cast catalog entry.' },
+        backend: { type: 'string', enum: ['auto', 'mhr', 'procedural', 'metahuman', 'makehuman'], description: 'Body backend to build with. Default "auto" uses Meta MHR for realistic style and procedural for stylized.' },
       },
     },
-    execute: async ({ avatarId, instructions, spec, castIngredientId, attachToCast }) => {
+    execute: async ({ avatarId, instructions, spec, castIngredientId, attachToCast, backend }) => {
       const { createHumanoidAvatar, updateHumanoidAvatar } = await import('../../humanoidAvatars/humanoidAvatarService.js');
       return avatarId
-        ? updateHumanoidAvatar(avatarId, { instructions, spec, castIngredientId, attachToCast })
-        : createHumanoidAvatar({ instructions, spec, castIngredientId, attachToCast });
+        ? updateHumanoidAvatar(avatarId, { instructions, spec, castIngredientId, attachToCast, backend })
+        : createHumanoidAvatar({ instructions, spec, castIngredientId, attachToCast, backend });
     },
   },
   {
