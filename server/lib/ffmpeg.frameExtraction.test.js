@@ -23,7 +23,7 @@ vi.mock('./frameQuality.js', async original => {
 });
 
 import { PATHS } from './fileUtils.js';
-import { findFfmpeg, findFfprobe, runFfmpegProcess, extractEvaluationFrames, probeFrameCount } from './ffmpeg.js';
+import { findFfmpeg, findFfprobe, runFfmpegProcess, extractEvaluationFrames, generateThumbnail, probeFrameCount } from './ffmpeg.js';
 import { encodeFileContactSheetAtTimes } from '../services/htmlComposition/encode.js';
 import { extractLastFrame } from '../services/videoGen/frameExtraction.js';
 
@@ -86,6 +86,21 @@ describe.skipIf(!ffmpeg || !ffprobe)('frame extraction over native FFmpeg and sy
     const short = await extractEvaluationFrames(tiny, 'tiny', 5);
     expect(short).toHaveLength(3);
     expect((await readdir(PATHS.videoThumbnails)).filter(name => name.startsWith('tiny-'))).toHaveLength(3);
+  });
+
+  it.each([
+    ['the middle of a two-second clip', 60, undefined, 30],
+    ['the middle of a clip of half a second', 15, undefined, 8],
+    ['the second frame of two', 2, undefined, 1],
+    ['the only frame of a clip', 1, undefined, 0],
+    ['the frame asked for', 60, 0.5, 15],
+    ['the last frame when asked for a later moment', 60, 99, 59],
+  ])('takes a thumbnail from %s', async (_name, frames, atSec, index) => {
+    const id = `thumb-${frames}-${atSec}`, clip = join(PATHS.videos, `${id}.mkv`);
+    expect(await runFfmpegProcess({ bin: ffmpeg, args: ['-i', video, '-frames:v', String(frames), '-c:v', 'copy', '-y', clip] })).toMatchObject({ ok: true });
+    expect(await generateThumbnail(clip, id, { atSec })).toBe(`${id}.jpg`);
+    const mean = (await sharp(join(PATHS.videoThumbnails, `${id}.jpg`)).stats()).channels[0].mean;
+    expect(Math.abs(frameIndex(mean) - index)).toBeLessThan(0.5);
   });
 
   it('decodes the twelve tail candidates at the original sampling times and records the selected offset', async () => {
