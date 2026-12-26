@@ -24,7 +24,7 @@ import { codedError } from '../../../lib/codedError.js';
 
 // Findings carry a `category` on top of the verify shape so the UI can group
 // them. Unknown categories collapse to 'other' rather than being dropped.
-export const COMPLETENESS_CATEGORIES = new Set([
+const COMPLETENESS_CATEGORIES = new Set([
   'missing-content', 'arc-gap', 'character-gap', 'pacing', 'continuity', 'comic-structure', 'other',
 ]);
 
@@ -44,7 +44,7 @@ export const replacementStrategyForCategory = (category) =>
 
 // Cap on a finding's `replace` span (the with-edits in-place rewrite). Matches
 // the fix path's per-edit replace ceiling so a long page rewrite isn't clipped.
-export const COMPLETENESS_REPLACE_MAX = STAGE_OUTPUT_MAX;
+const COMPLETENESS_REPLACE_MAX = STAGE_OUTPUT_MAX;
 
 export function shapeCompletenessFindings(rawIssues, { withEdits = false, sourceContentHash = null } = {}) {
   if (!Array.isArray(rawIssues)) return [];
@@ -109,15 +109,15 @@ export const completenessSourceHash = (context) => createHash('sha256')
   .update(canonicalStringify(context ?? {}) || '')
   .digest('hex');
 
-export const COMPLETENESS_STAGE = 'pipeline-manuscript-completeness';
+const COMPLETENESS_STAGE = 'pipeline-manuscript-completeness';
 
 // Output room for the findings list; comic-structure suggestions are full page
 // rewrites, so reserve generously.
-export const COMPLETENESS_OUTPUT_RESERVE_TOKENS = 6_000;
+const COMPLETENESS_OUTPUT_RESERVE_TOKENS = 6_000;
 
 // The with-edits pass returns a full `replace` span per finding on top of the
 // advice, so it needs materially more output room or a long edit list truncates.
-export const COMPLETENESS_WITH_EDITS_OUTPUT_RESERVE_TOKENS = 12_000;
+const COMPLETENESS_WITH_EDITS_OUTPUT_RESERVE_TOKENS = 12_000;
 
 // The canon/world reference blocks (existing{Characters,Places,Objects}Json,
 // worldCanonText, …) can be enormous — a large universe's object catalog alone
@@ -129,7 +129,7 @@ export const COMPLETENESS_WITH_EDITS_OUTPUT_RESERVE_TOKENS = 12_000;
 // combined canon reference so it can never crowd the manuscript out of the
 // budget (the window-aware floor in `analyzeManuscriptCompleteness` squeezes it
 // further on a small window). ~20K tokens is plenty to anchor continuity.
-export const COMPLETENESS_CANON_REFERENCE_CHARS = 80_000;
+const COMPLETENESS_CANON_REFERENCE_CHARS = 80_000;
 
 // baseCtx keys that carry the large, trimmable canon/world reference blocks.
 // Order is irrelevant — the cap trims the largest block first regardless.
@@ -157,14 +157,14 @@ export function capCanonReference(blocks, maxChars = COMPLETENESS_CANON_REFERENC
 
 // Earlier-chapter findings summarized into the rolling digest fed to later
 // chunks, and the char cap on that digest (kept small so it fits the margin).
-export const COMPLETENESS_PRIOR_DIGEST_MAX = 40;
+const COMPLETENESS_PRIOR_DIGEST_MAX = 40;
 
-export const COMPLETENESS_PRIOR_DIGEST_CHARS = 2_000;
+const COMPLETENESS_PRIOR_DIGEST_CHARS = 2_000;
 
 // One-line digest of prior-chunk findings so later chunks keep cross-chapter
 // continuity in view. Rides INSIDE the manuscript field, so the prompt template
 // is unchanged (no migration).
-export function priorFindingsDigest(findings) {
+function priorFindingsDigest(findings) {
   if (!findings.length) return '';
   const lines = findings.slice(0, COMPLETENESS_PRIOR_DIGEST_MAX).map((f) => {
     const where = Number.isInteger(f.issueNumber) ? `Issue ${f.issueNumber}` : (f.location || 'general');

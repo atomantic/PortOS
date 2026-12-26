@@ -49,7 +49,7 @@ export const ERR_NO_PROSE = 'PIPELINE_PROSE_EXPORT_NO_CONTENT';
  * volume so nothing is dropped. Throws ERR_NO_PROSE when no issue has drafted
  * prose.
  */
-export async function gatherProse(seriesId) {
+async function gatherProse(seriesId) {
   const series = await getSeries(seriesId);
   // Prose export = the `prose` stage ONLY. The default stageOrder
   // (MANUSCRIPT_STAGES) also picks up comicScript/teleplay, which would package

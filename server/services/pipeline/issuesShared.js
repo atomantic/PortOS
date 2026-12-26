@@ -233,7 +233,7 @@ const sanitizeRunHistory = (raw) => {
     .slice(0, STAGE_RUN_HISTORY_MAX);
 };
 
-export const CANON_EXTRACTION_STATUSES = Object.freeze(['ok', 'partial', 'failed']);
+const CANON_EXTRACTION_STATUSES = Object.freeze(['ok', 'partial', 'failed']);
 
 // Normalize a canon-extraction outcome marker. Returns `null` for absent /
 // malformed input (the "never attempted" state) so the field stays falsy in

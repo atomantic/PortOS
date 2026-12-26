@@ -100,7 +100,7 @@ export function appendCharacterFirstArcGuidance(shapeGuidance, characterFoundati
 // The world is the canonical source for factions, characters, environments,
 // etc. — without this, the arc planner would only see the series' own
 // characters/places/objects which are usually empty pre-prose.
-export async function loadWorldContext(series) {
+async function loadWorldContext(series) {
   if (!series?.universeId) return null;
   const world = await getUniverse(series.universeId).catch(() => null);
   if (!world) return null;
@@ -143,7 +143,7 @@ export async function loadWorldContext(series) {
 // these variables to be defined. `hasLinkedWorld: false` lets the template's
 // `{{#hasLinkedWorld}}…{{/hasLinkedWorld}}` block fall through so the LLM
 // isn't told to ground arcs in a non-existent universe.
-export const EMPTY_WORLD_CONTEXT = {
+const EMPTY_WORLD_CONTEXT = {
   hasLinkedWorld: false,
   worldName: '(no linked world)',
   worldStarter: '',
@@ -193,7 +193,7 @@ export const MANUSCRIPT_STAGES = MANUSCRIPT_TYPES;
 // (the outline/synopsis seed) is the lowest-priority fallback — it lets an
 // arc be back-derived from outlines alone. Callers that specifically mean
 // "the DRAFTED MANUSCRIPT" must pass MANUSCRIPT_STAGES to exclude it.
-export const SOURCE_STAGE_ORDER = [...MANUSCRIPT_STAGES, 'idea'];
+const SOURCE_STAGE_ORDER = [...MANUSCRIPT_STAGES, 'idea'];
 
 /**
  * Concatenate the richest authored artifact per issue into one corpus an
@@ -736,10 +736,10 @@ export function matchIssueForEpisodeEdit(issues, seasonIdByNumber, edit) {
 // ---------------------------------------------------------------------------
 
 /** The stable id a finding is rendered under, by its position in the round's list. Pure. */
-export const findingIdAt = (index) => `f${index + 1}`;
+const findingIdAt = (index) => `f${index + 1}`;
 
 /** Copy the round's findings with their `findingId` stamped on for the prompt. Pure. */
-export const stampFindingIds = (findings) => (Array.isArray(findings) ? findings : [])
+const stampFindingIds = (findings) => (Array.isArray(findings) ? findings : [])
   .map((f, i) => ({ findingId: findingIdAt(i), ...f }));
 
 /** The set of ids a round's edits are allowed to name. Pure. */
@@ -908,7 +908,7 @@ export async function buildBeatContinuityResolveContext(series, findings, preloa
 // Max beat corrections an auto-resolve pass may apply in one round (mirrors
 // RESOLVE_EPISODE_MAX) so a runaway LLM response can't rewrite every issue's
 // beats in a single convergence step.
-export const RESOLVE_BEAT_MAX = 50;
+const RESOLVE_BEAT_MAX = 50;
 
 /**
  * Shape the beat-continuity resolver's `episodes[]` output — a SPARSE list of
@@ -934,7 +934,7 @@ export function shapeBeatResolutions(rawEpisodes) {
   return out;
 }
 
-export const RESOLVE_FINDING_MAX = 50;
+const RESOLVE_FINDING_MAX = 50;
 
 export function shapeFindings(rawFindings) {
   if (!Array.isArray(rawFindings)) return [];

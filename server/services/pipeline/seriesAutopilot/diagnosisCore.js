@@ -134,7 +134,7 @@ export function terminalWarrantsDiagnosis(record, outcome) {
 // when asked "is a step missing, and where would it go?". Mirrors
 // resolveNextStep's STEP comments — a step added there should gain a line here
 // so the model isn't told to add something that already exists.
-export const STEP_SEQUENCE = [
+const STEP_SEQUENCE = [
   'characterFoundation — establish core wants/needs/relationships before plot generation',
   'generateArc — draft the whole-series arc + volumes',
   'generateEpisodes — break each volume into issues',
@@ -159,7 +159,7 @@ export const STEP_SEQUENCE = [
 // The run's effective gate configuration, as diagnosis context. Only the knobs
 // that shape WHICH steps ran and how hard they tried — enough for the model to
 // tell "this gate is off" from "this gate ran and failed".
-export const gateConfigOf = (options) => ({
+const gateConfigOf = (options) => ({
   maxArcVerifyRounds: options.maxArcVerifyRounds,
   maxBeatContinuityRounds: options.maxBeatContinuityRounds,
   maxEditorialRounds: options.maxEditorialRounds,

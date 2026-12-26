@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DIVERGENCE_PATIENCE, findingTextOverlap, isBlockingSetRegression, isIsolatedFixSafe,
+  DIVERGENCE_PATIENCE, isBlockingSetRegression, isIsolatedFixSafe,
   isResolveRegression, isTargetedPatchRegression, sameFinding, trackConvergence,
 } from './convergence.js';
 
@@ -167,8 +167,6 @@ describe('isResolveRegression (pure resolve-round damage check)', () => {
   it('does not fuse two findings that merely share the structural vocabulary', () => {
     // "volume"/"episode"/"arc" appear in nearly every finding — they must not be
     // what makes two of them look like one, or the guard reverts good rounds.
-    expect(findingTextOverlap('volume 3 drops the mentor subplot', 'volume 3 has no ticking clock'))
-      .toBeLessThan(0.4);
     expect(sameFinding(f('the mentor subplot is dropped', 'V3'), f('the finale hook is unresolved', 'V4')))
       .toBe(false);
     // A single shared word is a coincidence, not an identity: both of these

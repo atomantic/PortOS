@@ -99,17 +99,14 @@ function overlapStats(a, b) {
   return { shared, score: shared / Math.min(left.size, right.size) };
 }
 
-/** Containment overlap of two findings' prose, 0..1. Pure. */
-export const findingTextOverlap = (a, b) => overlapStats(a, b).score;
-
 // Share of the smaller finding's prose, and number of content tokens, that must be
 // shared for two findings to match. The token floor stops a one-word coincidence
 // scoring 1.0.
-export const FINDING_MATCH_MIN_OVERLAP = 0.4;
+const FINDING_MATCH_MIN_OVERLAP = 0.4;
 const FINDING_MATCH_MIN_SHARED = 2;
 // Both relax when the two findings name the same place — a location that already
 // agrees is corroboration, so less of the prose has to.
-export const FINDING_MATCH_MIN_OVERLAP_SAME_LOCATION = 0.25;
+const FINDING_MATCH_MIN_OVERLAP_SAME_LOCATION = 0.25;
 const FINDING_MATCH_MIN_SHARED_SAME_LOCATION = 1;
 
 /**
@@ -118,7 +115,7 @@ const FINDING_MATCH_MIN_SHARED_SAME_LOCATION = 1;
  * refusing prefixes, so "v1" can't swallow "v10" nor "volume 3" "volume 30".
  * Pure.
  */
-export function sameFindingLocation(a, b) {
+function sameFindingLocation(a, b) {
   const locA = normFindingText(a);
   const locB = normFindingText(b);
   if (!locA || !locB) return false;

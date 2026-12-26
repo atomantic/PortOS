@@ -104,7 +104,7 @@ const TRANSITION_PATCH_FIELDS = Object.freeze([
  * verifier finding must never mint a new cast arc or replace every transition
  * merely because the model corrected one milestone.
  */
-export function mergeCharacterArcPatches(existingArcs, patches) {
+function mergeCharacterArcPatches(existingArcs, patches) {
   const current = sanitizeCharacterArcList(existingArcs);
   if (!Array.isArray(patches) || patches.length === 0) return current;
   const patchByKey = new Map(patches.map((patch) => [characterArcKey(patch), patch]).filter(([key]) => key));

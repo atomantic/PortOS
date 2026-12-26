@@ -32,7 +32,7 @@ import {
 // Below this many characters a description is "thin" — present but too sparse to
 // reliably render from. Advisory only; `none` (no description at all) is the
 // blocking grade.
-export const CANON_THIN_CHARS = 40;
+const CANON_THIN_CHARS = 40;
 
 // Per-kind: where the canon list lives, how to find references in text, and how
 // to read the entity's renderable description (mirrors NounsStage's `descFor`).
@@ -149,7 +149,7 @@ const drawnSpeakerName = (label, modifier) => {
  * NOT treated as a drawn reference, while a character shown in a panel or
  * speaking a line is.
  */
-export function gradeComicReferencedNouns(comicScript, canon, thinChars = CANON_THIN_CHARS) {
+function gradeComicReferencedNouns(comicScript, canon, thinChars = CANON_THIN_CHARS) {
   const { pages } = parseComicScript(comicScript || '');
   const actionLines = [];
   const speakers = [];

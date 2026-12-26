@@ -41,8 +41,8 @@ const STAGE = 'pipeline-judge-compare';
 // Elo constants. START_RATING is the conventional 1000 seed; K=32 is the
 // classic update coefficient (issue spec). SWISS_ROUNDS is autonovel's "~4".
 export const START_RATING = 1000;
-export const ELO_K = 32;
-export const SWISS_ROUNDS = 4;
+const ELO_K = 32;
+const SWISS_ROUNDS = 4;
 export const TOURNAMENT_STOP = 'stop';
 
 const rankDir = () => join(PATHS.data, 'pipeline-comparative-rank');

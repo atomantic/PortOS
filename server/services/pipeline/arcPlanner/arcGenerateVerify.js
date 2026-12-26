@@ -110,7 +110,7 @@ export async function generateArcOverview(seriesId, options = {}) {
 // (`locked.arc`, which protects the core arc fields from the arc-overview
 // regenerator) must NOT block reader-map work — only the reader-map field lock
 // (`locked.arcFields.readerMap`) does. The locked arc is read as INPUT here.
-export function assertReaderMapUnlocked(series) {
+function assertReaderMapUnlocked(series) {
   if (series.locked?.arcFields?.readerMap === true) {
     throw codedError('Reader map is locked — unlock it before regenerating', ERR_VALIDATION);
   }

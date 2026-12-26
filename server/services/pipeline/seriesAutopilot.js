@@ -23,33 +23,50 @@
  * covers and pages, each budget-gated; already-enqueued slots are skipped.
  */
 
-export * from './seriesAutopilot/state.js';
-export * from './seriesAutopilot/config.js';
-export * from './seriesAutopilot/convergence.js';
-export * from './seriesAutopilot/discardedEvidence.js';
-export * from './seriesAutopilot/stepResolver.js';
-export * from './seriesAutopilot/session.js';
-export * from './seriesAutopilot/contentOverWindowPause.js';
-export * from './seriesAutopilot/diagnosisCore.js';
-export * from './seriesAutopilot/selfImprove.js';
-export * from './seriesAutopilot/observer.js';
-export * from './seriesAutopilot/modelPerformance.js';
-export * from './seriesAutopilot/runRoutes.js';
-export * from './seriesAutopilot/planningGateShared.js';
-export * from './seriesAutopilot/arcVerifyIsolate.js';
-export * from './seriesAutopilot/arcVerify.js';
-export * from './seriesAutopilot/beatContinuity.js';
-export * from './seriesAutopilot/foundationRepair.js';
-export * from './seriesAutopilot/foundationGate.js';
-export { runBeats, runText } from './seriesAutopilot/childRuns.js';
-export * from './seriesAutopilot/editorialSteps.js';
-export * from './seriesAutopilot/visualSteps.js';
-export * from './seriesAutopilot/revisionSteps.js';
-export * from './seriesAutopilot/unlockPass.js';
-export * from './seriesAutopilot/arcSteps.js';
-export * from './seriesAutopilot/dispatch.js';
-export * from './seriesAutopilot/dryRun.js';
-export * from './seriesAutopilot/orchestrator.js';
+export {
+  AUTOPILOT_TERMINAL_TYPES,
+  autopilotEvents,
+} from './seriesAutopilot/state.js';
+export {
+  MAX_ARC_VERIFY_ROUNDS,
+  MAX_BEAT_CONTINUITY_ROUNDS,
+  MAX_CHILD_RETRIES,
+  MAX_EDITORIAL_ROUNDS,
+  MAX_FOUNDATION_ROUNDS,
+  resolveAutopilotCheckPauseThreshold,
+  resolveAutopilotFoundationGate,
+  resolveAutopilotFoundationThreshold,
+  resolveAutopilotNotifyOnPause,
+  resolveAutopilotProduceTeaser,
+  resolveAutopilotReadinessGate,
+  resolveAutopilotRevision,
+  resolveAutopilotRounds,
+  wantsTeaser,
+  wantsVisual,
+} from './seriesAutopilot/config.js';
+export {
+  DIVERGENCE_PATIENCE,
+  VISUAL_DRAFT_ENABLED,
+  trackConvergence,
+} from './seriesAutopilot/convergence.js';
+export {
+  isComicTarget,
+  requiredScriptStages,
+  resolveNextStep,
+  scriptStructurallyReady,
+  visualReady,
+  wantsComic,
+} from './seriesAutopilot/stepResolver.js';
+export {
+  activeRunProgress,
+  activeRunStart,
+  attachClient,
+  cancelSeriesAutopilot,
+  isAutopilotActive,
+  isAutopilotPauseRequested,
+  pauseSeriesAutopilot,
+} from './seriesAutopilot/session.js';
+export { startSeriesAutopilot } from './seriesAutopilot/orchestrator.js';
 export { recoverStuckAutopilots } from './recovery.js';
 
 // Test internals, pulled from their home modules. Lazy getters because a real

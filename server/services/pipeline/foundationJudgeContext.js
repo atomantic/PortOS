@@ -38,7 +38,7 @@ export const VISUAL_FOUNDATION_LIST_FIELDS = Object.freeze(['colorPalette']);
 // actually carries one: including an empty husk would change the foundation
 // hash of every pre-#6414 character on this install and invalidate their
 // scores for a field nobody has authored yet.
-export function pickPsychologyFields(c) {
+function pickPsychologyFields(c) {
   const p = c?.psychology;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
   return {
