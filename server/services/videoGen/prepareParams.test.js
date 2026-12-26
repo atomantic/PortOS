@@ -1247,3 +1247,42 @@ describe('unknownVideoModelMessage', () => {
     expect(unknownVideoModelMessage('ltx-typo')).toBe('Unknown modelId: ltx-typo');
   });
 });
+
+describe('Music Video silent image cutaways on distilled LTX models', () => {
+  const SULPHUR = {
+    id: 'ltx23_sulphur_q4',
+    name: 'Sulphur 2 Distilled Q4',
+    runtime: 'ltx2',
+    ltxPipeline: 'distilled',
+    supportedModes: ['text', 'image'],
+    defaultFrames: 121,
+  };
+
+  beforeEach(() => {
+    listVideoModels.mockReturnValue([SULPHUR]);
+    defaultVideoModelId.mockReturnValue(SULPHUR.id);
+  });
+
+  it('allows silent image-to-video cutaways with a musicVideo tag without treating the tag as an audio file', async () => {
+    const result = await prepare({
+      backend: 'local',
+      modelId: SULPHUR.id,
+      mode: 'image',
+      sourceImageFile: 'start.png',
+      musicVideo: { projectId: 'mv-1', sceneId: 'scene-1' },
+    });
+    expect(result.mode).toBe('image');
+    expect(posix(result.sourceImagePath)).toBe('/mock/images/start.png');
+    expect(result.audioFilePath).toBeNull();
+  });
+
+  it('still rejects audio-conditioned a2v mode on distilled LTX models', async () => {
+    await expect(prepare({
+      backend: 'local',
+      modelId: SULPHUR.id,
+      mode: 'a2v',
+      sourceImageFile: 'start.png',
+      musicVideo: { projectId: 'mv-1', sceneId: 'scene-1' },
+    })).rejects.toMatchObject({ status: 400, code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+  });
+});
