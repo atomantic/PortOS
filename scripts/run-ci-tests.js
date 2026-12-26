@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { CI_FAILURE_LABELS } from './audit/ciOutcomesCore.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
 import { browserShardSlice, isClientBrowserSuite } from './lib/browserSuites.js';
@@ -482,6 +483,11 @@ async function main() {
     // The DB and browser jobs share state or tools with the run that failed, so the base commit proves nothing there.
     compareWithBase: scope !== 'db' && !input.browserJob && process.platform !== 'win32',
   });
+  // Agents that never open the docs fix failures too, and this log is what they read.
+  if (process.exitCode !== 0 && process.env.GITHUB_ACTIONS === 'true') {
+    const labels = Object.entries(CI_FAILURE_LABELS).map(([label, meaning]) => `${label} (${meaning})`).join(', ');
+    console.log(`🏷️ End the fixing commit with "CI-Failure: <label> <test file or job>", one line per cause. Labels: ${labels}.`);
+  }
   if (timingsFile && process.exitCode === 0 && execution.timings.size > 0) {
     mkdirSync(dirname(timingsFile), { recursive: true });
     const files = [...execution.timings.entries()]
