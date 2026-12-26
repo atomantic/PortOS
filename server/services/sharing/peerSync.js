@@ -95,10 +95,7 @@ export {
   ERR_VALIDATION,
   ERR_SCHEMA_VERSION_AHEAD,
 } from './peerSyncShared.js';
-export {
-  assetIntegrityForRecord,
-  assetShaListForRecord,
-} from './recordKinds.js';
+export { assetIntegrityForRecord } from './recordKinds.js';
 export { pushRecordToPeer } from './peerSyncPush.js';
 export { applyIncomingPush } from './peerSyncReceive.js';
 export {

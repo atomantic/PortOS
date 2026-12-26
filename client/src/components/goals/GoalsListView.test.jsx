@@ -38,11 +38,9 @@ vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
 // these tests are about WHICH goal the URL opens, so a stand-in that reports the goal it
 // was handed — and exposes its close/refresh callbacks — is the honest seam.
 // For lifecycle tests (#8108), the mock tracks whether edit state persists across goal switches.
-vi.mock('./GoalDetailPanel', async (importOriginal) => {
-  const actual = await importOriginal();
+vi.mock('./GoalDetailPanel', async () => {
   const React = await import('react');
   return {
-    ...actual,
     default: ({ goal, onClose, onRefresh }) => {
       const [isEditing, setIsEditing] = React.useState(false);
       const [formTitle, setFormTitle] = React.useState('');

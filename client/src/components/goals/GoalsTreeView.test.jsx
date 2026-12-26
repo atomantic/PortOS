@@ -46,11 +46,9 @@ vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
 }));
 
 // For lifecycle tests (#8108), the mock tracks whether edit state persists across goal switches.
-vi.mock('./GoalDetailPanel', async (importOriginal) => {
-  const actual = await importOriginal();
+vi.mock('./GoalDetailPanel', async () => {
   const React = await import('react');
   return {
-    ...actual,
     default: ({ goal, onClose, onRefresh }) => {
       const [isEditing, setIsEditing] = React.useState(false);
       const [formTitle, setFormTitle] = React.useState('');

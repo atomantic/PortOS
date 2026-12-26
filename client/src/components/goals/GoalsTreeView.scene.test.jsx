@@ -19,7 +19,7 @@ vi.mock('../../hooks/useDefaultModel', () => ({
 }));
 vi.mock('../ui/Toast', () => ({ default: Object.assign(() => {}, { error() {}, success() {} }) }));
 vi.mock('../../services/apiGoals.js', () => ({ createGoal: vi.fn(), organizeGoals: vi.fn() }));
-vi.mock('./GoalDetailPanel', async (importOriginal) => ({ ...await importOriginal(), default: () => null }));
+vi.mock('./GoalDetailPanel', () => ({ default: () => null }));
 
 // Labels rasterize through a 2D context and the bundled font, neither of which the DOM shim provides.
 let contextSpy;

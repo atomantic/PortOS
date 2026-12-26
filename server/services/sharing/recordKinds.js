@@ -294,15 +294,3 @@ export async function assetIntegrityForRecord(kind, record) {
   const manifest = await buildIntegrityAssetManifest(kind, record);
   return summarizeAssetManifest(manifest);
 }
-
-/**
- * Back-compat helper for callers/tests that only need hashes.
- *
- * @param {string} kind one of PEER_SUBSCRIBABLE_KINDS
- * @param {object} record
- * @returns {Promise<string[]>} sorted sha256 strings (falsy hashes omitted)
- */
-export async function assetShaListForRecord(kind, record) {
-  const { assetHashes } = await assetIntegrityForRecord(kind, record);
-  return assetHashes;
-}

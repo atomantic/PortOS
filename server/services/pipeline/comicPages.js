@@ -19,12 +19,13 @@ import { flattenCanonDescriptorFragments, richCanonDescriptorFragments } from '.
 import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { sameComicScene } from '../../lib/comicScriptParser.js';
 import { runPromptRefine, runImagePromptCandidates, assertPromptInputFits } from './refineHelpers.js';
+import { buildRenderSlot } from '../../lib/renderSlot.js';
 import {
   applyWorldStyle, stackStyle, formatBalloon, loadBibleContext, resolveMode,
   resolveVariant, resolveProofInitImage, resolvePageReferenceImage,
   REFERENCE_PAGE_DEFAULT_STRENGTH, PROOF_AS_BASE_DEFAULT_STRENGTH,
   REFINE_RENDER_DEFAULT_STRENGTH, applyCharacterLorasToRender, loraRenderOptions,
-  enqueueImageJob, buildRenderSlot, composeVisualPromptParts, seriesBibleCtx,
+  enqueueImageJob, composeVisualPromptParts, seriesBibleCtx,
   issueCtx, neighborText, loadRefineContext, assertCharacterAppearancesResolve,
   persistRenderOrCancel,
 } from './visualStageHelpers.js';

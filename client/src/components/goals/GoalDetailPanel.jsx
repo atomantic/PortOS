@@ -10,7 +10,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import {
-  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL, goalClosedOn, restingGoalLabel
+  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, goalClosedOn, restingGoalLabel
 } from './goalConstants';
 import { useGoalDetail } from './useGoalDetail';
 import GoalEvidence from './GoalEvidence';
@@ -26,10 +26,6 @@ import GoalLinkedActivities from './GoalLinkedActivities';
 import GoalLinkedCalendars from './GoalLinkedCalendars';
 import { isEditableTarget } from '../../lib/a11yKeyboard';
 import { formatCount, formatDateNumeric, plural } from '../../lib/formatters';
-
-// Re-exported for backward compatibility — GoalsListView/GoalsTreeView/GoalProgressWidget
-// import these from GoalDetailPanel. Source of truth is ./goalConstants.
-export { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL };
 
 const urgencyColor = (u) => {
   if (u == null) return 'text-gray-500';

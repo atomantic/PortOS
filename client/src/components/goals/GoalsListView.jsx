@@ -10,8 +10,11 @@ import { createFreeDroppableKeyboardCoordinates, keyboardAwareCollisionDetection
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { updateGoal } from '../../services/apiGoals.js';
 import GoalEvidence from './GoalEvidence';
-import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
-import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath, restingGoalLabel } from './goalConstants';
+import GoalDetailPanel from './GoalDetailPanel';
+import {
+  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL,
+  GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath, restingGoalLabel
+} from './goalConstants';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import SearchField from '../ui/SearchField';

@@ -28,7 +28,6 @@ vi.mock('../instanceIdentity.js', async () => ({
 vi.mock('./peerSync.js', async () => ({
   assetIntegrityForRecord: vi.fn().mockResolvedValue({ assetHashes: [], metadataMissing: false }),
   getRecordPayloadForPeer: vi.fn(),
-  assetShaListForRecord: vi.fn().mockResolvedValue([]),
   PEER_SUBSCRIBABLE_KINDS: ['universe', 'series', 'mediaCollection'],
 }));
 vi.mock('./peerSyncAssets.js', () => ({ referenceCollectionAssetManifest: vi.fn() }));

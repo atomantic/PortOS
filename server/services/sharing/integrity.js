@@ -104,7 +104,7 @@ async function buildLocalManifestPass(kind) {
   const records = await recordsForKind(kind);
   // Hash records SEQUENTIALLY (for...of, not Promise.all(map)) so a large
   // library can't fan out an unbounded number of concurrent file-hash reads and
-  // spike CPU/disk. Each assetShaListForRecord already reads many files; doing
+  // spike CPU/disk. Each assetIntegrityForRecord already reads many files; doing
   // every record's pass at once would multiply that.
   const out = [];
   for (const r of records) {

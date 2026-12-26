@@ -13,10 +13,11 @@ import { getUniverse } from '../universeBuilder.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { assertStageUnlocked, updateStageWithLatest } from './issues.js';
 import { buildComicPagesOwner, buildSeasonCoverOwner, slotKeyForVariant } from './owners.js';
+import { buildRenderSlot } from '../../lib/renderSlot.js';
 import {
   stackStyle, buildMastheadClause, buildAuthorClause, applyWorldStyle,
   loadBibleContext, resolveMode, resolveVariant, resolveProofInitImage,
-  PROOF_AS_BASE_DEFAULT_STRENGTH, enqueueImageJob, buildRenderSlot,
+  PROOF_AS_BASE_DEFAULT_STRENGTH, enqueueImageJob,
   persistRenderOrCancel,
 } from './visualStageHelpers.js';
 
