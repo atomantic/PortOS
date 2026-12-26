@@ -12,6 +12,9 @@ import { AlertTriangle, Download, Lightbulb, RefreshCw, Rotate3d, SlidersHorizon
 import ErrorBoundary from '../ErrorBoundary';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';
 import { createGlbPoser } from '../../lib/glbPose';
+import { findGlbHumanoidRig, mergeGlbPoseRotations } from './glbHumanoidPose.js';
+import GlbPoseScene, { GLB_POSE_HANDLES } from './GlbPoseScene.jsx';
+import GlbPosePanel from './GlbPosePanel.jsx';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import {
   cloneSetup, getPreset, presetSetup, sameLighting,
@@ -44,7 +47,13 @@ function CanvasHandle({ handleRef }) {
 export function captureStudioPng(handle, { background = '#000000', monochrome = false } = {}) {
   if (!handle?.gl) return null;
   const { gl, scene, camera } = handle;
-  gl.render(scene, camera);
+  const gizmos = scene.children.filter((child) => child.visible && child.userData?.[GLB_POSE_HANDLES]);
+  try {
+    for (const gizmo of gizmos) gizmo.visible = false;
+    gl.render(scene, camera);
+  } finally {
+    for (const gizmo of gizmos) gizmo.visible = true;
+  }
   const source = gl.domElement;
   const output = document.createElement('canvas');
   output.width = source.width;
@@ -205,26 +214,42 @@ function NodeHighlight({ scene, nodeNames }) {
   return null;
 }
 
-function GlbModel({ src, forceOpaque, onSceneLoaded, isolateNode, pose, highlightNodes }) {
+function GlbModel({ src, forceOpaque, onSceneLoaded, isolateNode, pose, highlightNodes, onRig, poseDraft, poseOpen, onSelectJoint, onEditPose }) {
   // `useGLTF` keys the loader cache on the URL, so a new generation (a new
   // `src`) parses fresh while revisiting the same mesh reuses the cache — no
   // manual cache-clear needed (clearing on unmount would force a full multi-MB
   // re-fetch every time the viewer remounts for the same URL).
   const { scene, animations } = useGLTF(src);
-  const renderedScene = useMemo(
-    () => (forceOpaque ? cloneGlbSceneWithOpaqueMaterials(scene) : scene),
-    [forceOpaque, scene],
-  );
+  const rig = useMemo(() => findGlbHumanoidRig(scene), [scene]);
+  const editable = Boolean(rig && poseDraft);
+  // Neither an edited pose nor a caller's clip poses may mutate the URL cache.
+  const hasClipPose = Boolean(pose);
+  const renderedScene = useMemo(() => {
+    if (!forceOpaque && !editable && !hasClipPose) return scene;
+    const clone = forceOpaque ? cloneGlbSceneWithOpaqueMaterials(scene) : cloneSkinnedScene(scene);
+    if (editable) {
+      // The GLB's rest-pose bounds can be stale after moving the limbs.
+      clone.traverse((node) => { if (node.isSkinnedMesh) node.frustumCulled = false; });
+    }
+    return clone;
+  }, [forceOpaque, scene, editable, hasClipPose]);
   useEffect(() => {
-    if (!forceOpaque) return undefined;
+    onRig(src, rig);
+    return () => onRig(src, null);
+  }, [onRig, src, rig]);
+  useEffect(() => {
+    if (renderedScene === scene) return undefined;
     return () => {
-      renderedScene.traverse((object) => {
-        if (!object?.isMesh || !object.material) return;
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        materials.forEach((material) => material.dispose?.());
+      const skeletons = new Set();
+      renderedScene.traverse((node) => {
+        if (node.isSkinnedMesh && node.skeleton) skeletons.add(node.skeleton);
+        if (forceOpaque && node.isMesh && node.material) {
+          for (const material of [node.material].flat()) material.dispose?.();
+        }
       });
+      for (const skeleton of skeletons) skeleton.dispose();
     };
-  }, [forceOpaque, renderedScene]);
+  }, [forceOpaque, renderedScene, scene]);
   // Hand the DISPLAYED graph (post force-opaque clone) to the parent, so a
   // consumer that re-serializes it — the AR/USDZ export — ships what the user is
   // actually looking at rather than a differently-materialed original. Cleared on
@@ -237,7 +262,17 @@ function GlbModel({ src, forceOpaque, onSceneLoaded, isolateNode, pose, highligh
   return (
     <>
       <GltfPrimitive object={renderedScene} />
-      {pose && <ScenePose scene={renderedScene} animations={animations} pose={pose} />}
+      {pose && !editable && <ScenePose scene={renderedScene} animations={animations} pose={pose} />}
+      {editable && (
+        <GlbPoseScene
+          model={renderedScene}
+          rotations={poseDraft.rotations}
+          selected={poseDraft.joint}
+          showHandles={poseOpen}
+          onSelect={onSelectJoint}
+          onEdit={onEditPose}
+        />
+      )}
       {highlightNodes?.length > 0 && <NodeHighlight scene={renderedScene} nodeNames={highlightNodes} />}
       {isolateNode !== undefined && <NodeIsolation scene={renderedScene} nodeName={isolateNode} />}
     </>
@@ -253,10 +288,7 @@ const isLoadFailure = (error) => /^Could not load/i.test(glbErrorText(error));
 function GlbLoadFailure({ error, onRetry }) {
   const hint = glbFailureHint(error);
   return (
-    // `.port-media-overlay` (not `bg-black/NN` + `text-gray-200`) because this
-    // panel floats over the canvas surface, whose backdrop is a user-picked
-    // color: on a day theme the hardcoded light ink is remapped to dark and the
-    // heading renders near-invisible. See "Media overlay chrome" in index.css.
+    // Media overlay tokens keep the failure text legible over the user-picked backdrop in either theme.
     // Deliberately not `ui/Banner`: its `bg-port-error/10` tint is built to sit
     // on a page, not over an arbitrary canvas backdrop.
     <div
@@ -295,7 +327,7 @@ function LightingControl({ label, max, value, onChange }) {
         aria-label={`${label} light`}
         className="min-w-0 flex-1 accent-port-accent"
       />
-      <output className="w-7 text-right tabular-nums text-gray-300">{value.toFixed(1)}</output>
+      <output className="w-7 text-right tabular-nums text-port-text-muted">{value.toFixed(1)}</output>
     </label>
   );
 }
@@ -333,6 +365,18 @@ export default function GlbViewer({
   const rootRef = useRef(null);
   // Studio lighting lab: off by default, so the plain preview is unchanged.
   const [studioOpen, setStudioOpen] = useState(false);
+  const [loadedRig, setLoadedRig] = useState(null);
+  const [poseSession, setPoseSession] = useState(null);
+  const onRig = useCallback((source, rig) => setLoadedRig(rig ? { source, rig } : null), []);
+  const supportedRig = loadedRig && loadedRig.source === src ? loadedRig.rig : null;
+  const poseDraft = supportedRig && poseSession?.source === src ? poseSession : null;
+  const poseOpen = Boolean(poseDraft?.open);
+  const panelOpen = studioOpen || poseOpen;
+  const selectJoint = (joint) => setPoseSession((previous) => ({ ...previous, joint }));
+  const editPose = (changes) => setPoseSession((previous) => ({
+    ...previous,
+    rotations: mergeGlbPoseRotations(previous.rotations, changes, previous.mirror ? supportedRig : null),
+  }));
   const [studioSetup, setStudioSetup] = useState(() => presetSetup('studio'));
   const [selectedLightId, setSelectedLightId] = useState(null);
   const [soloLightId, setSoloLightId] = useState(null);
@@ -365,12 +409,12 @@ export default function GlbViewer({
   const modelKey = modelKeyForSrc(src);
   const savedForModel = useMemo(() => savedSetupsForModel(savedSetups, modelKey), [savedSetups, modelKey]);
   const studioModified = !!getPreset(studioSetup.presetId) && !sameLighting(studioSetup, getPreset(studioSetup.presetId).setup);
-  // Opening the lab adds a tall panel under the canvas. On a scrolling page the
+  // Opening the editor adds a panel under the canvas. On a scrolling page the
   // browser then scrolls a focused preset into view, which pushes the canvas
   // off the top and leaves only the model's feet showing. Bring the viewer back
   // to the top of its scroll area; the panel scrolls on its own below the canvas.
   useEffect(() => {
-    if (!studioOpen || fill) return undefined;
+    if (!panelOpen || fill) return undefined;
     // After the panel has laid out and the browser has scrolled the focused
     // control into view, so this correction is the last scroll.
     const frame = requestAnimationFrame(() => {
@@ -383,7 +427,7 @@ export default function GlbViewer({
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [studioOpen, fill]);
+  }, [panelOpen, fill]);
 
   const captureCurrent = useCallback((setup) => captureStudioPng(canvasHandle.current, {
     background: setup.backdrop ? setup.background : background,
@@ -401,8 +445,8 @@ export default function GlbViewer({
     setSelectedLightId(null);
   };
 
-  const exportStudioPng = () => {
-    const url = captureCurrent(renderedSetup);
+  const exportPng = () => {
+    const url = studioOpen ? captureCurrent(renderedSetup) : captureStudioPng(canvasHandle.current, { background });
     if (!url) {
       setExportError('The image could not be exported. Try again once the model has loaded.');
       return;
@@ -410,7 +454,7 @@ export default function GlbViewer({
     setExportError(null);
     const base = filenameFromSrc(src).replace(/\.glb$/i, '');
     const look = (getPreset(renderedSetup.presetId)?.name ?? 'custom').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    downloadDataUrl(url, `${base}-lighting-${look}.png`);
+    downloadDataUrl(url, studioOpen ? `${base}-lighting-${look}.png` : `${base}-pose.png`);
   };
 
   if (!src) return null;
@@ -434,11 +478,11 @@ export default function GlbViewer({
   return (
     <div
       ref={rootRef}
-      className={`${fill ? 'flex h-full min-h-0 flex-col overflow-clip' : studioOpen ? 'flex max-h-[calc(100dvh-7rem)] flex-col overflow-clip' : 'overflow-hidden'} rounded-xl border border-port-border bg-port-bg ${className}`}
+      className={`${fill ? 'flex h-full min-h-0 flex-col overflow-clip' : panelOpen ? 'flex max-h-[calc(100dvh-7rem)] flex-col overflow-clip' : 'overflow-hidden'} rounded-xl border border-port-border bg-port-bg ${className}`}
     >
       <div
         data-testid="glb-preview-surface"
-        className={fill ? `relative min-h-[260px] w-full ${studioOpen ? 'h-[58%] shrink-0' : 'flex-1'}` : studioOpen ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full' : 'relative aspect-square w-full'}
+        className={fill ? `relative min-h-[260px] w-full ${panelOpen ? 'h-[58%] shrink-0' : 'flex-1'}` : panelOpen ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full' : 'relative aspect-square w-full'}
         style={{ backgroundColor: studioOpen && renderedSetup.backdrop ? renderedSetup.background : background }}
       >
         {/* Settings live in a collapsed strip BELOW the canvas, not an overlay —
@@ -496,7 +540,7 @@ export default function GlbViewer({
                   <Light type={DirectionalLight} position={[-4, -2, -5]} intensity={fillIntensity} />
                 </>
               )}
-              {studioOpen && <CanvasHandle handleRef={canvasHandle} />}
+              {panelOpen && <CanvasHandle handleRef={canvasHandle} />}
               {/* The HDRI gets its OWN boundary + Suspense, not the mesh's. Sharing
                   one meant a missing or corrupt .hdr (a partial checkout, a stale
                   service-worker cache) reported "This 3D model could not be
@@ -516,7 +560,19 @@ export default function GlbViewer({
               </ErrorBoundary>
               <Suspense fallback={null}>
                 <Bounds fit clip observe margin={1.2}>
-                  <GlbModel src={src} forceOpaque={forceOpaque} onSceneLoaded={onSceneLoaded} isolateNode={isolateNode} pose={pose} highlightNodes={highlightNodes} />
+                  <GlbModel
+                    src={src}
+                    forceOpaque={forceOpaque}
+                    onSceneLoaded={onSceneLoaded}
+                    isolateNode={isolateNode}
+                    pose={pose}
+                    highlightNodes={highlightNodes}
+                    onRig={onRig}
+                    poseDraft={poseDraft}
+                    poseOpen={poseOpen}
+                    onSelectJoint={selectJoint}
+                    onEditPose={editPose}
+                  />
                 </Bounds>
               </Suspense>
               <OrbitControls makeDefault enablePan enableZoom enableRotate />
@@ -531,7 +587,7 @@ export default function GlbViewer({
               className="absolute inset-0 h-full w-full object-fill"
               style={{ clipPath: `inset(0 ${100 - compare.wipe}% 0 0)`, filter: compare.setup?.monochrome ? 'grayscale(1)' : undefined }}
             />
-            <div className="absolute inset-y-0 w-0.5 bg-white/80" style={{ left: `${compare.wipe}%` }} aria-hidden="true" />
+            <div className="absolute inset-y-0 w-0.5 bg-port-text/80" style={{ left: `${compare.wipe}%` }} aria-hidden="true" />
             <span className="port-media-overlay absolute left-2 top-2 rounded px-1.5 py-0.5 text-xs">A · {compare.label}</span>
             <span className="port-media-overlay absolute right-14 top-2 rounded px-1.5 py-0.5 text-xs">B · current</span>
           </div>
@@ -566,7 +622,7 @@ export default function GlbViewer({
       {controlsOpen && !loadError && (
         <div
           id={controlsPanelId}
-          className="grid gap-x-6 gap-y-2 border-t border-port-border bg-port-card px-3 py-2.5 text-xs text-gray-200 sm:grid-cols-2"
+          className="grid gap-x-6 gap-y-2 border-t border-port-border bg-port-card px-3 py-2.5 text-xs text-port-text sm:grid-cols-2"
         >
           <LightingControl label="Ambient" max={2} value={ambientIntensity} onChange={setAmbientIntensity} />
           <LightingControl label="Key" max={3} value={keyIntensity} onChange={setKeyIntensity} />
@@ -607,13 +663,13 @@ export default function GlbViewer({
           )}
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 border-t border-port-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-port-border px-3 py-2">
         {/* Kept mounted while errored so `justify-between` still parks the
             download link on the right — the orbit hint is what drops out. */}
-        <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+        <span className="inline-flex items-center gap-1.5 text-xs text-port-text-muted">
           {!loadError && <><Rotate3d className="h-3.5 w-3.5" /> Drag to orbit · scroll to zoom</>}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
         {!loadError && (
           <button
             type="button"
@@ -632,6 +688,16 @@ export default function GlbViewer({
             <Lightbulb className="h-3.5 w-3.5" /> Studio lighting
           </button>
         )}
+        {!loadError && supportedRig && (
+          <button
+            type="button"
+            onClick={() => setPoseSession(poseDraft
+              ? { ...poseDraft, open: !poseOpen }
+              : { source: src, open: true, joint: 'hips', rotations: {}, mirror: false })}
+            aria-pressed={poseOpen}
+            className={`port-btn port-btn-secondary ${poseOpen ? 'ring-1 ring-port-accent' : ''}`}
+          >Pose mode</button>
+        )}
         <a
           href={href}
           download={download}
@@ -641,37 +707,58 @@ export default function GlbViewer({
         </a>
         </div>
       </div>
-      {studioOpen && !loadError && (
-        <Suspense fallback={null}>
-          <div className={fill || studioOpen ? 'flex min-h-0 flex-col overflow-y-auto' : 'contents'} data-testid={fill || studioOpen ? 'glb-studio-scroll' : undefined}>
-          <StudioLightingPanel
-            setup={studioSetup}
-            modified={studioModified}
-            onSetupChange={(next) => setStudioSetup(cloneSetup(next))}
-            onPreset={(id) => applyStudioSetup(presetSetup(id))}
-            selectedId={selectedLightId}
-            onSelect={setSelectedLightId}
-            solo={soloLightId}
-            onSolo={setSoloLightId}
-            learn={learnOpen}
-            onToggleLearn={() => setLearnOpen((open) => !open)}
-            compare={compare}
-            onToggleCompare={() => {
-              if (compare.active) setCompare((previous) => ({ ...previous, active: false, show: 'split' }));
-              else pinCompare(studioSetup, getPreset(studioSetup.presetId)?.name ?? 'Pinned view');
-            }}
-            onPinCompare={() => pinCompare(studioSetup, 'Pinned view')}
-            showGizmos={showGizmos}
-            onToggleGizmos={() => setShowGizmos((shown) => !shown)}
-            onExport={exportStudioPng}
-            exportError={exportError}
-            saved={savedForModel}
-            onSave={(name, scope) => setSavedSetups(saveStudioSetup({ name, setup: studioSetup, modelSrc: scope === 'model' ? modelKey : null }))}
-            onLoadSaved={(entry) => applyStudioSetup({ ...entry.setup, presetId: entry.setup.presetId })}
-            onDeleteSaved={(id) => setSavedSetups(deleteSavedSetup(id))}
-          />
-          </div>
-        </Suspense>
+      {panelOpen && !loadError && (
+        <div className="min-h-0 overflow-y-auto" data-testid={studioOpen ? 'glb-studio-scroll' : undefined}>
+          {poseOpen && (
+            <>
+              <GlbPosePanel
+                key={modelKey}
+                modelKey={modelKey}
+                draft={poseDraft}
+                onSelect={selectJoint}
+                onEdit={editPose}
+                onMirror={(mirror) => setPoseSession((previous) => ({ ...previous, mirror }))}
+                onReplace={(rotations) => setPoseSession((previous) => ({ ...previous, rotations }))}
+              />
+              {!studioOpen && (
+                <div className="border-t border-port-border bg-port-card px-3 py-2">
+                  <button type="button" className="port-btn port-btn-secondary" onClick={exportPng}>Export PNG</button>
+                  {exportError && <p role="alert" className="text-xs text-port-text">{exportError}</p>}
+                </div>
+              )}
+            </>
+          )}
+          {studioOpen && (
+            <Suspense fallback={null}>
+              <StudioLightingPanel
+                setup={studioSetup}
+                modified={studioModified}
+                onSetupChange={(next) => setStudioSetup(cloneSetup(next))}
+                onPreset={(id) => applyStudioSetup(presetSetup(id))}
+                selectedId={selectedLightId}
+                onSelect={setSelectedLightId}
+                solo={soloLightId}
+                onSolo={setSoloLightId}
+                learn={learnOpen}
+                onToggleLearn={() => setLearnOpen((open) => !open)}
+                compare={compare}
+                onToggleCompare={() => {
+                  if (compare.active) setCompare((previous) => ({ ...previous, active: false, show: 'split' }));
+                  else pinCompare(studioSetup, getPreset(studioSetup.presetId)?.name ?? 'Pinned view');
+                }}
+                onPinCompare={() => pinCompare(studioSetup, 'Pinned view')}
+                showGizmos={showGizmos}
+                onToggleGizmos={() => setShowGizmos((shown) => !shown)}
+                onExport={exportPng}
+                exportError={exportError}
+                saved={savedForModel}
+                onSave={(name, scope) => setSavedSetups(saveStudioSetup({ name, setup: studioSetup, modelSrc: scope === 'model' ? modelKey : null }))}
+                onLoadSaved={(entry) => applyStudioSetup({ ...entry.setup, presetId: entry.setup.presetId })}
+                onDeleteSaved={(id) => setSavedSetups(deleteSavedSetup(id))}
+              />
+            </Suspense>
+          )}
+        </div>
       )}
     </div>
   );
