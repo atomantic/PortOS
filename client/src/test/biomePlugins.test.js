@@ -133,6 +133,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '`createElement(MyContext.Provider, { value }, children)`;',
       '// <MyContext.Provider value={value} /> createElement(MyContext.Provider, { value })',
       'fileURLToPath(new URL(file, dir));',
+      "const urls = { local: new URL('./a.js', import.meta.url), remote: suppliedFileUrl }; function resolve(key) { return fileURLToPath(urls[key]); }",
+      "const file = new URL('./b.js', import.meta.url); function fromArgument(file) { return fileURLToPath(file); }",
       '<TabPanel prefix="demo" tabId="one">Panel</TabPanel>;',
       '<div role="tablist">Tabs</div>;',
       '"<div role=\\"tabpanel\\">Panel</div>";',
@@ -178,6 +180,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
         'fileURLToPath(import.meta.url);',
         'fileURLToPath(new URL("./fixture.js", import.meta.url));',
         'fileURLToPath(new URL(file, dir));',
+        "const urls = { local: new URL('./a.js', import.meta.url), remote: suppliedFileUrl }; function resolve(key) { return fileURLToPath(urls[key]); }",
+        "const file = new URL('./b.js', import.meta.url); function fromArgument(file) { return fileURLToPath(file); }",
       ].join('\n'),
     );
     const testFileResult = spawnSync(process.execPath, [

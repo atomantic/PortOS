@@ -12,15 +12,15 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-const MODULE_URLS = {
-  './emitter.js': new URL('./emitter.js', import.meta.url),
-  './protocol.js': new URL('./protocol.js', import.meta.url),
-  './engineClient.js': new URL('./engineClient.js', import.meta.url),
-  './client.js': new URL('./client.js', import.meta.url),
+const MODULE_PATHS = {
+  './emitter.js': join(import.meta.dirname, 'emitter.js'),
+  './protocol.js': join(import.meta.dirname, 'protocol.js'),
+  './engineClient.js': join(import.meta.dirname, 'engineClient.js'),
+  './client.js': join(import.meta.dirname, 'client.js'),
 };
-const MODULES = Object.keys(MODULE_URLS);
+const MODULES = Object.keys(MODULE_PATHS);
 
 const IMPORT_RE = /^import\s*\{([^}]*)\}\s*from\s*'(\.\/[\w.]+\.js)';\s*$/gm;
 const EXPORT_DECL_RE = /^export (const|function|let) ([A-Za-z_$][\w$]*)/gm;
@@ -47,7 +47,7 @@ const transformModule = (specifier, source) => {
   return `modules['${specifier}'] = (function () {\n'use strict';\n${body}\nreturn { ${exported.join(', ')} };\n})();\n`;
 };
 
-export const buildClientBundle = (readSource = (specifier) => readFileSync(fileURLToPath(MODULE_URLS[specifier]), 'utf8')) => {
+export const buildClientBundle = (readSource = (specifier) => readFileSync(MODULE_PATHS[specifier], 'utf8')) => {
   const parts = MODULES.map((specifier) => transformModule(specifier, readSource(specifier)));
   return `/* PortOS realtime client (Socket.IO v5 compatible). Includes code derived from socket.io-client, engine.io-client, socket.io-parser and engine.io-parser (MIT, (c) 2014-present Guillermo Rauch and Socket.IO contributors). */\n(function (root) {\nvar modules = {};\n${parts.join('')}root.io = modules['./client.js'].io;\n})(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : globalThis);\n`;
 };
