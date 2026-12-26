@@ -17,6 +17,7 @@ const BRIEFS = [
   { id: 'story-baseline-v5', label: 'Fixed brief', durations: [30, 60, 90, 150], defaultDurationSec: 30, acceptsSeed: false },
   { id: 'story-last-resort-variations-v4', label: 'Variations', durations: [30, 60, 90, 150], defaultDurationSec: 30, acceptsSeed: true },
   { id: 'custom-00000000-0000-4000-8000-000000000000', label: 'My brief', durations: [45], defaultDurationSec: 45, acceptsSeed: false, custom: true },
+  { id: 'story-beat-video-v1', label: 'Beat-aware music video', durations: [150], defaultDurationSec: 150, acceptsSeed: false },
 ];
 
 beforeEach(() => {
@@ -105,6 +106,13 @@ describe('benchmark settings', () => {
     expect(screen.getByLabelText('Brief')).toHaveDisplayValue('Variations');
     expect(screen.getByLabelText('Seconds')).toHaveValue('90');
     expect(screen.getByText('Next run: Variations, 90 seconds.')).toBeInTheDocument();
+  });
+
+  it('switches to the full music video without carrying over a variation seed or length', async () => {
+    const card = await renderCard(type, bag({ taskId: 'story-last-resort-variations-v4', durationSec: 60, seed: 'Colder light.' }));
+    await choose('Brief', 'story-beat-video-v1');
+    expect(screen.getByLabelText('Seconds')).toHaveValue('150');
+    expect(card.stored()).toEqual(bag({ taskId: 'story-beat-video-v1' }));
   });
 
   it('drops a length or a seed the next brief cannot take, and keeps extra models', async () => {

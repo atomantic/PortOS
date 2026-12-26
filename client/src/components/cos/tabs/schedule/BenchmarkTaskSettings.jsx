@@ -1,12 +1,12 @@
 import useListResource from '../../../../hooks/useListResource';
 import { listCodeAnimationTasks } from '../../../../services/apiCodeAnimation';
-import { CODE_ANIMATION_BENCHMARK_DURATIONS, CODE_ANIMATION_FIXED_BENCHMARK_ID } from '../../../../../../server/lib/codeAnimation/benchmarkParams.js';
+import { CODE_ANIMATION_BENCHMARK_DURATIONS, CODE_ANIMATION_FIXED_BENCHMARK_ID } from '../../../../../../server/lib/codeAnimation/benchmarkCatalog.js';
 import ListLoadError from '../../../ui/ListLoadError';
 import TaskSettingSelect from './TaskSettingSelect';
 
 const loadBriefs = () => listCodeAnimationTasks({ silent: true }).then(({ tasks }) => tasks);
 
-/** Settings of the scheduled Last Resort benchmark: which brief, at which length. */
+/** Select the scheduled Code Animation brief and its length. */
 export default function BenchmarkTaskSettings({ settings, providerId, onChange }) {
   const { taskId = CODE_ANIMATION_FIXED_BENCHMARK_ID, durationSec, models, routes } = settings ?? {};
   const { items: briefs, state, error, retry } = useListResource(loadBriefs);

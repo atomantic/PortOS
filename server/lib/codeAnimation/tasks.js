@@ -1,7 +1,5 @@
 /**
- * Selectable Code Animation tasks. The Last Resort benchmark is a fixed brief and its variations, each written for 30, 60, 90 or 150 s.
- *
- * Those tasks may use music tools. Picture stays procedural code. Creative mode may also use catalog, image, and video tools.
+ * Selectable Code Animation tasks. Last Resort allows music tools. The beat-aware video uses code for both sound and picture.
  */
 
 import {
@@ -10,7 +8,7 @@ import {
   htmlStoryChallenge,
   htmlStoryLastResortId,
 } from '../htmlStoryBench.js';
-import { CODE_ANIMATION_FIXED_BENCHMARK_ID, CODE_ANIMATION_VARIATIONS_ID } from './benchmarkParams.js';
+import { CODE_ANIMATION_BEAT_VIDEO, CODE_ANIMATION_FIXED_BENCHMARK_ID, CODE_ANIMATION_VARIATIONS_ID } from './benchmarkCatalog.js';
 
 export const CODE_ANIMATION_ASSET_PURE = 'pure-code';
 export const CODE_ANIMATION_ASSET_MUSIC = 'music';
@@ -58,10 +56,20 @@ export const CODE_ANIMATION_TASKS = Object.freeze([
     acceptsSeed: true,
     summary: 'Each model writes a variation at the chosen length, including which music approach to use, then renders that brief. Picture stays in the document. Music tools are allowed.',
   }),
+  Object.freeze({
+    id: CODE_ANIMATION_BEAT_VIDEO.id,
+    storyChallenge: CODE_ANIMATION_BEAT_VIDEO.id,
+    kind: 'fixed',
+    label: CODE_ANIMATION_BEAT_VIDEO.label,
+    assetMode: CODE_ANIMATION_ASSET_PURE,
+    acceptsSeed: false,
+    summary: 'Each model chooses its subject and musical style, then writes the score and animation in pure code. One timeline drives both. No music tools or external media.',
+  }),
 ]);
 
-/** The story challenge a task runs at one length. Unlisted lengths fall back to the 30 s default. */
+/** A single challenge owns its length. Last Resort maps the selected length to a separate challenge. */
 export function codeAnimationTaskChallenge(task, durationSec) {
+  if (task.storyChallenge) return task.storyChallenge;
   const length = HTML_STORY_LAST_RESORT_DURATIONS.includes(durationSec) ? durationSec : HTML_STORY_LAST_RESORT_DEFAULT_DURATION;
   return htmlStoryLastResortId(task.kind, length);
 }
@@ -71,7 +79,7 @@ export const codeAnimationTask = (id) => CODE_ANIMATION_TASKS.find((task) => tas
 export const codeAnimationAssetMode = (id) => CODE_ANIMATION_ASSET_MODES.find((mode) => mode.id === id) || null;
 
 /** Public task row: no full brief. The story catalog still owns that text. */
-export function presentCodeAnimationTask(task, durationSec = HTML_STORY_LAST_RESORT_DEFAULT_DURATION) {
+export function presentCodeAnimationTask(task, durationSec) {
   const storyChallenge = codeAnimationTaskChallenge(task, durationSec);
   const challenge = htmlStoryChallenge(storyChallenge);
   const mode = codeAnimationAssetMode(task.assetMode);
@@ -83,11 +91,11 @@ export function presentCodeAnimationTask(task, durationSec = HTML_STORY_LAST_RES
     allowsAssets: mode?.allowsAssets === true,
     tools: mode?.tools || null,
     acceptsSeed: task.acceptsSeed,
-    durations: HTML_STORY_LAST_RESORT_DURATIONS,
-    defaultDurationSec: HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
-    durationSec: challenge?.durationSec ?? HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
+    durations: task.storyChallenge ? [challenge.durationSec] : HTML_STORY_LAST_RESORT_DURATIONS,
+    defaultDurationSec: task.storyChallenge ? challenge.durationSec : HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
+    durationSec: challenge.durationSec,
     storyChallenge,
-    mode: challenge?.mode || 'fixed',
+    mode: challenge.mode,
   };
 }
 

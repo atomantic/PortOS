@@ -1,9 +1,11 @@
 /**
  * Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks.
  *
- * Last Resort fixed v7 and variations v6 offer four lengths. Older challenges
- * remain readable by id for stored runs. Director challenges plan before rendering.
+ * Last Resort fixed v7 and variations v6 offer four lengths. The music video
+ * runs at one length. Older challenges remain readable by id for stored runs.
  */
+
+import { CODE_ANIMATION_BEAT_VIDEO, CODE_ANIMATION_BENCHMARK_DURATIONS } from './codeAnimation/benchmarkCatalog.js';
 
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
@@ -16,7 +18,7 @@ Options, in the words you must use for window.__MUSIC_CHOICE__:
 
 Set window.__MUSIC_CHOICE__ to an array of the ids you actually used, before playback, for example window.__MUSIC_CHOICE__ = ['web-audio']. Whatever you chose, renderAudio() must return that same finished soundtrack, and playback must play that buffer. The film has to run offline in a sandboxed iframe: no network, no second file, no live synthesis service.`;
 
-/** Production contract. Last Resort v3 and later ask for a declared music choice. Older challenges stay at 50 s without one. */
+/** Production contract. Last Resort v3 and later offer music tools. The default requires in-document synthesis. */
 export function htmlStoryContract({ durationSec = 50, musicChoice = false } = {}) {
   const frames = durationSec * 30;
   const samples = durationSec * 48_000;
@@ -75,7 +77,7 @@ Judge the finished film at 12.0, 24.0, 81.0, 88.5, 109.5, 127.5 and 138.0 second
 // Retired v4 (stored runs keep it): one film written for 30, 60, 90 and 150 s. No person appears in any shot before the village.
 // The drone view is a tilt-shift miniature with no lock boxes, labels or confidence numbers.
 // Beat times are the 60 s cut scaled to the length; the motif's note spacing widens on the long cuts.
-export const HTML_STORY_LAST_RESORT_DURATIONS = Object.freeze([30, 60, 90, 150]);
+export const HTML_STORY_LAST_RESORT_DURATIONS = CODE_ANIMATION_BENCHMARK_DURATIONS;
 export const HTML_STORY_LAST_RESORT_DEFAULT_DURATION = 30;
 
 const lastResortTimes = (durationSec) => {
@@ -279,6 +281,32 @@ export const HTML_STORY_BASELINE = htmlStoryLastResortId('fixed');
 export const HTML_STORY_LAST_RESORT_VARIATIONS = htmlStoryLastResortId('variations');
 export const HTML_STORY_DIRECTOR = 'story-director-v1';
 
+const beatVideoLabel = `${CODE_ANIMATION_BEAT_VIDEO.label} (${CODE_ANIMATION_BEAT_VIDEO.durationSec} s)`;
+const beatVideoBrief = `${CODE_ANIMATION_BEAT_VIDEO.label}
+
+Compose and direct an original ${CODE_ANIMATION_BEAT_VIDEO.durationSec}-second music video. Choose the subject, point of view, visual language, genre, meter, tempo and emotional arc yourself. Take a creative risk. A viewer should be able to describe the idea to a friend in one sentence and want to replay a particular moment. An abstract transformation can carry the whole story.
+
+Make every sound and every image in this document with your own code. Synthesize all instruments, percussion, textures and effects from scratch. Draw or simulate everything you show. No music or media generation tools, catalog assets, sample packs, recordings, embedded media, traced footage, borrowed tunes or third-party artwork. Set window.__MUSIC_CHOICE__ = ['web-audio'].
+
+Give the piece a signature
+- Frame zero should work as a striking thumbnail on a phone. Within the first two seconds, pair a distinctive sound with a gesture so specific that seeing it again makes us expect the sound. Go straight into the work without an intro card.
+- Establish a rule the viewer can learn, exploit that expectation, then break the rule at the most rewarding possible instant. Plant a detail early that only makes sense on the second viewing.
+- Build an arrangement with a recognizable hook, a change of perspective, a stretch of real restraint and a climactic return. Let the hook come back transformed in both media. Give the ending a decisive image and musical resolution, or make the seam back to frame zero feel inevitable. No repeated block of animation filling out the runtime.
+
+Make the music worth hearing on its own
+- Compose identifiable phrases. Give each voice its own timbre, register and articulation. Vary accents, voicings, rests, fills, dynamics and spatial depth with the phrasing. Make the groove feel performed. Leave space around the sound we should be following.
+- Shape attacks and tails, separate competing low frequencies, keep transients clear and check mono balance. The hook should survive a phone speaker. Reward headphones with detail. Reserve headroom and contrast for the biggest moment.
+
+Choreograph the score
+- Author one deterministic event timeline shared by renderAudio() and renderAt(t). Resolve beats, subdivisions, swing, pickups, rests, section boundaries and any tempo changes to absolute sample positions once. Use those same events for synthesis and picture. Round from absolute time to avoid accumulated drift.
+- Give at least three distinct musical voices different visible consequences. Make the relationship legible through timing, shape, weight and scale. Show anticipation before an attack, contact on it and follow-through shaped by the decay. Let a syncopation interrupt the movement. Give a missing beat a visible consequence too.
+- Stage one passage where the eye can follow a musical phrase passing between voices. Use a match cut or continuous transformation to carry its motion across a change of scale or viewpoint. Let longer phrases direct composition, camera travel and scene changes. Let some shots breathe across many beats.
+- Art-direct every frame. Control silhouette, contrast, depth, material, light and negative space so the eye knows where to land even at peak density. Avoid full-screen flashing, stock spectrum displays, uniform beat zooms and interchangeable effects. On mute we should still be able to tap the rhythm.
+
+Review the result
+- Mark at least six named sync cues in the source, spanning the opening, middle and final phrase. Include a syncopated hit, a deliberate rest and the transformed hook. Give each cue's time in seconds, musical event and visible action. Keep these notes off screen.
+- Compare the intended contacts with the actual sound onsets to within one 30 fps frame. Check the quiet passage, busiest shot and final return at playback speed and by seeking out of order. Listen without picture, watch on mute, then put them together. Rework any stretch where the music could be swapped out without changing the edit.`;
+
 // `mode` is `fixed` (locked brief, one render, no seed) or `director` (one editable seed, plan then render).
 export const HTML_STORY_CHALLENGES = Object.freeze([
   ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
@@ -303,6 +331,15 @@ export const HTML_STORY_CHALLENGES = Object.freeze([
 
 ${lastResortPlanInstructions(durationSec)}`,
   })),
+  {
+    id: CODE_ANIMATION_BEAT_VIDEO.id,
+    mode: 'fixed',
+    durationSec: CODE_ANIMATION_BEAT_VIDEO.durationSec,
+    musicChoice: false,
+    label: beatVideoLabel,
+    runLabel: beatVideoLabel,
+    brief: beatVideoBrief,
+  },
   {
     id: HTML_STORY_DIRECTOR,
     mode: 'director',

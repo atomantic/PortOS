@@ -932,6 +932,7 @@ describe('animated story challenges', () => {
     expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([
       ...[30, 60, 90, 150].map((d) => `story-baseline-v7-${d}s`),
       ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v6-${d}s`),
+      'story-beat-video-v1',
       HTML_STORY_DIRECTOR,
     ]);
     expect(HTML_STORY_BASELINE).toBe('story-baseline-v7-30s');
@@ -990,6 +991,24 @@ describe('animated story challenges', () => {
     expect(plan).toContain("release, first contact and the child's response");
     expect(render).toContain('Turn the protective gesture into an act of giving');
     expect(render).not.toContain('blue bowl');
+  });
+
+  it('sends the locked music video brief as one pure-code request and records the exact contract', async () => {
+    const storyChallenge = 'story-beat-video-v1';
+    generate.mockResolvedValue({ text: goodPage });
+    const [queued] = await startRuns({ models: [model], storyChallenge });
+    const done = await settled(queued.id);
+    const { render } = htmlStoryRequests(storyChallenge);
+    expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([render]);
+    expect(done.pages[0]).toMatchObject({ prompt: render, planPrompt: null });
+    expect(htmlStoryRunLabel(storyChallenge)).toBe('Beat-aware music video (150 s)');
+    expect(render).toContain('one deterministic event timeline shared by renderAudio() and renderAt(t)');
+    expect(render).toContain('six named sync cues');
+    expect(render).toContain('4,500 frames');
+    expect(render).toContain('7,200,000 sample frames');
+    expect(render).toContain('OfflineAudioContext');
+    expect(htmlStoryMusicChoice(render)).toEqual([{ id: 'web-audio', label: 'In-document Web Audio', available: true }]);
+    expect(render).not.toMatch(/The Last Resort|portos-music|supercollider|music_create/);
   });
 
   it('sends the shipped, full baseline once per model with no planning request', async () => {

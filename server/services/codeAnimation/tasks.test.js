@@ -9,6 +9,7 @@ vi.mock('../provider/providers.js', () => ({ getProviderById: doubles.getProvide
 vi.mock('../htmlPages/index.js', () => ({ startRuns: doubles.startRuns }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
+import { dispatchCodeAnimationCreativeTool, listCodeAnimationCreativeTools } from './creativeTools.js';
 import { startCodeAnimationTask } from './tasks.js';
 
 beforeEach(() => {
@@ -37,6 +38,24 @@ describe('startCodeAnimationTask', () => {
     });
     await startCodeAnimationTask({ taskId: 'story-baseline-v5', durationSec: 90, routes: [{ providerId: 'codex' }] });
     expect(doubles.startRuns).toHaveBeenLastCalledWith(expect.objectContaining({ storyChallenge: 'story-baseline-v7-90s' }));
+  });
+
+  it('queues the 150 s beat video with no creative tools even when paid providers are allowed', async () => {
+    const taskId = 'story-beat-video-v1';
+    const models = [{ backend: 'ollama', modelId: 'example' }];
+    const started = await startCodeAnimationTask({ taskId, models, providerPolicy: 'allow-paid' });
+    expect(started).toMatchObject({
+      assetMode: 'pure-code', allowsAssets: false, tools: [],
+      task: {
+        id: taskId, storyChallenge: taskId, assetMode: 'pure-code', tools: [], acceptsSeed: false,
+        mode: 'fixed', durations: [150], durationSec: 150, defaultDurationSec: 150,
+      },
+    });
+    expect(doubles.startRuns).toHaveBeenCalledWith({ models, routes: [], storyChallenge: taskId });
+    for (const { name } of listCodeAnimationCreativeTools()) {
+      await expect(dispatchCodeAnimationCreativeTool(name, {}, { assetMode: started.assetMode, providerPolicy: started.providerPolicy }))
+        .rejects.toMatchObject({ code: 'ASSET_MODE_FORBIDDEN' });
+    }
   });
 
   it('refuses a paid route unless the run allows it, and passes a variation seed through', async () => {
