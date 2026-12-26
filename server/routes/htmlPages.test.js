@@ -57,7 +57,7 @@ describe('POST /api/html-pages/runs', () => {
     expect(mocks.startRuns).toHaveBeenCalledWith({ models: [], routes: [{ providerId: 'example-cli', model: null, effort: 'high' }], pages: ['A'] });
   });
 
-  it.each([HTML_STORY_BASELINE, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_DIRECTOR])('queues the shipped challenge %s without needing pasted text', async (storyChallenge) => {
+  it.each([HTML_STORY_BASELINE, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_DIRECTOR, 'story-beat-video-v2-45s', 'story-beat-video-v2-63s', 'story-beat-video-v2-90s'])('queues the shipped challenge %s without needing pasted text', async (storyChallenge) => {
     mocks.startRuns.mockResolvedValue([{ id: 'run-1', status: 'queued' }]);
     const res = await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge });
     expect(res.status).toBe(202);
@@ -70,6 +70,11 @@ describe('POST /api/html-pages/runs', () => {
     ['an unknown runtime', { models: [{ backend: 'cloud', modelId: 'x' }], pages: ['A'] }],
     ['no pages', { models: [model] }],
     ['an unknown challenge', { models: [model], storyChallenge: 'imaginary-v2' }],
+    ['the retired music video', { models: [model], storyChallenge: 'story-beat-video-v1' }],
+    ['a too-short music video', { models: [model], storyChallenge: 'story-beat-video-v2-44s' }],
+    ['a too-long music video', { models: [model], storyChallenge: 'story-beat-video-v2-91s' }],
+    ['a fractional duration', { models: [model], storyChallenge: 'story-beat-video-v2-63.5s' }],
+    ['a music video seed', { models: [model], storyChallenge: 'story-beat-video-v2-63s', pages: ['A'] }],
     ['a retired fixed benchmark', { models: [model], storyChallenge: HTML_STORY_BASELINE_V1 }],
     ['the previous Last Resort cut', { models: [model], storyChallenge: 'story-baseline-v6-30s' }],
     ['the previous Last Resort variation', { models: [model], storyChallenge: 'story-last-resort-variations-v5-30s' }],

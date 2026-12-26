@@ -11,8 +11,9 @@ same locked *The Last Resort* prompt to each selected model, with no planning re
 **The Last Resort: variations** asks each model to write a production brief from the
 same editable Last Resort seed, then sends that brief in a fresh request to the same
 model. **Animated story: model directs** does the same from a free-form seed.
-**Beat-aware music video (150 s)** gives each model the same locked assignment
-to compose an original score and animate it entirely in code.
+**Beat-aware music video (45–90 s)** gives each model the same locked assignment
+to compose an original score and animate it entirely in code. Choose a whole
+number of seconds in **Music video length** to preview the exact prompt.
 
 A failed Director request is recorded without substituting a render. Open
 **Prompt and plan** on a result to inspect or copy the exact messages. Runs saved under the previous
@@ -51,7 +52,7 @@ with `taskId`, optional `durationSec`, and one or more targets in `models` or
 
 | Task | `taskId` | Length in seconds | Seed | Creative tools |
 | --- | --- | --- | --- | --- |
-| Beat-aware music video | `story-beat-video-v1` | 150 only | None | None |
+| Beat-aware music video | `story-beat-video-v2` | 45–90, whole seconds (default 75) | None | None |
 | The Last Resort, fixed | `story-baseline-v5` | 30 (default), 60, 90, 150 | None | Music |
 | The Last Resort, variations | `story-last-resort-variations-v4` | 30 (default), 60, 90, 150 | Optional | Music |
 
@@ -62,6 +63,13 @@ with the 150-second ids (`story-baseline-v3`, `story-last-resort-variations-v2`)
 run the current story at their saved length.
 
 ### Beat-aware music video
+
+Choose any whole second from 45 through 90 in **Length**. Each comparison
+locks every model to the same duration. For example, choosing 63 seconds
+queues `story-beat-video-v2-63s` with 1,890 frames at 30 fps and 3,024,000
+stereo sample frames at 48 kHz. Saved `story-beat-video-v1` runs keep their
+original 150-second briefs and timing. Schedules using that old task move
+to the 75-second default.
 
 The model chooses the subject, look, musical style and tempo. The `pure-code`
 brief requires an original Web Audio score and procedural visuals in one

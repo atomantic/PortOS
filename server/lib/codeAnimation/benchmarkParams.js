@@ -27,6 +27,11 @@ const SUPERSEDED_TASK_IDS = Object.freeze({
   'story-last-resort-variations-v3': { taskId: CODE_ANIMATION_VARIATIONS_ID },
 });
 const upgradeSupersededTask = (raw) => {
+  // The original music video ran only at 150 seconds, whether or not a schedule stored that length.
+  if (raw?.taskId === 'story-beat-video-v1') {
+    const durationSec = raw.durationSec == null || Number(raw.durationSec) === 150 ? CODE_ANIMATION_BEAT_VIDEO.defaultDurationSec : raw.durationSec;
+    return { ...raw, taskId: CODE_ANIMATION_BEAT_VIDEO.id, durationSec };
+  }
   const current = raw && typeof raw === 'object' ? SUPERSEDED_TASK_IDS[raw.taskId] : undefined;
   if (!current) return raw;
   const durationSec = raw.durationSec ?? current.durationSec;
@@ -67,9 +72,9 @@ export const codeAnimationBenchmarkParamsSchema = z.preprocess(upgradeSuperseded
   routes: z.array(benchmarkRouteSchema).max(8).optional(),
 }).strict().superRefine((body, ctx) => {
   const video = body.taskId === CODE_ANIMATION_BEAT_VIDEO.id;
-  const durations = video ? [CODE_ANIMATION_BEAT_VIDEO.durationSec] : CODE_ANIMATION_BENCHMARK_DURATIONS;
+  const durations = video ? CODE_ANIMATION_BEAT_VIDEO.durations : CODE_ANIMATION_BENCHMARK_DURATIONS;
   if (!isCustomTask(body.taskId) && body.durationSec != null && !durations.includes(body.durationSec)) {
-    const message = video ? `The music video runs for ${CODE_ANIMATION_BEAT_VIDEO.durationSec} seconds` : 'choose 30, 60, 90 or 150 seconds';
+    const message = video ? 'Choose a whole number of seconds from 45 through 90' : 'choose 30, 60, 90 or 150 seconds';
     ctx.addIssue({ code: 'custom', message, path: ['durationSec'] });
   }
   if (body.seed && !ACCEPTS_SEED.has(body.taskId) && !isCustomTask(body.taskId)) {

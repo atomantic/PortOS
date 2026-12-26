@@ -6,7 +6,7 @@ import { z } from './schema/index.js';
 import { localLlmModelIdSchema, localLlmRuntimeSchema } from './mediaValidation.js';
 import { HTML_BRIEF_MAX_CHARS, HTML_PAGES_MAX } from './htmlPageBench.js';
 import {
-  HTML_STORY_CHALLENGES,
+  htmlStoryOfferedChallenge,
   HTML_STORY_CUSTOM_ID_RE,
   HTML_STORY_CUSTOM_MAX_SEC,
   HTML_STORY_CUSTOM_MIN_SEC,
@@ -44,7 +44,7 @@ export const htmlPagesRunSchema = z.object({
   // One entry per page, sent to every model verbatim between PortOS's fixed standalone-file rules. Over-long text is refused with a count, never cut.
   // Retired challenge ids are absent here, so a stored run can still display them while a new run cannot select one.
   // A custom task id is checked against the saved tasks when the run starts.
-  storyChallenge: z.string().refine((id) => HTML_STORY_CHALLENGES.some((challenge) => challenge.id === id) || HTML_STORY_CUSTOM_ID_RE.test(id), {
+  storyChallenge: z.string().refine((id) => Boolean(htmlStoryOfferedChallenge(id)) || HTML_STORY_CUSTOM_ID_RE.test(id), {
     message: 'not an offered story challenge or custom task id',
   }).optional(),
   pages: z.array(z.string().max(HTML_BRIEF_MAX_CHARS).refine((brief) => brief.trim().length > 0, 'a page brief cannot be blank')).min(1).max(HTML_PAGES_MAX).optional(),

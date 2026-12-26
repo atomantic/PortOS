@@ -26,7 +26,7 @@ import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
 import { getCustomChallenge, listCustomChallenges } from './customTasks.js';
-import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
+import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryOfferedChallenge, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
 import { htmlPagesAllowToolsByDefault } from '../../lib/htmlPagesToolAccess.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
 import { generate } from '../modelCapabilityTests.js';
@@ -189,7 +189,7 @@ export async function startRuns({ models = [], routes = [], pages, storyChalleng
   const resolvedRoutes = await Promise.all(routes.map(resolveRoute));
   // The exact planning request each page sends is recorded on the run, so a later change to the fixed text never rewrites what an old run was asked; the page request, which carries the model's plan, is recorded on each page.
   const challenge = storyChallenge == null ? null
-    : HTML_STORY_CHALLENGES.find(({ id }) => id === storyChallenge) || await getCustomChallenge(storyChallenge);
+    : htmlStoryOfferedChallenge(storyChallenge) || await getCustomChallenge(storyChallenge);
   if (storyChallenge != null && !challenge) {
     throw new ServerError('That benchmark task no longer exists', { status: 404, code: 'HTML_STORY_TASK_NOT_FOUND' });
   }

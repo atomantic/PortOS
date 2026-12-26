@@ -932,7 +932,7 @@ describe('animated story challenges', () => {
     expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([
       ...[30, 60, 90, 150].map((d) => `story-baseline-v7-${d}s`),
       ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v6-${d}s`),
-      'story-beat-video-v1',
+      'story-beat-video-v2-75s',
       HTML_STORY_DIRECTOR,
     ]);
     expect(HTML_STORY_BASELINE).toBe('story-baseline-v7-30s');
@@ -993,19 +993,35 @@ describe('animated story challenges', () => {
     expect(render).not.toContain('blue bowl');
   });
 
-  it('sends the locked music video brief as one pure-code request and records the exact contract', async () => {
-    const storyChallenge = 'story-beat-video-v1';
+  it('keeps the original music video run readable at 150 seconds', () => {
+    const { render } = htmlStoryRequests('story-beat-video-v1');
+    expect(htmlStoryRunLabel('story-beat-video-v1')).toBe('Beat-aware music video (150 s)');
+    expect(render).toContain('Compose and direct an original 150-second music video.');
+    expect(render).toContain('4,500 frames');
+    expect(render).toContain('7,200,000 sample frames');
+  });
+
+  it.each([
+    [45, '1,350', '2,160,000'],
+    [63, '1,890', '3,024,000'],
+    [75, '2,250', '3,600,000'],
+    [90, '2,700', '4,320,000'],
+  ])('sends one pure-code music video brief with the exact %i s contract', async (seconds, frames, samples) => {
+    const storyChallenge = `story-beat-video-v2-${seconds}s`;
     generate.mockResolvedValue({ text: goodPage });
     const [queued] = await startRuns({ models: [model], storyChallenge });
     const done = await settled(queued.id);
     const { render } = htmlStoryRequests(storyChallenge);
     expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([render]);
     expect(done.pages[0]).toMatchObject({ prompt: render, planPrompt: null });
-    expect(htmlStoryRunLabel(storyChallenge)).toBe('Beat-aware music video (150 s)');
+    expect(htmlStoryRunLabel(storyChallenge)).toBe(`Beat-aware music video (${seconds} s)`);
+    expect(render).toContain('between 45 and 90 seconds');
+    expect(render).toContain(`make it exactly ${seconds} seconds`);
     expect(render).toContain('one deterministic event timeline shared by renderAudio() and renderAt(t)');
     expect(render).toContain('six named sync cues');
-    expect(render).toContain('4,500 frames');
-    expect(render).toContain('7,200,000 sample frames');
+    expect(render).toContain(`${frames} frames`);
+    expect(render).toContain(`${samples} sample frames`);
+    expect(render).toContain(`[0, ${seconds}]`);
     expect(render).toContain('OfflineAudioContext');
     expect(htmlStoryMusicChoice(render)).toEqual([{ id: 'web-audio', label: 'In-document Web Audio', available: true }]);
     expect(render).not.toMatch(/The Last Resort|portos-music|supercollider|music_create/);

@@ -5,6 +5,7 @@
 import {
   HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
   HTML_STORY_LAST_RESORT_DURATIONS,
+  htmlStoryBeatVideoId,
   htmlStoryChallenge,
   htmlStoryLastResortId,
 } from '../htmlStoryBench.js';
@@ -57,19 +58,17 @@ export const CODE_ANIMATION_TASKS = Object.freeze([
     summary: 'Each model writes a variation at the chosen length, including which music approach to use, then renders that brief. Picture stays in the document. Music tools are allowed.',
   }),
   Object.freeze({
-    id: CODE_ANIMATION_BEAT_VIDEO.id,
-    storyChallenge: CODE_ANIMATION_BEAT_VIDEO.id,
+    ...CODE_ANIMATION_BEAT_VIDEO,
     kind: 'fixed',
-    label: CODE_ANIMATION_BEAT_VIDEO.label,
     assetMode: CODE_ANIMATION_ASSET_PURE,
     acceptsSeed: false,
     summary: 'Each model chooses its subject and musical style, then writes the score and animation in pure code. One timeline drives both. No music tools or external media.',
   }),
 ]);
 
-/** A single challenge owns its length. Last Resort maps the selected length to a separate challenge. */
+/** Give each length a stable challenge id so the stored run keeps its timing contract. */
 export function codeAnimationTaskChallenge(task, durationSec) {
-  if (task.storyChallenge) return task.storyChallenge;
+  if (task.id === CODE_ANIMATION_BEAT_VIDEO.id) return htmlStoryBeatVideoId(durationSec);
   const length = HTML_STORY_LAST_RESORT_DURATIONS.includes(durationSec) ? durationSec : HTML_STORY_LAST_RESORT_DEFAULT_DURATION;
   return htmlStoryLastResortId(task.kind, length);
 }
@@ -91,8 +90,8 @@ export function presentCodeAnimationTask(task, durationSec) {
     allowsAssets: mode?.allowsAssets === true,
     tools: mode?.tools || null,
     acceptsSeed: task.acceptsSeed,
-    durations: task.storyChallenge ? [challenge.durationSec] : HTML_STORY_LAST_RESORT_DURATIONS,
-    defaultDurationSec: task.storyChallenge ? challenge.durationSec : HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
+    durations: task.durations ?? HTML_STORY_LAST_RESORT_DURATIONS,
+    defaultDurationSec: task.defaultDurationSec ?? HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
     durationSec: challenge.durationSec,
     storyChallenge,
     mode: challenge.mode,

@@ -2,7 +2,7 @@
  * Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks.
  *
  * Last Resort fixed v7 and variations v6 offer four lengths. The music video
- * runs at one length. Older challenges remain readable by id for stored runs.
+ * offers 45–90 seconds. Older challenges remain readable by id for stored runs.
  */
 
 import { CODE_ANIMATION_BEAT_VIDEO, CODE_ANIMATION_BENCHMARK_DURATIONS } from './codeAnimation/benchmarkCatalog.js';
@@ -281,10 +281,9 @@ export const HTML_STORY_BASELINE = htmlStoryLastResortId('fixed');
 export const HTML_STORY_LAST_RESORT_VARIATIONS = htmlStoryLastResortId('variations');
 export const HTML_STORY_DIRECTOR = 'story-director-v1';
 
-const beatVideoLabel = `${CODE_ANIMATION_BEAT_VIDEO.label} (${CODE_ANIMATION_BEAT_VIDEO.durationSec} s)`;
-const beatVideoBrief = `${CODE_ANIMATION_BEAT_VIDEO.label}
+const beatVideoBrief = (assignment) => `${CODE_ANIMATION_BEAT_VIDEO.label}
 
-Compose and direct an original ${CODE_ANIMATION_BEAT_VIDEO.durationSec}-second music video. Choose the subject, point of view, visual language, genre, meter, tempo and emotional arc yourself. Take a creative risk. A viewer should be able to describe the idea to a friend in one sentence and want to replay a particular moment. An abstract transformation can carry the whole story.
+${assignment} Choose the subject, point of view, visual language, genre, meter, tempo and emotional arc yourself. Take a creative risk. A viewer should be able to describe the idea to a friend in one sentence and want to replay a particular moment. An abstract transformation can carry the whole story.
 
 Make every sound and every image in this document with your own code. Synthesize all instruments, percussion, textures and effects from scratch. Draw or simulate everything you show. No music or media generation tools, catalog assets, sample packs, recordings, embedded media, traced footage, borrowed tunes or third-party artwork. Set window.__MUSIC_CHOICE__ = ['web-audio'].
 
@@ -306,6 +305,30 @@ Choreograph the score
 Review the result
 - Mark at least six named sync cues in the source, spanning the opening, middle and final phrase. Include a syncopated hit, a deliberate rest and the transformed hook. Give each cue's time in seconds, musical event and visible action. Keep these notes off screen.
 - Compare the intended contacts with the actual sound onsets to within one 30 fps frame. Check the quiet passage, busiest shot and final return at playback speed and by seeking out of order. Listen without picture, watch on mute, then put them together. Rework any stretch where the music could be swapped out without changing the edit.`;
+
+export const htmlStoryBeatVideoId = (durationSec = CODE_ANIMATION_BEAT_VIDEO.defaultDurationSec) =>
+  `${CODE_ANIMATION_BEAT_VIDEO.id}-${durationSec}s`;
+
+// Offer one adjustable row in each library. Only the selected cut needs to cross the wire.
+const beatVideoCuts = new Map(CODE_ANIMATION_BEAT_VIDEO.durations.map((durationSec) => {
+  const id = htmlStoryBeatVideoId(durationSec);
+  return [id, {
+    id,
+    mode: 'fixed',
+    durationSec,
+    durations: CODE_ANIMATION_BEAT_VIDEO.durations,
+    musicChoice: false,
+    label: `${CODE_ANIMATION_BEAT_VIDEO.label} (45–90 s)`,
+    runLabel: `${CODE_ANIMATION_BEAT_VIDEO.label} (${durationSec} s)`,
+    brief: beatVideoBrief(`Compose and direct an original music video between 45 and 90 seconds long. For this comparison, make it exactly ${durationSec} seconds.`),
+  }];
+}));
+
+/** Keep the library's brief and selection in step with the duration picker. */
+export function htmlStoryLibraryForSelection(challenges, selectedId) {
+  const cut = beatVideoCuts.get(selectedId);
+  return cut ? challenges.map((item) => item.id === htmlStoryBeatVideoId() ? cut : item) : challenges;
+}
 
 // `mode` is `fixed` (locked brief, one render, no seed) or `director` (one editable seed, plan then render).
 export const HTML_STORY_CHALLENGES = Object.freeze([
@@ -331,15 +354,7 @@ export const HTML_STORY_CHALLENGES = Object.freeze([
 
 ${lastResortPlanInstructions(durationSec)}`,
   })),
-  {
-    id: CODE_ANIMATION_BEAT_VIDEO.id,
-    mode: 'fixed',
-    durationSec: CODE_ANIMATION_BEAT_VIDEO.durationSec,
-    musicChoice: false,
-    label: beatVideoLabel,
-    runLabel: beatVideoLabel,
-    brief: beatVideoBrief,
-  },
+  beatVideoCuts.get(htmlStoryBeatVideoId()),
   {
     id: HTML_STORY_DIRECTOR,
     mode: 'director',
@@ -352,6 +367,15 @@ ${lastResortPlanInstructions(durationSec)}`,
 ]);
 
 const HTML_STORY_RETIRED = Object.freeze([
+  {
+    id: 'story-beat-video-v1',
+    mode: 'fixed',
+    durationSec: 150,
+    musicChoice: false,
+    label: 'Beat-aware music video (150 s)',
+    runLabel: 'Beat-aware music video (150 s)',
+    brief: beatVideoBrief('Compose and direct an original 150-second music video.'),
+  },
   { id: HTML_STORY_BASELINE_V1, mode: 'fixed', durationSec: 50, label: 'Animated story: fixed benchmark', runLabel: 'Story baseline v1', brief: HTML_STORY_RELAY_NINE_BRIEF },
   { id: HTML_STORY_BASELINE_V2, mode: 'fixed', durationSec: 50, label: 'The Last Resort: fixed benchmark (50 s)', runLabel: 'The Last Resort (50 s)', brief: HTML_STORY_BASELINE_BRIEF },
   {
@@ -441,8 +465,11 @@ export function htmlStoryCustomChallenge({ id, title, mode, durationSec, brief }
   };
 }
 
+/** The choices for a new run, including each supported length of an adjustable brief. */
+export const htmlStoryOfferedChallenge = (id) => beatVideoCuts.get(id) || HTML_STORY_CHALLENGES.find((c) => c.id === id) || null;
+
 /** The offered or retired challenge with this id, or null. */
-export const htmlStoryChallenge = (id) => HTML_STORY_CHALLENGES.find((c) => c.id === id) || HTML_STORY_RETIRED.find((c) => c.id === id) || null;
+export const htmlStoryChallenge = (id) => htmlStoryOfferedChallenge(id) || HTML_STORY_RETIRED.find((c) => c.id === id) || null;
 
 /** True for challenges that plan from an editable seed, including retired ones if any were director-mode. */
 export const htmlStoryIsDirector = (id) => htmlStoryChallenge(id)?.mode === 'director';

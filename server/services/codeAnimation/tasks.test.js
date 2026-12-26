@@ -40,22 +40,30 @@ describe('startCodeAnimationTask', () => {
     expect(doubles.startRuns).toHaveBeenLastCalledWith(expect.objectContaining({ storyChallenge: 'story-baseline-v7-90s' }));
   });
 
-  it('queues the 150 s beat video with no creative tools even when paid providers are allowed', async () => {
-    const taskId = 'story-beat-video-v1';
+  it('defaults the beat video to 75 s with no creative tools even when paid providers are allowed', async () => {
+    const taskId = 'story-beat-video-v2';
+    const storyChallenge = 'story-beat-video-v2-75s';
     const models = [{ backend: 'ollama', modelId: 'example' }];
     const started = await startCodeAnimationTask({ taskId, models, providerPolicy: 'allow-paid' });
     expect(started).toMatchObject({
       assetMode: 'pure-code', allowsAssets: false, tools: [],
       task: {
-        id: taskId, storyChallenge: taskId, assetMode: 'pure-code', tools: [], acceptsSeed: false,
-        mode: 'fixed', durations: [150], durationSec: 150, defaultDurationSec: 150,
+        id: taskId, storyChallenge, assetMode: 'pure-code', tools: [], acceptsSeed: false,
+        mode: 'fixed', durationSec: 75, defaultDurationSec: 75,
       },
     });
-    expect(doubles.startRuns).toHaveBeenCalledWith({ models, routes: [], storyChallenge: taskId });
+    expect(doubles.startRuns).toHaveBeenCalledWith({ models, routes: [], storyChallenge });
     for (const { name } of listCodeAnimationCreativeTools()) {
       await expect(dispatchCodeAnimationCreativeTool(name, {}, { assetMode: started.assetMode, providerPolicy: started.providerPolicy }))
         .rejects.toMatchObject({ code: 'ASSET_MODE_FORBIDDEN' });
     }
+  });
+
+  it('sends the selected music video length to every target in the same comparison', async () => {
+    const models = [{ backend: 'ollama', modelId: 'example' }, { backend: 'ollama', modelId: 'other' }];
+    const started = await startCodeAnimationTask({ taskId: 'story-beat-video-v2', models, durationSec: 63 });
+    expect(started.task).toMatchObject({ durationSec: 63, defaultDurationSec: 75 });
+    expect(doubles.startRuns).toHaveBeenCalledWith({ models, routes: [], storyChallenge: 'story-beat-video-v2-63s' });
   });
 
   it('refuses a paid route unless the run allows it, and passes a variation seed through', async () => {
