@@ -62,9 +62,8 @@ export function resolveAvatarBackendId(requestedBackend, rawSpec, options = {}) 
   const spec = normalizeAvatarSpec(rawSpec);
   const normalized = normalizeBackendId(requestedBackend);
   if (normalized === 'auto') {
-    if (spec.style === 'realistic') {
-      if (isEntryAvailable(registry.get('mpfb2'), options)) return 'mpfb2';
-      if (isEntryAvailable(registry.get('mhr'), options)) return 'mhr';
+    if (spec.style === 'realistic' && isEntryAvailable(registry.get('mhr'), options)) {
+      return 'mhr';
     }
     return 'procedural';
   }

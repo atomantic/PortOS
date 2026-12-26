@@ -297,8 +297,6 @@ def _build_mixamo_armature(bpy, armature_spec, lo, hi):
 
 def _nearest_bone_fill(mesh_obj, arm_obj):
     """Ensure every vertex has a positive deform weight on the nearest Mixamo bone."""
-    import mathutils  # noqa: PLC0415
-
     mesh = mesh_obj.data
     bones = arm_obj.data.bones
     if not bones:
@@ -367,7 +365,14 @@ def run_job(job):
     applied_targets = []
     attached_assets = []
 
-    macro = job.get("macroDetails") or {}
+    macro = TargetService.get_default_macro_info_dict()
+    overrides = job.get("macroDetails") or {}
+    for key, val in overrides.items():
+        if key == "race" and isinstance(val, dict) and isinstance(macro.get("race"), dict):
+            macro["race"].update(val)
+        elif key in macro:
+            macro[key] = val
+
     basemesh = HumanService.create_human(
         mask_helpers=True,
         detailed_helpers=True,
@@ -377,21 +382,19 @@ def run_job(job):
         macro_detail_dict=macro,
     )
 
-    # Apply detail targets
+    # Apply detail targets using exact v2.0.18 basenames
     for entry in job.get("detailTargets") or []:
         t_name = entry.get("name")
-        t_val = float(entry.get("value", 0.0))
-        if not t_name or abs(t_val) < 1e-3:
+        t_weight = float(entry.get("weight", abs(float(entry.get("value", 0.0)))))
+        if not t_name or t_weight < 1e-3:
             continue
-        suffix = "-incr" if t_val > 0 else "-decr"
-        candidate_name = "%s%s" % (t_name, suffix)
-        full_path = TargetService.target_full_path(candidate_name) or TargetService.target_full_path(t_name)
+        full_path = TargetService.target_full_path(t_name)
         if not full_path:
             warnings.append("Detail target not found: %s" % t_name)
             continue
         try:
-            TargetService.load_target(basemesh, full_path, weight=abs(t_val))
-            applied_targets.append(candidate_name)
+            TargetService.load_target(basemesh, full_path, weight=t_weight)
+            applied_targets.append(t_name)
         except Exception as exc:  # noqa: BLE001
             warnings.append("Could not apply target %s: %s" % (t_name, exc))
 

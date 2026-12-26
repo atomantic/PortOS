@@ -1,10 +1,14 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installMpfb2Runtime,
+  MPFB2_ADDON_ARCHIVE,
   MPFB2_CC0_ASSET_PACKS,
+  MPFB2_COMMIT_SHA,
   MPFB2_LICENSE_LABEL,
   MPFB2_VERSION,
   mpfb2Paths,
@@ -13,6 +17,7 @@ import {
 } from './mpfb2Runtime.js';
 
 const tempDirs = [];
+const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex');
 
 async function makeTempDir() {
   const dir = await mkdtemp(join(tmpdir(), 'portos-mpfb2-runtime-test-'));
@@ -27,6 +32,15 @@ afterEach(async () => {
 });
 
 describe('mpfb2Runtime', () => {
+  it('pins immutable commit SHA and SHA-256 digests for addon and all CC0 packs', () => {
+    expect(MPFB2_ADDON_ARCHIVE.url).toContain(MPFB2_COMMIT_SHA);
+    expect(MPFB2_ADDON_ARCHIVE.sha256).toMatch(/^[a-f0-9]{64}$/);
+    for (const pack of MPFB2_CC0_ASSET_PACKS) {
+      expect(pack.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(pack.license).toBe('CC0-1.0');
+    }
+  });
+
   it('validates ZIP entry target paths against traversal', () => {
     const dest = '/tmp/mpfb2-test-dest';
     expect(safeZipTargetPath(dest, 'clothes/shirt/shirt.mhclo')).toBe('/tmp/mpfb2-test-dest/clothes/shirt/shirt.mhclo');
@@ -150,19 +164,24 @@ describe('mpfb2Runtime', () => {
     expect(status.assets.packs).toEqual(['makehuman_system_assets', 'hair01']);
   });
 
-  it('installs MPFB2 addon and CC0 packs on demand and tolerates optional pack failure', async () => {
+  it('verifies SHA-256 digests, stages install atomically, and tolerates optional HTTP failure', async () => {
     const dir = await makeTempDir();
+    const fakeBytes = Buffer.from('PK\x05\x06verified-archive');
+    const fakeDigest = sha256Hex(fakeBytes);
+    const testAddon = { ...MPFB2_ADDON_ARCHIVE, sha256: fakeDigest };
+    const testPacks = MPFB2_CC0_ASSET_PACKS.map((p) => ({ ...p, sha256: fakeDigest }));
+
     const fetchImpl = vi.fn(async (url) => {
       if (String(url).includes('shoes01')) {
         return { ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) };
       }
-      return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([80, 75, 5, 6]).buffer };
+      return { ok: true, status: 200, arrayBuffer: async () => fakeBytes.buffer.slice(fakeBytes.byteOffset, fakeBytes.byteOffset + fakeBytes.byteLength) };
     });
 
     const extractZipImpl = vi.fn(async (_zipPath, destDir, opts) => {
       await mkdir(destDir, { recursive: true });
       if (opts?.stripPrefix) {
-        await writeFile(join(destDir, '__init__.py'), '# mpfb\n');
+        await writeFile(join(destDir, '__init__.py'), '# mpfb verified\n');
         return 12;
       }
       await writeFile(join(destDir, 'sample.mhclo'), 'mhclo');
@@ -172,6 +191,8 @@ describe('mpfb2Runtime', () => {
     const res = await installMpfb2Runtime({
       mpfb2Dir: dir,
       includeStarterPacks: true,
+      addonArchive: testAddon,
+      assetPacks: testPacks,
       fetchImpl,
       extractZipImpl,
       getRiggingReadinessImpl: async () => ({
@@ -186,6 +207,7 @@ describe('mpfb2Runtime', () => {
 
     expect(res.installed).toBe(true);
     expect(res.status.ready).toBe(true);
+    expect(res.manifest.addonSha256).toBe(fakeDigest);
     expect(res.manifest.packs).toHaveLength(MPFB2_CC0_ASSET_PACKS.length);
     const shoes = res.manifest.packs.find((p) => p.id === 'shoes01');
     expect(shoes.installed).toBe(false);
@@ -193,5 +215,69 @@ describe('mpfb2Runtime', () => {
 
     const savedManifest = JSON.parse(await readFile(mpfb2Paths(dir).manifestPath, 'utf8'));
     expect(savedManifest.mpfb2Version).toBe(MPFB2_VERSION);
+  });
+
+  it('rejects a wrong SHA-256 digest before extracting or importing anything', async () => {
+    const dir = await makeTempDir();
+    const tampered = Buffer.from('malicious-payload');
+    const extractZipImpl = vi.fn();
+    const probeImportImpl = vi.fn();
+
+    await expect(installMpfb2Runtime({
+      mpfb2Dir: dir,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => tampered.buffer.slice(tampered.byteOffset, tampered.byteOffset + tampered.byteLength),
+      }),
+      extractZipImpl,
+      probeImportImpl,
+      getRiggingReadinessImpl: async () => ({ ready: true, python: '/fake/python', version: '5.2.3' }),
+    })).rejects.toThrow(/SHA-256 digest mismatch/i);
+
+    expect(extractZipImpl).not.toHaveBeenCalled();
+    expect(probeImportImpl).not.toHaveBeenCalled();
+    expect(existsSync(mpfb2Paths(dir).manifestPath)).toBe(false);
+    expect(existsSync(mpfb2Paths(dir).addonInit)).toBe(false);
+  });
+
+  it('preserves a previously verified installation intact when a reinstall fails', async () => {
+    const dir = await makeTempDir();
+    const paths = mpfb2Paths(dir);
+    await mkdir(join(paths.addonDir, 'mpfb'), { recursive: true });
+    await mkdir(paths.assetsDataDir, { recursive: true });
+    await writeFile(paths.addonInit, '# previous-verified-addon\n');
+    await writeFile(paths.manifestPath, JSON.stringify({
+      mpfb2Version: MPFB2_VERSION,
+      commitSha: MPFB2_COMMIT_SHA,
+      packs: [{ id: 'makehuman_system_assets', installed: true }],
+    }));
+
+    const goodBytes = Buffer.from('PK\x05\x06good-addon');
+    const goodDigest = sha256Hex(goodBytes);
+
+    await expect(installMpfb2Runtime({
+      mpfb2Dir: dir,
+      includeStarterPacks: false,
+      addonArchive: { ...MPFB2_ADDON_ARCHIVE, sha256: goodDigest },
+      assetPacks: [{ ...MPFB2_CC0_ASSET_PACKS[0], sha256: goodDigest }],
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => goodBytes.buffer.slice(goodBytes.byteOffset, goodBytes.byteOffset + goodBytes.byteLength),
+      }),
+      extractZipImpl: async (_zip, destDir, opts) => {
+        await mkdir(destDir, { recursive: true });
+        if (opts?.stripPrefix) await writeFile(join(destDir, '__init__.py'), '# broken-reinstall\n');
+        return 1;
+      },
+      getRiggingReadinessImpl: async () => ({ ready: true, python: '/fake/python', version: '5.2.3' }),
+      probeImportImpl: async () => ({ ok: false, error: 'Simulated staged import failure' }),
+    })).rejects.toThrow(/failed import probe/i);
+
+    // Previous verified installation must remain completely intact
+    expect(await readFile(paths.addonInit, 'utf8')).toBe('# previous-verified-addon\n');
+    const preserved = JSON.parse(await readFile(paths.manifestPath, 'utf8'));
+    expect(preserved.mpfb2Version).toBe(MPFB2_VERSION);
   });
 });

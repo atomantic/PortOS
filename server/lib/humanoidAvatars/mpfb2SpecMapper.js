@@ -2,9 +2,8 @@
  * Pure mapper from PortOS `HumanoidAvatarSpec` to the MakeHuman / MPFB2
  * headless Blender worker job payload.
  *
- * Kept pure and dependency-free on Blender so every macro detail, target weight,
- * asset keyword, material parameter, 17-bone Mixamo armature spec, and 19 OpenXR
- * face morph name is unit-testable in Node.
+ * Aligned with MPFB2 v2.0.18 (`TargetService.get_default_macro_info_dict()`
+ * and `TargetService.target_full_path()` exact basename stems).
  */
 
 import { buildHumanoidArmatureSpec } from '../rigging/skeletonMapping.js';
@@ -71,7 +70,8 @@ const FOOTWEAR_ASSET_KEYWORDS = Object.freeze({
 });
 
 /**
- * Map a normalized HumanoidAvatarSpec into MPFB2 macro details (0..1 scale).
+ * Map a normalized HumanoidAvatarSpec into MPFB2's exact `TargetService.get_default_macro_info_dict()`
+ * structure, including `cupsize`, `firmness`, and nested `race`.
  */
 export function mapSpecToMpfb2MacroDetails(rawSpec) {
   const spec = normalizeAvatarSpec(rawSpec);
@@ -79,11 +79,9 @@ export function mapSpecToMpfb2MacroDetails(rawSpec) {
 
   const gender = PRESENTATION_TO_GENDER[body.presentation] ?? 0.5;
   // MakeHuman age: 0.0 = infant, 0.5 = ~25 yrs, 1.0 = ~85 yrs.
-  // PortOS spec age is 18..85, mapped smoothly onto 0.42..1.0.
   const age = round4(clamp(0.42 + ((body.age - 18) / (85 - 18)) * 0.58, 0.42, 1.0));
   // PortOS heightCm is 135..215, mapped onto MakeHuman height 0.0..1.0.
   const height = round4(clamp((body.heightCm - 135) / (215 - 135), 0.0, 1.0));
-  // Build drives weight and muscle balance.
   const weight = round4(clamp(0.18 + body.build * 0.68, 0.1, 0.95));
   const muscle = round4(clamp(0.2 + body.build * 0.35 + body.shoulders * 0.35, 0.1, 0.95));
   const proportions = round4(clamp(0.15 + body.limbLength * 0.7, 0.0, 1.0));
@@ -93,35 +91,54 @@ export function mapSpecToMpfb2MacroDetails(rawSpec) {
     age,
     muscle,
     weight,
-    height,
     proportions,
-    african: 0.33,
-    asian: 0.33,
-    caucasian: 0.34,
+    height,
+    cupsize: 0.5,
+    firmness: 0.5,
+    race: {
+      asian: 0.33,
+      caucasian: 0.34,
+      african: 0.33,
+    },
   };
 }
 
 /**
- * Map body & face slider values into MakeHuman detail target names and signed weights.
- * Positive values apply the `-incr` target; negative values apply the `-decr` target.
+ * Verified MPFB2 v2.0.18 target file basenames (stems without `.target.gz` and without
+ * directory prefixes, matching `TargetService.target_full_path()`).
+ */
+const DETAIL_TARGET_PAIRS = Object.freeze([
+  { read: (s) => s.body.shoulders, pos: 'measure-shoulder-dist-incr', neg: 'measure-shoulder-dist-decr', scale: 0.8 },
+  { read: (s) => s.body.shoulders, pos: 'torso-vshape-incr', neg: 'torso-vshape-decr', scale: 0.65 },
+  { read: (s) => s.body.waist, pos: 'measure-waist-circ-incr', neg: 'measure-waist-circ-decr', scale: 0.75 },
+  { read: (s) => s.body.hips, pos: 'hip-scale-horiz-incr', neg: 'hip-scale-horiz-decr', scale: 0.75 },
+  { read: (s) => s.face.jawWidth, pos: 'chin-width-incr', neg: 'chin-width-decr', scale: 0.8 },
+  { read: (s) => s.face.cheekbones, pos: 'l-cheek-bones-incr', neg: 'l-cheek-bones-decr', scale: 0.8 },
+  { read: (s) => s.face.cheekbones, pos: 'r-cheek-bones-incr', neg: 'r-cheek-bones-decr', scale: 0.8 },
+  { read: (s) => s.face.browDepth, pos: 'eyebrows-trans-forward', neg: 'eyebrows-trans-backward', scale: 0.6 },
+  { read: (s) => s.face.noseLength, pos: 'nose-scale-vert-incr', neg: 'nose-scale-vert-decr', scale: 0.75 },
+  { read: (s) => s.face.eyeSize, pos: 'l-eye-scale-incr', neg: 'l-eye-scale-decr', scale: 0.65 },
+  { read: (s) => s.face.eyeSize, pos: 'r-eye-scale-incr', neg: 'r-eye-scale-decr', scale: 0.65 },
+]);
+
+/**
+ * Map body & face slider values into exact MPFB2 v2.0.18 target basenames with
+ * non-negative weights in (0, 1].
  */
 export function mapSpecToMpfb2DetailTargets(rawSpec) {
   const spec = normalizeAvatarSpec(rawSpec);
-  const { body, face } = spec;
-  const centered = (v, scale = 0.85) => round4(clamp((v - 0.5) * 2 * scale, -1, 1));
+  const resolved = [];
 
-  return [
-    { name: 'torso/torso-vshape', value: centered(body.shoulders, 0.8) },
-    { name: 'torso/torso-scale-horiz', value: centered(body.waist, 0.75) },
-    { name: 'pelvis/pelvis-scale-horiz', value: centered(body.hips, 0.75) },
-    { name: 'armslegs/armslegs-height', value: centered(body.limbLength, 0.6) },
-    { name: 'chin/chin-width', value: centered(face.jawWidth, 0.8) },
-    { name: 'cheek/cheek-bones', value: centered(face.cheekbones, 0.8) },
-    { name: 'eyebrows/eyebrows-trans-vert', value: centered(1 - face.browDepth, 0.6) },
-    { name: 'nose/nose-scale-vert', value: centered(face.noseLength, 0.75) },
-    { name: 'eyes/r-eye-scale', value: centered(face.eyeSize, 0.65) },
-    { name: 'eyes/l-eye-scale', value: centered(face.eyeSize, 0.65) },
-  ].filter((t) => Math.abs(t.value) >= 0.01);
+  for (const pair of DETAIL_TARGET_PAIRS) {
+    const signed = round4(clamp((pair.read(spec) - 0.5) * 2 * pair.scale, -1, 1));
+    if (Math.abs(signed) < 0.01) continue;
+    resolved.push({
+      name: signed > 0 ? pair.pos : pair.neg,
+      weight: round4(Math.abs(signed)),
+    });
+  }
+
+  return resolved;
 }
 
 /**

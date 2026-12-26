@@ -10,7 +10,7 @@ import { buildProceduralHumanoidGlb } from './proceduralHumanoidGlb.js';
 import { RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 
 describe('mpfb2SpecMapper', () => {
-  it('maps HumanoidAvatarSpec into MakeHuman macro details, targets, armature, and OpenXR morphs', () => {
+  it('maps HumanoidAvatarSpec into upstream MPFB2 v2.0.18 macro details, target basenames, armature, and OpenXR morphs', () => {
     const macro = mapSpecToMpfb2MacroDetails({
       ...DEFAULT_AVATAR_SPEC,
       body: { ...DEFAULT_AVATAR_SPEC.body, presentation: 'feminine', age: 42, heightCm: 180, build: 0.6 },
@@ -18,13 +18,28 @@ describe('mpfb2SpecMapper', () => {
     expect(macro.gender).toBe(0);
     expect(macro.age).toBeGreaterThan(0.5);
     expect(macro.height).toBeGreaterThan(0.5);
+    expect(macro.cupsize).toBe(0.5);
+    expect(macro.firmness).toBe(0.5);
+    expect(macro.race).toEqual({ asian: 0.33, caucasian: 0.34, african: 0.33 });
+    expect(macro).not.toHaveProperty('african');
 
     const targets = mapSpecToMpfb2DetailTargets({
       ...DEFAULT_AVATAR_SPEC,
-      face: { ...DEFAULT_AVATAR_SPEC.face, jawWidth: 0.9, noseLength: 0.1 },
+      body: { ...DEFAULT_AVATAR_SPEC.body, shoulders: 0.9, waist: 0.1, hips: 0.85 },
+      face: { ...DEFAULT_AVATAR_SPEC.face, jawWidth: 0.9, noseLength: 0.1, browDepth: 0.9 },
     });
-    expect(targets.some((t) => t.name === 'chin/chin-width' && t.value > 0)).toBe(true);
-    expect(targets.some((t) => t.name === 'nose/nose-scale-vert' && t.value < 0)).toBe(true);
+    // Every target name must be an exact v2.0.18 basename (no directory prefixes) with positive weight
+    for (const t of targets) {
+      expect(t.name).not.toContain('/');
+      expect(t.weight).toBeGreaterThan(0);
+      expect(t.weight).toBeLessThanOrEqual(1);
+    }
+    expect(targets.some((t) => t.name === 'chin-width-incr')).toBe(true);
+    expect(targets.some((t) => t.name === 'nose-scale-vert-decr')).toBe(true);
+    expect(targets.some((t) => t.name === 'eyebrows-trans-forward')).toBe(true);
+    expect(targets.some((t) => t.name === 'measure-shoulder-dist-incr')).toBe(true);
+    expect(targets.some((t) => t.name === 'measure-waist-circ-decr')).toBe(true);
+    expect(targets.some((t) => t.name === 'hip-scale-horiz-incr')).toBe(true);
 
     const job = buildMpfb2JobSpec(AVATAR_PRESETS[0].spec, {
       addonDir: '/tmp/addon',
