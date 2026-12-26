@@ -348,9 +348,8 @@ describe('Apps collection load states', () => {
     expect(screen.queryByLabelText('Loading apps')).toBeNull();
     expect(screen.getByRole('link', { name: 'Manage Example App' })).toHaveAttribute('href', '/apps/app-alpha/overview');
     expect(screen.getByRole('status', { name: 'Status: Checking…' })).toBeInTheDocument();
-    const checkingButton = screen.getByRole('button', { name: 'Checking Example App status' });
-    expect(checkingButton).toBeDisabled();
-    expect(checkingButton).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('button', { name: 'Checking Example App status' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start Example App' })).toBeNull();
 
     await act(async () => {
       resolveStatus([{ id: 'app-alpha', overallStatus: 'online', pm2Status: {}, degraded: false }]);
@@ -372,7 +371,11 @@ describe('Apps collection load states', () => {
     await screen.findByRole('link', { name: 'Example App' });
 
     expect(await screen.findByRole('status', { name: 'Status: Unknown' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeEnabled();
+    const retryStatusBtn = screen.getByRole('button', { name: 'Example App status unavailable — refresh' });
+    expect(retryStatusBtn).toBeEnabled();
+    expect(retryStatusBtn).toHaveTextContent('Retry status');
+    await user.click(screen.getByRole('button', { name: 'Why Example App status is unknown' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Background process \(PM2\) status could not be read/);
     expect(screen.getByText('Live app status could not be loaded.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -455,6 +458,30 @@ describe('Apps collection load states', () => {
     const calls = getAppQualitySummaries.mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(getAppQualitySummaries.mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it('shows a reason tooltip and inline row Retry when quality fails, disabling it while loading', async () => {
+    const user = userEvent.setup();
+    let resolveRetry;
+    getAppQualitySummaries
+      .mockRejectedValueOnce(new Error('Quality service timed out'))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve; }));
+    await renderApps();
+
+    await screen.findByRole('link', { name: 'Quality unavailable' });
+    await user.click(screen.getByRole('button', { name: 'Why Example App quality is unavailable' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Quality scores could not be loaded: Quality service timed out.');
+
+    const rowRetry = screen.getByRole('button', { name: 'Retry quality for Example App' });
+    await user.click(rowRetry);
+    expect(rowRetry).toBeDisabled();
+    expect(rowRetry).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      resolveRetry([{ id: 'app-alpha', quality: { score: 88, ratedCategories: 4 } }]);
+    });
+    expect(screen.getByRole('link', { name: 'Quality: 88/100 · 4 rated' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry quality for Example App' })).toBeNull();
   });
 
   it('keeps a real empty collection distinct from an unavailable collection', async () => {

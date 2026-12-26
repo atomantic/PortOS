@@ -538,7 +538,9 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       const current = exact(path) ? path : (migrateStoredPath?.(path) ?? path);
       const direct = exact(current);
       if (direct) {
-        return duplicateLabels.has(direct.label) && direct.section !== direct.label ? { ...direct, caption: direct.section } : direct;
+        return duplicateLabels.has(direct.label) && direct.section && direct.section !== direct.label && direct.section !== 'Main'
+          ? { ...direct, label: `${direct.section}: ${direct.label}`, title: undefined }
+          : direct;
       }
       // A record page (`/mood-boards/<id>`) has no row of its own: show it under its
       // parent page's icon, named by the stored record title when its page published one.

@@ -61,7 +61,11 @@ export default function PostDrillsSidebar({
               drills stay opt-in for provider-cost consent (issue #2100). */}
           {!moduleAllowed('llm') && (
             <p className="mt-3 text-xs text-gray-500">
-              Not in Full Test / Quick sessions. Add “Wit &amp; Memory (AI)” under Config → Session Composition to include them.
+              Not in Full Test / Quick sessions. Add “Wit &amp; Memory (AI)” under{' '}
+              <Link to="/post/config" className="text-port-accent hover:underline">
+                Config → Session Composition
+              </Link>{' '}
+              to include them.
             </p>
           )}
         </div>
