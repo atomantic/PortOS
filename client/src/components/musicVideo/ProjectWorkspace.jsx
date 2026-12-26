@@ -406,7 +406,8 @@ export default function ProjectWorkspace({
           attention={(
             <WorkspaceAttention selected={selected} prepareSong={prepareSong} replaceProject={replaceProject} autopilot={autopilot}
       attentionItems={attentionItems} renderJob={renderJob} productionReview={productionReview}
-      castSets={castSets} review={review} produce={produce} plan={plan} keepApproval={keepApproval} />
+      castSets={castSets} review={review} produce={produce} plan={plan} keepApproval={keepApproval}
+      onOpenCreativeSetup={creativeSetupPending && activeStage !== 'story' ? () => goToStage('story', 'mv-creative-setup') : null} />
           )}
           dock={dock && !ownDock ? withTitleCard(dock) : null}
         >

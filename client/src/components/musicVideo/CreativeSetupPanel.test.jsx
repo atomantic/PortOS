@@ -289,6 +289,45 @@ describe('creative setup defaults and pending subject', () => {
   });
 });
 
+describe('creative setup nobody has changed', () => {
+  const at = (concept, handlers) => <MemoryRouter><CreativeSetupPanel project={{ ...project, concept }} {...handlers} /></MemoryRouter>;
+
+  // Catches the form a new project opens with counting as unsaved work, which locks every step of the page.
+  it('is not unsaved work until something in it differs from what is saved', async () => {
+    const onPendingChange = vi.fn();
+    getUniverse.mockResolvedValue({ id: 'u1', name: 'Example universe', characters: [] });
+    render(at({}, { onSave: vi.fn(), onPendingChange }));
+    await screen.findByText('Example universe');
+    expect(screen.getByText('Save creative setup')).toBeInTheDocument();
+    expect(onPendingChange).not.toHaveBeenCalledWith(true);
+
+    for (const [label, value, back] of [['Name', 'Example singer', ''], ['Appearance / description', 'Blue coat', ''], ['Universe', 'u1', '']]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      expect(onPendingChange).toHaveBeenLastCalledWith(true);
+      fireEvent.change(screen.getByLabelText(label), { target: { value: back } });
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    }
+  });
+
+  // Catches an open, untouched form saving the empty cast it opened with over one another step has made since.
+  it('shows and saves a cast that was added elsewhere while it was open', async () => {
+    const onSave = vi.fn(async () => {});
+    const handlers = { onSave, onPendingChange: vi.fn() };
+    const view = render(at({}, handlers));
+    const lead = { id: 's1', kind: 'character', name: 'Example lead', role: 'protagonist', description: 'Red scarf' };
+    view.rerender(at({ subjects: [lead] }, handlers));
+    expect(screen.queryByText('Save creative setup')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit creative direction' }));
+
+    const drummer = { id: 's2', kind: 'character', name: 'Example drummer', role: 'band', description: 'Green hat' };
+    view.rerender(at({ subjects: [lead, drummer] }, handlers));
+    fireEvent.change(screen.getByLabelText('Description for Example lead'), { target: { value: 'Yellow scarf' } });
+    fireEvent.click(screen.getByText('Save creative setup'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].concept.subjects).toEqual([{ ...lead, description: 'Yellow scarf' }, drummer]);
+  });
+});
+
 describe('creative setup already made', () => {
   it('offers Edit, not Set up, once the cast exists', () => {
     const made = { id: 'mv2', concept: { subjects: [{ id: 's1', kind: 'character', name: 'Example lead', role: 'protagonist' }] }, visualSpec: {} };
