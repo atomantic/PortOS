@@ -135,6 +135,6 @@ export default function useMusicVideoWorkspaceNavigation({
   };
   return { routeSceneId, sceneStage, activeStage, contactSheetOpen, setContactSheetOpen, contactSheetPendingOnly,
     setContactSheetPendingOnly, openArtifact, closeArtifact, openArtifactRecord,
-    artifactVersion, setArtifactVersion, compareVersion, setCompareVersion, location, setReadyStage, editShot, goToStage,
+    artifactVersion, setArtifactVersion, compareVersion, setCompareVersion, location, stageReady: readyStage === activeStage, setReadyStage, editShot, goToStage,
     settingsTab, setSettingsTab, openHeaderSettings, routeArtifactId, navigate };
 }

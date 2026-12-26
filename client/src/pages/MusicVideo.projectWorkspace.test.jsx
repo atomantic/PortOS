@@ -279,8 +279,11 @@ describe('MusicVideo version title', () => {
     const coded = { ...PROJECT_WITH_CLIP, scenes: [{ ...first, code: { files: ['scenes/s1/'], run: 'python shot.py', note: null } }, ...rest] };
     listMusicVideoProjects.mockResolvedValue([coded]);
     getMusicVideoProject.mockResolvedValue(coded);
-    renderMV(`/music-video/${coded.id}/board?review=${first.sceneId}`, <SearchProbe />);
-    const lookAt = await screen.findByLabelText('Look at');
+    // Both loaded, the review drawer is on the page before the step that opens the shot's drawer. It still has to lie on top.
+    await Promise.all([import('../components/projectReview/ProjectReviewDrawer.jsx'), import('../components/musicVideo/stages/PlanStage.jsx')]);
+    renderMV(`/music-video/${coded.id}/board/scene/${first.sceneId}?review=${first.sceneId}`, <SearchProbe />);
+    const review = await screen.findByRole('dialog', { name: 'Request review' });
+    const lookAt = await within(review).findByLabelText('Look at');
     expect(lookAt).toHaveValue(first.sceneId);
     expect(within(lookAt).getAllByRole('option').map((option) => option.textContent)).toEqual(['The whole video', 'The code of all shots', 'Code of Scene 1']);
     fireEvent.change(lookAt, { target: { value: 'code' } });

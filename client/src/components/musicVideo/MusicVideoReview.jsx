@@ -4,9 +4,10 @@ import { shotNamer } from './shot/shotCardHelpers.js';
 
 /**
  * Request review of the open project. `?review=` says that it is open and what it looks at:
- * `video`, `code` for the code behind every shot, or a shot's id for that shot's code.
+ * `video`, `code` for the code behind every shot, or a shot's id for that shot's code. The drawer that
+ * opens last lies on top, so on a page opened with others in its address this one waits for them (`ready`).
  */
-export default function MusicVideoReview({ project }) {
+export default function MusicVideoReview({ project, ready }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const subject = searchParams.get('review');
   const lookAt = (id) => setSearchParams((prev) => {
@@ -22,7 +23,7 @@ export default function MusicVideoReview({ project }) {
     ...coded.map((scene) => ({ id: scene.sceneId, label: `Code of ${shotName(scene)}`, scope: { type: 'code', sceneId: scene.sceneId } })),
   ] : null;
   return (
-    <LazyProjectReviewDrawer open={subject !== null} onClose={() => lookAt(null)} kind="music-video" targetId={project.id} title={project.name}
+    <LazyProjectReviewDrawer open={ready && subject !== null} onClose={() => lookAt(null)} kind="music-video" targetId={project.id} title={project.name}
       subjects={subjects} subject={subject} onSubject={lookAt} />
   );
 }
