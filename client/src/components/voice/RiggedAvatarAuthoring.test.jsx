@@ -1,100 +1,257 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
 import { buildRiggedAvatarTask } from './riggedAvatarAuthoring.js';
 
 const mocks = vi.hoisted(() => ({
-  addCosTask: vi.fn(), generateCatalogSurfaceMap: vi.fn(), attachCatalogIngredientGeneratedImage: vi.fn(),
-  makeApproximateNormalsFile: vi.fn(), uploadGalleryImage: vi.fn(), createCatalogIngredient: vi.fn(), refetch: vi.fn(), attachCatalogExistingSurfaceMap: vi.fn(),
-  records: [], media: [], missingMedia: [],
+  addCosTask: vi.fn(),
+  getCosTask: vi.fn(),
+  generateCatalogSurfaceMap: vi.fn(),
+  attachCatalogIngredientGeneratedImage: vi.fn(),
+  makeApproximateNormalsFile: vi.fn(),
+  uploadGalleryImage: vi.fn(),
+  createCatalogIngredient: vi.fn(),
+  refetchHolders: vi.fn(),
+  refetchMedia: vi.fn(),
+  attachCatalogExistingSurfaceMap: vi.fn(),
+  taskUpdateCallback: null,
+  records: [],
+  media: [],
+  missingMedia: [],
 }));
-vi.mock('../../services/apiAgents.js', () => ({ addCosTask: mocks.addCosTask }));
+
+vi.mock('../../services/apiAgents.js', () => ({
+  addCosTask: mocks.addCosTask,
+  getCosTask: mocks.getCosTask,
+}));
 vi.mock('../../services/apiCatalog.js', () => ({
   attachCatalogIngredientGeneratedImage: mocks.attachCatalogIngredientGeneratedImage,
   attachCatalogExistingSurfaceMap: mocks.attachCatalogExistingSurfaceMap,
   createCatalogIngredient: mocks.createCatalogIngredient,
   generateCatalogSurfaceMap: mocks.generateCatalogSurfaceMap,
-  getCatalogImageHolders: vi.fn(), getCatalogIngredientDetails: vi.fn(),
+  getCatalogImageHolders: vi.fn(),
+  getCatalogIngredientDetails: vi.fn(),
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({ uploadGalleryImage: mocks.uploadGalleryImage }));
 vi.mock('./riggedAvatarNormals.js', () => ({ makeApproximateNormalsFile: mocks.makeApproximateNormalsFile }));
-vi.mock('../../hooks/useSocketResource.js', () => ({ useSocketResource: (_fn, options) => ({
-  data: options.resourceKey === 'portrait.png' ? { records: mocks.records } : { media: mocks.media, missingMedia: mocks.missingMedia },
-  loading: false, error: null, refetch: mocks.refetch,
-}) }));
-vi.mock('../../hooks/useProviderModels.js', () => ({ default: () => ({
-  providers: [{ id: 'coding-provider', enabled: true }], selectedProviderId: 'coding-provider', selectedModel: 'coding-model',
-  availableModels: ['coding-model'], loading: false, setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(),
-}) }));
+vi.mock('../../hooks/useCosTaskUpdates.js', () => ({
+  useCosTaskUpdates: (cb) => { mocks.taskUpdateCallback = cb; },
+}));
+vi.mock('../../hooks/useSocketResource.js', () => ({
+  useSocketResource: (_fn, options) => {
+    const isHolders = options.resourceKey === 'portrait.png' || options.resourceKey === 'portrait-2.png';
+    return {
+      data: isHolders ? { records: mocks.records } : { media: mocks.media, missingMedia: mocks.missingMedia },
+      loading: false,
+      error: null,
+      refetch: isHolders ? mocks.refetchHolders : mocks.refetchMedia,
+    };
+  },
+}));
+vi.mock('../../hooks/useProviderModels.js', () => ({
+  default: () => ({
+    providers: [{ id: 'coding-provider', enabled: true }],
+    selectedProviderId: 'coding-provider',
+    selectedModel: 'coding-model',
+    availableModels: ['coding-model'],
+    loading: false,
+    setSelectedProviderId: vi.fn(),
+    setSelectedModel: vi.fn(),
+  }),
+}));
 vi.mock('../ProviderModelSelector.jsx', () => ({ default: () => <div>Modeling provider selection</div> }));
-vi.mock('../media/CatalogPickerPane.jsx', () => ({ default: ({ onPickIngredient }) => <button type="button" onClick={() => onPickIngredient({ id: 'existing-character', type: 'character' })}>Existing character</button> }));
+vi.mock('../media/CatalogPickerPane.jsx', () => ({
+  default: ({ onPickIngredient }) => (
+    <button type="button" onClick={() => onPickIngredient({ id: 'existing-character', type: 'character' })}>
+      Existing character
+    </button>
+  ),
+}));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
-const open = (onSelectRig = vi.fn()) => {
-  render(<MemoryRouter><RiggedAvatarAuthoring avatarFilename="portrait.png" onSelectRig={onSelectRig} /></MemoryRouter>);
-  fireEvent.click(screen.getByText('Make or select a rigged avatar'));
-  return onSelectRig;
+const open = (onSelectRig = vi.fn(), extraProps = {}) => {
+  const rendered = render(
+    <MemoryRouter>
+      <RiggedAvatarAuthoring avatarFilename="portrait.png" onSelectRig={onSelectRig} {...extraProps} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '3D avatar setup' }));
+  return { select: onSelectRig, ...rendered };
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.records = [{ ingredientId: 'character-1', name: 'Test Avatar', type: 'character', kind: 'portrait', maps: [
-    { mediaKey: 'depth-good.png', type: 'depth', source: { mode: 'local-depth' }, check: { ok: true } },
-    { mediaKey: 'depth-failed.png', type: 'depth', check: { ok: false } },
-    { mediaKey: 'normals.png', type: 'normals', check: { ok: true } },
-  ] }];
-  mocks.media = [{ mediaKey: 'finished.glb', kind: 'model' }, { mediaKey: 'absent.glb', kind: 'model' }, { mediaKey: 'deleted.glb', kind: 'model', deleted: true }];
+  mocks.taskUpdateCallback = null;
+  mocks.records = [{
+    ingredientId: 'character-1',
+    name: 'Test Avatar',
+    type: 'character',
+    kind: 'portrait',
+    maps: [
+      { mediaKey: 'depth-good.png', type: 'depth', source: { mode: 'local-depth' }, check: { ok: true } },
+      { mediaKey: 'depth-failed.png', type: 'depth', check: { ok: false } },
+      { mediaKey: 'normals.png', type: 'normals', check: { ok: true } },
+    ],
+  }];
+  mocks.media = [
+    { mediaKey: 'finished.glb', kind: 'model', caption: 'Studio head avatar' },
+    { mediaKey: 'absent.glb', kind: 'model' },
+    { mediaKey: 'deleted.glb', kind: 'model', deleted: true },
+  ];
   mocks.missingMedia = [{ mediaKey: 'absent.glb' }];
   mocks.addCosTask.mockResolvedValue({ id: 'task-fixture' });
+  mocks.getCosTask.mockResolvedValue({ task: { id: 'task-fixture', status: 'pending' }, source: 'user' });
   mocks.generateCatalogSurfaceMap.mockResolvedValue({ started: true });
+  mocks.refetchHolders.mockResolvedValue(undefined);
+  mocks.refetchMedia.mockResolvedValue(undefined);
 });
 
-describe('rig authoring workflow', () => {
-  it('queues the exact reviewed task using selected maps, never changes the renderer', async () => {
-    const select = open();
-    const queue = screen.getByRole('button', { name: 'Queue modeling task' });
-    expect(queue).toBeDisabled();
-    expect(screen.queryByRole('option', { name: /depth-failed/ })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Depth candidate'), { target: { value: 'depth-good.png' } });
-    fireEvent.change(screen.getByLabelText('Normal candidate'), { target: { value: 'normals.png' } });
-    fireEvent.click(queue);
+describe('guided 3D avatar setup workflow', () => {
+  it('hides graphics jargon, raw mediaKey filenames, and technical controls while Advanced is collapsed', () => {
+    const { container } = open(vi.fn(), { currentRig: { mediaKey: 'finished.glb' } });
+    const text = container.textContent;
+    for (const banned of [
+      'Depth candidate',
+      'Normal candidate',
+      'inverse-depth gradients',
+      '8-bit samples',
+      'Select a Catalog GLB',
+      'voice rig contract',
+      'depth-good.png',
+      'normals.png',
+      'finished.glb',
+      'portrait.png',
+    ]) {
+      expect(text).not.toContain(banned);
+    }
+    expect(screen.queryByText('Modeling provider selection')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Creative Catalog/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Studio head avatar' })).toBeInTheDocument();
+  });
+
+  it('auto-selects the latest passing depth map and queues a build on one click without activating a rig', async () => {
+    const { select } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
     await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledWith(expect.objectContaining({
-      provider: 'coding-provider', model: 'coding-model', worktreeChangesExpected: false, noCodeOutput: true, openPR: false, includeDigitalTwin: false,
-      prompt: expect.stringContaining('"normals":"normals.png"'),
+      provider: 'coding-provider',
+      model: 'coding-model',
+      worktreeChangesExpected: false,
+      noCodeOutput: true,
+      openPR: false,
+      includeDigitalTwin: false,
+      prompt: expect.stringContaining('"depthMap":"depth-good.png"'),
     }), { silent: true }));
-    expect(await screen.findByRole('link', { name: 'Track the modeling task' })).toHaveAttribute('href', '/cos/tasks?task=task-fixture&source=user');
+    await waitFor(() => expect(mocks.getCosTask).toHaveBeenCalledWith('task-fixture', { silent: true }));
+    expect(screen.getByRole('status')).toHaveTextContent('3D avatar build queued');
     expect(select).not.toHaveBeenCalled();
   });
 
-  it('starts only local depth and excludes unavailable or retired models from explicit selection', async () => {
-    const select = open();
-    fireEvent.click(screen.getByText('Estimate depth locally'));
+  it('prepares depth locally when no passing depth map exists, then queues the modeling task automatically', async () => {
+    mocks.records[0].maps = [];
+    const { rerender } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+
     await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledWith('character-1', {
       mediaKey: 'portrait.png', kind: 'portrait', type: 'depth', mode: 'local-depth',
     }, { silent: true }));
-    expect(screen.queryByRole('option', { name: 'absent.glb' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'deleted.glb' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Choose a finished model/), { target: { value: 'finished.glb' } });
-    fireEvent.click(screen.getByText('Validate and select model'));
-    await waitFor(() => expect(select).toHaveBeenCalledWith({ mediaKey: 'finished.glb' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing 3D shape locally');
+    expect(mocks.addCosTask).not.toHaveBeenCalled();
+
+    // Simulate catalog:primitive-changed delivering the passing local depth map.
+    mocks.records = [{
+      ...mocks.records[0],
+      maps: [{ mediaKey: 'depth-fresh.png', type: 'depth', source: { mode: 'local-depth' }, check: { ok: true } }],
+    }];
+    rerender(<MemoryRouter><RiggedAvatarAuthoring avatarFilename="portrait.png" onSelectRig={vi.fn()} /></MemoryRouter>);
+
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: expect.stringContaining('"depthMap":"depth-fresh.png"'),
+    }), { silent: true }));
   });
 
-  it('derives from a passing local depth map and files the normals against the same portrait', async () => {
+  it('tracks live CoS status transitions, auto-refreshes models on completion, and applies in one click', async () => {
+    const { select, rerender } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledTimes(1));
+
+    act(() => { mocks.taskUpdateCallback?.({ id: 'task-fixture', status: 'in_progress' }); });
+    expect(screen.getByRole('status')).toHaveTextContent('Building 3D avatar');
+
+    // When the task completes, a new GLB is returned by the refreshed media list.
+    mocks.refetchMedia.mockImplementation(async () => {
+      mocks.media = [{ mediaKey: 'fresh-avatar.glb', kind: 'model' }, ...mocks.media];
+    });
+    act(() => { mocks.taskUpdateCallback?.({ id: 'task-fixture', status: 'completed' }); });
+
+    await waitFor(() => expect(mocks.refetchMedia).toHaveBeenCalledTimes(1));
+    rerender(<MemoryRouter><RiggedAvatarAuthoring avatarFilename="portrait.png" onSelectRig={select} /></MemoryRouter>);
+
+    await waitFor(() => expect(screen.getByLabelText(/Saved 3D avatars/)).toHaveValue('fresh-avatar.glb'));
+    expect(screen.getByText(/New 3D avatar ready/)).toBeInTheDocument();
+    expect(select).not.toHaveBeenCalled();
+
+    // Unavailable and deleted models remain excluded.
+    expect(screen.queryByRole('option', { name: /absent/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /deleted/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use this 3D avatar' }));
+    await waitFor(() => expect(select).toHaveBeenCalledWith({ mediaKey: 'fresh-avatar.glb' }));
+  });
+
+  it('shows a plain failure summary with retry and translates server compatibility errors inline', async () => {
+    const select = vi.fn().mockRejectedValue(new Error('Rig needs the named OpenXR mouth, tongue and blink morph targets.'));
+    open(select);
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledTimes(1));
+
+    act(() => { mocks.taskUpdateCallback?.({ id: 'task-fixture', status: 'failed', error: 'Blender export failed' }); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Blender export failed');
+
+    mocks.addCosTask.mockResolvedValueOnce({ id: 'task-retry' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry build' }));
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledTimes(2));
+
+    // Selecting an incompatible model translates the server error into plain language.
+    fireEvent.change(screen.getByLabelText(/Saved 3D avatars/), { target: { value: 'finished.glb' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this 3D avatar' }));
+    expect(await screen.findByText(/missing the facial animation shapes needed for talking and blinking/i)).toBeInTheDocument();
+  });
+
+  it('exposes maps, local normal derivation, provider selector, prompt preview, and external links inside Advanced', async () => {
     const file = new File(['test'], 'normals.png', { type: 'image/png' });
     mocks.makeApproximateNormalsFile.mockResolvedValue(file);
     mocks.uploadGalleryImage.mockResolvedValue({ filename: 'derived-normals.png' });
     mocks.attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true } });
+
     open();
-    const derive = screen.getByText('Derive approximate normals from local depth');
-    expect(derive).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Depth candidate'), { target: { value: 'depth-good.png' } });
-    fireEvent.click(derive);
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    expect(screen.getByText('Modeling provider selection')).toBeInTheDocument();
+    expect(screen.getByText('Review exact modeling instructions')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open Test Avatar in Creative Catalog/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open task in Chief of Staff' })).toHaveAttribute('href', '/cos/tasks?task=task-fixture&source=user');
+    expect(screen.queryByRole('option', { name: /depth-failed/ })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Normal map'), { target: { value: 'normals.png' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Derive approximate normals locally' }));
     await waitFor(() => expect(mocks.attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('character-1', {
       mediaKey: 'portrait.png', kind: 'portrait', type: 'normals', mapKey: 'derived-normals.png',
     }, { silent: true }));
     expect(mocks.makeApproximateNormalsFile).toHaveBeenCalledWith('depth-good.png');
     expect(mocks.uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true });
+  });
+
+  it('resets active build tracking when the channel portrait changes', async () => {
+    const { rerender } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('3D avatar build queued'));
+
+    rerender(<MemoryRouter><RiggedAvatarAuthoring avatarFilename="portrait-2.png" onSelectRig={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3D avatar setup' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('links to an existing character without creating another record', async () => {

@@ -93,14 +93,19 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
             className="mt-1 min-h-11 w-full rounded-lg border border-port-border bg-port-card px-2 text-xs text-port-text">
             <option value="auto">Automatic (AvatarForcing)</option>
             <option value="still">Still portrait</option>
-            <option value="rigged" disabled={!channel.rig}>Rigged 3D · experimental</option>
+            <option value="rigged" disabled={!channel.rig}>3D avatar · experimental</option>
           </select>
         </label>
-        {channel.rig && <span className="max-w-full break-all text-xs text-port-text-muted" title={channel.rig.humanoidAvatarId || channel.rig.mediaKey}>
-          {channel.rig.humanoidAvatarId ? 'Humanoid avatar assigned' : `Rig: ${channel.rig.mediaKey}`}
-        </span>}
+        {channel.rig && (
+          <span
+            className="inline-flex max-w-full items-center rounded-md border border-port-border bg-port-card px-2 py-1 text-xs text-port-text-muted"
+            title={channel.rig.humanoidAvatarId || channel.rig.mediaKey}
+          >
+            {channel.rig.humanoidAvatarId ? 'Humanoid 3D avatar ready' : '3D avatar ready'}
+          </span>
+        )}
       </div>
-      <RiggedAvatarAuthoring key={`${number}:${channel.avatar || 'default'}`} avatarFilename={channel.avatar} onSelectRig={onSelectRig} />
+      <RiggedAvatarAuthoring key={`${number}:${channel.avatar || 'default'}`} avatarFilename={channel.avatar} currentRig={channel.rig} onSelectRig={onSelectRig} />
       {tuning && <ChannelAgentEditor number={number} agent={channel.agent} defaults={agentDefaults} onSave={onAgent} />}
       {picking && (
         <div role="group" aria-label={`Avatars for channel ${number}`} className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
@@ -216,7 +221,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
                 onAvatar={(avatar) => editChannel(index, { avatar })}
                 onAgent={(agent) => editChannel(index, { agent })}
                 onRenderer={(renderer) => editChannel(index, { renderer })}
-                onSelectRig={(rig) => saveChannel(index, { rig: { ...rig, sourceAvatar: channel.avatar ?? null } })}
+                onSelectRig={(rig) => patchAvatarChannel(index, { rig: { ...rig, sourceAvatar: channel.avatar ?? null } }, { silent: true }).then(updateData)}
               />
             ))}
           </ol>
