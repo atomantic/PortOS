@@ -109,7 +109,7 @@ def _find_mhclo_asset(user_data_dir, category_dirs, keywords):
         for fname_low, full in candidates:
             if kw_low in fname_low or kw_low in os.path.basename(os.path.dirname(full)).lower():
                 return full
-    return candidates[0][1]
+    return None
 
 
 def _world_bounds(bpy, mesh_objects):
@@ -307,8 +307,9 @@ def _nearest_bone_fill(mesh_obj, arm_obj):
         vg = mesh_obj.vertex_groups.get(bone.name) or mesh_obj.vertex_groups.new(name=bone.name)
         centers.append((vg, mid))
 
+    bone_group_indices = {vg.index for vg, _ in centers}
     for v in mesh.vertices:
-        if any(g.weight > 1e-4 for g in v.groups):
+        if any(g.group in bone_group_indices and g.weight > 1e-4 for g in v.groups):
             continue
         wco = mesh_obj.matrix_world @ v.co
         best_vg = None
@@ -324,6 +325,7 @@ def _nearest_bone_fill(mesh_obj, arm_obj):
 
 def _skin_meshes_to_armature(bpy, mesh_objects, arm_obj):
     for obj in mesh_objects:
+        obj.vertex_groups.clear()
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
         arm_obj.select_set(True)
@@ -343,23 +345,43 @@ def run_job(job):
     user_data_dir = job["userDataDir"]
     output_glb = job["outputGlbPath"]
 
-    if addon_dir not in sys.path:
-        sys.path.insert(0, addon_dir)
-
+    import importlib  # noqa: PLC0415
     import bpy  # noqa: PLC0415
+    import addon_utils  # noqa: PLC0415
 
     _clear_scene(bpy)
 
-    # Bootstrap MPFB2 via upstream register() so MPFB_CONTEXTUAL_INFORMATION
-    # and singleton services are initialized before LocationService constructs.
-    import mpfb  # noqa: PLC0415
+    # Register an isolated local Blender 4.2+/5.x extension repository pointing at
+    # `addon_dir` so MPFB2 loads under the proper `bl_ext.portos_mpfb.mpfb` namespace
+    # and `bpy.utils.extension_path_user(__package__)` succeeds cleanly.
+    abs_addon_dir = os.path.abspath(addon_dir)
+    repos = bpy.context.preferences.extensions.repos
+    repo = repos.get("portos_mpfb")
+    if repo is None:
+        repo = repos.new(
+            name="portos_mpfb",
+            module="portos_mpfb",
+            custom_directory=abs_addon_dir,
+        )
+        repo.use_custom_directory = True
+    else:
+        repo.custom_directory = abs_addon_dir
+        repo.use_custom_directory = True
+    repo.enabled = True
+    addon_utils.extensions_refresh(ensure_wheels=False)
 
-    if getattr(mpfb, "MPFB_CONTEXTUAL_INFORMATION", None) is None:
-        mpfb.register()
+    mod = addon_utils.enable("bl_ext.portos_mpfb.mpfb", default_set=True, persistent=False)
+    if mod is None:
+        mod = importlib.import_module("bl_ext.portos_mpfb.mpfb")
 
-    from mpfb.services.locationservice import LocationService  # noqa: PLC0415
-    from mpfb.services.humanservice import HumanService  # noqa: PLC0415
-    from mpfb.services.targetservice import TargetService  # noqa: PLC0415
+    ctx = getattr(mod, "MPFB_CONTEXTUAL_INFORMATION", None)
+    if not isinstance(ctx, dict) or "SERVICES" not in ctx:
+        return _fail(report_path, "MPFB2 extension failed to initialize MPFB_CONTEXTUAL_INFORMATION")
+
+    services = ctx["SERVICES"]
+    LocationService = services["LocationService"]
+    HumanService = services["HumanService"]
+    TargetService = services["TargetService"]
 
     if hasattr(LocationService, "update_user_home"):
         LocationService.update_user_home(user_data_dir)
@@ -486,6 +508,8 @@ def run_job(job):
         use_selection=True,
         export_yup=True,
         export_morph=True,
+        export_try_sparse_sk=False,
+        export_try_omit_sparse_sk=False,
         export_skins=True,
         export_apply=False,
     )

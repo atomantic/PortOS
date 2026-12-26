@@ -9,17 +9,19 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runRiggingWorker } from '../../services/rigging/workerProcess.js';
-import { MIXAMO_JOINT_ORDER } from './humanoidGlbBuilder.js';
-import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
+import { runRiggingWorker } from '../rigging/workerProcess.js';
+import { registerAvatarBackend } from '../../lib/humanoidAvatars/avatarBackendRegistry.js';
+import { MIXAMO_JOINT_ORDER } from '../../lib/humanoidAvatars/humanoidGlbBuilder.js';
+import { normalizeAvatarSpec } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { buildMpfb2JobSpec } from '../../lib/humanoidAvatars/mpfb2SpecMapper.js';
+import { RIG_MOUTH_TARGETS } from '../../lib/voice/riggedAvatar.js';
 import {
   defaultMpfb2Dir,
+  isMpfb2AvailableSync,
   MPFB2_LICENSE_LABEL,
   mpfb2Paths,
   probeMpfb2Readiness,
 } from './mpfb2Runtime.js';
-import { buildMpfb2JobSpec } from './mpfb2SpecMapper.js';
-import { RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 
 export const MPFB2_WORKER_SCRIPT = join(import.meta.dirname, 'mpfb2Worker.py');
 export const MPFB2_BUILD_TIMEOUT_MS = 5 * 60 * 1000;
@@ -114,3 +116,11 @@ export async function buildMpfb2HumanoidGlb(rawSpec, options = {}) {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+registerAvatarBackend('mpfb2', {
+  label: 'MakeHuman / MPFB2 (Blender CC0)',
+  license: MPFB2_LICENSE_LABEL,
+  available: (options) => isMpfb2AvailableSync(options),
+  description: 'Headless Blender MakeHuman/MPFB2 backend exporting CC0-1.0 rigged GLBs (#27027).',
+  build: (spec, options) => buildMpfb2HumanoidGlb(spec, options),
+});

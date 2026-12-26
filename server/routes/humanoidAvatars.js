@@ -7,7 +7,7 @@ import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_VOICE_RIG_BYTES } from '../lib/voice/riggedAvatar.js';
 import { listAvatarBackends } from '../lib/humanoidAvatars/avatarBackendRegistry.js';
-import { installMpfb2Runtime, probeMpfb2Readiness } from '../lib/humanoidAvatars/mpfb2Runtime.js';
+import { installMpfb2Runtime, probeMpfb2Readiness } from '../services/humanoidAvatars/mpfb2Runtime.js';
 import {
   AVATAR_BACKENDS,
   AVATAR_PRESENTATIONS,

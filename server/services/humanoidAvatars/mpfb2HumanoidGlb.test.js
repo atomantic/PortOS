@@ -1,13 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
-import { MIXAMO_JOINT_ORDER } from './humanoidGlbBuilder.js';
-import { AVATAR_PRESETS, DEFAULT_AVATAR_SPEC } from './humanoidAvatarSpec.js';
-import { buildHumanoidAvatarGlb, listAvatarBackends, resolveAvatarBackendId } from './avatarBackendRegistry.js';
+import { MIXAMO_JOINT_ORDER } from '../../lib/humanoidAvatars/humanoidGlbBuilder.js';
+import { AVATAR_PRESETS, DEFAULT_AVATAR_SPEC } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { buildHumanoidAvatarGlb, listAvatarBackends, resolveAvatarBackendId } from '../../lib/humanoidAvatars/avatarBackendRegistry.js';
 import { buildMpfb2HumanoidGlb } from './mpfb2HumanoidGlb.js';
 import { MPFB2_LICENSE_LABEL } from './mpfb2Runtime.js';
-import { buildMpfb2JobSpec, hexToLinearRgba, mapSpecToMpfb2DetailTargets, mapSpecToMpfb2MacroDetails } from './mpfb2SpecMapper.js';
-import { buildProceduralHumanoidGlb } from './proceduralHumanoidGlb.js';
-import { RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
+import { buildMpfb2JobSpec, hexToLinearRgba, mapSpecToMpfb2DetailTargets, mapSpecToMpfb2MacroDetails } from '../../lib/humanoidAvatars/mpfb2SpecMapper.js';
+import { buildProceduralHumanoidGlb } from '../../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { RIG_MOUTH_TARGETS } from '../../lib/voice/riggedAvatar.js';
 
 describe('mpfb2SpecMapper', () => {
   it('maps HumanoidAvatarSpec into upstream MPFB2 v2.0.18 macro details, target basenames, armature, and OpenXR morphs', () => {

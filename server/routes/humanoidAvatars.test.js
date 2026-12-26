@@ -22,7 +22,7 @@ const mockMpfb2 = vi.hoisted(() => ({
   installMpfb2Runtime: vi.fn(),
 }));
 
-vi.mock('../lib/humanoidAvatars/mpfb2Runtime.js', async (importOriginal) => {
+vi.mock('../services/humanoidAvatars/mpfb2Runtime.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

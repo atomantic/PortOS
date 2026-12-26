@@ -3,7 +3,7 @@
  *
  * Registered entries:
  * - `mhr`        : Meta Momentum Human Rig v1.2.2 (Apache 2.0) — default for `realistic` style
- * - `mpfb2`      : Optional headless Blender MakeHuman/MPFB2 CC0 backend (#27027) (alias: `makehuman`)
+ * - `mpfb2`      : Optional headless Blender MakeHuman/MPFB2 CC0 backend (#27027) (registered by services/humanoidAvatars/mpfb2HumanoidGlb.js; alias: `makehuman`)
  * - `procedural` : PortOS Procedural Humanoid Builder (MIT) — default for `stylized` style & offline fallback
  * - `metahuman`  : Epic MetaHuman DCC import slot (populated by MetaHuman import workflow)
  */
@@ -11,8 +11,6 @@
 import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
 import { buildMhrHumanoidGlb } from './mhrHumanoidGlb.js';
 import { MHR_LICENSE_LABEL } from './mhrAssets.js';
-import { buildMpfb2HumanoidGlb } from './mpfb2HumanoidGlb.js';
-import { isMpfb2AvailableSync, MPFB2_LICENSE_LABEL } from './mpfb2Runtime.js';
 import { buildProceduralHumanoidGlb } from './proceduralHumanoidGlb.js';
 
 const registry = new Map();
@@ -27,7 +25,7 @@ function normalizeBackendId(backend) {
   return BACKEND_ALIASES[clean] || clean;
 }
 
-function registerAvatarBackend(id, definition) {
+export function registerAvatarBackend(id, definition) {
   if (!id || typeof id !== 'string') throw new Error('Backend id is required');
   if (!definition || typeof definition !== 'object') throw new Error('Backend definition is required');
   registry.set(id, {
@@ -54,8 +52,7 @@ export function listAvatarBackends(options = {}) {
 
 /**
  * Resolve which backend id should build a given spec.
- * - `auto` selects `mpfb2` for `realistic` when Blender + MPFB2 are installed,
- *   otherwise `mhr` for `realistic` style and `procedural` for `stylized`.
+ * - `auto` selects `mhr` for `realistic` style and `procedural` for `stylized`.
  * - Explicit backend ids are returned directly (with `makehuman` aliased to `mpfb2`).
  */
 export function resolveAvatarBackendId(requestedBackend, rawSpec, options = {}) {
@@ -72,8 +69,8 @@ export function resolveAvatarBackendId(requestedBackend, rawSpec, options = {}) 
 
 /**
  * Build a humanoid avatar GLB using the registered backend.
- * - When `requestedBackend === 'auto'`, falls back cleanly (`mpfb2 -> mhr -> procedural`)
- *   when Blender/MPFB2 or MHR assets are unavailable.
+ * - When `requestedBackend === 'auto'`, falls back cleanly (`mhr -> procedural`)
+ *   when MHR assets are unavailable.
  * - When `requestedBackend === 'mpfb2'` and `options.allowFallback === true`,
  *   falls back cleanly to `procedural` if Blender/MPFB2 is unavailable.
  */
@@ -91,44 +88,21 @@ export async function buildHumanoidAvatarGlb(rawSpec, options = {}) {
   }
 
   if (!entry.build) {
-    if (requested === 'auto') {
+    if (requested === 'auto' || (requested === 'mpfb2' && options.allowFallback === true)) {
       const fallback = registry.get('procedural');
-      if (fallback?.build) return fallback.build(spec, options);
+      if (fallback?.build) {
+        const result = await fallback.build(spec, options);
+        return requested === 'mpfb2'
+          ? { ...result, fallbackFrom: 'mpfb2', fallbackReason: entry.description || 'MPFB2 backend unavailable' }
+          : result;
+      }
     }
     const err = new Error(
       `Humanoid avatar backend "${resolvedId}" is not available yet (${entry.description || 'unavailable'}).`,
     );
     err.code = 'AVATAR_BACKEND_UNAVAILABLE';
-    err.status = 501;
+    err.status = resolvedId === 'mpfb2' ? 503 : 501;
     throw err;
-  }
-
-  if (requested === 'auto' && resolvedId === 'mpfb2' && options.allowFallback !== false) {
-    try {
-      return await entry.build(spec, options);
-    } catch (mpfbErr) {
-      const mhr = registry.get('mhr');
-      if (mhr?.build && isEntryAvailable(mhr, options)) {
-        try {
-          const result = await mhr.build(spec, options);
-          return {
-            ...result,
-            fallbackFrom: 'mpfb2',
-            fallbackReason: mpfbErr?.message || String(mpfbErr),
-          };
-        } catch {
-          // Fall through to procedural below.
-        }
-      }
-      const fallback = registry.get('procedural');
-      if (!fallback?.build) throw mpfbErr;
-      const result = await fallback.build(spec, options);
-      return {
-        ...result,
-        fallbackFrom: 'mpfb2',
-        fallbackReason: mpfbErr?.message || String(mpfbErr),
-      };
-    }
   }
 
   if (requested === 'auto' && resolvedId === 'mhr' && options.allowFallback !== false) {
@@ -183,10 +157,9 @@ registerAvatarBackend('mhr', {
 
 registerAvatarBackend('mpfb2', {
   label: 'MakeHuman / MPFB2 (Blender CC0)',
-  license: MPFB2_LICENSE_LABEL,
-  available: (options) => isMpfb2AvailableSync(options),
+  license: 'CC0-1.0 (MakeHuman/MPFB2 export)',
+  available: false,
   description: 'Headless Blender MakeHuman/MPFB2 backend exporting CC0-1.0 rigged GLBs (#27027).',
-  build: (spec, options) => buildMpfb2HumanoidGlb(spec, options),
 });
 
 registerAvatarBackend('metahuman', {

@@ -8,6 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import './mpfb2HumanoidGlb.js';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile as fsWriteFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join } from 'node:path';

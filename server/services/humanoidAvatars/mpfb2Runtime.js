@@ -17,11 +17,11 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import { execFile } from '../childProcess.js';
-import { ensureDir, PATHS } from '../fileUtils.js';
-import { listZipEntries, readZipEntry } from './npzReader.js';
-import { getRiggingReadiness } from '../../services/rigging/readiness.js';
-import { resolveRiggingPython } from '../../services/rigging/runtime.js';
+import { execFile } from '../../lib/childProcess.js';
+import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { listZipEntries, readZipEntry } from '../../lib/humanoidAvatars/npzReader.js';
+import { getRiggingReadiness } from '../rigging/readiness.js';
+import { resolveRiggingPython } from '../rigging/runtime.js';
 
 export const MPFB2_VERSION = '2.0.18';
 export const MPFB2_COMMIT_SHA = 'd0a32e57a7f915cb2f2b95410e2117648c7bbb7e';
@@ -140,25 +140,31 @@ async function readManifestSafe(manifestPath) {
 }
 
 const MPFB2_IMPORT_PROBE_SOURCE = [
-  'import json, sys',
-  'addon_dir = sys.argv[1]',
-  'if addon_dir not in sys.path:',
-  '    sys.path.insert(0, addon_dir)',
+  'import importlib, json, os, sys',
+  'addon_dir = os.path.abspath(sys.argv[1])',
   'try:',
   '    import bpy',
-  '    import mpfb',
-  '    if getattr(mpfb, "MPFB_CONTEXTUAL_INFORMATION", None) is None:',
-  '        mpfb.register()',
-  '    from mpfb.services.locationservice import LocationService',
-  '    from mpfb.services.humanservice import HumanService',
-  '    from mpfb.services.targetservice import TargetService',
-  '    _macro = TargetService.get_default_macro_info_dict()',
+  '    import addon_utils',
+  '    bpy.ops.wm.read_factory_settings(use_empty=True)',
+  '    repos = bpy.context.preferences.extensions.repos',
+  '    repo = repos.get("portos_mpfb") or repos.new(name="portos_mpfb", module="portos_mpfb", custom_directory=addon_dir)',
+  '    repo.custom_directory = addon_dir',
+  '    repo.use_custom_directory = True',
+  '    repo.enabled = True',
+  '    addon_utils.extensions_refresh(ensure_wheels=False)',
+  '    mod = addon_utils.enable("bl_ext.portos_mpfb.mpfb", default_set=True, persistent=False)',
+  '    if mod is None:',
+  '        mod = importlib.import_module("bl_ext.portos_mpfb.mpfb")',
+  '    ctx = getattr(mod, "MPFB_CONTEXTUAL_INFORMATION", None)',
+  '    if not isinstance(ctx, dict) or "SERVICES" not in ctx:',
+  '        raise RuntimeError("MPFB_CONTEXTUAL_INFORMATION was not initialized by extension enable")',
+  '    services = ctx["SERVICES"]',
+  '    _macro = services["TargetService"].get_default_macro_info_dict()',
   '    if not isinstance(_macro, dict) or not isinstance(_macro.get("race"), dict):',
   '        raise RuntimeError("Unexpected MPFB2 macro dict shape")',
-  '    _ = (LocationService, HumanService)',
-  '    print(json.dumps({"ok": True, "blender": getattr(bpy.app, "version_string", None)}))',
+  '    print("PORTOS_MPFB2_PROBE:" + json.dumps({"ok": True, "blender": getattr(bpy.app, "version_string", None), "package": ctx.get("__package__")}))',
   'except BaseException as exc:',
-  '    print(json.dumps({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}))',
+  '    print("PORTOS_MPFB2_PROBE:" + json.dumps({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}))',
 ].join('\n');
 
 export async function probeMpfb2Import({
@@ -175,7 +181,10 @@ export async function probeMpfb2Import({
   }).catch(() => null);
   if (stdout === null) return { ok: false, error: 'MPFB2 import probe did not complete' };
   try {
-    const parsed = JSON.parse(stdout.trim() || 'null');
+    const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const tagged = [...lines].reverse().find((l) => l.startsWith('PORTOS_MPFB2_PROBE:'));
+    const jsonText = tagged ? tagged.slice('PORTOS_MPFB2_PROBE:'.length) : (lines[lines.length - 1] || 'null');
+    const parsed = JSON.parse(jsonText);
     if (parsed && parsed.ok === true) return { ok: true, blender: parsed.blender || null };
     return { ok: false, error: typeof parsed?.error === 'string' ? parsed.error.slice(0, 300) : 'MPFB2 import failed' };
   } catch {
