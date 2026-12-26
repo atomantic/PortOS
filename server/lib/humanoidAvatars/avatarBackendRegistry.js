@@ -19,13 +19,13 @@ const BACKEND_ALIASES = Object.freeze({
   mpfb2: 'makehuman',
 });
 
-export function normalizeBackendId(backend) {
+function normalizeBackendId(backend) {
   if (!backend || typeof backend !== 'string') return 'auto';
   const clean = backend.trim().toLowerCase();
   return BACKEND_ALIASES[clean] || clean;
 }
 
-export function registerAvatarBackend(id, definition) {
+function registerAvatarBackend(id, definition) {
   if (!id || typeof id !== 'string') throw new Error('Backend id is required');
   if (!definition || typeof definition !== 'object') throw new Error('Backend definition is required');
   registry.set(id, {
@@ -36,11 +36,6 @@ export function registerAvatarBackend(id, definition) {
     description: definition.description || '',
     build: typeof definition.build === 'function' ? definition.build : null,
   });
-}
-
-export function getAvatarBackend(id) {
-  const normalized = normalizeBackendId(id);
-  return registry.get(normalized) || null;
 }
 
 export function listAvatarBackends() {

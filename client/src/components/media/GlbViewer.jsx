@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AmbientLight, Box3, Color, DirectionalLight } from 'three';
-import { clone as cloneSkinnedScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';

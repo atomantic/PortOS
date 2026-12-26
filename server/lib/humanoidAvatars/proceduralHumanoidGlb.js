@@ -46,7 +46,7 @@ function darkenHex(hex, factor = 0.72) {
  * Compute world-space 3D positions for the 17 Mixamo joints in meters,
  * scaled to the spec's height, shoulder/hip width, limb length, and style.
  */
-export function computeJointPositions(rawSpec) {
+function computeJointPositions(rawSpec) {
   const spec = normalizeAvatarSpec(rawSpec);
   const scale = spec.body.heightCm / 172;
   const stylized = spec.style === 'stylized';

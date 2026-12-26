@@ -41,6 +41,29 @@ describe('TitleCardPanel', () => {
     expect(start).toHaveValue(6);
   });
 
+  it('edits the two margins independently and clears a field back to automatic', async () => {
+    const onSave = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<Harness initial={{ ...base, titleCard: { enabled: true, title: 'Example Song' } }} onSave={onSave} />);
+    const x = screen.getByLabelText('Horizontal margin (%)');
+    const y = screen.getByLabelText('Vertical margin (%)');
+    expect(x).toHaveAttribute('placeholder', 'Auto');
+    expect(x).toHaveValue(null);
+    await user.type(x, '12.5');
+    await user.tab();
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ marginXPct: 12.5, marginYPct: null }) });
+    await user.type(y, '0');
+    await user.tab();
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ marginXPct: 12.5, marginYPct: 0 }) });
+    await user.clear(x);
+    await user.tab();
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ marginXPct: null, marginYPct: 0 }) });
+    await user.selectOptions(screen.getByLabelText('Position'), 'center');
+    expect(screen.queryByLabelText('Vertical margin (%)')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Position'), 'upper-right');
+    expect(screen.getByLabelText('Vertical margin (%)')).toHaveValue(0);
+  });
+
   it('turns on prefilled with the song title, the DistroKid artist, this year and a window ending before the first sung line', async () => {
     const onSave = vi.fn().mockResolvedValue({});
     render(<Harness initial={{ ...base, audioAnalysis: { durationSec: 120 } }} onSave={onSave} />);

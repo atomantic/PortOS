@@ -204,6 +204,10 @@
       ]
     },
     {
+      "path": "./lint-no-legacy-three-jsm.grit",
+      "includes": ["src/**/*.js", "src/**/*.jsx"]
+    },
+    {
       "path": "../lint-no-file-url-to-path-import-meta.grit",
       "includes": ["**/*.{js,jsx,mjs,cjs}"]
     }

@@ -18,6 +18,13 @@ describe('normalizeTitleCard', () => {
     expect(card).toMatchObject({ title: 'Example Song Title', startSec: 5, endSec: 5.5, fadeSec: 3, size: 200, position: 'lower-left', font: 'display', color: '#abcdef' });
   });
 
+  it('keeps automatic margins for old cards and clamps explicit frame percentages including zero', () => {
+    expect(normalizeTitleCard({ title: 'Song' })).toMatchObject({ marginXPct: null, marginYPct: null });
+    expect(normalizeTitleCard({ marginXPct: 0, marginYPct: 12.3456 })).toMatchObject({ marginXPct: 0, marginYPct: 12.346 });
+    expect(normalizeTitleCard({ marginXPct: -1, marginYPct: 80 })).toMatchObject({ marginXPct: 0, marginYPct: 40 });
+    expect(normalizeTitleCard({ marginXPct: '12', marginYPct: Infinity })).toMatchObject({ marginXPct: null, marginYPct: null });
+  });
+
   it('keeps a known look and its colours, and drops unknown ones to the look\'s own', () => {
     expect(normalizeTitleCard({ style: 'mtv', titleColor: '#F5D33A', accentColor: '#1fc2e5' })).toMatchObject({ style: 'mtv', titleColor: '#f5d33a', accentColor: '#1fc2e5' });
     expect(normalizeTitleCard({ style: 'neon', titleColor: 'yellow', accentColor: 3 })).toMatchObject({ style: 'outline', titleColor: '', accentColor: '' });
@@ -134,6 +141,54 @@ describe('fades, slide and steady', () => {
     expect(resting.ops.map(([op]) => op)).toEqual(['save', 'fillRect', 'fillRect', 'fillText', 'fillText', 'restore']);
     expect(drawn(9).shown).toBe(false);
     expect(drawn(9).ops).toEqual([]);
+  });
+});
+
+describe('title card margins', () => {
+  function layout(card, width, height) {
+    const sandbox = {
+      innerWidth: width, innerHeight: height,
+      document: { body: null, createElement: () => ({ getContext: () => ({ measureText: (text) => ({ width: text.length * 10 }) }) }) },
+    };
+    sandbox.window = sandbox;
+    runInContext(titleCardRuntimeSource(card), createContext(sandbox));
+    return sandbox.__portosTitleCard;
+  }
+
+  it.each([[1920, 1080], [1080, 1920]])('applies independent margins live in %ix%i, retaining legacy automatic placement', async (width, height) => {
+    const legacy = { title: 'Example Song', position: 'lower-left' };
+    const overlay = layout(legacy, width, height);
+    const [before] = overlay.layout();
+    const oldX = Math.max(72 * Math.min(width, height) / 1080, width * 0.06);
+    const oldY = Math.max(72 * Math.min(width, height) / 1080, height * 0.07);
+    expect(before.x).toBeCloseTo(oldX);
+    await overlay.apply(normalizeTitleCard({ ...legacy, marginXPct: 12, marginYPct: 15 }));
+    const [after] = overlay.layout();
+    expect(after.x).toBeCloseTo(width * 0.12);
+    expect(after.y - before.y).toBeCloseTo(oldY - height * 0.15);
+    await overlay.apply(normalizeTitleCard({ ...legacy, position: 'upper-right', marginXPct: 0, marginYPct: 10 }));
+    const [right] = overlay.layout();
+    expect(right.align).toBe('right');
+    expect(right.x).toBe(width);
+    expect(right.y - 0.94 * right.px).toBeCloseTo(height * 0.1);
+    await overlay.apply(normalizeTitleCard(legacy));
+    expect(overlay.layout()[0]).toEqual(before);
+  });
+
+  it('anchors the entire MTV plate to the right and bottom margins even with a large font', () => {
+    const card = normalizeTitleCard({ title: 'Example Song', artist: 'Artist', year: '2026', extra: 'Album', style: 'mtv',
+      position: 'lower-right', marginXPct: 30, marginYPct: 40, size: 200, startSec: 0, endSec: 5, fadeSec: 0 });
+    const rects = [];
+    const ctx = {
+      save() {}, restore() {}, measureText(text) { return { width: text.length * 10 }; },
+      fillRect: (...box) => rects.push(box), fillText() {}, strokeText() {},
+    };
+    expect(drawTitleCard(ctx, card, 2, { width: 1920, height: 1080 })).toBe(true);
+    const [x, y, w, h] = rects[0];
+    expect(x + w).toBeCloseTo(1920 * 0.7);
+    expect(y + h).toBeCloseTo(1080 * 0.6);
+    expect(x).toBeGreaterThanOrEqual(1920 * 0.3);
+    expect(y).toBeGreaterThanOrEqual(1080 * 0.4 - 0.001);
   });
 });
 

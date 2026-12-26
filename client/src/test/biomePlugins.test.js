@@ -6,9 +6,11 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '../..');
+const LEGACY_THREE = ['three', 'examples', 'jsm'].join('/');
 const BIOME_CONFIG_FILES = [
   'biome.jsonc',
   'lint-no-global-shadow.grit',
+  'lint-no-legacy-three-jsm.grit',
   'lint-no-random-uuid.grit',
   'lint-no-raw-react-lazy.grit',
   'lint-no-raw-tabpanel.grit',
@@ -84,6 +86,13 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       "const Ctx4 = globalThis['webkitOfflineAudioContext'];",
       'const ctx5 = new webkitAudioContext();',
       'const hasOffline = typeof webkitOfflineAudioContext !== "undefined";',
+      `import { GLTFLoader } from '${LEGACY_THREE}/loaders/GLTFLoader.js';`,
+      `import "${LEGACY_THREE}/libs/meshopt_decoder.module.js";`,
+      `export { OrbitControls } from '${LEGACY_THREE}/controls/OrbitControls.js';`,
+      `export * from '${LEGACY_THREE}/utils/SkeletonUtils.js';`,
+      `const legacyUsdz = import('${LEGACY_THREE}/exporters/USDZExporter.js');`,
+      `const legacyHdr = import("${LEGACY_THREE}/loaders/HDRLoader.js", { with: {} });`,
+      `const legacyEnv = import(\`${LEGACY_THREE}/environments/RoomEnvironment.js\`);`,
     ];
 
     const source = [
@@ -133,6 +142,11 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'const SpeechRec = window.webkitSpeechRecognition;',
       '"window.webkitAudioContext globalThis.webkitOfflineAudioContext";',
       '// window.webkitAudioContext globalThis.webkitOfflineAudioContext',
+      "import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';",
+      "export { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
+      "const canonicalUsdz = import('three/addons/exporters/USDZExporter.js');",
+      `'/app/node_modules/${LEGACY_THREE}/loaders/GLTFLoader.js';`,
+      `// import { GLTFLoader } from '${LEGACY_THREE}/loaders/GLTFLoader.js';`,
     ];
 
     const fixtureDir = join(root, 'src', 'components');
@@ -175,6 +189,29 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     expect(testFileDiagnostics.map(({ category, severity, location }) => [
       category, severity, location?.start?.line,
     ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2]]);
+
+    for (const extension of ['js', 'jsx']) {
+      const testFile = `legacyThree.test.${extension}`;
+      writeFileSync(
+        join(fixtureDir, testFile),
+        [
+          `import { GLTFLoader } from '${LEGACY_THREE}/loaders/GLTFLoader.js';`,
+          `export { OrbitControls } from '${LEGACY_THREE}/controls/OrbitControls.js';`,
+          `const lazy = import('${LEGACY_THREE}/exporters/USDZExporter.js');`,
+          "import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';",
+          `'/app/node_modules/${LEGACY_THREE}/loaders/GLTFLoader.js';`,
+        ].join('\n'),
+      );
+      const legacyThreeResult = spawnSync(process.execPath, [
+        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${testFile}`,
+      ], { cwd: root, encoding: 'utf8' });
+      expect(legacyThreeResult.error).toBeUndefined();
+      expect(legacyThreeResult.status, legacyThreeResult.stderr).toBe(1);
+      const { diagnostics: legacyThreeDiagnostics } = JSON.parse(legacyThreeResult.stdout);
+      expect(legacyThreeDiagnostics.map(({ category, severity, location }) => [
+        category, severity, location?.start?.line,
+      ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2], ['plugin', 'error', 3]]);
+    }
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

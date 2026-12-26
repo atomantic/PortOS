@@ -5,9 +5,8 @@ import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
 import DrillHeader from './drills/DrillHeader';
 import NBackRunner from './drills/NBackRunner';
 import DigitSpanRunner from './drills/DigitSpanRunner';
-import StroopRunner from './drills/StroopRunner';
+import MultipleChoiceRunner from './drills/MultipleChoiceRunner';
 import SchulteTableRunner from './drills/SchulteTableRunner';
-import MentalRotationRunner from './drills/MentalRotationRunner';
 import ReactionTimeRunner from './drills/ReactionTimeRunner';
 import BinaryChoiceRunner from './drills/BinaryChoiceRunner';
 import GoNoGoRunner from './drills/GoNoGoRunner';
@@ -90,11 +89,11 @@ function renderCognitiveDrill(shared) {
     case 'digit-span':
       return <DigitSpanRunner {...shared} />;
     case 'stroop':
-      return <StroopRunner {...shared} />;
+      return <MultipleChoiceRunner {...shared} type="stroop" />;
     case 'schulte-table':
       return <SchulteTableRunner {...shared} />;
     case 'mental-rotation':
-      return <MentalRotationRunner {...shared} />;
+      return <MultipleChoiceRunner {...shared} type="mental-rotation" />;
     case 'reaction-time':
       return <ReactionTimeRunner {...shared} />;
     case 'task-switching':

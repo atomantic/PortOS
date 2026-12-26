@@ -16,7 +16,7 @@ function useSavedDraft(saved) {
 }
 
 /** A number box that commits its clamped value on blur or Enter, not on every keystroke. */
-export function CommitNumber({ id, label, value, min, max, step = 'any', integer = false, onCommit, className = '' }) {
+export function CommitNumber({ id, label, value, min, max, step = 'any', integer = false, inline = false, onCommit, className = '', inputClassName = '' }) {
   const [draft, setDraft] = useSavedDraft(String(value));
   const commit = () => {
     const parsed = integer ? Math.trunc(Number(draft)) : Number(draft);
@@ -28,6 +28,20 @@ export function CommitNumber({ id, label, value, min, max, step = 'any', integer
     setDraft(String(next));
     if (next !== value) onCommit(next);
   };
+  if (inline) {
+    return (
+      <div role="group" aria-label={label} className={`inline-flex h-7 items-center gap-1 rounded border border-port-border bg-port-bg px-1.5 focus-within:border-port-accent ${className}`}>
+        <label htmlFor={id} className="shrink-0 text-[9px] font-medium uppercase tracking-wider text-port-text-muted">{label}</label>
+        <input
+          id={id} type="number" inputMode="decimal" min={min} max={max} step={step} value={draft}
+          className={`min-w-0 flex-1 bg-transparent font-mono text-[11px] tabular-nums text-port-text [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${inputClassName}`}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={commitOnEnterToGroup}
+        />
+      </div>
+    );
+  }
   return (
     <div role="group" aria-label={label} className={className}>
       <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">{label}</label>
@@ -42,7 +56,7 @@ export function CommitNumber({ id, label, value, min, max, step = 'any', integer
 }
 
 /** A text box that commits its trimmed value on blur or Enter; blank restores the saved value unless `allowBlank`. */
-export function CommitText({ id, label, value, maxLength, allowBlank = false, onCommit, className = '' }) {
+export function CommitText({ id, label, value, maxLength, allowBlank = false, inline = false, onCommit, className = '', inputClassName = '' }) {
   const [draft, setDraft] = useSavedDraft(value ?? '');
   const commit = () => {
     const next = draft.trim();
@@ -53,6 +67,20 @@ export function CommitText({ id, label, value, maxLength, allowBlank = false, on
     setDraft(next);
     if (next !== (value ?? '')) onCommit(next);
   };
+  if (inline) {
+    return (
+      <div role="group" aria-label={label} className={`inline-flex h-7 items-center gap-1 rounded border border-port-border bg-port-bg px-1.5 focus-within:border-port-accent ${className}`}>
+        <label htmlFor={id} className="shrink-0 text-[9px] font-medium uppercase tracking-wider text-port-text-muted">{label}</label>
+        <input
+          id={id} value={draft} maxLength={maxLength}
+          className={`min-w-0 flex-1 bg-transparent font-mono text-[11px] text-port-text focus:outline-none ${inputClassName}`}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={commitOnEnterToGroup}
+        />
+      </div>
+    );
+  }
   return (
     <div role="group" aria-label={label} className={className}>
       <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">{label}</label>

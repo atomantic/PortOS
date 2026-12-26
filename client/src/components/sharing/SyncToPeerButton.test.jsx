@@ -264,4 +264,55 @@ describe('SyncToPeerButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load subscriptions — subs 500');
     expect(screen.queryByText('Peer A')).toBeNull();
   });
+
+  it('applies responsive 44px touch-target classes in both non-compact and compact modes', () => {
+    const { rerender } = render(<SyncToPeerButton recordKind="universe" recordId="u1" />);
+    const trigger = screen.getByRole('button', { name: /Sync/i });
+    expect(trigger).toHaveClass(
+      'min-h-[44px]',
+      'min-w-[44px]',
+      'justify-center',
+      'pointer-fine:sm:min-h-0',
+      'pointer-fine:sm:min-w-0',
+    );
+
+    rerender(<SyncToPeerButton recordKind="universe" recordId="u1" compact />);
+    const compactTrigger = screen.getByRole('button', { name: /Sync/i });
+    expect(compactTrigger).toHaveClass(
+      'min-h-[44px]',
+      'min-w-[44px]',
+      'justify-center',
+      'pointer-fine:sm:min-h-0',
+      'pointer-fine:sm:min-w-0',
+    );
+  });
+
+  it('disables unsubscribed peers that cannot receive outbound pushes, while allowing unsubscribe of stranded subscriptions', async () => {
+    getInstances.mockResolvedValue({
+      peers: [
+        { instanceId: 'peer-disabled', name: 'Peer SyncOff', enabled: true, status: 'online', syncEnabled: false },
+        { instanceId: 'peer-stranded', name: 'Peer Stranded', enabled: true, status: 'online', directions: ['inbound'] },
+      ],
+    });
+    listPeerSubscriptions.mockResolvedValue({
+      subscriptions: [{ id: 'sub-stranded', peerId: 'peer-stranded', recordKind: 'universe', recordId: 'u1' }],
+    });
+    unsubscribeFromPeer.mockResolvedValue({ id: 'sub-stranded', removed: true });
+
+    const user = userEvent.setup();
+    render(<SyncToPeerButton recordKind="universe" recordId="u1" />);
+    await user.click(screen.getByRole('button', { name: /Sync/i }));
+
+    const disabledRow = await screen.findByRole('button', { name: /Peer SyncOff/i });
+    expect(disabledRow).toBeDisabled();
+    expect(disabledRow).toHaveAttribute('title', 'Sync disabled for this peer. Enable on the Instances page first.');
+
+    const strandedRow = screen.getByRole('button', { name: /Peer Stranded/i });
+    expect(strandedRow).not.toBeDisabled();
+    expect(strandedRow).toHaveAttribute('aria-pressed', 'true');
+    expect(strandedRow).toHaveAttribute('title', expect.stringContaining('Peer is inbound-only'));
+
+    await user.click(strandedRow);
+    await waitFor(() => expect(unsubscribeFromPeer).toHaveBeenCalledWith('sub-stranded', { silent: true }));
+  });
 });

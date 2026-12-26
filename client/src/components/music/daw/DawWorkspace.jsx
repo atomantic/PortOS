@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
-  Activity, AudioLines, AudioWaveform, ChevronDown, Code2, Copy, Disc3, FileText, FolderOpen, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
+  Activity, AudioLines, AudioWaveform, Code2, Copy, FileText, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2, ZoomIn,
 } from '../../icons';
 import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
@@ -26,7 +26,6 @@ import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import DockWorkspace from '../../ui/dock/DockWorkspace.jsx';
-import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
 import { importDawTrack } from '../../../services/apiDaw.js';
@@ -60,6 +59,7 @@ import DawSynthStudio from './DawSynthStudio';
 import DawCodePanel from './DawCodePanel';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel';
 import DawProjectBrowser from './DawProjectBrowser';
+import { DawShortcutsPopover, DawToolsMenu, ProjectTitleControl } from './DawStudioMenus';
 import useDawEngine from './useDawEngine';
 import useDawSession from './useDawSession';
 import { dawSessionPath } from './useDawSessionList.js';
@@ -68,7 +68,6 @@ import useDawSynthCompiler from './useDawSynthCompiler';
 const MIN_CLIP_SEC = 0.01;
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
 const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed', conflict: 'Conflict' };
-const ICON_BTN = 'port-studio-btn min-w-7 px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const DAW_PANEL_META = [
   { id: 'transport', title: 'Transport', icon: Play },
   { id: 'intel', title: 'Audio Intel', icon: Sparkles },
@@ -383,6 +382,16 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     setPositionRevision((n) => n + 1);
   };
   const toggleAudition = () => changeAuditionLoop(auditionLoop ? null : timeSelection);
+  const clearRange = () => {
+    setTimeSelection(null);
+    changeAuditionLoop(null);
+  };
+  const commitAuditionLoop = () => {
+    const activeRange = timeSelection ?? auditionLoop;
+    if (!activeRange) return;
+    edit((current) => ({ ...current, loopRange: { startSec: activeRange.startSec, endSec: activeRange.endSec } }));
+    changeAuditionLoop(null);
+  };
 
   const splitAtPlayhead = (target) => {
     const parts = splitClip(target.clip, engine?.position() ?? 0);
@@ -687,6 +696,10 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             timeSelection={timeSelection}
             onTimeSelection={selectTimeRange}
             auditionLoop={auditionLoop}
+            onDuplicateSelection={duplicateSelection}
+            onToggleAudition={toggleAudition}
+            onCommitAuditionLoop={commitAuditionLoop}
+            onClearRange={clearRange}
             follow={follow}
             onFollowChange={setFollow}
             onPxPerSecChange={handlePxPerSecChange}
@@ -830,108 +843,95 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       />
 
       {/* Compact single-row DAW studio bar */}
-      <header className="port-studio-bar flex shrink-0 flex-wrap items-end gap-x-2 gap-y-1 border-b border-port-border bg-port-card/70 px-2.5 py-1.5">
-        <button
-          type="button"
-          className="port-studio-btn max-w-[14rem] min-w-0 self-center"
-          onClick={() => setBrowserOpen(true)}
-          aria-label={`Open DAW project, now ${session.title}`}
-          title="Switch project, open a library track, or start a new project"
-        >
-          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
-          <span className="truncate">{session.title}</span>
-          <ChevronDown className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
-        </button>
+      <header className="port-studio-bar relative flex h-11 shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-port-border bg-port-card/70 px-1.5 whitespace-nowrap pointer-coarse:h-auto pointer-coarse:min-h-13 pointer-coarse:py-1">
+        {/* Left: unified inline-editable project title + browser trigger */}
+        <div className="flex shrink-0 items-center">
+          <ProjectTitleControl
+            id={`${prefix}-title`}
+            title={session.title}
+            onCommit={(title) => setField({ title })}
+            onOpenBrowser={() => setBrowserOpen(true)}
+          />
+        </div>
 
-        <CommitText id={`${prefix}-title`} label="Project" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-36 flex-1 max-w-xs" />
-        <CommitNumber id={`${prefix}-bpm`} label="BPM" value={session.bpm} min={30} max={300} onCommit={(bpm) => setField({ bpm })} className="w-16" />
-        <div className="flex items-end gap-0.5">
-          <CommitNumber id={`${prefix}-beats`} label="Meter" integer value={session.timeSignature[0]} min={1} max={32}
-            onCommit={(beats) => setField({ timeSignature: [beats, session.timeSignature[1]] })} className="w-12" />
-          <span className="pb-1 text-xs text-port-text-muted">/</span>
-          <div className="w-12">
+        {/* Center: inline transport, grid, zoom, and view toggles */}
+        <div className="flex shrink-0 items-center gap-0.5">
+          <CommitNumber inline id={`${prefix}-bpm`} label="BPM" value={session.bpm} min={30} max={300} onCommit={(bpm) => setField({ bpm })} className="w-[3.55rem] px-1" />
+          <div className="inline-flex h-7 items-center gap-0.5 rounded border border-port-border bg-port-bg px-1 focus-within:border-port-accent">
+            <CommitNumber inline id={`${prefix}-beats`} label="Meter" integer value={session.timeSignature[0]} min={1} max={32}
+              onCommit={(beats) => setField({ timeSignature: [beats, session.timeSignature[1]] })} className="h-auto border-0 bg-transparent px-0" inputClassName="w-4 flex-none text-center" />
+            <span className="text-[11px] text-port-text-muted" aria-hidden="true">/</span>
             <label htmlFor={`${prefix}-unit`} className="sr-only">Beat unit</label>
-            <select id={`${prefix}-unit`} className="w-full rounded border border-port-border bg-port-bg px-1 py-1 text-xs text-port-text" value={session.timeSignature[1]}
+            <select id={`${prefix}-unit`} className="w-7 bg-transparent pl-0.5! pr-3.5! font-mono text-[11px] text-port-text focus:outline-none" value={session.timeSignature[1]}
               onChange={(event) => setField({ timeSignature: [session.timeSignature[0], Number(event.target.value)] })}>
               {DENOMINATORS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
             </select>
           </div>
-        </div>
-        <CommitText id={`${prefix}-key`} label="Key" value={session.key ?? ''} maxLength={40} allowBlank onCommit={(key) => setField({ key: key || null })} className="w-16" />
-        <CommitNumber id={`${prefix}-bars`} label="Bars" integer value={session.bars} min={1} max={2048} onCommit={(bars) => setField({ bars })} className="w-14" />
-        <div className="w-24">
-          <label htmlFor={`${prefix}-snap`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Snap</label>
-          <select id={`${prefix}-snap`} className="w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-port-text" value={snap} onChange={(event) => setSnap(event.target.value)}>
-            {SNAP_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
-          </select>
-        </div>
-        <div className="w-24">
-          <label htmlFor={`${prefix}-zoom`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Zoom</label>
-          <input id={`${prefix}-zoom`} type="range" min={MIN_PX_PER_SEC} max={MAX_PX_PER_SEC} step={1} value={pxPerSec} onChange={(event) => handlePxPerSecChange(Number(event.target.value))} className="h-6 w-full" />
-        </div>
-        <div className="flex items-center gap-1 self-center">
-          <button type="button" className="port-studio-btn" onClick={fitTimeline} title="Fit full arrangement into timeline">
+          <CommitText inline id={`${prefix}-key`} label="Key" value={session.key ?? ''} maxLength={40} allowBlank onCommit={(key) => setField({ key: key || null })} className="w-[3.35rem] px-1" />
+          <CommitNumber inline id={`${prefix}-bars`} label="Bars" integer value={session.bars} min={1} max={2048} onCommit={(bars) => setField({ bars })} className="w-[3.35rem] px-1" />
+          <div className="inline-flex h-7 items-center gap-0.5 rounded border border-port-border bg-port-bg px-1 focus-within:border-port-accent">
+            <label htmlFor={`${prefix}-snap`} className="shrink-0 text-[9px] font-medium uppercase tracking-wider text-port-text-muted">Snap</label>
+            <select id={`${prefix}-snap`} className="w-[3.5rem] bg-transparent pl-0.5! pr-3.5! text-[11px] text-port-text focus:outline-none" value={snap} onChange={(event) => setSnap(event.target.value)}>
+              {SNAP_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+            </select>
+          </div>
+          <div className="inline-flex h-7 items-center gap-0.5 rounded border border-port-border bg-port-bg px-1">
+            <label htmlFor={`${prefix}-zoom`} className="sr-only">Zoom</label>
+            <ZoomIn className="h-3 w-3 shrink-0 text-port-text-muted" aria-hidden="true" />
+            <input id={`${prefix}-zoom`} type="range" min={MIN_PX_PER_SEC} max={MAX_PX_PER_SEC} step={1} value={pxPerSec} onChange={(event) => handlePxPerSecChange(Number(event.target.value))} className="h-4 w-8 accent-port-accent" title="Timeline zoom (Alt/Ctrl + Wheel)" />
+          </div>
+          <button type="button" className="port-studio-btn h-7 px-1.5! text-[11px]" onClick={fitTimeline} title="Fit full arrangement into timeline">
             Fit
           </button>
-          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={follow} onClick={() => setFollow((on) => !on)} title="Follow playhead during playback">
+          <button type="button" className="port-studio-btn h-7 px-1.5! text-[11px] aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={follow} onClick={() => setFollow((on) => !on)} title="Follow playhead during playback">
             Follow
           </button>
-          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={automationMode} onClick={() => setAutomationMode((on) => !on)} title="Toggle timeline automation (A)">
-            <Activity className="h-3.5 w-3.5" aria-hidden="true" /> Automation
+          <button type="button" className="port-studio-btn h-7 gap-1 px-1.5! text-[11px] aria-pressed:bg-port-accent aria-pressed:text-port-on-accent" aria-pressed={automationMode} onClick={() => setAutomationMode((on) => !on)} title="Toggle timeline automation (A)">
+            <Activity className="h-3 w-3" aria-hidden="true" /> Automation
           </button>
         </div>
 
-        <div role="group" aria-label="Range edits" className="flex flex-wrap items-center gap-1 self-center">
-          <button type="button" className="port-studio-btn" disabled={!timeSelection} onClick={duplicateSelection} title="Duplicate time range (⌘/Ctrl+D)">
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Duplicate range
-          </button>
-          <button type="button" className="port-studio-btn aria-pressed:bg-port-accent aria-pressed:text-port-on-accent"
-            disabled={!timeSelection && !auditionLoop} aria-pressed={Boolean(auditionLoop)} onClick={toggleAudition} title="Toggle audition loop (⌘/Ctrl+L)">
-            <Repeat className="h-3.5 w-3.5" aria-hidden="true" /> Audition loop
-          </button>
-        </div>
-
-        <div className="ml-auto flex flex-wrap items-center gap-1 self-center">
-          <button type="button" className={ICON_BTN} aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
-            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button type="button" className={ICON_BTN} aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
-            <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
-          </button>
+        {/* Right: history, save status, shortcuts, primary action, and grouped Tools & Layout menu */}
+        <div className="flex shrink-0 items-center gap-0.5">
+          <div className="inline-flex items-center">
+            <button type="button" className="port-studio-btn h-7 w-6 justify-center rounded-r-none border-r-0 px-0! pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
+              <Undo2 className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <button type="button" className="port-studio-btn h-7 w-6 justify-center rounded-l-none px-0! pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
+              <Undo2 className="h-3 w-3 -scale-x-100" aria-hidden="true" />
+            </button>
+          </div>
           <div ref={saveRef} role="group" aria-label="Save" className="flex items-center gap-1">
-            <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : daw.save.status === 'conflict' ? 'text-port-warning' : 'text-port-text-muted'}`} title={daw.save.error}>
-              {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
+            <span role="status" className={`px-0.5 text-[10px] ${daw.save.status === 'error' ? 'text-port-error' : daw.save.status === 'conflict' ? 'text-port-warning' : 'text-port-text-muted'}`} title={daw.save.error}>
+              {daw.save.status === 'saving' && <Loader2 className="mr-0.5 inline h-3 w-3 animate-spin" />}
               {SAVE_LABELS[daw.save.status]}
             </span>
             {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
           </div>
           {daw.lastExternalEdit && (
             <span
-              className="rounded border border-port-border/80 bg-port-bg/80 px-1.5 py-0.5 text-[11px] text-port-text-muted"
+              className="rounded border border-port-border/80 bg-port-bg/80 px-1.5 py-0.5 text-[10px] text-port-text-muted"
               title={`Last external edit (${daw.lastExternalEdit.op}) · ${formatDateTime(daw.lastExternalEdit.at)}`}
             >
               Edited by {daw.lastExternalEdit.client}
             </span>
           )}
+          <DawShortcutsPopover />
           {/* Not `disabled`: the dialog that adds the last lane gives the keyboard back to this button. */}
-          <button type="button" className="port-studio-btn port-studio-btn-primary" aria-disabled={laneFull} onClick={laneFull ? undefined : () => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
+          <button type="button" className="port-studio-btn port-studio-btn-primary h-7 shrink-0 gap-0.5 px-1.5! text-[11px]" aria-disabled={laneFull} onClick={laneFull ? undefined : () => setAdding(true)}>
+            <Plus className="h-3 w-3" aria-hidden="true" /> Add lane
           </button>
-          <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setBouncing(true)}>
-            <Disc3 className="h-3.5 w-3.5" aria-hidden="true" /> Bounce
-          </button>
-          <button type="button" className="port-studio-btn" onClick={() => setSunoOpen(true)}>Suno</button>
-          <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setVisualizing(true)}>
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Visualizer
-          </button>
-          <DockLayoutMenu
+          <DawToolsMenu
+            canExport={Boolean(session.lanes.length)}
+            onBounce={() => setBouncing(true)}
+            onSuno={() => setSunoOpen(true)}
+            onVisualizer={() => setVisualizing(true)}
             presets={DAW_LAYOUT_PRESETS}
             activePresetId={dock.activePresetId}
             panels={DAW_PANEL_META}
             onApplyPreset={applyPreset}
             onFocusPanel={dock.showPanel}
             onResetLayout={resetLayout}
-            label="DAW workspace layout"
           />
         </div>
       </header>
