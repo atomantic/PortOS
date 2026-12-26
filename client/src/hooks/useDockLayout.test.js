@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { createDockPane, createDockSplit, moveDockTab } from '../lib/dockLayout.js';
 import { VOICE_DOCK } from '../components/voice/studio/voiceDockLayout.js';
@@ -129,5 +129,99 @@ describe('useDockLayout', () => {
     // Show all sections again: restores 'c' in its custom pane and tab order.
     rerender({ ids: ['a', 'b', 'c'], isFiltered: false });
     expect(result.current.layout).toEqual(customTree);
+  });
+
+  it('migrates once from an older version key, exposes migrationMeta, and removes the old key only after v2 save succeeds', () => {
+    const v1Key = 'portos.dock.migrate-ws.v1';
+    const v2Key = 'portos.dock.migrate-ws.v2';
+    const v1Tree = createDockSplit('root', 'row', [
+      createDockPane('left', ['a']),
+      createDockPane('right', ['legacy-1', 'c'], 'legacy-1'),
+    ], [0.35, 0.65]);
+    localStorage.setItem(v1Key, JSON.stringify({ tree: v1Tree, presetId: 'focus' }));
+
+    const migrate = vi.fn(({ saved }) => ({
+      tree: createDockSplit('root', 'row', [
+        createDockPane('left', ['a']),
+        createDockPane('right', ['b', 'c'], 'b'),
+      ], saved.tree.sizes),
+      presetId: saved.presetId,
+      meta: { activeSection: 'legacy-1' },
+    }));
+
+    const { result, unmount } = renderHook(() => useDockLayout({
+      workspaceId: 'migrate-ws',
+      version: 2,
+      defaultLayout,
+      presets,
+      panelIds,
+      migrate,
+    }));
+
+    expect(migrate).toHaveBeenCalledTimes(1);
+    expect(result.current.layout.sizes).toEqual([0.35, 0.65]);
+    expect(result.current.activePresetId).toBe('focus');
+    expect(result.current.migrationMeta).toEqual({ activeSection: 'legacy-1' });
+    expect(JSON.parse(localStorage.getItem(v2Key)).tree.sizes).toEqual([0.35, 0.65]);
+    expect(JSON.parse(localStorage.getItem(v2Key)).presetId).toBe('focus');
+    expect(localStorage.getItem(v1Key)).toBeNull();
+    unmount();
+
+    // Subsequent mount reads v2 directly without re-running migrate.
+    migrate.mockClear();
+    const second = renderHook(() => useDockLayout({
+      workspaceId: 'migrate-ws',
+      version: 2,
+      defaultLayout,
+      presets,
+      panelIds,
+      migrate,
+    }));
+    expect(migrate).not.toHaveBeenCalled();
+    expect(second.result.current.layout.sizes).toEqual([0.35, 0.65]);
+    expect(second.result.current.activePresetId).toBe('focus');
+    expect(second.result.current.migrationMeta).toBeNull();
+  });
+
+  it('keeps the v1 storage entry intact when saving the migrated v2 state fails', () => {
+    const v1Key = 'portos.dock.fail-save-ws.v1';
+    const v2Key = 'portos.dock.fail-save-ws.v2';
+    const v1Payload = JSON.stringify({
+      tree: createDockSplit('root', 'row', [
+        createDockPane('left', ['a']),
+        createDockPane('right', ['b', 'c'], 'c'),
+      ], [0.4, 0.6]),
+      presetId: null,
+    });
+    const backing = new Map([[v1Key, v1Payload]]);
+    const removeSpy = vi.fn((key) => backing.delete(key));
+    vi.stubGlobal('localStorage', {
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key) => {
+        if (key === v2Key) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      },
+      removeItem: removeSpy,
+      clear: () => backing.clear(),
+    });
+
+    try {
+      const migrate = ({ saved }) => ({ tree: saved.tree, presetId: saved.presetId, meta: { from: 1 } });
+      const { result } = renderHook(() => useDockLayout({
+        workspaceId: 'fail-save-ws',
+        version: 2,
+        defaultLayout,
+        presets,
+        panelIds,
+        migrate,
+      }));
+
+      expect(result.current.layout.sizes).toEqual([0.4, 0.6]);
+      expect(result.current.migrationMeta).toEqual({ from: 1 });
+      expect(backing.get(v1Key)).toBe(v1Payload);
+      expect(backing.has(v2Key)).toBe(false);
+      expect(removeSpy).not.toHaveBeenCalledWith(v1Key);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

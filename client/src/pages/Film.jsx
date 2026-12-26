@@ -17,7 +17,7 @@ import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
 import { saveFilmCreditsShot } from '../services/apiFilm.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
-import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT, isFilmInspectorSection } from '../components/film/filmDockLayout.js';
+import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT, isFilmInspectorSection, migrateFilmDockLayoutV1 } from '../components/film/filmDockLayout.js';
 import FilmImportNotices from '../components/film/shell/FilmImportNotices.jsx';
 import FilmDraftActions from '../components/film/shell/FilmDraftActions.jsx';
 import useFilmWorkSettings from '../components/film/shell/useFilmWorkSettings.js';
@@ -172,6 +172,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     defaultLayout: FILM_STUDIO_LAYOUT,
     presets: FILM_LAYOUT_PRESETS,
     panelIds: FILM_PANEL_IDS,
+    migrate: migrateFilmDockLayoutV1,
   });
 
   const { showPanel } = dock;
@@ -291,6 +292,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onChangeRequestTaken={() => setChangeRequest(null)}
             dockLayout={dock.layout}
             panelRequest={dock.panelRequest}
+            initialInspectorSection={dock.migrationMeta?.activeSection ?? null}
             inspectorSectionRequest={inspectorSectionRequest}
             onDockLayoutChange={dock.setLayout}
             onFocusPanel={handleFocusPanel}

@@ -122,9 +122,11 @@ export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
-  dockLayout, panelRequest = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
+  dockLayout, panelRequest = null, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
-  const [inspectorSection, setInspectorSection] = useState('takes');
+  const [inspectorSection, setInspectorSection] = useState(() => (
+    isFilmInspectorSection(initialInspectorSection) ? initialInspectorSection : 'takes'
+  ));
   useEffect(() => {
     if (inspectorSectionRequest?.sectionId) setInspectorSection(inspectorSectionRequest.sectionId);
   }, [inspectorSectionRequest]);

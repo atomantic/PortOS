@@ -35,27 +35,57 @@ describe('Film Development library', () => {
     }
   });
 
-  it('migrates cleanly from a legacy v1 saved layout with retired shot-direction tabs', async () => {
-    const legacyV1 = createDockSplit('root', 'row', [
-      createDockPane('left-shots', ['shots', 'soundtrack'], 'shots'),
-      createDockSplit('center-col', 'col', [
-        createDockPane('center-stage', ['stage', 'script'], 'stage'),
-        createDockPane('center-timeline', ['timeline'], 'timeline'),
-      ], [0.62, 0.38]),
-      createDockSplit('right-col', 'col', [
-        createDockPane('right-takes', ['takes', 'camera', 'blocking', 'effects', 'look', 'coverage'], 'takes'),
-        createDockPane('right-cast', ['cast', 'guide', 'development'], 'cast'),
-      ], [0.6, 0.4]),
-    ], [0.21, 0.54, 0.25]);
-    localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree: legacyV1, presetId: null }));
+  it('migrates a seeded non-default v1 layout once while preserving unaffected panes, weights, active subsection, and v1 cleanup', async () => {
+    const customV1 = createDockSplit('root', 'row', [
+      createDockSplit('left-custom', 'col', [
+        createDockPane('pane-script', ['script', 'guide'], 'script'),
+        createDockPane('pane-shots', ['shots', 'soundtrack'], 'soundtrack', { folded: true }),
+      ], [0.72, 0.28]),
+      createDockSplit('center-custom', 'col', [
+        createDockPane('pane-stage', ['stage', 'cast'], 'stage'),
+        createDockPane('pane-timeline', ['timeline'], 'timeline'),
+      ], [0.68, 0.32]),
+      createDockSplit('right-custom', 'col', [
+        createDockPane('pane-dir', ['camera', 'effects', 'look'], 'look'),
+        createDockPane('pane-extra', ['takes', 'blocking', 'development'], 'development'),
+      ], [0.55, 0.45]),
+    ], [0.28, 0.44, 0.28]);
+    localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree: customV1, presetId: null }));
     try {
       await openFilm(draft, '/film/example/shot/pier');
+      // Shot Inspector replaces the most relevant prior shot-direction pane and opens on the former active subsection ('look').
       expect(screen.getByRole('tab', { name: /Shot Inspector/ })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('tablist', { name: 'Shot inspector sections' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Film Look/ })).toHaveAttribute('aria-selected', 'true');
+
+      // Persisted v2 layout retains unaffected pane arrangements, custom weights, folded state, and null presetId; v1 is removed once v2 is saved.
+      await waitFor(() => {
+        expect(localStorage.getItem('portos.dock.film-studio.v2')).not.toBeNull();
+        expect(localStorage.getItem('portos.dock.film-studio.v1')).toBeNull();
+      });
+      const migratedV2 = JSON.parse(localStorage.getItem('portos.dock.film-studio.v2'));
+      expect(migratedV2.presetId).toBeNull();
+      expect(migratedV2.tree.sizes).toEqual([0.28, 0.44, 0.28]);
+      expect(migratedV2.tree.children[0].sizes).toEqual([0.72, 0.28]);
+      expect(migratedV2.tree.children[0].children[0].tabs).toEqual(['script', 'guide']);
+      expect(migratedV2.tree.children[0].children[1].tabs).toEqual(['shots', 'soundtrack']);
+      expect(migratedV2.tree.children[0].children[1].folded).toBe(true);
+      expect(migratedV2.tree.children[1].children[0].tabs).toEqual(['stage', 'cast']);
+      expect(migratedV2.tree.children[1].sizes).toEqual([0.68, 0.32]);
+      expect(migratedV2.tree.children[2].children[0].tabs).toEqual(['inspector']);
+      expect(migratedV2.tree.children[2].children[1].tabs).toEqual(['development']);
     } finally {
       localStorage.removeItem('portos.dock.film-studio.v1');
       localStorage.removeItem('portos.dock.film-studio.v2');
     }
+  });
+
+  it('uses the new default v2 studio layout on fresh installs with no saved v1 or v2 state', async () => {
+    localStorage.removeItem('portos.dock.film-studio.v1');
+    localStorage.removeItem('portos.dock.film-studio.v2');
+    await openFilm(draft, '/film/example/shot/pier');
+    expect(screen.getByRole('tab', { name: /Shot Inspector/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Takes & Prompt/ })).toHaveAttribute('aria-selected', 'true');
+    expect(localStorage.getItem('portos.dock.film-studio.v2')).toBeNull();
   });
 
   it('opens the library by URL, loads later pages and searches beyond 100 files, including removed files', async () => {
