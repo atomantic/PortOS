@@ -182,7 +182,7 @@ describe('Calendar account availability', () => {
   });
 });
 
-it('keeps all eight section tabs named when their labels collapse on phones', async () => {
+it('keeps all eight section tabs named with visible labels on phones', async () => {
   api.getCalendarAccounts.mockResolvedValue([]);
   renderCalendar();
   await screen.findByText('No calendar accounts configured');
@@ -190,11 +190,7 @@ it('keeps all eight section tabs named when their labels collapse on phones', as
   const sections = within(screen.getByRole('tablist', { name: 'Calendar sections' }));
   for (const name of ['Agenda', 'Day', 'Week', 'Month', 'Lifetime', 'Review', 'Sync', 'Config']) {
     const tab = sections.getByRole('tab', { name });
-    if (tab.getAttribute('aria-selected') === 'true') {
-      expect(within(tab).getByText(name)).not.toHaveClass('max-sm:sr-only');
-    } else {
-      expect(within(tab).getByText(name)).toHaveClass('max-sm:sr-only');
-    }
+    expect(within(tab).getByText(name)).not.toHaveClass('max-sm:sr-only');
   }
 });
 

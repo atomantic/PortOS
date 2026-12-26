@@ -243,19 +243,25 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     } finally { await page.close(); }
   });
 
-  it('auto-compacts multi-tab strips at 375px phone width without clipping', async () => {
+  it('keeps multi-tab strips scrollable and labeled at 375px phone width with edge fades and conditional chevrons', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
     try {
       await page.route('**/api/**', route => route.fulfill({ json: {} }));
       await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=6`, { waitUntil: 'domcontentloaded' });
-      const select = page.getByRole('combobox');
-      await select.waitFor();
-      expect(await select.inputValue()).toBe('6');
-      expect(await select.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      expect(await page.getByRole('combobox').count()).toBe(0);
+      const tab = page.getByRole('tab', { selected: true, name: 'Example section 6', exact: true });
+      await tab.waitFor();
+      expect(await tabIsInsideStrip(tab)).toBe(true);
+      expect(await tab.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      const strip = page.getByRole('tablist');
+      expect(await strip.getAttribute('data-scroll-fade')).toBe('both');
+      const bar = strip.locator('..');
+      expect(await bar.getByRole('button', { name: 'Scroll tabs left' }).count()).toBe(1);
+      expect(await bar.getByRole('button', { name: 'Scroll tabs right' }).count()).toBe(1);
     } finally { await page.close(); }
   });
 
-  it('stably compacts 3 long icon tabs with a short active label at 375px without oscillating across layout frames', async () => {
+  it('keeps all 3 long icon tab labels visible at 375px with conditional right chevron and zero oscillation', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', (err) => errors.push(err.message));
@@ -267,7 +273,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       const strip = page.getByRole('tablist', { name: 'Three icon tabs', exact: true });
       await strip.waitFor();
 
-      // Sample across multiple animation frames to verify the compacted icon row never oscillates
+      // Sample across multiple animation frames to verify all labels stay visible with zero layout oscillation
       const frames = await strip.evaluate(async (stripEl) => {
         const samples = [];
         for (let i = 0; i < 6; i++) {
@@ -277,10 +283,10 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
           samples.push({
             widths: buttons.map((btn) => Math.round(btn.getBoundingClientRect().width)),
             tops: buttons.map((btn) => Math.round(btn.getBoundingClientRect().top)),
-            hiddenInactive: spans.slice(1).map((span) => Math.round(span.getBoundingClientRect().width) <= 1),
-            activeVisible: spans[0].getBoundingClientRect().width > 20,
-            overflows: stripEl.scrollWidth > stripEl.clientWidth + 1,
-            chevrons: stripEl.parentElement.querySelectorAll('button[aria-label^="Scroll tabs"]').length,
+            allVisible: spans.every((span) => span.getBoundingClientRect().width > 20),
+            scrollFade: stripEl.getAttribute('data-scroll-fade'),
+            leftChevrons: stripEl.parentElement.querySelectorAll('button[aria-label="Scroll tabs left"]').length,
+            rightChevrons: stripEl.parentElement.querySelectorAll('button[aria-label="Scroll tabs right"]').length,
           });
         }
         return samples;
@@ -288,10 +294,10 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
 
       expect(errors).toEqual([]);
       for (const frame of frames) {
-        expect(frame.activeVisible).toBe(true);
-        expect(frame.hiddenInactive).toEqual([true, true]);
-        expect(frame.overflows).toBe(false);
-        expect(frame.chevrons).toBe(0);
+        expect(frame.allVisible).toBe(true);
+        expect(frame.leftChevrons).toBe(0);
+        expect(frame.rightChevrons).toBe(1);
+        expect(frame.scrollFade).toBe('right');
         expect(Math.max(...frame.tops) - Math.min(...frame.tops)).toBeLessThanOrEqual(2);
       }
       // Every frame must match the first frame (zero layout oscillation)

@@ -65,7 +65,6 @@ export default function Music({ daw = false, initialPanel = null }) {
         activeTab={active}
         onChange={(id) => navigate(`/music/${id}`)}
         size={studio ? 'sm' : 'md'}
-        mobileCompact
         ariaLabel="Music sections"
         controlsIdPrefix="music-panel"
       />

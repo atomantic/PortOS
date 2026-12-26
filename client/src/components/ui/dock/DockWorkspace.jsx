@@ -368,7 +368,6 @@ export default function DockWorkspace({
             <TabPills
             variant="pills"
             size="xs"
-            mobileCompact={false}
             tabs={mobileTabs}
             activeTab={mobilePanelId}
             onChange={showMobilePanel}

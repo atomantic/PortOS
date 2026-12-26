@@ -163,8 +163,6 @@ export default function Drawer({
               tabs={tabList}
               activeTab={currentTab}
               onChange={changeTab}
-              mobileCompact
-              mobileSelectId={`${tabPrefix}-select`}
               ariaLabel={title ? `${title} sections` : 'Sections'}
               controlsIdPrefix={tabPrefix}
             />

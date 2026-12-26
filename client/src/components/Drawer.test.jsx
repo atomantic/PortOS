@@ -219,35 +219,31 @@ describe('Drawer', () => {
       expect(pageTab).toHaveAttribute('aria-controls', 'page-panel-general');
     });
 
-    it('gives each open drawer its own mobile select and label', () => {
+    it('gives each open drawer its own uniquely associated tabs and panels', () => {
       render(
         <>
           <Drawer open onClose={() => {}} title="First" tabs={TABS}>first body</Drawer>
           <Drawer open onClose={() => {}} title="Second" tabs={TABS}>second body</Drawer>
         </>,
       );
-      const [first, second] = screen.getAllByRole('combobox', { hidden: true });
+      const [first, second] = screen.getAllByRole('tab', { name: 'General', hidden: true });
       expect(first.id).not.toBe(second.id);
-      expect(first.labels[0]).toHaveTextContent('First sections');
-      expect(second.labels[0]).toHaveTextContent('Second sections');
+      expect(first.getAttribute('aria-controls')).not.toBe(second.getAttribute('aria-controls'));
+      expect(screen.queryByRole('combobox', { hidden: true })).toBeNull();
     });
 
     it('switches tabs internally when uncontrolled', () => {
       render(<Drawer open onClose={() => {}} title="X" tabs={TABS}>body</Drawer>);
-      // TabPills renders a mobile <select> plus the desktop tab buttons.
       fireEvent.click(screen.getByRole('tab', { name: 'JIRA' }));
       expect(screen.getByRole('tabpanel', { name: 'JIRA' })).toBeInTheDocument();
     });
 
-    it('renders the mobile <select> fallback for tabbed drawers', () => {
-      // The drawer uses the default underline variant; the mobile <select>
-      // collapse must still render (regression guard for the variant-agnostic
-      // mobileCompact wiring).
+    it('renders visible labeled tabs for tabbed drawers without a mobile <select> fallback', () => {
       render(<Drawer open onClose={() => {}} title="X" tabs={TABS} activeTab="ports" onTabChange={() => {}}>body</Drawer>);
-      const select = screen.getByRole('combobox');
-      expect(select).toHaveAccessibleName('X sections');
-      expect(select.labels[0].htmlFor).toBe(select.id);
-      expect(select).toHaveValue('ports');
+      expect(screen.queryByRole('combobox')).toBeNull();
+      const portsTab = screen.getByRole('tab', { name: 'Ports & TLS', selected: true });
+      expect(within(portsTab).getByText('Ports & TLS')).not.toHaveClass('max-sm:sr-only');
+      expect(within(screen.getByRole('tab', { name: 'General' })).getByText('General')).not.toHaveClass('max-sm:sr-only');
     });
 
     it('is controllable via activeTab + onTabChange', () => {
