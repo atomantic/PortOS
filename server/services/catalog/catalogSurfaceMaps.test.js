@@ -168,4 +168,33 @@ describe('generateCatalogSurfaceMap local depth', () => {
     expect(world.sidecarCalls).toBe(2);
     expect(world.attached.map((a) => a.row.library.derivedFrom.mediaKey)).toEqual([KEYS[0], KEYS[1]]);
   });
+
+  it('emits correlated local-depth completion and failure events on catalogEvents', async () => {
+    const { catalogEvents } = await import('./catalogEvents.js');
+    const events = [];
+    const listener = (payload) => events.push(payload);
+    catalogEvents.on('local-depth', listener);
+    try {
+      world.failCall = 2;
+      await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
+      await finished();
+      expect(events).toEqual([
+        expect.objectContaining({
+          ingredientId: ID,
+          mediaKey: KEYS[0],
+          status: 'completed',
+          filename: expect.stringMatching(/^depth-\d+\.png$/),
+          check: { ok: true, reasons: [] },
+        }),
+        expect.objectContaining({
+          ingredientId: ID,
+          mediaKey: KEYS[1],
+          status: 'failed',
+          error: expect.stringContaining('the runner refused the image'),
+        }),
+      ]);
+    } finally {
+      catalogEvents.off('local-depth', listener);
+    }
+  });
 });

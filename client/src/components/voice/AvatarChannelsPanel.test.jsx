@@ -282,3 +282,20 @@ it('opens the standard editor from the avatar gallery and files the edited image
   await act(async () => { mocks.handlers.get('voice:avatar:library:changed')?.(); });
   expect(await screen.findByRole('heading', { name: 'Avatars (2)' })).toBeInTheDocument();
 });
+
+it('shows plain-language 3D avatar status badges instead of raw rig mediaKey strings', async () => {
+  const channels = library().channels;
+  channels[0] = { label: 'Radio', avatar: 'face.png', renderer: 'auto', rig: { mediaKey: 'raw-mesh-1234.glb', sourceAvatar: 'face.png' } };
+  channels[1] = { label: 'Humanoid', avatar: 'face.png', renderer: 'rigged', rig: { humanoidAvatarId: 'humanoid-abc', sourceAvatar: 'face.png' } };
+  fetchAvatarLibrary.mockResolvedValue(library({ channels }));
+  renderPanel();
+
+  const readyBadge = await screen.findByText('3D avatar ready');
+  expect(readyBadge).toHaveAttribute('title', 'raw-mesh-1234.glb');
+  expect(screen.queryByText(/Rig:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/raw-mesh-1234\.glb/)).not.toBeInTheDocument();
+
+  const humanoidBadge = screen.getByText('Humanoid 3D avatar ready');
+  expect(humanoidBadge).toHaveAttribute('title', 'humanoid-abc');
+  expect(screen.getAllByRole('option', { name: '3D avatar · experimental' })).toHaveLength(6);
+});

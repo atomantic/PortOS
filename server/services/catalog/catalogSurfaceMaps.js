@@ -212,14 +212,27 @@ function startLocalDepth(item, source) {
   const key = `${item.id}:${source.mediaKey}`;
   if (localRuns.has(key)) return localRuns.get(key);
   const run = queueLocalDepth(() => runLocalDepth(item, source))
-    .then((filename) => {
+    .then(({ filename, check }) => {
       catalogEvents.emit('primitive-changed', { ingredientId: item.id });
+      catalogEvents.emit('local-depth', {
+        ingredientId: item.id,
+        mediaKey: source.mediaKey,
+        status: 'completed',
+        filename,
+        check: check ? { ok: check.ok, reasons: check.reasons } : null,
+      });
       return { filename };
     })
     .catch((error) => {
       // Outside the request: report the failure to the person instead of crashing or dropping it.
       console.log(`⚠️ local depth map for ${item.id.slice(0, 12)} failed: ${error.message}`);
       emitErrorEvent(null, new ServerError(`Local depth map for ${item.name} failed: ${error.message}`, { status: 500, code: 'DEPTH_MAP_FAILED' }));
+      catalogEvents.emit('local-depth', {
+        ingredientId: item.id,
+        mediaKey: source.mediaKey,
+        status: 'failed',
+        error: error.message,
+      });
       return { error: error.message };
     })
     .finally(() => localRuns.delete(key));
@@ -247,7 +260,7 @@ async function runLocalDepth(item, source) {
       kind: 'reference', role: mapRole('depth'), library: { ...mapLibrary(source, 'depth', sourceInfo, check),
         ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }) },
     });
-    return saved.filename;
+    return { filename: saved.filename, check };
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
