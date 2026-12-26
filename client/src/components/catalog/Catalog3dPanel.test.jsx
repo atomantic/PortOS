@@ -53,23 +53,29 @@ beforeEach(() => {
 });
 
 describe('Catalog3dPanel', () => {
-  it.each([true, false])('binds the attached humanoid model to the active channel with stored metadata %s', async (hasMetadata) => {
+  it.each(['generated', 'legacy', 'metahuman'])('binds the attached %s model with its Cast framing and look', async (kind) => {
     const library = { active: 1, channels: [{ avatar: null }, { avatar: 'fallback.png', label: 'Scout' }] };
     fetchAvatarLibrary.mockResolvedValue(library);
     patchAvatarChannel.mockResolvedValue(library);
     const portraitCamera = { height: 0.42, target: [0, 1.6, 0] };
+    const portraitLook = { studio: false, iris: 'blue', brows: .8, light: .7, finish: 0 };
+    const humanoidAvatar = { avatarId: 'saved-avatar', portraitCamera, ...(kind === 'metahuman' && { backend: kind, portraitLook }) };
     const castAvatar = {
       mediaKey: 'cast-avatar.glb',
       kind: 'model',
       role: 'humanoid-avatar',
-      ...(hasMetadata && { library: { humanoidAvatar: { avatarId: 'saved-avatar', portraitCamera } } }),
+      ...(kind !== 'legacy' && { library: { humanoidAvatar } }),
     };
     await mountReady({ media: [...media, castAvatar], record: { id: 'cast', type: 'character' } });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Use in Voice Call' }));
     await waitFor(() => expect(patchAvatarChannel).toHaveBeenCalledWith(1, {
       renderer: 'rigged',
-      rig: { mediaKey: 'cast-avatar.glb', sourceAvatar: 'fallback.png', ...(hasMetadata && { camera: portraitCamera }) },
+      rig: {
+        mediaKey: 'cast-avatar.glb', sourceAvatar: 'fallback.png',
+        ...(kind === 'generated' && { camera: portraitCamera }),
+        ...(kind === 'metahuman' && { portraitCamera, portraitLook }),
+      },
     }, { silent: true }));
   });
 

@@ -103,7 +103,7 @@ export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled =
         {showModel && (
           <div className={`absolute inset-0 bg-radial from-port-border to-port-bg ${painted ? '' : 'invisible'}`}>
             <WebGLCanvasGuard errorFallback={null} onError={error => { setFailure(error.message); setPainted(false); }}>
-              <VoiceRigCanvas model={model} framing={rig.camera ?? rig.portraitCamera}
+              <VoiceRigCanvas model={model} framing={rig.camera ?? model.portrait?.camera ?? rig.portraitCamera} portraitLook={rig.portraitLook}
                 onReady={() => setPainted(true)} idleEnabled={idleEnabled} stage={stage} />
             </WebGLCanvasGuard>
           </div>

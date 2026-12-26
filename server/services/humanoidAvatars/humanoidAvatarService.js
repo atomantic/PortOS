@@ -12,6 +12,7 @@ import './mpfb2HumanoidGlb.js';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile as fsWriteFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -24,6 +25,7 @@ import {
   parseAvatarInstructions,
 } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { normalizeMetaHumanGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
+import { normalizePortraitLook } from '../../lib/humanoidAvatars/portraitLook.js';
 import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/avatarBackendRegistry.js';
 import { MHR_DOWNLOAD_DISABLED } from '../../lib/humanoidAvatars/mhrAssets.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../../lib/uploadLimits.js';
@@ -71,6 +73,14 @@ function withModelUrl(record) {
     build: presentBuild(record.build),
     modelUrl: getVoiceRigModelUrl({ humanoidAvatarId: record.id, revision: humanoidModelRevision(record) }),
   };
+}
+
+// The portrait is display metadata. Keep it out of the parametric geometry
+// spec, including when a Cast link normalizes that spec a second time.
+function withPortraitLook(record, spec, patch) {
+  const previous = record.spec?.portraitLook;
+  if (record.build?.backend !== 'metahuman' || (!previous && !patch)) return spec;
+  return { ...spec, portraitLook: normalizePortraitLook({ ...previous, ...patch }) };
 }
 
 function geometrySpecFingerprint(spec) {
@@ -204,6 +214,7 @@ async function attachToCastLocked(
   }
   const glbPath = await getHumanoidAvatarGlbPath(id, { dataDir });
   const glbBuffer = await readFile(glbPath);
+  const nextSpec = withPortraitLook(existing, mergeAvatarSpec(existing.spec, { castIngredientId: targetCastId }));
   const media = await attachMediaFn({
     ingredientId: targetCastId,
     dataBase64: glbBuffer.toString('base64'),
@@ -220,11 +231,11 @@ async function attachToCastLocked(
         morphCount: existing.build?.morphCount ?? 19,
         voiceLipSyncReady: isHumanoidVoiceReady(existing.build),
         portraitCamera: existing.build?.portraitCamera || null,
+        ...(nextSpec.portraitLook && { portraitLook: nextSpec.portraitLook }),
       },
     },
   });
 
-  const nextSpec = mergeAvatarSpec(existing.spec, { castIngredientId: targetCastId });
   const updated = {
     ...existing,
     spec: nextSpec,
@@ -505,7 +516,7 @@ async function updateAvatarLocked(
 
   if (isMetaHuman && typeof instructions === 'string' && instructions.trim()) {
     throw new ServerError(
-      'Imported MetaHuman avatars cannot be reshaped by instructions. Re-export from Unreal Engine MetaHuman Creator and re-import, or update name and Cast link only.',
+      'Imported MetaHuman geometry cannot be reshaped by instructions. Edit the portrait settings here or re-export the model from MetaHuman Creator.',
       { status: 400, code: 'METAHUMAN_READ_ONLY_GEOMETRY' },
     );
   }
@@ -533,6 +544,10 @@ async function updateAvatarLocked(
   if (castIngredientId !== undefined) {
     nextSpec = mergeAvatarSpec(nextSpec, { castIngredientId });
   }
+  nextSpec = withPortraitLook(existing, nextSpec, spec?.portraitLook);
+  const lookChanged = isMetaHuman && !isDeepStrictEqual(
+    normalizePortraitLook(existing.spec.portraitLook), normalizePortraitLook(nextSpec.portraitLook),
+  );
 
   const prevRequested = existing.build?.requestedBackend || existing.build?.backend || 'auto';
   const chosenBackend = backend !== undefined && AVATAR_BACKENDS.includes(backend) ? backend : prevRequested;
@@ -541,7 +556,7 @@ async function updateAvatarLocked(
   const nextRecord = {
     ...existing,
     spec: nextSpec,
-    castMediaKey: nextSpec.castIngredientId === existing.spec.castIngredientId ? existing.castMediaKey : null,
+    castMediaKey: lookChanged || nextSpec.castIngredientId !== existing.spec.castIngredientId ? null : existing.castMediaKey,
     history,
     updatedAt: now,
   };
@@ -557,7 +572,7 @@ async function updateAvatarLocked(
     // Imported MetaHuman GLBs and metadata-only edits keep the existing GLB intact.
     await atomicWrite(recordPath, JSON.stringify(nextRecord, null, 2));
     record = withModelUrl(nextRecord);
-    if (nextSpec.name !== existing.spec.name) announceAvatarChange();
+    if (nextSpec.name !== existing.spec.name || lookChanged) announceAvatarChange();
   } else {
     // Never silently downgrade an existing MHR avatar to procedural on an offline edit.
     const allowFallback = existing.build?.backend !== 'mhr' && chosenBackend === 'auto';

@@ -3,6 +3,7 @@ import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { normalizePortraitLook } from '../../lib/humanoidAvatars/portraitLook.js';
 import { humanoidModelRevision, inspectVoiceRigGlb, isHumanoidVoiceReady, isRigCamera, isRigMediaKey, MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
 
 export async function requireVoiceRigAsset(mediaKey, { directory = PATHS.models } = {}) {
@@ -41,6 +42,7 @@ export async function describeHumanoidVoiceRig(id) {
       humanoidName: spec.name,
       revision: humanoidModelRevision(record),
       backend: build.backend,
+      ...(build.backend === 'metahuman' && spec.portraitLook && { portraitLook: normalizePortraitLook(spec.portraitLook) }),
       ...(isRigCamera(build.portraitCamera) && { portraitCamera: build.portraitCamera }),
     };
   } catch {

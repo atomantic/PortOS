@@ -12,7 +12,7 @@ import { Matrix4 } from 'three/src/math/Matrix4.js';
 import { Quaternion } from 'three/src/math/Quaternion.js';
 import { Vector3 } from 'three/src/math/Vector3.js';
 import { SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
-import { inspectVoiceRigGlb, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
+import { inspectVoiceRigGlb, isRigCamera, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { parseGlb, serializeGlb } from './glbContainer.js';
 import { METAHUMAN_LICENSE_LABEL, METAHUMAN_LICENSE_NOTICE } from './humanoidAvatarSpec.js';
 
@@ -330,12 +330,11 @@ function sceneMeshTransforms(doc) {
   const roots = doc.scenes?.[doc.scene ?? 0]?.nodes;
   if (!Array.isArray(roots)) return null;
   const meshes = new Map();
-  const visited = new Set();
+  const worlds = new Map();
   const pending = roots.map(index => ({ index, parent: null }));
   while (pending.length) {
     const { index, parent } = pending.pop();
-    if (!Number.isInteger(index) || visited.has(index)) continue;
-    visited.add(index);
+    if (!Number.isInteger(index) || worlds.has(index)) continue;
     const node = doc.nodes[index];
     if (!node) continue;
     const world = new Matrix4();
@@ -346,18 +345,112 @@ function sceneMeshTransforms(doc) {
       finiteTuple(node.scale, 3) ? new Vector3().fromArray(node.scale) : new Vector3(1, 1, 1),
     );
     if (parent) world.premultiply(parent);
-    if (Number.isInteger(node.mesh)) meshes.set(node.mesh, world);
+    worlds.set(index, world);
+    if (Number.isInteger(node.mesh)) meshes.set(node.mesh, { world, skin: node.skin });
     if (Array.isArray(node.children)) {
       for (const child of node.children) pending.push({ index: child, parent: world });
     }
   }
-  return meshes;
+  return { meshes, worlds };
 }
 
-function estimatePortraitCamera(doc, transforms, faceIndex) {
+// parseGlb already bounds each dense accessor, including interleaved data.
+// Read in place so inspecting a face never duplicates its vertex buffers.
+function skinAttribute(doc, bytes, index, type, allowed) {
+  const acc = Number.isInteger(index) ? doc.accessors[index] : null;
+  if (acc?.type !== type || !allowed.includes(acc.componentType)) return null;
+  const view = doc.bufferViews[acc.bufferView];
+  const offset = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const size = acc.componentType === GLTF_FLOAT ? 4 : acc.componentType === 5123 ? 2 : 1;
+  const stride = view.byteStride ?? size * (type === 'MAT4' ? 16 : type === 'VEC3' ? 3 : 4);
+  return {
+    count: acc.count,
+    read(row, column) {
+      const at = offset + row * stride + column * size;
+      if (size === 4) return bytes.getFloat32(at, true);
+      return size === 2 ? bytes.getUint16(at, true) : bytes.getUint8(at);
+    },
+  };
+}
+
+// glTF skins place vertices with jointWorld × inverseBind. Applying the mesh
+// transform again can shrink metre-space vertices to centimetres. Only the
+// four influences used by Three for that vertex contribute to its position.
+function skinnedFaceBounds(doc, bin, skinIndex, worlds, mesh) {
+  const skin = doc.skins?.[skinIndex];
+  if (!Array.isArray(skin?.joints) || !Array.isArray(mesh?.primitives)) return null;
+  const bytes = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const inverse = skinAttribute(doc, bytes, skin.inverseBindMatrices, 'MAT4', [GLTF_FLOAT]);
+  if (skin.inverseBindMatrices !== undefined && (!inverse || inverse.count < skin.joints.length)) return null;
+  const palette = new Map();
+  function matrixFor(id) {
+    const world = worlds.get(skin.joints[id]);
+    if (!world || !inverse) return world;
+    if (!palette.has(id)) {
+      const transform = new Matrix4();
+      for (let j = 0; j < 16; j++) transform.elements[j] = inverse.read(id, j);
+      palette.set(id, transform.premultiply(world));
+    }
+    return palette.get(id);
+  }
+
+  const bounds = new Box3();
+  const position = new Vector3();
+  const weighted = new Vector3();
+  const temp = new Vector3();
+  const visited = new Set();
+  let remaining = bin.byteLength;
+  for (const prim of mesh.primitives) {
+    const { POSITION, JOINTS_0, WEIGHTS_0 } = prim?.attributes ?? {};
+    const points = skinAttribute(doc, bytes, POSITION, 'VEC3', [GLTF_FLOAT]);
+    const joints = skinAttribute(doc, bytes, JOINTS_0, 'VEC4', [5121, 5123]);
+    const weights = skinAttribute(doc, bytes, WEIGHTS_0, 'VEC4', [5121, 5123, GLTF_FLOAT]);
+    if (!points || joints?.count !== points.count || weights?.count !== points.count) return null;
+    // Repeated material references and overlapping views cannot amplify work
+    // beyond one dense float position stream the size of the entire buffer.
+    const key = [POSITION, JOINTS_0, WEIGHTS_0].join(',');
+    if (visited.has(key)) continue;
+    visited.add(key);
+    remaining -= points.count * 12;
+    if (remaining < 0) return null;
+    for (let i = 0; i < points.count; i++) {
+      position.set(points.read(i, 0), points.read(i, 1), points.read(i, 2));
+      weighted.set(0, 0, 0);
+      let total = 0;
+      for (let j = 0; j < 4; j++) {
+        const weight = weights.read(i, j);
+        if (weight === 0) continue;
+        if (!Number.isFinite(weight) || weight < 0) return null;
+        const matrix = matrixFor(joints.read(i, j));
+        if (!matrix) return null;
+        weighted.addScaledVector(temp.copy(position).applyMatrix4(matrix), weight);
+        total += weight;
+      }
+      // Three gives a zero-sum vertex to its first joint. Otherwise dividing
+      // by the total also normalizes integer weights (255 or 65535).
+      if (total) weighted.divideScalar(total);
+      else {
+        const first = matrixFor(joints.read(i, 0));
+        if (!first) return null;
+        weighted.copy(position).applyMatrix4(first);
+      }
+      bounds.expandByPoint(weighted);
+    }
+  }
+  return bounds.isEmpty() ? null : bounds;
+}
+
+function estimatePortraitCamera(doc, bin, scene, faceIndex) {
+  // PortOS exports can put the strongest speech controls on the tongue.
+  // Preserve the builder's framing instead of cropping to that single mesh.
+  const { avatarSpecVersion, portraitCamera } = doc.asset.extras ?? {};
+  if (Number.isInteger(avatarSpecVersion) && avatarSpecVersion > 0 && isRigCamera(portraitCamera)) {
+    return { height: portraitCamera.height, target: portraitCamera.target };
+  }
   const bounds = new Box3();
   for (const [index, mesh] of doc.meshes.entries()) {
-    if (transforms && !transforms.has(index)) continue;
+    const instance = scene?.meshes.get(index);
+    if (scene && !instance) continue;
     if (faceIndex >= 0 && index !== faceIndex) continue;
     const local = new Box3();
     for (const prim of (Array.isArray(mesh?.primitives) ? mesh.primitives : [])) {
@@ -368,8 +461,11 @@ function estimatePortraitCamera(doc, transforms, faceIndex) {
         local.expandByPoint(new Vector3().fromArray(acc.max));
       }
     }
-    if (transforms) local.applyMatrix4(transforms.get(index));
-    bounds.union(local);
+    const skinned = index === faceIndex && Number.isInteger(instance?.skin)
+      ? skinnedFaceBounds(doc, bin, instance.skin, scene.worlds, mesh)
+      : null;
+    if (!skinned && instance) local.applyMatrix4(instance.world);
+    bounds.union(skinned ?? local);
   }
 
   const size = bounds.getSize(new Vector3());
@@ -415,9 +511,9 @@ function validateFacePrimitives(doc, primitives, expectedTargetCount) {
 export function normalizeMetaHumanGlb(inputBytes) {
   const { doc, bin } = parseGlb(inputBytes);
   const skeletonInfo = detectSkeleton(doc);
-  const transforms = sceneMeshTransforms(doc);
-  const faceInfo = detectFaceMorphs(doc, transforms);
-  const portraitCamera = estimatePortraitCamera(doc, transforms, faceInfo.meshIndex);
+  const scene = sceneMeshTransforms(doc);
+  const faceInfo = detectFaceMorphs(doc, scene?.meshes);
+  const portraitCamera = estimatePortraitCamera(doc, bin, scene, faceInfo.meshIndex);
   const warnings = [];
 
   if (skeletonInfo.skeleton === 'none') {

@@ -16,7 +16,7 @@
  */
 
 import { AVATAR_BACKENDS, isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
-import { isRigCamera } from '../voice/riggedAvatar.js';
+import { snapshotRigPortrait } from '../voice/riggedAvatar.js';
 import { normalizeLookAroundAngle } from './catalogLookAround.js';
 import { normalizeBuiltFrom, normalizeMapInfo, normalizeView } from './catalogSurfaceMaps.js';
 
@@ -66,9 +66,7 @@ function normalizeHumanoidAvatar(value) {
     ...(skeleton && { skeleton }),
     ...(Number.isSafeInteger(morphCount) && morphCount >= 0 && { morphCount }),
     ...(typeof voiceLipSyncReady === 'boolean' && { voiceLipSyncReady }),
-    ...(isRigCamera(portraitCamera) && {
-      portraitCamera: { height: portraitCamera.height, target: [...portraitCamera.target] },
-    }),
+    ...snapshotRigPortrait({ portraitCamera, portraitLook: backend === 'metahuman' ? value.portraitLook : undefined }),
   };
 }
 

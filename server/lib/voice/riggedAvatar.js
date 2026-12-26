@@ -5,6 +5,7 @@
  * The face must expose concrete OpenXR morph targets for the speech driver.
  */
 import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
+import { normalizePortraitLook } from '../humanoidAvatars/portraitLook.js';
 
 export const VOICE_AVATAR_RENDERERS = Object.freeze(['auto', 'still', 'rigged']);
 export const MAX_VOICE_RIG_BYTES = 128 * 1024 * 1024;
@@ -27,6 +28,16 @@ export const sameRigCamera = (a, b) => a === b || (!a && !b)
 
 const copyCamera = ({ height, target }) => ({ height, target: [...target] });
 
+// Cast attachments are snapshots. An explicit crop wins, then the renderer's
+// face fit, with the saved portraitCamera as a fallback.
+export function snapshotRigPortrait({ portraitCamera, portraitLook }) {
+  const hasLook = portraitLook && typeof portraitLook === 'object' && !Array.isArray(portraitLook);
+  return {
+    ...(isRigCamera(portraitCamera) && { portraitCamera: copyCamera(portraitCamera) }),
+    ...(hasLook && { portraitLook: normalizePortraitLook(portraitLook) }),
+  };
+}
+
 // Imported models can have all 19 target names padded with inert shapes.
 // Generated rigs predate the importer’s readiness flag and still undergo byte validation.
 export const isHumanoidVoiceReady = (build) => Boolean(build)
@@ -40,7 +51,7 @@ export function normalizeVoiceRig(value) {
   if (!value) return null;
   const { mediaKey, humanoidAvatarId } = value;
   if (mediaKey !== undefined ? (humanoidAvatarId !== undefined || !isRigMediaKey(mediaKey)) : !isHumanoidAvatarId(humanoidAvatarId)) return null;
-  const rig = mediaKey !== undefined ? { mediaKey } : { humanoidAvatarId };
+  const rig = mediaKey !== undefined ? { mediaKey, ...snapshotRigPortrait(value) } : { humanoidAvatarId };
   if (Object.hasOwn(value, 'sourceAvatar')) rig.sourceAvatar = value.sourceAvatar;
   if (isRigCamera(value.camera)) {
     rig.camera = copyCamera(value.camera);

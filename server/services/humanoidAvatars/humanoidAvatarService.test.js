@@ -195,6 +195,21 @@ describe('humanoidAvatarService', () => {
     const storedBytes = await readFile(glbPath);
     expect(inspectVoiceRigGlb(storedBytes).morphCount).toBe(13 + 19);
 
+    // Saving the defaults on an older record leaves its Cast copy current.
+    const defaults = await updateHumanoidAvatar(imported.avatar.id, { spec: { portraitLook: { studio: true } } }, { dataDir });
+    expect(defaults.avatar.castMediaKey).toBe('cast-mh-001.glb');
+    const portraitLook = { studio: false, brows: 1, iris: 'original', finish: 0, light: 0.75 };
+    const edited = await updateHumanoidAvatar(imported.avatar.id, { spec: { portraitLook } }, { dataDir });
+    expect(edited.avatar.modelUrl).toBe(imported.avatar.modelUrl);
+    expect(edited.avatar.build).toEqual(imported.avatar.build);
+    expect(edited.avatar.castMediaKey).toBeNull();
+    expect(attachMediaFn.mock.calls[0][0].library.humanoidAvatar).not.toHaveProperty('portraitLook');
+    attachMediaFn.mockResolvedValueOnce({ mediaKey: 'cast-mh-002.glb' });
+    await attachHumanoidAvatarToCast(imported.avatar.id, { dataDir, attachMediaFn });
+    expect(attachMediaFn.mock.calls[1][0].library.humanoidAvatar).toMatchObject({
+      portraitLook, portraitCamera: imported.avatar.build.portraitCamera,
+    });
+
     // Metadata update preserves the imported MetaHuman GLB
     const renamed = await updateHumanoidAvatar(
       imported.avatar.id,
@@ -202,14 +217,17 @@ describe('humanoidAvatarService', () => {
       { dataDir },
     );
     expect(renamed.avatar.spec.name).toBe('Nova Hero v2');
+    expect(renamed.avatar.spec.portraitLook).toEqual(portraitLook);
     expect(renamed.avatar.build.backend).toBe('metahuman');
-    expect(renamed.avatar.castMediaKey).toBe('cast-mh-001.glb');
+    expect(renamed.avatar.castMediaKey).toBe('cast-mh-002.glb');
     expect(await readFile(glbPath)).toEqual(storedBytes);
 
     const relinked = await updateHumanoidAvatar(imported.avatar.id, { spec: { castIngredientId: 'cast-alternate' } }, { dataDir });
     expect(relinked.avatar.castMediaKey).toBeNull();
     expect(relinked.avatar.modelUrl).toBe(renamed.avatar.modelUrl);
-    expect(attachMediaFn).toHaveBeenCalledTimes(1);
+    expect(attachMediaFn).toHaveBeenCalledTimes(2);
+    await attachHumanoidAvatarToCast(imported.avatar.id, { dataDir, attachMediaFn });
+    expect((await getHumanoidAvatar(imported.avatar.id, { dataDir })).spec.portraitLook).toEqual(portraitLook);
 
     // Procedural reshape instructions are rejected for MetaHumans
     await expect(

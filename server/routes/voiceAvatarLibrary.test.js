@@ -17,17 +17,19 @@ vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn(), emitToOperatorsOn: vi.fn() }));
 
 const { default: router } = await import('./voiceAvatar.js');
+const { default: humanoidRouter } = await import('./humanoidAvatars.js');
 const { getActiveAvatarFilename, loadAvatarPortrait, normalizeChannels } = await import('../services/voice/avatarLibrary.js');
 const { AVATAR_CHANNEL_LABEL_MAX } = await import('../lib/voice/channels.js');
 const { emitToOperators } = await import('../services/socketIo.js');
 const { getSettings } = await import('../services/settings.js');
-const { createHumanoidAvatar, deleteHumanoidAvatar, updateHumanoidAvatar } = await import('../services/humanoidAvatars/humanoidAvatarService.js');
+const { createHumanoidAvatar, deleteHumanoidAvatar, importMetaHumanAvatar, updateHumanoidAvatar } = await import('../services/humanoidAvatars/humanoidAvatarService.js');
 
 const base = '/api/voice/avatar';
 const app = express();
 app.use(express.json());
 app.use(defaultRequestBody);
 app.use(base, router);
+app.use('/api/humanoid-avatars', humanoidRouter);
 app.use(errorMiddleware);
 afterAll(cleanupTempDataRoots);
 
@@ -256,6 +258,50 @@ it('keeps custom framing relative to the head through a taller rebuild, full cha
   }
   expect((await assign(rig)).status).toBe(200);
   expect(await stored()).toEqual(rig);
+});
+
+it('refreshes a MetaHuman look in the call without storing it on the channel or changing the GLB revision', async () => {
+  const model = buildProceduralHumanoidGlb({});
+  const { avatar } = await importMetaHumanAvatar({
+    filename: 'fixture.glb', dataBase64: Buffer.from(model.glb).toString('base64'),
+  });
+  const rig = { humanoidAvatarId: avatar.id, sourceAvatar: null };
+  const assigned = await request(app).patch(base + '/channels/0').send({ renderer: 'rigged', rig });
+  expect(assigned.status).toBe(200);
+  expect(assigned.body.channels[0].rig).not.toHaveProperty('portraitLook');
+  // This export has separate tongue and lip meshes. Frame the whole face.
+  expect(assigned.body.channels[0].rig.portraitCamera).toEqual(model.portraitCamera);
+
+  const edit = portraitLook => request(app).patch(`/api/humanoid-avatars/${avatar.id}`).send({ spec: { portraitLook } });
+  for (const invalid of [{ studio: 'false' }, { iris: 'red' }, { brows: -1 }, { finish: 1.1 }, { light: null }]) {
+    expect((await edit(invalid)).status).toBe(400);
+  }
+  vi.clearAllMocks();
+  const saved = await edit({ iris: 'green', brows: 0, extra: 'ignored' });
+  const look = { studio: true, iris: 'green', brows: 0, finish: .5, light: .5 };
+  expect(saved.status).toBe(200);
+  expect(saved.body.avatar.spec.portraitLook).toEqual(look);
+  expect(emitToOperators).toHaveBeenCalledWith('voice:avatar:library:changed');
+
+  // A second channel wears the independent Cast copy of this same build.
+  const snapshot = { mediaKey: 'cast-snapshot.glb', sourceAvatar: null, portraitCamera: model.portraitCamera, portraitLook: look };
+  await mkdir(PATHS.models, { recursive: true });
+  await writeFile(join(PATHS.models, snapshot.mediaKey), model.glb);
+  const cast = await request(app).patch(base + '/channels/1').send({ renderer: 'rigged', rig: snapshot });
+  expect(cast.status).toBe(200);
+  expect(cast.body.channels[1].rig).toEqual(snapshot);
+  const { channels } = (await request(app).get(base + '/library')).body;
+  expect(channels[0].rig.portraitLook).toEqual(look);
+  expect(getVoiceRigModelUrl(channels[0].rig)).toBe(avatar.modelUrl);
+
+  // A library open before the last edit must not pin the previous look.
+  expect((await edit({ studio: false, light: 1 })).status).toBe(200);
+  const echoed = await request(app).put(base + '/channels').send({ channels });
+  expect(echoed.status).toBe(200);
+  expect(echoed.body.channels[0].rig.portraitLook).toEqual({ ...look, studio: false, light: 1 });
+  expect(echoed.body.channels[1].rig).toEqual(snapshot);
+  expect((await getSettings()).voiceAvatarChannels.channels[0].rig).toEqual(rig);
+  expect((await getSettings()).voiceAvatarChannels.channels[1].rig).toEqual(snapshot);
 });
 
 it('rejects padded partial MetaHuman controls and derives the portrait from the current MPFB2 build', async () => {
