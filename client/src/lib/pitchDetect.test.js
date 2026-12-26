@@ -169,6 +169,149 @@ describe('detectFrequency', () => {
   });
 });
 
+// Reference direct O(N * maxLag) NSDF implementation matching the original
+// detectFrequency algorithm, used to verify numerical parity of the FFT path.
+const detectFrequencyDirect = (frame, opts = {}) => {
+  const {
+    sampleRate = 44100,
+    minHz = 55,
+    maxHz = 1600,
+    rmsFloor = 0.01,
+    clarityFloor = 0.5,
+  } = opts;
+  const size = frame?.length || 0;
+  if (size < 2) return null;
+
+  let rms = 0;
+  for (let i = 0; i < size; i++) rms += frame[i] * frame[i];
+  rms = Math.sqrt(rms / size);
+  if (rms < rmsFloor) return null;
+
+  const maxLag = Math.min(size - 1, Math.floor(sampleRate / minHz));
+  const minLag = Math.max(1, Math.floor(sampleRate / maxHz));
+  if (maxLag <= minLag) return null;
+
+  const nsdf = new Float64Array(maxLag + 1);
+  for (let tau = minLag; tau <= maxLag; tau++) {
+    let acf = 0;
+    let denom = 0;
+    for (let j = 0; j + tau < size; j++) {
+      acf += frame[j] * frame[j + tau];
+      denom += frame[j] * frame[j] + frame[j + tau] * frame[j + tau];
+    }
+    nsdf[tau] = denom > 0 ? (2 * acf) / denom : 0;
+  }
+
+  const peaks = [];
+  let tau = minLag;
+  while (tau <= maxLag && nsdf[tau] > 0) tau++;
+  while (tau <= maxLag) {
+    if (nsdf[tau] > 0) {
+      let best = tau;
+      while (tau <= maxLag && nsdf[tau] > 0) {
+        if (nsdf[tau] > nsdf[best]) best = tau;
+        tau++;
+      }
+      peaks.push(best);
+    } else {
+      tau++;
+    }
+  }
+  if (!peaks.length) return null;
+
+  let globalMax = 0;
+  for (const p of peaks) if (nsdf[p] > globalMax) globalMax = nsdf[p];
+  if (globalMax < clarityFloor) return null;
+
+  const chosen = peaks.find((p) => nsdf[p] >= 0.9 * globalMax);
+  if (chosen == null) return null;
+
+  const x0 = chosen > 0 ? nsdf[chosen - 1] : nsdf[chosen];
+  const x1 = nsdf[chosen];
+  const x2 = chosen < maxLag ? nsdf[chosen + 1] : nsdf[chosen];
+  const curve = x0 - 2 * x1 + x2;
+  const shift = curve !== 0 ? (0.5 * (x0 - x2)) / curve : 0;
+  const period = chosen + shift;
+  if (period <= 0) return null;
+
+  return { hz: sampleRate / period, clarity: globalMax };
+};
+
+const harmonicTone = (hz, { sampleRate = SAMPLE_RATE, length = 2048, amplitude = 0.4 } = {}) => {
+  const buf = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    const t = i / sampleRate;
+    buf[i] = amplitude * (
+      Math.sin(2 * Math.PI * hz * t)
+      + 0.55 * Math.sin(2 * Math.PI * 2 * hz * t + 0.3)
+      + 0.3 * Math.sin(2 * Math.PI * 3 * hz * t + 0.7)
+      + 0.15 * Math.sin(2 * Math.PI * 4 * hz * t + 1.1)
+    );
+  }
+  return buf;
+};
+
+describe('detectFrequency — FFT NSDF parity with direct NSDF', () => {
+  it('matches direct NSDF on vocal sines across sample rates', () => {
+    for (const sampleRate of [44100, 48000]) {
+      for (const hz of [82.41, 130.81, 220, 329.63, 440, 880, 1174.66]) {
+        const frame = sine(hz, { sampleRate, length: 2048 });
+        const opts = { sampleRate, minHz: 70, maxHz: 1400 };
+        const actual = detectFrequency(frame, opts);
+        const expected = detectFrequencyDirect(frame, opts);
+        expect(actual).not.toBeNull();
+        expect(expected).not.toBeNull();
+        expect(actual.hz).toBeCloseTo(expected.hz, 8);
+        expect(actual.clarity).toBeCloseTo(expected.clarity, 8);
+      }
+    }
+  });
+
+  it('matches direct NSDF on harmonic-rich vocal tones', () => {
+    for (const hz of [110, 196, 261.63, 392, 523.25]) {
+      const frame = harmonicTone(hz, { sampleRate: 48000, length: 2048 });
+      const opts = { sampleRate: 48000, minHz: 55, maxHz: 1600 };
+      const actual = detectFrequency(frame, opts);
+      const expected = detectFrequencyDirect(frame, opts);
+      expect(actual).not.toBeNull();
+      expect(expected).not.toBeNull();
+      expect(actual.hz).toBeCloseTo(expected.hz, 8);
+      expect(actual.clarity).toBeCloseTo(expected.clarity, 8);
+    }
+  });
+
+  it('matches direct NSDF on non-power-of-two and changing frame lengths', () => {
+    // Sequence intentionally grows and shrinks to exercise reusable scratch buffers.
+    const cases = [
+      { length: 3000, hz: 146.83, sampleRate: 48000 },
+      { length: 1500, hz: 293.66, sampleRate: 44100 },
+      { length: 4096, hz: 98.0, sampleRate: 48000 },
+      { length: 1000, hz: 440, sampleRate: 44100 },
+      { length: 2345, hz: 220, sampleRate: 48000 },
+    ];
+    for (const { length, hz, sampleRate } of cases) {
+      const frame = harmonicTone(hz, { sampleRate, length });
+      const opts = { sampleRate, minHz: 55, maxHz: 1600 };
+      const actual = detectFrequency(frame, opts);
+      const expected = detectFrequencyDirect(frame, opts);
+      expect(actual).not.toBeNull();
+      expect(expected).not.toBeNull();
+      expect(actual.hz).toBeCloseTo(expected.hz, 8);
+      expect(actual.clarity).toBeCloseTo(expected.clarity, 8);
+    }
+  });
+
+  it('matches direct NSDF on silence, quiet frames, and white noise', () => {
+    const silent = new Float32Array(2048);
+    const quiet = sine(440, { length: 2048, amplitude: 0.005 });
+    const noisy = noise({ length: 2048, amplitude: 0.5, seed: 54321 });
+    for (const frame of [silent, quiet, noisy]) {
+      const opts = { sampleRate: 48000, minHz: 55, maxHz: 1600 };
+      expect(detectFrequency(frame, opts)).toEqual(detectFrequencyDirect(frame, opts));
+    }
+  });
+});
+
 describe('createPitchTracker', () => {
   // Minimal fake AnalyserNode: fills the frame with a fixed sine each pull.
   const fakeAnalyser = (hz) => ({

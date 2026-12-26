@@ -100,7 +100,7 @@ describe('ImageGen submit gate', () => {
 
   it.each([
     { name: 'the backend probe is pending', arrange: () => state.getImageGenStatus.mockImplementation(() => new Promise(() => {})), reason: /Checking the image backend/ },
-    { name: 'the backend is disconnected', arrange: () => state.getImageGenStatus.mockImplementation(disconnected) },
+    { name: 'the backend is disconnected', arrange: () => state.getImageGenStatus.mockImplementation(disconnected), reason: /Backend offline/ },
     { name: 'an edit model lacks a source image', arrange: selectEditModel, reason: /needs a source image/ },
     { name: 'a cloud backend wants a prompt', arrange: () => { state.settings = cloud('codex'); }, text: '', reason: /needs a prompt/ },
     { name: 'the saved Runway model is unavailable', arrange: () => { state.settings = cloud('runway', { model: 'gen4_image_turbo' }); }, reason: /available Runway model/ },

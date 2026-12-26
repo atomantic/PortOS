@@ -38,6 +38,7 @@
  */
 
 import { ServerError } from '../errorHandler.js';
+import { GEMMA3_ENCODER_CHOICES } from './ltx23TextEncoderCatalog.js';
 import { APACHE_2, GEMMA_TERMS } from './videoDisclosure.js';
 import { STOCK_TEXT_ENCODER_ID, isStockTextEncoder } from './videoRequestDefaults.js';
 
@@ -63,6 +64,47 @@ const STOCK_LTX25 = Object.freeze({
 
 // Substitutable conditioners, keyed by the runtime whose loader can consume them; absent = no picker.
 const TEXT_ENCODERS_BY_RUNTIME = Object.freeze({
+  ltx2: Object.freeze([
+    Object.freeze({
+      id: STOCK_TEXT_ENCODER_ID,
+      label: 'Default — shared Gemma 3 12B',
+      description: 'Uses the configured shared LTX text encoder. Override for this render without changing that default.',
+      builtIn: true,
+    }),
+    ...GEMMA3_ENCODER_CHOICES.map(entry => Object.freeze({
+      ...entry,
+      description: 'Uses this pinned Gemma 3 checkpoint with the original LTX-2.3 connector.',
+      verified: true,
+      sharedSnapshot: true,
+      disclosure: Object.freeze({
+        modelCardUrl: `https://huggingface.co/${entry.repo}`,
+        weightsLicense: GEMMA_TERMS,
+        reviewedAt: '2026-12-25',
+      }),
+    })),
+    Object.freeze({
+      id: 'gemma3-qat-abliterated-4bit',
+      label: 'Gemma 3 12B QAT 4-bit (abliterated, experimental)',
+      description: 'Text-only MLX Gemma 3 alternative with the original LTX-2.3 connector. Native render tested; no prompt-following or output-quality gain has been established.',
+      verified: false,
+      nativeRenderTested: true,
+      sharedSnapshot: true,
+      repo: 'mlx-community/gemma-3-12b-it-qat-abliterated-lm-4bit',
+      revision: 'c4b17f2792bc4782a7365f0c33f13013281bd22e',
+      files: Object.freeze([
+        'chat_template.jinja', 'config.json', 'generation_config.json',
+        'model-00001-of-00002.safetensors', 'model-00002-of-00002.safetensors',
+        'model.safetensors.index.json', 'special_tokens_map.json',
+        'tokenizer.json', 'tokenizer_config.json',
+      ]),
+      sizeBytes: 7391159440,
+      disclosure: Object.freeze({
+        modelCardUrl: 'https://huggingface.co/mlx-community/gemma-3-12b-it-qat-abliterated-lm-4bit',
+        weightsLicense: GEMMA_TERMS,
+        reviewedAt: '2026-12-25',
+      }),
+    }),
+  ]),
   minimax_h3: Object.freeze([
     STOCK_MINIMAX_H3,
     Object.freeze({

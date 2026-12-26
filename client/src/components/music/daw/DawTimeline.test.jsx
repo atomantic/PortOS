@@ -318,3 +318,130 @@ describe('DawTimeline automation overlay and manual override', () => {
     expect(current.lanes[0].automation.muted).toBeUndefined();
   });
 });
+
+describe('DawTimeline range drag caching and scroll handling', () => {
+  const makeLane = (id, name) => ({
+    id, name, kind: 'audio', gainDb: 0, pan: 0, muted: false, solo: false,
+    eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [],
+  });
+
+  it('caches lane bounds and track offset in beginRange so pointermove makes zero querySelectorAll or getBoundingClientRect calls', () => {
+    const onTimeSelection = vi.fn();
+    const session = baseSession({
+      lanes: [makeLane('lane-1', 'Drums'), makeLane('lane-2', 'Bass')],
+    });
+    const { container } = render(
+      <DawTimeline
+        session={session}
+        seconds={16}
+        sources={{}}
+        engine={{ position: () => 0, lanePeak: () => 0 }}
+        playing={false}
+        positionRevision={0}
+        pxPerSec={40}
+        snap="bar"
+        selection={null}
+        onSelect={vi.fn()}
+        onEdit={vi.fn()}
+        onSeek={vi.fn()}
+        onTimeSelection={onTimeSelection}
+      />,
+    );
+
+    const timeline = container.querySelector('[data-daw-timeline]');
+    const laneEls = [...container.querySelectorAll('[data-daw-lane-id]')];
+    const trackEls = [...container.querySelectorAll('[data-daw-range-track]')];
+
+    const laneRectSpies = [
+      vi.fn(() => ({ left: 0, top: 0, right: 840, bottom: 80, width: 840, height: 80 })),
+      vi.fn(() => ({ left: 0, top: 80, right: 840, bottom: 160, width: 840, height: 80 })),
+    ];
+    laneEls[0].getBoundingClientRect = laneRectSpies[0];
+    laneEls[1].getBoundingClientRect = laneRectSpies[1];
+
+    const trackRectSpy = vi.fn(() => ({ left: 200, top: 0, right: 840, bottom: 80, width: 640, height: 80 }));
+    trackEls[0].getBoundingClientRect = trackRectSpy;
+
+    const querySpy = vi.spyOn(timeline, 'querySelectorAll');
+
+    // pointerDown caches lane rects and track left once.
+    fireEvent.pointerDown(trackEls[0], { button: 0, pointerId: 1, clientX: 200, clientY: 20 });
+    expect(querySpy).toHaveBeenCalledTimes(1);
+    expect(trackRectSpy).toHaveBeenCalledTimes(1);
+    expect(laneRectSpies[0]).toHaveBeenCalledTimes(1);
+    expect(laneRectSpies[1]).toHaveBeenCalledTimes(1);
+
+    querySpy.mockClear();
+    trackRectSpy.mockClear();
+    laneRectSpies[0].mockClear();
+    laneRectSpies[1].mockClear();
+
+    // Multiple pointermove frames across bars and lanes must perform zero DOM queries or rect reads.
+    fireEvent.pointerMove(timeline, { pointerId: 1, clientX: 280, clientY: 20 });
+    fireEvent.pointerMove(timeline, { pointerId: 1, clientX: 285, clientY: 20 }); // same snapped bar
+    fireEvent.pointerMove(timeline, { pointerId: 1, clientX: 360, clientY: 120 }); // spans both lanes
+    expect(querySpy).not.toHaveBeenCalled();
+    expect(trackRectSpy).not.toHaveBeenCalled();
+    expect(laneRectSpies[0]).not.toHaveBeenCalled();
+    expect(laneRectSpies[1]).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('[data-time-selection]')).toHaveLength(2);
+
+    fireEvent.pointerUp(timeline, { pointerId: 1, clientX: 360, clientY: 120 });
+    expect(querySpy).not.toHaveBeenCalled();
+    expect(trackRectSpy).not.toHaveBeenCalled();
+    expect(onTimeSelection).toHaveBeenCalledWith({
+      laneIds: ['lane-1', 'lane-2'],
+      startSec: 0,
+      endSec: 4,
+    });
+  });
+
+  it('accounts for container scrollLeft and scrollTop changes during a range drag', () => {
+    const onTimeSelection = vi.fn();
+    const session = baseSession({
+      lanes: [makeLane('lane-1', 'Drums'), makeLane('lane-2', 'Bass')],
+    });
+    const { container } = render(
+      <DawTimeline
+        session={session}
+        seconds={16}
+        sources={{}}
+        engine={{ position: () => 0, lanePeak: () => 0 }}
+        playing={false}
+        positionRevision={0}
+        pxPerSec={40}
+        snap="bar"
+        selection={null}
+        onSelect={vi.fn()}
+        onEdit={vi.fn()}
+        onSeek={vi.fn()}
+        onTimeSelection={onTimeSelection}
+      />,
+    );
+
+    const timeline = container.querySelector('[data-daw-timeline]');
+    const laneEls = [...container.querySelectorAll('[data-daw-lane-id]')];
+    const trackEl = container.querySelector('[data-daw-range-track]');
+
+    laneEls[0].getBoundingClientRect = () => ({ left: 0, top: 0, right: 840, bottom: 80, width: 840, height: 80 });
+    laneEls[1].getBoundingClientRect = () => ({ left: 0, top: 80, right: 840, bottom: 160, width: 840, height: 80 });
+    trackEl.getBoundingClientRect = () => ({ left: 200, top: 0, right: 840, bottom: 80, width: 640, height: 80 });
+
+    // Start at x = 200 (0 s) in lane-1 with scrollLeft = 0, scrollTop = 0.
+    fireEvent.pointerDown(trackEl, { button: 0, pointerId: 2, clientX: 200, clientY: 20 });
+
+    // Scroll timeline right by 80 px (+2 s) and down by 80 px (so clientY = 20 now hits lane-2).
+    timeline.scrollLeft = 80;
+    timeline.scrollTop = 80;
+
+    // Pointer at clientX = 280 (+80 px from start + 80 px scroll = 160 px = 4 s), clientY = 20 (+80 px scroll = 100 -> lane-2).
+    fireEvent.pointerMove(timeline, { pointerId: 2, clientX: 280, clientY: 20 });
+    fireEvent.pointerUp(timeline, { pointerId: 2, clientX: 280, clientY: 20 });
+
+    expect(onTimeSelection).toHaveBeenCalledWith({
+      laneIds: ['lane-1', 'lane-2'],
+      startSec: 0,
+      endSec: 4,
+    });
+  });
+});

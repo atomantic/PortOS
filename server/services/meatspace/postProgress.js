@@ -39,9 +39,119 @@ import {
   deriveTaskAccuracy,
   deriveTaskCompletion,
   deriveTaskAvgResponseMs,
-  trainingEntryTask,
   skillEvidenceSessions,
 } from './postSkillEvidence.js';
+
+// Request-scoped index cache keyed by the ephemeral `history` object returned
+// by `loadPostHistory()` (or passed directly by callers) and then by `timezone`.
+// Using a WeakMap keeps the index strictly ephemeral — once the request's
+// `history` object is unreachable, the index is GC'd, preserving the stateless
+// read-time timezone re-keying invariant in `postSessionHistory.js`.
+const preparedHistoryCache = new WeakMap();
+
+function sessionTimestampMs(session) {
+  const raw = session?.completedAt || session?.startedAt || session?.timestamp;
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function buildPreparedHistoryIndex(history, timezone) {
+  const scoredSessions = Array.isArray(history?.sessions) ? history.sessions : [];
+  const training = Array.isArray(history?.training) ? history.training : [];
+  const evidenceSessions = skillEvidenceSessions(scoredSessions, training);
+
+  const annotated = new Array(evidenceSessions.length);
+  const sessionDayKeys = new Array(scoredSessions.length);
+  const trainingDayKeys = new Array(training.length);
+  const trainingTasks = new Array(training.length);
+
+  for (let i = 0; i < evidenceSessions.length; i += 1) {
+    const session = evidenceSessions[i];
+    const dayKey = recordDayKey(session, timezone);
+    if (i < scoredSessions.length) {
+      sessionDayKeys[i] = dayKey;
+    } else {
+      const trainingIndex = i - scoredSessions.length;
+      const entry = training[trainingIndex];
+      // Preserve exact recordDayKey semantics if a synthetic training entry
+      // carries `startedAt`/`completedAt` in addition to `timestamp`.
+      trainingDayKeys[trainingIndex] = (entry?.startedAt != null || entry?.completedAt != null)
+        ? recordDayKey(entry, timezone)
+        : dayKey;
+      trainingTasks[trainingIndex] = session.tasks?.[0];
+    }
+    annotated[i] = {
+      session,
+      index: i,
+      dayKey,
+      day: dayKey || '',
+      ts: sessionTimestampMs(session),
+    };
+  }
+
+  annotated.sort((a, b) => {
+    if (a.day !== b.day) return a.day.localeCompare(b.day);
+    if (a.ts != null && b.ts != null && a.ts !== b.ts) return a.ts - b.ts;
+    return a.index - b.index;
+  });
+
+  const tasksByType = new Map();
+  for (let i = 0; i < annotated.length; i += 1) {
+    const { session, dayKey } = annotated[i];
+    const tasks = session.tasks;
+    if (!tasks?.length) continue;
+    for (let j = 0; j < tasks.length; j += 1) {
+      const task = tasks[j];
+      const type = task?.type;
+      if (!type) continue;
+      let bucket = tasksByType.get(type);
+      if (!bucket) {
+        bucket = [];
+        tasksByType.set(type, bucket);
+      }
+      bucket.push({ task, dayKey });
+    }
+  }
+
+  return {
+    sessionsRef: scoredSessions,
+    trainingRef: training,
+    sessionsLength: scoredSessions.length,
+    trainingLength: training.length,
+    sessionDayKeys,
+    trainingDayKeys,
+    trainingTasks,
+    tasksByType,
+  };
+}
+
+function getPreparedHistoryIndex(history, timezone) {
+  const tzKey = timezone ?? '';
+  const scoredSessions = Array.isArray(history?.sessions) ? history.sessions : [];
+  const training = Array.isArray(history?.training) ? history.training : [];
+  if (history && typeof history === 'object') {
+    let byTimezone = preparedHistoryCache.get(history);
+    if (!byTimezone) {
+      byTimezone = new Map();
+      preparedHistoryCache.set(history, byTimezone);
+    }
+    const cached = byTimezone.get(tzKey);
+    if (
+      cached
+      && cached.sessionsRef === scoredSessions
+      && cached.trainingRef === training
+      && cached.sessionsLength === scoredSessions.length
+      && cached.trainingLength === training.length
+    ) {
+      return cached;
+    }
+    const index = buildPreparedHistoryIndex(history, timezone);
+    byTimezone.set(tzKey, index);
+    return index;
+  }
+  return buildPreparedHistoryIndex(history, timezone);
+}
 
 // A maintenance-review rep must reach at least this fraction of its questions to
 // count as a genuine re-verification (mirrors COGNITIVE_MASTERY_DEFAULTS
@@ -70,23 +180,19 @@ function benchmarkTaskDomain(task) {
  * representation changes, units, and multi-step transforms rather than larger
  * operands, so retention can schedule a targeted rep at the earned level.
  */
-export async function getAppliedNumeracyProgress(history) {
-  const { sessions: scoredSessions, training } = history
-    ? { sessions: history.sessions ?? [], training: history.training ?? [] }
-    : await loadPostHistory();
-  const sessions = skillEvidenceSessions(scoredSessions, training);
+export async function getAppliedNumeracyProgress(history, { timezone: providedTimezone } = {}) {
+  const postHistory = history ?? await loadPostHistory();
+  const timezone = providedTimezone || await getUserTimezone();
+  const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
   const buckets = Object.fromEntries(APPLIED_NUMERACY_DIFFICULTIES.map(level => [level, { samples: 0, accuracy: 0, completion: 0 }]));
-  for (const session of sessions) {
-    for (const task of session.tasks || []) {
-      if (task.type !== APPLIED_NUMERACY_DRILL_TYPE) continue;
-      const level = APPLIED_NUMERACY_DIFFICULTIES.includes(task.config?.difficulty) ? task.config.difficulty : 1;
-      const accuracy = deriveTaskAccuracy(task);
-      const completion = deriveTaskCompletion(task);
-      if (accuracy == null) continue;
-      buckets[level].samples += 1;
-      buckets[level].accuracy += accuracy;
-      buckets[level].completion += completion ?? 1;
-    }
+  for (const { task } of tasksByType.get(APPLIED_NUMERACY_DRILL_TYPE) || []) {
+    const level = APPLIED_NUMERACY_DIFFICULTIES.includes(task.config?.difficulty) ? task.config.difficulty : 1;
+    const accuracy = deriveTaskAccuracy(task);
+    const completion = deriveTaskCompletion(task);
+    if (accuracy == null) continue;
+    buckets[level].samples += 1;
+    buckets[level].accuracy += accuracy;
+    buckets[level].completion += completion ?? 1;
   }
   const levels = APPLIED_NUMERACY_DIFFICULTIES.map((level) => {
     const bucket = buckets[level];
@@ -143,14 +249,16 @@ function isRungEligibleForReview(rung, prog) {
  */
 export async function getMasteredSkills(history) {
   const postHistory = history ?? await loadPostHistory();
+  const timezone = await getUserTimezone();
+  const options = { timezone };
   const skills = [];
 
   const [mul, powers, mathLadders, cog, numeracy] = await Promise.all([
-    getMultiplicationProgress(postHistory),
-    getPowersProgress(postHistory),
-    getMathLaddersProgress(postHistory),
-    getCognitiveProgress(postHistory),
-    getAppliedNumeracyProgress(postHistory),
+    getMultiplicationProgress(postHistory, options),
+    getPowersProgress(postHistory, options),
+    getMathLaddersProgress(postHistory, options),
+    getCognitiveProgress(postHistory, options),
+    getAppliedNumeracyProgress(postHistory, options),
   ]);
   for (const rung of mul.levels || []) {
     if (isRungEligibleForReview(rung, mul)) {
@@ -361,25 +469,38 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   const todayStr = todayInTimezone(timezone, atDate);
   const window = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 0;
 
-  const allSessions = postHistory.sessions;
-  const allTraining = postHistory.training;
+  const allSessions = postHistory.sessions ?? [];
+  const allTraining = postHistory.training ?? [];
+  const { sessionDayKeys, trainingDayKeys, trainingTasks } = getPreparedHistoryIndex(postHistory, timezone);
 
   // Unified streak is computed over ALL history, independent of the window.
-  const streak = computeUnifiedStreak(allSessions, allTraining, todayStr, timezone);
+  // Passing pre-derived `{ date }` keys without `timezone` avoids re-running
+  // Intl.DateTimeFormat over every record inside `computeUnifiedStreak`.
+  const streak = computeUnifiedStreak(
+    sessionDayKeys.map(date => ({ date })),
+    trainingDayKeys.map(date => ({ date })),
+    todayStr,
+  );
 
   const cutoffStr = window > 0 ? ymdShift(todayStr, -(window - 1)) : null;
-  const sessions = cutoffStr
-    ? allSessions.filter(s => {
-      const date = recordDayKey(s, timezone);
-      return date && date >= cutoffStr && date <= todayStr;
-    })
-    : allSessions;
-  const training = cutoffStr
-    ? allTraining.filter(e => {
-      const date = recordDayKey(e, timezone);
-      return date && date >= cutoffStr && date <= todayStr;
-    })
-    : allTraining;
+  const windowSessions = [];
+  let sessionMs = 0;
+  for (let i = 0; i < allSessions.length; i += 1) {
+    const s = allSessions[i];
+    const date = sessionDayKeys[i];
+    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    windowSessions.push({ session: s, date });
+    sessionMs += s.durationMs || 0;
+  }
+  const windowTraining = [];
+  let trainingMs = 0;
+  for (let i = 0; i < allTraining.length; i += 1) {
+    const e = allTraining[i];
+    const date = trainingDayKeys[i];
+    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    windowTraining.push({ entry: e, date, task: trainingTasks[i] });
+    trainingMs += e.totalMs || 0;
+  }
 
   // Per-day buckets for the headline trends, plus per-domain/per-drill series.
   const dayMap = new Map();      // date -> { scores, accs, resp, minutes, sessions, trainingEntries }
@@ -397,8 +518,9 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   const benchmarkDomainMap = new Map();
   let benchmarkExcludedCount = 0;
 
-  for (const s of allSessions) {
-    const date = recordDayKey(s, timezone);
+  for (let i = 0; i < allSessions.length; i += 1) {
+    const s = allSessions[i];
+    const date = sessionDayKeys[i];
     if (!date) continue;
     const compat = benchmarkCompatibility(s);
     if (compat === 'compatible') {
@@ -432,8 +554,7 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
     return d;
   };
 
-  for (const s of sessions) {
-    const date = recordDayKey(s, timezone);
+  for (const { session: s, date } of windowSessions) {
     if (!date) continue;
     const day = ensureDay(date);
     day.sessions += 1;
@@ -458,13 +579,11 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
 
   // Practice time (Morse / memory) folds into each day's minutes — a practice-
   // only day still shows time-in-training even with no scored session.
-  for (const e of training) {
-    const date = recordDayKey(e, timezone);
+  for (const { entry: e, date, task } of windowTraining) {
     if (!date) continue;
     const day = ensureDay(date);
     day.trainingEntries += 1;
     day.minutes += (e.totalMs || 0) / 60000;
-    const task = trainingEntryTask(e);
     const accuracy = deriveTaskAccuracy(task);
     const responseMs = deriveTaskAvgResponseMs(task);
     // Training updates skill/domain evidence, but it does not enter the scored
@@ -520,9 +639,10 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
       if (typeof domain !== 'string' || !domain || domain === 'undefined') return;
       exposureByDomain[domain] = (exposureByDomain[domain] || 0) + 1;
     };
-    for (const s of allSessions) {
+    for (let i = 0; i < allSessions.length; i += 1) {
+      const s = allSessions[i];
       if (benchmarkCompatibility(s) !== null) continue;
-      const date = recordDayKey(s, timezone);
+      const date = sessionDayKeys[i];
       if (!date || date < fromDate || date > toDate) continue;
       const sessionDomains = new Set();
       for (const task of s.tasks || []) {
@@ -530,17 +650,14 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
       }
       for (const domain of sessionDomains) recordExposure(domain);
     }
-    for (const e of allTraining) {
-      const date = recordDayKey(e, timezone);
+    for (let i = 0; i < allTraining.length; i += 1) {
+      const date = trainingDayKeys[i];
       if (!date || date < fromDate || date > toDate) continue;
-      const task = trainingEntryTask(e);
+      const task = trainingTasks[i];
       if (typeof task?.module === 'string' && task.module) recordExposure(task.module);
     }
     benchmarkTrainingExposure = { fromDate, toDate, byDomain: exposureByDomain };
   }
-
-  const sessionMs = sessions.reduce((sum, s) => sum + (s.durationMs || 0), 0);
-  const trainingMs = training.reduce((sum, e) => sum + (e.totalMs || 0), 0);
 
   // Mastery block: multiplication, powers, applied numeracy, and cognitive ladder
   // evidence plus per-item memory mastery/due. Sub-stores (memory, review
@@ -550,7 +667,7 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory, clockOptions),
     getPowersProgress(postHistory, clockOptions),
-    getAppliedNumeracyProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory, clockOptions),
     getMathLaddersProgress(postHistory, clockOptions),
     getCognitiveProgress(postHistory, clockOptions),
     // Null, not default rung, when the Morse store cannot be read; the rest of the page still loads.
@@ -605,8 +722,8 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
     },
     totals: {
       minutesTrained: Math.round((sessionMs + trainingMs) / 60000),
-      sessions: sessions.length,
-      practiceEntries: training.length,
+      sessions: windowSessions.length,
+      practiceEntries: windowTraining.length,
     },
     streak,
     mastery: {
@@ -648,29 +765,6 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   };
 }
 
-function sessionTimestampMs(session) {
-  const raw = session?.completedAt || session?.startedAt || session?.timestamp;
-  if (!raw) return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function sortSessionsChronologically(sessions, timezone) {
-  return sessions
-    .map((session, index) => ({
-      session,
-      index,
-      day: recordDayKey(session, timezone) || '',
-      ts: sessionTimestampMs(session),
-    }))
-    .sort((a, b) => {
-      if (a.day !== b.day) return a.day.localeCompare(b.day);
-      if (a.ts != null && b.ts != null && a.ts !== b.ts) return a.ts - b.ts;
-      return a.index - b.index;
-    })
-    .map(item => item.session);
-}
-
 /**
  * Aggregate multiplication performance per ladder level from scored history,
  * so the progressive ladder can decide whether each level has been *speed*
@@ -688,49 +782,44 @@ function sortSessionsChronologically(sessions, timezone) {
  */
 export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
   const atDate = resolveAtDate(now);
-  const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
-  const sessions = skillEvidenceSessions(scoredSessions, training);
+  const postHistory = history ?? await loadPostHistory();
   // Window off the user's local today (DST-safe day math) so the cutoff stays
   // consistent with the tz-correct session dates submitPostSession now stamps
   // (issue #2681) — a UTC-day cutoff would skew the window edge by the tz offset.
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
-  const orderedSessions = sortSessionsChronologically(sessions, timezone);
+  const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
 
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const session of orderedSessions) {
-    for (const task of session.tasks || []) {
-      if (task.type !== 'multiplication') continue;
-      const level = Number.isInteger(task.config?.level) ? task.config.level : null;
-      if (level == null) continue; // legacy maxDigits-only tasks carry no level
-      // All-time floor: any answered question at this level (regardless of the
-      // window) proves the user reached — and thus earned — this rung.
-      const anyAnswered = (task.questions || []).some(q => q?.answered != null);
-      if (anyAnswered && level > floorLevel) floorLevel = level;
-      // Mastery stats are windowed — skip out-of-window sessions for the buckets.
-      const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
-      const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
-      let taskSamples = 0;
-      let taskCorrect = 0;
-      for (const q of task.questions || []) {
-        if (q?.answered == null) continue;
-        bucket.samples += 1;
-        taskSamples += 1;
-        if (q.correct) {
-          bucket.correct += 1;
-          taskCorrect += 1;
-        }
-        // Clamp so one walked-away answer can't inflate avgResponseMs and block
-        // mastery (mirrors scoreDrill's per-question clamp).
-        bucket.totalResponseMs += Math.min(Math.max(0, q.responseMs || 0), MASTERY_DEFAULTS.responseMsCap);
+  for (const { task, dayKey: date } of tasksByType.get('multiplication') || []) {
+    const level = Number.isInteger(task.config?.level) ? task.config.level : null;
+    if (level == null) continue; // legacy maxDigits-only tasks carry no level
+    // All-time floor: any answered question at this level (regardless of the
+    // window) proves the user reached — and thus earned — this rung.
+    const anyAnswered = (task.questions || []).some(q => q?.answered != null);
+    if (anyAnswered && level > floorLevel) floorLevel = level;
+    // Mastery stats are windowed — skip out-of-window sessions for the buckets.
+    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
+    let taskSamples = 0;
+    let taskCorrect = 0;
+    for (const q of task.questions || []) {
+      if (q?.answered == null) continue;
+      bucket.samples += 1;
+      taskSamples += 1;
+      if (q.correct) {
+        bucket.correct += 1;
+        taskCorrect += 1;
       }
-      if (taskSamples > 0) {
-        bucket.runs.push({ order: runOrder++, samples: taskSamples, accuracy: taskCorrect / taskSamples });
-      }
+      // Clamp so one walked-away answer can't inflate avgResponseMs and block
+      // mastery (mirrors scoreDrill's per-question clamp).
+      bucket.totalResponseMs += Math.min(Math.max(0, q.responseMs || 0), MASTERY_DEFAULTS.responseMsCap);
+    }
+    if (taskSamples > 0) {
+      bucket.runs.push({ order: runOrder++, samples: taskSamples, accuracy: taskCorrect / taskSamples });
     }
   }
 
@@ -748,53 +837,48 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
 
 export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
   const atDate = resolveAtDate(now);
-  const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
-  const sessions = skillEvidenceSessions(scoredSessions, training);
+  const postHistory = history ?? await loadPostHistory();
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
-  const orderedSessions = sortSessionsChronologically(sessions, timezone);
+  const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const session of orderedSessions) {
-    for (const task of session.tasks || []) {
-      if (task.type !== 'powers') continue;
-      const level = Number.isInteger(task.config?.level) ? task.config.level : null;
-      if (level == null) continue;
-      const anyAnswered = (task.questions || []).some(question => question?.answered != null);
-      if (anyAnswered && level > floorLevel) floorLevel = level;
-      const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
-      const taskByLevel = {};
-      for (const question of task.questions || []) {
-        if (question?.answered == null) continue;
-        const match = typeof question.prompt === 'string' ? question.prompt.match(/^(\d+)\^(\d+)$/) : null;
-        const pair = match ? powersTechniqueForPair(Number(match[1]), Number(match[2])) : null;
-        // Progressive pools are cumulative for review, but mastery belongs to
-        // the technique that actually covered this question. Otherwise quick
-        // recall reps in a later-rung session could unlock that rung without
-        // the user ever answering one of its new pairs.
-        const sampleLevel = pair?.level ?? level;
-        const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
-        bucket.samples += 1;
-        if (question.correct) bucket.correct += 1;
-        bucket.totalResponseMs += Math.min(
-          Math.max(0, question.responseMs || 0),
-          POWERS_MASTERY_DEFAULTS.responseMsCap
-        );
-        const taskBucket = taskByLevel[sampleLevel] || (taskByLevel[sampleLevel] = { samples: 0, correct: 0 });
-        taskBucket.samples += 1;
-        if (question.correct) taskBucket.correct += 1;
-      }
-      const order = runOrder++;
-      for (const [sampleLevel, taskBucket] of Object.entries(taskByLevel)) {
-        byLevel[sampleLevel].runs.push({
-          order,
-          samples: taskBucket.samples,
-          accuracy: taskBucket.correct / taskBucket.samples,
-        });
-      }
+  for (const { task, dayKey: date } of tasksByType.get('powers') || []) {
+    const level = Number.isInteger(task.config?.level) ? task.config.level : null;
+    if (level == null) continue;
+    const anyAnswered = (task.questions || []).some(question => question?.answered != null);
+    if (anyAnswered && level > floorLevel) floorLevel = level;
+    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    const taskByLevel = {};
+    for (const question of task.questions || []) {
+      if (question?.answered == null) continue;
+      const match = typeof question.prompt === 'string' ? question.prompt.match(/^(\d+)\^(\d+)$/) : null;
+      const pair = match ? powersTechniqueForPair(Number(match[1]), Number(match[2])) : null;
+      // Progressive pools are cumulative for review, but mastery belongs to
+      // the technique that actually covered this question. Otherwise quick
+      // recall reps in a later-rung session could unlock that rung without
+      // the user ever answering one of its new pairs.
+      const sampleLevel = pair?.level ?? level;
+      const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
+      bucket.samples += 1;
+      if (question.correct) bucket.correct += 1;
+      bucket.totalResponseMs += Math.min(
+        Math.max(0, question.responseMs || 0),
+        POWERS_MASTERY_DEFAULTS.responseMsCap
+      );
+      const taskBucket = taskByLevel[sampleLevel] || (taskByLevel[sampleLevel] = { samples: 0, correct: 0 });
+      taskBucket.samples += 1;
+      if (question.correct) taskBucket.correct += 1;
+    }
+    const order = runOrder++;
+    for (const [sampleLevel, taskBucket] of Object.entries(taskByLevel)) {
+      byLevel[sampleLevel].runs.push({
+        order,
+        samples: taskBucket.samples,
+        accuracy: taskBucket.correct / taskBucket.samples,
+      });
     }
   }
   return {
@@ -841,52 +925,45 @@ export async function getPowersProgress(history, options) {
 export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
   if (!isMathLadderType(type)) return { stats: {}, floorLevel: 0 };
   const atDate = resolveAtDate(now);
-  const { sessions: scoredSessions, training } = history
-    ? { sessions: history.sessions ?? [], training: history.training ?? [] }
-    : await loadPostHistory();
-  const sessions = skillEvidenceSessions(scoredSessions, training);
+  const postHistory = history ?? await loadPostHistory();
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
-  const orderedSessions = sortSessionsChronologically(sessions, timezone);
+  const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
 
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const session of orderedSessions) {
-    for (const task of session.tasks || []) {
-      if (task.type !== type) continue;
-      const level = mathLadderLevelForConfig(type, task.config);
-      if (level == null) continue;
-      const acc = deriveTaskAccuracy(task);
-      const derivedComp = deriveTaskCompletion(task);
-      const comp = derivedComp == null ? 1 : derivedComp;
-      const reached = acc != null || ((task.totalCount ?? (task.questions?.length || 0)) > 0);
-      // Only progressive tasks stamped with an explicit integer level raise
-      // the earned floor; legacy unstamped runs still contribute to windowed
-      // stats without locking learners onto a higher rung.
-      const hasExplicitLevel = Number.isInteger(task.config?.level) && task.config.level === level;
-      if (reached && hasExplicitLevel && level > floorLevel) floorLevel = level;
-      const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
-      const bucket = byLevel[level] || (byLevel[level] = {
-        attempts: 0,
-        samples: 0,
-        incompleteSamples: 0,
-        accSum: 0,
-        completionSum: 0,
-        runs: [],
-      });
-      bucket.attempts += 1;
-      bucket.completionSum += comp;
-      if (acc == null || comp < MATH_LADDER_MASTERY_DEFAULTS.minCompletion) {
-        bucket.incompleteSamples += 1;
-        continue;
-      }
-      bucket.samples += 1;
-      bucket.accSum += acc;
-      bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
+  for (const { task, dayKey: date } of tasksByType.get(type) || []) {
+    const level = mathLadderLevelForConfig(type, task.config);
+    if (level == null) continue;
+    const acc = deriveTaskAccuracy(task);
+    const derivedComp = deriveTaskCompletion(task);
+    const comp = derivedComp == null ? 1 : derivedComp;
+    const reached = acc != null || ((task.totalCount ?? (task.questions?.length || 0)) > 0);
+    // Only progressive tasks stamped with an explicit integer level raise
+    // the earned floor; legacy unstamped runs still contribute to windowed
+    // stats without locking learners onto a higher rung.
+    const hasExplicitLevel = Number.isInteger(task.config?.level) && task.config.level === level;
+    if (reached && hasExplicitLevel && level > floorLevel) floorLevel = level;
+    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    const bucket = byLevel[level] || (byLevel[level] = {
+      attempts: 0,
+      samples: 0,
+      incompleteSamples: 0,
+      accSum: 0,
+      completionSum: 0,
+      runs: [],
+    });
+    bucket.attempts += 1;
+    bucket.completionSum += comp;
+    if (acc == null || comp < MATH_LADDER_MASTERY_DEFAULTS.minCompletion) {
+      bucket.incompleteSamples += 1;
+      continue;
     }
+    bucket.samples += 1;
+    bucket.accSum += acc;
+    bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
   }
 
   const stats = {};
@@ -946,61 +1023,56 @@ export async function getMathLaddersProgress(history, options) {
  */
 export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
   const atDate = resolveAtDate(now);
-  const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
-  const sessions = skillEvidenceSessions(scoredSessions, training);
+  const postHistory = history ?? await loadPostHistory();
   // Window off the user's local today (DST-safe) so the cutoff stays consistent
   // with the tz-correct session dates submitPostSession now stamps (issue #2681).
   const timezone = providedTimezone || await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
-  const orderedSessions = sortSessionsChronologically(sessions, timezone);
+  const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
 
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const session of orderedSessions) {
-    for (const task of session.tasks || []) {
-      if (task.type !== type) continue;
-      const level = Number.isInteger(task.config?.level) ? task.config.level : null;
-      if (level == null) continue; // pre-#2095 tasks carry no level
-      // All-time floor: any reached (non-empty) drill at this level proves the
-      // user earned the rung, regardless of the window.
-      const reached = ((task.totalCount ?? (task.questions?.length || 0)) > 0);
-      if (reached && level > floorLevel) floorLevel = level;
-      // Mastery stats are windowed.
-      const date = recordDayKey(session, timezone);
-      if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
-      const acc = deriveTaskAccuracy(task);
-      const derivedComp = deriveTaskCompletion(task);
-      const comp = derivedComp == null ? 1 : derivedComp;
-      const bucket = byLevel[level] || (byLevel[level] = {
-        attempts: 0,
-        samples: 0,
-        incompleteSamples: 0,
-        accSum: 0,
-        completionSum: 0,
-        responseSamples: 0,
-        totalResponseMs: 0,
-        runs: [],
-      });
-      bucket.attempts += 1;
-      bucket.completionSum += comp;
-      // Skip low-completion runs: accuracy is answered-only, so a run that
-      // leaves the harder trials blank must not bank a high-accuracy sample and
-      // promote the rung (issue #2095 review). A null completion (legacy tasks)
-      // is treated as complete so old history still counts.
-      if (acc == null || comp < COGNITIVE_MASTERY_DEFAULTS.minCompletion) {
-        bucket.incompleteSamples += 1;
-        continue;
-      }
-      bucket.samples += 1;
-      bucket.accSum += acc;
-      bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
-      const responseMs = deriveTaskAvgResponseMs(task);
-      if (responseMs != null && responseMs > 0) {
-        bucket.responseSamples += 1;
-        bucket.totalResponseMs += Math.min(responseMs, COGNITIVE_MASTERY_DEFAULTS.responseMsCap);
-      }
+  for (const { task, dayKey: date } of tasksByType.get(type) || []) {
+    const level = Number.isInteger(task.config?.level) ? task.config.level : null;
+    if (level == null) continue; // pre-#2095 tasks carry no level
+    // All-time floor: any reached (non-empty) drill at this level proves the
+    // user earned the rung, regardless of the window.
+    const reached = ((task.totalCount ?? (task.questions?.length || 0)) > 0);
+    if (reached && level > floorLevel) floorLevel = level;
+    // Mastery stats are windowed.
+    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    const acc = deriveTaskAccuracy(task);
+    const derivedComp = deriveTaskCompletion(task);
+    const comp = derivedComp == null ? 1 : derivedComp;
+    const bucket = byLevel[level] || (byLevel[level] = {
+      attempts: 0,
+      samples: 0,
+      incompleteSamples: 0,
+      accSum: 0,
+      completionSum: 0,
+      responseSamples: 0,
+      totalResponseMs: 0,
+      runs: [],
+    });
+    bucket.attempts += 1;
+    bucket.completionSum += comp;
+    // Skip low-completion runs: accuracy is answered-only, so a run that
+    // leaves the harder trials blank must not bank a high-accuracy sample and
+    // promote the rung (issue #2095 review). A null completion (legacy tasks)
+    // is treated as complete so old history still counts.
+    if (acc == null || comp < COGNITIVE_MASTERY_DEFAULTS.minCompletion) {
+      bucket.incompleteSamples += 1;
+      continue;
+    }
+    bucket.samples += 1;
+    bucket.accSum += acc;
+    bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
+    const responseMs = deriveTaskAvgResponseMs(task);
+    if (responseMs != null && responseMs > 0) {
+      bucket.responseSamples += 1;
+      bucket.totalResponseMs += Math.min(responseMs, COGNITIVE_MASTERY_DEFAULTS.responseMsCap);
     }
   }
 

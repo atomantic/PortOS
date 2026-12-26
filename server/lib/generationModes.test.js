@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLOUD_IMAGE_GEN_MODES,
   CLOUD_VIDEO_GEN_MODES,
+  GENERATION_MODE_DESCRIPTIONS,
   GENERATION_MODE_LABELS,
   HOSTED_MEDIA_BACKENDS,
   IMAGE_GEN_MODE,
@@ -25,14 +26,16 @@ describe('generation mode alphabets', () => {
     ].every(Object.isFrozen)).toBe(true);
   });
 
-  it('preserves the shared labels and metered image modes', () => {
+  it('preserves the shared labels, descriptions, and metered image modes', () => {
     expect(Object.entries(GENERATION_MODE_LABELS)).toEqual([
-      ['local', 'Local'], ['codex', 'Codex'], ['grok', 'Grok'], ['agy', 'Agy'],
+      ['local', 'Local'], ['codex', 'Codex'], ['grok', 'Grok'], ['agy', 'Gemini via Agy'],
       ['external', 'External'], ['fal', 'fal.ai'], ['reactor', 'Reactor.inc'],
       ['runway', 'Runway'], ['gemini', 'Gemini'], ['higgsfield', 'Higgsfield'], ['google', 'Google'], ['vivix', 'Vivix'],
     ]);
+    expect(GENERATION_MODE_DESCRIPTIONS.agy).toMatch(/Gemini.*Antigravity/i);
+    expect(Object.keys(GENERATION_MODE_DESCRIPTIONS)).toEqual(Object.keys(GENERATION_MODE_LABELS));
     expect(METERED_IMAGE_GEN_MODES).toEqual(['fal', 'runway', 'higgsfield', 'google']);
-    expect([GENERATION_MODE_LABELS, HOSTED_MEDIA_BACKENDS, ...HOSTED_MEDIA_BACKENDS].every(Object.isFrozen)).toBe(true);
+    expect([GENERATION_MODE_LABELS, GENERATION_MODE_DESCRIPTIONS, HOSTED_MEDIA_BACKENDS, ...HOSTED_MEDIA_BACKENDS].every(Object.isFrozen)).toBe(true);
   });
 
   it('keeps the video backend alphabet in the image discriminator namespace, plus reactor and vivix as video-only extras', () => {

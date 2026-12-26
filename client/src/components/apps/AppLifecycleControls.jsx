@@ -3,6 +3,7 @@
 // useAppLifecycleActions, which owns the pending state and the PortOS stop confirm.
 
 import { Play, RefreshCw, RotateCcw, Square } from '../icons';
+import InfoTooltip from '../ui/InfoTooltip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { PORTOS_APP_ID } from '../../services/apiCore.js';
 import { PORTOS_STOP_WARNING, isNonPm2App } from './constants';
@@ -65,7 +66,14 @@ const ACTIONS = {
  * `lifecycle` is the object returned by useAppLifecycleActions. `onRefresh`
  * re-reads the app when its PM2 status could not be read.
  */
-export default function AppLifecycleControls({ app, lifecycle, density = 'row', onRefresh, statusPending = false }) {
+export default function AppLifecycleControls({
+  app,
+  lifecycle,
+  density = 'row',
+  onRefresh,
+  statusPending = false,
+  showPendingIndicator = true,
+}) {
   if (isNonPm2App(app)) return null;
   const d = DENSITIES[density];
   const pending = lifecycle.pendingFor(app.id);
@@ -96,7 +104,9 @@ export default function AppLifecycleControls({ app, lifecycle, density = 'row', 
   };
 
   let buttons;
+  let tooltip = null;
   if (statusPending || app.overallStatus === 'pending') {
+    if (!showPendingIndicator) return null;
     buttons = (
       <button
         type="button"
@@ -116,20 +126,33 @@ export default function AppLifecycleControls({ app, lifecycle, density = 'row', 
     // Start. Let the user re-check rather than act on bad information.
     buttons = (
       <button
+        type="button"
         onClick={onRefresh}
         disabled={Boolean(pending)}
         className={`${d.button} ${d.tones.refresh}`}
         aria-label={`${app.name} status unavailable — refresh`}
-        title={PROCESS_COPY.statusUnavailableTooltip}
       >
         {d.icons && <RefreshCw size={14} aria-hidden="true" />}
-        {d.icons ? <span className="text-xs">Status unavailable</span> : 'Status unavailable'}
+        {d.icons ? <span className="text-xs">Retry status</span> : 'Retry status'}
       </button>
+    );
+    tooltip = (
+      <InfoTooltip label={`Why ${app.name} status is unavailable`} placement="below" align="end">
+        {PROCESS_COPY.statusUnavailableTooltip}
+      </InfoTooltip>
     );
   } else {
     buttons = renderButton('start');
   }
 
+  if (tooltip) {
+    return (
+      <div className={density === 'tile' ? 'contents' : 'inline-flex items-center gap-1'}>
+        <div className={d.group}>{buttons}</div>
+        {tooltip}
+      </div>
+    );
+  }
   return <div className={d.group}>{buttons}</div>;
 }
 

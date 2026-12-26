@@ -53,6 +53,13 @@ it('links an unassessed tile to its app quality tab without inventing a score', 
   expect(screen.getByRole('link', { name: 'Quality: not assessed' })).toHaveAttribute('href', '/apps/other/quality');
 });
 
+it('shows an accessible reason tooltip beside Quality unavailable in compact mode', () => {
+  render(<MemoryRouter><AppQuality app={{ id: 'other', quality: { unavailable: true } }} /></MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'Quality unavailable' })).toHaveAttribute('href', '/apps/other/quality');
+  fireEvent.click(screen.getByRole('button', { name: 'Why quality is unavailable' }));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Quality scores could not be loaded from the server.');
+});
+
 it('explains why completed maintenance can still have no saved assessment', async () => {
   render(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score: null, categories: [] } }} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);

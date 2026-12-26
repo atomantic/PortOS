@@ -15,9 +15,17 @@ import { useAppLifecycleActions } from './useAppLifecycleActions';
 
 const APP = { id: 'app-1', name: 'Example App', type: 'node', overallStatus: 'stopped' };
 
-function Harness({ app, density, onRefresh, hooks }) {
+function Harness({ app, density, onRefresh, hooks, showPendingIndicator }) {
   const lifecycle = useAppLifecycleActions(hooks);
-  return <AppLifecycleControls app={app} lifecycle={lifecycle} density={density} onRefresh={onRefresh} />;
+  return (
+    <AppLifecycleControls
+      app={app}
+      lifecycle={lifecycle}
+      density={density}
+      onRefresh={onRefresh}
+      showPendingIndicator={showPendingIndicator}
+    />
+  );
 }
 
 const renderControls = (app, density, extra = {}) => render(<Harness app={{ ...APP, ...app }} density={density} {...extra} />);
@@ -29,7 +37,7 @@ const STATES = [
   ['stopped', { overallStatus: 'stopped' }, ['Start Example App']],
   ['crashed', { overallStatus: 'error' }, ['Start Example App']],
   ['online', { overallStatus: 'online' }, ['Restart Example App', 'Stop Example App']],
-  ['degraded', { overallStatus: 'unknown', degraded: true }, ['Example App status unavailable — refresh']],
+  ['degraded', { overallStatus: 'unknown', degraded: true }, ['Example App status unavailable — refresh', 'Why Example App status is unavailable']],
   ['non-PM2', { type: 'xcode', overallStatus: 'n/a' }, []],
   ['non-PM2 with lifecycle', { type: 'xcode', lifecycle: { start: 'x' }, overallStatus: 'stopped' }, ['Start Example App']],
 ];
@@ -65,14 +73,25 @@ describe('AppLifecycleControls', () => {
     expect(button).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('refreshes from the Status unavailable button', async () => {
+  it('omits the pending button when showPendingIndicator is false', () => {
+    renderControls({ overallStatus: 'pending' }, 'row', { showPendingIndicator: false });
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('refreshes from the Retry status button and exposes an accessible reason tooltip', async () => {
     const user = userEvent.setup();
     const onRefresh = vi.fn();
     renderControls({ overallStatus: 'unknown', degraded: true }, 'row', { onRefresh });
 
-    await user.click(screen.getByRole('button', { name: 'Example App status unavailable — refresh' }));
+    const refreshButton = screen.getByRole('button', { name: 'Example App status unavailable — refresh' });
+    expect(refreshButton).toHaveTextContent('Retry status');
+    expect(refreshButton).not.toHaveAttribute('title');
+    await user.click(refreshButton);
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(startApp).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Why Example App status is unavailable' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Background process \(PM2\) status could not be read/);
   });
 
   it('hands off to the self-restart flow and stays busy', async () => {

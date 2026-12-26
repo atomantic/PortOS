@@ -233,7 +233,7 @@ describe('MediaJobsQueue — Agy retry model field', () => {
     await expandReel(user);
     await user.click(await screen.findByLabelText('Edit and retry'));
 
-    const input = await screen.findByLabelText('Agy model');
+    const input = await screen.findByLabelText('Gemini via Agy model');
     expect(input.value).toBe('gemini-3.5-flash-high');
     await retypeSettled(user, input, 'gemini-3.1-pro-high');
     await user.click(screen.getByRole('button', { name: /Retry with changes/i }));
@@ -256,7 +256,7 @@ describe('MediaJobsQueue — Agy retry model field', () => {
 
     // The sentinel is "let agy choose", not a literal id the user should see or
     // resubmit — an untouched field must leave the original params intact.
-    const input = await screen.findByLabelText('Agy model');
+    const input = await screen.findByLabelText('Gemini via Agy model');
     expect(input.value).toBe('');
     await user.click(screen.getByRole('button', { name: /Retry with changes/i }));
     expect(retryMediaJob).toHaveBeenCalledWith('agysentinel00dead', null, { silent: true });

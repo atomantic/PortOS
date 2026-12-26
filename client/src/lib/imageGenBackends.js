@@ -13,7 +13,7 @@
  */
 
 import { Cpu, Terminal, Cloud, Sparkles, Zap } from '../components/icons';
-import { IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, MODE_LABELS, isLocalImageConfigured, isModeUsable } from './imageGenModes.js';
+import { IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, MODE_DESCRIPTIONS, MODE_LABELS, isLocalImageConfigured, isModeUsable } from './imageGenModes.js';
 
 export * from './imageGenModes.js';
 
@@ -30,7 +30,11 @@ const MODE_ICONS = {
   [IMAGE_GEN_MODE.EXTERNAL]: Cloud,
 };
 
-const metaFor = (mode) => ({ label: MODE_LABELS[mode], icon: MODE_ICONS[mode] });
+const metaFor = (mode) => ({
+  label: MODE_LABELS[mode],
+  ...(MODE_DESCRIPTIONS[mode] ? { description: MODE_DESCRIPTIONS[mode] } : {}),
+  icon: MODE_ICONS[mode],
+});
 
 // Older peers and servers only return `connected`; newer local probes add a
 // three-way readiness result. Keep the compatibility read in one place so the

@@ -37,7 +37,9 @@ export function useVideoGenWeightAssets({ lane, model, ic, references, catalogLo
   const selectedH3SpeedProfile = currentModel?.speedProfiles?.find((p) => p.id === speedProfileId && isMiniMaxH3SpeedProfile(p));
   const speedProfileAssetId = selectedH3SpeedProfile ? speedProfileDownloadId(modelId, speedProfileId) : null;
   const speedProfileStatus = speedProfileAssetId ? modelDownload.getStatus(speedProfileAssetId) : null;
-  const usesSharedTextEncoder = currentModel?.runtime === 'mlx_video' || currentModel?.runtime === 'ltx2';
+  const explicitLtx2Encoder = currentModel?.runtime === 'ltx2'
+    && textEncoderOptions.some(option => option.id === textEncoderId && !option.builtIn);
+  const usesSharedTextEncoder = currentModel?.runtime === 'mlx_video' || (currentModel?.runtime === 'ltx2' && !explicitLtx2Encoder);
   const textEncoderInfo = modelDownload.extra.textEncoder || null;
   const textEncoderStatus = textEncoderInfo
     ? (modelDownload.activeModelId === TEXT_ENCODER_DOWNLOAD_ID
@@ -87,7 +89,7 @@ export function useVideoGenWeightAssets({ lane, model, ic, references, catalogLo
     },
     {
       key: 'shared-encoder', id: TEXT_ENCODER_DOWNLOAD_ID, label: 'shared text encoder',
-      applies: usesSharedTextEncoder, status: textEncoderStatus, keyPrefix: 'text-encoder',
+      applies: usesSharedTextEncoder, status: explicitLtx2Encoder ? null : textEncoderStatus, keyPrefix: 'text-encoder',
       name: `The shared text encoder${textEncoderStatus?.repo ? ` (${textEncoderStatus.repo})` : ''}`, repairLabel: 'Repair encoder',
     },
     {

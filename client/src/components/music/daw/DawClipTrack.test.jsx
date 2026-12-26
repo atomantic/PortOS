@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+vi.mock('../studio/studioCanvas', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, fitCanvas: vi.fn(actual.fitCanvas) };
+});
+
+import { fitCanvas } from '../studio/studioCanvas';
 import DawClipTrack from './DawClipTrack';
 
 const lane = { id: 'lane-1', kind: 'audio', clips: [{
@@ -145,5 +152,105 @@ describe('DawClipTrack Option-free drag and double-click split', () => {
     loopedBtn.getBoundingClientRect = () => ({ left: 100, top: 0, width: 160, height: 72, right: 260, bottom: 72 });
     fireEvent.doubleClick(loopedBtn, { clientX: 166 });
     expect(onLoopedEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe('DawClipTrack ClipWave redraw avoidance during drags', () => {
+  const fillRect = vi.fn();
+  const clearRect = vi.fn();
+  let originalGetContext;
+
+  beforeEach(() => {
+    fillRect.mockClear();
+    clearRect.mockClear();
+    fitCanvas.mockClear();
+    originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn(function getContext() {
+      return { canvas: this, clearRect, fillRect, fillStyle: '' };
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return 160; } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return 72; } });
+    Object.defineProperty(globalThis, 'devicePixelRatio', { configurable: true, value: 1 });
+  });
+
+  afterEach(() => {
+    cleanup();
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    delete HTMLElement.prototype.clientWidth;
+    delete HTMLElement.prototype.clientHeight;
+    delete globalThis.devicePixelRatio;
+  });
+
+  it('does not redraw ClipWave during move, fadeIn, or fadeOut drags, but redraws on start and end trims', () => {
+    const dragSession = { bpm: 120, timeSignature: [4, 4] };
+    const dragLane = {
+      id: 'lane-1',
+      kind: 'audio',
+      clips: [{
+        id: 'clip-1', label: 'Take', audioFilename: 'take.wav', startSec: 2, durationSec: 4, inSec: 1, outSec: 5,
+        playbackRate: 1, loop: false, fadeInSec: 0, fadeOutSec: 0, gainDb: 0,
+      }],
+    };
+    const dragSources = {
+      'take.wav': { seconds: 10, peaks: new Float32Array(200).map((_, i) => (i % 2 ? 0.6 : -0.6)) },
+    };
+
+    const { container } = render(
+      <DawClipTrack lane={dragLane} color="#fff" session={dragSession} sources={dragSources} width={800}
+        pxPerSec={40} snap="off" selectedClipId={null} onSelect={() => {}} onEdit={() => {}} onSeek={() => {}} />,
+    );
+
+    // Initial render draws the waveform once.
+    expect(fitCanvas).toHaveBeenCalledTimes(1);
+    expect(fillRect).toHaveBeenCalled();
+
+    const clipBtn = screen.getByRole('button', { name: /^Clip Take, bar / });
+    const fadeInHandle = container.querySelector('[title="Fade in"]');
+    const fadeOutHandle = container.querySelector('[title="Fade out"]');
+    const leftEdge = container.querySelector('.left-0');
+    const rightEdge = container.querySelector('.right-0');
+
+    // Move drag: multiple pointermove frames must not re-invoke fitCanvas or ctx.fillRect.
+    fitCanvas.mockClear();
+    fillRect.mockClear();
+    fireEvent.pointerDown(clipBtn, { button: 0, clientX: 80 });
+    fireEvent.pointerMove(clipBtn, { clientX: 100 });
+    fireEvent.pointerMove(clipBtn, { clientX: 120 });
+    fireEvent.pointerMove(clipBtn, { clientX: 140 });
+    fireEvent.pointerUp(clipBtn, { clientX: 140 });
+    expect(fitCanvas).not.toHaveBeenCalled();
+    expect(fillRect).not.toHaveBeenCalled();
+
+    // Fade-in drag: must not redraw waveform canvas.
+    fireEvent.pointerDown(fadeInHandle, { button: 0, clientX: 80 });
+    fireEvent.pointerMove(fadeInHandle, { clientX: 100 });
+    fireEvent.pointerMove(fadeInHandle, { clientX: 120 });
+    fireEvent.pointerUp(fadeInHandle, { clientX: 120 });
+    expect(fitCanvas).not.toHaveBeenCalled();
+    expect(fillRect).not.toHaveBeenCalled();
+
+    // Fade-out drag: must not redraw waveform canvas.
+    fireEvent.pointerDown(fadeOutHandle, { button: 0, clientX: 240 });
+    fireEvent.pointerMove(fadeOutHandle, { clientX: 220 });
+    fireEvent.pointerMove(fadeOutHandle, { clientX: 200 });
+    fireEvent.pointerUp(fadeOutHandle, { clientX: 200 });
+    expect(fitCanvas).not.toHaveBeenCalled();
+    expect(fillRect).not.toHaveBeenCalled();
+
+    // Start trim drag: changes inSec and durationSec, so waveform must redraw.
+    fireEvent.pointerDown(leftEdge, { button: 0, clientX: 80 });
+    fireEvent.pointerMove(leftEdge, { clientX: 100 });
+    expect(fitCanvas).toHaveBeenCalledTimes(1);
+    expect(fillRect).toHaveBeenCalled();
+    fireEvent.pointerUp(leftEdge, { clientX: 100 });
+
+    // End trim drag: changes outSec and durationSec, so waveform must redraw.
+    fitCanvas.mockClear();
+    fillRect.mockClear();
+    fireEvent.pointerDown(rightEdge, { button: 0, clientX: 240 });
+    fireEvent.pointerMove(rightEdge, { clientX: 220 });
+    expect(fitCanvas).toHaveBeenCalledTimes(1);
+    expect(fillRect).toHaveBeenCalled();
+    fireEvent.pointerUp(rightEdge, { clientX: 220 });
   });
 });

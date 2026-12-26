@@ -30,4 +30,30 @@ describe('PostDrillsSidebar', () => {
     expect(screen.queryByRole('link', { name: /Set up Learn Cards/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Learn Cards' })).not.toBeInTheDocument();
   });
+
+  it('links Config → Session Composition directly to /post/config when LLM drills are excluded from sessions', () => {
+    render(
+      <MemoryRouter>
+        <PostDrillsSidebar
+          drillCatalog={{
+            enabledMathDrills: [],
+            enabledLlmDrills: [['wit', { enabled: true, count: 5, timeLimitSec: 90 }]],
+            enabledCognitiveDrills: [],
+            llmProviderId: 'provider-1',
+            moduleAllowed: () => false,
+            hasAnyDrills: true,
+            showLearnSetup: false,
+            showExecutiveControlOptIn: false,
+          }}
+          providers={[]}
+          recentSessions={[]}
+          setHowItWorksType={vi.fn()}
+          onEnableExecutiveControlPack={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const configLink = screen.getByRole('link', { name: 'Config → Session Composition' });
+    expect(configLink).toHaveAttribute('href', '/post/config');
+  });
 });
