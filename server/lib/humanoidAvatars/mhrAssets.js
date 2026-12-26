@@ -17,13 +17,13 @@ import { join } from 'node:path';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { readNpzArrays, readZipEntry } from './npzReader.js';
 
-export const MHR_VERSION = 'v1.2.2';
-export const MHR_LOD = 2;
+const MHR_VERSION = 'v1.2.2';
+const MHR_LOD = 2;
 export const MHR_LICENSE_LABEL = 'Apache-2.0 (Meta MHR v1.2.2) + MIT (PortOS/Humanoit)';
 
 const MHR_RELEASE_BASE = `https://github.com/facebookresearch/MHR/releases/download/${MHR_VERSION}`;
 
-export const MHR_RELEASE_ASSETS = Object.freeze({
+const MHR_RELEASE_ASSETS = Object.freeze({
   common: Object.freeze({
     filename: 'mhr-assets-v1-common.zip',
     url: `${MHR_RELEASE_BASE}/mhr-assets-v1-common.zip`,
@@ -39,7 +39,7 @@ export const MHR_RELEASE_ASSETS = Object.freeze({
 const downloadLocks = new Map();
 const modelCache = new Map();
 
-export function defaultMhrAssetsDir() {
+function defaultMhrAssetsDir() {
   if (process.env.MHR_ASSETS_DIR) return process.env.MHR_ASSETS_DIR;
   return join(PATHS.data, 'humanoid-avatars', `mhr-${MHR_VERSION}`);
 }
@@ -78,7 +78,7 @@ async function downloadAndVerify(url, destPath, expectedSha256, fetchFn = fetch)
  * Ensure rig.npz, lod2.npz, and LICENSE.txt exist in assetsDir.
  * Downloads from Meta's official v1.2.2 GitHub release on first use.
  */
-export async function ensureMhrAssets({
+async function ensureMhrAssets({
   assetsDir = defaultMhrAssetsDir(),
   allowDownload = true,
   fetchFn = fetch,
@@ -256,8 +256,4 @@ export async function loadMhrModel(options = {}) {
     modelCache.delete(assetsDir);
     throw err;
   }
-}
-
-export function clearMhrModelCache() {
-  modelCache.clear();
 }

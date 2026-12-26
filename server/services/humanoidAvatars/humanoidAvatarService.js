@@ -30,7 +30,7 @@ import { convertMetaHumanFbxToGlb } from './metahumanFbxConverter.js';
 
 const SUPPORTED_METAHUMAN_EXTS = new Set(['.glb', '.fbx']);
 
-export function defaultAvatarsDir() {
+function defaultAvatarsDir() {
   return join(PATHS.data, 'humanoid-avatars');
 }
 

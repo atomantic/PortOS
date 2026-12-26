@@ -27,7 +27,7 @@ const MIN_SPEECH_TARGETS_FOR_LIP_SYNC = 4;
  * MetaHuman / Unreal Engine skeleton bone aliases mapped to PortOS's 17 canonical
  * humanoid joints (matching `SKELETON_BONE_MAPPINGS`).
  */
-export const METAHUMAN_BONE_ALIASES = Object.freeze({
+const METAHUMAN_BONE_ALIASES = Object.freeze({
   hips: Object.freeze(['pelvis', 'root_pelvis', 'hips']),
   spine: Object.freeze(['spine_01', 'spine_02', 'spine1', 'spine']),
   chest: Object.freeze(['spine_03', 'spine_04', 'spine_05', 'spine2', 'chest']),
@@ -54,7 +54,7 @@ export const METAHUMAN_BONE_ALIASES = Object.freeze({
  * - ARKit 52 blendshape names (LiveLink / Blender MetaHuman exports)
  * - MetaHuman RigLogic / DNA `CTRL_expressions_*` curve names
  */
-export const OPENXR_MORPH_ALIASES = Object.freeze({
+const OPENXR_MORPH_ALIASES = Object.freeze({
   jaw_drop: Object.freeze([
     'jaw_drop', 'jawOpen', 'CTRL_expressions_jawOpen', 'CTRL_expressions_mouthJawOpen',
   ]),
