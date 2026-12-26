@@ -194,6 +194,11 @@ it('reloads persisted shots when a one-tap render repair fails partway through',
 });
 
 describe('MusicVideo media lightbox (#3718)', () => {
+  beforeAll(async () => {
+    // Resolve cold Vite transforms before the first click's dialog lookup.
+    await import('../../media/MediaPreview.jsx');
+  }, 30000);
+
   it('opens the lightbox from a reference-frame thumbnail click', async () => {
     await renderProjectStage(PROJECT_WITH_CLIP, 'produce', 's1');
     await showFrames();
