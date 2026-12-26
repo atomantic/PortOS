@@ -134,9 +134,6 @@ export async function probeVideoAudioSampleCount(videoPath) {
   return Number.isSafeInteger(count) && count > 0 ? count : null;
 }
 
-// Single-video thumbnail extraction. Seeks to mid-clip rather than frame 0
-// because LTX-2 renders fade IN from black: the first ~0.5s is near-zero
-
 // Probe a media file's duration in seconds via ffprobe. The implementation is
 // container-level and works for audio-only files too. Returns null when ffprobe
 // is unavailable or the file has no parseable duration — callers must treat null
