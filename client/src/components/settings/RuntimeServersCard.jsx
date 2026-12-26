@@ -210,7 +210,7 @@ function ServerRow({ row, busy, actionInProgress, selected, children }) {
             Glimmer <RuntimeState state={row.companion.state} />
           </span>
         )}
-        {row.slotsError && <span className="text-xs text-port-warning">Custom instance status unavailable</span>}
+        {row.slotsError && <span role="status" className="text-xs text-port-warning">Custom instance status unavailable</span>}
         {row.slots?.length > 0 && (
           <span className="text-xs text-port-text-muted">{formatCount(row.slots.filter(isRunning).length)} of {formatCount(row.slots.length)} custom {row.slots.length === 1 ? 'instance' : 'instances'} running</span>
         )}
