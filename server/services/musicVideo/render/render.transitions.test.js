@@ -195,6 +195,24 @@ function frameSpreads(path, timeout) {
 // Uniquely catches the glitch filter chain failing in ffmpeg, landing on the
 // wrong frames, or adding time to the edit.
 describe.skipIf(!ffmpeg)('a VHS glitch on a cut in the final render', () => {
+  it('loses and reacquires color across a cut while the luma of every frame keeps advancing', () => {
+    const cuts = transitionGlitchFrames([
+      { sceneId: 'a', startFrame: 0, endFrame: 12, transitionOut: 'vhs-color-loss' },
+      { sceneId: 'b', startFrame: 12, endFrame: 24 },
+    ]);
+    const filter = musicVideoTransitionFilter(cuts, { width: W, height: H });
+    const raw = run(['-f', 'lavfi', '-i', `color=s=${W}x${H}:r=24:d=1,geq=lum=64+N:cb=96:cr=176`,
+      '-vf', filter, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']);
+    const pixels = W * H;
+    const stride = pixels * 3 / 2;
+    const chroma = (frame) => raw[frame * stride + pixels + W / 4];
+    expect(raw.length).toBe(24 * stride);
+    for (let f = 0; f < 24; f++) expect(raw[f * stride]).toBe(64 + f);
+    expect([8, 11, 12, 13, 18].map(chroma)).toEqual([96, 128, 128, 128, 96]);
+    expect(chroma(14)).toBeLessThan(chroma(15));
+    expect(chroma(16)).toBeLessThan(chroma(18));
+  });
+
   it('collapses to black and powers back on the chosen cut frames in the footage filter', () => {
     const fps = 24;
     const cuts = transitionGlitchFrames([

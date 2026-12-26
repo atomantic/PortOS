@@ -21,7 +21,7 @@ import { IMAGE_EFFECT_GLITCH_STYLE, imageEffectChangeFrame, sceneImageEffect } f
 import { sceneWipe, wipeCuts } from './musicVideoWipes.js';
 import { sceneCutEffect } from './musicVideoCutEffects.js';
 
-export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-dropout', 'camera-flash', 'color-block', 'vhs-rewind',
+export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-dropout', 'vhs-color-loss', 'camera-flash', 'color-block', 'vhs-rewind',
   'film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'shutter', 'film-scratches', 'color-split', 'crt-on', 'crt-off']);
 
 export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
@@ -29,6 +29,7 @@ export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'channel-change': 'Channel change',
   'vhs-tracking': 'Tracking roll',
   'vhs-dropout': 'Dropout flash',
+  'vhs-color-loss': 'VHS color loss',
   'camera-flash': 'Camera flash',
   'color-block': 'Color blocks',
   'vhs-rewind': 'Rewind / fast-forward',
@@ -145,6 +146,15 @@ export const MUSIC_VIDEO_TRANSITION_STYLES = Object.freeze({
     frames: [
       { bright: 1.6, sat: 0.3, noise: 0.7, lines: 0.5 },
       { tears: [{ y: 0.3, h: 0.06, shift: 0.03 }], chroma: 0.01, bright: 1.2, sat: 0.6, noise: 0.5, lines: 0.35 },
+    ],
+  },
+  // The deck loses the color burst but keeps luma. Color catches once, slips, then locks back in.
+  'vhs-color-loss': {
+    lead: 3,
+    frames: [
+      { sat: 0.6, chroma: 0.006 }, { sat: 0.12 }, { sat: 0 },
+      { sat: 0 }, { sat: 0 }, { sat: 0.4, chroma: 0.012 }, { sat: 0.04 },
+      { sat: 1.22, chroma: 0.008 }, { sat: 1.08, chroma: 0.003 },
     ],
   },
   // A digital decoder losing the stream: macroblocks trade places and some
