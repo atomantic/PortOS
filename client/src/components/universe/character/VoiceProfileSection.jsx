@@ -181,7 +181,7 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
       {loadError ? <p className="text-[10px] text-port-error">{loadError}</p> : null}
 
       <TabPills tabs={VOICE_LAB_TABS} activeTab={activeTab} onChange={setActiveTab}
-        variant="pills" size="sm" mobileCompact ariaLabel="Voice Lab" controlsIdPrefix="voice-lab-panel" />
+        variant="pills" size="sm" ariaLabel="Voice Lab" controlsIdPrefix="voice-lab-panel" />
 
       <TabPanel prefix="voice-lab-panel" tabId={activeTab} className="contents">
       {activeTab === 'overview' && (

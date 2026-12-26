@@ -380,7 +380,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
               <SlidersHorizontal size={18} />
             </button>
           )}
-          <TabPills tabs={VIEW_TABS} activeTab={view} onChange={setView} variant="pills" size="sm" mobileCompact ariaLabel="Storyboard view" controlsIdPrefix="storyboard-view-panel" />
+          <TabPills tabs={VIEW_TABS} activeTab={view} onChange={setView} variant="pills" size="sm" ariaLabel="Storyboard view" controlsIdPrefix="storyboard-view-panel" />
         </div>
         {showSettings && (
           <div id="storyboard-settings" className="flex flex-wrap items-start gap-2">

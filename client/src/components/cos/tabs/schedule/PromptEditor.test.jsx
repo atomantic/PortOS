@@ -31,10 +31,9 @@ describe('PromptEditor', () => {
 });
 
 describe('PromptEditor — pipeline stages past the icon table', () => {
-  it('gives every stage an icon so the mobileCompact bar stays an icon row', () => {
+  it('gives every stage an icon including stages past the icon table', () => {
     // Stages are data-driven and unbounded against a 16-entry STAGE_ICONS
-    // table. One iconless tab drops the whole bar to the <select> fallback
-    // (TabPills' `iconRow` gate), so the 17th stage must still render a glyph.
+    // table, so the 17th stage must still render a fallback glyph.
     const stages = Array.from({ length: 17 }, (_, i) => ({ name: `Stage ${i + 1}` }));
     const { container } = render(
       <PromptEditor

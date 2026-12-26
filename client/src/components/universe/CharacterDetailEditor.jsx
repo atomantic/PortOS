@@ -280,7 +280,7 @@ function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expa
             {renderFields([SECTIONS.find(section => section.key === 'visualIdentity').fields[0]])}
           </div>
           <TabPills tabs={SHEET_PAGES} activeTab={activePage} onChange={setActivePage}
-            variant="pills" size="sm" mobileCompact ariaLabel={`${entry.name} sheet page`} controlsIdPrefix={`${entry.id}-sheet`} />
+            variant="pills" size="sm" ariaLabel={`${entry.name} sheet page`} controlsIdPrefix={`${entry.id}-sheet`} />
           {SHEET_PAGES.map((page) => (
             <TabPanel key={page.id} prefix={`${entry.id}-sheet`} tabId={page.id} hidden={activePage !== page.id}>
               {activePage === page.id || visited[page.id] ? (

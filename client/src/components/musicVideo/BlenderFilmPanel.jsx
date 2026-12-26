@@ -61,7 +61,7 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
         <h3 className="text-sm font-medium">Blender film</h3>
         {/* The tabs share the title row: on a laptop every row above the shot player counts. */}
         {state && (
-          <TabPills tabs={tabs} activeTab={tab} onChange={setTab} variant="pills" size="sm" mobileCompact ariaLabel="Blender film"
+          <TabPills tabs={tabs} activeTab={tab} onChange={setTab} variant="pills" size="sm" ariaLabel="Blender film"
             controlsIdPrefix={tabPrefix} runningKind={activeJobs > 0 ? 'jobs' : null} className="min-w-0 max-w-full" />
         )}
         {state?.manifest?.title && <span className="min-w-0 truncate text-xs text-port-text-muted">{state.manifest.title}</span>}

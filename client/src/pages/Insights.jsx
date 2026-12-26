@@ -268,7 +268,6 @@ export default function Insights() {
         onChange={(id) => navigate(`/insights/${id}`)}
         ariaLabel="Insights sections"
         controlsIdPrefix="insights-panel"
-        mobileCompact
       />
 
       {/* Tab content */}

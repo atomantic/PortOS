@@ -207,7 +207,7 @@ export default function DecisionClassifiers({ view }) {
         )}
       </section>
       {view && <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`${DECISION_CLASSIFIERS_PATH}/${id}`)}
-        ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" mobileCompact />}
+        ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" />}
       {selectedEngine && (
         <TabPanel prefix="decision-classifier" tabId={view} errorLabel={selectedEngine.label}>
           <div id={CLASSIFIER_CONTROLS_ID} ref={panel} tabIndex={-1} role="group"

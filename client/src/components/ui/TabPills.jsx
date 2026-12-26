@@ -47,7 +47,6 @@ const ARROW_CLASS = 'absolute inset-y-0 z-10 flex min-w-[44px] min-h-[44px] item
 // Clears the 44px edge chevron + fade ramp in index.css so active-tab reveal keeps
 // the selected label unobscured on leading and trailing edges.
 export const EDGE_FADE_CLEARANCE = 48;
-export const MOBILE_COMPACT_THRESHOLD = 4;
 
 export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
 export const tabPanelId = (prefix, id) => `${prefix}-${id}`;

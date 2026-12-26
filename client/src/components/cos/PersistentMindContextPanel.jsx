@@ -204,8 +204,6 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
         activeTab={view}
         onChange={onViewChange}
         ariaLabel="Mind context sections"
-        mobileCompact
-        mobileSelectId={`mind-context-sections-${roleGroup}`}
         controlsIdPrefix={panelPrefix}
       />
 

@@ -55,7 +55,6 @@ export function ProcessesPage() {
           onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
           ariaLabel="Process views"
           controlsIdPrefix="processes-panel"
-          mobileCompact
           className="shrink-0 px-3 sm:px-4"
         />
       )}

@@ -262,8 +262,6 @@ export default function Review() {
           activeTab={actionView}
           onChange={setActionView}
           ariaLabel="Actions views"
-          mobileCompact
-          mobileSelectId="actions-view-select"
           controlsIdPrefix="actions-view"
         />
         <TabPanel prefix="actions-view" tabId={actionView} isolate={false} className="space-y-3">

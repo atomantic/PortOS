@@ -405,7 +405,6 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
         onChange={openView}
         ariaLabel="Model performance tasks"
         controlsIdPrefix="performance-task"
-        mobileCompact
       />
 
       <TabPanel

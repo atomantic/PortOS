@@ -307,7 +307,7 @@ function CreativeDirectorProject({ id, basePath }) {
           onNextAction={runNext}
           leading={<Link to={basePath} aria-label="Back to projects" className="text-port-text-muted hover:text-port-text"><ArrowLeft className="w-4 h-4" /></Link>}
         />
-        <TabPills tabs={tabs} activeTab={activeTab} onChange={goTo} mobileCompact ariaLabel="Video project sections" controlsIdPrefix="cd-panel" />
+        <TabPills tabs={tabs} activeTab={activeTab} onChange={goTo} ariaLabel="Video project sections" controlsIdPrefix="cd-panel" />
       </div>
 
       <TabPanel prefix="cd-panel" tabId={activeTab} className="flex-1 overflow-auto p-6">

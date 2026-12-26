@@ -350,7 +350,6 @@ export default function MusicVideoLayout({
             variant="underline"
             size="sm"
             stretch
-            mobileCompact
             ariaLabel="Music video steps"
             controlsIdPrefix="mv-stage"
           />

@@ -259,7 +259,7 @@ export default function Wiki() {
         }
       />
 
-      <TabPills tabs={TABS} activeTab={activeTab} onChange={(id) => navigate({ pathname: `/wiki/${id}`, search: searchParams.toString() })} mobileCompact ariaLabel="Wiki sections" controlsIdPrefix="wiki-panel" />
+      <TabPills tabs={TABS} activeTab={activeTab} onChange={(id) => navigate({ pathname: `/wiki/${id}`, search: searchParams.toString() })} ariaLabel="Wiki sections" controlsIdPrefix="wiki-panel" />
 
       {fullDiskAccess ? (
         <div role="alert" className="m-3 space-y-3 rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm">

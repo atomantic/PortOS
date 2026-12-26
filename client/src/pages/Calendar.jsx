@@ -119,7 +119,7 @@ export default function Calendar() {
         }
       />
 
-      <TabPills tabs={TABS} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Calendar sections" controlsIdPrefix="calendar-panel" mobileCompact />
+      <TabPills tabs={TABS} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Calendar sections" controlsIdPrefix="calendar-panel" />
 
       <TabPanel prefix="calendar-panel" tabId={activeTab} className="flex-1 overflow-auto p-4">
         {accountsError && (

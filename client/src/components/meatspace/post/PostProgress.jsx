@@ -552,7 +552,6 @@ function ProgressTabs({ subtab, onChange }) {
       tabs={PROGRESS_TABS}
       activeTab={subtab === 'sessions' ? 'sessions' : 'trends'}
       onChange={onChange}
-      mobileCompact
       ariaLabel="Progress sections"
       controlsIdPrefix="post-progress-panel"
     />

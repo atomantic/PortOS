@@ -22,7 +22,7 @@ You are making UI components responsive or fixing mobile layout issues.
 - Use `truncate` or `line-clamp-*` for text that might overflow on mobile
 
 ### 3. Common Responsive Patterns
-- **Sub-navigation**: Use `TabPills` with `mobileCompact` when tabs outgrow phones
+- **Sub-navigation**: Use `TabPills` (renders a scrollable labeled strip with edge fades and conditional chevrons on phones)
 - **Tables**: Horizontal scroll wrapper (`overflow-x-auto`) or card layout on mobile
 - **Side panels**: Stack vertically at narrow widths and align side by side when space allows
 - **Forms**: Full-width inputs on mobile, multi-column on desktop
@@ -49,6 +49,6 @@ Use prefix: `style(scope): description` or `fix(scope): description` for layout 
 
 1. Put `@container` on the widget root so its layout responds to its own width.
 2. Used `grid-cols-1 @sm:grid-cols-2` on the child grid and `min-w-0` on cells that could overflow.
-3. Enabled `mobileCompact` on the widget's `TabPills`.
+3. Used `TabPills` for the widget's section tabs so they scroll cleanly on phones.
 4. Checked narrow and wide widget layouts in a desktop viewport, then verified tab selection at a phone viewport width.
 5. Committed as `fix(dashboard): reflow widget content at narrow widths`.

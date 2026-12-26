@@ -977,7 +977,6 @@ export default function SongBookViewer() {
                 onChange={setInstrumentView}
                 ariaLabel="Instrument view"
                 controlsIdPrefix="songbook-view-panel"
-                mobileCompact
               />
             )}
 

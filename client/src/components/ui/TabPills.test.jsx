@@ -352,7 +352,7 @@ describe('TabPills — mobile labeled strip & opt-in mobileSelect', () => {
   });
 });
 
-// A labelled strip (no mobileCompact) overflows the same way the icon row does.
+// A labelled strip overflows horizontally when tabs exceed the available width.
 // happy-dom is 0×0 and has no ResizeObserver, so the test states both.
 describe('TabPills — desktop overflow chevrons', () => {
   function installResizeObserver() {

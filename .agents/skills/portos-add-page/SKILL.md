@@ -53,7 +53,7 @@ See [the client conventions](../../../client/src/AGENTS.md#routing-and-deep-link
 
 ## Sub-nav on a phone
 
-**A sub-nav that doesn't fit a phone collapses to icon links, never a `<select>`** (#7283 was reverted): pass `mobileCompact` to `TabPills` (icon-only below `sm`, `max-sm:sr-only` labels); `RouteTabsHeader` decides via `MOBILE_COMPACT_THRESHOLD`. **Reuse `TabPills`; never roll a new tab bar.** Each tab in a fixed section set needs a unique icon via `buildSectionNavTabs(getSectionNavTabs(s), NAV_PRESENTATION, s)` (throws on a missing one; `client/src/lib/navPresentation.test.js`). A `<select>` is only for unbounded data-driven lists sharing one glyph (FableLoomStory episodes); record pickers (`pages/StackerNews.jsx` account switcher) are not sub-navs. *Enforced:* `client/src/test/guards/ui/subNavConventions.test.js`.
+**Reuse `TabPills` for sub-nav; never roll a new tab bar.** Every `underline` and `pills` `TabPills` bar renders a scrollable labeled strip at all viewport widths with edge fades and conditional scroll chevrons, never an automatic `<select>` (#7283 was reverted). Each tab in a fixed section set needs a unique icon via `buildSectionNavTabs(getSectionNavTabs(s), NAV_PRESENTATION, s)` (throws on a missing one; `client/src/lib/navPresentation.test.js`). Explicit opt-in `mobileSelect` is only for unbounded data-driven lists sharing one glyph (FableLoomStory episodes); record pickers (`pages/StackerNews.jsx` account switcher) are not sub-navs. *Enforced:* `client/src/test/guards/ui/subNavConventions.test.js`.
 
 ## Navigation gating and background-work toggles
 

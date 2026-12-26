@@ -587,7 +587,7 @@ export default function XSavedPanel({ account }) {
         <TabPills tabs={FILTERS.map((entry) => ({
           ...entry,
           label: counts?.[entry.id] == null ? entry.label : `${entry.label} (${formatCount(counts[entry.id])})`,
-        }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" variant="filter" />
+        }))} activeTab={filter} onChange={setFilter} ariaLabel="Saved post filter" variant="filter" />
         <div className="mt-3 space-y-2">
           <SearchField label="Search saved posts" value={searchInput} onChange={setSearch} placeholder="Search post text or author" />
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved post media and source filters">

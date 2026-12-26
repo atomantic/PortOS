@@ -1,6 +1,6 @@
 /**
  * Rule: No `border-b-2` in a class string under `client/src/` outside `TabPills` and allowlisted files (see `client/src/AGENTS.md`).
- * Fix: Replace hand-rolled underline sub-navs with `TabPills` (`TabPills.mobileCompact`).
+ * Fix: Replace hand-rolled underline sub-navs with `TabPills`.
  * What this guard cannot see:
  *   - Scoped to git-tracked non-test sources under `client/src` (comments masked).
  */

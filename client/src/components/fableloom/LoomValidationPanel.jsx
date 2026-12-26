@@ -171,7 +171,6 @@ export default function LoomValidationPanel({
         variant="underline"
         size="xs"
         stretch
-        mobileCompact
         ariaLabel="Episode production sections"
         controlsIdPrefix="loom-production-panel"
       />
