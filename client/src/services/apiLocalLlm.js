@@ -617,3 +617,18 @@ export const runModelScan = (target, options = {}) => request('/local-llm/model-
   body: JSON.stringify(target),
   ...options,
 });
+
+export const getSplashSlots = (options) => request('/local-llm/splash/slots', options);
+export const saveSplashSlot = (slot, options) => request('/local-llm/splash/slots', {
+  ...options, method: 'PUT', body: JSON.stringify(slot),
+});
+export const removeSplashSlot = (port, options) => request(`/local-llm/splash/slots/${encodeURIComponent(port)}`, {
+  ...options, method: 'DELETE',
+});
+export const controlSplashSlot = (port, action, options) => request(`/local-llm/splash/slots/${encodeURIComponent(port)}/action`, {
+  ...options, method: 'POST', body: JSON.stringify({ action }),
+});
+
+export const cancelSplashSlot = (operationId, options) => request('/local-llm/splash/slots/cancel', {
+  ...options, method: 'POST', body: JSON.stringify({ operationId }),
+});

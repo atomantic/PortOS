@@ -396,3 +396,12 @@ describe('useProviderModels — preferInitialProvider', () => {
     expect(result.current.selectedProviderId).toBe('cloud-cli');
   });
 });
+
+it('uses only the currently served Splash model instead of the configured stale default', async () => {
+  const splash = { id: 'splash', enabled: true, type: 'api', splashBacked: true,
+    defaultModel: 'qwen4-35b-a3b', models: ['inkling2-mini'],
+    splashServing: { available: true, models: ['inkling2-mini'] } };
+  const { result } = await mountWith([splash]);
+  expect(result.current.selectedModel).toBe('inkling2-mini');
+  expect(result.current.availableModels).toEqual(['inkling2-mini']);
+});

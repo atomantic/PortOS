@@ -77,15 +77,15 @@ function deriveModelOptions({ availableModels, providerFromCatalog, selectedProv
     ? filterSelectableModels(providerModelList(selectedProvider).filter(Boolean))
     : Array.isArray(availableModels) ? availableModels : [];
   const defaultModel = selectedProvider?.defaultModel;
-  const selectableModels = includeDefaultModel && defaultModel
+  const selectableModels = includeDefaultModel && !selectedProvider?.splashServing && defaultModel
     && !catalogModels.some((model) => modelOption(model)?.value === defaultModel)
     ? [defaultModel, ...catalogModels]
     : catalogModels;
   const compatibleModels = filterHardwareCompatibleProviderModels(selectableModels, selectedProvider)
     .filter((model) => !modelAllowed || modelAllowed(model, selectedProvider));
   const lists = (models) => models.some((model) => modelOption(model)?.value === selectedModel);
-  const unlistedModel = selectedModel && selectedModel !== defaultModel
-    && selectableModels.some(modelOption) && !lists(selectableModels)
+  const unlistedModel = selectedModel && (selectedProvider?.splashServing || selectedModel !== defaultModel)
+    && (selectedProvider?.splashServing || selectableModels.some(modelOption)) && !lists(selectableModels)
     ? selectedModel
     : null;
   const preserveSelectedModel = selectedModel && (

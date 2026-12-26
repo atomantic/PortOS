@@ -6,6 +6,7 @@ import { getSystemCapabilities, patchSettingsSlice } from '../../services/apiSys
 import LocalLlmRuntimesView from './LocalLlmRuntimesView.jsx';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
+  getSplashSlots: vi.fn(async () => ({ supported: false, slots: [] })),
   getLocalLlmStatus: vi.fn(),
   getLocalPersistentMindSetup: vi.fn().mockResolvedValue({ applicable: false }),
   getLocalLlmCatalog: vi.fn(),

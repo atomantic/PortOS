@@ -1,6 +1,9 @@
 /** Owns user-triggered Splash install/update/start/stop without taking over an external server. */
 
 import os from 'node:os';
+import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { splashSlotSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
@@ -13,7 +16,7 @@ import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import { emitToOperators } from './socketIo.js';
 import {
   installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
-  splashLaunchArgs, splashLaunchPrefix, SPLASH_UNSUPPORTED_REASON, SPLASH_VERSION, supportsManagedSplash,
+  splashLaunchArgs, splashLaunchPrefix, splashRoot, SPLASH_UNSUPPORTED_REASON, SPLASH_VERSION, supportsManagedSplash,
 } from './splashManagedRuntime.js';
 
 export const SPLASH_APP = MANAGED_RUNTIME_APPS.splash.app;
@@ -77,7 +80,165 @@ const bundleDaemon = (appName, port) => createBundleDaemon({
 const daemon = bundleDaemon(SPLASH_APP, PORT);
 const companionDaemon = bundleDaemon(SPLASH_COMPANION_APP, COMPANION_PORT);
 
+// Extra slots have stable PM2 identities and separate persistent KV caches.
+// The existing shared install lock serializes all prepare/start/stop/config
+// operations with primary and legacy companion lifecycle actions.
+const slotDaemon = port => bundleDaemon(`portos-splash-slot-${port}`, port);
+
+async function configuredSplashSlots() {
+  const { readSettingsStrict } = await settingsService();
+  const { settings, corrupt } = await readSettingsStrict();
+  if (corrupt) throw fail('Splash instance settings could not be read.', 503, 'SPLASH_SETTINGS_UNAVAILABLE');
+  return settings?.localLlm?.splash?.slots || [];
+}
+
+async function requireSlot(port) {
+  const slot = (await configuredSplashSlots()).find(item => item.port === port);
+  if (!slot) throw fail('Splash instance not found.', 404, 'SPLASH_SLOT_NOT_FOUND');
+  return slot;
+}
+
+async function writeSlots(mutate) {
+  const { updateSettingsWith } = await settingsService();
+  return updateSettingsWith(current => ({
+    ...current,
+    localLlm: {
+      ...current.localLlm,
+      splash: {
+        ...current.localLlm?.splash,
+        slots: mutate(current.localLlm?.splash?.slots || []),
+      },
+    },
+  }), { actor: 'user' });
+}
+
+async function assertExtraSlotsStopped(version) {
+  for (const slot of await configuredSplashSlots()) {
+    const target = slotDaemon(slot.port);
+    const status = await target.requireStatus(version);
+    target.assertNameAvailable(status);
+    if (status.active || await target.hasListener()) {
+      throw fail(`Stop Splash instance "${slot.name}" before changing the shared installation.`);
+    }
+    if (status.owned) await target.remove(status);
+  }
+}
+
+export async function getSplashSlots() {
+  const supported = usesInstallSidecars() && await supportsManagedSplash();
+  if (!supported) return { supported, slots: [] };
+  const version = await readInstalledSplashVersion();
+  const slots = await configuredSplashSlots();
+  const prepared = version ? await readPreparedSplashModels(version) : [];
+  return {
+    supported, installed: version === SPLASH_VERSION, prepared, operation: daemon.operation(),
+    slots: await Promise.all(slots.map(async slot => {
+      const target = slotDaemon(slot.port);
+      const [status, endpoint, listening] = await Promise.all([
+        target.read(version), probeSplashEndpoint(slot.model, { port: slot.port }), target.hasListener(),
+      ]);
+      return {
+        ...slot, endpoint: `http://127.0.0.1:${slot.port}/v1`,
+        managed: status.owned, active: Boolean(status.active),
+        state: endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
+          : status.active ? 'starting' : status.app === null ? 'unknown' : listening ? 'port-in-use' : 'stopped',
+        servedModel: endpoint.model || null, prepared: prepared.includes(slot.model),
+      };
+    })),
+  };
+}
+
+export function saveSplashSlot(input) {
+  const slot = splashSlotSchema.parse(input);
+  return withSplashOperation('slot-save', async () => {
+    if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A slot memory budget cannot exceed host memory.', 400);
+    const version = await readInstalledSplashVersion();
+    const target = slotDaemon(slot.port);
+    const status = await target.requireStatus(version);
+    target.assertNameAvailable(status);
+    if (status.active || await target.hasListener()) throw fail('Stop this instance and free its port before changing its settings.');
+    if (status.owned) await target.remove(status);
+    await writeSlots(slots => [...slots.filter(item => item.port !== slot.port), slot]);
+    emitToOperators('providers:changed');
+    return { slot };
+  });
+}
+
+export function removeSplashSlot(port) {
+  return withSplashOperation('slot-remove', async () => {
+    await requireSlot(port);
+    const version = await readInstalledSplashVersion();
+    const target = slotDaemon(port);
+    const status = await target.requireStatus(version);
+    target.assertNameAvailable(status);
+    if (status.active || await target.hasListener()) throw fail('Stop this instance before removing it.');
+    if (status.owned) await target.remove(status);
+    await writeSlots(slots => slots.filter(item => item.port !== port));
+    // Retain shared downloaded weights and the slot's recoverable cache.
+    emitToOperators('providers:changed');
+    return { removed: true };
+  });
+}
+
+export function prepareSplashSlot(port, { onProgress = () => {}, signal } = {}) {
+  return withSplashOperation('slot-prepare', async () => {
+    const slot = await requireSlot(port);
+    const version = await readInstalledSplashVersion();
+    if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before preparing an instance.', 400);
+    const target = slotDaemon(port);
+    await target.assertPortFree();
+    await installPinnedSplash({ previousVersion: version, modelId: slot.model, emit: guardedProgress(onProgress), signal });
+    return { prepared: true };
+  });
+}
+
+export function startSplashSlot(port) {
+  return withSplashOperation('slot-start', async () => {
+    const slot = await requireSlot(port);
+    const version = await readInstalledSplashVersion();
+    if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before starting an instance.', 400);
+    const target = slotDaemon(port);
+    if (!(await readPreparedSplashModels(version)).includes(slot.model)) throw fail('Prepare this instance model first.', 400, 'SPLASH_MODEL_NOT_PREPARED');
+    const status = await target.requireStatus(version);
+    target.assertNameAvailable(status);
+    if (status.active) throw fail('This Splash instance is already running.');
+    await target.assertPortFree();
+    if (status.owned) await target.remove(status);
+    const cache = join(splashRoot(), 'slot-cache', String(port), slot.model);
+    await mkdir(cache, { recursive: true, mode: 0o700 });
+    await target.launch([
+      ...splashLaunchArgs(version, slot.model, slot.contextWindow, port, slot.cacheDiskGib),
+      '--max-memory', `${slot.maxMemoryGib}G`, '--cache-dir', cache, '--disable-ane',
+    ], { killTimeoutMs: 10_000, force: true });
+    try {
+      await target.waitUntilReady({
+        identity: version,
+        probe: async () => {
+          const endpoint = await probeSplashEndpoint(slot.model, { port });
+          return endpoint.state === 'external' && endpoint.model === slot.model;
+        },
+        exited: () => fail('Splash instance exited during startup.', 502, 'SPLASH_START_FAILED'),
+        timedOut: () => fail('Splash instance has not become ready yet; check status before retrying.', 504, 'SPLASH_START_TIMEOUT'),
+      });
+      return { success: true };
+    } finally {
+      emitToOperators('providers:changed');
+    }
+  });
+}
+
+export function stopSplashSlot(port) {
+  return withSplashOperation('slot-stop', async () => {
+    await requireSlot(port);
+    const target = slotDaemon(port);
+    await target.remove(await target.requireStatus(await readInstalledSplashVersion()));
+    emitToOperators('providers:changed');
+    return { success: true };
+  });
+}
+
 async function assertCompanionStoppedForBundleChange(version) {
+  await assertExtraSlotsStopped(version);
   const companion = await companionDaemon.requireStatus(version);
   if (companion.active || await companionDaemon.hasListener()) {
     throw fail('Stop the Splash Glimmer companion before changing the shared Splash installation.');
@@ -200,6 +361,7 @@ export function upgradeSplashRuntime({ onProgress = () => {}, signal, expectedMo
       primaryWasRunning = status.owned && status.active;
       let companion = null;
       if (version !== SPLASH_VERSION) {
+        await assertExtraSlotsStopped(version);
         companion = await companionDaemon.requireStatus(version);
         signal?.throwIfAborted();
         companionDaemon.assertNameAvailable(companion);
@@ -421,6 +583,7 @@ export function startSplashServer({ onProgress = () => {}, expectedModel } = {})
     if (!version) throw fail('Install Splash and a model before starting.', 400, 'SPLASH_NOT_INSTALLED');
     const model = await selectedSplashModelForSetup(expectedModel);
     await launchPrimarySplashUnlocked(version, model, guardedProgress(onProgress));
+    emitToOperators('providers:changed');
     return { success: true, message: `Splash is ready with ${model.label}.` };
   });
 }
@@ -446,6 +609,7 @@ export function stopSplashServer() {
   return withSplashOperation('stop', async () => {
     const version = await readInstalledSplashVersion();
     await daemon.remove(await daemon.requireStatus(version));
+    emitToOperators('providers:changed');
     return { success: true, message: 'PortOS-managed Splash stopped.' };
   });
 }
@@ -525,6 +689,7 @@ export function startSplashCompanion() {
   return withSplashOperation('companion-start', async () => {
     const version = await requireCompanionVersion();
     await launchCompanionSplashUnlocked(version);
+    emitToOperators('providers:changed');
   });
 }
 
@@ -532,5 +697,6 @@ export function stopSplashCompanion() {
   return withSplashOperation('companion-stop', async () => {
     const version = await readInstalledSplashVersion();
     await companionDaemon.remove(await companionDaemon.requireStatus(version));
+    emitToOperators('providers:changed');
   });
 }

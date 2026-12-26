@@ -113,3 +113,10 @@ describe('Splash launch context', () => {
     expect((await composeRuntimeProviderEnv({ provider }))[CONTEXT]).toBe('65536');
   });
 });
+
+it('reads the context from the selected additional Splash instance port', async () => {
+  const read = vi.fn(async () => 262144);
+  const custom = { ...claude, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' }, harnessContext: { followRuntime: true } };
+  expect(await resolveSplashHarnessContext(custom, QWEN, read)).toMatchObject({ harnessContext: { tokens: 262144 } });
+  expect(read).toHaveBeenCalledExactlyOnceWith(QWEN, 'http://127.0.0.1:8010');
+});

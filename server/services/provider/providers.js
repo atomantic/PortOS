@@ -5,6 +5,7 @@
 
 import { setAIToolkitInstance, requireToolkit } from '../../lib/aiToolkitState.js';
 import { applyModelAccessList } from '../../lib/aiToolkit/internal/modelAccess.js';
+import { scopeSplashServingList } from '../../lib/splashServingModels.js';
 
 // `server/index.js` imports `setAIToolkit` from here; the singleton lives in
 // `lib/aiToolkitState.js` so providers / runner / promptService share one instance.
@@ -46,12 +47,12 @@ export async function listProviders() {
  */
 export async function getSelectableProviders() {
   const data = await getAllProviders();
-  return { ...data, providers: applyModelAccessList(data.providers) };
+  return { ...data, providers: await scopeSplashServingList(applyModelAccessList(data.providers || [])) };
 }
 
 /** The list form of {@link getSelectableProviders} (same envelope trap as {@link listProviders}). */
 export async function listSelectableProviders() {
-  return applyModelAccessList(await listProviders());
+  return scopeSplashServingList(applyModelAccessList(await listProviders()));
 }
 
 export async function getProviderById(id) {

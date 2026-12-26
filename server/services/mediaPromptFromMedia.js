@@ -27,6 +27,7 @@ import { isContentRefusalError } from '../lib/aiToolkit/errorDetection.js';
 import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
+import { splashServingOrigin } from '../lib/splashServingModels.js';
 import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js';
 import {
   assertVisionRunUsedImages,
@@ -171,7 +172,10 @@ const SPLASH_VISION_DISABLED_MESSAGE =
 
 async function assertSplashVisionReady(provider, selectedModel) {
   if (!isLocalSplashProvider(provider)) return;
-  const probe = await probeSplashEndpoint(selectedModel || undefined).catch(() => null);
+  const origin = splashServingOrigin(provider);
+  if (!origin) return;
+  const port = Number(new URL(origin).port);
+  const probe = await probeSplashEndpoint(selectedModel || undefined, port ? { port } : undefined).catch(() => null);
   if (probe?.state !== 'external') return;
   if (selectedModel && probe.model && probe.model !== selectedModel) {
     throw new ServerError(

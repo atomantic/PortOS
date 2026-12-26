@@ -138,7 +138,8 @@ export default function PromptFromMedia({
     const savedModel = safeReadStorage(LS_KEY_MODEL);
     if (isCompositeProviderId(savedProvider) || providers.some((p) => p.id === savedProvider)) {
       setSelectedProviderId(savedProvider);
-      if (savedModel) setSelectedModel(savedModel);
+      const provider = providers.find(p => p.id === savedProvider);
+      if (savedModel && (!provider?.splashServing || provider.models.includes(savedModel))) setSelectedModel(savedModel);
     }
   }, [preferLocal, providers, providersLoading, setSelectedProviderId, setSelectedModel]);
 

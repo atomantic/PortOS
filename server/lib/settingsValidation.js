@@ -6,6 +6,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
+import { splashSlotsSchema } from './schema/splashSlot.js';
 import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
 import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
@@ -417,6 +418,7 @@ export const localLlmSettingsSchema = z.object({
     cacheDiskGib: z.union([z.literal('auto'), z.number()]).refine(isSplashCacheDiskGib).optional(),
     model: z.string().refine((id) => splashModelById(id) !== null).optional(),
     apiPresetOffered: z.boolean().optional(),
+    slots: splashSlotsSchema.optional(),
   }).strict().optional(),
   ollama: z.object({ disabled: z.boolean().optional() }).strict().optional(),
   lmstudio: z.object({ disabled: z.boolean().optional() }).strict().optional(),
