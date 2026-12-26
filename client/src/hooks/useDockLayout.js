@@ -12,7 +12,7 @@ function treeHasHiddenPanels(tree, panelIds) {
   return listDockPanes(tree).some((pane) => pane.tabs.some((id) => !valid.has(id)));
 }
 
-function loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, followDefault, isFiltered) {
+function loadState(baseKey, filteredKey, workspaceId, version, defaultLayout, presets, panelIds, followDefault, isFiltered, migrate) {
   const baseSaved = safeReadJsonStorage(baseKey, null);
   const isolated = Boolean(isFiltered) || (followDefault && treeHasHiddenPanels(baseSaved?.tree, panelIds));
   if (isolated) {
@@ -22,6 +22,8 @@ function loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, follo
         isolated: true,
         tree: followDefault ? filteredSaved.tree : reconcileDockTree(filteredSaved.tree, defaultLayout, panelIds),
         presetId: typeof filteredSaved.presetId === 'string' ? filteredSaved.presetId : null,
+        migratedFromKey: null,
+        migrationMeta: null,
       };
     }
     if (baseSaved?.tree) {
@@ -29,12 +31,16 @@ function loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, follo
         isolated: true,
         tree: followDefault ? baseSaved.tree : reconcileDockTree(baseSaved.tree, defaultLayout, panelIds),
         presetId: typeof baseSaved.presetId === 'string' ? baseSaved.presetId : null,
+        migratedFromKey: null,
+        migrationMeta: null,
       };
     }
     return {
       isolated: true,
       tree: followDefault ? null : reconcileDockTree(defaultLayout, defaultLayout, panelIds),
       presetId: presets?.[0]?.id ?? 'default',
+      migratedFromKey: null,
+      migrationMeta: null,
     };
   }
 
@@ -43,12 +49,40 @@ function loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, follo
       isolated: false,
       tree: followDefault ? baseSaved.tree : reconcileDockTree(baseSaved.tree, defaultLayout, panelIds),
       presetId: typeof baseSaved.presetId === 'string' ? baseSaved.presetId : null,
+      migratedFromKey: null,
+      migrationMeta: null,
     };
   }
+
+  if (version > 1 && typeof migrate === 'function') {
+    for (let prevVersion = version - 1; prevVersion >= 1; prevVersion -= 1) {
+      const prevKey = storageKey(workspaceId, prevVersion);
+      const prevSaved = safeReadJsonStorage(prevKey, null);
+      if (!prevSaved?.tree) continue;
+      const migrated = migrate({
+        version: prevVersion,
+        saved: prevSaved,
+        defaultLayout,
+        presets,
+        panelIds,
+      });
+      if (!migrated?.tree) continue;
+      return {
+        isolated: false,
+        tree: followDefault ? migrated.tree : reconcileDockTree(migrated.tree, defaultLayout, panelIds),
+        presetId: typeof migrated.presetId === 'string' ? migrated.presetId : null,
+        migratedFromKey: prevKey,
+        migrationMeta: migrated.meta ?? null,
+      };
+    }
+  }
+
   return {
     isolated: false,
     tree: followDefault ? null : reconcileDockTree(defaultLayout, defaultLayout, panelIds),
     presetId: presets?.[0]?.id ?? 'default',
+    migratedFromKey: null,
+    migrationMeta: null,
   };
 }
 
@@ -59,6 +93,9 @@ function loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, follo
  * When `isFiltered` is true or the saved all-sections tree contains panels not
  * in `panelIds`, edits are isolated in a separate filtered storage key so
  * restoring hidden sections recovers the user's full arrangement.
+ * When `version > 1` and `migrate` is provided, an absent current-version key
+ * migrates once from the newest prior version key and removes the old key only
+ * after the new version entry is confirmed saved.
  */
 export default function useDockLayout({
   workspaceId,
@@ -68,6 +105,7 @@ export default function useDockLayout({
   panelIds,
   followDefault = false,
   isFiltered = false,
+  migrate = null,
 }) {
   const baseKey = storageKey(workspaceId, version);
   const filteredKey = `${baseKey}.filtered`;
@@ -78,8 +116,14 @@ export default function useDockLayout({
   defaultRef.current = defaultLayout;
   const presetsRef = useRef(presets);
   presetsRef.current = presets;
+  const migrateRef = useRef(migrate);
+  migrateRef.current = migrate;
 
-  const [state, setState] = useState(() => loadState(baseKey, filteredKey, defaultLayout, presets, panelIds, followDefault, isFiltered));
+  const [state, setState] = useState(() => loadState(
+    baseKey, filteredKey, workspaceId, version, defaultLayout, presets, panelIds, followDefault, isFiltered, migrate,
+  ));
+  const pendingMigrationKeyRef = useRef(state.migratedFromKey);
+  pendingMigrationKeyRef.current = state.migratedFromKey;
 
   // Reload when workspaceId/version, filter state, or followDefault panel visibility changes.
   const stateSignature = `${baseKey}\0${isFiltered ? '1' : '0'}\0${followDefault ? panelKey : ''}`;
@@ -87,8 +131,23 @@ export default function useDockLayout({
   useEffect(() => {
     if (prevSignatureRef.current === stateSignature) return;
     prevSignatureRef.current = stateSignature;
-    setState(loadState(baseKey, filteredKey, defaultRef.current, presetsRef.current, panelIdsRef.current, followDefault, isFiltered));
-  }, [stateSignature, baseKey, filteredKey, followDefault, isFiltered]);
+    setState(loadState(
+      baseKey, filteredKey, workspaceId, version, defaultRef.current, presetsRef.current, panelIdsRef.current,
+      followDefault, isFiltered, migrateRef.current,
+    ));
+  }, [stateSignature, baseKey, filteredKey, workspaceId, version, followDefault, isFiltered]);
+
+  // Persist a one-time version migration and remove the legacy key only after
+  // the new version entry is confirmed saved.
+  useEffect(() => {
+    if (!state.migratedFromKey || state.isolated || !state.tree) return;
+    const payload = { tree: state.tree, presetId: state.presetId };
+    if (!safeWriteJsonStorage(baseKey, payload)) return;
+    const legacyKey = state.migratedFromKey;
+    safeRemoveStorage(legacyKey);
+    pendingMigrationKeyRef.current = null;
+    setState((prev) => (prev.migratedFromKey === legacyKey ? { ...prev, migratedFromKey: null } : prev));
+  }, [baseKey, state.isolated, state.migratedFromKey, state.presetId, state.tree]);
 
   // Reconcile when available panel IDs change without wiping user arrangements.
   useEffect(() => {
@@ -117,7 +176,10 @@ export default function useDockLayout({
       safeWriteJsonStorage(filteredKey, payload);
       return;
     }
-    safeWriteJsonStorage(baseKey, payload);
+    if (safeWriteJsonStorage(baseKey, payload) && pendingMigrationKeyRef.current) {
+      safeRemoveStorage(pendingMigrationKeyRef.current);
+      pendingMigrationKeyRef.current = null;
+    }
     safeRemoveStorage(filteredKey);
   }, [baseKey, filteredKey]);
 
@@ -126,7 +188,7 @@ export default function useDockLayout({
       const current = visibleTree(prev.tree);
       const nextTree = typeof updater === 'function' ? updater(current) : updater;
       if (!nextTree || nextTree === current) return prev;
-      const next = { isolated: prev.isolated, tree: nextTree, presetId: null };
+      const next = { isolated: prev.isolated, tree: nextTree, presetId: null, migratedFromKey: null, migrationMeta: prev.migrationMeta };
       persist(next, prev.isolated);
       return next;
     });
@@ -141,6 +203,8 @@ export default function useDockLayout({
         isolated: prev.isolated,
         tree: reconciled,
         presetId: preset ? preset.id : presetsRef.current?.[0]?.id ?? 'default',
+        migratedFromKey: null,
+        migrationMeta: prev.migrationMeta,
       };
       persist(next, prev.isolated);
       return next;
@@ -156,7 +220,13 @@ export default function useDockLayout({
         safeRemoveStorage(filteredKey);
       }
       const tree = followDefault ? null : reconcileDockTree(defaultRef.current, defaultRef.current, panelIdsRef.current);
-      return { isolated: prev.isolated, tree, presetId: presetsRef.current?.[0]?.id ?? 'default' };
+      return {
+        isolated: prev.isolated,
+        tree,
+        presetId: presetsRef.current?.[0]?.id ?? 'default',
+        migratedFromKey: null,
+        migrationMeta: null,
+      };
     });
   }, [baseKey, filteredKey, followDefault]);
 
@@ -165,7 +235,7 @@ export default function useDockLayout({
       const current = visibleTree(prev.tree);
       const nextTree = focusDockPanel(current, panelId);
       if (nextTree === current) return prev;
-      const next = { ...prev, tree: nextTree };
+      const next = { ...prev, tree: nextTree, migratedFromKey: null };
       persist(next, prev.isolated);
       return next;
     });
@@ -191,5 +261,6 @@ export default function useDockLayout({
     showPanel,
     panelRequest,
     isModified,
+    migrationMeta: state.migrationMeta,
   };
 }

@@ -50,12 +50,15 @@ export const safeWriteStorage = (key, value) => {
 
 // Best-effort JSON write. Serialization happens inside the guard because
 // JSON.stringify itself throws on circular/BigInt values — a caller that only
-// wrapped setItem would still crash on those.
+// wrapped setItem would still crash on those. Returns true when persisted.
 export const safeWriteJsonStorage = (key, value) => {
   try {
-    globalThis.localStorage?.setItem(key, JSON.stringify(value));
+    if (!globalThis.localStorage) return false;
+    globalThis.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     // Ignore — the value stays in memory when persistence is unavailable.
+    return false;
   }
 };
 

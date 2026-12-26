@@ -1,4 +1,4 @@
-// Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Camera, Effects, Film Look, Script, Cast, and Guide panes.
+// Dockable Film Editor workspace composing Stage, Timeline, Shots, Shot Inspector, Script, Cast, Soundtrack, Guide, and Development panes.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
@@ -12,7 +12,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Type, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
@@ -52,6 +52,8 @@ import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
+import FilmShotInspector from './FilmShotInspector.jsx';
+import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
@@ -120,8 +122,14 @@ export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
-  dockLayout, panelRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
+  dockLayout, panelRequest = null, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
+  const [inspectorSection, setInspectorSection] = useState(() => (
+    isFilmInspectorSection(initialInspectorSection) ? initialInspectorSection : 'takes'
+  ));
+  useEffect(() => {
+    if (inspectorSectionRequest?.sectionId) setInspectorSection(inspectorSectionRequest.sectionId);
+  }, [inspectorSectionRequest]);
   const [editRequest, setEditRequest] = useState(null);
   // Cleared on leaving the script. Clearing while it is closed would also drop an Edit shot click made as the page shows.
   useEffect(() => (reading ? () => setEditRequest(null) : undefined), [reading]);
@@ -622,22 +630,32 @@ export default function FilmWorkspace({
     const neighbour = remaining[Math.min(at, remaining.length - 1)];
     if (neighbour) select(neighbour);
   };
-  const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
+  const openPanel = useCallback((id) => {
+    if (isFilmInspectorSection(id)) {
+      setInspectorSection(id);
+      onDockLayoutChange((prev) => focusDockPanel(prev, 'inspector'));
+      return;
+    }
+    onDockLayoutChange((prev) => focusDockPanel(prev, id));
+  }, [onDockLayoutChange]);
   // The page's way also moves a phone, which shows one panel at a time.
-  const showPanel = onFocusPanel ?? openPanel;
+  const showPanel = useCallback((id, takeFocus) => {
+    if (isFilmInspectorSection(id)) setInspectorSection(id);
+    if (onFocusPanel) onFocusPanel(id, takeFocus);
+    else openPanel(id);
+  }, [onFocusPanel, openPanel]);
   const openEffects = () => showPanel('effects');
   const openText = finishing.available ? () => showPanel('text') : null;
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
-  const effectsPane = findPaneForPanel(dockLayout, 'effects');
-  const lookPane = findPaneForPanel(dockLayout, 'look');
   const scriptVisible = reading || scriptPane?.activeTab === 'script';
   const stageVisible = !reading && stagePane?.activeTab === 'stage';
-  const effectsVisible = effectsPane?.activeTab === 'effects';
-  const lookVisible = lookPane?.activeTab === 'look';
-  const textVisible = findPaneForPanel(dockLayout, 'text')?.activeTab === 'text';
-  const blockingVisible = findPaneForPanel(dockLayout, 'blocking')?.activeTab === 'blocking';
+  const inspectorVisible = isPanelVisibleInTree(dockLayout, 'inspector');
+  const effectsVisible = inspectorVisible && inspectorSection === 'effects';
+  const lookVisible = inspectorVisible && inspectorSection === 'look';
+  const textVisible = inspectorVisible && inspectorSection === 'text';
+  const blockingVisible = inspectorVisible && inspectorSection === 'blocking';
   const activeTakeFallback = take && !take.video && src ? src : (shot ? posters.get(shot.sceneId) || null : null);
   const playheadFrameSrc = useFilmPlayheadFrame({
     container: stageMediaRef,
@@ -707,6 +725,178 @@ export default function FilmWorkspace({
     }
   }, [ready, scriptPane, onDockLayoutChange]);
 
+  const inspectorSections = [
+    {
+      id: 'takes',
+      title: 'Takes & Prompt',
+      icon: Sparkles,
+      badge: choices.length > 0 ? choices.length : null,
+      content: ready && !staleShot && shot ? (
+        <FilmTakesPromptPanel
+          workId={workId}
+          shot={shot}
+          take={take}
+          choices={choices}
+          shortfalls={shortfalls}
+          travel={travel}
+          savedFinishing={finishing.shots[shot.sceneId]}
+          frameAspect={finishing.frame?.aspect}
+          clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
+          onOpenEditor={reviewShot}
+          onPatchFinishing={finishing.available ? finishing.patchShot : null}
+          onPreviewFinishing={finishing.available ? finishing.previewShot : null}
+          onSettleFinishing={finishing.settleShot}
+          changeTakes={changeTakes}
+          onTryFiles={onTryFiles}
+          posterFile={posterFile}
+          onSetPoster={onSetPoster}
+          onUseDefault={disabled ? null : setDefaultTake}
+          onKeep={disabled || keeping ? null : keepTake}
+          onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          shotLength={shotLength}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          moodBoardId={moodBoardId}
+          startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
+          onGenerate={onGenerate}
+          generateBlocked={generateBlocked}
+          onAddNote={disabled ? null : addNote}
+          onDoneNote={disabled ? null : doneNote}
+          promptContext={{
+            title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
+            savedPrompt: finishing.shots[shot.sceneId]?.prompt,
+            screenTravel,
+            mirrored,
+            camera: shotCamera,
+            onOpen: () => setPromptOpened(true),
+            onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+            savedMotion: finishing.shots[shot.sceneId] ?? null,
+            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
+          }}
+          onReview={disabled ? null : reviewTake}
+          onRemove={disabled || saving ? null : removeTake}
+          onDelete={disabled || saving ? null : deleteTake}
+        />
+      ) : (
+        <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>
+      ),
+    },
+    {
+      id: 'camera',
+      title: 'Camera',
+      icon: Camera,
+      badge: finishing.cameras?.setups?.length || null,
+      content: ready && !staleShot ? (
+        <FilmCameraPanel scenes={plan.scenes} shot={shot} finishing={finishing} />
+      ) : (
+        <p className="text-xs text-port-text-muted">Add timed shots in Script to plan their camera setups.</p>
+      ),
+    },
+    {
+      id: 'blocking',
+      title: 'Blocking',
+      icon: Box,
+      badge: blockedShots.size || null,
+      content: blockingVisible ? (
+        ready && !staleShot ? (
+          <FilmPrevizPanel
+            scenes={plan.scenes}
+            stableIds={stableIds}
+            scene={shot}
+            previz={previz.previz}
+            catalog={catalog}
+            problems={previzProblems}
+            at={shotFraction}
+            frameCamera={frameCamera}
+            commit={previz.commit}
+            available={previz.available && !dirty}
+            busy={previz.busy}
+            error={previz.error}
+            onRetry={previz.retry}
+            loop={loopShot}
+            onToggleLoop={() => setLoopShot((on) => !on)}
+            // Stop just inside the shot: its end instant belongs to the next shot.
+            onSeek={(fraction) => playback.preview(Math.min(shot.startSec + fraction * (shot.endSec - shot.startSec), shot.endSec - 0.001))}
+          />
+        ) : (
+          <p className="text-xs text-port-text-muted">Add timed shots in Script to block them in 3D.</p>
+        )
+      ) : null,
+    },
+    {
+      id: 'effects',
+      title: 'Effects',
+      icon: Zap,
+      badge: totalEffects || null,
+      padless: true,
+      content: effectsVisible ? (
+        <div className="flex h-full flex-col">
+          {ready && staleFinishingIds.length > 0 && finishing.available && (
+            <p className="flex flex-wrap items-center gap-1.5 border-b border-port-border p-2 text-xs text-port-text-muted">
+              <span>Settings kept for {staleFinishingIds.length} removed {staleFinishingIds.length === 1 ? 'shot' : 'shots'}.</span>
+              <button type="button" className="port-studio-btn" onClick={() => finishing.pruneShots(liveShotIds)}>Remove them</button>
+            </p>
+          )}
+          {ready && !staleShot && shot ? (
+            <div ref={setEffectsEl} className="min-h-0 flex-1 overflow-y-auto" />
+          ) : (
+            <p className="p-3 text-xs text-port-text-muted">
+              Select a timed shot to add start/end transitions, wipes, fades, or mid-shot effects.
+            </p>
+          )}
+        </div>
+      ) : null,
+    },
+    {
+      id: 'text',
+      title: 'Text',
+      icon: Type,
+      badge: Object.keys(finishing.shots ?? {}).filter((id) => liveShotIds.includes(id) && finishing.shots[id].textEffect).length || null,
+      content: textVisible ? (ready && !staleShot && shot ? (
+        <FilmTextPanel key={`${activeDraftId}:${shot.sceneId}`} workId={workId} draftId={activeDraftId} shot={shot} finishing={finishing}
+          picture={playheadFrameSrc ?? posters.get(shot.sceneId)} stable={stableIds.has(shot.sceneId)} dirty={dirty || saving || disabled} />
+      ) : <p className="text-xs text-port-text-muted">Select a timed shot to put a title or caption over it.</p>) : null,
+    },
+    {
+      id: 'look',
+      title: 'Film Look',
+      icon: Aperture,
+      badge: lookActive ? 'On' : null,
+      content: lookVisible ? (
+        <FilmLookStudioPanel
+          project={filmProject}
+          shot={shot}
+          posters={posters}
+          playheadFrameSrc={playheadFrameSrc}
+          finishing={finishing}
+          imageStyle={imageStyle}
+          onStyleChange={onStyleChange}
+        />
+      ) : null,
+    },
+    {
+      id: 'coverage',
+      title: 'Plan coverage',
+      icon: Frame,
+      content: ready ? (
+        <PlanCoveragePanel
+          ranges={[
+            ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
+            { label: 'Whole film', startSec: 0, endSec: plan.duration },
+          ]}
+          position={playback.position.t}
+          onJump={playback.preview}
+          disabled={disabled}
+          buildInput={(options) => coverageInput(body, options)}
+          prepareApply={disabled ? null : prepareCoverageApply}
+          media={coverageMedia}
+          transcribe={voiceStatus !== 'current'}
+        />
+      ) : (
+        <p className="text-xs text-port-text-muted">Write timed shots in Script to plan coverage.</p>
+      ),
+    },
+  ];
+
   const panels = [
     {
       id: 'shots',
@@ -740,7 +930,7 @@ export default function FilmWorkspace({
           onOpenEditor={reviewShot}
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
-          checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: openPanel }}
+          checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }}
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
@@ -809,37 +999,6 @@ export default function FilmWorkspace({
       ),
     },
     {
-      id: 'blocking',
-      title: 'Blocking',
-      icon: Box,
-      badge: blockedShots.size || null,
-      content: blockingVisible ? (
-        ready && !staleShot ? (
-          <FilmPrevizPanel
-            scenes={plan.scenes}
-            stableIds={stableIds}
-            scene={shot}
-            previz={previz.previz}
-            catalog={catalog}
-            problems={previzProblems}
-            at={shotFraction}
-            frameCamera={frameCamera}
-            commit={previz.commit}
-            available={previz.available && !dirty}
-            busy={previz.busy}
-            error={previz.error}
-            onRetry={previz.retry}
-            loop={loopShot}
-            onToggleLoop={() => setLoopShot((on) => !on)}
-            // Stop just inside the shot: its end instant belongs to the next shot.
-            onSeek={(fraction) => playback.preview(Math.min(shot.startSec + fraction * (shot.endSec - shot.startSec), shot.endSec - 0.001))}
-          />
-        ) : (
-          <p className="text-xs text-port-text-muted">Add timed shots in Script to block them in 3D.</p>
-        )
-      ) : null,
-    },
-    {
       id: 'script',
       title: 'Script',
       icon: FileText,
@@ -902,120 +1061,17 @@ export default function FilmWorkspace({
       ),
     },
     {
-      id: 'takes',
-      title: 'Takes & Prompt',
-      icon: Sparkles,
-      badge: choices.length > 0 ? choices.length : null,
-      content: ready && !staleShot && shot ? (
-        <FilmTakesPromptPanel
-          workId={workId}
-          shot={shot}
-          take={take}
-          choices={choices}
-          shortfalls={shortfalls}
-          travel={travel}
-          savedFinishing={finishing.shots[shot.sceneId]}
-          frameAspect={finishing.frame?.aspect}
-          clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
-          onOpenEditor={reviewShot}
-          onPatchFinishing={finishing.available ? finishing.patchShot : null}
-          onPreviewFinishing={finishing.available ? finishing.previewShot : null}
-          onSettleFinishing={finishing.settleShot}
-          changeTakes={changeTakes}
-          onTryFiles={onTryFiles}
-          posterFile={posterFile}
-          onSetPoster={onSetPoster}
-          onUseDefault={disabled ? null : setDefaultTake}
-          onKeep={disabled || keeping ? null : keepTake}
-          onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
-          shotLength={shotLength}
-          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
-          moodBoardId={moodBoardId}
-          startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
-          onGenerate={onGenerate}
-          generateBlocked={generateBlocked}
-          onAddNote={disabled ? null : addNote}
-          onDoneNote={disabled ? null : doneNote}
-          promptContext={{
-            title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
-            savedPrompt: finishing.shots[shot.sceneId]?.prompt,
-            screenTravel,
-            mirrored,
-            camera: shotCamera,
-            onOpen: () => setPromptOpened(true),
-            onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
-            savedMotion: finishing.shots[shot.sceneId] ?? null,
-            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
-          }}
-          onReview={disabled ? null : reviewTake}
-          onRemove={disabled || saving ? null : removeTake}
-          onDelete={disabled || saving ? null : deleteTake}
-        />
-      ) : (
-        <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>
-      ),
-    },
-    {
-      id: 'camera',
-      title: 'Camera',
-      icon: Camera,
-      badge: finishing.cameras?.setups?.length || null,
-      content: ready && !staleShot ? (
-        <FilmCameraPanel scenes={plan.scenes} shot={shot} finishing={finishing} />
-      ) : (
-        <p className="text-xs text-port-text-muted">Add timed shots in Script to plan their camera setups.</p>
-      ),
-    },
-    {
-      id: 'effects',
-      title: 'Effects',
-      icon: Zap,
-      badge: totalEffects || null,
+      id: 'inspector',
+      title: 'Shot Inspector',
+      icon: SlidersHorizontal,
       padless: true,
-      content: effectsVisible ? (
-        <div className="flex h-full flex-col">
-          {ready && staleFinishingIds.length > 0 && finishing.available && (
-            <p className="flex flex-wrap items-center gap-1.5 border-b border-port-border p-2 text-xs text-port-text-muted">
-              <span>Settings kept for {staleFinishingIds.length} removed {staleFinishingIds.length === 1 ? 'shot' : 'shots'}.</span>
-              <button type="button" className="port-studio-btn" onClick={() => finishing.pruneShots(liveShotIds)}>Remove them</button>
-            </p>
-          )}
-          {ready && !staleShot && shot ? (
-            <div ref={setEffectsEl} className="min-h-0 flex-1 overflow-y-auto" />
-          ) : (
-            <p className="p-3 text-xs text-port-text-muted">
-              Select a timed shot to add start/end transitions, wipes, fades, or mid-shot effects.
-            </p>
-          )}
-        </div>
-      ) : null,
-    },
-    {
-      id: 'text',
-      title: 'Text',
-      icon: Type,
-      badge: Object.keys(finishing.shots ?? {}).filter((id) => liveShotIds.includes(id) && finishing.shots[id].textEffect).length || null,
-      content: textVisible ? (ready && !staleShot && shot ? (
-        <FilmTextPanel key={`${activeDraftId}:${shot.sceneId}`} workId={workId} draftId={activeDraftId} shot={shot} finishing={finishing}
-          picture={playheadFrameSrc ?? posters.get(shot.sceneId)} stable={stableIds.has(shot.sceneId)} dirty={dirty || saving || disabled} />
-      ) : <p className="text-xs text-port-text-muted">Select a timed shot to put a title or caption over it.</p>) : null,
-    },
-    {
-      id: 'look',
-      title: 'Film Look',
-      icon: Aperture,
-      badge: lookActive ? 'On' : null,
-      content: lookVisible ? (
-        <FilmLookStudioPanel
-          project={filmProject}
-          shot={shot}
-          posters={posters}
-          playheadFrameSrc={playheadFrameSrc}
-          finishing={finishing}
-          imageStyle={imageStyle}
-          onStyleChange={onStyleChange}
+      content: (
+        <FilmShotInspector
+          sections={inspectorSections}
+          activeSection={inspectorSection}
+          onChangeSection={setInspectorSection}
         />
-      ) : null,
+      ),
     },
     {
       id: 'cast',
@@ -1029,28 +1085,6 @@ export default function FilmWorkspace({
       icon: Music,
       badge: soundtrack.tracks.length || null,
       content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
-    },
-    {
-      id: 'coverage',
-      title: 'Plan coverage',
-      icon: Camera,
-      content: ready ? (
-        <PlanCoveragePanel
-          ranges={[
-            ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
-            { label: 'Whole film', startSec: 0, endSec: plan.duration },
-          ]}
-          position={playback.position.t}
-          onJump={playback.preview}
-          disabled={disabled}
-          buildInput={(options) => coverageInput(body, options)}
-          prepareApply={disabled ? null : prepareCoverageApply}
-          media={coverageMedia}
-          transcribe={voiceStatus !== 'current'}
-        />
-      ) : (
-        <p className="text-xs text-port-text-muted">Write timed shots in Script to plan coverage.</p>
-      ),
     },
     {
       id: 'guide',
@@ -1204,6 +1238,12 @@ export default function FilmWorkspace({
       ))}
     </>
   );
+}
+
+function isPanelVisibleInTree(node, panelId) {
+  if (!node || node.collapsed) return false;
+  if (node.type === 'pane') return !node.folded && node.activeTab === panelId;
+  return (node.children || []).some((child) => isPanelVisibleInTree(child, panelId));
 }
 
 function activateInTree(node, paneId, tabId) {

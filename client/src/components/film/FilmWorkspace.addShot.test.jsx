@@ -77,7 +77,7 @@ describe('Film Add shot and Split reuse no removed shot id (#24981)', () => {
   it('offers to remove settings kept for removed shots', () => {
     const pruneShots = vi.fn();
     const finishing = { shots: { gone: { prompt: 'old' }, 'shot-1': { prompt: 'x' } }, available: true, filmLook: null, pruneShots };
-    mount(two, { shotId: 'shot-1', finishing, dockLayout: createDockPane('main', ['effects']) });
+    mount(two, { shotId: 'shot-1', finishing, dockLayout: createDockPane('main', ['inspector']), inspectorSectionRequest: { sectionId: 'effects', sequence: 1 } });
     expect(screen.getByText('Settings kept for 1 removed shot.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove them' }));
     expect(pruneShots).toHaveBeenCalledWith(['shot-1', 'shot-2']);

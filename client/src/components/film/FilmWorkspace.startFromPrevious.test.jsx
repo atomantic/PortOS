@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ handoff: vi.fn(), toastError: vi.fn(), toastSu
 vi.mock('../ui/Toast', () => ({ default: { error: mocks.toastError, success: mocks.toastSuccess } }));
 vi.mock('../../services/apiFilm.js', () => ({ createFilmHandoffFrame: mocks.handoff }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
-  default: ({ panels }) => <div>{panels.find((panel) => panel.id === 'takes').content}</div>,
+  default: ({ panels }) => <div>{panels.find((panel) => panel.id === 'inspector').content}</div>,
 }));
 vi.mock('./FilmStoryboardPicks.jsx', () => ({ default: () => null }));
 vi.mock('./useFilmPlayback', () => ({
@@ -32,7 +32,7 @@ async function mount(text, { shotId = 'b', ...extra } = {}) {
   render(
     <FilmWorkspace workId="w1" title="T" body={text} plan={filmScript(text)} shotId={shotId} reading={false}
       onReplaceBody={vi.fn()} onChange={onChange} onSave={vi.fn()} onView={vi.fn()}
-      dockLayout={createDockPane('main', ['takes'])} onDockLayoutChange={vi.fn()}
+      dockLayout={createDockPane('main', ['inspector'])} onDockLayoutChange={vi.fn()}
       soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }} takes={{}} setTakes={vi.fn()} {...extra} />,
   );
   // The workspace settles some mount-time state asynchronously.

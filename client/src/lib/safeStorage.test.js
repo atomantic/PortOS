@@ -55,19 +55,19 @@ describe('safeStorage', () => {
   });
 
   it('writes JSON and swallows a circular-value serialization throw', () => {
-    safeWriteJsonStorage('obj', { a: 1 });
+    expect(safeWriteJsonStorage('obj', { a: 1 })).toBe(true);
     expect(safeReadJsonStorage('obj', null)).toEqual({ a: 1 });
 
     const circular = {};
     circular.self = circular;
-    expect(() => safeWriteJsonStorage('circular', circular)).not.toThrow();
+    expect(safeWriteJsonStorage('circular', circular)).toBe(false);
     expect(safeReadStorage('circular')).toBeNull();
   });
 
   it('swallows setItem / removeItem throws', () => {
     vi.stubGlobal('localStorage', throwingStorage());
     expect(() => safeWriteStorage('k', 'v')).not.toThrow();
-    expect(() => safeWriteJsonStorage('k', { a: 1 })).not.toThrow();
+    expect(safeWriteJsonStorage('k', { a: 1 })).toBe(false);
     expect(() => safeRemoveStorage('k')).not.toThrow();
   });
 
