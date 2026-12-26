@@ -30,9 +30,11 @@ function ApprovalBox({ id, stage, label, approved, optional = false, waiting = f
 
 function storyboardPlanItems(project, ready) {
   return stageChecklist('board', project, ready).filter(item => !item.done && item.id.startsWith('board-'))
-    .map(item => {
-      const numbers = (item.shots || []).map(shot => shot.label.replace(/^Shot\s*/, '')).filter(Boolean);
-      return { id: item.id, text: numbers.length ? `${item.label} (${numbers.length === 1 ? 'shot' : 'shots'} ${numbers.join(', ')})` : item.label };
+    .map(({ id, label, shots }) => {
+      // The linked Storyboard checklist has the full list and a jump to each shot.
+      if (!shots?.length) return { id, text: label };
+      const affected = shots.length === 1 ? shots[0].label.replace(/^Shot\b/, 'shot') : `${formatCount(shots.length)} shots`;
+      return { id, text: `${label} (${affected})` };
     });
 }
 

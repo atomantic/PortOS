@@ -485,6 +485,63 @@ describe('Approval problems with unsaved edits', () => {
   });
 });
 
+describe('Storyboard review after the final render', () => {
+  it.each(['current', 'stale'])('keeps approval on demand with complete shots and a %s final until a run needs it', async (status) => {
+    const scenes = Array.from({ length: 8 }, (_, i) => ({
+      sceneId: `s${i}`, label: `Cloud ${i}`, startSec: i, endSec: i + 1, videoHistoryId: `clip-${i}`, codeClip: true,
+    }));
+    const film = { ...project, composition: { mode: 'composed', textCues: [] }, scenes,
+      renderHistoryId: 'final', renderDependencyState: { status } };
+    const review = reviewFixture();
+    review.readiness.storyboard = withProblems({
+      approved: false, incompleteShots: scenes.map(({ sceneId }) => ({ sceneId, missing: ['camera'] })),
+    }, scenes.map(({ sceneId }) => problem('shot-incomplete', 'Add a camera description.', sceneId)));
+    const onNavigate = vi.fn();
+    const view = render(<ProductionReviewPanel project={film} review={review} stage="storyboard" onNavigate={onNavigate} />);
+    expect(screen.queryByRole('button', { name: 'Approve storyboard' })).toBeNull();
+    expect(screen.queryByText('Storyboard approved')).toBeNull();
+    expect(screen.getByText('Edit storyboard shots')).toBeVisible();
+    await openDisclosure('Storyboard approval for unattended runs');
+    expect(screen.getByRole('button', { name: 'Approve storyboard' })).toBeDisabled();
+    expect(screen.getByRole('list', { name: 'Open Storyboard items' }).textContent).toBe('Shot details (8 shots)');
+    fireEvent.click(screen.getByRole('button', { name: 'Open the Storyboard step' }));
+    expect(onNavigate).toHaveBeenCalledWith('board');
+    expect(review.approve).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Storyboard approval for unattended runs'));
+    view.rerender(<ProductionReviewPanel project={{ ...film, autonomousRun: { status: 'needs-human', stopCode: 'MUSIC_VIDEO_APPROVAL_REQUIRED' } }}
+      review={review} stage="storyboard" />);
+    const blocked = screen.getByRole('button', { name: 'Approve storyboard' });
+    expect(blocked).toBeVisible();
+    expect(blocked).toBeDisabled();
+  });
+
+  it.each([
+    ['reopened for rework', { storyboardReopenedAt: '2026-01-01T00:00:00Z' }],
+    ['missing its document after a previous render', { renderDependencyState: { status: 'stale' } }],
+    ['missing footage after a previous render', { composition: { mode: 'concat' }, scenes: [{ sceneId: 's1' }], renderDependencyState: { status: 'stale' } }],
+    ['awaiting a revision', { productionReview: { feedback: [
+      { id: 'request', stage: 'storyboard', decision: 'request-changes', target: 'Opening', text: 'Hold longer.', basis: 'board' },
+    ] } }],
+  ])('shows the review immediately when the storyboard is %s', (_, changes) => {
+    const review = reviewFixture();
+    review.readiness.storyboard.approved = false;
+    render(<ProductionReviewPanel project={{ ...project, renderHistoryId: 'final', ...changes }} review={review} stage="storyboard" />);
+    expect(screen.getByRole('button', { name: 'Request changes' })).toBeVisible();
+  });
+
+  it('opens a direct storyboard review link on a finished cut', () => {
+    window.location.hash = '#mv-review-storyboard';
+    const review = reviewFixture();
+    review.readiness.storyboard.approved = false;
+    render(<ProductionReviewPanel project={{ ...project, renderHistoryId: 'final' }} review={review} stage="storyboard" />);
+    const button = screen.getByRole('button', { name: 'Approve storyboard' });
+    expect(button).toBeVisible();
+    fireEvent.click(button);
+    expect(review.approve).toHaveBeenCalledWith('storyboard', undefined);
+  });
+});
+
 describe('Lyric timing lives on the Song step', () => {
   it('leaves song content and timing verification out of the storyboard planning editor', () => {
     const review = reviewFixture();
