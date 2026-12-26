@@ -72,9 +72,10 @@
     ]
   },
   "skills/mobile-responsive.md": {
-    "current": "84ebfca309f93be33e5486456a7b476e",
+    "current": "987268cd84467b072e96d8a5adc85cd4",
     "retired": [
-      "e06cdb987351cda2e7bd91c5a436e142"
+      "e06cdb987351cda2e7bd91c5a436e142",
+      "84ebfca309f93be33e5486456a7b476e"
     ]
   },
   "skills/module-hygiene.md": {
