@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { draft, open, openFilm, openPanel, previzFrame, stepShot } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import { saveWritersRoomPreviz } from '../services/apiFilm.js';
+import { listCatalogIngredientsMedia } from '../services/apiCatalog.js';
 
 describe('Film 3D blocking', () => {
   const hash = 'a'.repeat(64);
@@ -34,9 +35,15 @@ describe('Film 3D blocking', () => {
     fireEvent.blur(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }));
     await waitFor(() => expect(saved().previz.cast[1].scale).toBe(0.5));
 
+    // Both Film instances use the same Catalog media and keep their own blocking and scale.
+    listCatalogIngredientsMedia.mockResolvedValueOnce({ 'c-1': [
+      { kind: 'model', role: 'humanoid-avatar', mediaKey: 'captain.glb', createdAt: '2026-12-24T00:00:00Z' },
+      { kind: 'model', role: 'prop', mediaKey: 'other.glb', createdAt: '2026-12-25T00:00:00Z' },
+    ] });
     // The Stage switches to 3D at the same shot and steps with the shared transport.
     fireEvent.click(screen.getByRole('button', { name: '3D' }));
     await waitFor(() => expect(previzFrame()).toHaveTextContent(/^pier: Captain at /));
+    await waitFor(() => expect(JSON.parse(previzFrame().dataset.castModels)).toEqual({ [first.id]: 'captain.glb', [extra.id]: 'captain.glb' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bring in Captain 2' }));
     await waitFor(() => expect(saved().previz.shots.pier.blocking.map((track) => track.instanceId)).toEqual([first.id, extra.id]));
     expect(previzFrame()).toHaveTextContent(/^pier: Captain, Captain 2 at /);

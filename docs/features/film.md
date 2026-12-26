@@ -49,6 +49,11 @@ I used to count the carriages.
    and render an MP4 there.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
+In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
+humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
+Humanoid Avatar editor to make the model available to the Stage. Cast without a
+supported avatar still appear as capsule figures.
+
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. The other shot goes away, its script text joins this one, and its stills

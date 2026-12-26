@@ -212,7 +212,7 @@ it('moves each cut like its story camera: still holds the first frame, handheld 
   const cut = { id: 'cut-s1', sceneId: 's1', startSec: 0, endSec: 4, placeSubjectId: 'p-street', viewShotId: 'wide', holderSubjectId: null, visibleSubjectIds: null, aimSubjectId: 'c-ana' };
   const withStyle = (previzStyle) => ({ ...project([scene('s1', 0, 4, { cameraId: 'cam-vhs' })], { previz: { cuts: [cut], tracks } }), cameras: [{ id: 'cam-vhs', name: 'VHS camera', kind: 'in-world', previzStyle }] });
   const still = withStyle('still');
-  expect(previzFrameAt(still, places, 3).actors[0].position).toEqual([0, 0, 0]);
+  expect(previzFrameAt(still, places, 3)).toMatchObject({ timeSec: 0, actors: [expect.objectContaining({ position: [0, 0, 0] })] });
   expect(previzFrameAt(still, places, 3).camera).toEqual(previzFrameAt(still, places, 0).camera);
   const steady = previzFrameAt(withStyle('steady'), places, 2).camera;
   const shaky = previzFrameAt(withStyle('handheld'), places, 2).camera;
