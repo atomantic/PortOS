@@ -96,9 +96,16 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
   const label = quality?.unavailable ? 'Quality unavailable'
     : score == null ? unscoredLabel : `Quality: ${score}/100`;
   if (!detail) return (
-    <Link to={`/apps/${app.id}/quality`} className="text-xs text-port-accent hover:underline" title="View audit scores and coverage">
-      {label}{score != null && ` · ${quality.ratedCategories} rated`}
-    </Link>
+    <span className="inline-flex items-center gap-1">
+      <Link to={`/apps/${app.id}/quality`} className="text-xs text-port-accent hover:underline" title="View audit scores and coverage">
+        {label}{score != null && ` · ${quality.ratedCategories} rated`}
+      </Link>
+      {quality?.unavailable && (
+        <InfoTooltip label="Why quality is unavailable" placement="below" align="start">
+          Quality scores could not be loaded from the server. Refresh to retry.
+        </InfoTooltip>
+      )}
+    </span>
   );
   const panelLink = (name, categoryId) => {
     const next = new URLSearchParams(params);

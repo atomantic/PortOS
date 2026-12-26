@@ -579,7 +579,7 @@ describe('Layout — Comms section', () => {
     expect(signal).toHaveAttribute('href', '/messages/signal');
     expect(signal).toHaveClass('text-port-accent');
     expect(signal.querySelector('svg')).toHaveClass('lucide-message-square');
-    expect(pinned.getByRole('link', { name: /^Inbox/ })).not.toHaveClass('text-port-accent');
+    expect(pinned.getByRole('link', { name: 'Comms: Inbox' })).not.toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Messages' })).not.toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Comms' })).toHaveClass('text-port-accent');
     const recent = within(screen.getByTestId('recent-section'));
@@ -608,8 +608,8 @@ describe('Layout — record pages in Recent and Pinned', () => {
     expect(recent.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
       '/apps/portos-default/issues', '/apps/other-app', '/apps/issues',
     ]);
-    // A tab's parent row is the app itself, so its name is printed once. The second app shares the label and keeps its section.
-    expect(recent.getAllByRole('link', { name: /PortOS/ }).map(link => link.textContent)).toEqual(['PortOS', 'PortOSApps']);
+    // A tab's parent row is the app itself, so its name is printed once. The second app shares the label and formats as Section: Label.
+    expect(recent.getAllByRole('link', { name: /PortOS/ }).map(link => link.textContent)).toEqual(['PortOS', 'Apps: PortOS']);
     expect(JSON.parse(localStorage.getItem(RECENT_KEY))).toEqual([
       '/', '/apps/portos-default/issues', '/apps/other-app', '/apps/issues',
     ]);
@@ -643,9 +643,29 @@ describe('Layout — record pages in Recent and Pinned', () => {
     expect(pinned.getByRole('link', { name: /Autumn palette/ })).toHaveAttribute('href', '/mood-boards/b-1');
     const names = pinned.getAllByRole('link').map((link) => link.textContent);
     expect(new Set(names).size).toBe(names.length);
-    expect(pinned.getByRole('link', { name: /^Inbox\s*Comms/ })).toHaveAttribute('href', '/messages/inbox');
+    expect(pinned.getByRole('link', { name: 'Comms: Inbox' })).toHaveAttribute('href', '/messages/inbox');
+    expect(pinned.getByRole('link', { name: 'Brain: Inbox' })).toHaveAttribute('href', '/brain/inbox');
     // A unique label carries no caption.
     expect(pinned.getByRole('link', { name: /^Mood Boards$/ })).toHaveAttribute('href', '/mood-boards');
+  });
+
+  it('formats duplicate RECENT tab labels as Section: Label without redundant captions while keeping top-level Dashboard plain', async () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(['/', '/apps', '/devtools/dashboard']));
+
+    await renderLayout('/brain/inbox');
+
+    const recent = within(screen.getByTestId('recent-section'));
+    const topDashboard = recent.getByRole('link', { name: 'Dashboard' });
+    expect(topDashboard).toHaveAttribute('href', '/');
+    expect(topDashboard.textContent).toBe('Dashboard');
+
+    const appsDashboard = recent.getByRole('link', { name: 'Apps: Dashboard' });
+    expect(appsDashboard).toHaveAttribute('href', '/apps');
+    expect(appsDashboard.textContent).toBe('Apps: Dashboard');
+
+    const devToolsDashboard = recent.getByRole('link', { name: 'Dev Tools: Dashboard' });
+    expect(devToolsDashboard).toHaveAttribute('href', '/devtools/dashboard');
+    expect(devToolsDashboard.textContent).toBe('Dev Tools: Dashboard');
   });
 });
 

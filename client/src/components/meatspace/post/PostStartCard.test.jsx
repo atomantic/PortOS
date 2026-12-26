@@ -111,4 +111,11 @@ describe('PostStartCard CTA hierarchy', () => {
     expect(screen.getByText('Training mode: immediate feedback, hints on wrong answers. Not scored.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Conditions/ })).not.toBeInTheDocument();
   });
+
+  it('links Config → Session Composition directly to /post/config when composition excludes all drills', () => {
+    renderCard({ compositionExcludesAll: true });
+
+    const configLink = screen.getByRole('link', { name: 'Config → Session Composition' });
+    expect(configLink).toHaveAttribute('href', '/post/config');
+  });
 });

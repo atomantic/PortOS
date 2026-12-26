@@ -87,7 +87,13 @@ export default function PostStartCard({
       {compositionExcludesAll && (
         <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-port-warning/10 border border-port-warning/30 text-sm text-port-warning">
           <Layers size={16} className="mt-0.5 shrink-0" />
-          <span>Your Session Composition excludes every enabled drill — adjust it under Config → Session Composition to run a session.</span>
+          <span>
+            Your Session Composition excludes every enabled drill — adjust it under{' '}
+            <Link to="/post/config" className="text-port-accent underline hover:text-port-accent/80">
+              Config → Session Composition
+            </Link>{' '}
+            to run a session.
+          </span>
         </div>
       )}
 
