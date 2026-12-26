@@ -80,7 +80,7 @@ const renderPage = () => render(<MemoryRouter><Dashboard /></MemoryRouter>);
 
 describe('Dashboard first paint', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     localStorage.clear();
     __resetInstanceFeatureCache();
   });
@@ -238,7 +238,10 @@ describe('Dashboard first paint', () => {
     renderPage();
 
     expect(await screen.findByText('Layouts: Layout read failed')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    // The error can paint before the failed request clears its loading state.
+    await waitFor(() => expect(retry).toBeEnabled());
+    fireEvent.click(retry);
     const picker = await screen.findByRole('button', { name: 'Dashboard layout: Mine' });
     expect(screen.queryByText('Layouts: Layout read failed')).not.toBeInTheDocument();
     expect(await screen.findByText('Server online')).toHaveAttribute('role', 'status');
