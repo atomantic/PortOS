@@ -21,7 +21,7 @@ export function resolveRelativeImport(fromFile, specifier) {
 // way: the left name is what the SOURCE module exports, the right one is what
 // this module calls it. Shared so an import clause and a re-export clause can
 // never drift apart on the aliasing.
-export function addNamedClauseBindings(bindings, clause, file) {
+function addNamedClauseBindings(bindings, clause, file) {
   for (const entry of clause.split(',')) {
     const [exported, local] = entry.trim().split(/\s+as\s+/);
     if (exported) bindings.set(local ?? exported, { file, exportedName: exported });
@@ -107,9 +107,9 @@ export function reExportBindings(src, file) {
   return bindings;
 }
 
-export const importedShapesByFile = new Map();
+const importedShapesByFile = new Map();
 
-export function importedComponentShapes(file, exportedName) {
+function importedComponentShapes(file, exportedName) {
   let byName = importedShapesByFile.get(file);
   if (!byName) {
     // Publish the (empty) map before building it: two components that import
@@ -136,7 +136,7 @@ export function importedComponentShapes(file, exportedName) {
   return byName.get(exportedName) ?? [];
 }
 
-export const wrapperRegistryByFile = new Map();
+const wrapperRegistryByFile = new Map();
 
 // name -> shape[] for every wrapper this file can render.
 //
@@ -189,7 +189,7 @@ export function withVirtualSources(sources, run) {
   }
 }
 
-export function isNestedInLabelWrapper(src, { index }, { labelProp }, name) {
+function isNestedInLabelWrapper(src, { index }, { labelProp }, name) {
   if (index === undefined) return false;
   return openWrapperInstancesAt(src, name, index).some(({ tag }) => hasUsableLabelProp(tag, labelProp));
 }
@@ -197,7 +197,7 @@ export function isNestedInLabelWrapper(src, { index }, { labelProp }, name) {
 // One matcher per shape `wrapperShapes` can emit. Adding a naming strategy is a
 // detector branch plus an entry here — not another recognizer function plus
 // another hand-written line in `hasAccessibleControlName`.
-export const SHAPE_MATCHERS = {
+const SHAPE_MATCHERS = {
   implicit: isNestedInLabelWrapper,
   forwarded: forwardsLabelForId,
   cloned: isNestedInLabeledCloner,
@@ -243,7 +243,7 @@ export function enclosingParameterizedComponent(src, index, param) {
 // local declaration name for a named export, and `default` when the file's
 // default export points at it — the same two spellings `relativeImportBindings`
 // records on the other side of the import.
-export function exportedNamesOf(src, name) {
+function exportedNamesOf(src, name) {
   const names = new Set();
   const declared = new RegExp(`export\\s+(?:async\\s+)?(?:function|const|let|var)\\s+${name}\\b`);
   const listed = new RegExp(`export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`);
@@ -303,9 +303,9 @@ export function hasCallerSuppliedName(src, tag, index, sites) {
 // it. Built once over the whole tree: resolving importers is the half a
 // per-file scan cannot do, and the sources are the same memoized masked strings
 // the scan already reads.
-export let importerIndexCache = null;
+let importerIndexCache = null;
 
-export function callSitesOf(file) {
+function callSitesOf(file) {
   if (!importerIndexCache) {
     importerIndexCache = new Map();
     for (const importer of trackedJsxFiles()) {
@@ -337,7 +337,7 @@ export function hasUsableAriaLabelledByReference(src, tag) {
 // The element's BODY, prepared the way `hasUsableElementText` prepares it:
 // comments masked, `aria-hidden` subtrees removed — so the two content-name
 // checks cannot drift on what "hidden" means.
-export function accessibleBodyOf(src, { contentStart, matchingClose }) {
+function accessibleBodyOf(src, { contentStart, matchingClose }) {
   if (!matchingClose) return null;
   return stripHiddenElementContent(
     maskComments(src.slice(contentStart, matchingClose.index), { startMode: 'jsx-text' }),
@@ -350,7 +350,7 @@ export function accessibleBodyOf(src, { contentStart, matchingClose }) {
 // of an attribute no browser looks at. `<input type="image">` is left out
 // deliberately: it is not phrasing content inside a link, and `<input>` has its
 // own name rule two branches down.
-export const ALT_NAMED_TAGS = new Set(['img', 'area']);
+const ALT_NAMED_TAGS = new Set(['img', 'area']);
 
 // Which components declared in THIS file render text of their own? An anchor
 // wrapping one is named by whatever that component renders — KanbanBoard's
@@ -363,9 +363,9 @@ export const ALT_NAMED_TAGS = new Set(['img', 'area']);
 // (`<Download />`, `<ExternalLink />`), and a file-local icon wrapper renders no
 // text either — so neither is exempted. Crediting any component child, or
 // following imports, would hand the rule the one bypass that makes it vacuous.
-export const textRenderingLocalComponentsBySource = new Map();
+const textRenderingLocalComponentsBySource = new Map();
 
-export function textRenderingLocalComponents(src) {
+function textRenderingLocalComponents(src) {
   const cached = textRenderingLocalComponentsBySource.get(src);
   if (cached) return cached;
   const names = new Set();
@@ -391,7 +391,7 @@ export function textRenderingLocalComponents(src) {
 // rule, so it runs only after `hasUsableElementText` has already cleared the
 // ordinary text links, and the local-component set is resolved lazily — a body
 // with no component child at all never builds one.
-export function hasAccessibleLinkContent(src, node) {
+function hasAccessibleLinkContent(src, node) {
   const body = accessibleBodyOf(src, node);
   if (body === null) return false;
   const componentChildren = new Set();
@@ -446,12 +446,12 @@ export function hasAccessibleControlName(src, node, tagName, file) {
 // all share the empty semantic anchor and the offender list reads as
 // `file|a||occurrence=7`, which names nothing a reader can find. No <input>,
 // <select> or <textarea> carries one, so adding it cannot move an existing row.
-export const CONTROL_ANCHOR_ATTRIBUTES = [
+const CONTROL_ANCHOR_ATTRIBUTES = [
   'id', 'name', 'type', 'placeholder', 'value', 'ref', 'title', 'role', 'href',
   'aria-label', 'aria-labelledby', 'autoFocus', 'min', 'max', 'step', 'rows',
 ];
 
-export function controlSemanticAnchor(tag) {
+function controlSemanticAnchor(tag) {
   return CONTROL_ANCHOR_ATTRIBUTES.map((name) => {
     const value = attributeValue(tag, name);
     return value === null ? null : `${name}=${value.replace(/\s+/g, ' ')}`;
