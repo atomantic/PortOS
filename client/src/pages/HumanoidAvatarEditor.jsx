@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import useMounted from '../hooks/useMounted';
 import useDraftExit from '../hooks/useDraftExit';
 import { AlertTriangle, Check, Link2, Plus, Sparkles, Trash2, Upload, User, X } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ListLoadError from '../components/ui/ListLoadError';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -132,6 +132,7 @@ export default function HumanoidAvatarEditor() {
   const [reload, setReload] = useState(0);
   const [castRetry, setCastRetry] = useState(0);
   const { data: library } = useAvatarLibrary(confirmDelete);
+  const sectionPrefix = useId();
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
   const [lastFeedback, setLastFeedback] = useState('');
@@ -858,107 +859,109 @@ export default function HumanoidAvatarEditor() {
                     <span className="min-w-0 flex-1 basis-36">Update an older model with moving lips and eyelids.</span>
                   </div>
                 )}
-                <TabPills tabs={SECTIONS} activeTab={activeSection} onChange={setActiveSection} size="xs" stretch ariaLabel="Appearance" />
+                <TabPills controlsIdPrefix={sectionPrefix} tabs={SECTIONS} activeTab={activeSection} onChange={setActiveSection} size="xs" stretch ariaLabel="Appearance" />
 
-                {activeSection === 'body' && (
-                  <div className="space-y-2.5">
-                    <label className="block space-y-1">
-                      <span className="text-xs text-port-text">Presentation</span>
-                      <select
-                        value={draftSpec.body.presentation}
-                        onChange={(e) => patchDraft('body', 'presentation', e.target.value)}
-                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                      >
-                        {(options.presentations || ['neutral', 'feminine', 'masculine']).map((p) => (
-                          <option key={p} value={p}>{p}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <SliderField label="Height" value={draftSpec.body.heightCm} min={135} max={215} step={1} unit=" cm" onChange={(v) => patchDraft('body', 'heightCm', v)} />
-                    <SliderField label="Age" value={draftSpec.body.age} min={18} max={85} step={1} unit=" yrs" onChange={(v) => patchDraft('body', 'age', v)} />
-                    <SliderField label="Build" value={draftSpec.body.build} onChange={(v) => patchDraft('body', 'build', v)} />
-                    <SliderField label="Shoulders" value={draftSpec.body.shoulders} onChange={(v) => patchDraft('body', 'shoulders', v)} />
-                    <SliderField label="Waist" value={draftSpec.body.waist} onChange={(v) => patchDraft('body', 'waist', v)} />
-                    <SliderField label="Hips" value={draftSpec.body.hips} onChange={(v) => patchDraft('body', 'hips', v)} />
-                    <SliderField label="Limb length" value={draftSpec.body.limbLength} onChange={(v) => patchDraft('body', 'limbLength', v)} />
-                  </div>
-                )}
+                <TabPanel prefix={sectionPrefix} tabId={activeSection}>
+                  {activeSection === 'body' && (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Presentation</span>
+                        <select
+                          value={draftSpec.body.presentation}
+                          onChange={(e) => patchDraft('body', 'presentation', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.presentations || ['neutral', 'feminine', 'masculine']).map((p) => (
+                            <option key={p} value={p}>{p}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <SliderField label="Height" value={draftSpec.body.heightCm} min={135} max={215} step={1} unit=" cm" onChange={(v) => patchDraft('body', 'heightCm', v)} />
+                      <SliderField label="Age" value={draftSpec.body.age} min={18} max={85} step={1} unit=" yrs" onChange={(v) => patchDraft('body', 'age', v)} />
+                      <SliderField label="Build" value={draftSpec.body.build} onChange={(v) => patchDraft('body', 'build', v)} />
+                      <SliderField label="Shoulders" value={draftSpec.body.shoulders} onChange={(v) => patchDraft('body', 'shoulders', v)} />
+                      <SliderField label="Waist" value={draftSpec.body.waist} onChange={(v) => patchDraft('body', 'waist', v)} />
+                      <SliderField label="Hips" value={draftSpec.body.hips} onChange={(v) => patchDraft('body', 'hips', v)} />
+                      <SliderField label="Limb length" value={draftSpec.body.limbLength} onChange={(v) => patchDraft('body', 'limbLength', v)} />
+                    </div>
+                  )}
 
-                {activeSection === 'face' && (
-                  <div className="space-y-2.5">
-                    <ColorRow label="Skin tone" value={draftSpec.skin.tone} swatches={SKIN_SWATCHES} onChange={(v) => patchDraft('skin', 'tone', v)} />
-                    <SliderField label="Skin roughness" value={draftSpec.skin.roughness} min={0.2} max={0.95} onChange={(v) => patchDraft('skin', 'roughness', v)} />
-                    <ColorRow label="Eye color" value={draftSpec.face.eyeColor} swatches={['#4b6b8a', '#2d6e47', '#5c4b3b', '#36c2cf', '#b57b28']} onChange={(v) => patchDraft('face', 'eyeColor', v)} />
-                    <SliderField label="Eye size" value={draftSpec.face.eyeSize} onChange={(v) => patchDraft('face', 'eyeSize', v)} />
-                    <SliderField label="Jaw width" value={draftSpec.face.jawWidth} onChange={(v) => patchDraft('face', 'jawWidth', v)} />
-                    <SliderField label="Cheekbones" value={draftSpec.face.cheekbones} onChange={(v) => patchDraft('face', 'cheekbones', v)} />
-                    <SliderField label="Brow depth" value={draftSpec.face.browDepth} onChange={(v) => patchDraft('face', 'browDepth', v)} />
-                    <SliderField label="Nose length" value={draftSpec.face.noseLength} onChange={(v) => patchDraft('face', 'noseLength', v)} />
-                  </div>
-                )}
+                  {activeSection === 'face' && (
+                    <div className="space-y-2.5">
+                      <ColorRow label="Skin tone" value={draftSpec.skin.tone} swatches={SKIN_SWATCHES} onChange={(v) => patchDraft('skin', 'tone', v)} />
+                      <SliderField label="Skin roughness" value={draftSpec.skin.roughness} min={0.2} max={0.95} onChange={(v) => patchDraft('skin', 'roughness', v)} />
+                      <ColorRow label="Eye color" value={draftSpec.face.eyeColor} swatches={['#4b6b8a', '#2d6e47', '#5c4b3b', '#36c2cf', '#b57b28']} onChange={(v) => patchDraft('face', 'eyeColor', v)} />
+                      <SliderField label="Eye size" value={draftSpec.face.eyeSize} onChange={(v) => patchDraft('face', 'eyeSize', v)} />
+                      <SliderField label="Jaw width" value={draftSpec.face.jawWidth} onChange={(v) => patchDraft('face', 'jawWidth', v)} />
+                      <SliderField label="Cheekbones" value={draftSpec.face.cheekbones} onChange={(v) => patchDraft('face', 'cheekbones', v)} />
+                      <SliderField label="Brow depth" value={draftSpec.face.browDepth} onChange={(v) => patchDraft('face', 'browDepth', v)} />
+                      <SliderField label="Nose length" value={draftSpec.face.noseLength} onChange={(v) => patchDraft('face', 'noseLength', v)} />
+                    </div>
+                  )}
 
-                {activeSection === 'hair' && (
-                  <div className="space-y-2.5">
-                    <label className="block space-y-1">
-                      <span className="text-xs text-port-text">Hair style</span>
-                      <select
-                        value={draftSpec.hair.style}
-                        onChange={(e) => patchDraft('hair', 'style', e.target.value)}
-                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                      >
-                        {(options.hairStyles || ['short', 'medium', 'long', 'bob', 'buzz', 'afro', 'ponytail', 'bald']).map((h) => (
-                          <option key={h} value={h}>{h}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <ColorRow label="Hair color" value={draftSpec.hair.color} swatches={HAIR_SWATCHES} onChange={(v) => patchDraft('hair', 'color', v)} />
-                    <SliderField label="Hair volume" value={draftSpec.hair.volume} onChange={(v) => patchDraft('hair', 'volume', v)} />
-                  </div>
-                )}
+                  {activeSection === 'hair' && (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Hair style</span>
+                        <select
+                          value={draftSpec.hair.style}
+                          onChange={(e) => patchDraft('hair', 'style', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.hairStyles || ['short', 'medium', 'long', 'bob', 'buzz', 'afro', 'ponytail', 'bald']).map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Hair color" value={draftSpec.hair.color} swatches={HAIR_SWATCHES} onChange={(v) => patchDraft('hair', 'color', v)} />
+                      <SliderField label="Hair volume" value={draftSpec.hair.volume} onChange={(v) => patchDraft('hair', 'volume', v)} />
+                    </div>
+                  )}
 
-                {activeSection === 'outfit' && (
-                  <div className="space-y-2.5">
-                    <label className="block space-y-1">
-                      <span className="text-xs text-port-text">Top</span>
-                      <select
-                        value={draftSpec.outfit.top}
-                        onChange={(e) => patchDraft('outfit', 'top', e.target.value)}
-                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                      >
-                        {(options.topOutfits || ['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']).map((o) => (
-                          <option key={o} value={o}>{formatLabel(o)}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <ColorRow label="Top color" value={draftSpec.outfit.topColor} onChange={(v) => patchDraft('outfit', 'topColor', v)} />
-                    <label className="block space-y-1">
-                      <span className="text-xs text-port-text">Bottom</span>
-                      <select
-                        value={draftSpec.outfit.bottom}
-                        onChange={(e) => patchDraft('outfit', 'bottom', e.target.value)}
-                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                      >
-                        {(options.bottomOutfits || ['jeans', 'trousers', 'skirt', 'shorts', 'none']).map((b) => (
-                          <option key={b} value={b}>{b}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <ColorRow label="Bottom color" value={draftSpec.outfit.bottomColor} onChange={(v) => patchDraft('outfit', 'bottomColor', v)} />
-                    <label className="block space-y-1">
-                      <span className="text-xs text-port-text">Footwear</span>
-                      <select
-                        value={draftSpec.outfit.footwear}
-                        onChange={(e) => patchDraft('outfit', 'footwear', e.target.value)}
-                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                      >
-                        {(options.footwear || ['boots', 'sneakers', 'shoes']).map((f) => (
-                          <option key={f} value={f}>{f}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <ColorRow label="Footwear color" value={draftSpec.outfit.footwearColor} onChange={(v) => patchDraft('outfit', 'footwearColor', v)} />
-                  </div>
-                )}
+                  {activeSection === 'outfit' && (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Top</span>
+                        <select
+                          value={draftSpec.outfit.top}
+                          onChange={(e) => patchDraft('outfit', 'top', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.topOutfits || ['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']).map((o) => (
+                            <option key={o} value={o}>{formatLabel(o)}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Top color" value={draftSpec.outfit.topColor} onChange={(v) => patchDraft('outfit', 'topColor', v)} />
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Bottom</span>
+                        <select
+                          value={draftSpec.outfit.bottom}
+                          onChange={(e) => patchDraft('outfit', 'bottom', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.bottomOutfits || ['jeans', 'trousers', 'skirt', 'shorts', 'none']).map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Bottom color" value={draftSpec.outfit.bottomColor} onChange={(v) => patchDraft('outfit', 'bottomColor', v)} />
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Footwear</span>
+                        <select
+                          value={draftSpec.outfit.footwear}
+                          onChange={(e) => patchDraft('outfit', 'footwear', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.footwear || ['boots', 'sneakers', 'shoes']).map((f) => (
+                            <option key={f} value={f}>{f}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Footwear color" value={draftSpec.outfit.footwearColor} onChange={(v) => patchDraft('outfit', 'footwearColor', v)} />
+                    </div>
+                  )}
+                </TabPanel>
 
               </div>
             )}

@@ -2,7 +2,7 @@
 import { OrthographicCamera } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, it } from 'vitest';
-import { parseGlb, serializeGlb } from '../../../../server/lib/humanoidAvatars/metahumanImport.js';
+import { parseGlb, serializeGlb } from '../../../../server/lib/humanoidAvatars/glbContainer.js';
 import { buildProceduralHumanoidGlb } from '../../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
 import { interpolateVoiceRigPose, weightsForViseme } from '../../lib/voiceRigMotion.js';
 import { bindVoiceRig, frameVoiceRig } from './voiceRigModel.js';

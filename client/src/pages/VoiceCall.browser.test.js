@@ -733,8 +733,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     } finally { await page.close(); }
   }, TEST_TIMEOUT_MS);
 
-  it.skipIf(avatarTarget)('rehearses a saved face and adjusts its framing without downloading it again or changing the call', async () => {
-    const page = await fixture.browser.newPage({ viewport: { width: 1360, height: 950 } });
+  async function openHumanoidEditor(page) {
     const { glb, portraitCamera } = buildProceduralHumanoidGlb(DEFAULT_AVATAR_SPEC);
     const avatar = {
       id: 'fixture-avatar', modelUrl: '/api/humanoid-avatars/fixture-avatar/model.glb?v=1', spec: DEFAULT_AVATAR_SPEC,
@@ -742,21 +741,27 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     };
     let downloads = 0;
     const writes = [];
+    const channels = Array.from({ length: 6 }, () => ({ label: '', avatar: null, renderer: 'still' }));
+    await stubApi(page, true, { channels });
+    await page.route('**/api/humanoid-avatars/**', route => {
+      if (route.request().url().endsWith('/presets')) return route.fulfill({ json: { presets: AVATAR_PRESETS, defaultSpec: DEFAULT_AVATAR_SPEC } });
+      downloads++;
+      return route.fulfill({ body: Buffer.from(glb), contentType: 'model/gltf-binary' });
+    });
+    await page.route('**/api/humanoid-avatars', route => route.fulfill({ json: { avatars: [avatar] } }));
+    await page.route('**/api/catalog/ingredients**', route => route.fulfill({ json: { items: [] } }));
+    page.on('request', request => {
+      if (request.method() !== 'GET' && /api\/(voice\/avatar|humanoid-avatars)/.test(request.url())) writes.push([request.method(), new URL(request.url()).pathname]);
+    });
+    await page.goto(`${fixture.origin}voice-console-test?editor&measureRig`);
+    const preview = page.getByRole('region', { name: 'Avatar preview' });
+    return { preview, portraitCamera, downloads: () => downloads, writes };
+  }
+
+  it.skipIf(avatarTarget)('rehearses a saved face and adjusts framing without another download or call change', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 820 } });
     try {
-      const channels = Array.from({ length: 6 }, () => ({ label: '', avatar: null, renderer: 'still' }));
-      await stubApi(page, true, { channels });
-      await page.route('**/api/humanoid-avatars/**', route => {
-        if (route.request().url().endsWith('/presets')) return route.fulfill({ json: { presets: AVATAR_PRESETS, defaultSpec: DEFAULT_AVATAR_SPEC } });
-        downloads++;
-        return route.fulfill({ body: Buffer.from(glb), contentType: 'model/gltf-binary' });
-      });
-      await page.route('**/api/humanoid-avatars', route => route.fulfill({ json: { avatars: [avatar] } }));
-      await page.route('**/api/catalog/ingredients**', route => route.fulfill({ json: { items: [] } }));
-      page.on('request', request => {
-        if (request.method() !== 'GET' && /api\/(voice\/avatar|humanoid-avatars)/.test(request.url())) writes.push([request.method(), new URL(request.url()).pathname]);
-      });
-      await page.goto(`${fixture.origin}voice-console-test?editor&measureRig`);
-      const preview = page.getByRole('region', { name: 'Avatar preview' });
+      const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page);
       await page.getByRole('button', { name: 'Ah', exact: true }).click();
       await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .45);
       expect(await page.getByLabel('Voice channel', { exact: true }).inputValue()).toBe('1');
@@ -771,10 +776,18 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await preview.locator('canvas').waitFor();
       await page.getByRole('tab', { name: 'Call preview' }).click();
       await preview.locator('canvas').waitFor();
-      await page.setViewportSize({ width: 375, height: 800 });
-      // The sidebar animates closed at the mobile breakpoint. Compare both
-      // rectangles in one layout pass so they cannot come from different frames.
-      await page.waitForFunction(() => document.querySelector('[aria-label="Avatar preview"]')?.clientWidth >= 300);
+      expect(downloads()).toBe(1);
+      expect(writes).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, TEST_TIMEOUT_MS);
+
+  it.skipIf(avatarTarget)('previews local edits on a phone and reaches the intended agent without changing the call', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, hasTouch: true });
+    try {
+      const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page);
+      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height);
       const mobile = await preview.evaluate(el => ({
         gap: el.parentElement.querySelector('aside').getBoundingClientRect().top - el.getBoundingClientRect().bottom,
         overflow: el.scrollWidth - el.clientWidth,
@@ -784,12 +797,14 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await page.getByRole('slider', { name: /Height/i }).press('ArrowRight');
       await page.getByText(/Quick preview uses/).waitFor();
       expect(await page.getByRole('button', { name: 'Use in Voice Call' }).isDisabled()).toBe(true);
-      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) > .001, portraitCamera.height / 1.01);
+      const draft = buildProceduralHumanoidGlb({ body: { heightCm: DEFAULT_AVATAR_SPEC.body.heightCm + 1 } });
+      expect(draft.portraitCamera.height).not.toBe(portraitCamera.height);
+      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, draft.portraitCamera.height);
       await page.getByRole('button', { name: 'Revert', exact: true }).click();
       expect(writes).toEqual([]);
       await page.getByRole('link', { name: 'Tune agent' }).click();
       await page.getByRole('group', { name: 'Agent for channel 2' }).waitFor();
-      expect(downloads).toBe(1);
+      expect(downloads()).toBe(1);
       expect(writes).toEqual([]);
     } finally {
       await page.close();

@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { inspectVoiceRigGlb, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
+import { parseGlb, serializeGlb } from './glbContainer.js';
 import { METAHUMAN_LICENSE_NOTICE } from './humanoidAvatarSpec.js';
 import {
   detectFaceMorphs,
   detectSkeleton,
   normalizeMetaHumanGlb,
-  parseGlb,
-  serializeGlb,
 } from './metahumanImport.js';
 
 function buildSyntheticMetaHumanGlb({

@@ -2,7 +2,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Vector3 } from 'three';
 import { buildProceduralHumanoidGlb } from '../../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
-import { parseGlb, serializeGlb } from '../../../../server/lib/humanoidAvatars/metahumanImport.js';
+import { parseGlb, serializeGlb } from '../../../../server/lib/humanoidAvatars/glbContainer.js';
 import PrevizCanvas from './PrevizCanvas.jsx';
 
 const canvas = vi.hoisted(() => ({ canvases: null }));

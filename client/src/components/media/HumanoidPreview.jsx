@@ -1,5 +1,5 @@
 /** Preview unsaved proportions locally, then rehearse the saved rig in the actual Voice Call renderer. */
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useId, useMemo, useState } from 'react';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildProceduralHumanoidGlb } from '../../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
 import { isHumanoidVoiceReady, isRigCamera } from '../../../../server/lib/voice/riggedAvatar.js';
@@ -10,7 +10,7 @@ import { lazyWithReload } from '../../lib/lazyWithReload';
 import { useGLTF } from '../../lib/three/gltf.js';
 import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import { Box, Check, RotateCcw, ScanFace } from '../icons';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import { useAvatarLibrary } from '../voice/useAvatarLibrary';
 import VoiceRigCanvas from '../voice/VoiceRigCanvas.jsx';
@@ -154,14 +154,16 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
   const src = draft?.src || modelUrl;
   const base = draft?.portraitCamera ?? build.portraitCamera;
   const framing = draft?.src ? base : camera ?? base;
-  const portrait = ready && view === 'portrait';
+  const prefix = useId();
+  const activeView = ready ? view : 'model';
+  const portrait = activeView === 'portrait';
   const mapped = build.mappedMorphs ? Object.keys(build.mappedMorphs).length : build.morphCount;
   const load = <p role="status" className="m-auto text-sm text-port-text-muted">Loading 3D model…</p>;
 
   return (
     <section aria-label="Avatar preview" className="flex min-h-0 min-w-0 shrink-0 flex-col gap-2 @min-[50rem]/editor:order-last @min-[50rem]/editor:overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <TabPills tabs={ready ? VIEWS : VIEWS.slice(0, 1)} activeTab={portrait ? 'portrait' : 'model'} onChange={setView}
+        <TabPills tabs={ready ? VIEWS : VIEWS.slice(0, 1)} activeTab={activeView} controlsIdPrefix={prefix} onChange={setView}
           ariaLabel="Avatar view" variant="pills" size="sm" />
         <div className="flex flex-wrap items-center gap-2">
           {dirty && (
@@ -177,13 +179,13 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
           )}
         </div>
       </div>
-      <div className="relative flex h-[clamp(16rem,41dvh,30rem)] min-h-[16rem] min-w-0 flex-col @min-[50rem]/editor:flex-1">
+      <TabPanel prefix={prefix} tabId={activeView} className="relative flex h-[clamp(16rem,41dvh,30rem)] min-h-[16rem] min-w-0 flex-col @min-[50rem]/editor:flex-1">
         <Suspense fallback={load}>
           {portrait ? (
             <PortraitSurface src={src} framing={framing} expression={expression} />
           ) : <GlbViewer src={src} downloadName={`${id}${draft?.src ? '-draft' : ''}.glb`} fill />}
         </Suspense>
-      </div>
+      </TabPanel>
       {busy && <p role="status" className="text-xs text-port-accent-text">Updating avatar…</p>}
       {dirty && <p role="status" className="text-xs text-port-warning">
         {draft?.error || (reshaping ? 'Quick preview uses the procedural model. Rebuild to apply your changes.' : 'Save your changes before assigning this avatar.')}

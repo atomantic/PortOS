@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { METAHUMAN_LICENSE_NOTICE } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
-import { serializeGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
+import { serializeGlb } from '../../lib/humanoidAvatars/glbContainer.js';
 import { inspectVoiceRigGlb } from '../../lib/voice/riggedAvatar.js';
 import {
   attachHumanoidAvatarToCast,
