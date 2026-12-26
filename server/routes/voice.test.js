@@ -7,7 +7,7 @@ const { request } = await import('../lib/testHelper.js');
 // Shrink the upload cap so an oversized clone body fits express.json's default limit.
 vi.mock('../lib/uploadLimits.js', async (importActual) => ({ ...(await importActual()), MAX_BASE64_UPLOAD_BYTES: 8 }));
 vi.mock('../services/voice/aukRuntime.js', () => ({ cancelAukSetup: vi.fn() }));
-vi.mock('../services/voice/studioSamples.js', () => ({ createSampleVoice: vi.fn(), addSampleOutput: vi.fn(), deleteSampleOutput: vi.fn() }));
+vi.mock('../services/voice/studioSamples.js', () => ({ createSampleVoice: vi.fn(), addSampleOutput: vi.fn(), renameSampleOutput: vi.fn(), deleteSampleOutput: vi.fn() }));
 vi.mock('../services/voice/studio.js', () => ({ createStudioVoice: vi.fn(), assignStudioVoice: vi.fn() }));
 vi.mock('../services/voice/realtimeInstall.js', () => ({
   realtimeInstallStatus: vi.fn(() => ({ supported: true, phase: 'idle' })),
@@ -62,6 +62,7 @@ vi.mock('../services/voice/tts.js', () => ({
 vi.mock('../services/voice/profiles.js', async (importActual) => ({
   ...(await importActual()),
   listVoiceProfiles: vi.fn(),
+  renameVoiceProfile: vi.fn(),
   promotePresetProfile: vi.fn(),
   createVoiceDesignCandidate: vi.fn(),
   createClonedVoiceCandidate: vi.fn(),
@@ -968,7 +969,7 @@ describe('Voice Studio HTTP contract', () => {
     }
     expect(tts.synthesize).toHaveBeenCalledTimes(3);
   });
-  it('validates sample edits, clips and identifiers and emits only an invalidation', async () => {
+  it('validates sample edits, renames, clips and identifiers and emits only an invalidation', async () => {
     const samples = await import('../services/voice/studioSamples.js');
     const emit = vi.fn();
     const app = buildApp({ io: recordingOperatorIo(emit) });
@@ -983,16 +984,24 @@ describe('Voice Studio HTTP contract', () => {
     samples.createSampleVoice.mockResolvedValue({ id });
     expect((await request(app).post(endpoint).send(body)).status).toBe(201);
     expect(samples.createSampleVoice).toHaveBeenCalledWith(body);
+    voiceProfiles.renameVoiceProfile.mockResolvedValue({ id, label: 'Adam' });
+    expect((await request(app).patch(`/api/voice/profiles/${id}`).send({ label: '   ' })).status).toBe(400);
+    expect((await request(app).patch(`/api/voice/profiles/${id}`).send({ label: 'Adam' })).status).toBe(200);
+    expect(voiceProfiles.renameVoiceProfile).toHaveBeenCalledExactlyOnceWith(id, { label: 'Adam' });
     const outputs = `/api/voice/profiles/${id}/outputs`;
     samples.addSampleOutput.mockResolvedValue({ id });
     expect((await request(app).post(outputs).send(output)).status).toBe(201);
     expect(samples.addSampleOutput).toHaveBeenCalledWith(id, output);
+    samples.renameSampleOutput.mockResolvedValue({ id });
+    expect((await request(app).patch(`${outputs}/${id}`).send({ label: '' })).status).toBe(400);
+    expect((await request(app).patch(`${outputs}/${id}`).send({ label: 'Natural take' })).status).toBe(200);
+    expect(samples.renameSampleOutput).toHaveBeenCalledExactlyOnceWith(id, id, { label: 'Natural take' });
     samples.deleteSampleOutput.mockResolvedValue({ id });
     expect((await request(app).delete(`${outputs}/base.wav`)).status).toBe(400);
     expect((await request(app).delete(`${outputs}/${id}`)).status).toBe(200);
     expect(samples.deleteSampleOutput).toHaveBeenCalledExactlyOnceWith(id, id);
-    expect(emit.mock.calls.filter(([name]) => name !== 'error:occurred')).toEqual(Array(3).fill(['voice-studio:changed', {}]));
-    expect(emit.mock.calls.filter(([name]) => name === 'error:occurred')).toHaveLength(3);
+    expect(emit.mock.calls.filter(([name]) => name !== 'error:occurred')).toEqual(Array(5).fill(['voice-studio:changed', {}]));
+    expect(emit.mock.calls.filter(([name]) => name === 'error:occurred')).toHaveLength(5);
   });
   it('returns the current runtime status after canceling setup', async () => {
     const { cancelAukSetup } = await import('../services/voice/aukRuntime.js');

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import { NEUTRAL_VOICE } from '../../../../../server/lib/voice/sampleControls.js';
 import useVoiceEditor from './useVoiceEditor';
 import useVoicePlayback from './useVoicePlayback';
 import * as apiVoice from '../../../services/apiVoice';
@@ -11,6 +12,8 @@ vi.mock('../../../services/apiVoice', () => ({
   createSampleVoice: vi.fn(),
   deleteSampleOutput: vi.fn(),
   deleteVoiceProfile: vi.fn(),
+  renameSampleOutput: vi.fn(),
+  renameStudioVoice: vi.fn(),
   renderStudioBase: vi.fn(),
 }));
 
@@ -51,13 +54,86 @@ const sampleProfile = {
   },
 };
 
-describe('useVoiceEditor async lifetime and session isolation', () => {
+describe('useVoiceEditor async lifetime, naming and session isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('hydrates partial legacy output settings with neutral modulation defaults and renames saved voices and outputs', async () => {
+    sampleAudio.loadSample.mockResolvedValue({
+      samples: new Float32Array([0.1, 0.2, 0.3, 0.4]),
+      baseWav: new ArrayBuffer(16),
+    });
+    const renamedVoice = { ...sampleProfile, label: 'Adam' };
+    const renamedOutputVoice = {
+      ...renamedVoice,
+      sample: { outputs: [{ ...sampleProfile.sample.outputs[0], label: 'Natural take' }] },
+    };
+    apiVoice.renameStudioVoice.mockResolvedValue({ profile: renamedVoice });
+    apiVoice.renameSampleOutput.mockResolvedValue({ profile: renamedOutputVoice });
+    const onChanged = vi.fn();
+
+    const { result, rerender } = renderHook(
+      (props) => useVoiceEditor(props),
+      {
+        wrapper,
+        initialProps: {
+          profile: sampleProfile,
+          reference: sampleProfile,
+          recipe: null,
+          generator: null,
+          sessionKey: 'sample:sample-1:sample-1::0',
+          onCreated: vi.fn(),
+          onChanged,
+          onDeleted: vi.fn(),
+        },
+      },
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.settings).toEqual(NEUTRAL_VOICE);
+
+    // Blank rename restores the saved profile name without calling the server
+    act(() => {
+      result.current.take.setName('   ');
+    });
+    await act(async () => {
+      await result.current.renameVoice('   ');
+    });
+    expect(apiVoice.renameStudioVoice).not.toHaveBeenCalled();
+    expect(result.current.take.name).toBe('Sample One');
+
+    // Valid rename updates the profile and syncs take.name when parent prop updates
+    await act(async () => {
+      await result.current.renameVoice('  Adam  ');
+    });
+    expect(apiVoice.renameStudioVoice).toHaveBeenCalledWith('sample-1', 'Adam', { silent: true });
+    expect(onChanged).toHaveBeenCalledWith(renamedVoice);
+
+    rerender({
+      profile: renamedVoice,
+      reference: renamedVoice,
+      recipe: null,
+      generator: null,
+      sessionKey: 'sample:sample-1:sample-1::0',
+      onCreated: vi.fn(),
+      onChanged,
+      onDeleted: vi.fn(),
+    });
+    expect(result.current.take.name).toBe('Adam');
+
+    // Rename saved output clip
+    await act(async () => {
+      await result.current.renameOutput('out-1', '  Natural take  ');
+    });
+    expect(apiVoice.renameSampleOutput).toHaveBeenCalledWith('sample-1', 'out-1', 'Natural take', { silent: true });
+    expect(onChanged).toHaveBeenLastCalledWith(renamedOutputVoice);
   });
 
   it('ignores a delayed file decode after sessionKey changes and does not block the new session', async () => {

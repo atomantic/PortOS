@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../../lib/router';
 import useDockLayout from '../../../hooks/useDockLayout';
+import useKeyCapture from '../../../hooks/useKeyCapture';
 import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 import PageHeader from '../../PageHeader';
 import { AudioLines, Plus, Wand2, Layers, SlidersHorizontal } from '../../icons';
@@ -51,6 +52,17 @@ export default function VoiceSampleStudio(props) {
   const player = useVoicePlayback(editor, profile, sessionKey);
   const { take } = editor;
   const locked = take.mic.unsaved || take.mic.opening;
+  const isDesignMode = mode === 'design';
+  const isSampleMode = mode === 'sample';
+  useKeyCapture({
+    enabled: isSampleMode && Boolean(take.samples),
+    onKeyDown: event => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return false;
+      if (event.code !== 'Space' && event.key !== ' ') return false;
+      player.toggle();
+      return true;
+    },
+  });
   const prevFocusTick = useRef(focusEditorTick);
   useEffect(() => {
     if (prevFocusTick.current === focusEditorTick) return;
@@ -64,8 +76,6 @@ export default function VoiceSampleStudio(props) {
     setConfirm(false);
   }, [sessionKey]);
   const navigate = useNavigate();
-  const isDesignMode = mode === 'design';
-  const isSampleMode = mode === 'sample';
   const activeModeTab = isSampleMode ? 'sample' : isDesignMode ? 'design' : null;
   const modeTabs = (
     <TabPills

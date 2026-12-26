@@ -1,13 +1,14 @@
-// Save, compare, recall and export named versions without replacing the original recording.
+// Save, compare, rename, recall and export named versions without replacing the original recording.
 
 import { useState } from 'react';
 import { MAX_SAMPLE_OUTPUTS, SAMPLE_RATE } from '../../../../../server/lib/voice/sampleControls.js';
 import { Link } from '../../../lib/router';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { formatTimecode, formatDateTime } from '../../../lib/formatters';
-import { Download, Layers, Pause, Play, Save, Trash2, RotateCcw, Plus } from '../../icons';
+import { Check, Download, Layers, Pause, Pencil, Play, Plus, RotateCcw, Save, Trash2, X } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { sampleUrl, sampleWav } from './sampleAudio';
+import { summarizeVoiceSettings } from './VoiceControls';
 
 function SaveRow({ editor, profile }) {
   const { outputName, render, busy, take, outputs } = editor;
@@ -28,9 +29,17 @@ function SaveRow({ editor, profile }) {
         <Download size={15} /> WAV
       </button>
     </div>
-    {!profile && <p className="text-xs text-port-text-muted">{take.name.trim()
-      ? 'The first save keeps the original, edited WAV and controls together in your library.'
-      : 'Enter a voice name in the editor to save.'}</p>}
+    {!profile ? (
+      <p className="text-xs text-port-text-muted">
+        {take.name.trim()
+          ? `First save creates “${take.name.trim()}” in your Voice Library along with its original recording and “${outputName}”.`
+          : 'Enter a Voice name in the Editor header to save this recording and take to your library.'}
+      </p>
+    ) : (
+      <p className="text-xs text-port-text-muted">
+        Saving variations under <strong className="font-medium text-port-text">{profile.label}</strong>. Rename the voice anytime in the Editor header.
+      </p>
+    )}
     {outputs.length >= MAX_SAMPLE_OUTPUTS && <p className="text-xs text-port-warning">Remove a clip to save another output.</p>}
     {render.pending && <p className="text-xs text-port-text-muted">Rendering the latest edit…</p>}
     {render.current?.error && <p role="alert" className="text-xs text-port-error">{render.current.error}</p>}
@@ -39,19 +48,67 @@ function SaveRow({ editor, profile }) {
 
 function OutputRow({ item, profile, editor, player, params }) {
   const [confirm, setConfirm] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [draftLabel, setDraftLabel] = useState(item.label);
   const playing = player.side === item.id && player.playing;
-  const { pitch, formant, pace } = item.settings;
   const reuse = new URLSearchParams(params);
   reuse.set('recipe', profile.id);
   reuse.set('output', item.id);
+  const startRename = () => {
+    setDraftLabel(item.label);
+    setConfirm(false);
+    setRenaming(true);
+  };
+  const submitRename = async event => {
+    event?.preventDefault();
+    const clean = draftLabel.trim();
+    if (!clean) {
+      setDraftLabel(item.label);
+      setRenaming(false);
+      return;
+    }
+    if (clean !== item.label) await editor.renameOutput(item.id, clean);
+    setRenaming(false);
+  };
   return <li className="space-y-2 border-t border-port-border py-2">
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="port-studio-btn min-w-8 port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         aria-label={`${playing ? 'Pause' : 'Play'} ${item.label}`}
         onClick={() => player.playSaved(item.id)}>{playing ? <Pause size={14} /> : <Play size={14} />}</button>
       <div className="min-w-0 flex-1 basis-36">
-        <h3 className="text-sm font-medium break-words" title={formatDateTime(item.createdAt)}>{item.label}</h3>
-        <p className="text-xs text-port-text-muted tabular-nums">{formatTimecode(item.frames / SAMPLE_RATE)} · Pitch {pitch} · Formants {formant} · {pace}×</p>
+        {renaming ? (
+          <form onSubmit={submitRename} className="flex flex-wrap items-center gap-1.5">
+            <input
+              aria-label={`Rename output ${item.label}`}
+              className="vs-field !mt-0 min-w-0 flex-1 basis-28 py-1"
+              maxLength={160}
+              value={draftLabel}
+              disabled={Boolean(editor.busy)}
+              onChange={e => setDraftLabel(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setDraftLabel(item.label);
+                  setRenaming(false);
+                }
+              }}
+            />
+            <button type="submit" aria-label={`Save name for ${item.label}`} disabled={Boolean(editor.busy) || !draftLabel.trim()}
+              className="port-studio-btn port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+              <Check size={13} />
+            </button>
+            <button type="button" aria-label="Cancel output rename" disabled={Boolean(editor.busy)}
+              onClick={() => { setDraftLabel(item.label); setRenaming(false); }}
+              className="port-studio-btn port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+              <X size={13} />
+            </button>
+          </form>
+        ) : (
+          <h3 className="text-sm font-medium break-words" title={formatDateTime(item.createdAt)}>{item.label}</h3>
+        )}
+        <p className="text-xs text-port-text-muted tabular-nums break-words">
+          {formatTimecode(item.frames / SAMPLE_RATE)} · {summarizeVoiceSettings(item.settings)}
+        </p>
       </div>
       <div className="flex flex-wrap gap-1">
         <button type="button" className="port-studio-btn" disabled={Boolean(editor.busy)}
@@ -59,6 +116,11 @@ function OutputRow({ item, profile, editor, player, params }) {
         <Link className="port-studio-btn" to={`/voices?${reuse}`} title="Use these settings on another recording"><Plus size={13} /> New take</Link>
         <a className="port-studio-btn" href={sampleUrl(profile.id, `${item.id}.wav`)} download={`${profile.label} - ${item.label}.wav`}
           aria-label={`Download ${item.label} WAV`}><Download size={14} /> WAV</a>
+        {!renaming && (
+          <button type="button" aria-label={`Rename ${item.label}`} title="Rename output"
+            className="port-studio-btn port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            onClick={startRename} disabled={Boolean(editor.busy)}><Pencil size={13} /></button>
+        )}
         <button type="button" aria-label={`Delete ${item.label}`} className="port-studio-btn port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           onClick={() => setConfirm(true)} disabled={Boolean(editor.busy)}><Trash2 size={14} /></button>
       </div>

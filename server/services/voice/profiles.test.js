@@ -19,6 +19,7 @@ vi.mock('../../lib/paths.js', async () => {
 const {
   parsePresetVoiceId,
   sanitizeVoiceProfile,
+  renameVoiceProfile,
   promotePresetProfile,
   promoteVoiceProfile,
   createVoiceDesignCandidate,
@@ -521,5 +522,43 @@ describe('voice profile contract', () => {
     queryMock.mockResolvedValueOnce({ rows: [{ data: PROFILE }] });
     await expect(getProfileForSynthesis(PROFILE.id, 'interactive'))
       .rejects.toMatchObject({ code: 'VOICE_PROFILE_ROUTE_DISABLED' });
+  });
+
+  it('hydrates legacy 11-key sample profiles with neutral modulation defaults and renames profiles atomically', async () => {
+    const legacySample = sanitizeVoiceProfile({
+      id: 'a31248db-812e-4b5d-b205-ef819592a200',
+      library: true,
+      label: 'Microphone take',
+      kind: 'sample',
+      engine: 'sample',
+      sample: {
+        frames: 48000,
+        outputs: [{
+          id: '225e25b6-7033-43ad-8d3d-157bb14db676',
+          label: 'Adam',
+          start: 0,
+          end: 48000,
+          frames: 48000,
+          sha256: 'a'.repeat(64),
+          createdAt: '2026-12-25T00:00:00.000Z',
+          settings: {
+            pitch: 0, formant: 0, pace: 1, warmth: 0, presence: 0, air: 0,
+            lowCut: 0, deEss: 0, drive: 0, compression: 0, gain: 0,
+          },
+        }],
+      },
+    });
+    expect(legacySample).not.toBeNull();
+    expect(legacySample.sample.outputs[0].settings).toMatchObject({
+      subOctave: 0, vibrato: 0, vibratoRate: 5.5, tremolo: 0, chorus: 0,
+      ringMod: 0, ringHz: 110, bitcrush: 0, bandLimit: 0, ambience: 0,
+    });
+
+    queryMock
+      .mockResolvedValueOnce({ rows: [{ data: legacySample }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const renamed = await renameVoiceProfile(legacySample.id, { label: '  Adam  ' });
+    expect(renamed).toMatchObject({ id: legacySample.id, label: 'Adam', version: legacySample.version + 1 });
+    expect(queryMock.mock.calls[1][0]).toContain('UPDATE voice_profiles SET data = $2::jsonb');
   });
 });

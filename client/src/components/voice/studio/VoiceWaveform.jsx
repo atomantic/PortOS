@@ -1,11 +1,13 @@
-// Waveform selection, synchronized original/edited audition and peak readout.
+// Waveform selection, inline voice naming, synchronized original/edited audition and peak readout.
 
 import { useMemo } from 'react';
-import { MIN_SAMPLE_FRAMES, SAMPLE_RATE } from '../../../../../server/lib/voice/sampleControls.js';
+import { MIN_SAMPLE_FRAMES, NEUTRAL_VOICE, SAMPLE_RATE } from '../../../../../server/lib/voice/sampleControls.js';
+import { commitOnEnter } from '../../../lib/a11yKeyboard';
 import { formatTimecode } from '../../../lib/formatters';
-import { Pause, Play, Repeat, Scissors, SkipBack, Download } from '../../icons';
+import { Check, Download, Pause, Play, Repeat, Scissors, SkipBack, X } from '../../icons';
 import { audioBufferPeaks } from '../../music/studio/useAudioDeck';
 import { sampleUrl } from './sampleAudio';
+import { activeVoiceChips } from './VoiceControls';
 
 const time = frames => formatTimecode(frames / SAMPLE_RATE);
 const percent = fraction => `${fraction * 100}%`;
@@ -102,18 +104,67 @@ export function Transport({ editor, player }) {
 }
 
 export default function VoiceWaveform({ editor, player, profile }) {
-  const { take, render } = editor;
+  const { take, render, settings, change } = editor;
   const result = render.current;
+  const trimmedName = take.name.trim();
+  const savedName = profile?.label || '';
+  const nameChanged = Boolean(profile && trimmedName && trimmedName !== savedName);
+  const chips = activeVoiceChips(settings);
   return <div className="space-y-3">
-    {profile ? <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="min-w-0 text-base font-semibold break-words">{profile.label}</h2>
-      <a className="port-studio-btn" href={sampleUrl(profile.id, 'base.wav')} download={`${profile.label} - original.wav`}><Download size={14} /> Original</a>
-    </div> : <div>
-      <label className="vs-label" htmlFor="sample-name">Voice name</label>
-      <input id="sample-name" className="vs-field" value={take.name} maxLength={160} required disabled={Boolean(editor.busy)} onChange={e => take.setName(e.target.value)} />
-    </div>}
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="min-w-0 flex-1 basis-40">
+        <label className="vs-label" htmlFor="sample-name">Voice name</label>
+        <input
+          id="sample-name"
+          className="vs-field"
+          value={take.name}
+          maxLength={160}
+          required
+          placeholder="Name this voice…"
+          disabled={Boolean(editor.busy)}
+          onChange={e => take.setName(e.target.value)}
+          onBlur={() => { if (profile) editor.renameVoice(take.name); }}
+          onKeyDown={profile ? commitOnEnter : undefined}
+        />
+      </div>
+      {nameChanged && (
+        <button
+          type="button"
+          className="port-btn port-btn-primary min-h-9 gap-1.5"
+          disabled={Boolean(editor.busy)}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => editor.renameVoice(take.name)}
+        >
+          <Check size={14} /> {editor.busy === 'rename' ? 'Saving…' : 'Save name'}
+        </button>
+      )}
+      {profile && (
+        <a className="port-studio-btn min-h-9" href={sampleUrl(profile.id, 'base.wav')} download={`${savedName || 'Voice'} - original.wav`}>
+          <Download size={14} /> Original
+        </a>
+      )}
+    </div>
     <Waveform {...{ editor, player }} />
     <Transport {...{ editor, player }} />
+    {chips.length > 0 && (
+      <div className="flex flex-wrap items-center gap-1" aria-label="Active voice modulations">
+        {chips.map(({ field, label, valueText }) => (
+          <button
+            key={field}
+            type="button"
+            disabled={Boolean(editor.busy)}
+            aria-label={`Remove ${label} modulation`}
+            title={`Click to reset ${label}`}
+            onClick={() => change({ ...settings, [field]: NEUTRAL_VOICE[field] })}
+            className="vs-mod-chip"
+          >
+            <span>{label}</span>
+            <span className="font-mono">{valueText}</span>
+            <X size={11} aria-hidden="true" className="opacity-70" />
+          </button>
+        ))}
+      </div>
+    )}
     {player.error && <p role="alert" className="text-sm text-port-error">{player.error}</p>}
     {player.saved && <p className="break-words text-xs text-port-accent">Saved output · {player.saved.label}</p>}
     <div className="flex flex-wrap justify-between gap-1 text-xs text-port-text-muted">

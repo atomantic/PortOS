@@ -10,8 +10,10 @@ export const studioRenderSchema = z.union([
   z.object({ engine: z.enum(['piper', 'qwen3-tts']), text, voice: z.string().trim().min(1).max(160) }).strict(),
 ]);
 
-const settings = z.object(Object.fromEntries(Object.entries(SAMPLE_CONTROLS).map(([key, { min, max }]) =>
-  [key, z.number().min(min).max(max)]))).strict();
+// Defaulting each control to its neutral initial value keeps saved sample profiles
+// from earlier revisions readable when new modulation controls are introduced.
+const settings = z.object(Object.fromEntries(Object.entries(SAMPLE_CONTROLS).map(([key, { min, max, initial }]) =>
+  [key, z.number().min(min).max(max).default(initial ?? 0)]))).strict();
 const label = z.string().trim().min(1).max(160);
 const frames = z.number().int().min(MIN_SAMPLE_FRAMES).max(MAX_SAMPLE_FRAMES);
 const outputFrames = Math.round(MAX_SAMPLE_FRAMES / SAMPLE_CONTROLS.pace.min);
@@ -20,6 +22,7 @@ const edit = {
   label, settings, start: z.number().int().min(0).max(MAX_SAMPLE_FRAMES - MIN_SAMPLE_FRAMES), end: frames,
 };
 export const sampleOutputSchema = z.object({ ...edit, audioBase64: encoded(outputFrames) }).strict();
+export const sampleOutputPatchSchema = z.object({ label }).strict();
 export const sampleCreateSchema = z.object({ label, baseBase64: encoded(MAX_SAMPLE_FRAMES), output: sampleOutputSchema,
   generator: studioRenderSchema.optional(), from: z.string().uuid().optional() }).strict();
 export const sampleOutputParamsSchema = z.object({

@@ -1,4 +1,4 @@
-// Shift a voice's spectral envelope independently of its fundamental, with tone shaping and dynamic sibilance reduction.
+// Shift a voice's spectral envelope independently of its fundamental, with tone shaping, comms bandpass and dynamic sibilance reduction.
 
 import { SAMPLE_RATE } from '../../../server/lib/voice/sampleControls.js';
 import { fftInPlace } from './referenceAnalysis.js';
@@ -9,12 +9,19 @@ const HOP = SIZE / 4;
 const HANN = Float64Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / SIZE));
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
-function toneGain(hz, { warmth, presence, air, lowCut }) {
-  const bass = warmth / (1 + (hz / 300) ** 4);
-  const mid = presence * Math.exp(-0.5 * (Math.log2(hz / 3100) / 0.75) ** 2);
-  const treble = air / (1 + (7500 / hz) ** 4);
-  const cut = lowCut ? 1 / Math.sqrt(1 + (lowCut / hz) ** 4) : 1;
-  return 10 ** ((bass + mid + treble) / 20) * cut;
+function toneGain(hz, { warmth, presence, air, lowCut, bandLimit = 0 }) {
+  const safeHz = Math.max(1, hz);
+  const bass = warmth / (1 + (safeHz / 300) ** 4);
+  const mid = presence * Math.exp(-0.5 * (Math.log2(safeHz / 3100) / 0.75) ** 2);
+  const treble = air / (1 + (7500 / safeHz) ** 4);
+  const cut = lowCut ? 1 / Math.sqrt(1 + (lowCut / safeHz) ** 4) : 1;
+  if (!bandLimit) return 10 ** ((bass + mid + treble) / 20) * cut;
+  const radio = bandLimit / 100;
+  const hpHz = 120 + 360 * radio;
+  const lpHz = 14000 * (2500 / 14000) ** radio;
+  const commsMid = 3.5 * radio * Math.exp(-0.5 * (Math.log2(safeHz / 1350) / 0.65) ** 2);
+  const bandpass = 1 / Math.sqrt((1 + (hpHz / safeHz) ** 8) * (1 + (safeHz / lpHz) ** 8));
+  return 10 ** ((bass + mid + treble + commsMid) / 20) * cut * bandpass;
 }
 
 // Smooth over several harmonics. Two moving averages give a triangular
@@ -66,11 +73,11 @@ function shapeSpectrum(frame, settings) {
 }
 
 export function shapeVoiceTimbre(input, settings, pitch) {
-  const { warmth, presence, air, lowCut, deEss, formant } = settings;
+  const { warmth, presence, air, lowCut, deEss, formant, bandLimit = 0 } = settings;
   // Resampling will move every frequency, including formants. Pre-compensate
   // by the pitch ratio and place EQ bands at their final audible frequencies.
   const ratio = 2 ** (formant / 12) / pitch;
-  if (ratio === 1 && !(warmth || presence || air || lowCut || deEss) && pitch <= 1) return input;
+  if (ratio === 1 && !(warmth || presence || air || lowCut || deEss || bandLimit) && pitch <= 1) return input;
   const output = new Float32Array(input.length);
   const re = new Float64Array(SIZE);
   const im = new Float64Array(SIZE);

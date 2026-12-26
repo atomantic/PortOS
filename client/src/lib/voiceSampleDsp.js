@@ -1,7 +1,8 @@
-// Render a mono voice selection with independent pitch, duration, timbre and output dynamics.
+// Render a mono voice selection with independent pitch, duration, timbre, modulation and output dynamics.
 
 import { SAMPLE_RATE } from '../../../server/lib/voice/sampleControls.js';
 import { shapeVoiceTimbre } from './voiceTimbre.js';
+import { modulateVoiceSample } from './voiceModulation.js';
 
 const HOP = SAMPLE_RATE / 50;
 const SEARCH = HOP / 2;
@@ -97,6 +98,7 @@ export function renderVoiceSample({ samples, settings, start, end }) {
   const selected = samples.slice(start, end);
   const colored = shapeVoiceTimbre(selected, settings, pitch);
   const pitched = resample(colored, pitch);
-  const output = stretch(pitched, Math.round(selected.length / settings.pace));
-  return finish(output, settings, start > 0 || end < samples.length);
+  const stretched = stretch(pitched, Math.round(selected.length / settings.pace));
+  const modulated = modulateVoiceSample(stretched, settings);
+  return finish(modulated, settings, start > 0 || end < samples.length);
 }
