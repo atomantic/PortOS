@@ -13,177 +13,22 @@
  * - Skull-fitted hair styles and eye accents anchored to evaluated MHR landmarks.
  */
 
-import { HUMANOID_JOINT_PARENTS, SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
+import {
+  darkenHex,
+  hexToLinearRgb,
+  HumanoidMeshBuilder,
+  MIXAMO_JOINT_INDEX,
+  MIXAMO_JOINT_ORDER,
+  packHumanoidGlb,
+} from './humanoidGlbBuilder.js';
 import { loadMhrModel, MHR_LICENSE_LABEL } from './mhrAssets.js';
 import {
   computeSmoothNormals,
   evaluateMhrBody,
   MHR_SPECIAL_JOINTS,
-  MIXAMO_JOINT_ORDER,
 } from './mhrEvaluator.js';
-
-const JOINT_INDEX = Object.freeze(Object.fromEntries(MIXAMO_JOINT_ORDER.map((j, i) => [j, i])));
-
-function hexToLinearRgb(hex) {
-  const clean = String(hex || '#808080').replace('#', '');
-  const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
-  const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
-  const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
-  const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return [toLin(r), toLin(g), toLin(b), 1];
-}
-
-function darkenHex(hex, factor = 0.72) {
-  const clean = String(hex || '#808080').replace('#', '');
-  const ch = (i) => Math.max(0, Math.min(255, Math.round(Number.parseInt(clean.slice(i, i + 2), 16) * factor)));
-  return `#${ch(0).toString(16).padStart(2, '0')}${ch(2).toString(16).padStart(2, '0')}${ch(4).toString(16).padStart(2, '0')}`;
-}
-
-function pad4(buf) {
-  const rem = buf.byteLength % 4;
-  if (rem === 0) return buf;
-  const out = new Uint8Array(buf.byteLength + (4 - rem));
-  out.set(buf);
-  return out;
-}
-
-function bounds3(arr) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  for (let i = 0; i < arr.length; i += 3) {
-    const x = arr[i];
-    const y = arr[i + 1];
-    const z = arr[i + 2];
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (z < minZ) minZ = z;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-    if (z > maxZ) maxZ = z;
-  }
-  if (!Number.isFinite(minX)) return { min: [0, 0, 0], max: [0, 0, 0] };
-  return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] };
-}
-
-class SimpleMeshBuilder {
-  constructor() {
-    this.positions = [];
-    this.normals = [];
-    this.joints = [];
-    this.weights = [];
-    this.indices = [];
-  }
-
-  addVertex(x, y, z, nx, ny, nz, j0, w0 = 1, j1 = 0, w1 = 0) {
-    const idx = this.positions.length / 3;
-    this.positions.push(x, y, z);
-    const len = Math.hypot(nx, ny, nz) || 1;
-    this.normals.push(nx / len, ny / len, nz / len);
-    const sum = w0 + w1 || 1;
-    this.joints.push(j0, j1, 0, 0);
-    this.weights.push(w0 / sum, w1 / sum, 0, 0);
-    return idx;
-  }
-
-  addTri(a, b, c) {
-    this.indices.push(a, b, c);
-  }
-
-  addEllipsoid(cx, cy, cz, rx, ry, rz, j0, segU = 18, segV = 12) {
-    const base = this.positions.length / 3;
-    for (let iv = 0; iv <= segV; iv++) {
-      const v = (iv / segV) * Math.PI;
-      const sinV = Math.sin(v);
-      const cosV = Math.cos(v);
-      for (let iu = 0; iu <= segU; iu++) {
-        const u = (iu / segU) * Math.PI * 2;
-        const nx = sinV * Math.cos(u);
-        const ny = cosV;
-        const nz = sinV * Math.sin(u);
-        this.addVertex(cx + rx * nx, cy + ry * ny, cz + rz * nz, nx / (rx || 1), ny / (ry || 1), nz / (rz || 1), j0, 1);
-      }
-    }
-    const stride = segU + 1;
-    for (let iv = 0; iv < segV; iv++) {
-      for (let iu = 0; iu < segU; iu++) {
-        const a = base + iv * stride + iu;
-        const b = a + 1;
-        const c = a + stride;
-        const d = c + 1;
-        this.addTri(a, c, b);
-        this.addTri(b, c, d);
-      }
-    }
-  }
-
-  addTube(a, b, rA, rB, jA, jB = jA, radialSegs = 16, rings = 6) {
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const dz = b[2] - a[2];
-    const len = Math.hypot(dx, dy, dz) || 1e-5;
-    const tx = dx / len;
-    const ty = dy / len;
-    const tz = dz / len;
-    const ref = Math.abs(ty) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-    let ux = ty * ref[2] - tz * ref[1];
-    let uy = tz * ref[0] - tx * ref[2];
-    let uz = tx * ref[1] - ty * ref[0];
-    const uLen = Math.hypot(ux, uy, uz) || 1;
-    ux /= uLen;
-    uy /= uLen;
-    uz /= uLen;
-    const vx = ty * uz - tz * uy;
-    const vy = tz * ux - tx * uz;
-    const vz = tx * uy - ty * ux;
-
-    const base = this.positions.length / 3;
-    for (let ir = 0; ir <= rings; ir++) {
-      const t = ir / rings;
-      const cx = a[0] + dx * t;
-      const cy = a[1] + dy * t;
-      const cz = a[2] + dz * t;
-      const r = rA + (rB - rA) * t;
-      const wB = jA === jB ? 0 : t;
-      const wA = 1 - wB;
-      for (let is = 0; is <= radialSegs; is++) {
-        const ang = (is / radialSegs) * Math.PI * 2;
-        const ca = Math.cos(ang);
-        const sa = Math.sin(ang);
-        const nx = ux * ca + vx * sa;
-        const ny = uy * ca + vy * sa;
-        const nz = uz * ca + vz * sa;
-        this.addVertex(cx + nx * r, cy + ny * r, cz + nz * r, nx, ny, nz, jA, wA, jB, wB);
-      }
-    }
-    const stride = radialSegs + 1;
-    for (let ir = 0; ir < rings; ir++) {
-      for (let is = 0; is < radialSegs; is++) {
-        const i0 = base + ir * stride + is;
-        const i1 = i0 + 1;
-        const i2 = i0 + stride;
-        const i3 = i2 + 1;
-        this.addTri(i0, i2, i1);
-        this.addTri(i1, i2, i3);
-      }
-    }
-  }
-
-  toArrays() {
-    return {
-      positions: new Float32Array(this.positions),
-      normals: new Float32Array(this.normals),
-      joints: new Uint16Array(this.joints),
-      weights: new Float32Array(this.weights),
-      indices: new Uint32Array(this.indices),
-    };
-  }
-}
 
 /**
  * Extract a conformed clothing shell from the evaluated MHR body mesh for all
@@ -268,7 +113,7 @@ function buildSkirtShell(evaluated, lengthFactor = 1.0) {
     }
   }
 
-  const builder = new SimpleMeshBuilder();
+  const builder = new HumanoidMeshBuilder({ winding: 'cw' });
   const segU = 28;
   const rings = 10;
   const base = 0;
@@ -284,8 +129,8 @@ function buildSkirtShell(evaluated, lengthFactor = 1.0) {
       const sa = Math.sin(ang);
       const x = rx * ca;
       const z = rz * sa;
-      const legJoint = x >= 0 ? JOINT_INDEX.leftUpperLeg : JOINT_INDEX.rightUpperLeg;
-      builder.addVertex(x, y, z, ca / rx, 0.12, sa / rz, JOINT_INDEX.hips, 1 - t * 0.55, legJoint, t * 0.55);
+      const legJoint = x >= 0 ? MIXAMO_JOINT_INDEX.leftUpperLeg : MIXAMO_JOINT_INDEX.rightUpperLeg;
+      builder.addVertex(x, y, z, ca / rx, 0.12, sa / rz, MIXAMO_JOINT_INDEX.hips, 1 - t * 0.55, legJoint, t * 0.55);
     }
   }
   const stride = segU + 1;
@@ -465,7 +310,7 @@ function buildMhrHair(evaluated, spec) {
 
   const skull = measureSkullBounds(evaluated);
   const vol = 0.88 + spec.hair.volume * 0.28;
-  const headJ = JOINT_INDEX.head;
+  const headJ = MIXAMO_JOINT_INDEX.head;
 
   // Conformed scalp cap extracted from upper/back MHR head vertices
   const scalpOffset = style === 'buzz' ? 0.004 : 0.009 * vol;
@@ -485,16 +330,16 @@ function buildMhrHair(evaluated, spec) {
 
   if (style === 'buzz') return cap;
 
-  const extra = new SimpleMeshBuilder();
+  const extra = new HumanoidMeshBuilder({ winding: 'cw' });
   const { cx, cz, rx, rz, crownY, eyeY } = skull;
   const topY = crownY - rx * 0.28;
 
   if (style === 'short') {
-    extra.addEllipsoid(cx, crownY - rx * 0.32, cz - 0.012, rx * 0.98 * Math.min(1.08, vol), rx * 0.46 * vol, rz * 0.92 * Math.min(1.08, vol), headJ, 18, 12);
+    extra.addEllipsoid(cx, crownY - rx * 0.32, cz - 0.012, rx * 0.98 * Math.min(1.08, vol), rx * 0.46 * vol, rz * 0.92 * Math.min(1.08, vol), headJ, { segU: 18, segV: 12 });
   } else if (style === 'afro') {
-    extra.addEllipsoid(cx, crownY - rx * 0.06, cz - 0.032, rx * 1.34 * vol, rx * 1.12 * vol, rz * 1.24 * vol, headJ, 22, 16);
+    extra.addEllipsoid(cx, crownY - rx * 0.06, cz - 0.032, rx * 1.34 * vol, rx * 1.12 * vol, rz * 1.24 * vol, headJ, { segU: 22, segV: 16 });
   } else if (style === 'bob') {
-    extra.addEllipsoid(cx, topY + 0.006, cz - 0.01, rx * 1.12 * vol, rx * 0.72 * vol, rz * 1.06 * vol, headJ, 18, 12);
+    extra.addEllipsoid(cx, topY + 0.006, cz - 0.01, rx * 1.12 * vol, rx * 0.72 * vol, rz * 1.06 * vol, headJ, { segU: 18, segV: 12 });
     for (const side of [-1, 1]) {
       extra.addTube(
         [cx + side * rx * 0.84, topY - 0.01, cz - 0.005],
@@ -509,25 +354,25 @@ function buildMhrHair(evaluated, spec) {
     );
   } else if (style === 'medium' || style === 'long') {
     const drop = style === 'long' ? 0.34 : 0.2;
-    extra.addEllipsoid(cx, topY + 0.006, cz - 0.01, rx * 1.12 * vol, rx * 0.74 * vol, rz * 1.06 * vol, headJ, 18, 12);
+    extra.addEllipsoid(cx, topY + 0.006, cz - 0.01, rx * 1.12 * vol, rx * 0.74 * vol, rz * 1.06 * vol, headJ, { segU: 18, segV: 12 });
     for (const side of [-1, 1]) {
       extra.addTube(
         [cx + side * rx * 0.86, topY - 0.01, cz - 0.012],
         [cx + side * rx * 1.08, eyeY - drop, cz - 0.032],
-        0.044 * vol, 0.032 * vol, headJ, JOINT_INDEX.chest, 12, 6,
+        0.044 * vol, 0.032 * vol, headJ, MIXAMO_JOINT_INDEX.chest, 12, 6,
       );
     }
     extra.addTube(
       [cx, topY - 0.01, cz - rz * 0.72],
       [cx, eyeY - drop - 0.03, cz - rz * 0.95],
-      rx * 0.88 * vol, rx * 0.96 * vol, headJ, JOINT_INDEX.chest, 14, 7,
+      rx * 0.88 * vol, rx * 0.96 * vol, headJ, MIXAMO_JOINT_INDEX.chest, 14, 7,
     );
   } else if (style === 'ponytail') {
-    extra.addEllipsoid(cx, topY + 0.004, cz - 0.01, rx * 1.04 * vol, rx * 0.64 * vol, rz * 1.0 * vol, headJ, 16, 12);
+    extra.addEllipsoid(cx, topY + 0.004, cz - 0.01, rx * 1.04 * vol, rx * 0.64 * vol, rz * 1.0 * vol, headJ, { segU: 16, segV: 12 });
     extra.addTube(
       [cx, eyeY + 0.01, cz - rz * 0.92],
       [cx, eyeY - 0.24, cz - rz * 1.38],
-      0.036 * vol, 0.02 * vol, headJ, JOINT_INDEX.chest, 12, 6,
+      0.036 * vol, 0.02 * vol, headJ, MIXAMO_JOINT_INDEX.chest, 12, 6,
     );
   }
 
@@ -565,8 +410,8 @@ function buildMhrHair(evaluated, spec) {
  */
 function buildMhrEyes(evaluated, spec) {
   const { positions, specialJoints, scaleToMeters } = evaluated;
-  const headJ = JOINT_INDEX.head;
-  const irisBuilder = new SimpleMeshBuilder();
+  const headJ = MIXAMO_JOINT_INDEX.head;
+  const irisBuilder = new HumanoidMeshBuilder({ winding: 'cw' });
   const eyeScale = (0.88 + spec.face.eyeSize * 0.24) * (scaleToMeters * 100);
 
   for (const eye of [specialJoints.leftEye, specialJoints.rightEye]) {
@@ -585,8 +430,7 @@ function buildMhrEyes(evaluated, spec) {
       0.0062 * eyeScale,
       0.0025 * eyeScale,
       headJ,
-      12,
-      8,
+      { segU: 12, segV: 8 },
     );
   }
   return irisBuilder.toArrays();
@@ -759,178 +603,6 @@ function buildMhrOutfits(evaluated, spec) {
 }
 
 /**
- * Pack evaluated MHR parts, 17-bone Mixamo skeleton, and 19 OpenXR morph targets
- * into a self-contained binary glTF 2.0 (.glb) buffer.
- */
-function packMhrGlb({ spec, mixamoJoints, headCenter, parts }) {
-  const chunks = [];
-  const bufferViews = [];
-  const accessors = [];
-  let byteOffset = 0;
-
-  const pushAccessor = (typedArray, componentType, type, count, extras = {}) => {
-    const raw = new Uint8Array(typedArray.buffer, typedArray.byteOffset, typedArray.byteLength);
-    const padded = pad4(raw);
-    const bvIdx = bufferViews.length;
-    const bv = { buffer: 0, byteOffset, byteLength: raw.byteLength };
-    if (extras.target) bv.target = extras.target;
-    bufferViews.push(bv);
-    chunks.push(padded);
-    byteOffset += padded.byteLength;
-
-    const acc = { bufferView: bvIdx, componentType, count, type };
-    if (extras.min) acc.min = extras.min;
-    if (extras.max) acc.max = extras.max;
-    const accIdx = accessors.length;
-    accessors.push(acc);
-    return accIdx;
-  };
-
-  const nodes = [{ name: 'AvatarRoot', children: [1] }];
-  const childrenByJoint = Object.fromEntries(MIXAMO_JOINT_ORDER.map((j) => [j, []]));
-  for (const joint of MIXAMO_JOINT_ORDER) {
-    const parent = HUMANOID_JOINT_PARENTS[joint];
-    if (parent) childrenByJoint[parent].push(joint);
-  }
-
-  const nodeIndexOfJoint = Object.fromEntries(MIXAMO_JOINT_ORDER.map((j, i) => [j, i + 1]));
-  const jointNodeIndices = [];
-  const ibmArray = new Float32Array(MIXAMO_JOINT_ORDER.length * 16);
-
-  for (let i = 0; i < MIXAMO_JOINT_ORDER.length; i++) {
-    const joint = MIXAMO_JOINT_ORDER[i];
-    const parent = HUMANOID_JOINT_PARENTS[joint];
-    const pos = mixamoJoints[joint];
-    const parentPos = parent ? mixamoJoints[parent] : [0, 0, 0];
-    const node = {
-      name: SKELETON_BONE_MAPPINGS.mixamo[joint],
-      translation: [pos[0] - parentPos[0], pos[1] - parentPos[1], pos[2] - parentPos[2]],
-    };
-    if (childrenByJoint[joint].length) {
-      node.children = childrenByJoint[joint].map((c) => nodeIndexOfJoint[c]);
-    }
-    nodes.push(node);
-    jointNodeIndices.push(nodeIndexOfJoint[joint]);
-
-    const m = i * 16;
-    ibmArray[m + 0] = 1;
-    ibmArray[m + 5] = 1;
-    ibmArray[m + 10] = 1;
-    ibmArray[m + 15] = 1;
-    ibmArray[m + 12] = -pos[0];
-    ibmArray[m + 13] = -pos[1];
-    ibmArray[m + 14] = -pos[2];
-  }
-
-  const ibmAccessor = pushAccessor(ibmArray, 5126, 'MAT4', MIXAMO_JOINT_ORDER.length);
-  const skins = [{
-    name: 'HumanoidRig',
-    inverseBindMatrices: ibmAccessor,
-    skeleton: nodeIndexOfJoint.hips,
-    joints: jointNodeIndices,
-  }];
-
-  const materials = [];
-  const meshes = [];
-
-  for (const part of parts) {
-    if (!part?.arrays || part.arrays.positions.length === 0) continue;
-    const matIdx = materials.length;
-    materials.push(part.material);
-
-    const { positions, normals, joints, weights, indices } = part.arrays;
-    const vCount = positions.length / 3;
-    const posBounds = bounds3(positions);
-
-    const primitive = {
-      attributes: {
-        POSITION: pushAccessor(positions, 5126, 'VEC3', vCount, { target: 34962, ...posBounds }),
-        NORMAL: pushAccessor(normals, 5126, 'VEC3', vCount, { target: 34962 }),
-        JOINTS_0: pushAccessor(joints, 5123, 'VEC4', vCount, { target: 34962 }),
-        WEIGHTS_0: pushAccessor(weights, 5126, 'VEC4', vCount, { target: 34962 }),
-      },
-      indices: pushAccessor(indices, 5125, 'SCALAR', indices.length, { target: 34963 }),
-      material: matIdx,
-    };
-
-    const meshDef = { name: part.name, primitives: [primitive] };
-    if (part.morphTargets) {
-      primitive.targets = RIG_MOUTH_TARGETS.map((name) => {
-        const deltaArr = part.morphTargets[name];
-        const b = bounds3(deltaArr);
-        return { POSITION: pushAccessor(deltaArr, 5126, 'VEC3', vCount, { target: 34962, ...b }) };
-      });
-      meshDef.weights = RIG_MOUTH_TARGETS.map(() => 0);
-      meshDef.extras = { targetNames: [...RIG_MOUTH_TARGETS] };
-    }
-
-    const meshIdx = meshes.length;
-    meshes.push(meshDef);
-    const nodeIdx = nodes.length;
-    nodes.push({ name: part.name, mesh: meshIdx, skin: 0 });
-    nodes[0].children.push(nodeIdx);
-  }
-
-  const binPad = (4 - (byteOffset % 4)) % 4;
-  if (binPad) {
-    chunks.push(new Uint8Array(binPad));
-    byteOffset += binPad;
-  }
-
-  const gltf = {
-    asset: {
-      version: '2.0',
-      generator: 'PortOS MHR Humanoid Avatar Builder (Apache-2.0 MHR v1.2.2 + MIT)',
-      extras: {
-        avatarSpecVersion: spec.version,
-        style: spec.style,
-        backend: 'mhr',
-        portraitCamera: {
-          height: 0.42,
-          target: headCenter,
-        },
-      },
-    },
-    scene: 0,
-    scenes: [{ name: 'HumanoidAvatar', nodes: [0] }],
-    nodes,
-    meshes,
-    skins,
-    materials,
-    bufferViews,
-    accessors,
-    buffers: [{ byteLength: byteOffset }],
-  };
-
-  const jsonBytesRaw = new TextEncoder().encode(JSON.stringify(gltf));
-  const jsonPad = (4 - (jsonBytesRaw.byteLength % 4)) % 4;
-  const jsonChunk = new Uint8Array(jsonBytesRaw.byteLength + jsonPad);
-  jsonChunk.set(jsonBytesRaw);
-  for (let i = jsonBytesRaw.byteLength; i < jsonChunk.byteLength; i++) jsonChunk[i] = 0x20;
-
-  const totalLength = 12 + 8 + jsonChunk.byteLength + 8 + byteOffset;
-  const glb = new Uint8Array(totalLength);
-  const view = new DataView(glb.buffer);
-  view.setUint32(0, 0x46546c67, true); // glTF
-  view.setUint32(4, 2, true);
-  view.setUint32(8, totalLength, true);
-  view.setUint32(12, jsonChunk.byteLength, true);
-  view.setUint32(16, 0x4e4f534a, true); // JSON
-  glb.set(jsonChunk, 20);
-
-  const binStart = 20 + jsonChunk.byteLength;
-  view.setUint32(binStart, byteOffset, true);
-  view.setUint32(binStart + 4, 0x004e4942, true); // BIN
-  let cursor = binStart + 8;
-  for (const chunk of chunks) {
-    glb.set(chunk, cursor);
-    cursor += chunk.byteLength;
-  }
-
-  return glb;
-}
-
-/**
  * Build a realistic humanoid avatar GLB from a PortOS avatar spec using Meta's
  * Momentum Human Rig (MHR v1.2.2).
  *
@@ -1007,11 +679,13 @@ export async function buildMhrHumanoidGlb(rawSpec, options = {}) {
     evaluated.specialJoints.head[2],
   ];
 
-  const glb = packMhrGlb({
+  const glb = packHumanoidGlb({
     spec,
     mixamoJoints: evaluated.mixamoJoints,
     headCenter,
     parts,
+    generator: 'PortOS MHR Humanoid Avatar Builder (Apache-2.0 MHR v1.2.2 + MIT)',
+    assetExtras: { backend: 'mhr' },
   });
 
   return {

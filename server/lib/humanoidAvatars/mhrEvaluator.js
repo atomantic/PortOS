@@ -29,14 +29,9 @@
  */
 
 import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
+import { MIXAMO_JOINT_ORDER } from './humanoidGlbBuilder.js';
 
-export const MIXAMO_JOINT_ORDER = Object.freeze([
-  'hips', 'spine', 'chest', 'neck', 'head',
-  'leftUpperArm', 'leftLowerArm', 'leftHand',
-  'rightUpperArm', 'rightLowerArm', 'rightHand',
-  'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
-  'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
-]);
+export { MIXAMO_JOINT_ORDER };
 
 // Canonical MHR joint indices (127-joint Momentum skeleton) for each Mixamo joint
 const MIXAMO_TO_MHR_JOINT = Object.freeze({
