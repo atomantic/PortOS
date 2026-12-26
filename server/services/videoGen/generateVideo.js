@@ -17,7 +17,7 @@ import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 
 import { existsSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { ensureDir, PATHS, rmGuarded } from '../../lib/fileUtils.js';
@@ -197,12 +197,35 @@ async function resolveVideoModelAssets({ model, modelId, textEncoderId }) {
       fallback: model.repo,
     });
   }
+  const textEncoderOption = resolveVideoTextEncoder(model, textEncoderId);
+  let resolvedTextEncoder = null;
+  if (textEncoderOption) {
+    // All files must be resident at the pinned revision, before any GPU work.
+    const encoderPaths = await findCachedRepoFiles(
+      textEncoderOption.repo, textEncoderOption.files, { revision: textEncoderOption.revision },
+    );
+    if (!encoderPaths) {
+      throw new ServerError(
+        `Text encoder "${textEncoderOption.label}" is not downloaded. Download it in Video Gen before rendering.`,
+        { status: 400, code: 'VIDEO_TEXT_ENCODER_NOT_CACHED' },
+      );
+    }
+    resolvedTextEncoder = {
+      id: textEncoderOption.id,
+      paths: encoderPaths,
+      keyPrefixMap: textEncoderOption.keyPrefixMap,
+      finalNormKey: textEncoderOption.finalNormKey,
+      configOverrides: textEncoderOption.configOverrides,
+    };
+  }
   let sharedTextEncoderPath = null;
   let cacheOnly = usesLegacyCuda && ltxModelPath !== model.repo;
   if (usesLegacyMlx || model.runtime === 'ltx2') {
-    const encoder = getTextEncoderSpec();
+    const encoder = textEncoderOption?.sharedSnapshot ? textEncoderOption : getTextEncoderSpec();
     const remoteEncoder = isHfRepoId(encoder.repo);
-    sharedTextEncoderPath = remoteEncoder
+    sharedTextEncoderPath = textEncoderOption?.sharedSnapshot
+      ? dirname(resolvedTextEncoder.paths[0])
+      : remoteEncoder
       ? await resolvePinnedSnapshotPath({ ...encoder, name: 'Selected text encoder' }, {
         notCachedCode: 'VIDEO_TEXT_ENCODER_NOT_CACHED',
         onMissingRevision: 'passthrough-repo',
@@ -229,38 +252,6 @@ async function resolveVideoModelAssets({ model, modelId, textEncoderId }) {
       onMissingRevision: 'throw',
       missingRevisionMessage: `MiniMax H3 Ref2VA model "${modelId}" is missing an immutable Hugging Face revision.`,
     });
-  }
-  // Substituted prompt conditioner (#4081). `resolveVideoTextEncoder` returns
-  // null for the stock choice — the whole override path stays dormant then —
-  // and throws a 400 when the model's runtime has no remap for the requested
-  // id. The weight is resolved against the HF cache HERE rather than in the
-  // helper so a missing download fails as a clean 400 before any GPU work,
-  // matching how wan22's required weights are handled above.
-  const textEncoderOption = resolveVideoTextEncoder(model, textEncoderId);
-  let resolvedTextEncoder = null;
-  if (textEncoderOption) {
-    // All-or-nothing across every pinned shard: a partially-cached multi-shard
-    // conditioner must fail here as a clean 400 rather than loading a module
-    // tree with missing parameters minutes into the render.
-    const encoderPaths = await findCachedRepoFiles(
-      textEncoderOption.repo, textEncoderOption.files, { revision: textEncoderOption.revision },
-    );
-    if (!encoderPaths) {
-      throw new ServerError(
-        `Text encoder "${textEncoderOption.label}" is not downloaded. Download it in Video Gen before rendering.`,
-        { status: 400, code: 'VIDEO_TEXT_ENCODER_NOT_CACHED' },
-      );
-    }
-    // Runtime-agnostic: each runner's arg builder reads only the loader
-    // mechanics its own helper understands (H3 the key remap and final norm,
-    // ltx25 the config overrides), so one resolution serves both.
-    resolvedTextEncoder = {
-      id: textEncoderOption.id,
-      paths: encoderPaths,
-      keyPrefixMap: textEncoderOption.keyPrefixMap,
-      finalNormKey: textEncoderOption.finalNormKey,
-      configOverrides: textEncoderOption.configOverrides,
-    };
   }
   return {
     wanModelPath, wanRequiredWeights, fastvideoModelPath, fastvideoOmniAssets,

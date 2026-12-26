@@ -28,20 +28,106 @@ const CLICK_SLOP_PX = 3;
 const KEY_PAN_PX = 60;
 
 const LABELLED_KINDS = new Set(['character', 'place', 'series']);
+const LABEL_FONT_FAMILY = '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+const MEASURE_LABEL_FONT = `11px ${LABEL_FONT_FAMILY}`;
+const LABEL_GRID_CELL_W = 128;
+const LABEL_GRID_CELL_H = 32;
 
-function drawGraph(ctx, {
-  view, width, height, nodes, edges, degree, match, adjacency,
-  selectedId, hoveredId, activeId, timeIndex, layout, totalIssues, series, issues, kinds, dpr,
+const rectsOverlap = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+
+/**
+ * Uniform 2D screen-space grid for O(1) amortized label overlap culling.
+ * Wide labels insert into every covered cell so adjacent checks never miss.
+ */
+export function createLabelGrid(cellWidth = LABEL_GRID_CELL_W, cellHeight = LABEL_GRID_CELL_H) {
+  const rows = new Map();
+
+  const tryPlace = (rect, pinned = false) => {
+    const gx0 = Math.floor(rect.x0 / cellWidth);
+    const gx1 = Math.floor(rect.x1 / cellWidth);
+    const gy0 = Math.floor(rect.y0 / cellHeight);
+    const gy1 = Math.floor(rect.y1 / cellHeight);
+    if (!Number.isFinite(gx0) || !Number.isFinite(gx1) || !Number.isFinite(gy0) || !Number.isFinite(gy1)) {
+      return pinned;
+    }
+
+    if (!pinned) {
+      for (let gy = gy0; gy <= gy1; gy += 1) {
+        const row = rows.get(gy);
+        if (!row) continue;
+        for (let gx = gx0; gx <= gx1; gx += 1) {
+          const cell = row.get(gx);
+          if (!cell) continue;
+          for (let i = 0; i < cell.length; i += 1) {
+            if (rectsOverlap(rect, cell[i])) return false;
+          }
+        }
+      }
+    }
+
+    for (let gy = gy0; gy <= gy1; gy += 1) {
+      let row = rows.get(gy);
+      if (!row) {
+        row = new Map();
+        rows.set(gy, row);
+      }
+      for (let gx = gx0; gx <= gx1; gx += 1) {
+        let cell = row.get(gx);
+        if (!cell) {
+          cell = [];
+          row.set(gx, cell);
+        }
+        cell.push(rect);
+      }
+    }
+    return true;
+  };
+
+  return { tryPlace };
+}
+
+/**
+ * Single-pass O(I + S) derivation of timeline series bands.
+ * Skips series with zero issues while preserving original series index parity
+ * for alternating band opacity.
+ */
+export function buildTimelineBands(series, issues) {
+  if (!series.length || !issues.length) return [];
+  const spans = new Map();
+  for (let i = 0; i < issues.length; i += 1) {
+    const issue = issues[i];
+    const existing = spans.get(issue.seriesId);
+    if (existing) {
+      existing.lastIndex = issue.index;
+    } else {
+      spans.set(issue.seriesId, { firstIndex: issue.index, lastIndex: issue.index });
+    }
+  }
+  const bands = [];
+  for (let i = 0; i < series.length; i += 1) {
+    const s = series[i];
+    const span = spans.get(s.id);
+    if (!span) continue;
+    bands.push({
+      name: s.name,
+      firstIndex: span.firstIndex,
+      lastIndex: span.lastIndex,
+      fillAlpha: 0.05 + (i % 2) * 0.03,
+    });
+  }
+  return bands;
+}
+
+export function drawGraph(ctx, {
+  view, width, height, orderedNodes, edges, degree, match, near,
+  selectedId, hoveredId, activeId, timeIndex, layout, totalIssues, timelineBands,
+  kinds, dpr, labelWidthCache,
 }) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
   const ghost = (node) => timeIndex != null && (node.firstIssue || 0) > timeIndex;
   const highlightId = selectedId || hoveredId;
-  const near = highlightId
-    ? new Set([highlightId, ...(adjacency.get(highlightId) || [])
-      .map((e) => (e.source === highlightId ? e.target : e.source))])
-    : null;
 
   ctx.save();
   ctx.translate(view.x, view.y);
@@ -54,16 +140,14 @@ function drawGraph(ctx, {
     ctx.font = `${11 / view.k}px -apple-system, Segoe UI, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    series.forEach((s, i) => {
-      const own = issues.filter((x) => x.seriesId === s.id);
-      if (!own.length) return;
-      const x0 = (own[0].index / totalIssues) * TW - TW / 2;
-      const x1 = ((own[own.length - 1].index + 1) / totalIssues) * TW - TW / 2;
-      ctx.fillStyle = hexToRgba(GRAPH_KINDS.series.color, 0.05 + (i % 2) * 0.03);
+    for (const band of timelineBands) {
+      const x0 = (band.firstIndex / totalIssues) * TW - TW / 2;
+      const x1 = ((band.lastIndex + 1) / totalIssues) * TW - TW / 2;
+      ctx.fillStyle = hexToRgba(GRAPH_KINDS.series.color, band.fillAlpha);
       ctx.fillRect(x0, top - 50, x1 - x0, GRAPH_KIND_ORDER.length * laneHeight + 100);
       ctx.fillStyle = '#6b7280';
-      ctx.fillText(s.name, x0 + 6, top - 34);
-    });
+      ctx.fillText(band.name, x0 + 6, top - 34);
+    }
     GRAPH_KIND_ORDER.forEach((kind, lane) => {
       if (!kinds.has(kind)) return;
       ctx.fillStyle = hexToRgba(GRAPH_KINDS[kind].color, 0.5);
@@ -124,28 +208,24 @@ function drawGraph(ctx, {
 
   // Labels are placed in screen space and culled on overlap, highest priority
   // first — otherwise a dense cast renders as a wall of overlapping names.
-  const labelFont = `${11 / view.k}px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif`;
-  const placed = [];
+  const labelFont = `${11 / view.k}px ${LABEL_FONT_FAMILY}`;
+  const labelGrid = createLabelGrid();
   const labelFits = (node, r) => {
-    ctx.font = labelFont;
-    const w = ctx.measureText(node.name).width * view.k + 6;
+    let textWidth = labelWidthCache.get(node.name);
+    if (textWidth === undefined) {
+      ctx.font = MEASURE_LABEL_FONT;
+      textWidth = ctx.measureText(node.name).width;
+      labelWidthCache.set(node.name, textWidth);
+    }
+    const w = textWidth + 6;
     const [sx, sy] = toScreen(view, node.x, node.y + r);
     const rect = { x0: sx - w / 2, y0: sy + 2, x1: sx + w / 2, y1: sy + 16 };
     const pinned = node.id === selectedId || node.id === hoveredId;
-    if (!pinned && placed.some((p) => rect.x0 < p.x1 && rect.x1 > p.x0 && rect.y0 < p.y1 && rect.y1 > p.y0)) return false;
-    placed.push(rect);
-    return true;
+    return labelGrid.tryPlace(rect, pinned);
   };
-  const priority = (node) => {
-    if (node.id === selectedId || node.id === hoveredId) return 3;
-    if ((near && near.has(node.id)) || (match && match.has(node.id))) return 2;
-    return 0;
-  };
-  const ordered = nodes.slice().sort((a, b) =>
-    priority(b) - priority(a) || (degree.get(b.id) || 0) - (degree.get(a.id) || 0));
 
   const labelPass = [];
-  for (const node of ordered) {
+  for (const node of orderedNodes) {
     const color = kindDef(node.kind).color;
     const r = radiusFor(node, degree.get(node.id) || 0);
     let alpha = 1;
@@ -253,6 +333,7 @@ export default function GraphCanvas({
   const fitPendingRef = useRef(true);
   const seededRef = useRef(null);
   const settledRef = useRef(false);
+  const labelWidthCacheRef = useRef(new Map());
   const [cursor, setCursor] = useState('grab');
   const [tip, setTip] = useState(null);
   const [legendOpen, setLegendOpen] = useState(true);
@@ -260,10 +341,40 @@ export default function GraphCanvas({
   // around never changes the inspector until Enter.
   const [activeId, setActiveId] = useState(null);
 
+  const highlightId = selectedId || hoveredId;
+  const near = useMemo(() => {
+    if (!highlightId) return null;
+    const links = index.adjacency.get(highlightId) || [];
+    const ids = new Set([highlightId]);
+    for (let i = 0; i < links.length; i += 1) {
+      const e = links[i];
+      ids.add(e.source === highlightId ? e.target : e.source);
+    }
+    return ids;
+  }, [highlightId, index.adjacency]);
+
+  const orderedNodes = useMemo(() => {
+    const priority = (node) => {
+      if (node.id === selectedId || node.id === hoveredId) return 3;
+      if ((near && near.has(node.id)) || (visible.match && visible.match.has(node.id))) return 2;
+      return 0;
+    };
+    return visible.nodes.slice().sort((a, b) =>
+      priority(b) - priority(a) || (visible.degree.get(b.id) || 0) - (visible.degree.get(a.id) || 0));
+  }, [visible.nodes, visible.degree, visible.match, near, selectedId, hoveredId]);
+
+  const timelineBands = useMemo(
+    () => buildTimelineBands(index.series, index.issues),
+    [index.series, index.issues],
+  );
+
   // Everything the draw + step passes need, refreshed each render without
   // restarting the animation loop.
   const frame = useRef({});
-  frame.current = { index, visible, layout, kinds, selectedId, hoveredId, activeId, timeIndex };
+  frame.current = {
+    index, visible, layout, kinds, selectedId, hoveredId, activeId, timeIndex,
+    near, orderedNodes, timelineBands,
+  };
 
   const markDirty = useCallback(() => { dirtyRef.current = true; }, []);
 
@@ -280,6 +391,7 @@ export default function GraphCanvas({
   useLayoutEffect(() => {
     if (seededRef.current !== index) {
       seededRef.current = index;
+      labelWidthCacheRef.current.clear();
       seedPositions(index.nodes);
     }
     applyAnchors(index.nodes, layout, { totalIssues: index.totalIssues });
@@ -382,20 +494,20 @@ export default function GraphCanvas({
         width,
         height,
         dpr,
-        nodes: f.visible.nodes,
+        orderedNodes: f.orderedNodes,
         edges: f.visible.edges,
         degree: f.visible.degree,
         match: f.visible.match,
-        adjacency: f.index.adjacency,
+        near: f.near,
         selectedId: f.selectedId,
         hoveredId: f.hoveredId,
         activeId: f.activeId,
         timeIndex: f.timeIndex,
         layout: f.layout,
         totalIssues: f.index.totalIssues,
-        series: f.index.series,
-        issues: f.index.issues,
+        timelineBands: f.timelineBands,
         kinds: f.kinds,
+        labelWidthCache: labelWidthCacheRef.current,
       });
     };
     loop();

@@ -1,16 +1,19 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, ArrowRight, Loader, AlertCircle } from '../../icons';
+import { ArrowLeft, ArrowRight, AlertCircle } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
 import { getPostSession } from '../../../services/apiMeatspace.js';
 import { returnPageLabel } from '../../../lib/returnPath.js';
+import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonCard, SkeletonRegion, SkeletonRows } from '../../ui/Skeleton';
 import PostSessionSummary from './PostSessionSummary';
 
 // Deep-linkable view of ANY saved session (/post/session/:id). Reached after a
 // just-completed session saves, and from a History row — the same summary the
 // post-save screen shows, minus the Save button. A stale/deleted id renders a
-// not-found fallback (URL-is-source-of-truth convention). `returnPath` is the page
-// a one-tap drill was started from; `justCompleted` shows routine continuation
-// actions after an auto-saved one-drill run.
+// not-found fallback (URL-is-source-of-truth convention); transient fetch errors
+// render a retryable error state instead of collapsing into not-found.
+// `returnPath` is the page a one-tap drill was started from; `justCompleted`
+// shows routine continuation actions after an auto-saved one-drill run.
 export default function PostSessionDetail({
   id,
   onBack,
@@ -20,7 +23,9 @@ export default function PostSessionDetail({
   onOpenLauncher,
 }) {
   const [session, setSession] = useState(null);
-  const [status, setStatus] = useState('loading'); // loading | ready | notfound
+  const [status, setStatus] = useState('loading'); // loading | ready | notfound | error
+  const [loadError, setLoadError] = useState(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [continuing, setContinuing] = useState(false);
 
   function handleContinue() {
@@ -35,23 +40,52 @@ export default function PostSessionDetail({
   useEffect(() => {
     let cancelled = false;
     setStatus('loading');
-    // silent: this view owns its own not-found UI, so suppress the helper's
-    // default error toast (a 404 for a stale/deleted id isn't a toast-worthy error).
+    setLoadError(null);
+    // silent: this view owns its own not-found and retryable error UI, so
+    // suppress the helper's default error toast.
     getPostSession(id, { silent: true })
       .then(s => {
         if (cancelled) return;
         if (s) { setSession(s); setStatus('ready'); }
         else setStatus('notfound');
       })
-      .catch(() => { if (!cancelled) setStatus('notfound'); });
+      .catch(err => {
+        if (cancelled) return;
+        if (err?.status === 404) {
+          setStatus('notfound');
+        } else {
+          setLoadError(err);
+          setStatus('error');
+        }
+      });
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, retryKey]);
 
   if (status === 'loading') {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-3">
-        <Loader size={32} className="text-port-accent animate-spin" />
-        <div className="text-gray-400">Loading session...</div>
+      <SkeletonRegion label="Loading session summary" className="max-w-4xl mx-auto space-y-6">
+        <SkeletonCard titleWidthClass="w-1/3" lineWidths={['w-2/3', 'w-1/2']} />
+        <SkeletonRows rows={4} columnWidthClasses={['flex-1', 'w-20', 'w-14']} />
+      </SkeletonRegion>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="max-w-lg mx-auto space-y-4 py-8">
+        <ListLoadError
+          what="this session"
+          error={loadError}
+          onRetry={() => setRetryKey(k => k + 1)}
+        />
+        <button
+          type="button"
+          onClick={onBack}
+          className="port-btn port-btn-secondary flex gap-2"
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          Back to History
+        </button>
       </div>
     );
   }
@@ -60,13 +94,14 @@ export default function PostSessionDetail({
     return (
       <div className="max-w-lg mx-auto flex flex-col items-center justify-center h-64 gap-3 text-center">
         <AlertCircle size={32} className="text-port-warning" />
-        <div className="text-white font-medium">Session not found</div>
-        <p className="text-sm text-gray-500">This session may have been deleted, or the link is stale.</p>
+        <div className="text-port-text font-medium">Session not found</div>
+        <p className="text-sm text-port-text-muted">This session may have been deleted, or the link is stale.</p>
         <button
+          type="button"
           onClick={onBack}
-          className="mt-2 flex items-center gap-2 px-4 py-2 bg-port-card border border-port-border hover:border-port-accent text-white text-sm font-medium rounded-lg transition-colors"
+          className="mt-2 port-btn port-btn-secondary flex gap-2"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={16} aria-hidden="true" />
           Back to History
         </button>
       </div>
@@ -76,11 +111,11 @@ export default function PostSessionDetail({
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors" aria-label="Back">
+        <button type="button" onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-port-text-muted hover:text-port-text hover:bg-port-card transition-colors" aria-label="Back">
           <ArrowLeft size={20} />
         </button>
-        <h2 className="text-xl font-bold text-white">Session</h2>
-        <span className="text-sm text-gray-500">{session.date}</span>
+        <h2 className="text-xl font-bold text-port-text">Session</h2>
+        <span className="text-sm text-port-text-muted">{session.date}</span>
       </div>
 
       <PostSessionSummary

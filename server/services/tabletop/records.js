@@ -18,12 +18,12 @@ import {
 } from '../../lib/tabletop/tabletopTemplates.js';
 import { tabletopRulesSchema } from '../../lib/tabletop/tabletopValidation.js';
 import {
-  deleteRaw, isValidTabletopId, listRaw, queueTabletopWrite, readRaw, writeRaw,
+  deleteRaw, isValidTabletopId, listRaw, listSummaries, listSummaryPage, queueTabletopWrite, readRaw, writeRaw,
 } from './store.js';
+import { GALLERY_FILENAME } from './summary.js';
 
 const SCHEMA_VERSION = 1;
 const RENDER_STATUSES = new Set(['queued', 'running', 'completed', 'failed', 'canceled']);
-const GALLERY_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(?:png|jpe?g|webp)$/i;
 
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const isoOr = (v, fallback) => (typeof v === 'string' && v ? v : fallback);
@@ -186,7 +186,11 @@ export async function listTabletopGames() {
 }
 
 export async function listTabletopGameSummaries() {
-  return (await listTabletopGames()).map(summarizeTabletopGame);
+  return listSummaries();
+}
+
+export async function listTabletopGameSummaryPage(page) {
+  return listSummaryPage(page);
 }
 
 export async function getTabletopGame(id) {

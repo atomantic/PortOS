@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Brain, ChevronLeft, Plus, Trash2, BookOpen, Zap, FlaskConical, Eye, X, Save, CalendarClock } from '../../icons';
 import { getMemoryItems, createMemoryItem, deleteMemoryItem } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { FormField } from '../../ui/FormField';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
@@ -310,7 +311,10 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
         ))}
 
         {loadState === 'loading' && (
-          <div className="col-span-full text-center text-gray-500 py-8 text-sm">Loading memory items...</div>
+          <SkeletonRegion label="Loading memory items" className="col-span-full grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-1/2']} />
+            <SkeletonCard titleWidthClass="w-2/3" lineWidths={['w-1/2', 'w-1/3']} />
+          </SkeletonRegion>
         )}
         {loadState === 'error' && (
           <ListLoadError className="col-span-full" what="memory items" onRetry={retryLoad} />

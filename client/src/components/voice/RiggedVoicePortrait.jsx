@@ -4,6 +4,7 @@ import { Box3, DirectionalLight, HemisphereLight, LoadingManager, NoToneMapping,
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getVoiceRigModelUrl, inspectVoiceRigGlb, isRigCamera, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../../../../server/lib/voice/riggedAvatar.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import { useFrame } from '../../lib/three/sceneContext.jsx';
 import { useSceneAttachment, useSceneObject } from '../../lib/three/sceneObject.js';
 import { interpolateVoiceRigPose, NEUTRAL_RIG_POSE } from '../../lib/voiceRigMotion.js';
@@ -11,7 +12,6 @@ import { subscribeVoiceRigSpeech } from '../../services/voiceRigAudio.js';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion.js';
 import { useVisibilityEvent } from '../../hooks/useVisibilityEvent.js';
 import AvatarPortrait from './AvatarPortrait.jsx';
-import ErrorBoundary from '../ErrorBoundary.jsx';
 
 function disposeScene(scene) {
   const resources = new Set();
@@ -158,12 +158,16 @@ export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled =
       <div className="relative aspect-square overflow-hidden bg-port-card">
         <AvatarPortrait filename={avatarFilename} cover alt="Call avatar" className={`block size-full object-cover ${painted && showModel ? 'invisible' : ''}`} />
         {showModel && (
-          <ErrorBoundary fallback={null} onError={error => { setFailure(error.message); setPainted(false); }}>
+          <WebGLCanvasGuard
+            unsupportedFallback={null}
+            errorFallback={null}
+            onError={error => { setFailure(error.message); setPainted(false); }}
+          >
             <ThreeCanvas key={url} className="absolute inset-0 size-full" camera={model.camera} gl={{ toneMapping: NoToneMapping }} dpr={[1, 1.5]} decorative
               style={{ visibility: painted ? 'visible' : 'hidden' }}>
               <RigScene model={model} onReady={() => setPainted(true)} idleEnabled={idleEnabled} />
             </ThreeCanvas>
-          </ErrorBoundary>
+          </WebGLCanvasGuard>
         )}
       </div>
       {failure && <p role="status" className="px-2 pt-1 text-center text-xs text-port-text-muted">Rig unavailable. Using still portrait. {failure}</p>}

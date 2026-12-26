@@ -1,6 +1,7 @@
 import { memo, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import { createMesh } from '../../lib/three/assignProps.js';
 import { Edges, Grid, Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
 import { Html } from '../../lib/three/htmlOverlay.jsx';
@@ -8,7 +9,6 @@ import { OrbitControls } from '../../lib/three/controls.jsx';
 import { SceneParent, useThree } from '../../lib/three/sceneContext.jsx';
 import { useObjectProps, useSceneObject, useSceneResource } from '../../lib/three/sceneObject.js';
 import { aspectRatio, fovFromFocalLength, partColor } from '../../lib/greybox';
-import ErrorBoundary from '../ErrorBoundary';
 import useGreyboxAnchorDrag from './useGreyboxAnchorDrag';
 import GreyboxScoutView from './GreyboxScoutView.jsx';
 import { greyboxCaptureSettings } from '../../../../server/lib/greybox/greyboxCapture.js';
@@ -243,8 +243,10 @@ function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLe
   const apiRef = useRef(null);
   useImperativeHandle(ref, () => ({ getView: () => apiRef.current?.getView(), capture: () => apiRef.current?.capture(), moveScout: (step) => apiRef.current?.moveScout(step) }), []);
   const [readyModel, setReadyModel] = useState(null);
-  const [modelFailure, setModelFailure] = useState(null);
+  const [sceneFailure, setSceneFailure] = useState(null);
   const modelReady = scene.source !== 'glb' || (!!modelSrc && readyModel === modelSrc);
+  const failureKey = scene.source === 'glb' ? (modelSrc || 'glb') : scene;
+  const activeFailure = sceneFailure?.key === failureKey ? sceneFailure.error : null;
   // The event target can be the canvas itself; HTML labels need a DOM overlay.
   const labelPortal = useRef(null);
   const ratio = aspectRatio(aspect);
@@ -259,11 +261,34 @@ function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLe
       data-port-graphics-surface="webgl"
       data-testid="greybox-viewer"
     >
-      {scene.source === 'glb' && modelFailure?.src === modelSrc ? <div role="alert" className="p-4 text-sm text-port-text">
-        The 3D scene could not be loaded. Replace it or retry.
-        <button type="button" className="ml-2 underline" onClick={() => { clearModel(modelSrc); setModelFailure(null); }}>Retry model</button>
-      </div> : <ErrorBoundary key={modelSrc || 'spec'} fallback={null} onError={(error) => { setModelFailure({ src: modelSrc, error }); onRenderError?.(error); }}>
-      <ThreeCanvas
+      {activeFailure ? (
+        <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-sm text-port-text">
+          <p>
+            {scene.source === 'glb'
+              ? 'The 3D scene could not be loaded. Replace it or retry.'
+              : 'The 3D scene could not be rendered. Please retry.'}
+          </p>
+          {scene.source !== 'glb' && activeFailure?.message && (
+            <p className="max-w-sm break-words text-xs text-port-text-muted">{activeFailure.message}</p>
+          )}
+          <button
+            type="button"
+            className="port-btn port-btn-secondary min-h-[36px] rounded-lg px-3 py-1.5 text-xs"
+            onClick={() => {
+              if (scene.source === 'glb') clearModel?.(modelSrc);
+              setSceneFailure(null);
+            }}
+          >
+            {scene.source === 'glb' ? 'Retry model' : 'Retry'}
+          </button>
+        </div>
+      ) : (
+        <WebGLCanvasGuard
+          key={modelSrc || 'spec'}
+          errorFallback={null}
+          onError={(error) => { setSceneFailure({ key: failureKey, error }); onRenderError?.(error); }}
+        >
+          <ThreeCanvas
         camera={{ position: start.position, fov: fovFromFocalLength(focalLengthMm), near: 0.1, far: 2000 }}
         gl={{ preserveDrawingBuffer: true, antialias: true }}
         dpr={[1, 2]}
@@ -288,8 +313,9 @@ function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLe
         {showStandIns && scene.anchors.filter((anchor) => !visibleAnchors || visibleAnchors.has(anchor.id)).map((anchor) => <AnchorProxy key={anchor.id} anchor={anchor} selected={selected === `anchors:${anchor.id}`} onSelect={onSelect} onMove={onMoveAnchor} labelPortal={labelPortal} hideLabel={fixedFrame || scout} />)}
         <OrbitControls makeDefault target={start.target} enabled={!fixedFrame && !scout} maxPolarAngle={fixedFrame ? Math.PI : Math.PI * 0.98} />
         <ViewApi apiRef={apiRef} layout={scene} shotView={shotView} focalLengthMm={focalLengthMm} aspect={aspect} captureLongEdge={captureLongEdge} fixedFrame={fixedFrame} helpersRef={helpersRef} modelReady={modelReady} onReady={onReady} />
-      </ThreeCanvas>
-      </ErrorBoundary>}
+          </ThreeCanvas>
+        </WebGLCanvasGuard>
+      )}
       {scout && !fixedFrame && <GreyboxScoutView apiRef={apiRef} onExit={onExitScout} />}
     </div>
   );

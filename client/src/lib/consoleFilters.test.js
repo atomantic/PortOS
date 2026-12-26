@@ -10,6 +10,7 @@ describe('consoleFilters', () => {
   let logSpy;
   let debugSpy;
   let installConsoleFilters;
+  let withExpectedContextLoss;
 
   beforeEach(async () => {
     warnSpy = vi.fn();
@@ -23,21 +24,55 @@ describe('consoleFilters', () => {
     });
 
     vi.resetModules();
-    ({ installConsoleFilters } = await import('./consoleFilters.js'));
+    ({ installConsoleFilters, withExpectedContextLoss } = await import('./consoleFilters.js'));
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('suppresses WebGL context lost message on warn, log, and debug', () => {
+  it('keeps unexpected WebGL context lost warnings visible on warn, log, and debug', () => {
     console.warn(CONTEXT_LOST_MSG);
     console.log(CONTEXT_LOST_MSG);
     console.debug(CONTEXT_LOST_MSG);
 
-    expect(warnSpy).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(CONTEXT_LOST_MSG);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(logSpy).toHaveBeenCalledWith(CONTEXT_LOST_MSG);
+    expect(debugSpy).toHaveBeenCalledTimes(1);
+    expect(debugSpy).toHaveBeenCalledWith(CONTEXT_LOST_MSG);
+  });
+
+  it('suppresses WebGL context lost warnings only during intentional teardown via withExpectedContextLoss', () => {
+    withExpectedContextLoss(() => {
+      console.warn(CONTEXT_LOST_MSG);
+      console.log(CONTEXT_LOST_MSG);
+      console.debug(CONTEXT_LOST_MSG);
+      console.warn('Other warning during teardown');
+    });
+
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith('Other warning during teardown');
     expect(logSpy).not.toHaveBeenCalled();
     expect(debugSpy).not.toHaveBeenCalled();
+
+    // After teardown completes, unexpected context-loss warnings pass through again.
+    console.warn(CONTEXT_LOST_MSG);
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenNthCalledWith(2, CONTEXT_LOST_MSG);
+  });
+
+  it('restores context-loss logging even when withExpectedContextLoss callback throws', () => {
+    expect(() => withExpectedContextLoss(() => {
+      console.warn(CONTEXT_LOST_MSG);
+      throw new Error('teardown failed');
+    })).toThrow('teardown failed');
+
+    expect(warnSpy).not.toHaveBeenCalled();
+    console.warn(CONTEXT_LOST_MSG);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(CONTEXT_LOST_MSG);
   });
 
   it('passes through THREE.Clock deprecation warning unchanged', () => {

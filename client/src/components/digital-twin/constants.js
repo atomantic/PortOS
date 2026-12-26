@@ -381,3 +381,11 @@ export function scoreToColor(score) {
   if (score >= 0.5) return 'text-port-warning';
   return 'text-port-error';
 }
+
+// Every install ships with bundled behavioral tests, so they do not count as a twin.
+export function isDigitalTwinEmpty(status) {
+  if (!status) return true;
+  const documentCount = Number(status.documentCount) || 0;
+  const behavioralCount = Number(status.documentsByCategory?.behavioral) || 0;
+  return documentCount <= behavioralCount;
+}

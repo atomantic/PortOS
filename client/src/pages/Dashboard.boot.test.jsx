@@ -189,6 +189,48 @@ describe('Dashboard first paint', () => {
     expect(await screen.findByText('Server offline')).toHaveAttribute('role', 'status');
   });
 
+  it('transitions out of Checking server once other Dashboard reads succeed while health is still loading', async () => {
+    let resolveHealth;
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [LAYOUT], activeLayoutId: 'mine' });
+    api.getSystemHealth.mockImplementationOnce(() => new Promise((resolve) => { resolveHealth = resolve; }));
+
+    renderPage();
+
+    expect(screen.getByText('Checking server')).toHaveAttribute('role', 'status');
+    expect(await screen.findByText('Server connected')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('Checking server')).not.toBeInTheDocument();
+
+    await act(async () => resolveHealth({
+      overallHealth: 'healthy',
+      warnings: [],
+      apps: { online: 1, total: 1 },
+      system: {
+        uptimeFormatted: '2 days',
+        memory: { usagePercent: 62, usedFormatted: '10 GB', totalFormatted: '16 GB' },
+        cpu: { usagePercent: 31, cores: 8 },
+        disk: { usagePercent: 74, usedFormatted: '370 GB', totalFormatted: '500 GB' },
+      },
+    }));
+    expect(await screen.findByText('Server online')).toHaveAttribute('role', 'status');
+  });
+
+  it('transitions cleanly to Health check delayed when initial reads stay pending past the threshold', async () => {
+    vi.useFakeTimers();
+    let view;
+    try {
+      api.getDashboardLayouts.mockReturnValueOnce(new Promise(() => {}));
+      view = renderPage();
+
+      expect(screen.getByText('Checking server')).toHaveAttribute('role', 'status');
+      await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+      expect(screen.getByText('Health check delayed')).toHaveAttribute('role', 'status');
+      expect(screen.queryByText('Checking server')).not.toBeInTheDocument();
+    } finally {
+      view?.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('recovers a failed layouts read through Retry and restores picker focus on Escape', async () => {
     api.getDashboardLayouts
       .mockRejectedValueOnce(new Error('Layout read failed'))

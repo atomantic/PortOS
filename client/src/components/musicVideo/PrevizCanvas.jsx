@@ -3,6 +3,7 @@ import PrevizAvatar from './PrevizAvatar.jsx';
 import * as THREE from 'three';
 import { createMesh, withProps } from '../../lib/three/assignProps.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import { OrbitControls } from '../../lib/three/controls.jsx';
 import { Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
 import { SceneParent, useThree } from '../../lib/three/sceneContext.jsx';
@@ -302,7 +303,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
   if (frame.world) {
     // A shot on the timeline: the whole world, lit by the story clock, from the cut's camera.
     return (
-      <ErrorBoundary fallback={<p role="alert" className="p-4 text-sm text-port-text">The world could not be drawn.</p>}>
+      <WebGLCanvasGuard errorFallback={<p role="alert" className="p-4 text-sm text-port-text">The world could not be drawn.</p>}>
         <ThreeCanvas camera={{ position: camera.position, fov: fovFromFocalLength(camera.focalLengthMm), near: 0.1, far: 20000 }}
           gl={{ antialias: true, preserveDrawingBuffer: true }} dpr={[1, 2]} frameloop="demand" style={{ aspectRatio: aspectRatio(camera.aspect) }}
           ariaLabel="3D world previsualization">
@@ -310,7 +311,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
           {frame.actors.filter((actor) => actor.visible).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
           <CameraRig camera={camera} />
         </ThreeCanvas>
-      </ErrorBoundary>
+      </WebGLCanvasGuard>
     );
   }
   const layout = { zones: greybox.zones || [] };
@@ -318,7 +319,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
   const dark = frame.clockMinutes != null && worldSkyAt(frame.clockMinutes, 'outdoor').lampsOn;
   const practicals = dark && greybox.source !== 'glb' ? (greybox.parts || []).filter((part) => part.light) : [];
   return (
-    <ErrorBoundary key={modelSrc || 'spec'} fallback={<p role="alert" className="p-4 text-sm text-port-text">The set's 3D model could not be drawn.</p>}>
+    <WebGLCanvasGuard key={modelSrc || 'spec'} errorFallback={<p role="alert" className="p-4 text-sm text-port-text">The set's 3D model could not be drawn.</p>}>
       <ThreeCanvas
         camera={{ position: camera.position, fov: fovFromFocalLength(camera.focalLengthMm), near: 0.1, far: 2000 }}
         gl={{ antialias: true, preserveDrawingBuffer: true }}
@@ -337,6 +338,6 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
         {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
         {orbit ? <OrbitView frame={frame} /> : <CameraRig camera={camera} />}
       </ThreeCanvas>
-    </ErrorBoundary>
+    </WebGLCanvasGuard>
   );
 }

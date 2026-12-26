@@ -18,6 +18,7 @@ const CLIENT_ROOT = join(REPO_ROOT, 'client');
 const SIDE_RAIL_ALLOWLIST = new Set([
   'src/pages/DataManager.jsx',
   'src/components/brain/tabs/InboxTab.jsx',
+  'src/components/worldBuilder/WorldSceneWorkspace.jsx',
 ]);
 
 const STICKY_TOKEN = /(?:^|:)sticky$/;

@@ -11,9 +11,8 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import WorldAssetsTab from '../components/worldBuilder/WorldAssetsTab.jsx';
 import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
 import WorldRunsTab from '../components/worldBuilder/WorldRunsTab.jsx';
-import WorldSceneTab from '../components/worldBuilder/WorldSceneTab.jsx';
 import { beatsEdited } from '../components/worldBuilder/WorldSceneBeats.jsx';
-import WorldDirectTab from '../components/worldBuilder/WorldDirectTab.jsx';
+import WorldSceneWorkspace from '../components/worldBuilder/WorldSceneWorkspace.jsx';
 import WorldAgentNotice from '../components/worldBuilder/WorldAgentNotice.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { useSocketEvent } from '../hooks/useSocketEvent';
@@ -93,10 +92,9 @@ function WorldProjectPage({ id }) {
           ? <WorldAssetsTab refresh={refetch} project={project} adding={adding} setAdding={setAdding} itemDrafts={itemDrafts} setItemDrafts={setItemDrafts} {...briefProps('concept')} changeProps={briefProps} onSaved={saved} />
           : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={saved} />
-            : tab === 'scene'
-              ? <WorldSceneTab project={project} layout={briefProps('assemble')} action={briefProps('animate')} times={{ draft: beats, setDraft: setBeats }} onSaved={saved} />
-              : tab === 'direct'
-                ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={saved} />
+            : tab === 'scene' || tab === 'direct'
+              ? <WorldSceneWorkspace tab={tab} project={project} layout={briefProps('assemble')} action={briefProps('animate')} times={{ draft: beats, setDraft: setBeats }}
+                direction={direction} setDirection={setDirection} directBrief={briefProps('direct')} onSaved={saved} />
                 : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={saved}
                   onDeleted={() => { discardEdits(); navigate('/world-builder'); }} />}
       </TabPanel>

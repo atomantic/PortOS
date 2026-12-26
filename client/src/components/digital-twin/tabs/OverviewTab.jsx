@@ -36,6 +36,7 @@ import {
   enrichGapPath,
   getHealthColor,
   getHealthLabel,
+  isDigitalTwinEmpty,
   RUN_PARAM
 } from '../constants';
 import { plural, timeAgo } from '../../../lib/formatters';
@@ -151,8 +152,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     contradictionStatus = count === undefined ? contradictions.message : count === 0 ? 'No contradictions detected' : `${plural(count, 'contradiction')} found`;
   }
 
-  // Every install ships with the behavioral tests, so they do not count as a twin.
-  const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
+  const isEmpty = isDigitalTwinEmpty(status);
   let view = 'ready';
   if (isEmpty) view = showWizard ? 'wizard' : 'empty';
   // The keys below keep React from reusing one view's focused group for the next view.

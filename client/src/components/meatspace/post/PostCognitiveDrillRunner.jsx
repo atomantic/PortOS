@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Play } from '../../icons';
+import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
 import DrillHeader from './drills/DrillHeader';
 import NBackRunner from './drills/NBackRunner';
@@ -49,9 +50,9 @@ export {
 export default function PostCognitiveDrillRunner({ drill, drillIndex, drillCount, onComplete, isTraining }) {
   if (!drill) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-gray-400">Loading drill...</div>
-      </div>
+      <SkeletonRegion label="Loading cognitive drill" className="max-w-2xl mx-auto py-8">
+        <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-1/2']} />
+      </SkeletonRegion>
     );
   }
 

@@ -27,18 +27,10 @@ import {
 import { getProviders } from '../../../services/apiProviders.js';
 import { LLM_DRILL_TYPES, DRILL_LABELS, COGNITIVE_DRILL_TYPES, COGNITIVE_LADDER_TYPES } from './constants';
 
-// The generatable LLM drill types + labels, imported from the client constant
-// (itself a re-export of the server's LLM_DRILL_TYPES in
-// server/lib/post/postDrillTypes.js) — NOT a hardcoded parallel copy, so this test
-// can't stay green against a stale list if a drill type is ever
-// added/removed/relabeled.
 const ALL_LLM_TYPES = LLM_DRILL_TYPES;
-// The 5 legacy drills that ship enabled by default (server DEFAULT_CONFIG);
-// everything else in ALL_LLM_TYPES is newly-exposed and defaults to opt-in.
 const LEGACY_ENABLED_TYPES = ['pun-wordplay', 'word-association', 'story-recall', 'verbal-fluency', 'wit-comeback'];
 const NEWLY_EXPOSED_TYPES = ALL_LLM_TYPES.filter(t => !LEGACY_ENABLED_TYPES.includes(t));
 
-// Mirrors the server DEFAULT_CONFIG: only the 5 legacy LLM drills ship enabled.
 const config = {
   mentalMath: { drillTypes: { 'multiplication': { enabled: true, count: 10 } } },
   memory: {
@@ -106,12 +98,7 @@ beforeEach(() => {
   }]);
 });
 
-// Render + settle the mount-effect fetches (providers, adaptive preview,
-// multiplication + cognitive progress) inside act — the mocks are pre-resolved
-// promises, so one microtask flush drains every pending .then before the
-// test's own interactions begin.
 async function renderConfig(ui) {
-  // The unsaved-changes guard needs a data router (useBlocker).
   const router = createMemoryRouter([
     { path: '/post/config', element: ui },
     { path: '/away', element: <div>away page</div> },
@@ -121,13 +108,87 @@ async function renderConfig(ui) {
   return { ...result, router };
 }
 
+function openTab(namePattern) {
+  fireEvent.click(screen.getByRole('tab', { name: namePattern }));
+}
+
 async function saveConfig() {
   await act(async () => { fireEvent.click(screen.getByText('Save')); });
 }
 
 describe('PostDrillConfig', () => {
+  it('renders four tabs with enabled drill counts and a search input without stacking all 29 drill cards', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+
+    const generalTab = screen.getByRole('tab', { name: /^General$/ });
+    const mathTab = screen.getByRole('tab', { name: /Mental Math/ });
+    const cogTab = screen.getByRole('tab', { name: /Cognitive/ });
+    const aiTab = screen.getByRole('tab', { name: /AI Drills/ });
+
+    expect(generalTab.getAttribute('aria-selected')).toBe('true');
+    expect(mathTab.textContent).toContain('6');
+    expect(cogTab.textContent).toContain('6');
+    expect(aiTab.textContent).toContain('5');
+    expect(screen.getByRole('searchbox', { name: 'Search drills' })).toBeTruthy();
+
+    // General tab shows global panels, not the 29 drill cards.
+    expect(screen.getByText('Presets')).toBeTruthy();
+    expect(screen.getByText('Daily Reminder')).toBeTruthy();
+    expect(screen.getByText('Goals')).toBeTruthy();
+    expect(screen.getByText('Session Composition')).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Multiplication' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'N-Back' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'What If?' })).toBeNull();
+  });
+
+  it('filters drills across all three groups via search, preserves unsaved edits, and clears back to the active tab', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search drills' });
+    fireEvent.change(searchInput, { target: { value: 'What If' } });
+    expect(screen.getByRole('switch', { name: 'What If?' })).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Multiplication' })).toBeNull();
+
+    // Toggle a drill directly from search results.
+    fireEvent.click(screen.getByRole('switch', { name: 'What If?' }));
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+
+    // Search by description keyword that matches Mental Math / Cognitive.
+    fireEvent.change(searchInput, { target: { value: 'Stroop' } });
+    expect(screen.getByRole('switch', { name: 'Stroop' })).toBeTruthy();
+
+    // Clear search returns to General tab without losing the unsaved edit.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear drill search' }));
+    expect(searchInput.value).toBe('');
+    expect(screen.getByText('Presets')).toBeTruthy();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+
+    await saveConfig();
+    expect(updatePostConfig.mock.calls[0][0].llmDrills.drillTypes['what-if'].enabled).toBe(true);
+  });
+
+  it('switching tabs never marks the form dirty or drops unsaved edits', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+
+    openTab(/Mental Math/);
+    openTab(/Cognitive/);
+    openTab(/AI Drills/);
+    openTab(/^General$/);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+
+    // Make an edit on Mental Math, switch to General, and save.
+    openTab(/Mental Math/);
+    fireEvent.change(screen.getByLabelText('Complexity Level'), { target: { value: '3' } });
+    openTab(/^General$/);
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    await saveConfig();
+    expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes['applied-numeracy'].difficulty).toBe(3);
+  });
+
   it('persists Applied Numeracy complexity and scenario family settings', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     fireEvent.change(screen.getByLabelText('Complexity Level'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('Scenario Family'), { target: { value: 'unit' } });
 
@@ -141,6 +202,7 @@ describe('PostDrillConfig', () => {
 
   it('renders a card for every one of the 14 LLM drill types', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/AI Drills/);
     for (const type of ALL_LLM_TYPES) {
       expect(screen.getByText(DRILL_LABELS[type])).toBeTruthy();
     }
@@ -148,6 +210,7 @@ describe('PostDrillConfig', () => {
 
   it('groups LLM drills under Wordplay / Verbal Agility / Imagination headers', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/AI Drills/);
     expect(screen.getByText('Wordplay')).toBeTruthy();
     expect(screen.getByText('Verbal Agility')).toBeTruthy();
     expect(screen.getByText('Imagination')).toBeTruthy();
@@ -160,13 +223,10 @@ describe('PostDrillConfig', () => {
 
     const payload = updatePostConfig.mock.calls[0][0];
     const saved = payload.llmDrills.drillTypes;
-    // Every type is persisted so the config never silently omits a card the user saw.
     expect(Object.keys(saved).sort()).toEqual([...ALL_LLM_TYPES].sort());
-    // The 5 legacy drills stay enabled...
     for (const t of LEGACY_ENABLED_TYPES) {
       expect(saved[t].enabled).toBe(true);
     }
-    // ...and the newly-exposed drills default to disabled (opt-in).
     for (const t of NEWLY_EXPOSED_TYPES) {
       expect(saved[t].enabled).toBe(false);
     }
@@ -174,7 +234,6 @@ describe('PostDrillConfig', () => {
 
   it('saves goals and sessionModules (issue #2100)', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
-    // Set a streak-target goal, then include AI drills in composed sessions.
     fireEvent.change(screen.getByLabelText(/Streak/i), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wit & Memory (AI)' }));
     await saveConfig();
@@ -232,21 +291,17 @@ describe('PostDrillConfig', () => {
 
   it('enabling a newly-exposed drill persists it as enabled', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
-    // Toggle the "What If?" card (a previously-inaccessible imagination drill) on.
+    openTab(/AI Drills/);
     fireEvent.click(screen.getByRole('switch', { name: 'What If?' }));
     await saveConfig();
     expect(updatePostConfig).toHaveBeenCalled();
 
     const saved = updatePostConfig.mock.calls[0][0].llmDrills.drillTypes;
     expect(saved['what-if'].enabled).toBe(true);
-    // A sibling imagination drill left untouched stays disabled.
     expect(saved['reframe'].enabled).toBe(false);
   });
 
   it('preserves a saved new-type entry that is active by presence (no enabled field)', async () => {
-    // A config where a newly-exposed drill is present but omits `enabled` —
-    // the launcher treats this as active (enabled !== false). Seeding must not
-    // silently disable it via the opt-in default.
     const withPresentNewType = {
       ...config,
       llmDrills: {
@@ -255,6 +310,7 @@ describe('PostDrillConfig', () => {
       },
     };
     await renderConfig(<PostDrillConfig config={withPresentNewType} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/AI Drills/);
     expect(screen.getByRole('switch', { name: 'What If?' }).getAttribute('aria-checked')).toBe('true');
     await saveConfig();
     expect(updatePostConfig).toHaveBeenCalled();
@@ -263,13 +319,14 @@ describe('PostDrillConfig', () => {
 
   it('exposes toggles as accessible switches reflecting on/off state', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
-    // Legacy enabled drill → switch checked; newly-exposed drill → unchecked.
+    openTab(/AI Drills/);
     expect(screen.getByRole('switch', { name: 'Pun & Wordplay' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('switch', { name: 'Reframe' }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('defaults the Adaptive difficulty toggle to off and persists it on save', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Adaptive difficulty' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await saveConfig();
@@ -284,24 +341,19 @@ describe('PostDrillConfig', () => {
         multiplication: { type: 'multiplication', field: 'maxDigits', from: 2, to: 3, applied: true, score: 94, samples: 5, reason: 'harder' },
       },
     });
-    // Multiplication defaults to the progressive ladder (which supersedes the
-    // adaptive badge on that card); turn it off here so the adaptive preview is
-    // what renders for this test.
     const withAdaptive = {
       ...config,
       mentalMath: { drillTypes: { multiplication: { enabled: true, count: 10, progressive: false } } },
       adaptive: { enabled: true },
     };
     await renderConfig(<PostDrillConfig config={withAdaptive} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     expect(screen.getByRole('switch', { name: 'Adaptive difficulty' }).getAttribute('aria-checked')).toBe('true');
     await waitFor(() => expect(getPostAdaptivePreview).toHaveBeenCalled());
-    // The enabled multiplication card surfaces the effective (adapted) difficulty.
     await waitFor(() => expect(screen.getByText(/max digits 2 → 3 \(harder\)/)).toBeTruthy());
   });
 
   it('labels the estimation hardest boundary by difficulty, not numeric max', async () => {
-    // For estimation, lower tolerance is harder — so the hardest boundary carries
-    // the MINIMUM tolerance value. The badge must read "hardest", never "at max".
     getPostAdaptivePreview.mockResolvedValue({
       enabled: true,
       drills: {
@@ -314,6 +366,7 @@ describe('PostDrillConfig', () => {
       adaptive: { enabled: true },
     };
     await renderConfig(<PostDrillConfig config={withAdaptive} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     await waitFor(() => expect(getPostAdaptivePreview).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText(/hardest tolerance % 3/)).toBeTruthy());
     expect(screen.queryByText(/at max tolerance/)).toBeNull();
@@ -321,17 +374,17 @@ describe('PostDrillConfig', () => {
 
   it('multiplication defaults to Progressive difficulty on, hiding Max Digits and showing the ladder', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Multiplication' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
-    // Max Digits is ignored while progressive is on, so its field is hidden.
     expect(screen.queryByText('Max Digits')).toBeNull();
-    // The fetched ladder status renders.
     await waitFor(() => expect(getPostMultiplicationProgress).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText(/Level 1 of 2 · 1×1-digit/)).toBeTruthy());
   });
 
   it('toggling Progressive off reveals Max Digits and persists progressive=false', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Multiplication' }));
     expect(screen.getByText('Max Digits')).toBeTruthy();
     await saveConfig();
@@ -341,6 +394,7 @@ describe('PostDrillConfig', () => {
 
   it('powers defaults to its technique ladder and can switch back to manual max exponent', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Powers' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('Max Exponent')).toBeNull();
@@ -356,21 +410,20 @@ describe('PostDrillConfig', () => {
 
   it('cognitive drills default to Progressive on — n-back hides its knobs and shows its rung', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Cognitive/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — N-Back' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
-    // Progressive on → the ladder-managed knobs (incl. Stimulus) are hidden.
     expect(screen.queryByText('Stimulus (ms)')).toBeNull();
     await waitFor(() => expect(getPostCognitiveProgress).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText(/Level 2 of 3 · 2-back @ 2500ms/)).toBeTruthy());
     expect(screen.getByText(/2\/3 qualifying runs/)).toBeTruthy();
     expect(screen.getByText(/1 incomplete excluded/)).toBeTruthy();
-    // `length` is NOT ladder-managed, so it stays visible + editable even under
-    // progressive (only n/stimulusMs are hidden) — the knob is honestly forwarded.
     expect(screen.getByText('Sequence Length')).toBeTruthy();
   });
 
   it('turning n-back Progressive off exposes the Stimulus (ms) knob and persists progressive=false', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Cognitive/);
     fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — N-Back' }));
     expect(screen.getByText('Stimulus (ms)')).toBeTruthy();
     await saveConfig();
@@ -380,6 +433,7 @@ describe('PostDrillConfig', () => {
 
   it('manual Stroop and mental-rotation modes expose meaningful difficulty knobs', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Cognitive/);
     fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Stroop' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Mental Rotation' }));
     expect(screen.getByText('Conflicting Trials (%)')).toBeTruthy();
@@ -393,28 +447,18 @@ describe('PostDrillConfig', () => {
     expect(cognitive['mental-rotation']).toMatchObject({ progressive: false, rotationComplexity: 3, optionCount: 4 });
   });
 
-  // Issue #4732 — the first-run how-to card is one-shot per drill type, so the
-  // config grid is the durable way back to it (and the only surface that offers
-  // one for a drill that is currently switched OFF).
   describe('cognitive "How it works" preview', () => {
     it('offers the preview for every cognitive drill type, enabled or not', async () => {
       const noCognitive = { ...config, cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: false } } } };
       await renderConfig(<PostDrillConfig config={noCognitive} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'N-Back' }).getAttribute('aria-checked')).toBe('false');
-      // Type list from the canonical constant, not a hardcoded copy — a new
-      // cognitive drill must not be able to ship without a way to read its rules.
       for (const type of COGNITIVE_DRILL_TYPES) {
         expect(screen.getByRole('button', { name: `How ${DRILL_LABELS[type]} works` })).toBeTruthy();
       }
     });
 
-    // Drift guard for the COGNITIVE_LADDER_TYPES mirror in constants.js: the
-    // launcher's fetch gate and `cognitiveRungPending` both key on it, so if it
-    // and this file's per-drill `progressive` flags ever disagree, the how-to
-    // card silently goes back to describing the stored knobs.
     it('COGNITIVE_LADDER_TYPES matches exactly the drills that expose a Progressive toggle', async () => {
-      // Every cognitive drill switched ON — the three executive-control drills
-      // ship disabled, and the Progressive toggle only renders on an enabled card.
       const allOn = {
         ...config,
         cognitive: {
@@ -423,21 +467,19 @@ describe('PostDrillConfig', () => {
         },
       };
       await renderConfig(<PostDrillConfig config={allOn} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Cognitive/);
       const laddered = COGNITIVE_DRILL_TYPES.filter(type =>
         screen.queryByRole('switch', { name: `Progressive difficulty — ${DRILL_LABELS[type]}` }) != null);
       expect(laddered.sort()).toEqual([...COGNITIVE_LADDER_TYPES].sort());
     });
 
-    // The DEFAULT configuration: progressive is on, so the server runs the
-    // ladder rung's config and IGNORES the stored knobs. The card has to teach
-    // the rung, or it explains a different drill than the one about to run.
     it('teaches the progressive ladder rung, not the stored knobs', async () => {
       getPostCognitiveProgress.mockResolvedValue({
         'n-back': { type: 'n-back', level: 2, label: '3-back @ 2500ms', levels: [], config: { n: 3, stimulusMs: 2500 } },
       });
-      // Stored `n` is 1; the rung says 3. The card must say 3.
       const laggedConfig = { ...config, cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true, n: 1 } } } };
       await renderConfig(<PostDrillConfig config={laggedConfig} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Cognitive/);
       await waitFor(() => expect(getPostCognitiveProgress).toHaveBeenCalled());
 
       fireEvent.click(screen.getByRole('button', { name: 'How N-Back works' }));
@@ -447,13 +489,12 @@ describe('PostDrillConfig', () => {
 
     it('opens the how-to card with the drill\'s CURRENT draft config once progressive is off, and closes again', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
-      // Progressive off → the ladder no longer applies and the manual lag knob wins.
+      openTab(/Cognitive/);
       fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — N-Back' }));
       fireEvent.change(screen.getByLabelText('N (steps back)'), { target: { value: '4' } });
 
       fireEvent.click(screen.getByRole('button', { name: 'How N-Back works' }));
       expect(screen.getByText(/catch when one repeats from 4 steps earlier/i)).toBeTruthy();
-      // Preview only: the card is open but no drill runner exists behind it.
       expect(screen.queryByRole('button', { name: /start drill/i })).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: /got it/i }));
@@ -463,6 +504,7 @@ describe('PostDrillConfig', () => {
 
   it('toggling Adaptive on persists enabled=true', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
     fireEvent.click(screen.getByRole('switch', { name: 'Adaptive difficulty' }));
     await saveConfig();
     expect(updatePostConfig).toHaveBeenCalled();
@@ -500,14 +542,19 @@ describe('PostDrillConfig', () => {
     it('"Balanced daily" enables 2 math + 2 cognitive drills, turns cognitive on, and turns LLM off', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
       fireEvent.click(screen.getByText('Balanced daily'));
+
+      openTab(/Mental Math/);
       expect(screen.getByRole('switch', { name: 'Multiplication' }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('switch', { name: 'Estimation' }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('switch', { name: 'Doubling Chain' }).getAttribute('aria-checked')).toBe('false');
+
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'N-Back' }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('switch', { name: 'Stroop' }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('switch', { name: 'Digit Span' }).getAttribute('aria-checked')).toBe('false');
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('true');
-      // LLM section collapses once its domain toggle is switched off by the preset.
+
+      openTab(/AI Drills/);
       expect(screen.getByRole('switch', { name: 'Wit & Memory (LLM) drills' }).getAttribute('aria-checked')).toBe('false');
       expect(screen.queryByText('AI Provider')).toBeNull();
 
@@ -527,30 +574,42 @@ describe('PostDrillConfig', () => {
     it('"Math focus" enables every math drill and turns cognitive + LLM off', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
       fireEvent.click(screen.getByText('Math focus'));
+
+      openTab(/Mental Math/);
       for (const label of ['Doubling Chain', 'Serial Subtraction', 'Multiplication', 'Powers', 'Estimation']) {
         expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('true');
       }
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('false');
+      openTab(/AI Drills/);
       expect(screen.getByRole('switch', { name: 'Wit & Memory (LLM) drills' }).getAttribute('aria-checked')).toBe('false');
     });
 
     it('"Cognitive focus" disables all math drills and enables every cognitive drill', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
       fireEvent.click(screen.getByText('Cognitive focus'));
+
+      openTab(/Mental Math/);
       expect(screen.getByRole('switch', { name: 'Multiplication' }).getAttribute('aria-checked')).toBe('false');
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('true');
       for (const label of ['N-Back', 'Digit Span', 'Stroop', 'Schulte Table', 'Mental Rotation', 'Reaction Time']) {
         expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('true');
       }
+      openTab(/AI Drills/);
       expect(screen.getByRole('switch', { name: 'Wit & Memory (LLM) drills' }).getAttribute('aria-checked')).toBe('false');
     });
 
     it('"Everything (local-only)" enables every math + cognitive drill but never LLM', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
       fireEvent.click(screen.getByText('Everything (local-only)'));
+
+      openTab(/Mental Math/);
       expect(screen.getByRole('switch', { name: 'Powers' }).getAttribute('aria-checked')).toBe('true');
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'Mental Rotation' }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('true');
+      openTab(/AI Drills/);
       expect(screen.getByRole('switch', { name: 'Wit & Memory (LLM) drills' }).getAttribute('aria-checked')).toBe('false');
     });
   });
@@ -558,6 +617,7 @@ describe('PostDrillConfig', () => {
   describe('per-group enable/disable-all', () => {
     it('Mental Math "Enable all" / "Disable all" toggle every math drill', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
       fireEvent.click(screen.getByLabelText('Enable all Mental Math drills'));
       for (const label of ['Doubling Chain', 'Serial Subtraction', 'Multiplication', 'Powers', 'Estimation']) {
         expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('true');
@@ -570,6 +630,7 @@ describe('PostDrillConfig', () => {
 
     it('Cognitive "Enable all" / "Disable all" toggle every cognitive drill', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Cognitive/);
       fireEvent.click(screen.getByLabelText('Enable all Cognitive drills'));
       expect(screen.getByRole('switch', { name: 'Digit Span' }).getAttribute('aria-checked')).toBe('true');
       fireEvent.click(screen.getByLabelText('Disable all Cognitive drills'));
@@ -577,11 +638,9 @@ describe('PostDrillConfig', () => {
     });
 
     it('Cognitive "Enable all" also turns the domain toggle on when a preset had turned it off', async () => {
-      // Regression: bulk-enabling drills in a collapsed/off domain used to
-      // flip only the hidden per-drill flags — Save would persist
-      // cognitive.enabled=false and the launcher would never run them.
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
-      fireEvent.click(screen.getByText('Math focus')); // sets cognitiveEnabled=false
+      fireEvent.click(screen.getByText('Math focus'));
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('false');
       fireEvent.click(screen.getByLabelText('Enable all Cognitive drills'));
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('true');
@@ -595,6 +654,7 @@ describe('PostDrillConfig', () => {
 
     it('Cognitive "Disable all" leaves the domain toggle alone', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Cognitive/);
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('true');
       fireEvent.click(screen.getByLabelText('Disable all Cognitive drills'));
       expect(screen.getByRole('switch', { name: 'Cognitive drills' }).getAttribute('aria-checked')).toBe('true');
@@ -603,20 +663,19 @@ describe('PostDrillConfig', () => {
     it('LLM "Enable all" is blocked without a chosen provider — no toggles flip, an error toast fires', async () => {
       const toastModule = await import('../../ui/Toast');
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/AI Drills/);
       fireEvent.click(screen.getByLabelText('Enable all LLM drills'));
-      // Untouched drills stay at their config-seeded (opt-in-disabled) state.
       expect(screen.getByRole('switch', { name: 'Reframe' }).getAttribute('aria-checked')).toBe('false');
       expect(toastModule.default.error).toHaveBeenCalled();
     });
 
     it('a blocked LLM "Enable all" reveals the collapsed LLM section so the provider picker is visible', async () => {
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
-      // Every preset collapses the LLM section; the bulk button stays visible.
       fireEvent.click(screen.getByText('Balanced daily'));
+      openTab(/AI Drills/);
       expect(screen.queryByText('AI Provider')).toBeNull();
       fireEvent.click(screen.getByLabelText('Enable all LLM drills'));
-      // The gate blocks the bulk enable (no provider chosen) but opens the
-      // section so the "pick a provider above" toast points at a real control.
+      expect(screen.getByRole('tab', { name: /AI Drills/ }).getAttribute('aria-selected')).toBe('true');
       expect(screen.getByText('AI Provider')).toBeTruthy();
       expect(screen.getByRole('switch', { name: 'Reframe' }).getAttribute('aria-checked')).toBe('false');
     });
@@ -626,9 +685,9 @@ describe('PostDrillConfig', () => {
         providers: [{ id: 'prov-1', name: 'Test Provider', type: 'api', enabled: true, models: [] }],
       });
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/AI Drills/);
       await waitFor(() => expect(getProviders).toHaveBeenCalled());
       const providerSelect = screen.getByLabelText('Provider');
-      // System Default, the provider, and the preset-first selector's "Custom combination…" entry (#7566).
       await waitFor(() => expect(providerSelect.querySelectorAll('option')).toHaveLength(3));
       fireEvent.change(providerSelect, { target: { value: 'prov-1' } });
       fireEvent.click(screen.getByLabelText('Enable all LLM drills'));
@@ -638,18 +697,15 @@ describe('PostDrillConfig', () => {
     });
 
     it('LLM "Enable all" also turns the LLM domain toggle back on when it was off', async () => {
-      // Same domain-on rule as cognitive: bulk-enable must not leave
-      // llmDrills.enabled=false or the launcher ignores the enabled drills.
       getProviders.mockResolvedValue({
         providers: [{ id: 'prov-1', name: 'Test Provider', type: 'api', enabled: true, models: [] }],
       });
       await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/AI Drills/);
       await waitFor(() => expect(getProviders).toHaveBeenCalled());
       const providerSelect = screen.getByLabelText('Provider');
-      // System Default, the provider, and the preset-first selector's "Custom combination…" entry (#7566).
       await waitFor(() => expect(providerSelect.querySelectorAll('option')).toHaveLength(3));
       fireEvent.change(providerSelect, { target: { value: 'prov-1' } });
-      // Turn the LLM section off (provider selection survives in state).
       fireEvent.click(screen.getByRole('switch', { name: 'Wit & Memory (LLM) drills' }));
       expect(screen.getByRole('switch', { name: 'Wit & Memory (LLM) drills' }).getAttribute('aria-checked')).toBe('false');
       fireEvent.click(screen.getByLabelText('Enable all LLM drills'));
@@ -668,15 +724,22 @@ describe('PostDrillConfig cognitive pair constraints (#9460)', () => {
     },
   };
 
-  it('shows a named field error and blocks Save for an inverted pair', async () => {
+  it('switches to the Cognitive tab and shows the inline alert when Save fails on a hidden tab', async () => {
     await renderConfig(<PostDrillConfig config={invalidConfig} onSaved={vi.fn()} onBack={vi.fn()} />);
-    expect(screen.getByRole('alert').textContent).toBe('Max Delay (ms) must be at least Min Delay (ms) (5000)');
+    // Starts on General tab — alert is on the hidden Cognitive tab.
+    expect(screen.getByRole('tab', { name: /^General$/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('alert')).toBeNull();
+
     await saveConfig();
+
     expect(updatePostConfig).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: /Cognitive/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('alert').textContent).toBe('Max Delay (ms) must be at least Min Delay (ms) (5000)');
   });
 
   it('raises the dependent field minimum to the paired value and allows Save once valid', async () => {
     await renderConfig(<PostDrillConfig config={invalidConfig} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Cognitive/);
     const maxInput = screen.getByLabelText('Max Delay (ms)');
     expect(maxInput.getAttribute('min')).toBe('5000');
     fireEvent.change(maxInput, { target: { value: '6000' } });
@@ -735,6 +798,7 @@ describe('PostDrillConfig cognitive pair constraints (#9460)', () => {
 
   it('keeps executive-control drills opt-in by default and toggles the pack together', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Cognitive/);
     const packToggle = screen.getByRole('switch', { name: 'Executive-control pack' });
     expect(packToggle.getAttribute('aria-checked')).toBe('false');
 

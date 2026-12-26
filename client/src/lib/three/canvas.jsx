@@ -13,6 +13,7 @@
 import { useInsertionEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { SceneRoot } from './sceneContext.jsx';
 import { createSceneRoot } from './sceneRoot.js';
+import { useHasWebGLGuard, WebGLCanvasGuard } from './WebGLCanvasGuard.jsx';
 
 // Zooming or moving to another display changes the device pixel ratio without resizing anything.
 function watchDpr(onChange) {
@@ -45,7 +46,7 @@ function measure(element) {
   return { width, height };
 }
 
-export function ThreeCanvas({
+function ThreeCanvasHost({
   children,
   camera,
   gl,
@@ -53,6 +54,7 @@ export function ThreeCanvas({
   shadows,
   frameloop = 'always',
   onPointerMissed,
+  onReload,
   style,
   ariaLabel,
   ariaLabelledBy,
@@ -72,6 +74,7 @@ export function ThreeCanvas({
   const [root] = useState(() => createSceneRoot({ camera }));
   const [failure, setFailure] = useState(null);
   const ready = useSyncExternalStore(root.subscribe, root.isReady);
+  const contextLost = useSyncExternalStore(root.subscribe, root.isContextLost);
 
   // Insertion effects survive Strict Mode replay and hidden Activity boundaries,
   // so this runs only on final removal — after the scene's own cleanups.
@@ -91,14 +94,29 @@ export function ThreeCanvas({
     root.onError = setFailure;
     const wrapper = wrapperRef.current;
     const container = containerRef.current;
+    const canvas = canvasRef.current;
     root.getState().set({ surface: wrapper });
     const disconnect = root.events.connect(wrapper);
+
+    const handleContextLost = (event) => {
+      if (root.isDisposed()) return;
+      event.preventDefault();
+      console.warn('⚠️ WebGL context lost; pausing 3D rendering until restored.');
+      root.setContextLost(true);
+    };
+    const handleContextRestored = () => {
+      if (root.isDisposed()) return;
+      root.setContextLost(false);
+    };
+    canvas?.addEventListener('webglcontextlost', handleContextLost);
+    canvas?.addEventListener('webglcontextrestored', handleContextRestored);
+
     const update = () => {
       const size = measure(container);
       if (!root.getState().gl) {
         if (size.width < 1 || size.height < 1) return;
         try {
-          root.createRenderer(canvasRef.current, gl);
+          root.createRenderer(canvas, gl);
         } catch (error) {
           setFailure(error);
           return;
@@ -111,6 +129,8 @@ export function ThreeCanvas({
     observer?.observe(container);
     const unwatchDpr = watchDpr(() => root.refreshDpr());
     return () => {
+      canvas?.removeEventListener('webglcontextlost', handleContextLost);
+      canvas?.removeEventListener('webglcontextrestored', handleContextRestored);
       observer?.disconnect();
       unwatchDpr();
       disconnect();
@@ -148,6 +168,71 @@ export function ThreeCanvas({
         </canvas>
       </div>
       {ready && <SceneRoot root={root}>{children}</SceneRoot>}
+      {contextLost && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="webgl-context-lost-overlay"
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-port-bg/90 p-4 text-center"
+        >
+          <p className="text-sm font-medium text-port-text">3D graphics paused</p>
+          <p className="max-w-xs text-xs text-port-text-muted">
+            The graphics context was interrupted. Waiting for it to recover automatically, or reload the 3D view.
+          </p>
+          <button
+            type="button"
+            onClick={onReload}
+            className="port-btn port-btn-secondary min-h-[36px] rounded-lg px-3 py-1.5 text-xs"
+          >
+            Reload 3D view
+          </button>
+        </div>
+      )}
     </div>
   );
 }
+
+export function ThreeCanvas({
+  guard = true,
+  onError,
+  errorFallback,
+  unsupportedFallback,
+  resetKey,
+  ...canvasProps
+}) {
+  const hasOuterGuard = useHasWebGLGuard();
+  const [mountKey, setMountKey] = useState(0);
+  const handleReload = () => setMountKey((n) => n + 1);
+
+  const host = (
+    <ThreeCanvasHost
+      key={mountKey}
+      onReload={handleReload}
+      {...canvasProps}
+    />
+  );
+
+  const hasCustomGuardProps = onError !== undefined
+    || errorFallback !== undefined
+    || unsupportedFallback !== undefined
+    || resetKey !== undefined;
+
+  if (!guard || (hasOuterGuard && !hasCustomGuardProps)) {
+    return host;
+  }
+
+  return (
+    <WebGLCanvasGuard
+      onError={onError}
+      errorFallback={errorFallback}
+      unsupportedFallback={unsupportedFallback}
+      resetKey={resetKey}
+      className={canvasProps.className}
+      style={canvasProps.style}
+    >
+      {host}
+    </WebGLCanvasGuard>
+  );
+}
+
+export { WebGLCanvasGuard };

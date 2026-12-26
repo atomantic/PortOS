@@ -4,6 +4,7 @@ import { Link } from '../lib/router/index.js';
 import { ExternalLink, Gamepad2, RefreshCw, Archive, ArchiveRestore, Trash2, AlertTriangle } from '../components/icons';
 import toast from '../components/ui/Toast';
 import OverflowMenu from '../components/ui/OverflowMenu';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import AppIcon from '../components/AppIcon';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -28,6 +29,7 @@ import { getLaunchUrls } from '../services/appUrls';
 import { formatCount } from '../lib/formatters';
 import { createAppStatusFrameFilter } from '../components/apps/appStatusFrames';
 import { getAppTypeLabel, isNonPm2App } from '../components/apps/constants';
+import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 
 const APP_EVENTS = ['apps:changed'];
 const APP_LIST_EVENTS = [...APP_EVENTS, 'processes:changed'];
@@ -53,6 +55,7 @@ const fetchQualitySummaries = async ({ signal }) => {
 
 export default function Apps() {
   const [retrying, setRetrying] = useState(false);
+  const [retryingQuality, setRetryingQuality] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(null);
   // The list refetches on the apps:changed socket event, so no onChanged here.
   const lifecycle = useAppLifecycleActions();
@@ -97,6 +100,14 @@ export default function Apps() {
     setRetrying(true);
     await Promise.all([fetchApps(), refetchStatuses(), refetchQuality()]);
     setRetrying(false);
+  };
+  const retryQuality = async () => {
+    setRetryingQuality(true);
+    try {
+      await refetchQuality();
+    } finally {
+      setRetryingQuality(false);
+    }
   };
 
   const { operations, restarting, dismiss } = useAppOperation({
@@ -358,10 +369,24 @@ export default function Apps() {
                               {getAppTypeLabel(app.type)}
                             </span>
                           ) : (
-                            <StatusBadge status={app.overallStatus} size="sm" />
+                            <span className="inline-flex items-center gap-1">
+                              <StatusBadge status={app.overallStatus} size="sm" />
+                              {(app.overallStatus === 'unknown' || app.degraded) && (
+                                <InfoTooltip label={`Why ${app.name} status is unknown`} placement="below" align="start">
+                                  {PROCESS_COPY.statusUnavailableTooltip}
+                                </InfoTooltip>
+                              )}
+                            </span>
                           )}
                         </div>
-                        <AppQualityLink appId={app.id} quality={qualityByApp?.get(app.id)} qualityPending={qualityLoading} />
+                        <AppQualityLink
+                          appId={app.id}
+                          appName={app.name}
+                          quality={qualityByApp?.get(app.id)}
+                          qualityPending={qualityLoading || retryingQuality || retrying}
+                          qualityError={qualityError}
+                          onRetry={retryQuality}
+                        />
                         <div className="text-xs text-gray-500 flex flex-wrap gap-x-2 mt-1">
                           {app.lifecycle || isNonPm2 ? (
                             <span className="break-all">{app.repoPath}</span>
@@ -390,7 +415,7 @@ export default function Apps() {
                     {/* Controls */}
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Start/Stop/Restart Button Group - only for PM2 apps */}
-                      <AppLifecycleControls app={app} lifecycle={lifecycle} density="row" onRefresh={refetchStatuses} />
+                      <AppLifecycleControls app={app} lifecycle={lifecycle} density="row" onRefresh={refetchStatuses} showPendingIndicator={false} />
 
                       {/* Launch buttons grouped together */}
                       {((!app.lifecycle && app.nativeLaunch) || (app.overallStatus === 'online' && (primaryLaunchUrl || launchUrls.dev))) && (
@@ -493,16 +518,42 @@ export default function Apps() {
   );
 }
 
-function AppQualityLink({ appId, quality, qualityPending }) {
+function AppQualityLink({ appId, appName, quality, qualityPending, qualityError, onRetry }) {
+  const unavailable = Boolean(qualityError || quality?.unavailable);
   let label = 'Quality unavailable';
   if (qualityPending) label = 'Loading quality…';
   else if (quality && !quality.unavailable) {
     label = quality.score != null ? `Quality: ${quality.score}/100 · ${formatCount(quality.ratedCategories)} rated`
       : quality.hasAssessments ? 'Quality: no qualifying score' : 'Quality: not assessed';
   }
+  const reason = qualityError?.message
+    ? `Quality scores could not be loaded: ${qualityError.message}. Retry to check again.`
+    : 'Quality scores could not be loaded from the server. Retry to check again.';
   return (
-    <Link to={`/apps/${appId}/quality`} className="text-xs text-port-accent hover:underline" title="View audit scores and coverage">
-      {label}
-    </Link>
+    <div className="inline-flex flex-wrap items-center gap-1.5">
+      <Link to={`/apps/${appId}/quality`} className="text-xs text-port-accent hover:underline" title="View audit scores and coverage">
+        {label}
+      </Link>
+      {unavailable && (
+        <>
+          <InfoTooltip label={`Why ${appName || appId} quality is unavailable`} placement="below" align="start">
+            {reason}
+          </InfoTooltip>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={qualityPending}
+              aria-busy={qualityPending}
+              aria-label={`Retry quality for ${appName || appId}`}
+              className="inline-flex items-center gap-1 rounded border border-port-border bg-port-bg/60 px-2 py-0.5 pointer-coarse:min-h-11 text-xs text-port-text hover:border-port-accent disabled:opacity-50"
+            >
+              <RefreshCw size={12} aria-hidden="true" className={qualityPending ? 'animate-spin' : ''} />
+              {qualityPending ? 'Retrying…' : 'Retry'}
+            </button>
+          )}
+        </>
+      )}
+    </div>
   );
 }

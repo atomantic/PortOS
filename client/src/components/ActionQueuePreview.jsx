@@ -48,7 +48,6 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
   const unknownPartial = data?.partial && sourceStates.length === 0;
   const lowerBound = unavailable.length > 0 || limited.length > 0 || incomplete.length > 0 || morePages || unknownPartial || Boolean(error);
   const checksIncomplete = lowerBound && required.length === 0;
-  const sourceNames = (entries) => entries.map(([source, state]) => state.label || source).join(', ');
   const software = compact ? optional.filter(isOptionalSoftwareUpdate) : [];
   const groups = [
     { label: 'Required', items: required },
@@ -71,9 +70,9 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
       </div>
       {loading && !data && <p role="status" className="text-sm text-port-text-muted">Loading actions…</p>}
       {error && <p role="alert" className="text-sm text-port-warning">{data ? 'Actions could not refresh. Showing the last known actions.' : 'Actions unavailable.'} <button type="button" onClick={live.refetch} className="underline min-h-[44px]">Retry</button></p>}
-      {unavailable.length > 0 && <p role="status" className="text-xs text-port-warning mb-2">Could not load {sourceNames(unavailable)}. <button type="button" onClick={live.refetch} className="underline min-h-[44px]">Retry</button> <Link to="/review?view=today" onClick={onSelect} className="underline">View source details</Link></p>}
-      {incomplete.length > 0 && <p role="status" className="text-xs text-port-text-muted mb-2">Some checks for {sourceNames(incomplete)} are unverified; automatic checks will retry.</p>}
-      {limited.length > 0 && <p className="text-xs text-port-text-muted mb-2">Showing a limited preview of {sourceNames(limited)}. Open Actions for source details.</p>}
+      {unavailable.length > 0 && <p role="status" className="text-xs text-port-warning mb-2">Some action sources are unavailable. <button type="button" onClick={live.refetch} className="underline min-h-[44px]">Retry</button> <Link to="/review?view=today" onClick={onSelect} className="underline">View source details</Link></p>}
+      {incomplete.length > 0 && <p role="status" className="text-xs text-port-text-muted mb-2">Some action checks are unverified; automatic checks will retry.</p>}
+      {limited.length > 0 && <p className="text-xs text-port-text-muted mb-2">Showing a limited preview of available actions. Open Actions for source details.</p>}
       {unknownPartial && <p role="status" className="text-xs text-port-text-muted mb-2">Action counts are incomplete. Open Actions for source details.</p>}
       {morePages && <p className="text-xs text-port-text-muted mb-2">More actions are available in Open Actions.</p>}
       {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{compact ? 'No action items' : 'All caught up!'}</p>}

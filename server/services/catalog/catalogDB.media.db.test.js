@@ -396,3 +396,208 @@ describe.skipIf(!runDb)('findMediaOwnersByKeys', () => {
     expect(linked.get('owners-shared.png')).toMatchObject({ ingredientId: lead.id, name: 'Example Lead', preferredId: lead.id });
   });
 });
+
+describe.skipIf(!runDb)('attachMediaBatch mergeLibrary', () => {
+  it('merges library patches on conflict without erasing guide, review, likeness, or view, coalesces duplicates, and uses one transaction', async () => {
+    const id = await ingredient();
+    await catalogDB.attachMedia(id, 'guided.png', 'reference', {
+      caption: 'Guided original',
+      metadata: { prompt: 'Original prompt' },
+      library: {
+        guide: true,
+        review: { status: 'good', feedback: 'Keep expression' },
+        view: { slot: 'front', fovDeg: 35 },
+        variant: { age: 12 },
+      },
+    });
+    await catalogDB.attachMedia(id, 'excluded.png', 'reference', {
+      caption: 'Collage board',
+      library: { likeness: false },
+    });
+
+    let locks = 0;
+    let inserts = 0;
+    intercept = async (sql) => {
+      if (sql.includes('FOR UPDATE')) locks += 1;
+      if (sql.includes('INSERT INTO catalog_ingredient_media')) inserts += 1;
+    };
+
+    const attached = await catalogDB.attachMediaBatch([
+      {
+        ingredientId: id,
+        mediaKey: 'guided.png',
+        kind: 'reference',
+        caption: 'Updated caption',
+        library: { variant: { age: 17, era: 'teen' } },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'guided.png',
+        kind: 'reference',
+        caption: 'Coalesced caption',
+        library: { tags: ['Rain', 'Coat'] },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'excluded.png',
+        kind: 'reference',
+        caption: 'Collage updated',
+        library: { tags: ['collage'] },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'fresh.png',
+        kind: 'reference',
+        caption: 'New image',
+        metadata: { prompt: 'Fresh prompt' },
+        library: { variant: { age: 25 }, tags: ['studio'] },
+        mergeLibrary: true,
+      },
+    ]);
+
+    expect(locks).toBe(1);
+    expect(inserts).toBe(1);
+    expect(attached).toHaveLength(3);
+
+    const rows = Object.fromEntries((await liveRows(id)).map((row) => [row.media_key, row]));
+    expect(rows['guided.png'].caption).toBe('Coalesced caption');
+    expect(rows['guided.png'].metadata).toEqual({ prompt: 'Original prompt' });
+    expect(rows['guided.png'].library).toEqual({
+      guide: true,
+      review: { status: 'good', feedback: 'Keep expression' },
+      view: { slot: 'front', fovDeg: 35 },
+      variant: { age: 17, era: 'teen' },
+      tags: ['rain', 'coat'],
+    });
+    expect(rows['excluded.png'].library).toEqual({
+      guide: false,
+      likeness: false,
+      tags: ['collage'],
+    });
+    expect(rows['fresh.png'].metadata).toEqual({ prompt: 'Fresh prompt' });
+    expect(rows['fresh.png'].library).toEqual({
+      variant: { age: 25 },
+      tags: ['studio'],
+    });
+  });
+
+  it('overwrites library on conflict when mergeLibrary is omitted', async () => {
+    const id = await ingredient();
+    await catalogDB.attachMedia(id, 'overwrite.png', 'reference', {
+      library: { guide: true, review: { status: 'good' }, tags: ['old'] },
+    });
+
+    await catalogDB.attachMediaBatch([
+      {
+        ingredientId: id,
+        mediaKey: 'overwrite.png',
+        kind: 'reference',
+        library: { tags: ['replaced'] },
+      },
+    ]);
+
+    const rows = await liveRows(id);
+    expect(rows).toEqual([expect.objectContaining({
+      media_key: 'overwrite.png',
+      library: { tags: ['replaced'] },
+    })]);
+  });
+
+  it('clears existing tags and empty-normalizing variant on conflict while preserving guide and review fields', async () => {
+    const id = await ingredient();
+    await catalogDB.attachMedia(id, 'clear-tags.png', 'reference', {
+      caption: 'Original',
+      library: {
+        tags: ['old', 'legacy'],
+        variant: { age: 21, era: 'adult' },
+        guide: true,
+        review: { status: 'good', feedback: 'Keep this review' },
+      },
+    });
+    await catalogDB.attachMedia(id, 'coalesced-clear.png', 'reference', {
+      caption: 'Original dup',
+      library: {
+        tags: ['initial'],
+        variant: { age: 30, label: 'Suit' },
+        guide: true,
+        review: { status: 'good', feedback: 'Survives coalesced clear' },
+      },
+    });
+    await catalogDB.attachMedia(id, 'coalesced-restore.png', 'reference', {
+      caption: 'Original restore',
+      library: {
+        tags: ['initial'],
+        guide: true,
+      },
+    });
+
+    await catalogDB.attachMediaBatch([
+      {
+        ingredientId: id,
+        mediaKey: 'clear-tags.png',
+        kind: 'reference',
+        caption: 'Cleared tags and variant',
+        library: { tags: [], variant: { label: '   ' } },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'coalesced-clear.png',
+        kind: 'reference',
+        caption: 'Set then cleared',
+        library: { tags: ['temp'], variant: { age: 31 } },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'coalesced-clear.png',
+        kind: 'reference',
+        caption: 'Final clear',
+        library: { tags: [], variant: {} },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'coalesced-restore.png',
+        kind: 'reference',
+        caption: 'Cleared then set',
+        library: { tags: [] },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'coalesced-restore.png',
+        kind: 'reference',
+        caption: 'Final tags',
+        library: { tags: ['Kept'] },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: id,
+        mediaKey: 'fresh-empty.png',
+        kind: 'reference',
+        caption: 'Brand new with empty clear',
+        library: { tags: [], variant: { label: '' } },
+        mergeLibrary: true,
+      },
+    ]);
+
+    const rows = Object.fromEntries((await liveRows(id)).map((row) => [row.media_key, row]));
+    expect(rows['clear-tags.png'].library).toEqual({
+      guide: true,
+      review: { status: 'good', feedback: 'Keep this review' },
+    });
+    expect(rows['coalesced-clear.png'].library).toEqual({
+      guide: true,
+      review: { status: 'good', feedback: 'Survives coalesced clear' },
+    });
+    expect(rows['coalesced-restore.png'].library).toEqual({
+      guide: true,
+      tags: ['kept'],
+    });
+    expect(rows['fresh-empty.png'].library).toEqual({});
+  });
+});
