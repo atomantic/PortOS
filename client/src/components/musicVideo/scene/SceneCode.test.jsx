@@ -48,6 +48,7 @@ describe('the code of a shot', () => {
     expect(screen.getByText('gone.py').parentElement).toHaveTextContent('Not on this machine: gone.py');
     expect(screen.getByText(/1 file is shared by all shots/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'All code of this project' })).toHaveAttribute('href', '/music-video/mv-example/board?shots=fix&mvPanel=code');
+    expect(screen.getByRole('link', { name: 'Review this code' })).toHaveAttribute('href', '/music-video/mv-example/board?shots=fix&review=s1');
     fireEvent.click(own);
     expect(screen.getByRole('button', { name: /^shot\.py/ })).toBeInTheDocument();
   });

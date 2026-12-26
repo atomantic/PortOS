@@ -19,6 +19,9 @@ const projectVersionSelect = locator('Role', 'combobox', { name: 'Project versio
 const deleteProjectButton = locator('Role', 'button', { name: 'Delete project' }, deleteRegion);
 const expandPreviewButton = locator('Role', 'button', { name: 'Expand preview' }, previewPanel);
 
+const SearchProbe = () => <span data-testid="page-search">{useLocation().search}</span>;
+const pageSearch = locator('TestId', 'page-search');
+
 installMusicVideoPageHooks();
 
 beforeAll(async () => {
@@ -251,13 +254,17 @@ describe('MusicVideo version title', () => {
     const other = { ...PROJECT_WITH_CLIP, id: 'mv-other', name: 'Other Project' };
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP, other]);
     getMusicVideoProject.mockImplementation(async id => (id === other.id ? other : PROJECT_WITH_CLIP));
-    renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/board`);
+    renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/board`, <SearchProbe />);
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
 
     chooseProjectAction('Request review');
     expect(await screen.findByRole('dialog', { name: /review/i })).toBeInTheDocument();
+    expect(pageSearch.get()).toHaveTextContent('?review=video');
+    // Nothing to choose while no shot is made with code.
+    expect(screen.queryByLabelText('Look at')).toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /review/i })).toBeNull());
+    expect(pageSearch.get()).toBeEmptyDOMElement();
 
     const picker = projectSelect.get();
     act(() => picker.focus());
@@ -265,6 +272,20 @@ describe('MusicVideo version title', () => {
     fireEvent.change(picker, { target: { value: other.id } });
     await screen.findByRole('heading', { level: 2, name: other.name });
     expect(projectSelect.get()).toHaveFocus();
+  });
+
+  it('opens the review of one shot\'s code from its link, and changes what it looks at in the page address', async () => {
+    const [first, ...rest] = PROJECT_WITH_CLIP.scenes;
+    const coded = { ...PROJECT_WITH_CLIP, scenes: [{ ...first, code: { files: ['scenes/s1/'], run: 'python shot.py', note: null } }, ...rest] };
+    listMusicVideoProjects.mockResolvedValue([coded]);
+    getMusicVideoProject.mockResolvedValue(coded);
+    renderMV(`/music-video/${coded.id}/board?review=${first.sceneId}`, <SearchProbe />);
+    const lookAt = await screen.findByLabelText('Look at');
+    expect(lookAt).toHaveValue(first.sceneId);
+    expect(within(lookAt).getAllByRole('option').map((option) => option.textContent)).toEqual(['The whole video', 'The code of all shots', 'Code of Scene 1']);
+    fireEvent.change(lookAt, { target: { value: 'code' } });
+    expect(pageSearch.get()).toHaveTextContent('?review=code');
+    expect(lookAt).toHaveValue('code');
   });
 
   it('renames the open version from the header menu', async () => {
@@ -371,7 +392,6 @@ describe('MusicVideo project versions', () => {
     getMusicVideoProject.mockImplementation(async id => [v1, v2, other].find(project => project.id === id));
     listMusicVideoProjectVersions.mockResolvedValue([v2, v1]);
     listMusicVideoProjectSummaries.mockResolvedValue({ items: [other, v2], total: 3, nextCursor: '2' });
-    const SearchProbe = () => <span data-testid="version-search">{useLocation().search}</span>;
     render(
       <MemoryRouter initialEntries={[ `/music-video/${v2.id}/board?q=Night` ]}>
         <LocationProbe />
@@ -394,7 +414,7 @@ describe('MusicVideo project versions', () => {
     fireEvent.change(version, { target: { value: v1.id } });
     await screen.findByRole('heading', { level: 2, name: v1.name });
     expect(locationReadout.get()).toHaveTextContent(`/music-video/${v1.id}/board`);
-    expect(screen.getByTestId('version-search')).toHaveTextContent('?q=Night');
+    expect(pageSearch.get()).toHaveTextContent('?q=Night');
     expect(await projectVersionSelect.find()).toHaveValue(v1.id);
   });
 

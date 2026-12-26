@@ -7,7 +7,7 @@ const post = (path, body, options) => request(path, { method: 'POST', body: JSON
 
 // `{ kind, targetId, name, reviews }`, newest first.
 export const getProjectReviews = (kind, targetId, options = {}) => request(base(kind, targetId), options);
-// Body: { mode: 'review'|'action', note?, providerId?, model?, effort? }. 202 `{ review }`; the agent runs in Chief of Staff.
+// Body: { mode: 'review'|'action', scope?: { type: 'code', sceneId? }, note?, providerId?, model?, effort? }. 202 `{ review }`; the agent runs in Chief of Staff.
 export const requestProjectReview = (kind, targetId, body, options = {}) => post(base(kind, targetId), body, options);
 // `decision`: 'accept' (PortOS applies the finding's edit), 'dismiss' or 'reopen'. `{ review, finding }`.
 export const decideProjectReviewFinding = (kind, targetId, reviewId, findingId, decision, options = {}) => post(

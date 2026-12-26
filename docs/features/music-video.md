@@ -123,6 +123,13 @@ PortOS keeps this code, backs it up and copies it to a new version of the
 project. It never runs it: run the commands yourself or have an agent do it,
 then add the clip to the shot.
 
+**Review this code** on a shot, or **Review all code** in Project settings, has
+an agent read the code, look at the pictures it draws and recommend changes.
+Pick the agent's model in the panel. Each finding names a file and line, and
+**Accept edit** writes the change into the file. The clip stays as it is until
+the shot is drawn again. **Act** lets the agent change the code and draw the
+shot itself.
+
 ## Working with takes
 
 A shot can hold several takes. Choosing one does not delete the others.

@@ -3,6 +3,7 @@
  */
 
 import { z } from '../schema/index.js';
+import { musicVideoShotCodePathSchema } from '../musicVideo/routeValidation/shotCode.js';
 import {
   DIRECTOR_REVIEW_KINDS, DIRECTOR_REVIEW_MODES, FINDING_AREAS, FINDING_SEVERITIES, MAX_REVIEW_CHANGES, MAX_REVIEW_FINDINGS,
   MAX_REVIEW_LINKS, SHOT_TEXT_FIELDS,
@@ -28,6 +29,8 @@ const modelPick = {
 export const startDirectorReviewSchema = z.object({
   mode: z.enum(DIRECTOR_REVIEW_MODES),
   note: z.string().trim().max(2000).optional(),
+  // Only the code that draws a Music Video's shots, or one shot's. Left out, the whole project.
+  scope: z.object({ type: z.literal('code'), sceneId: sceneId.optional() }).strict().optional(),
   ...modelPick,
 }).strict();
 
@@ -48,6 +51,7 @@ const directEditSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('remove-shot'), sceneId }).strict(),
   z.object({ type: z.literal('reorder-shots'), sceneIds: z.array(sceneId).min(2).max(2000) }).strict(),
   z.object({ type: z.literal('script-replace'), find: z.string().min(1).max(8000), replace: z.string().max(8000) }).strict(),
+  z.object({ type: z.literal('code-replace'), path: musicVideoShotCodePathSchema, find: z.string().min(1).max(8000), replace: z.string().max(8000) }).strict(),
 ]);
 
 const findingSchema = z.object({
@@ -56,8 +60,8 @@ const findingSchema = z.object({
   title: z.string().trim().min(1).max(160),
   detail: z.string().trim().max(1500).optional(),
   recommendation: z.string().trim().min(1).max(1500),
-  // Which shot, scene or moment it is about, in the project's own words ("Shot 12", "0:42-0:48").
-  where: z.string().trim().max(120).optional(),
+  // Which shot, scene or moment it is about, in the project's own words ("Shot 12", "0:42-0:48"), or a code file and line.
+  where: z.string().trim().max(200).optional(),
   edit: directEditSchema.optional(),
 }).strict();
 

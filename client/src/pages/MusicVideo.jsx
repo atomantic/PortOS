@@ -7,7 +7,6 @@ import { ClipboardCheck, Download, Plus, Film, Wand2 } from '../components/icons
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
-import { useProjectReviewDrawer } from '../components/projectReview/ProjectReviewButton';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
@@ -527,10 +526,14 @@ export default function MusicVideo() {
       .finally(() => setCloningId(null));
   });
 
-  const review = useProjectReviewDrawer({ kind: 'music-video', targetId: selectedId, title: selected?.name });
+  const openReview = () => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    next.set('review', 'video');
+    return next;
+  });
   // The open project's header puts these in its overflow menu, after its own.
   const headerMenuItems = selected ? [
-    { id: 'review', label: 'Request review', icon: ClipboardCheck, onSelect: review.show },
+    { id: 'review', label: 'Request review', icon: ClipboardCheck, onSelect: openReview },
     { id: 'export', label: 'Export project bundle (preview)', icon: Download, onSelect: bundle.start, disabled: bundle.checking },
   ] : [];
   // Opening another project moves the picker between headers; keyboard focus follows it.
@@ -568,7 +571,6 @@ export default function MusicVideo() {
     <div id={MUSIC_VIDEO_PAGE_ID} className="flex h-full flex-col max-md:overflow-auto">
       <MidiInstallModal {...midi.installGate} />
       <MidiGatedModal {...midi.gatedGate} />
-      {review.drawer}
       {!selected && <PageHeader
         icon={Film}
         title="Music Video"

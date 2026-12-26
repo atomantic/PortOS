@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import MusicVideoReview from './MusicVideoReview.jsx';
 import ProjectManageActions from './ProjectManageActions.jsx';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 
@@ -101,6 +102,7 @@ export default function WorkspaceDrawers({
               />
             )}
           /></Suspense>}
+      <MusicVideoReview project={selected} />
     </>
   );
 }

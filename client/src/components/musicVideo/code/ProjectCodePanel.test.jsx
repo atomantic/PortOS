@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({ files: [] }));
 vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
@@ -23,12 +24,15 @@ beforeEach(() => {
   api.files = ['engine/ink.py', 'engine/water.py', 'scenes/fall/shot.py'].map((path) => ({ path, bytes: 4, revision: '1' }));
 });
 
+const open = () => render(<MemoryRouter initialEntries={['/music-video/mv-example/board?mvPanel=code']}><ProjectCodePanel project={project} /></MemoryRouter>);
+
 describe('the code of a project', () => {
   it('groups the files by folder and says which shots use them, in play order, or that all do', async () => {
-    render(<ProjectCodePanel project={project} />);
+    open();
     expect(await screen.findByRole('button', { name: /^ink\.py.*Shot 2/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^water\.py.*all shots/ })).toBeInTheDocument();
     expect(screen.getByText(/3 files · 12 B/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review all code' })).toHaveAttribute('href', '/music-video/mv-example/board?mvPanel=code&review=code');
     const fall = screen.getByRole('button', { name: 'scenes/fall/' });
     fireEvent.click(fall);
     expect(fall).toHaveTextContent('1 file · 4 B · Shot 1, Shot 2');
@@ -36,7 +40,7 @@ describe('the code of a project', () => {
 
   it('wraps the long lines of notes and keeps each line of code on one line', async () => {
     api.files = [...api.files, { path: 'NOTES.md', bytes: 4, revision: '1' }];
-    render(<ProjectCodePanel project={project} />);
+    open();
     fireEvent.click(await screen.findByRole('button', { name: /^NOTES\.md/ }));
     expect(await screen.findByRole('textbox', { name: 'NOTES.md' })).toHaveAttribute('wrap', 'soft');
     fireEvent.click(screen.getByRole('button', { name: /^ink\.py/ }));
@@ -44,7 +48,7 @@ describe('the code of a project', () => {
   });
 
   it('deletes a file or a folder only after a question that names the shots using it', async () => {
-    render(<ProjectCodePanel project={project} />);
+    open();
     fireEvent.click(await screen.findByRole('button', { name: /^ink\.py/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(screen.getByText('Delete engine/ink.py? Used by Shot 2.')).toBeInTheDocument();
@@ -60,7 +64,7 @@ describe('the code of a project', () => {
   });
 
   it('keeps the name of an added folder, stops at the first upload that fails, and says how far it got', async () => {
-    render(<ProjectCodePanel project={project} />);
+    open();
     await waitFor(() => expect(screen.getByLabelText('Add folder')).toBeEnabled());
     calls.uploadMusicVideoShotCodeFile.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('disk full'));
     const picked = ['a.py', 'b.py', 'c.py'].map((name) => Object.defineProperty(new File(['x'], name), 'webkitRelativePath', { value: `tools/${name}` }));
@@ -71,7 +75,7 @@ describe('the code of a project', () => {
 
   it('finds files by name or by the shot that uses them once there are many', async () => {
     api.files = [...api.files, ...Array.from({ length: 30 }, (_, i) => ({ path: `data/part-${i}.json`, bytes: 1, revision: '1' }))];
-    render(<ProjectCodePanel project={project} />);
+    open();
     const search = await screen.findByLabelText('Find a file or a shot');
     expect(screen.queryByRole('button', { name: /^ink\.py/ })).toBeNull();
     fireEvent.change(search, { target: { value: 'shot 2' } });
@@ -84,7 +88,7 @@ describe('the code of a project', () => {
 
   it('says that the list could not be read instead of showing an empty project', async () => {
     calls.listMusicVideoShotCode.mockRejectedValueOnce(new Error('offline'));
-    render(<ProjectCodePanel project={project} />);
+    open();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the code files');
     expect(screen.queryByText('No code yet.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

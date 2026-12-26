@@ -28,8 +28,8 @@ const reported = {
   ],
 };
 
-const renderDrawer = () => render(
-  <MemoryRouter><ProjectReviewDrawer open onClose={() => {}} kind="music-video" targetId="mv-1" title="Example" /></MemoryRouter>,
+const renderDrawer = (props = {}) => render(
+  <MemoryRouter><ProjectReviewDrawer open onClose={() => {}} kind="music-video" targetId="mv-1" title="Example" {...props} /></MemoryRouter>,
 );
 
 beforeEach(() => {
@@ -89,5 +89,59 @@ describe('ProjectReviewDrawer', () => {
     }));
     const run = await screen.findByRole('article', { name: /Agent pass|Agent edits/ });
     expect(within(run).getByText('Queued')).toBeTruthy();
+  });
+
+  describe('of the code behind the shots', () => {
+    const one = { type: 'code', sceneId: 's1' }, two = { type: 'code', sceneId: 's2' };
+    const subjects = [
+      { id: 'video', label: 'The whole video' }, { id: 'code', label: 'The code of all shots', scope: { type: 'code' } },
+      { id: 's1', label: 'Code of Shot 1', scope: one }, { id: 's2', label: 'Code of Shot 2', scope: two },
+    ];
+    const about = (id, scope, more = {}) => ({ ...reported, id, scope, summary: `Summary of ${id}`, findings: [], ...more });
+
+    it('asks for one shot\'s code, shows the reviews of that code and offers the others', async () => {
+      api.getProjectReviews.mockResolvedValue({ reviews: [about('prv-9', two), about('prv-8', one), reported] });
+      api.requestProjectReview.mockResolvedValue({ review: about('prv-10', one, { status: 'queued', summary: '' }) });
+      const onSubject = vi.fn();
+      renderDrawer({ subjects, subject: 's1', onSubject });
+      expect(await screen.findByText('Summary of prv-8')).toBeInTheDocument();
+      expect(screen.queryByText('Summary of prv-9')).toBeNull();
+      expect(screen.queryByText('Vague clip prompt')).toBeNull();
+      expect(screen.getByLabelText('Look at')).toHaveDisplayValue('Code of Shot 1');
+      fireEvent.click(screen.getByRole('button', { name: 'Show 2 other reviews of this project' }));
+      expect(onSubject).toHaveBeenLastCalledWith('video');
+      fireEvent.change(screen.getByLabelText('Look at'), { target: { value: 'code' } });
+      expect(onSubject).toHaveBeenLastCalledWith('code');
+      fireEvent.click(screen.getByRole('button', { name: 'Request review' }));
+      await waitFor(() => expect(api.requestProjectReview.mock.calls[0][2]).toMatchObject({ mode: 'review', scope: one }));
+      expect(await screen.findByText('Waiting for a Chief of Staff slot…')).toBeInTheDocument();
+    });
+
+    it('says what each review looked at, and shows the agent that has to finish first', async () => {
+      api.getProjectReviews.mockResolvedValue({ reviews: [about('prv-9', two, { mode: 'action', status: 'running' }), about('prv-7', { type: 'code', sceneId: 'gone' })] });
+      renderDrawer({ subjects, subject: 's1' });
+      expect(await screen.findByText('No reviews of this code yet.')).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('Act'));
+      expect(screen.getByRole('article', { name: /Agent pass/ })).toHaveTextContent('Code of Shot 2');
+      expect(screen.getByRole('button', { name: 'Start agent' })).toBeDisabled();
+    });
+
+    it('falls back to the whole video for a shot that is gone, and names code that was removed', async () => {
+      api.getProjectReviews.mockResolvedValue({ reviews: [about('prv-7', { type: 'code', sceneId: 'gone' })] });
+      renderDrawer({ subjects, subject: 'gone' });
+      expect(await screen.findByText('Code this project no longer has')).toBeInTheDocument();
+      expect(screen.getByLabelText('Look at')).toHaveDisplayValue('The whole video');
+    });
+
+    it('shows a change to a file before and after, and that the clip needs drawing again', async () => {
+      const edit = { type: 'code-replace', path: 'scenes/s1/shot.py', find: 'seed = 1', replace: 'seed = 7' };
+      api.getProjectReviews.mockResolvedValue({ reviews: [about('prv-8', one, { findings: [{ ...reported.findings[0], area: 'code', title: 'Same waves twice', where: 'scenes/s1/shot.py:4', edit }] })] });
+      renderDrawer({ subjects, subject: 's1' });
+      expect(await screen.findByText('scenes/s1/shot.py:4')).toBeInTheDocument();
+      expect(screen.getByText('Change in scenes/s1/shot.py. The clip stays as it is until the shot is drawn again.')).toBeInTheDocument();
+      expect(screen.getByText('seed = 1')).toHaveClass('line-through', 'font-mono');
+      expect(screen.getByText('seed = 7')).toHaveClass('font-mono');
+      expect(screen.getByRole('button', { name: 'Accept edit' })).toBeEnabled();
+    });
   });
 });

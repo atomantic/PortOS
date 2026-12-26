@@ -59,13 +59,17 @@ async function resolveAgentProvider({ providerId, model, effort }) {
 async function queueRun(kind, targetId, input, { sourceReviewId = null, findingIds = null } = {}) {
   const target = reviewTarget(kind);
   const pick = await resolveAgentProvider(input);
-  const { name } = await target.load(targetId);
+  const { name, reviews } = await target.load(targetId);
+  const source = sourceReviewId ? (reviews || []).find((entry) => entry.id === sourceReviewId) : null;
+  const scope = source ? source.scope : input.scope;
+  if (scope && !target.code) throw new ServerError(`A ${target.label} keeps no code with its shots`, { status: 400, code: 'VALIDATION_ERROR' });
+  // Refuses a scope without code before a run is started or an agent queued.
+  const code = target.code ? await target.code(targetId, scope) : null;
   const { review } = await target.mutate(targetId, (list) => startReviewOnList(list, {
-    mode: input.mode, ...pick, note: input.note || '', sourceReviewId, findingIds,
+    mode: input.mode, ...pick, note: input.note || '', scope, sourceReviewId, findingIds,
   }));
-  const source = sourceReviewId ? (await target.load(targetId)).reviews.find((entry) => entry.id === sourceReviewId) : null;
   const findings = source ? source.findings.filter((finding) => findingIds.includes(finding.id)) : [];
-  const prompt = buildDirectorReviewPrompt({ target, targetId, name, review, findings });
+  const prompt = buildDirectorReviewPrompt({ target, targetId, name, review, findings, code });
   const action = review.mode === 'action';
   const task = await deps.addTask({
     description: prompt,

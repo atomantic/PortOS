@@ -10,12 +10,12 @@
  * never win over a peer's screenplay edit.
  *
  * Each adapter applies only the edit types `DIRECT_EDIT_TYPES` names for its
- * kind, through the same board and draft writes the editors use, so an
- * accepted edit lands with the same undo, conflict and clean-up rules.
+ * kind, through the same board, draft and code-file writes the editors use, so
+ * an accepted edit lands with the same undo, conflict and clean-up rules.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { DIRECT_EDIT_TYPES } from '../../lib/projectReview/projectReviewRecords.js';
+import { DIRECT_EDIT_TYPES, replaceOnce } from '../../lib/projectReview/projectReviewRecords.js';
 
 const editError = (message, code = 'DIRECTOR_REVIEW_EDIT_FAILED') => new ServerError(message, { status: 409, code });
 
@@ -43,7 +43,14 @@ const musicVideo = {
     }, { presentProject: false });
     return outcome;
   },
+  async code(id, scope) {
+    return (await import('./projectReviewCode.js')).reviewedCode(id, scope);
+  },
   async applyEdit(id, edit) {
+    if (edit.type === 'code-replace') {
+      await (await import('./projectReviewCode.js')).replaceInShotCode(id, edit);
+      return;
+    }
     const edits = await import('../musicVideo/projects/projectBoardEdits.js');
     if (edit.type === 'shot-text') {
       await edits.updateScene(id, edit.sceneId, { [edit.field]: edit.value });
@@ -87,15 +94,9 @@ const film = {
     ]);
     const work = await getWork(id);
     if (!work.activeDraftVersionId) throw editError('This film has no script yet');
-    let matches = 0;
-    const result = await editActiveDraftBody(id, work.activeDraftVersionId, (body) => {
-      matches = body.split(edit.find).length - 1;
-      return matches === 1 ? body.replace(edit.find, () => edit.replace) : body;
-    });
+    const result = await editActiveDraftBody(id, work.activeDraftVersionId, (body) => replaceOnce(body, edit, 'the script'));
     if (result.status === 'text-pending') throw editError('The latest script text is not on this machine yet. Accept this edit when it has arrived.', 'DRAFT_TEXT_PENDING');
     if (result.status === 'inactive') throw editError('The script changed versions while applying this edit; try again', 'DIRECTOR_REVIEW_EDIT_STALE');
-    if (matches === 0) throw editError('The script no longer contains the text this edit replaces. Edit it by hand or hand it to an agent.', 'DIRECTOR_REVIEW_EDIT_STALE');
-    if (matches > 1) throw editError('The text this edit replaces appears more than once in the script. Edit it by hand or hand it to an agent.', 'DIRECTOR_REVIEW_EDIT_AMBIGUOUS');
   },
 };
 
