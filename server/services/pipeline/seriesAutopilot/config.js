@@ -20,7 +20,7 @@ export const MAX_BEAT_CONTINUITY_ROUNDS = SERIES_AUTOPILOT_DEFAULTS.maxBeatConti
 // a weighted rubric before drafting, iterate on the weakest dimension up to a bound,
 // then pause with the residual findings. 0 rounds skips the gate.
 export const MAX_FOUNDATION_ROUNDS = SERIES_AUTOPILOT_DEFAULTS.maxFoundationRounds;
-export const DEFAULT_FOUNDATION_GATE_ENABLED = SERIES_AUTOPILOT_DEFAULTS.foundationGate;
+const DEFAULT_FOUNDATION_GATE_ENABLED = SERIES_AUTOPILOT_DEFAULTS.foundationGate;
 
 // Bounded retry budget for a delegated child runner (#1574): a child whose target
 // stage(s) are still empty after an LLM failure is retried this many more times
@@ -126,7 +126,7 @@ export function resolveAutopilotNotifyOnPause(options = {}, settings = null) {
 
 // Autopilot -> CD teaser deliverable (CDO Phase 3, #2185). Defaults OFF: video is
 // a fresh burst of LLM + render spend.
-export const DEFAULT_PRODUCE_TEASER = false;
+const DEFAULT_PRODUCE_TEASER = false;
 export function resolveAutopilotProduceTeaser(options = {}, settings = null) {
   const pec = settings?.pipelineEditorialChecks || {};
   return pickBool(options?.produceTeaser, pec?.produceTeaser, DEFAULT_PRODUCE_TEASER);
@@ -148,7 +148,7 @@ export function resolveAutopilotUnlockForRun(options = {}) {
 // Iterate-to-quality revision loop (CWQE Phase 7, #2171). Defaults OFF (extra
 // judge + cut LLM spend). minCycles floors the plateau/hedge stops, maxCycles is
 // the cost ceiling, plateauDelta the mean-score movement counted as converged.
-export const DEFAULT_REVISION_ENABLED = SERIES_AUTOPILOT_DEFAULTS.revisionEnabled;
+const DEFAULT_REVISION_ENABLED = SERIES_AUTOPILOT_DEFAULTS.revisionEnabled;
 export const DEFAULT_REVISION_MIN_CYCLES = SERIES_AUTOPILOT_DEFAULTS.revisionMinCycles;
 export const DEFAULT_REVISION_MAX_CYCLES = SERIES_AUTOPILOT_DEFAULTS.revisionMaxCycles;
 export const DEFAULT_REVISION_PLATEAU_DELTA = SERIES_AUTOPILOT_DEFAULTS.revisionPlateauDelta;
@@ -179,7 +179,7 @@ export function resolveAutopilotRevision(options = {}, settings = null) {
 // against PortOS. Defaults OFF (LLM spend, and it files work on PortOS's own code);
 // clean-telemetry runs never spend even when enabled (`shouldDiagnose`). The filed
 // task uses the opted-in worktree and PR workflow.
-export const DEFAULT_SELF_IMPROVE = SERIES_AUTOPILOT_DEFAULTS.selfImprove;
+const DEFAULT_SELF_IMPROVE = SERIES_AUTOPILOT_DEFAULTS.selfImprove;
 export function resolveAutopilotSelfImprove(options = {}, settings = null) {
   const pec = settings?.pipelineEditorialChecks || {};
   return pickBool(options?.selfImprove, pec?.selfImprove, DEFAULT_SELF_IMPROVE);
@@ -188,7 +188,7 @@ export function resolveAutopilotSelfImprove(options = {}, settings = null) {
 // Observing orchestrator (see observer.js header). Defaults OFF and must stay an
 // explicit opt-in: fresh LLM spend plus standing consent for auto-approved
 // changes to PortOS's own code. Persistable, unlike unlockForRun.
-export const DEFAULT_OBSERVER = SERIES_AUTOPILOT_DEFAULTS.observer;
+const DEFAULT_OBSERVER = SERIES_AUTOPILOT_DEFAULTS.observer;
 export function resolveAutopilotObserver(options = {}, settings = null) {
   const pec = settings?.pipelineEditorialChecks || {};
   return pickBool(options?.observer, pec?.observer, DEFAULT_OBSERVER);
@@ -197,7 +197,7 @@ export function resolveAutopilotObserver(options = {}, settings = null) {
 // Evidence-based provider/model/effort routing; defaults OFF so existing choices
 // never change just because samples accrued. Fills in only where nothing was
 // chosen; session.js#roleLlm owns the precedence.
-export const DEFAULT_AUTO_SELECT_MODELS = SERIES_AUTOPILOT_DEFAULTS.autoSelectModels;
+const DEFAULT_AUTO_SELECT_MODELS = SERIES_AUTOPILOT_DEFAULTS.autoSelectModels;
 export function resolveAutopilotAutoSelectModels(options = {}, settings = null) {
   const pec = settings?.pipelineEditorialChecks || {};
   return pickBool(options?.autoSelectModels, pec?.autoSelectModels, DEFAULT_AUTO_SELECT_MODELS);
@@ -206,7 +206,7 @@ export function resolveAutopilotAutoSelectModels(options = {}, settings = null) 
 // Force this run's route onto EVERY stage (mechanism in lib/stagePinPolicy.js +
 // stageRunner#effectiveStage). Defaults OFF, persistable: it re-routes spend but
 // mutates nothing. Per-run option wins, then the persisted setting.
-export const DEFAULT_OVERRIDE_STAGE_PINS = SERIES_AUTOPILOT_DEFAULTS.overrideStagePins;
+const DEFAULT_OVERRIDE_STAGE_PINS = SERIES_AUTOPILOT_DEFAULTS.overrideStagePins;
 export function resolveAutopilotOverrideStagePins(options = {}, settings = null) {
   const pec = settings?.pipelineEditorialChecks || {};
   return pickBool(options?.overrideStagePins, pec?.overrideStagePins, DEFAULT_OVERRIDE_STAGE_PINS);

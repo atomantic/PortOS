@@ -97,10 +97,10 @@ export const AUDIOLDM2_MODELS = Object.freeze([
 export const DEFAULT_AUDIOLDM2_MODEL_ID = 'audioldm2';
 
 // ACE-Step v1 loads the 3.5B foundation checkpoint from a pinned snapshot.
-export const ACESTEP_MODELS = Object.freeze([
+const ACESTEP_MODELS = Object.freeze([
   { id: 'ace-step-v1-3.5b', repo: 'ACE-Step/ACE-Step-v1-3.5B', name: 'ACE-Step v1 3.5B (full song + vocals)', revision: '82cd0d7b6322bd28cd4e830fe675ddb6180ce36c' },
 ]);
-export const DEFAULT_ACESTEP_MODEL_ID = 'ace-step-v1-3.5b';
+const DEFAULT_ACESTEP_MODEL_ID = 'ace-step-v1-3.5b';
 // ACE-Step 1.5 stores its DiT (loaded via transformers `trust_remote_code=True`),
 // VAE, text encoder, and LM in one HF repository, pinned to an immutable commit
 // SHA so upstream edits cannot silently change executed Python code or weights.
@@ -114,7 +114,7 @@ export const ACESTEP15_MODELS = Object.freeze([
     name: 'ACE-Step 1.5 (full song + vocals)',
   },
 ]);
-export const DEFAULT_ACESTEP15_MODEL_ID = 'ace-step-v1.5';
+const DEFAULT_ACESTEP15_MODEL_ID = 'ace-step-v1.5';
 // MiniMax Music 3 weights. The HF repo is ~57 GB, but `ModularPipeline`
 // (what scripts/ml/generate_minimax_music3.py loads) reads only the seven
 // components named in the repo's modular_model_index.json: condition_encoder,

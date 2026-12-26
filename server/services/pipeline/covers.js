@@ -71,7 +71,7 @@ export function composeComicCoverPrompt({
  *
  * Returns the full prompt string (with world style baked in when present).
  */
-export function composeComicBackCoverPrompt({
+function composeComicBackCoverPrompt({
   series, world, issue, backCoverScript = '', extraStyle = '',
 }) {
   const issueTitle = (issue?.title || '').trim();
@@ -272,7 +272,7 @@ export function composeVolumeCoverPrompt({
   return applyWorldStyle(`${layout}\n\n${body}`, world, series);
 }
 
-export function composeVolumeBackCoverPrompt({
+function composeVolumeBackCoverPrompt({
   series, world, season, backCoverScript = '', extraStyle = '',
 }) {
   const volumeTitle = (season?.title || '').trim();

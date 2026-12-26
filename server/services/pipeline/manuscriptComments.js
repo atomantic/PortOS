@@ -38,7 +38,7 @@ import { trimTo } from '../../lib/textUtils.js';
 // comment shape changes in a way older peers can't read.
 export const SCHEMA_VERSION = 1;
 
-export const COMMENT_STATUSES = Object.freeze(['open', 'accepted', 'dismissed']);
+const COMMENT_STATUSES = Object.freeze(['open', 'accepted', 'dismissed']);
 const STATUS_SET = new Set(COMMENT_STATUSES);
 
 // Why a dismissal was made (#1605). A plain dismiss (`dismissReason: null`)

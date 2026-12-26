@@ -616,4 +616,4 @@ export async function muxStripAudio(inputVideoPath, { signal } = {}) {
   return { ok: true };
 }
 
-export { DEFAULT_MUSIC_GAIN, DEFAULT_DUCK };
+export { DEFAULT_MUSIC_GAIN };

@@ -175,7 +175,7 @@ export function manuscriptInputs(issues) {
  *   it reads (the canon source text depends on `targetFormat`; health weights
  *   the open findings by `severityWeights`).
  */
-export function seriesReviewInputs({ series, universe, issues } = {}) {
+function seriesReviewInputs({ series, universe, issues } = {}) {
   const list = Array.isArray(issues) ? issues : [];
   return {
     foundation: foundationInputs(series, universe, list),
@@ -614,7 +614,7 @@ export async function getSeriesReview(seriesId) {
  * report the fix as available (P3), or the UI would claim "fixes complete" after
  * a no-op. The client renders a mode-specific reason for both non-execute cases.
  */
-export async function getFixAvailability() {
+async function getFixAvailability() {
   const state = await loadState().catch(() => ({ config: {} }));
   const mode = getDomainMode(state?.config, 'cos');
   return { mode, canFix: mode === 'execute' };

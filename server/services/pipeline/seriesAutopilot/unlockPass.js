@@ -46,7 +46,7 @@ const lockedStageIds = (issue) => STAGE_IDS.filter((id) => issue?.stages?.[id]?.
 // surface can't be counted in one place and cleared in the other. Universe-side
 // locks are excluded: they need an async read and the dry-run plan is synchronous.
 // `=== true` throughout so an unsanitized record can't split promise from report.
-export function seriesLockBreakdown(series, issues) {
+function seriesLockBreakdown(series, issues) {
   const locked = series?.locked || {};
   return {
     arc: locked.arc === true ? 1 : 0,

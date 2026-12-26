@@ -29,7 +29,7 @@ export const DEFAULT_FOUNDATION_THRESHOLD = SERIES_AUTOPILOT_DEFAULTS.foundation
 // A strong weighted world score must not hide a critically thin character or
 // craft foundation. The floor follows an intentionally lowered run threshold,
 // but otherwise keeps every dimension at a publishable planning baseline.
-export const DEFAULT_FOUNDATION_DIMENSION_FLOOR = 6;
+const DEFAULT_FOUNDATION_DIMENSION_FLOOR = 6;
 
 // Defensive caps on LLM output — never trust raw model JSON.
 const GAP_MAX = 600;

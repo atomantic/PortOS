@@ -155,7 +155,7 @@ export async function deriveFromManuscript(seriesId, { providerOverride, modelOv
 // by the derive-commit to make Verify Arc — which reads `idea.input` — useful on
 // issues that only carried a verbatim comicScript before. Never touches
 // `idea.output` (beats) or the comicScript manuscript.
-export async function seedIssueSynopsis(issueId, synopsis) {
+async function seedIssueSynopsis(issueId, synopsis) {
   const text = typeof synopsis === 'string' ? synopsis.trim() : '';
   if (!text) return;
   const iss = await getIssue(issueId).catch(() => null);

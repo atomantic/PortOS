@@ -19,17 +19,79 @@
  * This file was 2137 lines mixing four LLM-call-chain concerns plus a shared
  * context layer. Issue #1152 split it into ./arcPlanner/ (context, arcCore,
  * episodeSeedPass, completenessPass, manuscriptDerive, coverConcepts); this
- * barrel re-exports everything so existing `from './arcPlanner.js'` imports
- * keep working. New code may import the focused module directly.
+ * barrel explicitly re-exports the public surface so existing
+ * `from './arcPlanner.js'` imports keep working. New code may import the
+ * focused module directly.
  */
 
-export * from './arcPlanner/context.js';
-export * from './arcPlanner/arcCore.js';
-export * from './arcPlanner/beatContinuity.js';
-export * from './arcPlanner/episodeSeedPass.js';
-export * from './arcPlanner/completenessPass.js';
-export * from './arcPlanner/manuscriptDerive.js';
-export * from './arcPlanner/coverConcepts.js';
+export {
+  ERR_VALIDATION,
+  MANUSCRIPT_STAGES,
+  NO_LINKED_UNIVERSE_PLACEHOLDER,
+  collectIssueSourceText,
+  collectManuscriptByType,
+  collectManuscriptSections,
+  compareIssuesByPosition,
+  groupIssuesBySeasonTree,
+  manuscriptSectionHeader,
+  matchIssueForEpisodeEdit,
+  seasonIdByNumberOf,
+  sectionsCorpus,
+  shapeEpisodeResolutions,
+  shapeVerifyIssues,
+  stageVersionsOf,
+} from './arcPlanner/context.js';
+export {
+  RESOLVE_NO_CHANGE_REASONS,
+  applyExactTextEdits,
+  buildSeasonRemap,
+  collapseDuplicateSeasonNumbers,
+  commitSeasonsWithRemap,
+  generateArcOverview,
+  generateReaderMap,
+  hasDuplicateSeasonNumbers,
+  isolatedCandidateRejection,
+  matchProposedSeasons,
+  mergeAuthoredArc,
+  preserveDroppedSeasonRecords,
+  refineArc,
+  refineReaderMap,
+  resolveVerifyIssues,
+  resolvedEpisodeEdits,
+  restoreArcState,
+  selectFindingKeyedEdits,
+  snapshotArcState,
+  verifyArc,
+  verifyVolume,
+} from './arcPlanner/arcCore.js';
+export {
+  analyzeBeatContinuity,
+  resolveBeatContinuity,
+} from './arcPlanner/beatContinuity.js';
+export {
+  commitEpisodesToIssues,
+  extractEpisodeCanon,
+  generateSeasonEpisodes,
+} from './arcPlanner/episodeSeedPass.js';
+export {
+  REPLACEMENT_STRATEGIES,
+  analyzeManuscriptCompleteness,
+  buildCompletenessContext,
+  capCanonReference,
+  completenessSourceHash,
+  replacementStrategyForCategory,
+  shapeCompletenessFindings,
+} from './arcPlanner/completenessPass.js';
+export {
+  commitDerivedManuscript,
+  deriveFromManuscript,
+  generateArcFromSource,
+  issueSynopsisFromSeason,
+} from './arcPlanner/manuscriptDerive.js';
+export {
+  generateComicCoverConcepts,
+  generateVolumeCoverConcepts,
+} from './arcPlanner/coverConcepts.js';
 
 // Internals surfaced for tests (was an inline `export const __testing` before
 // the split). Pulled back together here from their new home modules so the
