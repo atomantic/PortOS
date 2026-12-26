@@ -1,7 +1,7 @@
 import { installTestHooks, renderRuntimes, RoutedRuntimes, specPresets, llamaReady } from './LocalLlmRuntimesView.testFixtures.jsx';
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { getLocalLlmStatus, getLocalLlmCatalog, migrateLocalLlmBackend, getManagedInklingRuntimeStatus, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, controlManagedInklingRuntime, switchLocalLlmBackend, getMtplxServerStatus } from '../../services/apiLocalLlm.js';
+import { getSplashSlots, getLocalLlmStatus, getLocalLlmCatalog, migrateLocalLlmBackend, getManagedInklingRuntimeStatus, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, controlManagedInklingRuntime, switchLocalLlmBackend, getMtplxServerStatus } from '../../services/apiLocalLlm.js';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import socket from '../../services/socket';
@@ -74,7 +74,7 @@ describe('LocalLlmRuntimesView information architecture', () => {
   });
 
   it('shows runtime controls without loading the model catalog', async () => {
-    await renderRuntimes();
+    await renderRuntimes(null);
 
     expect(screen.getByRole('heading', { name: 'Local Runtime Servers' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Models' })).not.toBeInTheDocument();
@@ -141,8 +141,9 @@ describe('runtime selection workflow', () => {
     });
     await renderRuntimes(id);
 
-    fireEvent.click(await screen.findByRole('button', { name: /view server logs/i }));
-    expect(screen.getByText('Fixture startup log')).toBeVisible();
+    const server = within(screen.getByRole('group', { name: id === 'splash' ? 'Splash' : 'mkserve' }));
+    fireEvent.click(await server.findByRole('button', { name: /view server logs/i }));
+    expect(server.getByText('Fixture startup log')).toBeVisible();
   });
 
   it('saves the requested Splash window when stopped and separately displays the live served window', async () => {
@@ -357,7 +358,7 @@ describe('runtime selection workflow', () => {
     const installed = { supported: true, state: 'stopped', installed: true, recentLogs: ['engine startup failed'] };
     getManagedInklingRuntimeStatus.mockImplementation(async (runtime) => runtime === id ? installed : null);
     await renderRuntimes(id);
-    fireEvent.click(screen.getByRole('button', { name: 'View server logs (1 lines)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View server logs (1 line)' }));
     expect(screen.getByText('engine startup failed')).toBeVisible();
 
     const group = within(screen.getByRole('button', { name: `Check ${label} status` }).closest('[role="group"]'));
@@ -576,8 +577,115 @@ it('offers companion preparation without suggesting a primary Splash restart', a
     supported: true, installed: true, state: 'stopped', prepared: false, canStart: false, canInstall: true,
   } : { supported: false, state: 'unsupported' });
   controlManagedInklingRuntime.mockResolvedValue({ operation: { action: 'install', message: 'Preparing Glimmer' } });
-  await renderRuntimes('splash-companion');
+  await renderRuntimes('splash-companion?from=providers');
+  expect(screen.getByLabelText('Current route').textContent).toBe('/models/llms-runtimes/splash?from=providers');
+  expect(screen.getByRole('combobox', { name: 'Switch runtime' })).toHaveValue('splash');
   fireEvent.click(await screen.findByRole('button', { name: 'Prepare Muse Glimmer' }));
   await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith('splash-companion', 'install'));
   expect(controlManagedInklingRuntime).not.toHaveBeenCalledWith('splash', expect.anything());
+});
+
+it('groups Glimmer and custom instances under one Splash destination with independent controls', async () => {
+  const primary = { supported: true, installed: true, state: 'stopped', model: 'inkling2-mini' };
+  const companion = { ...primary, prepared: true, canStart: true, endpoint: 'http://127.0.0.1:8004/v1' };
+  getManagedInklingRuntimeStatus.mockImplementation(async id => id === 'splash-companion' ? companion : primary);
+  getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [{
+    name: 'Worker', port: 8010, state: 'running', managed: true, active: true,
+    model: 'qwen4-35b-a3b', maxMemoryGib: 40, contextWindow: 131072, cacheDiskGib: 32,
+  }] });
+  controlManagedInklingRuntime.mockResolvedValue({});
+  await renderRuntimes(null);
+  const roster = within(screen.getByRole('group', { name: 'Splash' }));
+  expect(roster.getByText('Glimmer')).toHaveTextContent('Stopped');
+  expect(roster.getByText('1 of 1 custom instance running')).toBeVisible();
+  expect(screen.queryByRole('group', { name: 'Splash Glimmer companion' })).toBeNull();
+  fireEvent.click(roster.getByRole('button', { name: 'Configure' }));
+  expect(screen.getByLabelText('Current route').textContent).toBe('/models/llms-runtimes/splash');
+  const picker = screen.getByRole('combobox', { name: 'Switch runtime' });
+  expect(within(picker).queryByRole('option', { name: /Glimmer/ })).toBeNull();
+  expect(screen.getByRole('group', { name: 'Worker' })).toBeVisible();
+  const glimmer = within(screen.getByRole('group', { name: 'Splash Glimmer companion' }));
+  expect(glimmer.getByText(companion.endpoint)).toBeVisible();
+  expect(glimmer.getByText(/128K context · 44 GiB/)).toBeVisible();
+  expect(glimmer.queryByRole('button', { name: 'Remove configuration' })).toBeNull();
+  Object.assign(companion, { state: 'running', managed: true, canStart: false });
+  await act(async () => fireEvent.click(glimmer.getByRole('button', { name: 'Start' })));
+  expect(controlManagedInklingRuntime).toHaveBeenCalledExactlyOnceWith('splash-companion', 'start');
+  expect(screen.getByTitle('Start the local Splash server')).toBeEnabled();
+  await act(async () => fireEvent.click(glimmer.getByRole('button', { name: 'Stop' })));
+  expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith('splash-companion', 'stop');
+  fireEvent.click(screen.getByRole('button', { name: 'Add instance' }));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } });
+  fireEvent.change(picker, { target: { value: 'mkserve' } });
+  expect(screen.getByRole('button', { name: 'Check mkserve status' })).toBeVisible();
+  fireEvent.change(picker, { target: { value: 'splash' } });
+  expect(screen.getByLabelText('Name')).toHaveValue('Draft');
+});
+
+it('routes companion progress and cancellation through Splash even when the primary probe fails', async () => {
+  const operation = { id: 'companion-prep', action: 'install', message: 'Preparing Glimmer' };
+  getManagedInklingRuntimeStatus.mockImplementation(async id => {
+    if (id === 'splash') throw new Error('Unavailable');
+    return id === 'splash-companion' ? { supported: true, installed: true, operation } : null;
+  });
+  controlManagedInklingRuntime.mockResolvedValue({ cancelled: true });
+  await renderRuntimes(null);
+  const link = screen.getByRole('link', { name: 'Splash Glimmer companion progress' });
+  expect(link).toHaveAttribute('href', '/models/llms-runtimes/splash');
+  fireEvent.click(link);
+  const glimmer = within(screen.getByRole('group', { name: 'Splash Glimmer companion' }));
+  expect(glimmer.getByText(operation.message)).toBeVisible();
+  await act(async () => fireEvent.click(glimmer.getByRole('button', { name: 'Cancel' })));
+  expect(controlManagedInklingRuntime).toHaveBeenCalledExactlyOnceWith('splash-companion', 'cancel', { body: JSON.stringify({ operationId: operation.id }) });
+});
+
+it('offers the installed GGUF on the primary, reuses preparation and keeps failed slot logs with their instance', async () => {
+  const local = { id: `local-gguf-${'b'.repeat(64)}`, label: 'hf.co/example/alternate:BF16', vision: true, size: 50e9, prepared: true };
+  const primary = { supported: true, state: 'stopped', installed: true, selectedModel: 'inkling2-mini', selectedModelPrepared: true };
+  getManagedInklingRuntimeStatus.mockImplementation(async id => id === 'splash' ? primary : null);
+  getSplashSlots.mockResolvedValue({
+    supported: true, installed: true, localModels: [local], lastError: 'Could not start', lastErrorPort: 8010,
+    slots: [{ name: 'Example', port: 8010, model: local.id, modelLabel: local.label, state: 'stopped',
+      prepared: true, contextWindow: 1000000, maxMemoryGib: 40, cacheDiskGib: 32, recentLogs: ['Example failure'] }],
+  });
+  saveSplashModel.mockImplementation(async id => {
+    Object.assign(primary, { selectedModel: id, selectedModelPrepared: true });
+    return { ...primary };
+  });
+  await renderRuntimes('splash');
+  const picker = screen.getByRole('combobox', { name: 'Splash model' });
+  expect(within(picker).getByRole('option', { name: `${local.label} · prepared` })).toHaveValue(local.id);
+  await act(async () => fireEvent.change(picker, { target: { value: local.id } }));
+  expect(saveSplashModel).toHaveBeenCalledExactlyOnceWith(local.id);
+  expect(picker).toHaveValue(local.id);
+  const main = within(screen.getByRole('group', { name: 'Splash' }));
+  expect(main.getByText(/Vision projector included/)).toBeVisible();
+  expect(main.getByText('Prepared for this Splash release')).toBeVisible();
+  expect(main.getByRole('button', { name: 'Start' })).toBeEnabled();
+  expect(main.queryByRole('button', { name: /Prepare/ })).toBeNull();
+  expect(controlManagedInklingRuntime).not.toHaveBeenCalled();
+  const extra = within(screen.getByRole('group', { name: 'Example' }));
+  expect(extra.getByRole('alert')).toHaveTextContent('Could not start');
+  fireEvent.click(extra.getByRole('button', { name: /View server logs/ }));
+  expect(extra.getByText('Example failure')).toBeVisible();
+
+  getSplashSlots.mockResolvedValue({ supported: true, installed: true, localModels: [], slots: [] });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+  expect(picker).toHaveValue(local.id);
+  expect(main.getByText(/could not be verified/)).toBeVisible();
+  expect(main.queryByRole('button', { name: 'Start' })).toBeNull();
+  expect(picker).toBeEnabled();
+});
+
+it('prepares a local model on the primary without a model download or startup', async () => {
+  const local = { id: `local-gguf-${'c'.repeat(64)}`, label: 'example:BF16', size: 20e9, prepared: false };
+  getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [], localModels: [local] });
+  getManagedInklingRuntimeStatus.mockImplementation(async id => id === 'splash'
+    ? { supported: true, state: 'stopped', installed: true, selectedModel: local.id, selectedModelPrepared: false } : null);
+  controlManagedInklingRuntime.mockResolvedValue({});
+  await renderRuntimes('splash');
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare local GGUF' }));
+  expect(controlManagedInklingRuntime).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Verify and prepare' }));
+  await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledExactlyOnceWith('splash', 'install'));
 });

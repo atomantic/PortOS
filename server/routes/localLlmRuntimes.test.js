@@ -903,7 +903,7 @@ it('refuses a Splash model change while a Splash operation is running, without s
   expect(splash.saveSplashModel).toHaveBeenCalledExactlyOnceWith('qwen4-35b-a3b');
 });
 
-it('saves only a reviewed Splash model choice', async () => {
+it('accepts reviewed Splash choices and local content IDs but never paths or repository names', async () => {
   const { put } = makeApp();
   const save = (model) => put('splash/model', { model });
   expect((await save('example/unlisted-model')).status).toBe(400);
@@ -916,6 +916,11 @@ it('saves only a reviewed Splash model choice', async () => {
   expect(response.status).toBe(200);
   expect(response.body).toEqual(result);
   expect(splash.saveSplashModel).toHaveBeenCalledExactlyOnceWith('qwen4-35b-a3b');
+  const local = `local-gguf-${'a'.repeat(64)}`;
+  expect((await save('local-gguf-../../weights.gguf')).status).toBe(400);
+  expect((await makeApp(peer).put('splash/model', { model: local })).status).toBe(403);
+  expect((await save(local)).status).toBe(200);
+  expect(splash.saveSplashModel).toHaveBeenLastCalledWith(local);
 });
 
 it('syncs provider models and clears update notifications when a Splash upgrade restarts Splash', async () => {
@@ -965,4 +970,19 @@ it('validates slot config and action routes and requires host control', async ()
   expect((await makeApp(peer).post('splash/slots/8010/action', { action: 'start' })).status).toBe(403);
   expect((await makeApp().post('splash/slots/8010/action', { action: 'start' })).status).toBe(202);
   expect(splash.startSplashSlot).toHaveBeenCalledExactlyOnceWith(8010, expect.objectContaining({ onProgress: expect.any(Function) }));
+});
+
+it('limits slot diagnostics to operators and clears a stale startup error once the exact model is serving', async () => {
+  const slot = { port: 8010, model: 'inkling2-mini', state: 'stopped', recentLogs: ['fixture log'] };
+  splash.getSplashSlots.mockResolvedValue({ slots: [slot] });
+  splash.startSplashSlot.mockRejectedValue(new ServerError('Start failed', { status: 502 }));
+  expect((await makeApp(peer).get('splash/slots')).status).toBe(403);
+  expect(splash.getSplashSlots).not.toHaveBeenCalled();
+  expect((await makeApp().post('splash/slots/8010/action', { action: 'start' })).status).toBe(202);
+  const status = async () => (await makeApp().get('splash/slots')).body;
+  expect(await status()).toMatchObject({ lastErrorPort: 8010, lastError: 'Start failed', slots: [slot] });
+  Object.assign(slot, { state: 'running', servedModel: 'other' });
+  expect((await status()).lastError).toBe('Start failed');
+  slot.servedModel = slot.model;
+  expect(await status()).toMatchObject({ lastErrorPort: null, lastError: null });
 });

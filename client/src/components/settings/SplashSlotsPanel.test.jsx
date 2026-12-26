@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { useSocketResource } from '../../hooks/useSocketResource.js';
 import SplashSlotsPanel from './SplashSlotsPanel.jsx';
 
 const mocks = vi.hoisted(() => ({
@@ -23,7 +24,12 @@ beforeEach(() => {
   mocks.createProvider.mockResolvedValue({});
   mocks.saveSplashSlot.mockResolvedValue({});
 });
-const open = () => render(<MemoryRouter><SplashSlotsPanel /></MemoryRouter>);
+const events = [];
+function Slots() {
+  const resource = useSocketResource(mocks.getSplashSlots, { events });
+  return <SplashSlotsPanel resource={resource} />;
+}
+const open = () => render(<MemoryRouter><Slots /></MemoryRouter>);
 it('creates a preset against the selected running instance rather than the default port', async () => {
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'Create Claude preset' }));

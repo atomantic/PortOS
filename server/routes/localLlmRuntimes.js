@@ -328,18 +328,26 @@ const assertSlotIdle = () => {
 router.get('/splash/slots', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const status = await getSplashSlots()
-  res.json({ ...status, operation: slotOperation?.operation ?? status.operation, lastError: slotError })
+  const failed = slotError && status.slots.find(slot => slot.port === slotError.port)
+  const recovered = failed && slotError.action === 'start' && failed.state === 'running' && failed.servedModel === failed.model
+  const error = failed && !recovered ? slotError : null
+  res.json({ ...status, operation: slotOperation?.operation ?? status.operation, lastError: error?.message ?? null, lastErrorPort: error?.port ?? null })
 }))
 router.put('/splash/slots', asyncHandler(async (req, res) => {
   assertHostControl(req)
   assertSlotIdle()
-  res.json(await saveSplashSlot(validateRequest(splashSlotSchema, req.body)))
+  const slot = validateRequest(splashSlotSchema, req.body)
+  const result = await saveSplashSlot(slot)
+  if (slotError?.port === slot.port) slotError = null
+  res.json(result)
 }))
 router.delete('/splash/slots/:port', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const { port } = validateRequest(splashSlotParamsSchema, req.params)
   assertSlotIdle()
-  res.json(await removeSplashSlot(port))
+  const result = await removeSplashSlot(port)
+  if (slotError?.port === port) slotError = null
+  res.json(result)
 }))
 router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
   assertHostControl(req)
@@ -361,7 +369,8 @@ router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
     }
   } })).catch(err => {
     if (!controller?.signal.aborted) {
-      slotError = err instanceof ServerError ? (err.responseMessage || err.message) : 'Instance operation failed. See PortOS server logs.'
+      const message = err instanceof ServerError ? (err.responseMessage || err.message) : 'Instance operation failed. See PortOS server logs.'
+      slotError = { port, action, message }
       if (!(err instanceof ServerError)) console.error(`❌ Splash instance operation failed: ${err?.message ?? 'Unknown error'}`)
     }
   }).finally(() => {

@@ -1,7 +1,8 @@
+import { isLocalSplashModelId } from '../../../../server/lib/splashRuntime.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
-import { Copy } from '../icons';
+import { ArrowLeft, Copy } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes } from '../../lib/formatters';
@@ -21,6 +22,7 @@ import {
   saveSplashContextWindow,
   saveSplashCacheDisk,
   saveSplashModel,
+  getSplashSlots,
   downloadSlotstreamModel,
   cancelSlotstreamModelDownload,
   removeSlotstreamModel,
@@ -30,6 +32,7 @@ import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { getFleetLlmHost, stopFleetLlmHost } from '../../services/apiProviders';
 import { subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import SplashSlotsPanel from './SplashSlotsPanel.jsx';
 import RuntimeServersCard, { ManagedBundleRuntimeCard } from './RuntimeServersCard.jsx';
 import { LOCAL_RUNTIME_DESCRIPTORS, RUNTIME_CHANGE_LABELS } from './localRuntimeDescriptors.js';
 import useRuntimeDownloadProgress from './useRuntimeDownloadProgress.js';
@@ -65,7 +68,9 @@ function summarizeMigrate(r) {
 }
 
 const descriptors = Object.values(LOCAL_RUNTIME_DESCRIPTORS);
-const runtimeIds = ['ollama', 'lmstudio', ...descriptors.map(({ id }) => id), 'fleet-host'];
+const destinations = [...BACKENDS, ...descriptors.filter(({ parentId }) => !parentId), { id: 'fleet-host', label: 'Dedicated Qwen host' }];
+const SLOT_EVENTS = ['splash:slots:changed', 'software:changed'];
+const companion = LOCAL_RUNTIME_DESCRIPTORS['splash-companion'];
 const FLEET_HOST_EVENTS = ['fleet-host:changed'];
 
 // Install, start, stop and configure the local servers that run language models.
@@ -73,7 +78,11 @@ const FLEET_HOST_EVENTS = ['fleet-host:changed'];
 export default function LocalLlmRuntimesView({ view } = {}) {
   const navigate = useNavigate();
   const { search } = useLocation();
-  const selectedRuntime = runtimeIds.includes(view) ? view : null;
+  const parentId = LOCAL_RUNTIME_DESCRIPTORS[view]?.parentId;
+  const selectedRuntime = destinations.find(({ id }) => id === (parentId ?? view))?.id ?? null;
+  useEffect(() => {
+    if (parentId) navigate(`/models/llms-runtimes/${parentId}${search}`, { replace: true });
+  }, [parentId, search, navigate]);
   const selectedDescriptor = LOCAL_RUNTIME_DESCRIPTORS[selectedRuntime];
   const selectRuntime = (id) => navigate(`/models/llms-runtimes${id ? '/' + id : ''}${search}`);
   const detailHeading = useRef(null);
@@ -91,13 +100,17 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const statusRequests = useRef({});
   const bundleProgress = useRef({});
   const [runtimeConfirm, setRuntimeConfirm] = useState(null);
-  const confirmationCopy = runtimeConfirm?.action === 'uninstall'
-    ? runtimeConfirm.descriptor.copy.uninstallDetail
-    : runtimeConfirm?.action === 'repair'
-      ? runtimeConfirm.descriptor.copy.repair
-      : runtimeConfirm?.action === 'upgrade' && runtimeConfirm.descriptor.id === 'splash' && statuses.splash?.managed
-        ? 'Stops the running Splash server, installs the updated Splash runtime, and restarts Splash automatically when ready.'
-        : null;
+  const preparingLocal = runtimeConfirm?.descriptor.id === 'splash' && runtimeConfirm.action === 'install'
+    && isLocalSplashModelId(statuses.splash?.selectedModel);
+  const confirmationCopy = preparingLocal
+    ? 'Verify and prepare the installed GGUF with the cached family drafter. Only the Splash runtime may need a download. The model files stay in Ollama.'
+    : runtimeConfirm?.action === 'uninstall'
+      ? runtimeConfirm.descriptor.copy.uninstallDetail
+      : runtimeConfirm?.action === 'repair'
+        ? runtimeConfirm.descriptor.copy.repair
+        : runtimeConfirm?.action === 'upgrade' && runtimeConfirm.descriptor.id === 'splash' && (statuses.splash?.managed || statuses[companion.id]?.managed)
+          ? 'Stops the running Splash server or Glimmer companion, updates the shared installation and restarts Splash automatically when ready. Only previously running managed instances restart.'
+          : null;
   // The dedicated Qwen host is a docker container rather than a PM2 process, so
   // it is not part of the shared local-LLM status payload — but it IS a local
   // model server, and this is the page an operator comes to when they want to
@@ -132,6 +145,20 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     return result;
   }, []);
 
+  const showSlots = Boolean(statuses.splash?.supported || statuses[companion.id]?.supported);
+  const slots = useSocketResource(
+    async ({ signal, events }) => {
+      // Preparing a custom instance can also satisfy the built-in models.
+      const result = await getSplashSlots({ silent: true, hostControlOptional: true, signal });
+      if (!signal.aborted && !result.operation && events.some(({ event }) => event === 'splash:slots:changed')) {
+        loadRuntime('splash');
+        loadRuntime(companion.id);
+      }
+      return result;
+    },
+    { events: SLOT_EVENTS, enabled: showSlots, coalesceMs: 1000 },
+  );
+  const refreshSlots = slots.refetch;
   const refreshLlama = useCallback(() => loadRuntime('llama'), [loadRuntime]);
 
   const mergeRuntimeStatus = (id, result) => {
@@ -162,7 +189,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const refreshRuntimes = useCallback(() => {
     for (const { id } of descriptors) loadRuntime(id);
     loadFleetHostStatus();
-  }, [loadRuntime, loadFleetHostStatus]);
+    refreshSlots();
+  }, [loadRuntime, loadFleetHostStatus, refreshSlots]);
   useEffect(() => {
     // Recover terminal bundle operation state after a dropped connection.
     const recover = () => {
@@ -191,7 +219,13 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     setConfirmAction(null);
   }, [selectedRuntime, setConfirmAction]);
   const llamaBusy = actionInProgress?.endsWith('-llama');
-  const activeBundles = descriptors.filter(({ id, kind }) => kind === 'bundle' && statuses[id]?.operation);
+  // The primary probe also reports the shared lock held by a child. Only
+  // the child has the real operation id, progress and cancel endpoint.
+  const activeBundles = descriptors.filter(({ id, kind }) => {
+    const operation = statuses[id]?.operation;
+    return kind === 'bundle' && operation && !(id === 'splash' && /^(companion|slot)-/.test(operation.action));
+  });
+  const slotOperation = slots.data?.operation?.port ? slots.data.operation : null;
   // The tap that leaves the idle window can press the next control, so that save does not switch the card
   // off. A runtime action waits for it instead: a start reads the stored window.
   const idleSave = useRef(null);
@@ -452,20 +486,21 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       if (kind === 'pm2') loadRuntime(id);
     }
   });
+  const splashBusy = Boolean(statuses.splash?.operation || statuses[companion.id]?.operation || slots.data?.operation);
   const showBackendRoster = BACKENDS.some((backend) => backend.id === selectedRuntime);
 
   return (
-    <section aria-labelledby="llm-runtimes-heading" className="space-y-4">
+    <section aria-labelledby="llm-runtimes-heading" className="@container mx-auto min-w-0 max-w-6xl space-y-4">
       {runtimeConfirm && (
         <Modal open onClose={() => setRuntimeConfirm(null)} size="sm" usePortal
           ariaLabel={`${RUNTIME_CHANGE_LABELS[runtimeConfirm.action]} ${runtimeConfirm.descriptor.label}`}>
           <div className="rounded-xl border border-port-border bg-port-card p-5 space-y-4">
-            <p className="text-sm text-white">{confirmationCopy || runtimeConfirm.descriptor.copy.download}</p>
-            {!confirmationCopy && <p className="text-xs text-gray-400">This stages the PortOS-supported version. Existing providers and other runtimes are not changed.</p>}
+            <p className="text-sm text-port-text">{confirmationCopy || runtimeConfirm.descriptor.copy.download}</p>
+            {!confirmationCopy && <p className="text-xs text-port-text-muted">This stages the PortOS-supported version. Existing providers and other runtimes are not changed.</p>}
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setRuntimeConfirm(null)} className="min-h-[44px] rounded border border-port-border px-3 text-sm text-gray-300">Cancel</button>
+              <button type="button" onClick={() => setRuntimeConfirm(null)} className="min-h-[44px] rounded border border-port-border px-3 text-sm text-port-text-muted">Cancel</button>
               <button type="button" onClick={confirmRuntimeAction} disabled={busy} className="port-btn port-btn-primary min-h-[44px]">
-                {runtimeConfirm.action === 'install' ? 'Install and download' : RUNTIME_CHANGE_LABELS[runtimeConfirm.action]}
+                {preparingLocal ? 'Verify and prepare' : runtimeConfirm.action === 'install' ? 'Install and download' : RUNTIME_CHANGE_LABELS[runtimeConfirm.action]}
               </button>
             </div>
           </div>
@@ -473,61 +508,69 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       )}
       <h2 id="llm-runtimes-heading" className="sr-only">Runtimes</h2>
       {/* One start/stop/install surface for every local server PortOS can run */}
-      {(progressMsg || busy || mtplxDownload || slotstreamDownload || activeBundles.length > 0 || llamaDownloading) && (
+      {(progressMsg || busy || mtplxDownload || slotstreamDownload || activeBundles.length > 0 || slotOperation || llamaDownloading) && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-port-accent/30 p-3 text-sm text-port-accent">
           <span aria-hidden="true"><BrailleSpinner /></span>
-          <JobStage icon={null} label={progressMsg || statuses[activeBundles[0]?.id]?.operation?.message || 'Runtime work in progress'} />
+          <JobStage icon={null} label={progressMsg || statuses[activeBundles[0]?.id]?.operation?.message || slotOperation?.message || 'Runtime work in progress'} />
           {(llamaBusy || llamaDownloading) && <Link className="underline" to={`/models/llms-runtimes/llama${search}`}>llama.cpp progress</Link>}
           {mtplxDownload && <Link className="underline" to={`/models/llms-runtimes/mtplx${search}`}>MTPLX progress</Link>}
           {slotstreamDownload && <Link className="underline" to={`/models/llms-runtimes/slotstream${search}`}>Slotstream progress</Link>}
-          {activeBundles.map(({ id, label }) => (
-            <Link key={id} className="underline" to={`/models/llms-runtimes/${id}${search}`}>{label} progress</Link>
+          {slotOperation && <Link className="underline" to={`/models/llms-runtimes/splash${search}`}>Splash instance on port {slotOperation.port}</Link>}
+          {activeBundles.map(({ id, label, parentId }) => (
+            <Link key={id} className="underline" to={`/models/llms-runtimes/${parentId ?? id}${search}`}>{label} progress</Link>
           ))}
         </div>
       )}
-      <div className="@container/runtime-view">
-      <div className="grid items-start gap-4 @min-[80rem]/runtime-view:grid-cols-2">
-      <div ref={rosterRef} className={`min-w-0 ${!view ? '@min-[80rem]/runtime-view:col-span-2' : showBackendRoster ? '' : 'hidden @min-[80rem]/runtime-view:block'}`}>
-      <RuntimeServersCard
-        selectedRuntime={selectedRuntime}
-        showSelectedOnNarrow={showBackendRoster}
-        onSelectRuntime={selectRuntime}
-        status={status}
-        runtimes={descriptors.map((descriptor) => ({ descriptor, status: statuses[descriptor.id] }))}
-        onAction={runtimeAction}
-        loading={loading}
-        busy={busy}
-        actionInProgress={actionInProgress}
-        onRefresh={loadStatus}
-        onControlOllama={controlOllama}
-        onUpgradeOllama={runtimeUpgradeOllama}
-        onControlLmStudio={controlLmStudio}
-        onInstallBackend={installRuntimeBackend}
-        onSaveStartup={saveRuntimeStartup}
-        onSaveIdleWindow={saveIdleWindow}
-        onToggleKeepLoaded={toggleKeepLoaded}
-        fleetHostStatus={fleetHostStatus}
-        onStopFleetHost={stopFleetHost}
-      />
-      </div>
+      <div className="space-y-4">
+        {view && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-port-border pb-2">
+            <Link to={`/models/llms-runtimes${search}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-port-accent hover:underline"><ArrowLeft size={15} />All runtimes</Link>
+            <h2 ref={detailHeading} tabIndex={-1} className="mr-auto text-sm text-port-text-muted focus:outline-none">Runtime configuration</h2>
+            {selectedRuntime && (
+              <select aria-label="Switch runtime" value={selectedRuntime} onChange={event => selectRuntime(event.target.value)}
+                className="min-h-11 max-w-full rounded-lg border border-port-border bg-port-card px-3 text-base font-medium text-port-text">
+                {destinations.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            )}
+          </div>
+        )}
+        {(!view || (selectedRuntime && selectedDescriptor?.kind !== 'bundle')) && (
+          <div ref={rosterRef}>
+            <RuntimeServersCard
+              selectedRuntime={selectedRuntime}
+              slots={slots}
+              splashBusy={splashBusy}
+              onSelectRuntime={selectRuntime}
+              status={status}
+              runtimes={descriptors.map((descriptor) => ({ descriptor, status: statuses[descriptor.id] }))}
+              onAction={runtimeAction}
+              loading={loading}
+              busy={busy}
+              actionInProgress={actionInProgress}
+              onRefresh={loadStatus}
+              onControlOllama={controlOllama}
+              onUpgradeOllama={runtimeUpgradeOllama}
+              onControlLmStudio={controlLmStudio}
+              onInstallBackend={installRuntimeBackend}
+              onSaveStartup={saveRuntimeStartup}
+              onSaveIdleWindow={saveIdleWindow}
+              onToggleKeepLoaded={toggleKeepLoaded}
+              fleetHostStatus={fleetHostStatus}
+              onStopFleetHost={stopFleetHost}
+            />
+          </div>
+        )}
       <div hidden={!view} className="min-w-0 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 ref={detailHeading} tabIndex={-1} className="text-base font-medium text-white focus:outline-none">Runtime configuration</h2>
-          <Link to={`/models/llms-runtimes${search}`} className="min-h-[44px] inline-flex items-center text-sm text-port-accent hover:underline">All runtimes</Link>
-        </div>
         {view && !selectedRuntime && <p role="status" className="text-sm text-port-warning">Runtime not found. Return to All runtimes to select an available runtime.</p>}
-        {selectedRuntime === 'fleet-host' && <p className="text-sm text-gray-400">The dedicated host's configuration, logs and usage live in <Link to="/ai/fleet?fleetStep=host" className="text-port-accent hover:underline">Host setup &amp; usage</Link>.</p>}
+        {selectedRuntime === 'fleet-host' && <p className="text-sm text-port-text-muted">The dedicated host's configuration, logs and usage live in <Link to="/ai/fleet?fleetStep=host" className="text-port-accent hover:underline">Host setup &amp; usage</Link>.</p>}
         {/* Keep the existing form owners mounted: selection never discards drafts,
             checkpoint searches, progress subscriptions or explicit cancellation. */}
 
       {/* Backends — model catalog, default marker, cross-backend import */}
       <div hidden={!showBackendRoster} className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
-        <h2 className="text-sm font-medium text-gray-300">Local LLM Backends</h2>
-        <p className="text-xs text-gray-500">
-          Ollama and LM Studio are the two backends PortOS keeps a model catalog for — both can be installed and running at once, and <span className="text-gray-400">Default</span> just sets which one PortOS routes local-LLM runs to. Use <span className="text-gray-400">Import from…</span> to copy or link models between them without re-downloading. Start and stop them (and llama.cpp and MTPLX) from <span className="text-gray-400">Local Runtime Servers</span> above.
-        </p>
-        <p className="text-xs text-gray-500">
-          For local coding agents, configure the shared <Link to="/ai" className="text-port-accent hover:underline">temperature, top-p and thinking defaults in {PROVIDERS_PAGE_BREADCRUMB}</Link>. Every local OpenAI-compatible backend receives them — Ollama, llama.cpp and MTPLX, whether reached directly or through an OpenCode CLI/TUI wrapper. Every control left blank is simply not sent, so the backend keeps its own default — Ollama agent runs fall back to temperature 0.6.
+        <p className="text-sm text-port-text-muted">
+          The default backend handles local LLM runs. Import models between Ollama and LM Studio without downloading them again.
+          {' '}Set shared <Link to="/ai" className="text-port-accent hover:underline">temperature, top-p and thinking defaults in {PROVIDERS_PAGE_BREADCRUMB}</Link>.
         </p>
 
         {loading && !status ? (
@@ -565,7 +608,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
                     type="button"
                     onClick={() => runAction(`migrate-${confirmAction.to}-copy`, () => migrateLocalLlmBackend(confirmAction.to, 'copy'), summarizeMigrate)}
                     disabled={busy}
-                    className="flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded bg-port-border px-2 py-1 text-xs text-white hover:bg-port-border/70 disabled:opacity-50"
+                    className="flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded bg-port-border px-2 py-1 text-xs text-port-text hover:bg-port-border/70 disabled:opacity-50"
                     title="Make an independent duplicate on the target (uses extra disk; survives deleting the source backend's copy)"
                   >
                     <Copy size={14} aria-hidden="true" />
@@ -582,16 +625,34 @@ export default function LocalLlmRuntimesView({ view } = {}) {
 
       {selectedDescriptor?.kind === 'bundle' && (
         <ManagedBundleRuntimeCard
+          key={selectedRuntime}
           descriptor={selectedDescriptor}
           status={statuses[selectedRuntime]}
-          busy={busy}
+          busy={busy || (selectedRuntime === 'splash' && splashBusy && !statuses.splash?.operation)}
           actionInProgress={actionInProgress}
           onRefresh={() => loadRuntime(selectedRuntime)}
           onAction={runtimeAction}
           onSaveContext={updateSplashContext}
           onSaveCacheDisk={updateSplashCacheDisk}
           onSaveModel={updateSplashModel}
+          localModels={slots.data?.localModels ?? []}
         />
+      )}
+
+      {selectedRuntime === 'splash' && (
+        <ManagedBundleRuntimeCard
+          descriptor={companion}
+          status={statuses[companion.id]}
+          busy={busy || (splashBusy && !statuses[companion.id]?.operation)}
+          actionInProgress={actionInProgress}
+          onRefresh={() => loadRuntime(companion.id)}
+          onAction={runtimeAction}
+        />
+      )}
+      {showSlots && (
+        <div hidden={selectedRuntime !== 'splash'}>
+          <SplashSlotsPanel resource={slots} blocked={busy || splashBusy} />
+        </div>
       )}
 
       {/* Slotstream — PM2-managed SSD-streaming MoE runtime (Apple Silicon) */}
@@ -653,9 +714,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       </div>
       </div>
       </div>
-      </div>
       <details className="bg-port-card border border-port-border rounded-xl p-4">
-        <summary className="cursor-pointer text-sm font-medium text-gray-300">Setup guidance and recommendations</summary>
+        <summary className="cursor-pointer text-sm font-medium text-port-text-muted">Setup guidance and recommendations</summary>
         <div className="mt-4 space-y-4">
           <LocalPersistentMindSetupCard progressSignal={setupSignal} />
           <HardwareLlmRecommendation />

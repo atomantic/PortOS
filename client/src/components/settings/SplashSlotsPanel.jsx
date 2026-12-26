@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import { useSocketResource } from '../../hooks/useSocketResource.js';
+import RuntimeInstance from './RuntimeInstance.jsx';
+import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { Link } from '../../lib/router/index.js';
-import { SPLASH_MODELS, SPLASH_CONTEXT_WINDOWS, SPLASH_CACHE_DISK_GIB_OPTIONS, isLocalSplashModelId } from '../../../../server/lib/splashRuntime.js';
-import { getSplashSlots, saveSplashSlot, removeSplashSlot, controlSplashSlot, cancelSplashSlot } from '../../services/apiLocalLlm.js';
+import { SPLASH_MODELS, SPLASH_CONTEXT_WINDOWS, SPLASH_CACHE_DISK_GIB_OPTIONS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
+import { saveSplashSlot, removeSplashSlot, controlSplashSlot, cancelSplashSlot } from '../../services/apiLocalLlm.js';
 import { createProvider } from '../../services/apiProviders.js';
 import { formatBytes, formatContextTokens } from '../../lib/formatters.js';
 import { FormField } from '../ui/FormField.jsx';
 
 const initial = { name: '', port: 8010, model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
-const SLOT_EVENTS = ['splash:slots:changed', 'software:changed'];
-const readSlots = () => getSplashSlots({ silent: true });
-const btn = 'port-btn port-btn-tint px-3 py-1.5 text-xs';
-const input = 'w-full min-w-0 rounded border border-port-border bg-port-card px-2 py-1.5 text-sm';
+const btn = 'port-btn port-btn-secondary min-h-9 pointer-coarse:min-h-11 px-3 text-xs';
+const input = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-2 text-sm pointer-coarse:text-base';
 const preset = (slot, kind) => {
   const cli = kind === 'claude';
   const opencode = kind === 'opencode';
@@ -38,8 +37,30 @@ const preset = (slot, kind) => {
   };
 };
 
-export default function SplashSlotsPanel() {
-  const { data, error: loadError, refetch: refresh } = useSocketResource(readSlots, { events: SLOT_EVENTS, coalesceMs: 1000 });
+export function LocalSplashOptions({ models, selected }) {
+  return <>
+    {models.length > 0 && (
+      <optgroup label="Installed Ollama GGUF candidates">
+        {models.map(model => <option key={model.id} value={model.id}>{model.label}{model.prepared ? ' · prepared' : ''}</option>)}
+      </optgroup>
+    )}
+    {isLocalSplashModelId(selected) && !models.some(model => model.id === selected) && (
+      <option value={selected} disabled>Local model unavailable</option>
+    )}
+  </>;
+}
+
+export function LocalSplashInfo({ model }) {
+  return <>
+    {model && <p className="text-xs text-port-text-muted">{formatBytes(model.size)} on disk · {model.vision ? 'Vision projector included' : 'Text weights only'} · No duplicate model download</p>}
+    {model?.prepared
+      ? <p className="text-xs text-port-success">Prepared for this Splash release</p>
+      : <p className="text-xs text-port-warning">Prepare verifies local files and checks compatibility. Cache the matching family drafter first. Use only trusted weights because compatibility is not a security review.</p>}
+  </>;
+}
+
+export default function SplashSlotsPanel({ resource, blocked }) {
+  const { data, error: loadError, refetch: refresh } = resource;
   const [draft, setDraft] = useState(initial);
   const [editing, setEditing] = useState(false);
   const [editingPort, setEditingPort] = useState(null);
@@ -55,64 +76,62 @@ export default function SplashSlotsPanel() {
   const change = (key, value) => setDraft(current => ({ ...current, [key]: value }));
   if (!data) return <div>{loadError ? <button className={btn} onClick={refresh}>Retry extra Splash instances</button> : 'Loading extra Splash instances…'}</div>;
   if (!data.supported) return null;
-  const locked = !!busy || !data.installed || !!data.operation;
+  const locked = blocked || !!busy || !data.installed || !!data.operation;
   const localModels = data.localModels ?? [];
   const localSelected = isLocalSplashModelId(draft.model);
   const selectedLocal = localModels.find(model => model.id === draft.model);
-  const localAvailable = Boolean(selectedLocal);
   return (
-    <section className="space-y-3 border-t border-port-border pt-3">
+    <section className="space-y-3">
       <div className="flex flex-wrap justify-between items-center gap-2">
-        <h4 className="font-medium text-sm">Additional Splash instances</h4>
+        <h3 className="text-base font-semibold">Custom instances</h3>
         <div className="flex flex-wrap gap-2">
           <button className={btn} disabled={!!busy} onClick={refresh}>Refresh</button>
-          <button className={btn} disabled={locked} onClick={() => { setDraft({ ...initial, port: Math.max(8010, ...data.slots.map(slot => slot.port + 1)) }); setEditingPort(null); setEditing(true); }}>Add instance</button>
+          <button className="port-btn port-btn-primary min-h-10 px-3 text-sm" disabled={locked || editing} onClick={() => { setDraft({ ...initial, port: Math.max(8010, ...data.slots.map(slot => slot.port + 1)) }); setEditingPort(null); setEditing(true); }}>Add instance</button>
         </div>
       </div>
-      <p className="text-xs text-port-text-muted">Each instance serves one supported model on its own loopback port and cache. Set a memory budget that leaves room for all other running models and the host. Existing primary and companion are unchanged.</p>
+      <p className="text-xs text-port-text-muted">Choose a separate loopback port and cache for each model. Leave enough memory for the host and other instances.</p>
       {data.localModels === null && <p className="text-xs text-port-warning">Could not read the local Ollama model store. Refresh to retry.</p>}
       {!data.installed && <p className="text-xs text-port-warning">Install or update primary Splash before configuring instances.</p>}
-      {(busy || data.operation) && <p role="status" className="text-sm text-port-text-muted">{busy || data.operation?.message || 'Splash operation in progress'}…</p>}
+      {(busy || data.operation?.message) && <p role="status" className="text-sm text-port-text-muted">{busy || data.operation?.message || 'Splash operation in progress'}…</p>}
       {data.operation?.action === 'prepare' && <button className={btn} disabled={!!busy} onClick={() => run('Cancelling preparation', () => cancelSplashSlot(data.operation.id))}>Cancel preparation</button>}
-      {data.lastError && <p role="alert" className="text-xs text-port-error">{data.lastError}</p>}
+      {data.lastError && !data.lastErrorPort && <p role="alert" className="text-xs text-port-error">{data.lastError}</p>}
       {(error || loadError) && <p role="alert" className="text-xs text-port-error">{error || loadError.message}</p>}
       {editing && (
-        <form className="space-y-2 rounded border border-port-border p-3" onSubmit={event => {
+        <form className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" onSubmit={event => {
           event.preventDefault();
           if (editingPort === null && data.slots.some(slot => slot.port === draft.port)) { setError('Choose a distinct port.'); return; }
           void run('Saving instance', async () => { await saveSplashSlot(draft); setEditing(false); });
         }}>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 @min-[30rem]:grid-cols-2 @min-[52rem]:grid-cols-3">
             <FormField label="Name"><input className={input} required maxLength={80} value={draft.name} onChange={event => change('name', event.target.value)} /></FormField>
             <FormField label="Loopback port"><input className={input} required disabled={editingPort !== null} type="number" min={1024} max={65535} value={draft.port} onChange={event => change('port', Number(event.target.value))} /></FormField>
             <FormField label="Model"><select className={input} value={draft.model} onChange={event => change('model', event.target.value)}><optgroup label="Reviewed Splash models">{SPLASH_MODELS.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}</optgroup>
-              {localModels.length > 0 && <optgroup label="Installed Ollama GGUF candidates">{localModels.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}</optgroup>}
-              {localSelected && !localAvailable && <option value={draft.model}>Local model unavailable</option>}
+              <LocalSplashOptions models={localModels} selected={draft.model} />
             </select></FormField>
             <FormField label="Maximum context"><select className={input} value={draft.contextWindow} onChange={event => change('contextWindow', Number(event.target.value))}>{SPLASH_CONTEXT_WINDOWS.map(context => <option key={context} value={context}>{formatContextTokens(context)}</option>)}</select></FormField>
             <FormField label="Metal memory budget (GiB)"><input className={input} required type="number" min={8} value={draft.maxMemoryGib} onChange={event => change('maxMemoryGib', Number(event.target.value))} /></FormField>
             <FormField label="SSD cache (GiB)"><select className={input} value={draft.cacheDiskGib} onChange={event => change('cacheDiskGib', event.target.value === 'auto' ? 'auto' : Number(event.target.value))}>{SPLASH_CACHE_DISK_GIB_OPTIONS.map(size => <option key={size} value={size}>{size}</option>)}</select></FormField>
           </div>
-          {selectedLocal && <p className="text-xs text-port-text-muted">{formatBytes(selectedLocal.size)} on disk · {selectedLocal.vision ? 'Vision projector included' : 'Text weights only'} · No duplicate model download</p>}
-          {localSelected && <p className="text-xs text-port-warning">Prepare verifies the local weights and projector against their digests and checks compatibility. The matching Splash drafter must already be cached. Only use weights you independently trust; compatibility is not a security review.</p>}
-          <div className="flex gap-2"><button className={btn} type="submit" disabled={locked || (localSelected && !localAvailable)}>Save instance</button><button className={btn} type="button" onClick={() => setEditing(false)}>Cancel</button></div>
+          {localSelected && <LocalSplashInfo model={selectedLocal} />}
+          <div className="flex gap-2"><button className={btn} type="submit" disabled={locked || (localSelected && !selectedLocal)}>Save instance</button><button className={btn} type="button" onClick={() => setEditing(false)}>Cancel</button></div>
         </form>
       )}
       {data.slots.map(slot => (
-        <div key={slot.port} className="space-y-2 rounded border border-port-border p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h5 className="text-sm font-medium">{slot.name} · {slot.modelLabel || slot.model}</h5>
-            <span className="text-xs text-port-text-muted">{slot.state} · {slot.maxMemoryGib} GiB · {formatContextTokens(slot.contextWindow)}</span>
-          </div>
-          <p className="text-xs break-all text-port-text-muted">{slot.endpoint}</p>
-          {slot.localModelAvailable === false && <p className="text-xs text-port-warning">The original local GGUF is missing or has changed. Edit to select the installed replacement.</p>}
-          <div className="flex flex-wrap gap-2">
+        <RuntimeInstance
+          key={slot.port}
+          kind="Custom"
+          label={slot.name}
+          title={`${slot.name} · ${slot.modelLabel || splashModelById(slot.model)?.label || slot.model}`}
+          state={slot.state}
+          endpoint={slot.endpoint}
+          summary={<span>{formatContextTokens(slot.contextWindow)} context · {slot.maxMemoryGib} GiB Metal limit · {slot.cacheDiskGib === 'auto' ? 'Automatic cache' : `${slot.cacheDiskGib} GiB cache`}</span>}
+          actions={<>
             {!slot.active && slot.state === 'stopped' && (
               <>
-                <button className={btn} disabled={locked} onClick={() => { const { name, port, model, contextWindow, maxMemoryGib, cacheDiskGib } = slot; setEditingPort(port); setDraft({ name, port, model, contextWindow, maxMemoryGib, cacheDiskGib }); setEditing(true); }}>Edit</button>
+                <button className={btn} disabled={locked || editing} onClick={() => { const { name, port, model, contextWindow, maxMemoryGib, cacheDiskGib } = slot; setEditingPort(port); setDraft({ name, port, model, contextWindow, maxMemoryGib, cacheDiskGib }); setEditing(true); }}>Edit</button>
                 {!slot.prepared && <button className={btn} disabled={locked || slot.localModelAvailable === false} onClick={() => run('Preparing model', () => controlSplashSlot(slot.port, 'prepare'))}>Prepare model</button>}
-                <button className={btn} disabled={locked || !slot.prepared} onClick={() => run('Starting instance', () => controlSplashSlot(slot.port, 'start'))}>Start</button>
-                <button className={btn} disabled={locked} onClick={() => run('Removing stopped instance', () => removeSplashSlot(slot.port))}>Remove configuration</button>
+                <button className={btn} disabled={locked || !slot.prepared || editingPort === slot.port} onClick={() => run('Starting instance', () => controlSplashSlot(slot.port, 'start'))}>Start</button>
+                <button className="port-btn port-btn-danger px-3 text-xs" disabled={locked || editing} onClick={() => run('Removing stopped instance', () => removeSplashSlot(slot.port))}>Remove configuration</button>
               </>
             )}
             {slot.managed && slot.active && <button className={btn} disabled={locked} onClick={() => run('Stopping instance', () => controlSplashSlot(slot.port, 'stop'))}>Stop</button>}
@@ -124,8 +143,12 @@ export default function SplashSlotsPanel() {
               </>
             )}
             <Link to="/ai" className={btn}>Providers</Link>
-          </div>
-        </div>
+          </>}
+        >
+          {data.lastErrorPort === slot.port && data.lastError && <p role="alert" className="text-sm text-port-error">{data.lastError}</p>}
+          <RuntimeLogDisclosure logs={slot.recentLogs} />
+          {slot.localModelAvailable === false && <p className="text-xs text-port-warning">The original local GGUF is missing or has changed. Edit to select the installed replacement.</p>}
+        </RuntimeInstance>
       ))}
     </section>
   );

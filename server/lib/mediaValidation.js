@@ -6,7 +6,7 @@
  * snapshot config/query, media-collection bulk add/remove and media sketch saves.
  */
 import { z } from './schema/index.js';
-import { isSplashCacheDiskGib, isSplashContextWindow, splashModelById } from './splashRuntime.js';
+import { isSplashCacheDiskGib, isSplashContextWindow, isSplashSlotModelId } from './splashRuntime.js';
 import { PORTS } from './ports.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from './localAgentBenchmarkTargets.js';
 import { ASSESSABLE_RUNTIMES } from './localProviderRuntime.js';
@@ -136,7 +136,7 @@ export const splashContextSchema = z.strictObject({
 });
 
 export const splashModelSchema = z.strictObject({
-  model: z.string().refine((id) => splashModelById(id) !== null, 'Choose a supported Splash model'),
+  model: z.string().refine(isSplashSlotModelId, 'Choose a supported Splash model'),
 });
 
 export const localLlmMtplxStartSchema = z.object({

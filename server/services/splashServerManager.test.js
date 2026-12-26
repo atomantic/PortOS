@@ -641,7 +641,7 @@ it('manages two independent additional Splash instances without disturbing prima
   await expect(saveSplashSlot({ ...slot, port: 8012 })).rejects.toThrow('free its port');
 });
 
-it('prepares and serves an installed GGUF slot through only local file arguments', async () => {
+it('prepares and serves the same local GGUF on either primary or custom ports with the CLI-required identity', async () => {
   vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
   await installSplashRuntime();
   const store = join(mocks.data, 'ollama');
@@ -662,14 +662,35 @@ it('prepares and serves an installed GGUF slot through only local file arguments
   await expect(saveSplashSlot({ ...slot, model: `local-gguf-${'0'.repeat(64)}` })).rejects.toThrow('no longer installed');
   await saveSplashSlot(slot);
   await expect(startSplashSlot(8010)).rejects.toThrow('Prepare this instance model first');
+  await expect(saveSplashModel(model)).resolves.toMatchObject({ selectedModel: model, selectedModelPrepared: false });
+  await expect(startSplashServer()).rejects.toMatchObject({ code: 'SPLASH_MODEL_NOT_PREPARED' });
+  mocks.download.mockClear();
   await prepareSplashSlot(8010);
   expect(mocks.command).toHaveBeenLastCalledWith(expect.any(String), expect.arrayContaining(['install/local.py', '--', join(splashRoot(), 'local-gguf', model, 'model.gguf')]), undefined, expect.any(Object));
   mocks.probe.mockImplementation(async (id, options) => ({ state: mocks.slots.has(`portos-splash-slot-${options?.port}`) ? 'external' : 'missing', model: id }));
   await startSplashSlot(8010);
   expect(mocks.slots.get('portos-splash-slot-8010').args).toEqual(expect.arrayContaining([
-    '--model-dir', join(splashRoot(), 'local-gguf', model, 'model.gguf'), '--served-model-name', model, '--offline',
+    '--model', `local/${model}`, '--model-dir', join(splashRoot(), 'local-gguf', model, 'model.gguf'), '--served-model-name', model, '--offline',
   ]));
   await stopSplashSlot(8010);
+  expect((await getSplashSlots()).localModels[0]).toMatchObject({ id: model, prepared: true });
+  await expect(getSplashManagedState()).resolves.toMatchObject({ selectedModel: model, selectedModelPrepared: true });
+  await installSplashRuntime();
+  expect(mocks.download).not.toHaveBeenCalled();
+  expect(mocks.command.mock.calls.at(-1)[1]).toContain('install/local.py');
+  mocks.probe.mockResolvedValue({ state: 'external', model });
+  await startSplashServer();
+  const args = mocks.pm2.args;
+  expect(args[args.indexOf('--model') + 1]).toBe(`local/${model}`);
+  expect(args[args.indexOf('--model-dir') + 1]).toBe(join(splashRoot(), 'local-gguf', model, 'model.gguf'));
+  expect(args[args.indexOf('--served-model-name') + 1]).toBe(model);
+  expect(args).toContain('--offline');
+  expect(args).not.toContain('--revision');
+  expect(mocks.updateProvider).not.toHaveBeenCalled();
+  await stopSplashServer();
   await rm(join(store, 'blobs', `sha256-${digest}`));
+  await expect(getSplashManagedState()).resolves.toMatchObject({ selectedModel: model, selectedModelPrepared: false });
+  await expect(startSplashServer()).rejects.toThrow('no longer installed');
+  await expect(saveSplashModel(model)).rejects.toThrow('no longer installed');
   await expect(startSplashSlot(8010)).rejects.toThrow('no longer installed');
 });
