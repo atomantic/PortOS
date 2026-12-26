@@ -21,15 +21,17 @@ import { IMAGE_EFFECT_GLITCH_STYLE, imageEffectChangeFrame, sceneImageEffect } f
 import { sceneWipe, wipeCuts } from './musicVideoWipes.js';
 import { sceneCutEffect } from './musicVideoCutEffects.js';
 
-export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-dropout', 'vhs-color-loss', 'camera-flash', 'color-block', 'vhs-rewind',
+export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'focus-smear', 'camera-flash', 'color-block', 'vhs-rewind',
   'film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'shutter', 'film-scratches', 'color-split', 'crt-on', 'crt-off']);
 
 export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'vhs-glitch': 'VHS glitch',
   'channel-change': 'Channel change',
   'vhs-tracking': 'Tracking roll',
+  'vhs-tear': 'Tracking tear',
   'vhs-dropout': 'Dropout flash',
   'vhs-color-loss': 'VHS color loss',
+  'focus-smear': 'Focus smear',
   'camera-flash': 'Camera flash',
   'color-block': 'Color blocks',
   'vhs-rewind': 'Rewind / fast-forward',
@@ -86,6 +88,8 @@ const CRT_COLLAPSE = [
 //   shift   whole-frame horizontal slip (signed fraction of width)
 //   roll    whole-frame vertical roll (signed fraction of height), a TV losing vertical hold
 //   tears   bands slipped sideways: { y, h } fractions of height, shift of width
+//   stretch repeat the last scanline of a band { y, h } up to its top
+//   defocus horizontal and vertical blur radii { x, y } as fractions of the picture
 //   chroma  colour fringe width (fraction of width)
 //   bright  brightness multiplier; sat a saturation multiplier
 //   noise   snow strength: 0..1 over the picture, up to 1.6 for a dead channel's static
@@ -134,6 +138,28 @@ export const MUSIC_VIDEO_TRANSITION_STYLES = Object.freeze({
       { tears: [{ y: 0.2, h: 0.1, shift: -0.03 }], chroma: 0.006, noise: 0.3, lines: 0.3, bar: { y: 0.22, h: 0.05, alpha: 0.55 } },
       { chroma: 0.003, noise: 0.15, lines: 0.2, bar: { y: 0.02, h: 0.04, alpha: 0.4 } },
     ],
+  },
+  // A dark sync gap sweeps up. The picture above slips sideways while the
+  // first good scanline below the gap streaks back over the missing rows.
+  'vhs-tear': {
+    lead: 3,
+    frames: [[0.86, 0.03, 0.02], [0.73, 0.065, -0.05], [0.6, 0.11, 0.08], [0.47, 0.13, -0.12],
+      [0.36, 0.095, 0.065], [0.22, 0.06, -0.04], [0.09, 0.025, 0.015]].map(([y, h, shift]) => ({
+      stretch: { y, h },
+      tears: [{ y: y - 2 * h, h, shift }, { y: y + h, h: h / 2, shift: -shift / 2 }],
+      blocks: [{ x: 0, y: y - h, w: 1, h, color: '07142a', alpha: 0.94 }],
+      chroma: h * 0.085, lines: h * 1.8, noise: h * 1.3,
+    })),
+  },
+  // A sideways drag through violet defocus, sharpening again just after the cut.
+  'focus-smear': {
+    lead: 4,
+    frames: [0.08, 0.24, 0.52, 0.84, 1, 0.88, 0.58, 0.29, 0.1].map((k) => ({
+      defocus: { x: 0.026 * k, y: 0.012 * k },
+      shift: -0.028 * k, chroma: 0.017 * k, bright: 1 - 0.25 * k, sat: 1 - 0.42 * k,
+      blocks: [{ x: 0, y: 0, w: 1, h: 1, color: '261146', alpha: 0.24 * k }],
+      glows: [{ shape: 'radial', x: 0.43, y: 0.48, rx: 0.63, ry: 0.92, color: '8030d8', blend: 'screen', alpha: 0.56 * k }],
+    })),
   },
   // A camera flash on the cut: white rises over the outgoing shot's last two
   // frames, peaks on the cut and fades off the incoming one (a still flashing into a clip).
@@ -372,6 +398,8 @@ function scaledGlitchParams(p, k) {
   for (const key of ['bright', 'sat']) if (p[key] != null) out[key] = 1 + (p[key] - 1) * k;
   const faded = (list) => list.map((x) => ({ ...x, alpha: x.alpha * k }));
   if (p.tears) out.tears = p.tears.map((t) => ({ ...t, shift: t.shift * k }));
+  if (p.stretch) out.stretch = { ...p.stretch, h: p.stretch.h * k };
+  if (p.defocus) out.defocus = { x: p.defocus.x * k, y: p.defocus.y * k };
   if (p.smears) out.smears = p.smears.map((sm) => ({ ...sm, shift: sm.shift * k, blur: (sm.blur || 0) * k }));
   if (p.bar) out.bar = { ...p.bar, alpha: p.bar.alpha * k };
   if (p.bars) out.bars = faded(p.bars);
@@ -775,6 +803,15 @@ function transitionGroupFilter(groups, { width, height }, sequentialSmears = fal
       const y = rows(tear.y);
       add(slip(tear.shift * width, y, Math.min(rows(tear.h), height - y), width));
     }
+    if (p.stretch) {
+      const { y, h } = blockBox(0, p.stretch.y, 1, p.stretch.h, width, height);
+      if (h) {
+        // SH maps the scanline to the corresponding row on each chroma plane.
+        const row = `if(between(Y,${y}*SH,${y + h}*SH-1),${y + h}*SH-1,Y)`;
+        add(`geq=lum='p(X,${row})':cb='p(X,${row})':cr='p(X,${row})':interpolation=nearest`);
+      }
+    }
+    if (p.defocus?.x) add(`gblur=sigma=${num(p.defocus.x * width)}:sigmaV=${num(p.defocus.y * height)}:steps=2`);
     // A smeared band: slipped like a tear, then cut out, blurred sideways and laid back on its frames.
     for (const sm of p.smears || []) {
       const y = rows(sm.y);
