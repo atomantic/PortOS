@@ -360,7 +360,8 @@ it.skipIf(!ready)('carries the code behind the shots, and stays readable for old
   const bin = await findFfmpegWithLimiterLatency();
   expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'pcm_s16le', join(PATHS.music, 'song.wav')] })).ok).toBe(true);
   const project = await projects.createProject({ name: `Fictional code ${randomUUID()}`, uploadedAudioFilename: 'song.wav' }); projectIds.push(project.id);
-  const code = { files: ['scenes/s1/', 'engine/draw.py'], run: 'python scenes/s1/shot.py', note: null };
+  const code = { files: ['shot-versions/opening-v2-ab12/'], run: 'python scenes/s1/shot.py', note: 'Slower', version: { id: 'opening-v2-ab12', number: 2, from: 'v1' },
+    versions: [{ files: ['scenes/s1/', 'engine/draw.py'], run: 'python scenes/s1/shot.py', note: null }] };
   await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
     scenes: [{ sceneId: 's1', order: 0, label: 'Opening', startSec: 0, endSec: 1, codeClip: true, code, takes: [] }] } }));
   const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
@@ -375,7 +376,8 @@ it.skipIf(!ready)('carries the code behind the shots, and stays readable for old
     const plain = (await exportBundle()).manifest;
     expect(plain.version).toBe(1); expect(plain).not.toHaveProperty('codeFiles');
 
-    const files = { 'engine/draw.py': Buffer.from('# draws'), 'scenes/s1/shot.py': Buffer.from('# shot one'), 'scenes/s1/data/fish.npz': Buffer.from([0, 1, 2, 255]) };
+    const files = { 'engine/draw.py': Buffer.from('# draws'), 'scenes/s1/shot.py': Buffer.from('# shot one'), 'scenes/s1/data/fish.npz': Buffer.from([0, 1, 2, 255]),
+      'shot-versions/opening-v2-ab12/scenes/s1/shot.py': Buffer.from('# shot one, slower') };
     const folder = id => join(PATHS.data, 'music-video', id, 'code');
     for (const [path, bytes] of Object.entries(files)) {
       await mkdir(join(folder(project.id), path, '..'), { recursive: true }); await writeFile(join(folder(project.id), path), bytes);
