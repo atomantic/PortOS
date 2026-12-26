@@ -1523,3 +1523,126 @@ describe('bounded scene inspection through semantic dispatch', () => {
     } finally { timeout.mockRestore(); }
   });
 });
+
+describe('Eidoverse lock decoupling and concurrency', () => {
+  it('does not block chat reads, config updates, say, or guest admission behind a paced projection while preserving verb spacing', async () => {
+    const intervalMs = 25;
+    await world.ensureEidoverseWorldConfig();
+    let projectionDone = false;
+    const projection = rawWorld.projectEidoverseWorld({ verbIntervalMs: intervalMs }).finally(() => {
+      projectionDone = true;
+    });
+
+    await vi.waitFor(() => {
+      expect(mocks.sent.some((entry) => entry.type === 'verb' && entry.actor === 'portos-cos' && entry.verb !== 'grant')).toBe(true);
+    });
+    expect(projectionDone).toBe(false);
+
+    const chatStart = performance.now();
+    const chat = await rawWorld.readEidoverseWorldChat(-1);
+    const chatElapsedMs = performance.now() - chatStart;
+    expect(chat).toMatchObject({ cursor: expect.any(Number), messages: expect.any(Array) });
+    expect(chatElapsedMs).toBeLessThan(50);
+    expect(projectionDone).toBe(false);
+
+    const configStart = performance.now();
+    const updatedConfig = await rawWorld.updateEidoverseWorldConfig({
+      assetOverrides: { monument: 'store/0123456789abcdef.glb' },
+    });
+    const configElapsedMs = performance.now() - configStart;
+    expect(updatedConfig.design.userOverrides.assets.monument).toBe('store/0123456789abcdef.glb');
+    expect(configElapsedMs).toBeLessThan(50);
+    expect(projectionDone).toBe(false);
+
+    const [sayResult, guestResult] = await Promise.all([
+      rawWorld.sayInEidoverseWorld('hello during projection', { verbIntervalMs: intervalMs }),
+      rawWorld.admitEidoverseGuest({ name: 'Concurrent Guest', verbIntervalMs: intervalMs }),
+    ]);
+    expect(sayResult).toMatchObject({ success: true, committed: true, proposed: { text: 'hello during projection' } });
+    expect(guestResult.identity).toMatchObject({ world: 'portos', name: 'Concurrent Guest' });
+    expect(projectionDone).toBe(false);
+
+    const projectionResult = await projection;
+    expect(projectionResult).toMatchObject({ success: true, committed: true });
+
+    const cosVerbs = mocks.sent.filter((entry) => entry.type === 'verb' && entry.actor === 'portos-cos');
+    const sayIndex = cosVerbs.findIndex((entry) => entry.verb === 'say' && entry.args.text === 'hello during projection');
+    const grantIndex = cosVerbs.findIndex((entry) => entry.verb === 'grant' && entry.args.id === 'Concurrent Guest');
+    expect(sayIndex).toBeGreaterThan(0);
+    expect(sayIndex).toBeLessThan(cosVerbs.length - 1);
+    expect(grantIndex).toBeGreaterThan(0);
+    expect(grantIndex).toBeLessThan(cosVerbs.length - 1);
+    for (let index = 1; index < cosVerbs.length; index += 1) {
+      expect(cosVerbs[index].sentAt - cosVerbs[index - 1].sentAt).toBeGreaterThanOrEqual(intervalMs - 5);
+    }
+  });
+
+  it('keeps concurrent projectEidoverseWorld and augmentEidoverseWorld calls strictly serialized', async () => {
+    await world.ensureEidoverseWorldConfig();
+    const completionOrder = [];
+    const firstProjection = rawWorld.projectEidoverseWorld({ verbIntervalMs: 15 }).then((result) => {
+      completionOrder.push('project-1');
+      return result;
+    });
+
+    await vi.waitFor(() => {
+      expect(mocks.sent.some((entry) => entry.type === 'verb' && entry.actor === 'portos-cos' && entry.verb !== 'grant')).toBe(true);
+    });
+
+    const augment = rawWorld.augmentEidoverseWorld(
+      [{ verb: 'spawn', args: { id: 'serialized-prop', lib: 'store/0123456789abcdef.glb', pos: [1, 0, 1] } }],
+      { verbIntervalMs: 0 },
+    ).then((result) => {
+      completionOrder.push('augment');
+      return result;
+    });
+    const secondProjection = rawWorld.projectEidoverseWorld({ verbIntervalMs: 0 }).then((result) => {
+      completionOrder.push('project-2');
+      return result;
+    });
+
+    const [proj1, aug, proj2] = await Promise.all([firstProjection, augment, secondProjection]);
+    expect(proj1).toMatchObject({ success: true, committed: true });
+    expect(aug).toMatchObject({ success: true, applied: 1 });
+    expect(proj2).toMatchObject({ success: true, committed: true });
+    expect(completionOrder).toEqual(['project-1', 'augment', 'project-2']);
+  });
+
+  it('isolates a rejected interleaved v3 say verb so it does not abort an active projection', async () => {
+    const intervalMs = 20;
+    await world.ensureEidoverseWorldConfig();
+    const projection = rawWorld.projectEidoverseWorld({ verbIntervalMs: intervalMs });
+
+    await vi.waitFor(() => {
+      expect(mocks.sent.some((entry) => entry.type === 'verb' && entry.actor === 'portos-cos' && entry.verb !== 'grant')).toBe(true);
+    });
+
+    mocks.rejectVerb = 'say';
+    await expect(
+      rawWorld.sayInEidoverseWorld('rejected mid-projection', { verbIntervalMs: intervalMs }),
+    ).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_VERB_REJECTED' });
+
+    await expect(projection).resolves.toMatchObject({ success: true, committed: true });
+  });
+
+  it('fails an active projection cleanly when a mid-projection config update switches worlds', async () => {
+    const intervalMs = 25;
+    await world.ensureEidoverseWorldConfig();
+    const projection = rawWorld.projectEidoverseWorld({ verbIntervalMs: intervalMs });
+
+    await vi.waitFor(() => {
+      expect(mocks.sent.some((entry) => entry.type === 'verb' && entry.actor === 'portos-cos' && entry.verb !== 'grant')).toBe(true);
+    });
+
+    const configStart = performance.now();
+    const updated = await rawWorld.updateEidoverseWorldConfig({ world: 'switched-world' });
+    expect(updated.world).toBe('switched-world');
+    expect(performance.now() - configStart).toBeLessThan(50);
+
+    await expect(projection).rejects.toThrow();
+    const switchedWorldAuthoredVerbs = mocks.sent.filter(
+      (entry) => entry.type === 'verb' && entry.world === 'switched-world' && entry.verb !== 'grant',
+    );
+    expect(switchedWorldAuthoredVerbs).toEqual([]);
+  });
+});

@@ -23,6 +23,8 @@ import { libraryUrl } from './eidoverseWorldAssets.js';
 import {
   assertInstalled,
   closeCosPresenceInternal,
+  closeCosPresenceUnlocked,
+  connectionLock,
   createWorldConnection,
   ensureCosPresenceInternal,
   getCosPresence,
@@ -30,7 +32,6 @@ import {
   readEidoverseWorldConfig,
   sendPacedVerb,
   throwIfAborted,
-  worldLock,
 } from './eidoverseWorldConnection.js';
 import { DEFAULT_HUMAN_AVATAR, resolveSuggestedCosId, safeText, updateWorldConfigState, validIdentity } from './eidoverseWorldState.js';
 import { getSelf } from '../instanceIdentity.js';
@@ -43,19 +44,17 @@ export { augmentEidoverseWorld, projectEidoverseWorld, reconcilePendingEidoverse
 export { getEidoverseWorldProjectionStatus, readEidoverseHostDescriptor, readEidoverseWorldRecipe, readSelectedEidoverseWorld } from './eidoverseWorldState.js';
 
 export async function updateEidoverseWorldConfig(patch) {
-  return worldLock(async () => {
+  return connectionLock(async () => {
     const { self, presenceConfigChanged } = await updateWorldConfigState(patch);
-    if (presenceConfigChanged) await closeCosPresenceInternal();
+    if (presenceConfigChanged) await closeCosPresenceUnlocked();
     return readEidoverseWorldConfig(self);
   });
 }
 
 export async function ensureEidoverseWorldPresence({ verbIntervalMs } = {}) {
-  return worldLock(async () => {
-    await assertInstalled();
-    const presence = await ensureCosPresenceInternal({ verbIntervalMs });
-    return presenceSummary(presence);
-  });
+  await assertInstalled();
+  const presence = await ensureCosPresenceInternal({ verbIntervalMs });
+  return presenceSummary(presence);
 }
 
 // Inspection never joins, starts, grants, projects, or visits a peer. It reads
@@ -101,34 +100,32 @@ export async function inspectEidoverseScene(input, { signal } = {}) {
 }
 
 export async function sayInEidoverseWorld(text, { signal, verbIntervalMs } = {}) {
-  return worldLock(async () => {
-    throwIfAborted(signal);
-    await assertInstalled();
-    const presence = await ensureCosPresenceInternal({ signal, verbIntervalMs });
-    const message = safeText(text, '', 2000);
-    if (!message) {
-      throw new ServerError('A non-empty Eidoverse message is required.', {
-        status: 400,
-        code: 'EIDOVERSE_ARGUMENT_INVALID',
-      });
-    }
-    // `say` has no PortOS-side rewrite dimension (it is opaque text), so its
-    // only two consequences are "the world acked it" (this resolves) or "it
-    // didn't" (sendPacedVerb rejects and the mind sees a real tool error,
-    // never a false success).
-    await sendPacedVerb(presence.connection, 'say', { text: message }, {
-      signal,
-      pacing: presence.pacing,
-      verbIntervalMs,
+  throwIfAborted(signal);
+  await assertInstalled();
+  const presence = await ensureCosPresenceInternal({ signal, verbIntervalMs });
+  const message = safeText(text, '', 2000);
+  if (!message) {
+    throw new ServerError('A non-empty Eidoverse message is required.', {
+      status: 400,
+      code: 'EIDOVERSE_ARGUMENT_INVALID',
     });
-    return {
-      success: true,
-      world: presence.connection.world,
-      id: presence.connection.id,
-      proposed: { text: message },
-      committed: true,
-    };
+  }
+  // `say` has no PortOS-side rewrite dimension (it is opaque text), so its
+  // only two consequences are "the world acked it" (this resolves) or "it
+  // didn't" (sendPacedVerb rejects and the mind sees a real tool error,
+  // never a false success).
+  await sendPacedVerb(presence.connection, 'say', { text: message }, {
+    signal,
+    pacing: presence.pacing,
+    verbIntervalMs,
   });
+  return {
+    success: true,
+    world: presence.connection.world,
+    id: presence.connection.id,
+    proposed: { text: message },
+    committed: true,
+  };
 }
 
 export async function getEidoverseWorldStatus({ compact = false } = {}) {
@@ -189,7 +186,7 @@ export async function getEidoverseWorldStatus({ compact = false } = {}) {
 }
 
 export async function closeEidoverseWorldConnections() {
-  return worldLock(() => closeCosPresenceInternal());
+  return closeCosPresenceInternal();
 }
 
 export const __resetEidoverseWorldForTests = async () => {
@@ -198,10 +195,10 @@ export const __resetEidoverseWorldForTests = async () => {
 };
 
 
-// Guest grants whose revoke failed; retried once on the next world-lock acquisition.
+// Guest grants whose revoke failed; retried once on the next guest admission.
 const pendingGuestRevokes = new Map();
 
-/** Strip a guest's role. Caller holds worldLock. A failure is logged and queued for one retry. */
+/** Strip a guest's role. A failure is logged and queued for one retry. */
 async function revokeGuestGrant(presence, { world, name }, { verbIntervalMs, retry = false } = {}) {
   const key = `${world}\0${name}`;
   if (presence.connection.world !== world) {
@@ -221,58 +218,56 @@ async function revokeGuestGrant(presence, { world, name }, { verbIntervalMs, ret
 /** Remove a departed guest's visitor role so repeated visits cannot accumulate grants. */
 export async function revokeEidoverseGuest(identity) {
   if (!identity?.name || !identity.world) return;
-  return worldLock(async () => {
+  try {
     const presence = await ensureCosPresenceInternal();
     await revokeGuestGrant(presence, identity);
-  }).catch((error) => {
+  } catch (error) {
     pendingGuestRevokes.set(`${identity.world}\0${identity.name}`, { world: identity.world, name: identity.name });
     console.error(`❌ Eidoverse guest revoke failed: ${error.message}`);
-  });
+  }
 }
 
 /** Guest admission happens through the owner before any guest joins. */
 export async function admitEidoverseGuest({ agent = false, name, verbIntervalMs } = {}) {
-  return worldLock(async () => {
-    await assertInstalled();
-    const presence = await ensureCosPresenceInternal({ verbIntervalMs });
-    if (presence.snapshot?.yourRights?.role !== 'owner') {
-      throw new ServerError('The resident must own this world to admit visitors.', { status: 409, code: 'EIDOVERSE_GUEST_ADMISSION_UNAVAILABLE' });
+  await assertInstalled();
+  const presence = await ensureCosPresenceInternal({ verbIntervalMs });
+  if (presence.snapshot?.yourRights?.role !== 'owner') {
+    throw new ServerError('The resident must own this world to admit visitors.', { status: 409, code: 'EIDOVERSE_GUEST_ADMISSION_UNAVAILABLE' });
+  }
+  const desiredName = validIdentity(name, '');
+  const usableName = desiredName && scrubSecretTokens(desiredName) === desiredName
+    && presence.snapshot?.state?.roles;
+  const pendingToRetry = [...pendingGuestRevokes.values()];
+  pendingGuestRevokes.clear();
+  for (const pending of pendingToRetry) await revokeGuestGrant(presence, pending, { verbIntervalMs, retry: true });
+  const baseName = usableName ? desiredName : `guest-${randomUUID()}`;
+  let id = baseName;
+  for (let suffix = 2; presence.connection.hasIdentity(id); suffix += 1) {
+    const tail = ` (${suffix})`;
+    id = `${baseName.slice(0, 64 - tail.length)}${tail}`;
+  }
+  await sendPacedVerb(presence.connection, 'grant', { id, role: 'visitor', gen: false }, {
+    pacing: presence.pacing,
+    verbIntervalMs,
+  });
+  const identity = { world: presence.connection.world, name: id, avatar: DEFAULT_HUMAN_AVATAR };
+  if (!agent) return { identity };
+  const connection = createWorldConnection({ world: identity.world, id, avatar: identity.avatar, agent: true, guest: true });
+  return connection.waitForSnapshot().then(async (snapshot) => {
+    if (snapshot.yourRights?.role !== 'visitor' || snapshot.yourRights?.gen || snapshot.yourRights?.open) {
+      throw new ServerError('The world did not confirm visitor access.', { status: 409, code: 'EIDOVERSE_GUEST_ROLE_INVALID' });
     }
-    const desiredName = validIdentity(name, '');
-    const usableName = desiredName && scrubSecretTokens(desiredName) === desiredName
-      && presence.snapshot?.state?.roles;
-    for (const pending of [...pendingGuestRevokes.values()]) await revokeGuestGrant(presence, pending, { verbIntervalMs, retry: true });
-    const baseName = usableName ? desiredName : `guest-${randomUUID()}`;
-    let id = baseName;
-    for (let suffix = 2; presence.connection.hasIdentity(id); suffix += 1) {
-      const tail = ` (${suffix})`;
-      id = `${baseName.slice(0, 64 - tail.length)}${tail}`;
-    }
-    await sendPacedVerb(presence.connection, 'grant', { id, role: 'visitor', gen: false }, {
-      pacing: presence.pacing,
-      verbIntervalMs,
-    });
-    const identity = { world: presence.connection.world, name: id, avatar: DEFAULT_HUMAN_AVATAR };
-    if (!agent) return { identity };
-    const connection = createWorldConnection({ world: identity.world, id, avatar: identity.avatar, agent: true, guest: true });
-    return connection.waitForSnapshot().then(async (snapshot) => {
-      if (snapshot.yourRights?.role !== 'visitor' || snapshot.yourRights?.gen || snapshot.yourRights?.open) {
-        throw new ServerError('The world did not confirm visitor access.', { status: 409, code: 'EIDOVERSE_GUEST_ROLE_INVALID' });
-      }
-      return { identity, connection };
-    }).catch(async (error) => {
-      await connection.close();
-      await revokeGuestGrant(presence, identity, { verbIntervalMs });
-      throw error;
-    });
+    return { identity, connection };
+  }).catch(async (error) => {
+    await connection.close();
+    await revokeGuestGrant(presence, identity, { verbIntervalMs });
+    throw error;
   });
 }
 
 /** Live messages only: joining never exports the world's stored chat history. */
 export async function readEidoverseWorldChat(after = -1, { signal } = {}) {
-  return worldLock(async () => {
-    const presence = await ensureCosPresenceInternal({ signal });
-    presence.connection.assertOpen();
-    return presence.connection.readChat(after);
-  });
+  const presence = await ensureCosPresenceInternal({ signal });
+  presence.connection.assertOpen();
+  return presence.connection.readChat(after);
 }

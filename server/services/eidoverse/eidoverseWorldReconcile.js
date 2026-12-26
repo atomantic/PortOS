@@ -15,9 +15,9 @@ import {
   getWorldV4AgentToken,
   presenceSummary,
   PROJECTION_VERB_INTERVAL_MS,
+  projectionLock,
   sendPacedVerb,
   throwIfAborted,
-  worldLock,
 } from './eidoverseWorldConnection.js';
 import { buildProjectionPlan } from './eidoverseWorldProjection.js';
 import { applyV4ProjectionOperation, inventoryV4Projection, recipeForV4, requireV4ProjectionOwner } from './eidoverseWorldV4Projection.js';
@@ -230,10 +230,18 @@ async function applyProjectionPlan(presence, plan, {
       compensationStatus: 'running',
     });
     const compensation = ensureCosPresenceInternal({ fresh: true, verbIntervalMs })
-      .then((recoveryPresence) => sendOperations(recoveryPresence.connection, rollback, {
-        pacing: recoveryPresence.pacing,
-        verbIntervalMs,
-      }));
+      .then((recoveryPresence) => {
+        if (recoveryPresence.connection.world !== presence.connection.world) {
+          throw new ServerError('Eidoverse world configuration changed before rollback could complete.', {
+            status: 409,
+            code: 'EIDOVERSE_WORLD_CONFIG_CHANGED',
+          });
+        }
+        return sendOperations(recoveryPresence.connection, rollback, {
+          pacing: recoveryPresence.pacing,
+          verbIntervalMs,
+        });
+      });
     return compensation.then(
       async () => {
         await recordReconciliationCheckpoint({
@@ -403,7 +411,7 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
     return retryAfterResidentSetup(error, run);
   };
 
-  return worldLock(() => run().catch(setUpResident).catch(async (error) => {
+  return projectionLock(() => run().catch(setUpResident).catch(async (error) => {
     await recordProjection({ success: false, error });
     throw error;
   }));
@@ -593,7 +601,7 @@ async function commitAugmentProposal(connection, proposal, { signal, pacing, ver
 }
 
 export async function augmentEidoverseWorld(operations, { signal, verbIntervalMs } = {}) {
-  return worldLock(async () => {
+  return projectionLock(async () => {
     throwIfAborted(signal);
     await assertInstalled();
     const presence = await ensureCosPresenceInternal({ signal, verbIntervalMs });
