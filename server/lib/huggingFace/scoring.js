@@ -57,9 +57,14 @@ const QUANT_PRIORITY = [
   'UD-Q4_K_M',
   'Q4_K_M',
   'Q4_K_S',
+  'Q4_K',
+  'IQ4_NL',
   'IQ4_XS',
   'UD-IQ4_XS',
+  'Q4_0',
   'Q5_K_M',
+  'Q5_K_S',
+  'Q5_K',
   'UD-Q6_K',
   'Q6_K',
   'UD-Q8_K_XL',
@@ -367,14 +372,18 @@ export function buildVariants(model, backend, usableBytes) {
     .sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0))
 }
 
-// RAM-aware default: the highest-fidelity variant whose estimated resident
-// footprint fits the usable budget (variants are size-desc, so the first that
-// fits is the best). If none fit, fall back to the smallest. Returns null when
-// no variant carries a known size (caller keeps the QUANT_PRIORITY default).
-export function pickVariantForBudget(variants, usableBytes) {
+// RAM is an eligibility estimate, not a throughput or accuracy ranking.
+// Default to a balanced quant among the known fitting choices; honor a
+// curator's explicit quant when it fits. Keep higher-precision alternatives
+// visible for deliberate quality testing. If none fit, surface the smallest
+// with its too-large warning. Unknown sizes retain the existing fallback.
+export function pickVariantForBudget(variants, usableBytes, preferredQuant) {
   const sized = variants.filter((v) => Number.isFinite(v.sizeBytes) && v.sizeBytes > 0)
   if (sized.length === 0) return null
-  return sized.find((v) => estimatedResidentBytes(v.sizeBytes) <= usableBytes) || sized[sized.length - 1]
+  const fitting = sized.filter((v) => estimatedResidentBytes(v.sizeBytes) <= usableBytes)
+  if (fitting.length === 0) return sized[sized.length - 1]
+  const preferred = fitting.find((v) => preferredQuant && v.quant?.toLowerCase() === preferredQuant.toLowerCase())
+  return preferred || preferredQuantVariant(fitting)
 }
 
 // The QUANT_PRIORITY-preferred variant — the sensible default when no RAM budget

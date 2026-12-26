@@ -276,7 +276,7 @@ describe('huggingFaceCatalog', () => {
     ])
     const blobs = (id, sized) => response({ id, siblings: Object.entries(sized).map(([rfilename, size]) => ({ rfilename, size })) })
 
-    it('exposes every quant as a size-desc variant and defaults to the largest that fits a big machine', async () => {
+    it('exposes every quant as a size-desc variant and prefers a balanced quant even on a large machine', async () => {
       const repo = 'empero-ai/Qwythos-9B-Claude-GGUF'
       fetch
         .mockResolvedValueOnce(listing(repo, ['Qwythos-9B-Q4_K_M.gguf', 'Qwythos-9B-Q8_0.gguf', 'Qwythos-9B-BF16.gguf']))
@@ -290,9 +290,10 @@ describe('huggingFaceCatalog', () => {
 
       expect(result.variants.map((v) => v.quant)).toEqual(['BF16', 'Q8_0', 'Q4_K_M'])
       expect(result.variants[0].installId).toBe(`hf.co/${repo}:BF16`)
-      // 128 GB unified memory → default to the highest-fidelity build that fits.
-      expect(result).toMatchObject({ id: `hf.co/${repo}:BF16`, quant: 'BF16', sizeBytes: 18_000_000_000 })
-      expect(result.variants.find((v) => v.quant === 'BF16')).toMatchObject({ recommended: true, fit: 'comfortable' })
+      // 128 GB unified memory does not automatically make BF16 the best default.
+      expect(result).toMatchObject({ id: `hf.co/${repo}:Q4_K_M`, quant: 'Q4_K_M', sizeBytes: 5_500_000_000 })
+      expect(result.variants.find((v) => v.quant === 'Q4_K_M')).toMatchObject({ recommended: true, fit: 'comfortable' })
+      expect(result.variants.find((v) => v.quant === 'BF16')).toMatchObject({ recommended: false, fit: 'comfortable' })
     })
 
     it('does not mistake a custom quant scheme suffix for a standard quant tag', async () => {
@@ -463,8 +464,8 @@ describe('huggingFaceCatalog', () => {
       })
 
       expect(result.variants.map((v) => v.installId)).toEqual([`${repo}@Q8_0`, `${repo}@Q4_K_M`])
-      // RAM-aware default applies the quant to the LM Studio id too.
-      expect(result.id).toBe(`${repo}@Q8_0`)
+      // Balanced default applies the quant to the LM Studio id too.
+      expect(result.id).toBe(`${repo}@Q4_K_M`)
       // Bare-repo installed list still matches the quant-tagged result.
       expect(result.installed).toBe(true)
     })
@@ -535,9 +536,9 @@ describe('huggingFaceCatalog', () => {
       })
 
       expect(Object.fromEntries(result.variants.map((v) => [v.quant, v.installed]))).toEqual({ Q8_0: false, Q4_K_M: true })
-      // Default is Q8_0 (largest fits) and it is NOT installed → the card offers Install.
-      expect(result.id).toBe(`${repo}@Q8_0`)
-      expect(result.installed).toBe(false)
+      // The recommended Q4 build is installed; Q8 remains an independent option.
+      expect(result.id).toBe(`${repo}@Q4_K_M`)
+      expect(result.installed).toBe(true)
     })
 
     it('marks per-quant installed state for Ollama variants and aligns the result flag with the default', async () => {
@@ -557,10 +558,9 @@ describe('huggingFaceCatalog', () => {
 
       const byQuant = Object.fromEntries(result.variants.map((v) => [v.quant, v.installed]))
       expect(byQuant).toEqual({ BF16: false, Q8_0: false, Q4_K_M: true })
-      // 128 GB box defaults to BF16, which is NOT installed — so the card must
-      // offer Install, not claim "Installed" off the repo's Q4 presence.
-      expect(result.id).toBe(`hf.co/${repo}:BF16`)
-      expect(result.installed).toBe(false)
+      // BF16 is optional; the recommended Q4 build is already installed.
+      expect(result.id).toBe(`hf.co/${repo}:Q4_K_M`)
+      expect(result.installed).toBe(true)
     })
 
     it('anchors the LM Studio default on a variant even when the repo omits file sizes', async () => {
@@ -869,9 +869,9 @@ describe('huggingFaceCatalog', () => {
       // The curated id stays STABLE (playground matches installed models on it) —
       // the RAM-aware default is conveyed via the recommended variant instead.
       expect(catalog[0].id).toBe(repo)
-      // 128 GB → highest-fidelity that fits becomes the recommended default.
-      expect(catalog[0].variants.find((v) => v.recommended).installId).toBe(`${repo}@Q8_0`)
-      expect(catalog[0].sizeBytes).toBe(8_000_000_000)
+      // 128 GB → balanced Q4 is the default; Q8 stays available.
+      expect(catalog[0].variants.find((v) => v.recommended).installId).toBe(`${repo}@Q4_K_M`)
+      expect(catalog[0].sizeBytes).toBe(4_000_000_000)
     })
 
     it('enriches the curated MLX Community Qwen entry with one installed native-format variant', async () => {
@@ -950,7 +950,23 @@ describe('huggingFaceCatalog', () => {
       expect(catalog[0].variants.map((v) => v.installId)).toEqual([`hf.co/${repo}:Q8_0`, `hf.co/${repo}:UD-Q4_K_XL`])
       // Stable curated id; recommended variant carries the RAM-aware install id.
       expect(catalog[0].id).toBe(`hf.co/${repo}:UD-Q4_K_XL`)
-      expect(catalog[0].variants.find((v) => v.recommended).installId).toBe(`hf.co/${repo}:Q8_0`)
+      expect(catalog[0].variants.find((v) => v.recommended).installId).toBe(`hf.co/${repo}:UD-Q4_K_XL`)
+    })
+
+    it('honors a fitting curator-pinned high-precision quant but falls back on a smaller machine', async () => {
+      const repo = 'example-org/Curated-Security-GGUF'
+      fetch.mockResolvedValueOnce(blobs(repo, {
+        'Model-Q4_K_M.gguf': 5_500_000_000,
+        'Model-Q8_0.gguf': 9_500_000_000,
+        'Model-BF16.gguf': 18_000_000_000,
+      }))
+      const fresh = () => [{ id: `${repo}@Q8_0`, key: 'example-security', category: 'security', size: '9.5 GB' }]
+      const large = fresh()
+      await enrichCatalogWithVariants(large, { backend: 'lmstudio', systemMemoryBytes: 128 * 1024 ** 3 })
+      expect(large[0].variants.find((v) => v.recommended).quant).toBe('Q8_0')
+      const small = fresh()
+      await enrichCatalogWithVariants(small, { backend: 'lmstudio', systemMemoryBytes: 16 * 1024 ** 3 })
+      expect(small[0].variants.find((v) => v.recommended).quant).toBe('Q4_K_M')
     })
 
     it('falls back to the QUANT_PRIORITY quant (not HF file order) and keeps the curated size when HF omits sizes', async () => {
@@ -1003,10 +1019,10 @@ describe('huggingFaceCatalog', () => {
       expect(catalog[0].variants.map((v) => v.installId)).toEqual([
         'pickerllama:3b-instruct-fp16', 'pickerllama:3b-instruct-q8_0', 'pickerllama:3b-instruct-q4_K_M'
       ])
-      // Stable curated id; the RAM-aware default (128 GB → highest fidelity that fits) is recommended.
+      // Stable curated id; balanced quant is recommended.
       expect(catalog[0].id).toBe('pickerllama')
-      expect(catalog[0].variants.find((v) => v.recommended).installId).toBe('pickerllama:3b-instruct-fp16')
-      expect(catalog[0].sizeBytes).toBe(6_500_000_000)
+      expect(catalog[0].variants.find((v) => v.recommended).installId).toBe('pickerllama:3b-instruct-q4_K_M')
+      expect(catalog[0].sizeBytes).toBe(2_000_000_000)
     })
 
     it('honors an explicit size tag and marks the per-quant installed build', async () => {
