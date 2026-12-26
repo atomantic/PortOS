@@ -1,7 +1,8 @@
 import { Component, StrictMode, createContext, useContext } from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoxGeometry, Mesh, MeshBasicMaterial } from 'three';
+import { __resetWebGLAvailableCache } from '../webglSupport.js';
 import { ThreeCanvas } from './canvas.jsx';
 import { useFrame, useThree } from './sceneContext.jsx';
 import { useObjectEvents, useSceneObject } from './sceneObject.js';
@@ -219,5 +220,83 @@ describe('ThreeCanvas', () => {
     expect(canvas).not.toHaveAttribute('role');
     expect(canvas).not.toHaveAttribute('aria-label');
     expect(canvas).toHaveTextContent('');
+  });
+
+  it('pauses rendering on webglcontextlost, shows inline reload overlay, and restores automatically on webglcontextrestored', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<ThreeCanvas data-testid="wrapper" frameloop="always" shadows="basic" dpr={1.5} />);
+    const canvas = screen.getByTestId('wrapper').querySelector('canvas');
+    runFrames();
+    expect(renderers[0].render).toHaveBeenCalledTimes(1);
+
+    const lostEvent = new Event('webglcontextlost', { cancelable: true });
+    act(() => { canvas.dispatchEvent(lostEvent); });
+    expect(lostEvent.defaultPrevented).toBe(true);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('WebGL context lost'));
+    expect(screen.getByTestId('webgl-context-lost-overlay')).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('button', { name: 'Reload 3D view' })).toBeInTheDocument();
+
+    // Rendering stays paused while context is lost.
+    runFrames();
+    expect(renderers[0].render).toHaveBeenCalledTimes(1);
+
+    renderers[0].setSize.mockClear();
+    renderers[0].setPixelRatio.mockClear();
+    renderers[0].shadowMap.needsUpdate = false;
+
+    act(() => { canvas.dispatchEvent(new Event('webglcontextrestored')); });
+    expect(screen.queryByTestId('webgl-context-lost-overlay')).not.toBeInTheDocument();
+    expect(renderers[0].setPixelRatio).toHaveBeenLastCalledWith(1.5);
+    expect(renderers[0].setSize).toHaveBeenLastCalledWith(400, 200, true);
+    expect(renderers[0].shadowMap).toMatchObject({ enabled: true, needsUpdate: true });
+
+    runFrames();
+    expect(renderers[0].render).toHaveBeenCalledTimes(2);
+  });
+
+  it('disposes the stale scene root and mounts a fresh canvas when Reload 3D view is clicked', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<ThreeCanvas data-testid="wrapper" frameloop="always" />);
+    const firstCanvas = screen.getByTestId('wrapper').querySelector('canvas');
+    expect(renderers).toHaveLength(1);
+
+    act(() => { firstCanvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true })); });
+    expect(screen.getByTestId('webgl-context-lost-overlay')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload 3D view' }));
+    await act(async () => {});
+
+    expect(renderers).toHaveLength(2);
+    expect(renderers[0].dispose).toHaveBeenCalledOnce();
+    expect(renderers[0].forceContextLoss).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('webgl-context-lost-overlay')).not.toBeInTheDocument();
+    runFrames();
+    expect(renderers[1].render).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a visible fallback without creating a renderer when WebGL is unavailable', () => {
+    __resetWebGLAvailableCache();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      render(<ThreeCanvas data-testid="wrapper" />);
+      expect(screen.getByTestId('webgl-unavailable-fallback')).toHaveAttribute('role', 'status');
+      expect(screen.getByText(/3D view unavailable/i)).toBeInTheDocument();
+      expect(renderers).toHaveLength(0);
+    } finally {
+      __resetWebGLAvailableCache();
+    }
+  });
+
+  it('removes context listeners on unmount and keeps intentional teardown quiet', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const view = render(<ThreeCanvas data-testid="wrapper" />);
+    const canvas = screen.getByTestId('wrapper').querySelector('canvas');
+    view.unmount();
+    await act(async () => {});
+
+    const lostEvent = new Event('webglcontextlost', { cancelable: true });
+    act(() => { canvas.dispatchEvent(lostEvent); });
+    expect(lostEvent.defaultPrevented).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });

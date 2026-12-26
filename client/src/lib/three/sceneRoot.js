@@ -14,6 +14,7 @@ import {
 import { assignProps } from './assignProps.js';
 import { addFrameRoot, isStepping, requestFrames } from './frameLoop.js';
 import { createPointerEvents } from './pointerEvents.js';
+import { withExpectedContextLoss } from '../consoleFilters.js';
 
 // three 0.187 renders PCFSoftShadowMap as PCFShadowMap with a removal warning, so soft shadows map there directly.
 const SHADOW_TYPES = { basic: BasicShadowMap, percentage: PCFShadowMap, soft: PCFShadowMap, variance: VSMShadowMap };
@@ -55,6 +56,8 @@ export function createSceneRoot({ camera: cameraOptions } = {}) {
   let pendingFrames = 0;
   let active = false;
   let ready = false;
+  let contextLost = false;
+  let disposed = false;
   let startedAt = 0;
   let stopLoop = null;
   let requestedDpr = [1, 2];
@@ -87,7 +90,16 @@ export function createSceneRoot({ camera: cameraOptions } = {}) {
     notify();
   }
 
+  function applyShadowsToRenderer(shadows) {
+    const shadowMap = state.gl?.shadowMap;
+    if (!shadowMap) return;
+    shadowMap.enabled = !!shadows;
+    shadowMap.type = SHADOW_TYPES[shadows] ?? PCFShadowMap;
+    shadowMap.needsUpdate = true;
+  }
+
   function runFrame(delta) {
+    if (contextLost) return;
     const callbacks = frameCallbacks;
     for (const callback of callbacks) callback.ref.current(state, delta);
     if (!renderTakers) state.gl?.render?.(state.scene, state.camera);
@@ -103,6 +115,28 @@ export function createSceneRoot({ camera: cameraOptions } = {}) {
     },
     /** True once the renderer exists and the canvas has had a real size; the scene mounts from then on. */
     isReady: () => ready,
+    /** True while the WebGL context is lost and rendering is paused. */
+    isContextLost: () => contextLost,
+    /** True once intentional teardown has started. */
+    isDisposed: () => disposed,
+    /** Pauses frames when the context is lost; re-applies renderer settings and resumes when restored. */
+    setContextLost(lost) {
+      const next = Boolean(lost);
+      if (next === contextLost) return;
+      contextLost = next;
+      if (contextLost) {
+        pendingFrames = 0;
+      } else {
+        state.gl?.resetState?.();
+        resize();
+        applyShadowsToRenderer(appliedShadows ?? false);
+        if (active) {
+          startedAt = now() - clock.elapsedTime;
+          root.invalidate();
+        }
+      }
+      notify();
+    },
 
     /** `option` is the renderer options, or `defaults => renderer` building a stand-in. */
     createRenderer(canvas, option) {
@@ -165,7 +199,7 @@ export function createSceneRoot({ camera: cameraOptions } = {}) {
 
     /** Requests a frame for a `demand` root, or two when asked from inside a frame callback. */
     invalidate() {
-      if (!active || state.frameloop === 'never') return;
+      if (!active || contextLost || state.frameloop === 'never') return;
       pendingFrames = Math.max(pendingFrames, isStepping() ? 2 : 1);
       requestFrames();
     },
@@ -175,7 +209,7 @@ export function createSceneRoot({ camera: cameraOptions } = {}) {
       clock.elapsedTime = time;
       runFrame(delta);
     },
-    wantsFrame: () => active && (state.frameloop === 'always' || pendingFrames > 0),
+    wantsFrame: () => active && !contextLost && (state.frameloop === 'always' || pendingFrames > 0),
     step() {
       const elapsed = now() - startedAt;
       const delta = Math.max(0, elapsed - clock.elapsedTime);
@@ -220,14 +254,18 @@ export function createSceneRoot({ camera: cameraOptions } = {}) {
 
     /** Final teardown: stops frames and pointer listening and releases the renderer. */
     dispose() {
+      if (disposed) return;
+      disposed = true;
       root.deactivate();
       root.events.disconnect();
       const { gl } = state;
       if (!gl) return;
       try {
-        gl.dispose?.();
-        // dispose() keeps the WebGL context until garbage collection, and browsers cap live contexts.
-        gl.forceContextLoss?.();
+        withExpectedContextLoss(() => {
+          gl.dispose?.();
+          // dispose() keeps the WebGL context until garbage collection, and browsers cap live contexts.
+          gl.forceContextLoss?.();
+        });
       } catch (error) {
         console.warn(`⚠️ Three.js renderer teardown was incomplete: ${error?.message}`);
       }
