@@ -101,7 +101,7 @@ describe('Insights section navigation', () => {
     expect(screen.queryByRole('tab', { name: 'Genome-Health' })).not.toBeInTheDocument();
   });
 
-  it('renders all five sections as named, compact mobile icon tabs', async () => {
+  it('renders all five sections as named, labeled scrollable mobile tabs', async () => {
     render(<MemoryRouter><Insights /></MemoryRouter>);
     await screen.findByRole('tab', { name: 'Genome-Health' });
 
@@ -112,11 +112,7 @@ describe('Insights section navigation', () => {
       const { label } = TABS[index];
       expect(tab).toHaveAccessibleName(label);
       expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
-      if (tab.getAttribute('aria-selected') === 'true') {
-        expect(within(tab).getByText(label)).not.toHaveClass('max-sm:sr-only');
-      } else {
-        expect(within(tab).getByText(label)).toHaveClass('max-sm:sr-only');
-      }
+      expect(within(tab).getByText(label)).not.toHaveClass('max-sm:sr-only');
       expect(tab.querySelector('svg')).toBeTruthy();
     }
   });

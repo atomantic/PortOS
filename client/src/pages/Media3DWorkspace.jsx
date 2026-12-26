@@ -30,7 +30,6 @@ export default function Media3DWorkspace() {
           onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
           ariaLabel="3D sections"
           controlsIdPrefix={tabPrefix}
-          mobileCompact
         />
       )}
       bodyClassName={threejs ? 'overflow-auto p-4' : ''}

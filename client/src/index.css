@@ -662,6 +662,20 @@ input[type="color"],
   display: none;
 }
 
+/* Horizontal edge fade masks for scrollable tab strips (clears 44px edge chevrons with a smooth ramp) */
+.tab-strip-fade-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, transparent 20px, #000 56px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, transparent 20px, #000 56px, #000 100%);
+}
+.tab-strip-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 56px), transparent calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 56px), transparent calc(100% - 20px), transparent 100%);
+}
+.tab-strip-fade-both {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, transparent 20px, #000 56px, #000 calc(100% - 56px), transparent calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, transparent 20px, #000 56px, #000 calc(100% - 56px), transparent calc(100% - 20px), transparent 100%);
+}
+
 /* Custom animations */
 /* WebKit/Safari hardware acceleration & subpixel stabilization for spinning icons.
    Prevents anti-aliasing flickering, jitter, and stale rasterized frames during CSS rotation.

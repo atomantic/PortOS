@@ -183,37 +183,49 @@ describe('TabPills — underline variant (default)', () => {
   });
 });
 
-// The preferred phone treatment: the same tab buttons, icons only. A `<select>`
-// reads as a form control rather than navigation, so it is reserved for the
-// bars that have no icons to show (#7283 made it universal; this reverses that).
-describe('TabPills — mobileCompact icon row', () => {
-  it.each(['underline', 'pills', 'filter'])('gives compact %s controls a 44px touch target', (variant) => {
-    render(<TabPills variant={variant} mobileCompact tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
-    for (const tab of screen.getAllByRole(variant === 'filter' ? 'button' : 'tab')) {
-      expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
-    }
-  });
-
-  it('keeps one tablist, shows the active label, and hides inactive labels below `sm` without renaming tabs', () => {
-    render(<TabPills mobileCompact tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
-
+// Unified scrollable labeled mobile strip: active and inactive tabs keep full
+// visible labels across both `underline` and `pills` variants (no bare-icon
+// `max-sm:sr-only` hiding and no automatic `<select>` fallback for iconless tabs).
+describe('TabPills — mobile labeled strip & opt-in mobileSelect', () => {
+  it.each(['underline', 'pills'])('gives mobile %s tabs a 44px touch target and visible labels on active and inactive tabs', (variant) => {
+    render(<TabPills variant={variant} tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(3);
+    for (const tab of tabs) {
+      expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
+      expect(tab.querySelector('.max-sm\\:sr-only')).toBeNull();
+    }
     const castBtn = screen.getByRole('tab', { name: /Cast/ });
     expect(castBtn).toHaveAccessibleName('Cast 3');
     expect(within(castBtn).getByText('Cast')).not.toHaveClass('max-sm:sr-only');
     expect(castBtn.querySelector('svg')).toBeTruthy();
     const placesBtn = screen.getByRole('tab', { name: /Places/ });
-    expect(within(placesBtn).getByText('Places')).toHaveClass('max-sm:sr-only');
+    expect(within(placesBtn).getByText('Places')).not.toHaveClass('max-sm:sr-only');
   });
 
-  it.each([['underline', false], ['pills', true]])('scrolls either chevron in the %s variant with reduced motion=%s and live changes', async (variant, reduced) => {
+  it('keeps iconless and icon-equipped bars on the same labeled strip without automatic <select> fallback', () => {
+    const iconlessTabs = [
+      { id: 'a', label: 'Alpha' },
+      { id: 'b', label: 'Beta' },
+      { id: 'c', label: 'Gamma' },
+      { id: 'd', label: 'Delta' },
+    ];
+    render(<TabPills variant="pills" ariaLabel="Stages" tabs={iconlessTabs} activeTab="a" onChange={() => {}} />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    for (const label of ['Alpha', 'Beta', 'Gamma', 'Delta']) {
+      const tab = screen.getByRole('tab', { name: label });
+      expect(within(tab).getByText(label)).not.toHaveClass('max-sm:sr-only');
+      expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
+    }
+  });
+
+  it.each([['underline', false], ['pills', true]])('renders conditional chevrons and edge fades in %s with reduced motion=%s and live changes', async (variant, reduced) => {
     const changePreference = setMotionPreference(reduced);
     const behavior = reduced ? 'instant' : 'smooth';
     // happy-dom reports every box as 0x0 and ships no ResizeObserver, so both
-    // the overflow and the re-measure that publishes it have to be stated. The
-    // fake observer is also what proves the split: the scroll path alone never
-    // re-reads `scrollWidth`, so without a resize there is nothing to reveal.
+    // the overflow and the re-measure that publishes it have to be stated.
     const resize = [];
     vi.stubGlobal('ResizeObserver', class {
       constructor(cb) { resize.push(cb); }
@@ -222,28 +234,44 @@ describe('TabPills — mobileCompact icon row', () => {
     });
     const user = userEvent.setup();
     const { container } = render(
-      <TabPills variant={variant} mobileCompact tabs={sampleTabs} activeTab="cast" onChange={() => {}} />
+      <TabPills variant={variant} tabs={sampleTabs} activeTab="cast" onChange={() => {}} />
     );
     const strip = container.querySelector('[role="tablist"]');
+    const bar = strip.parentElement;
     Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 800 });
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
     const scrollBy = vi.spyOn(strip, 'scrollBy').mockImplementation(() => {});
 
+    expect(strip).toHaveAttribute('data-scroll-fade', 'none');
     expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Scroll tabs left' })).toBeNull();
+
+    // At scrollLeft = 0 with overflow: only the right chevron is rendered (no invisible left button or gap).
     act(() => { for (const cb of resize) cb(); });
     expect(screen.queryByRole('button', { name: 'Scroll tabs left' })).toBeNull();
+    expect(bar.querySelectorAll('button[aria-label^="Scroll tabs"]')).toHaveLength(1);
+    expect(bar.firstElementChild).toBe(strip);
+    expect(strip).toHaveAttribute('data-scroll-fade', 'right');
+    expect(strip).toHaveClass('tab-strip-fade-right');
 
     const rightArrow = screen.getByRole('button', { name: 'Scroll tabs right' });
     expect(rightArrow).toHaveClass('min-w-[44px]', 'min-h-[44px]');
     expect(rightArrow).not.toHaveClass('sm:hidden');
+    expect(rightArrow).not.toHaveClass('invisible');
     expect(rightArrow).toHaveAttribute('tabindex', '-1');
     await user.click(rightArrow);
     expect(scrollBy).toHaveBeenCalledWith({ left: 240, behavior });
 
+    // Scrolled into the middle: both chevrons and both edge fades appear, with left chevron before strip.
     strip.scrollLeft = 200;
     fireEvent.scroll(strip);
     const leftArrow = screen.getByRole('button', { name: 'Scroll tabs left' });
     expect(leftArrow).toHaveClass('min-w-[44px]', 'min-h-[44px]');
+    expect(bar.firstElementChild).toBe(leftArrow);
+    expect(bar.lastElementChild).toBe(screen.getByRole('button', { name: 'Scroll tabs right' }));
+    expect(strip).toHaveAttribute('data-scroll-fade', 'both');
+    expect(strip).toHaveClass('tab-strip-fade-both');
+
     await user.click(leftArrow);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -240, behavior });
     changePreference(!reduced);
@@ -251,35 +279,66 @@ describe('TabPills — mobileCompact icon row', () => {
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 240, behavior: reduced ? 'smooth' : 'instant' });
     await user.click(screen.getByRole('button', { name: 'Scroll tabs left' }));
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -240, behavior: reduced ? 'smooth' : 'instant' });
+
+    // Scrolled to the trailing edge: left chevron + left fade stay, right chevron unmounts.
+    strip.scrollLeft = 500;
+    fireEvent.scroll(strip);
+    expect(screen.getByRole('button', { name: 'Scroll tabs left' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
+    expect(bar.querySelectorAll('button[aria-label^="Scroll tabs"]')).toHaveLength(1);
+    expect(strip).toHaveAttribute('data-scroll-fade', 'left');
+    expect(strip).toHaveClass('tab-strip-fade-left');
+
+    // Widening so everything fits clears both chevrons and edge fades.
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 800 });
+    act(() => { for (const cb of resize) cb(); });
+    expect(screen.queryByRole('button', { name: 'Scroll tabs left' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
+    expect(strip).toHaveAttribute('data-scroll-fade', 'none');
+    expect(strip).not.toHaveClass('tab-strip-fade-left', 'tab-strip-fade-right', 'tab-strip-fade-both');
     vi.unstubAllGlobals();
   });
 
-  it('falls back to the labelled <select> when any tab has no icon to show', () => {
-    const tabs = [...sampleTabs.slice(0, 2), { id: 'objects', label: 'Objects' }];
+  it('renders the labelled <select> only when callers explicitly opt into mobileSelect', () => {
+    const tabs = [
+      { id: 'plan', label: 'Series plan', count: 3 },
+      { id: 'ep1', label: '1. Pilot' },
+      { id: 'ep2', label: '2. Locked', disabled: true },
+    ];
+    const onChange = vi.fn();
     render(
       <TabPills
         variant="pills"
-        mobileCompact
+        mobileSelect
         mobileSelectId="ub-tab-select"
+        ariaLabel="Series and episodes"
         tabs={tabs}
-        activeTab="cast"
-        onChange={() => {}}
+        activeTab="plan"
+        onChange={onChange}
       />
     );
-    const select = screen.getByRole('combobox');
+    const select = screen.getByRole('combobox', { name: 'Series and episodes' });
     expect(select).toHaveAttribute('id', 'ub-tab-select');
-    expect(select.value).toBe('cast');
+    expect(select.value).toBe('plan');
+    expect(select).toHaveClass('min-h-[44px]');
     expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
-    // Count appears in option text when present
-    expect(within(select).getByRole('option', { name: /Cast \(3\)/i })).toBeInTheDocument();
-    expect(within(select).getByRole('option', { name: 'Objects' })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: /Series plan \(3\)/i })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: '1. Pilot' })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: '2. Locked' })).toBeDisabled();
+
+    fireEvent.change(select, { target: { value: 'ep2' } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(select, { target: { value: 'ep1' } });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('ep1');
   });
 
   it('mobile <select> falls back to aria-label when mobileSelectId is omitted', () => {
     render(
       <TabPills
         variant="pills"
-        mobileCompact
+        mobileSelect
         ariaLabel="Universe sections"
         tabs={[{ id: 'cast', label: 'Cast' }, { id: 'places', label: 'Places' }]}
         activeTab="cast"
@@ -524,7 +583,7 @@ describe('TabPills roving tabindex fallback', () => {
   });
 });
 
-describe('TabPills — automatic mobileCompact default', () => {
+describe('TabPills — fade-aware active-tab reveal and variant exclusions', () => {
   const fourIconTabs = [
     ...sampleTabs,
     { id: 'events', label: 'Events', icon: Users },
@@ -536,120 +595,76 @@ describe('TabPills — automatic mobileCompact default', () => {
     { id: 'd', label: 'Delta' },
   ];
 
-  it.each(['underline', 'pills'])('auto-compacts %s bars with 4 or more icon tabs into an icon row', (variant) => {
-    render(<TabPills variant={variant} tabs={fourIconTabs} activeTab="cast" onChange={() => {}} />);
-    expect(screen.queryByRole('combobox')).toBeNull();
-    const castBtn = screen.getByRole('tab', { name: /Cast/ });
-    const placesBtn = screen.getByRole('tab', { name: /Places/ });
-    expect(within(castBtn).getByText('Cast')).not.toHaveClass('max-sm:sr-only');
-    expect(within(placesBtn).getByText('Places')).toHaveClass('max-sm:sr-only');
-    expect(placesBtn).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
-  });
-
-  it('auto-compacts 4+ iconless tabs into a labelled select with a deterministic useId fallback', () => {
-    render(<TabPills ariaLabel="Stages" tabs={fourPlainTabs} activeTab="a" onChange={() => {}} />);
-    const select = screen.getByRole('combobox', { name: 'Stages' });
-    expect(select.id).toBeTruthy();
-    expect(select.id).toMatch(/-select$/);
-    expect(select).not.toHaveAttribute('aria-label');
-    const label = document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
-    expect(label).toBeTruthy();
-    expect(label).toHaveTextContent('Stages');
-    expect(select).toHaveClass('min-h-[44px]');
-  });
-
-  it('leaves bars below 4 tabs uncompacted until they overflow', () => {
+  it('reveals an overflowing active middle tab with horizontal breathing room away from both edge fades', () => {
+    setMotionPreference(true);
     const resize = [];
     vi.stubGlobal('ResizeObserver', class {
       constructor(cb) { resize.push(cb); }
       observe() {}
       disconnect() {}
     });
-    const { container } = render(<TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
-    const placesBtn = screen.getByRole('tab', { name: /Places/ });
-    expect(within(placesBtn).getByText('Places')).not.toHaveClass('max-sm:sr-only');
-
-    const strip = container.querySelector('[role="tablist"]');
+    const { rerender } = render(
+      <TabPills variant="pills" tabs={fourIconTabs} activeTab="cast" onChange={() => {}} />
+    );
+    const strip = screen.getByRole('tablist');
     Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 600 });
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
+    vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({ left: 0 });
+    const scrollBy = vi.spyOn(strip, 'scrollBy').mockImplementation(() => {});
     act(() => { for (const cb of resize) cb(); });
 
-    expect(within(placesBtn).getByText('Places')).toHaveClass('max-sm:sr-only');
-    expect(placesBtn).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
+    // Selecting a middle tab whose right edge sits inside the 48px right fade (290 > 300 - 48 = 252)
+    // scrolls by 38px so the fade and chevron never obscure its label.
+    const places = screen.getByRole('tab', { name: /Places/ });
+    vi.spyOn(places, 'getBoundingClientRect').mockReturnValue({ left: 210, right: 290 });
+    rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="places" onChange={() => {}} />);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 38, behavior: 'instant' });
+
+    // Selecting a middle tab whose left edge sits inside the 48px left fade (10 < 48) while scrolled
+    // scrolls left by -38px so the leading fade and chevron never obscure its label.
+    strip.scrollLeft = 120;
+    const objects = screen.getByRole('tab', { name: /Objects/ });
+    vi.spyOn(objects, 'getBoundingClientRect').mockReturnValue({ left: 10, right: 90 });
+    rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="objects" onChange={() => {}} />);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -38, behavior: 'instant' });
+
+    // Selecting the last tab scrolls flush to the trailing edge (no extra clearance needed once right fade clears).
+    const events = screen.getByRole('tab', { name: /Events/ });
+    vi.spyOn(events, 'getBoundingClientRect').mockReturnValue({ left: 260, right: 340 });
+    rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="events" onChange={() => {}} />);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 40, behavior: 'instant' });
     vi.unstubAllGlobals();
   });
 
-  it('excludes filter and dock variants from automatic compaction even with 4+ tabs', () => {
+  it.each(['underline', 'pills'])('keeps all labels visible on %s bars with 4+ icon or iconless tabs', (variant) => {
+    const { rerender } = render(<TabPills variant={variant} tabs={fourIconTabs} activeTab="cast" onChange={() => {}} />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    for (const label of ['Cast', 'Places', 'Objects', 'Events']) {
+      const tab = screen.getByRole('tab', { name: new RegExp(label) });
+      expect(within(tab).getByText(label)).not.toHaveClass('max-sm:sr-only');
+      expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
+    }
+
+    rerender(<TabPills variant={variant} ariaLabel="Stages" tabs={fourPlainTabs} activeTab="a" onChange={() => {}} />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    for (const label of ['Alpha', 'Beta', 'Gamma', 'Delta']) {
+      const tab = screen.getByRole('tab', { name: label });
+      expect(within(tab).getByText(label)).not.toHaveClass('max-sm:sr-only');
+    }
+  });
+
+  it('excludes filter and dock variants from scroll cues, edge fades, and mobileSelect', () => {
     const { rerender } = render(
-      <TabPills variant="filter" tabs={fourIconTabs} activeTab="cast" onChange={() => {}} ariaLabel="Filter" />,
+      <TabPills variant="filter" mobileSelect tabs={fourIconTabs} activeTab="cast" onChange={() => {}} ariaLabel="Filter" />,
     );
     expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Filter' })).not.toHaveAttribute('data-scroll-fade');
     expect(within(screen.getByRole('button', { name: /Places/ })).getByText('Places')).not.toHaveClass('max-sm:sr-only');
 
-    rerender(<TabPills variant="dock" tabs={fourPlainTabs} activeTab="a" onChange={() => {}} ariaLabel="Dock" />);
+    rerender(<TabPills variant="dock" mobileSelect tabs={fourPlainTabs} activeTab="a" onChange={() => {}} ariaLabel="Dock" />);
     expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByRole('tablist', { name: 'Dock' })).not.toHaveAttribute('data-scroll-fade');
     expect(screen.getAllByRole('tab')).toHaveLength(4);
-  });
-
-  it('honors explicit mobileCompact={false} override even with 4+ tabs', () => {
-    render(<TabPills mobileCompact={false} tabs={fourIconTabs} activeTab="cast" onChange={() => {}} />);
-    const placesBtn = screen.getByRole('tab', { name: /Places/ });
-    expect(within(placesBtn).getByText('Places')).not.toHaveClass('max-sm:sr-only');
-    expect(placesBtn).not.toHaveClass('max-sm:min-w-[44px]');
-  });
-
-  it('stays stably compacted after 3 overflowing icon tabs shrink to fit, and uncompacts when widened past the uncompressed width', () => {
-    const resize = [];
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(cb) { resize.push(cb); }
-      observe() {}
-      disconnect() {}
-    });
-    const { container } = render(<TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
-    const strip = container.querySelector('[role="tablist"]');
-    const placesLabel = within(screen.getByRole('tab', { name: /Places/ })).getByText('Places');
-
-    // Uncompressed strip overflows 300px container (scrollWidth 600 > 300) -> compacts to icon row
-    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 600 });
-    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
-    act(() => { for (const cb of resize) cb(); });
-    expect(placesLabel).toHaveClass('max-sm:sr-only');
-
-    // Compacted icon row now fits (scrollWidth 200 <= 300) -> chevrons disappear, compaction stays latched
-    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 200 });
-    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
-    act(() => { for (const cb of resize) cb(); });
-    expect(placesLabel).toHaveClass('max-sm:sr-only');
-    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
-
-    // Widening container past latched uncompressed width (640 >= 600) -> uncompacts cleanly
-    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 640 });
-    act(() => { for (const cb of resize) cb(); });
-    expect(placesLabel).not.toHaveClass('max-sm:sr-only');
-    vi.unstubAllGlobals();
-  });
-
-  it('preserves disabled semantics on mobile select options and blocks selecting disabled tabs', () => {
-    const onChange = vi.fn();
-    const tabsWithDisabled = [
-      { id: 'a', label: 'Alpha' },
-      { id: 'b', label: 'Beta', disabled: true },
-      { id: 'c', label: 'Gamma' },
-      { id: 'd', label: 'Delta' },
-    ];
-    render(<TabPills ariaLabel="Stages" tabs={tabsWithDisabled} activeTab="a" onChange={onChange} />);
-    const select = screen.getByRole('combobox', { name: 'Stages' });
-    const betaOption = within(select).getByRole('option', { name: 'Beta' });
-    const gammaOption = within(select).getByRole('option', { name: 'Gamma' });
-    expect(betaOption).toBeDisabled();
-    expect(gammaOption).not.toBeDisabled();
-
-    fireEvent.change(select, { target: { value: 'b' } });
-    expect(onChange).not.toHaveBeenCalled();
-
-    fireEvent.change(select, { target: { value: 'c' } });
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith('c');
   });
 });
 
