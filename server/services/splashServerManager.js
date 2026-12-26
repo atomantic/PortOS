@@ -137,7 +137,9 @@ export async function getSplashSlots() {
     ...presentSplashLocalModel(model),
     prepared: await isPreparedSplashLocalModel(splashRoot(), version, model),
   })));
+  const primary = await configuredSplashModel({ forStart: true });
   return {
+    primaryModel: primary, companionSupported: os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB,
     localModels: candidates,
     supported, installed: version === SPLASH_VERSION, prepared, operation: daemon.operation(),
     slots: await Promise.all(slots.map(async slot => {

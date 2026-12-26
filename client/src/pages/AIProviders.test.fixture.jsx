@@ -61,6 +61,7 @@ vi.mock('../services/apiCore.js', async importOriginal => {
 vi.mock('../services/apiLocalLlm.js', async (importOriginal) => ({
   ...await importOriginal(),
   getLocalPersistentMindSetup: vi.fn(async () => null),
+  getSplashSlots: vi.fn(async () => ({ supported: false, slots: [] })),
   // The Generation tab's context planner reads on mount; it has its own suite.
   getContextPlans: vi.fn(async () => ({ budgetBytes: null, plans: [] })),
 }));
