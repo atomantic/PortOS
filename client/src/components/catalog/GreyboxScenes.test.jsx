@@ -1,4 +1,5 @@
-import { act, render } from '@testing-library/react';
+import { createRef } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import GreyboxSceneViewer from './GreyboxSceneViewer.jsx';
 import WorldViewer from './WorldViewer.jsx';
@@ -78,5 +79,61 @@ it('places each set in the world and changes the sky between night and indoor no
   await act(async () => { view.rerender(<WorldViewer world={{ ...world, setting: 'indoor' }} places={places} clockMinutes={12 * 60} />); });
   handle.frame(2);
   expect(scene.background.getHexString()).not.toBe(night);
+  await act(async () => { view.unmount(); });
+});
+
+it('shows an error alert with Retry for non-GLB greybox render errors and preserves viewer ref after retry', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const viewerRef = createRef();
+  const brokenScene = {
+    ...SCENE,
+    // Extrude part missing outline throws during PartSurface geometry creation.
+    parts: [{ id: 'broken', type: 'extrude', height: 2, position: [0, 0, 0], rotationDegrees: [0, 0, 0] }],
+  };
+  let view;
+  await act(async () => {
+    view = render(<GreyboxSceneViewer ref={viewerRef} Model={() => null} scene={brokenScene} />);
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent(/3D scene could not be rendered/i);
+  const retryButton = screen.getByRole('button', { name: 'Retry' });
+  expect(retryButton).toBeInTheDocument();
+
+  // Fix the scene data and retry: the alert clears and the imperative ViewApi ref works again.
+  await act(async () => {
+    view.rerender(<GreyboxSceneViewer ref={viewerRef} Model={() => null} scene={SCENE} />);
+  });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(viewerRef.current?.getView()).toEqual({
+    position: [0, 8, 18],
+    target: [0, 0, 0],
+  });
+
+  // Also verify clicking Retry on the same scene reference clears the alert and retries mounting.
+  let shouldThrow = true;
+  const flakyPart = {
+    id: 'flaky',
+    type: 'extrude',
+    height: 2,
+    position: [0, 0, 0],
+    rotationDegrees: [0, 0, 0],
+    get outline() {
+      if (shouldThrow) throw new Error('procedural mesh failed');
+      return [[0, 0], [1, 0], [1, 1], [0, 1]];
+    },
+  };
+  const flakyScene = { ...SCENE, parts: [flakyPart] };
+  await act(async () => {
+    view.rerender(<GreyboxSceneViewer ref={viewerRef} Model={() => null} scene={flakyScene} />);
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent('procedural mesh failed');
+  shouldThrow = false;
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(viewerRef.current?.getView()).toEqual({
+    position: [0, 8, 18],
+    target: [0, 0, 0],
+  });
   await act(async () => { view.unmount(); });
 });

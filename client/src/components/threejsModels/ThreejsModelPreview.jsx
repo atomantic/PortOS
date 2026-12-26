@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { withProps } from '../../lib/three/assignProps.js';
 import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import { OrbitControls } from '../../lib/three/controls.jsx';
 import { Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
 import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
@@ -22,7 +23,6 @@ import {
 import { buildPartSelectionIndex, computeExplodeLayout, isReliefPart } from '../../lib/threejsExplode';
 import { summarizeThreejsArticulation } from '../../lib/threejsRig';
 import ThreejsClipTransport from './ThreejsClipTransport';
-import ErrorBoundary from '../ErrorBoundary';
 import {
   createRenderBudget,
   getEffectiveTier,
@@ -705,8 +705,8 @@ export default function ThreejsModelPreview({ spec, family = null, className = '
            could not load this page". `fallback={null}` degrades the scene (the
            shared boundary's documented in-scene mode) while `onError` hands the
            failure to this component, which owns the DOM chrome and swaps in the panel. */
-        <ErrorBoundary
-          fallback={null}
+        <WebGLCanvasGuard
+          errorFallback={null}
           onError={(error) => setFailure({ signature: modelSignature, error })}
         >
           <ThreeCanvas
@@ -740,7 +740,7 @@ export default function ThreejsModelPreview({ spec, family = null, className = '
               clipId={clip?.id || null}
             />
           </ThreeCanvas>
-        </ErrorBoundary>
+        </WebGLCanvasGuard>
       )}
       {!specError && (
         <div className="port-media-overlay absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px]">
