@@ -12,10 +12,19 @@ import { AVATAR_PRESETS, normalizeAvatarSpec } from './humanoidAvatarSpec.js';
 import { buildMhrHumanoidGlb } from './mhrHumanoidGlb.js';
 import { mapSpecToMhrControls } from './mhrEvaluator.js';
 
-function parseGlbJson(bytes) {
+function parseGlb(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const jsonLength = view.getUint32(12, true);
-  return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)).trimEnd());
+  const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)).trimEnd());
+  const bin = bytes.subarray(20 + jsonLength + 8);
+  return { doc, bin };
+}
+
+function readVec3Accessor(doc, bin, accessorIndex) {
+  const acc = doc.accessors[accessorIndex];
+  const bv = doc.bufferViews[acc.bufferView];
+  const offset = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+  return new Float32Array(bin.buffer, bin.byteOffset + offset, acc.count * 3);
 }
 
 /**
@@ -179,7 +188,7 @@ describe('avatarBackendRegistry & mhrHumanoidGlb', () => {
     expect(result.license).toContain('Apache-2.0');
     expect(inspectVoiceRigGlb(result.glb).morphCount).toBe(19);
 
-    const doc = parseGlbJson(result.glb);
+    const { doc, bin } = parseGlb(result.glb);
     const boneNames = doc.skins[0].joints.map((idx) => doc.nodes[idx].name);
     const mapping = reduceBoneMapping({
       sourceBones: boneNames,
@@ -188,6 +197,46 @@ describe('avatarBackendRegistry & mhrHumanoidGlb', () => {
     });
     expect(mapping.ok).toBe(true);
     expect(mapping.mappings).toHaveLength(17);
+
+    // MhrEyes uses inverse-radius normals on non-spherical iris ellipsoids (rx === ry > rz)
+    const eyesMesh = doc.meshes.find((m) => m.name === 'MhrEyes');
+    expect(eyesMesh).toBeDefined();
+    const eyePrim = eyesMesh.primitives[0];
+    const eyePos = readVec3Accessor(doc, bin, eyePrim.attributes.POSITION);
+    const eyeNorm = readVec3Accessor(doc, bin, eyePrim.attributes.NORMAL);
+    const eyeVerts = eyePos.length / 6; // two eyes, (segU + 1) * (segV + 1) = 13 * 9 = 117 each
+    expect(eyeVerts).toBe(117);
+    let minX = Infinity; let maxX = -Infinity;
+    let minY = Infinity; let maxY = -Infinity;
+    let minZ = Infinity; let maxZ = -Infinity;
+    for (let i = 0; i < eyeVerts; i++) {
+      const x = eyePos[i * 3];
+      const y = eyePos[i * 3 + 1];
+      const z = eyePos[i * 3 + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const rx = (maxX - minX) * 0.5;
+    const ry = (maxY - minY) * 0.5;
+    const rz = (maxZ - minZ) * 0.5;
+    let maxInvRadiusError = 0;
+    for (let i = 0; i < eyeVerts; i++) {
+      const ux = (eyePos[i * 3] - cx) / rx;
+      const uy = (eyePos[i * 3 + 1] - cy) / ry;
+      const uz = (eyePos[i * 3 + 2] - cz) / rz;
+      const invLen = Math.hypot(ux / rx, uy / ry, uz / rz) || 1;
+      maxInvRadiusError = Math.max(
+        maxInvRadiusError,
+        Math.abs(eyeNorm[i * 3] - (ux / rx) / invLen),
+        Math.abs(eyeNorm[i * 3 + 1] - (uy / ry) / invLen),
+        Math.abs(eyeNorm[i * 3 + 2] - (uz / rz) / invLen),
+      );
+    }
+    expect(maxInvRadiusError).toBeLessThan(1e-5);
   });
 
   it('rejects unavailable metahuman and makehuman backends with 501', async () => {
