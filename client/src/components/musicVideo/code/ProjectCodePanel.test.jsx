@@ -34,6 +34,15 @@ describe('the code of a project', () => {
     expect(fall).toHaveTextContent('1 file · 4 B · Shot 1, Shot 2');
   });
 
+  it('wraps the long lines of notes and keeps each line of code on one line', async () => {
+    api.files = [...api.files, { path: 'NOTES.md', bytes: 4, revision: '1' }];
+    render(<ProjectCodePanel project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^NOTES\.md/ }));
+    expect(await screen.findByRole('textbox', { name: 'NOTES.md' })).toHaveAttribute('wrap', 'soft');
+    fireEvent.click(screen.getByRole('button', { name: /^ink\.py/ }));
+    expect(await screen.findByRole('textbox', { name: 'engine/ink.py' })).toHaveAttribute('wrap', 'off');
+  });
+
   it('deletes a file or a folder only after a question that names the shots using it', async () => {
     render(<ProjectCodePanel project={project} />);
     fireEvent.click(await screen.findByRole('button', { name: /^ink\.py/ }));
