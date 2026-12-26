@@ -44,6 +44,8 @@ import { EventEmitter } from 'node:events';
 //     waiting production run continues once it settles.
 //   'dev-artifact' -> { projectId, artifactId, project }
 //     A development artifact was added, versioned, noted, reviewed or deleted.
+//   'shot-code' -> { projectId }
+//     A file in the project's code folder was written, uploaded or deleted through PortOS (shotCodeStore.js).
 //   'publish-draft' -> { projectId, draftId, target, state }
 //     A publish draft's tab was filled ('open'), closed ('closed') or discarded.
 //     'posted' adds `url` and `project`. 'queued' / 'filling' carry no draftId,

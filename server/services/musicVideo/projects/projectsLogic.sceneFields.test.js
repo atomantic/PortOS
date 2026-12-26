@@ -31,6 +31,7 @@ export function fullShot(overrides = {}) {
     imageTreatments: [{ imageId: 'photo-example.png', type: 'quartz', date: '1985-07-14', format: 'ymd', position: 'bottom-right', color: '#ff8528', size: 0.045, opacity: 0.88, intensity: 0.6 }],
     photoSequence: { enabled: true, imageIds: ['photo-example.png'], intervalFrames: 6, rate: 'frames' },
     cardText: 'Card', codeOverlay: true, codeClip: true, cardColor: '#112233',
+    code: { files: ['scenes/example/shot.py'], run: 'python shot.py', note: null },
     textZone: 'upper-left', lyricRole: 'hook', lyricSize: 'large',
     preMusic: { durationSec: 3.5, clipVolume: 0.8, layers: [{ effect: 'play-button', atSec: 3, durationSec: null, volume: 1 }] },
     clipSound: { volume: 1.2, musicLevel: 0.4 },

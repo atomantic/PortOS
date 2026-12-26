@@ -35,6 +35,7 @@ import { carriedMediaRefs, devFilePath, musicVideoSoundTrackIds, rebindSong, reh
 import { normalizeAudioLayers } from './audioLayers.js';
 import { normalizeSoundBed } from './soundBed.js';
 import { resolveDevArtifactFile } from './devArtifactStore.js';
+import { shotCodeDir, walkShotCode } from './shotCodeStore.js';
 import { validateMusicVideoBundle } from './bundleManifest.js';
 import { documentFileSizes, pruneDocumentAliases, remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
 import { assertInsideWithoutSymlinks } from '../film/workspace.js';
@@ -103,6 +104,9 @@ function planDevFiles(project) {
   }
   return { project: { ...project, devArtifacts: rehomeDevArtifacts(project.devArtifacts, project.id) }, devSources };
 }
+
+/** Every folder on the way to the files, for a workspace that lists them. */
+const foldersOf = files => [...new Set(files.flatMap(({ path }) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))))];
 
 const regularFile = async (path, label) => {
   const info = await lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -190,21 +194,26 @@ async function planMusicVideoExport(id, { missingStatus } = {}) {
     assets.set(key, { area: ref.area, filename: ref.filename, sha256: ref.expectedSha ?? standIn(key), size: ref.expectedSize ?? info.size });
   }
   const packed = [...assets.values()].map(({ area, filename, size }) => ({ path: join(PATHS[area], filename), size }));
-  const devFiles = [];
-  for (const file of devSources) {
-    await assertInsideWithoutSymlinks(PATHS.data, file.source);
-    const { size } = await regularFile(file.source, file.path);
-    devFiles.push({ path: file.path, sha256: standIn(file.path), size });
-    packed.push({ path: file.source, size });
-  }
+  const planFiles = async (sources, folder) => {
+    const files = [];
+    for (const file of sources) {
+      await assertInsideWithoutSymlinks(PATHS.data, file.source);
+      const { size } = await regularFile(file.source, file.path);
+      files.push({ path: file.path, sha256: standIn(`${folder}/${file.path}`), size });
+      packed.push({ path: file.source, size });
+    }
+    return files;
+  };
+  const codeSources = (await walkShotCode(id)).map(({ path, absolute, revision }) => ({ path, source: absolute, revision }));
+  const devFiles = await planFiles(devSources, 'dev'), codeFiles = await planFiles(codeSources, 'code');
   if (hasDocumentVersions(project)) packed.push(...await documentFileSizes(project));
-  const version = omitted.length || soundTracks.length || devFiles.length || project.soundBed || project.audioLayers?.length || project.vocalStemFilename || project.excerpts?.length
+  const version = codeFiles.length ? 4 : omitted.length || soundTracks.length || devFiles.length || project.soundBed || project.audioLayers?.length || project.vocalStemFilename || project.excerpts?.length
     || project.devArtifacts?.length || project.publishKit ? 3 : hasDocumentVersions(project) ? 2 : 1;
   const manifest = { format: 'portos.music-video.bundle', version,
-    ...(version === 3 ? { omitted, ...(soundTracks.length ? { soundTracks } : {}), ...(devFiles.length ? { devFiles } : {}) } : {}),
+    ...(version >= 3 ? { omitted, ...(soundTracks.length ? { soundTracks } : {}), ...(devFiles.length ? { devFiles } : {}), ...(codeFiles.length ? { codeFiles } : {}) } : {}),
     project: JSON.parse(JSON.stringify(project)), collection, catalog, history, audio, assets: [...assets.values()] };
   catalogMediaPlan(catalog, validateMusicVideoBundle(manifest, { structureOnly: true }).assets, { preserveIdentity: true });
-  return { source, project, omitted, manifest, references, devSources, packed, collection, catalog, history };
+  return { source, project, omitted, manifest, references, devSources, codeSources, packed, collection, catalog, history };
 }
 
 /** The bytes the ZIP will hold. It stores identical files once, so files of the same size are compared by digest. */
@@ -244,20 +253,25 @@ export async function streamMusicVideoBundle(id, res, { signal, omitLocations } 
       const asset = { area: ref.area, filename: ref.filename, sha256: staged.sha256, size: staged.size, ...(provenance === undefined ? {} : { provenance }) };
       assets.push(asset); byName.set(key, { asset, source: staged.source }); contents.set(staged.sha256, staged.path);
     }
-    const devFiles = [];
-    for (const file of plan.devSources) {
-      const staged = await snapshot(file.source);
-      devFiles.push({ path: file.path, sha256: staged.sha256, size: staged.size });
-      contents.set(staged.sha256, staged.path);
-    }
+    const stageFiles = async (sources) => {
+      const files = [];
+      for (const file of sources) {
+        const staged = await snapshot(file.source);
+        files.push({ path: file.path, sha256: staged.sha256, size: staged.size });
+        contents.set(staged.sha256, staged.path);
+      }
+      return files;
+    };
+    const devFiles = await stageFiles(plan.devSources), codeFiles = await stageFiles(plan.codeSources);
     const docSnapshot = hasDocumentVersions(project) ? await snapshotDocuments(project, snapshot, { signal }) : null;
     if (docSnapshot) for (const [digest, path] of docSnapshot.contents) contents.set(digest, path);
     const { bundleImport } = plan.manifest.project;
     const packedProject = { ...plan.manifest.project,
       ...(bundleImport?.media ? { bundleImport: { ...bundleImport, media: restampRetainedMedia(bundleImport.media, assets) } } : {}) };
-    const manifest = { ...plan.manifest, project: packedProject, assets, ...(devFiles.length ? { devFiles } : {}), ...(docSnapshot ? { documents: docSnapshot.documents } : {}) };
+    const manifest = { ...plan.manifest, project: packedProject, assets, ...(devFiles.length ? { devFiles } : {}), ...(codeFiles.length ? { codeFiles } : {}), ...(docSnapshot ? { documents: docSnapshot.documents } : {}) };
     validateMusicVideoBundle(manifest);
     if (!isDeepStrictEqual(await requireSource(id), source)) throw conflict('Music Video changed during export');
+    if (!isDeepStrictEqual((await walkShotCode(id)).map(file => file.revision), plan.codeSources.map(file => file.revision))) throw conflict('Music Video code changed during export');
     const afterCatalog = await exportSliceForRef('music-video', id);
     if (!isDeepStrictEqual(afterCatalog.ingredients, catalog.ingredients)) throw conflict('Music Video Catalog changed during export');
     const afterCollection = await getCollection(musicVideoCollectionId(id)).catch(error => { if (error.code === ERR_NOT_FOUND) return null; throw error; });
@@ -340,7 +354,7 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
   return stageStoredBundle(path, { label: 'Music Video', signal, parseManifest: validateMusicVideoBundle, digestsOf: plan => plan.digests,
     validateBeforeExtract: plan => ({ ...plan, mediaBySource: catalogMediaPlan(plan.catalog, plan.assets, { preserveIdentity: true }) }) }, async (plan, { archiveHash, sources }) => {
     const { project, collection, catalog, history, audio, refs, assets, items, mediaBySource } = plan;
-    const documents = plan.manifest.documents || [], soundTracks = plan.manifest.soundTracks || [], { devFiles } = plan.carried;
+    const documents = plan.manifest.documents || [], soundTracks = plan.manifest.soundTracks || [], { devFiles, codeFiles } = plan.carried;
     const documentManifests = documents.length ? await validateGeneratedIndexes(project, documents, sources) : [];
     const instance = await getInstanceId();
     if (!instance || instance === UNKNOWN_INSTANCE_ID) throw conflict('Installation identity is unavailable');
@@ -367,6 +381,7 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       for (const doc of documents) await publishWorkspace(join(PATHS.data, ...documentMap.get(doc.directory).split('/')), { exists: true, directories: doc.directories, files: doc.files }, sources, { conflict });
       if (devFiles.length) await publishWorkspace(join(PATHS.data, 'music-video', id, 'dev'),
         { exists: true, directories: [...new Set(devFiles.map(file => file.path.split('/')[0]))], files: devFiles }, sources, { conflict });
+      if (codeFiles.length) await publishWorkspace(shotCodeDir(id), { exists: true, directories: foldersOf(codeFiles), files: codeFiles }, sources, { conflict });
       const sound = await restoreSoundTracks(soundTracks, { stableId, published, client, timestamp });
       createdTracks = sound.created;
       const linked = await linkFilmBundleCatalog(id, items, { refKind: 'music-video', mediaBySource, client });

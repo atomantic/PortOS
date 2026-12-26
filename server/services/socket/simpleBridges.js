@@ -111,6 +111,8 @@ export const SIMPLE_BRIDGES = [
   // The Cast & Sets check-in advancing, and a development artifact changing.
   { emitter: musicVideoEvents, event: 'cast-and-sets', channel: 'music-video:cast-and-sets', payload: openProjectFrame },
   { emitter: musicVideoEvents, event: 'dev-artifact', channel: 'music-video:dev-artifact', payload: openProjectFrame },
+  // A code file behind the shots was written, uploaded or deleted.
+  { emitter: musicVideoEvents, event: 'shot-code', channel: 'music-video:shot-code' },
   // A publish draft's tab was filled, closed by hand, or discarded.
   { emitter: musicVideoEvents, event: 'publish-draft', channel: 'music-video:publish-draft' },
   // A Making-Of X thread draft was queued, filled, closed, discarded, or posted.

@@ -10,6 +10,7 @@
  */
 
 import { CLIP_SOUND_FADE_RANGE, CLIP_SOUND_MUSIC_RANGE, CLIP_SOUND_VOLUME_RANGE } from './musicVideoClipSound.js';
+import { SHOT_CODE_LIMITS, isShotCodeRef } from './musicVideoShotCode.js';
 import { SHOT_SHEET_CHARACTERS_MAX, SHOT_SHEET_TEXT_FIELDS } from './musicVideoShotSheet.js';
 import { MUSIC_VIDEO_GRADE_PRESETS, MUSIC_VIDEO_GRADE_MAX_GRAIN } from './musicVideoGrade.js';
 import { shotFinishingFields, shotGlitchSchema } from '../film/shotEffectsValidation.js';
@@ -637,6 +638,13 @@ const sceneLayerFields = {
   codeOverlay: z.boolean().optional(),
   // Footage whose clip was rendered from code (an uploaded code render): the board labels it Code.
   codeClip: z.boolean().optional(),
+  // The project's code files that draw this shot, how to run them and a note (musicVideoShotCode.js).
+  // A field left out of a patch keeps its value; null clears it.
+  code: z.object({
+    files: z.array(z.string().refine(isShotCodeRef, 'must be a relative file path, or a folder path ending in /')).max(SHOT_CODE_LIMITS.refs).nullable().optional(),
+    run: z.string().max(SHOT_CODE_LIMITS.runChars).nullable().optional(),
+    note: z.string().max(SHOT_CODE_LIMITS.noteChars).nullable().optional(),
+  }).strict().nullable().optional(),
   cardColor: z.string().regex(/^#[0-9a-f]{6}$/i, 'card color is #rrggbb').nullable().optional(),
   // The shot plays before the song, in the cold open (lib/musicVideo/musicVideoColdOpen.js), with
   // its own length and sound: the clip's audio and/or sound layers. null returns it to the song.

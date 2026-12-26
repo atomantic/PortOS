@@ -7,6 +7,7 @@ import useListResource from '../../../hooks/useListResource.js';
 import BlenderModelsPanel from './BlenderModelsPanel.jsx';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { BLENDER_SOURCE_PATH as SOURCE_PATH, BLENDER_TEXT_EXTENSIONS as TEXT_EXTENSIONS } from '../../../lib/musicVideoBlender.js';
+import { newlineWithIndent } from '../../../lib/codeIndent.js';
 import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from './blenderStyles.js';
 
@@ -132,14 +133,10 @@ export default function BlenderFilesTab({ blender, copy = FILM_COPY }) {
     }
     if (event.key !== 'Enter' || !path?.toLowerCase().endsWith('.py') || event.nativeEvent.isComposing) return;
     const editor = event.currentTarget;
-    const { selectionStart, selectionEnd } = editor;
-    const before = value.slice(0, selectionStart);
-    const line = before.slice(before.lastIndexOf('\n') + 1);
-    const indent = line.match(/^[ \t]*/)[0];
-    const insertion = '\n' + indent + (line.trimEnd().endsWith(':') ? '    ' : '');
+    const { text, caret } = newlineWithIndent(value, editor.selectionStart, editor.selectionEnd, { python: true });
     event.preventDefault();
-    edit(before + insertion + value.slice(selectionEnd));
-    requestAnimationFrame(() => editor.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
+    edit(text);
+    requestAnimationFrame(() => editor.setSelectionRange(caret, caret));
   };
   const remove = async () => {
     setConfirmingDelete(false);

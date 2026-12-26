@@ -25,7 +25,8 @@ export function assertSupportedMusicVideoBundle(project) {
   const composition = project.composition || {};
   if (composition.mode === 'eidoverse' || composition.eidoverseScene) throw fail('This Music Video is built on an Eidoverse scene, which a project bundle cannot carry yet');
   if (composition.mode === 'blender' || project.blender) throw fail('This Music Video is a Blender film, which a project bundle cannot carry yet');
-  if (project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) throw fail('This Music Video has code shots, which a project bundle cannot carry yet');
+  // A clip rendered from code is footage here: the clip is in the media and its code in the code files.
+  if (project.scenes.some(scene => scene?.visualLayer === 'code')) throw fail('This Music Video has code shots, which a project bundle cannot carry yet');
   if (!['concat', 'composed', 'code', 'document'].includes(composition.mode || 'concat')) throw fail('This Music Video uses a render mode that a project bundle cannot carry yet');
   if (composition.codeVideo) {
     const code = composition.codeVideo;

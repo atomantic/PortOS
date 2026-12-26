@@ -4,6 +4,7 @@ import { assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideo
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { musicVideoSceneCreateSchema, musicVideoSceneUpdateSchema } from '../../lib/musicVideo/musicVideoValidation.js';
+import { joinShotCode, normalizeShotCode } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { isPerformanceScene, planShotSplit, shotSplitLimit } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { absorbSceneTakes, adoptReturnedClip, ensureSceneTakes, keepCodeClipWithItsClip, TAKE_SLOT } from './takes.js';
 import { normalizeFilmLook } from '../../lib/film/filmLook.js';
@@ -72,6 +73,7 @@ function buildScene(input, { order }) {
     cardText: input.cardText ?? null,
     ...(input.codeOverlay ? { codeOverlay: true } : {}),
     ...(input.codeClip ? { codeClip: true } : {}),
+    ...(normalizeShotCode(input.code) ? { code: normalizeShotCode(input.code) } : {}),
     ...(input.frameFit ? { frameFit: input.frameFit } : {}),
     ...(input.speedFps ? { speedFps: input.speedFps } : {}),
     ...(input.offsetFrames ? { offsetFrames: input.offsetFrames } : {}),
@@ -404,7 +406,8 @@ export function applySceneUpdate(project, sceneId, patch) {
   const looked = 'filmLook' in planned ? { ...planned, filmLook: planned.filmLook ? normalizeFilmLook(planned.filmLook) : null } : planned;
   const finished = 'templateEffects' in looked ? { ...looked, templateEffects: normalizeTemplateEffects(looked.templateEffects) } : looked;
   const premused = 'preMusic' in finished ? { ...finished, preMusic: normalizePreMusic(finished.preMusic) } : finished;
-  const data = 'clipSound' in premused ? { ...premused, clipSound: normalizeClipSound(premused.clipSound) } : premused;
+  const sounded = 'clipSound' in premused ? { ...premused, clipSound: normalizeClipSound(premused.clipSound) } : premused;
+  const data = 'code' in sounded ? { ...sounded, code: normalizeShotCode(sounded.code && { ...scenes[idx].code, ...sounded.code }) } : sounded;
   const patched = 'codeClip' in data ? { ...scenes[idx], ...data } : keepCodeClipWithItsClip(scenes[idx], { ...scenes[idx], ...data });
   const kept = keepAnchorOnItsWord(scenes[idx], patched, project.lyricCues);
   // A shot turning into a still takes the nearest move to its planned camera (#10589) unless
@@ -950,6 +953,7 @@ function joinScenes(project, idx, { keep, backend }) {
   const merged = withoutSlot({
     ...(timedSec(startSec) && timedSec(endSec) ? withGlitches(cut, [first, second].flatMap((scene) => glitchesWithin(scene, startSec, endSec))) : cut), startSec, endSec, lyricText, takes,
     ...(isPerformanceScene(kept) ? { videoHistoryId: null } : {}),
+    ...(removed.code ? { code: joinShotCode(first.code, second.code) } : {}),
   }, ['lyricAnchor']);
   // The joined shot starts where the first did, so it is cut on the first one's word, if any.
   if (first.lyricAnchor) merged.lyricAnchor = first.lyricAnchor;

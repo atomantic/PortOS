@@ -264,9 +264,10 @@ it.each([
   expect(state.reasons).toContain('Shot timing or composition layer changed');
 });
 
-it('does not read fields no render consumer reads (videoSettings, shot colorMatch)', () => {
+it('does not read fields no render consumer reads (videoSettings, shot colorMatch, the code behind a shot)', () => {
   expect(renderState((p) => { p.videoSettings = { aspect: '9:16' }; }).status).toBe('current');
   expect(renderState((p) => { p.scenes[0].colorMatch = { enabled: true }; }).status).toBe('current');
+  expect(renderState((p) => { p.scenes[0].code = { files: ['scenes/s0/'], run: 'python shot.py', note: null }; }).status).toBe('current');
 });
 
 it('keeps evidence captured before the change current on an untouched project', () => {

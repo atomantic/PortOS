@@ -73,6 +73,7 @@ import deliveryRoutes from '../musicVideoDelivery.js';
 import publishRoutes from '../musicVideoPublish.js';
 import runRoutes from '../musicVideoRuns.js';
 import devArtifactRoutes from '../musicVideoDevArtifacts.js';
+import shotCodeRoutes from '../musicVideoShotCode.js';
 import castAndSetsRoutes from '../musicVideoCastAndSets.js';
 
 const router = Router();
@@ -308,6 +309,7 @@ router.use('/', deliveryRoutes);
 router.use('/', publishRoutes);
 router.use('/', runRoutes);
 router.use('/', devArtifactRoutes);
+router.use('/', shotCodeRoutes);
 router.use('/', castAndSetsRoutes);
 
 export default router;

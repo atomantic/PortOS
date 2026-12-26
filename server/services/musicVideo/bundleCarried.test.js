@@ -11,6 +11,7 @@ const manifest = (project, extra = {}) => ({ version: 3, devFiles: [{ path: 'mvd
 describe('carried Music Video bundle entries', () => {
   it('accepts the form the exporter writes', () => {
     expect(validateCarried(manifest({})).media).toEqual([]);
+    expect(validateCarried(manifest({}, { version: 4, codeFiles: [{ path: 'scenes/s1/shot.py' }] })).codeFiles).toEqual([{ path: 'scenes/s1/shot.py' }]);
   });
 
   it.each([
@@ -21,6 +22,9 @@ describe('carried Music Video bundle entries', () => {
     ['a sound bed with no packaged track', manifest({ soundBed: { trackId: 'track-a', volume: 0.3 } })],
     ['a forged audio layer', manifest({ audioLayers: [{ id: 'l1', filename: '../secret.wav' }] })],
     ['carried files in an older version', manifest({}, { version: 1 })],
+    ['code files in an older version', manifest({}, { codeFiles: [{ path: 'shot.py' }] })],
+    ['a version for code files without any', manifest({}, { version: 4 })],
+    ['two code files that are one on most machines', manifest({}, { version: 4, codeFiles: [{ path: 'Shot.py' }, { path: 'shot.py' }] })],
   ])('rejects %s', (_name, value) => {
     expect(() => validateCarried(value)).toThrow(/Music Video/);
   });

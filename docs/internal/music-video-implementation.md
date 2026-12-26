@@ -132,6 +132,23 @@ fresh browser after a lost context. A preview shows the reason and keeps running
 presents a decoded sRGB surface for preview and frame capture. The capture uses
 the actual preview composition, including active transitions, film look and text.
 
+## Code behind the shots
+
+`scene.code` is `{ files, run, note }`: relative paths into the project's code
+folder (`data/music-video/<id>/code/`), where a name ending in `/` means that
+folder. [The shared rules](../../server/lib/musicVideo/musicVideoShotCode.js)
+say which paths are allowed and which shots use a file;
+[the store](../../server/services/musicVideo/shotCodeStore.js) reads the folder
+itself, so an agent may also write files there directly, and refuses symbolic
+links. The [routes](../../server/routes/musicVideoShotCode.js) announce each
+change as `music-video:shot-code`. Nothing runs the code, and a change to it
+never makes a render out of date: a shot changes when its clip does.
+
+The field syncs with the project; the files stay on this machine. A new version
+copies them, except a footage adaptation. A project bundle with code files is
+version 4 and older installs refuse it, so one without them keeps its lower
+version.
+
 ## Authored section lenses
 
 New or regenerated Canvas documents and authored Three.js documents expose
