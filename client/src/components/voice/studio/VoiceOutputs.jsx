@@ -16,20 +16,6 @@ function SaveRow({ editor, profile }) {
   const canSave = Boolean(samples && !busy && take.name.trim() && outputs.length < MAX_SAMPLE_OUTPUTS);
   return <div className="space-y-2">
     <div className="flex flex-wrap items-end gap-2">
-      {!profile && (
-        <div className="min-w-0 flex-1 basis-36">
-          <label htmlFor="sample-library-voice" className="vs-label">Library voice name</label>
-          <input
-            id="sample-library-voice"
-            className="vs-field"
-            maxLength={160}
-            value={take.name}
-            disabled={Boolean(busy)}
-            placeholder="Name this voice…"
-            onChange={e => take.setName(e.target.value)}
-          />
-        </div>
-      )}
       <div className="min-w-0 flex-1 basis-32">
         <label htmlFor="sample-output" className="vs-label">Output name</label>
         <input id="sample-output" className="vs-field" maxLength={160} value={editor.label} disabled={Boolean(busy)}
@@ -47,7 +33,7 @@ function SaveRow({ editor, profile }) {
       <p className="text-xs text-port-text-muted">
         {take.name.trim()
           ? `First save creates “${take.name.trim()}” in your Voice Library along with its original recording and “${outputName}”.`
-          : 'Enter a voice name to save this recording and take to your library.'}
+          : 'Enter a Voice name in the Editor header to save this recording and take to your library.'}
       </p>
     ) : (
       <p className="text-xs text-port-text-muted">

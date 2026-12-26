@@ -1,4 +1,5 @@
-// Pure time-domain voice modulation, harmonic sub-octave, ensemble chorus, droid ring-mod, lo-fi bitcrush and room ambience.
+// Pure time-domain voice modulation: sub-octave, vibrato, chorus, ring-mod, tremolo, bitcrush and room ambience.
+//
 // Every stage preserves exact frame count so non-destructive take offsets and pace contracts stay invariant.
 
 import { SAMPLE_RATE } from '../../../server/lib/voice/sampleControls.js';
