@@ -32,7 +32,7 @@ const ALBA = {
 // A later install must never win a sync conflict with an earlier install's edits or tombstones.
 const SHIPPED_AT = '2026-12-25T00:00:00.000Z';
 const PORTRAIT = { kind: 'portrait', mediaKey: 'portos-alba-portrait-v1.webp' };
-const sample = (file) => join(PATHS.root, 'data.reference', 'catalog', 'alba', file);
+const sample = (file) => join(PATHS.root, 'data.reference', 'avatar', 'alba', file);
 
 const surfaceMap = (type, filename, mode, caption) => ({
   path: sample(filename),

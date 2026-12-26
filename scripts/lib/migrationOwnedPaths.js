@@ -60,7 +60,7 @@ export const MIGRATION_OWNED_PATHS = new Set([
 const REFERENCE_ONLY_PATHS = new Set([
   'prompts/shipped-hashes.json',
   // The catalog publishes the selected files directly to the image gallery.
-  'catalog/alba',
+  'avatar/alba',
 ]);
 
 /**
