@@ -66,13 +66,14 @@ export function joinShotCode(first, second) {
 export const resolveShotCode = (code, files) => (code?.files || [])
   .map((ref) => ({ ref, files: files.filter((file) => shotCodeRefCovers(ref, file.path)) }));
 
+/** The files a shot names, each once. */
+export const shotCodeFiles = (code, files) => files.filter((file) => (code?.files || []).some((ref) => shotCodeRefCovers(ref, file.path)));
+
 /** The ids of the shots that name each file, by path. A path that is absent is shared by all shots. */
 export function shotCodeUses(scenes, files) {
   const uses = new Map();
   for (const scene of scenes || []) {
-    for (const path of new Set(resolveShotCode(scene.code, files).flatMap((entry) => entry.files.map((file) => file.path)))) {
-      uses.set(path, [...(uses.get(path) || []), scene.sceneId]);
-    }
+    for (const { path } of shotCodeFiles(scene.code, files)) uses.set(path, [...(uses.get(path) || []), scene.sceneId]);
   }
   return uses;
 }

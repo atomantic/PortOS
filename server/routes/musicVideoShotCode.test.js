@@ -177,6 +177,19 @@ describe('the code of one shot', () => {
     expect(await codeOf(first.sceneId)).toBeNull();
   });
 
+  it('lists what one shot names, with how to run it, and answers 404 for a shot that is gone', async () => {
+    for (const path of ['scenes/s1/shot.py', 'scenes/s1/data.json', 'engine/ink.py']) await request(app).put(`${base}/file`).send({ path, content: 'x' });
+    const of = (sceneId) => request(app).get(`${base}?sceneId=${sceneId}`);
+    expect((await of(first.sceneId)).body).toEqual({ code: null, files: [] });
+    const code = { files: ['scenes/s1/shot.py', 'scenes/s1/', 'gone.py'], run: 'python shot.py', note: null };
+    await patch(first.sceneId, { code });
+    const { body } = await of(first.sceneId);
+    expect(body.code).toEqual(code);
+    expect(body.files.map((file) => file.path)).toEqual(['scenes/s1/data.json', 'scenes/s1/shot.py']);
+    expect((await of('mvs-gone')).status).toBe(404);
+    expect((await request(app).get(`${base}?shot=${first.sceneId}`)).status).toBe(400);
+  });
+
   it('refuses a path outside the folder', async () => {
     for (const files of [['../shot.py'], ['/shot.py'], ['.env'], ['/']]) expect((await patch(first.sceneId, { code: { files } })).status).toBe(400);
     expect((await patch(first.sceneId, { code: { command: 'rm' } })).status).toBe(400);

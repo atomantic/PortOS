@@ -9,10 +9,11 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
-import { SHOT_CODE_LIMITS } from '../lib/musicVideo/musicVideoShotCode.js';
+import { SHOT_CODE_LIMITS, shotCodeFiles } from '../lib/musicVideo/musicVideoShotCode.js';
 import {
   musicVideoShotCodeDeleteQuerySchema,
   musicVideoShotCodeFileQuerySchema,
+  musicVideoShotCodeListQuerySchema,
   musicVideoShotCodeUploadSchema,
   musicVideoShotCodeWriteSchema,
 } from '../lib/musicVideo/routeValidation/shotCode.js';
@@ -25,9 +26,15 @@ const upload = uploadSingle('file', { limits: { fileSize: SHOT_CODE_LIMITS.uploa
 const projectIdOf = async (req) => (await requireProject(req.params.id)).id;
 const announce = (projectId) => musicVideoEvents.emit('shot-code', { projectId });
 
+// Every file, or with `?sceneId=` one shot's `code` and the files it names.
 router.get('/:id/shot-code', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  res.json({ files: await listShotCode(await projectIdOf(req)) });
+  const { sceneId } = validateRequest(musicVideoShotCodeListQuerySchema, req.query);
+  const project = await requireProject(req.params.id);
+  const files = await listShotCode(project.id);
+  if (!sceneId) return res.json({ files });
+  const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
+  if (!scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
+  return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files) });
 }));
 
 router.get('/:id/shot-code/file', asyncHandler(async (req, res) => {

@@ -28,6 +28,7 @@ export function describeEdit(edit) {
   if (edit.type === 'remove-shot') return { label: `Remove shot ${edit.sceneId}` };
   if (edit.type === 'reorder-shots') return { label: `Reorder ${edit.sceneIds.length} shots`, text: edit.sceneIds.join(' → ') };
   if (edit.type === 'script-replace') return { label: 'Script edit', before: edit.find, text: edit.replace || '(cut)' };
+  if (edit.type === 'code-replace') return { label: `Change in ${edit.path}. The clip stays as it is until the shot is drawn again.`, before: edit.find, text: edit.replace || '(cut)', code: true };
   return null;
 }
 
@@ -46,20 +47,20 @@ function Finding({ finding, canAct, selected, onSelect, onDecide, busy }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <Pill size="xs" tone={SEVERITY_TONE[finding.severity]}>{finding.severity}</Pill>
             <Pill size="xs" tone="context">{finding.area}</Pill>
-            {finding.where && <span className="text-[11px] text-gray-500">{finding.where}</span>}
+            {finding.where && <span className="min-w-0 break-all text-[11px] text-port-text-muted">{finding.where}</span>}
             {!open && <Pill size="xs" tone={finding.status === 'applied' ? 'success' : 'note'}>{FINDING_STATUS[finding.status]}</Pill>}
           </div>
-          <p className="mt-1 text-sm font-medium text-gray-100">{finding.title}</p>
-          {finding.detail && <p className="mt-0.5 text-xs text-gray-400">{finding.detail}</p>}
-          <p className="mt-1 text-xs text-gray-200"><span className="text-gray-500">Do: </span>{finding.recommendation}</p>
+          <p className="mt-1 text-sm font-medium text-port-text">{finding.title}</p>
+          {finding.detail && <p className="mt-0.5 text-xs text-port-text-muted">{finding.detail}</p>}
+          <p className="mt-1 text-xs text-port-text"><span className="text-port-text-muted">Do: </span>{finding.recommendation}</p>
           {edit && (
             <div className="mt-1.5 rounded bg-port-bg p-1.5 text-xs">
-              <p className="text-gray-500">{edit.label}</p>
-              {edit.before && <p className="whitespace-pre-wrap text-port-error/80 line-through">{edit.before}</p>}
-              {edit.text && <p className="whitespace-pre-wrap text-gray-200">{edit.text}</p>}
+              <p className="break-words text-port-text-muted">{edit.label}</p>
+              {edit.before && <p className={`whitespace-pre-wrap break-words text-port-error/80 line-through ${edit.code ? 'mt-1 font-mono text-[11px]' : ''}`}>{edit.before}</p>}
+              {edit.text && <p className={`whitespace-pre-wrap break-words text-port-text ${edit.code ? 'mt-1 font-mono text-[11px]' : ''}`}>{edit.text}</p>}
             </div>
           )}
-          {finding.resolution && <p className="mt-1 text-xs italic text-gray-500">{finding.resolution}</p>}
+          {finding.resolution && <p className="mt-1 text-xs italic text-port-text-muted">{finding.resolution}</p>}
           {canAct && (open || finding.status === 'dismissed') && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {open && edit && (
@@ -82,8 +83,9 @@ function Finding({ finding, canAct, selected, onSelect, onDecide, busy }) {
 /**
  * `onDecide(review, findingId, decision)`, `onApply(review, findingIds)` and
  * `onCancel(review)` return promises; the card disables its controls meanwhile.
+ * `about` names what a run looked at when that was less than the whole project.
  */
-export default function ProjectReviewCard({ review, onDecide, onApply, onCancel }) {
+export default function ProjectReviewCard({ review, about = null, onDecide, onApply, onCancel }) {
   const [selected, setSelected] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const status = STATUS[review.status] || STATUS.queued;
@@ -102,19 +104,20 @@ export default function ProjectReviewCard({ review, onDecide, onApply, onCancel 
   return (
     <article className="rounded-lg border border-port-border bg-port-card p-3" aria-label={`${review.mode === 'review' ? 'Review' : 'Agent pass'} ${formatDateTime(review.createdAt)}`}>
       <header className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-gray-100">{review.mode === 'review' ? 'Review' : review.sourceReviewId ? 'Agent edits' : 'Agent pass'}</span>
+        <span className="text-sm font-medium text-port-text">{review.mode === 'review' ? 'Review' : review.sourceReviewId ? 'Agent edits' : 'Agent pass'}</span>
         <Pill size="xs" tone={status.tone}>{status.label}</Pill>
-        <span className="text-[11px] text-gray-500">{formatDateTime(review.createdAt)}</span>
-        <span className="min-w-0 truncate text-[11px] text-gray-500">{[review.providerId, review.model, review.effort].filter(Boolean).join(' · ')}</span>
+        <span className="text-[11px] text-port-text-muted">{formatDateTime(review.createdAt)}</span>
+        <span className="min-w-0 truncate text-[11px] text-port-text-muted">{[review.providerId, review.model, review.effort].filter(Boolean).join(' · ')}</span>
         <span className="ml-auto flex items-center gap-2">
           {review.taskId && live && <Link className="text-xs text-port-accent hover:underline" to="/cos/agents">Watch agent</Link>}
           {live && <button type="button" className="text-xs text-port-error hover:underline" disabled={busy} onClick={() => run(() => onCancel(review))}>{review.status === 'stopping' ? 'Check again' : 'Cancel'}</button>}
         </span>
       </header>
-      {review.note && <p className="mt-1 text-xs text-gray-500">Focus: {review.note}</p>}
-      {live && <p className="mt-2 text-xs text-gray-400" role="status">{review.status === 'queued' ? 'Waiting for a Chief of Staff slot…' : review.status === 'stopping' ? 'Stopping the agent. Its findings stay with it until it has ended.' : review.mode === 'review' ? 'The agent is reviewing the project…' : 'The agent is working on the project…'}</p>}
+      {about && <p className="mt-1 break-words text-xs text-port-text">{about}</p>}
+      {review.note && <p className="mt-1 text-xs text-port-text-muted">Focus: {review.note}</p>}
+      {live && <p className="mt-2 text-xs text-port-text-muted" role="status">{review.status === 'queued' ? 'Waiting for a Chief of Staff slot…' : review.status === 'stopping' ? 'Stopping the agent. Its findings stay with it until it has ended.' : review.mode === 'review' ? 'The agent is reviewing the project…' : 'The agent is working on the project…'}</p>}
       {review.error && <p className="mt-2 text-xs text-port-error" role="status">{review.error}</p>}
-      {review.summary && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-200">{review.summary}</p>}
+      {review.summary && <p className="mt-2 whitespace-pre-wrap text-sm text-port-text">{review.summary}</p>}
       {review.findings.length > 0 && (
         <ul className="mt-2 space-y-2">
           {review.findings.map((finding) => (
@@ -136,9 +139,9 @@ export default function ProjectReviewCard({ review, onDecide, onApply, onCancel 
         </div>
       )}
       {review.changes.length > 0 && (
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-gray-300">
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-port-text-muted">
           {review.changes.map((change, index) => (
-            <li key={index}><span className="text-gray-100">{change.title}</span>{change.detail ? ` — ${change.detail}` : ''}</li>
+            <li key={index}><span className="text-port-text">{change.title}</span>{change.detail ? ` — ${change.detail}` : ''}</li>
           ))}
         </ul>
       )}
@@ -156,11 +159,11 @@ export default function ProjectReviewCard({ review, onDecide, onApply, onCancel 
       )}
       {review.prompt && (
         <details className="mt-2 text-xs">
-          <summary className="cursor-pointer text-gray-500">Sent prompt</summary>
+          <summary className="cursor-pointer text-port-text-muted">Sent prompt</summary>
           <button type="button" className="mt-1 inline-flex items-center gap-1 text-port-accent hover:underline" onClick={() => copyToClipboard(review.prompt, 'Prompt copied')}>
             <Copy size={12} aria-hidden="true" /> Copy
           </button>
-          <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-[11px] text-gray-400">{review.prompt}</pre>
+          <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-[11px] text-port-text-muted">{review.prompt}</pre>
         </details>
       )}
     </article>

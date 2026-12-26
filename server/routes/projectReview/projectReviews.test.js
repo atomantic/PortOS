@@ -1,8 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
 
+const ROOT = () => lazyTempDataRoot('project-review-route-test-');
+vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 const store = vi.hoisted(() => ({ project: null, work: null, body: '', saves: 0 }));
 const boardEdits = vi.hoisted(() => ({ updateScene: vi.fn(), deleteScene: vi.fn(), reorderProjectScenes: vi.fn() }));
 
@@ -38,6 +43,7 @@ vi.mock('../../services/writersRoom/drafts.js', () => ({
 const { default: routes } = await import('./projectReviews.js');
 const { deps, onReviewAgentFinished, onReviewAgentSpawned } = await import('../../services/projectReview/projectReviewService.js');
 const { projectReviewEvents } = await import('../../services/projectReview/projectReviewEvents.js');
+const { musicVideoEvents } = await import('../../services/musicVideo/events.js');
 
 const app = express();
 app.use(express.json());
@@ -49,9 +55,14 @@ const providers = {
   api: { id: 'api', name: 'Some API', type: 'api', enabled: true },
 };
 let tasks;
+const codeFile = (path) => join(ROOT(), 'music-video', 'mv-1', 'code', path);
+const writeCode = (path, text) => { mkdirSync(dirname(codeFile(path)), { recursive: true }); writeFileSync(codeFile(path), text); };
+
+afterAll(() => cleanupTempDataRoots());
 
 beforeEach(() => {
   vi.clearAllMocks();
+  rmSync(codeFile(''), { recursive: true, force: true });
   store.project = { id: 'mv-1', name: 'Example Video', scenes: [{ sceneId: 's1' }, { sceneId: 's2' }] };
   store.work = { id: 'wr-1', title: 'Example Film', activeDraftVersionId: 'd1', drafts: [{ id: 'd1' }] };
   store.body = '[[SHOT one 2s | Wide]]\nA courier walks in.\n';
@@ -225,6 +236,90 @@ describe('director review routes', () => {
     const { review } = (await request(app).post(base).send({ mode: 'action' })).body;
     expect(review.prompt).toContain('Paid renders: never');
     expect(review.prompt).toContain('even when the project used a per-credit renderer before');
+  });
+
+  describe('of the code behind the shots', () => {
+    const shot = { type: 'code', sceneId: 's1' };
+    const start = async (body) => (await request(app).post(base).send({ mode: 'review', ...body })).body.review;
+    const settled = (id, scope) => ({ id, mode: 'review', status: 'reported', findings: [], ...(scope ? { scope } : {}) });
+
+    beforeEach(() => {
+      store.project.scenes = [
+        { sceneId: 's1', label: 'First stone', visualIntent: 'A stone falls into the water', code: { files: ['scenes/s1/'], run: 'python scenes/s1/shot.py', note: null } },
+        { sceneId: 's2', label: 'Second stone', code: null },
+      ];
+      writeCode('scenes/s1/shot.py', 'seed = 1\nwave(seed)\nwave(2)\n');
+      writeCode('engine/ink.py', 'line = 3\n');
+    });
+
+    it('tells the agent which shot, where its code is and that it changes nothing, one run per shot', async () => {
+      const review = await start({ scope: shot });
+      expect(review.scope).toEqual(shot);
+      for (const text of ['Code review of music video "Example Video"', 'A stone falls into the water', 'python scenes/s1/shot.py', 'Code draws 1 of the shots: 2 files',
+        '/api/music-video/mv-1/shot-code?sceneId=', 'change nothing in the project or its code', '"type":"code-replace"']) expect(review.prompt).toContain(text);
+      expect(review.prompt).not.toContain('"type":"remove-shot"');
+      expect(tasks[0]).toMatchObject({ description: review.prompt, useWorktree: false, noCodeOutput: true });
+      expect((await request(app).post(base).send({ mode: 'review', scope: shot })).body.code).toBe('DIRECTOR_REVIEW_RUNNING');
+      // Reviews of all the code and of the whole video look at something else, so they can run beside it.
+      expect((await start({ scope: { type: 'code' } })).prompt).not.toContain('The shot (data)');
+      expect((await start({})).prompt).toContain('When a picture drawn by code is weak, find the lines that cause it');
+      // Agents that edit take turns.
+      await start({ mode: 'action', scope: shot });
+      expect((await request(app).post(base).send({ mode: 'action' })).status).toBe(409);
+      expect(tasks).toHaveLength(4);
+    });
+
+    it('writes an accepted change into the file, only while its text is there exactly once', async () => {
+      const changed = vi.fn();
+      musicVideoEvents.on('shot-code', changed);
+      const review = await start({ scope: shot });
+      const path = `${base}/${review.id}`;
+      const finding = (title, edit) => ({ area: 'code', severity: 'high', title, recommendation: 'R', where: 'scenes/s1/shot.py:1', edit: { type: 'code-replace', path: 'scenes/s1/shot.py', ...edit } });
+      expect((await report(path, { findings: [finding('Outside', { path: '../secret.py', find: 'a', replace: 'b' })] })).status).toBe(400);
+      expect((await report(path, { findings: [
+        finding('Another seed', { find: 'seed = 1', replace: 'seed = 7 # $& $1' }), finding('Gone', { find: 'seed = 1', replace: 'seed = 8' }),
+        finding('Twice', { find: 'wave(', replace: 'ripple(' }), finding('No such file', { path: 'scenes/s1/gone.py', find: 'a', replace: 'b' }),
+      ] })).status).toBe(200);
+      const accept = async (id) => (await request(app).post(`${path}/findings/${id}`).send({ decision: 'accept' })).body;
+      expect((await accept('f1')).finding.status).toBe('applied');
+      expect(readFileSync(codeFile('scenes/s1/shot.py'), 'utf8')).toBe('seed = 7 # $& $1\nwave(seed)\nwave(2)\n');
+      expect(changed).toHaveBeenCalledWith({ projectId: 'mv-1' });
+      expect((await accept('f2')).code).toBe('DIRECTOR_REVIEW_EDIT_STALE');
+      expect((await accept('f3')).code).toBe('DIRECTOR_REVIEW_EDIT_AMBIGUOUS');
+      expect((await accept('f4')).code).toBe('NOT_FOUND');
+      expect(changed).toHaveBeenCalledTimes(1);
+      musicVideoEvents.off('shot-code', changed);
+
+      const action = (await request(app).post(`${path}/apply`).send({ findingIds: ['f3'] })).body.review;
+      expect(action).toMatchObject({ mode: 'action', scope: shot, sourceReviewId: review.id });
+      expect(action.prompt).toContain('draw the shot again with its `code.run`');
+      expect(action.prompt).not.toContain('render new stills');
+    });
+
+    it('starts no agent when there is no such code, and never has imported code run before it is trusted', async () => {
+      const refused = async (body, path = base) => { const res = await request(app).post(path).send({ mode: 'review', ...body }); return [res.status, res.body.code]; };
+      expect(await refused({ scope: { type: 'code', sceneId: 's2' } })).toEqual([409, 'MUSIC_VIDEO_CODE_MISSING']);
+      expect(await refused({ scope: { type: 'code', sceneId: 'gone' } })).toEqual([404, 'NOT_FOUND']);
+      expect(await refused({ scope: { type: 'code' } }, '/api/project-reviews/film/wr-1')).toEqual([400, 'VALIDATION_ERROR']);
+      expect(await refused({ scope: { type: 'song' } })).toEqual([400, 'VALIDATION_ERROR']);
+      expect(tasks).toHaveLength(0);
+      store.project.importedCodeInert = true;
+      expect((await start({ scope: shot })).prompt).toContain('read it, and never run it');
+      rmSync(codeFile(''), { recursive: true });
+      expect(await refused({ scope: { type: 'code' } })).toEqual([409, 'MUSIC_VIDEO_CODE_MISSING']);
+      expect((await start({})).prompt).not.toContain('code-replace');
+    });
+
+    it('keeps the reviews of the whole video when many shots are reviewed', async () => {
+      store.project.directorReviews = [
+        ...Array.from({ length: 30 }, (_, i) => settled(`code-${i}`, { type: 'code', sceneId: `x${i}` })), ...Array.from({ length: 8 }, (_, i) => settled(`whole-${i}`)),
+      ];
+      const review = await start({ scope: shot });
+      const kept = store.project.directorReviews.map((entry) => entry.id);
+      expect(kept.slice(0, 2)).toEqual([review.id, 'code-0']);
+      expect(kept.filter((id) => id.startsWith('code-'))).toHaveLength(23);
+      expect(kept.filter((id) => id.startsWith('whole-'))).toEqual(['whole-0', 'whole-1', 'whole-2', 'whole-3', 'whole-4', 'whole-5']);
+    });
   });
 
   it('validates the kind and ids', async () => {

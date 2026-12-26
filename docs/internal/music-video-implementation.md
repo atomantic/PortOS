@@ -150,6 +150,12 @@ version 4 and older installs refuse it, so one without them keeps its lower
 version. Copies, bundles and a replaced file keep the executable mark of a
 script.
 
+A director review with `scope: { type: 'code', sceneId? }` looks at one shot's
+code or at all of it. [The scope rules](../../server/lib/projectReview/projectReviewScope.js)
+say which runs wait for each other: reviews of different things run side by
+side, agents that edit take turns. An accepted `code-replace` finding changes
+one passage of one file, only while its text is there exactly once.
+
 ## Authored section lenses
 
 New or regenerated Canvas documents and authored Three.js documents expose

@@ -1,0 +1,28 @@
+import { useSearchParams } from '../../lib/router/index.js';
+import { LazyProjectReviewDrawer } from '../projectReview/ProjectReviewButton.jsx';
+import { shotNamer } from './shot/shotCardHelpers.js';
+
+/**
+ * Request review of the open project. `?review=` says that it is open and what it looks at:
+ * `video`, `code` for the code behind every shot, or a shot's id for that shot's code.
+ */
+export default function MusicVideoReview({ project }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const subject = searchParams.get('review');
+  const lookAt = (id) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (id) next.set('review', id); else next.delete('review');
+    return next;
+  }, { replace: !!id });
+  const { shotName, playOrder } = shotNamer(project);
+  const coded = (project.scenes || []).filter((scene) => scene.code?.files?.length).sort((a, b) => playOrder(a) - playOrder(b));
+  const subjects = coded.length || subject === 'code' ? [
+    { id: 'video', label: 'The whole video' },
+    { id: 'code', label: 'The code of all shots', scope: { type: 'code' } },
+    ...coded.map((scene) => ({ id: scene.sceneId, label: `Code of ${shotName(scene)}`, scope: { type: 'code', sceneId: scene.sceneId } })),
+  ] : null;
+  return (
+    <LazyProjectReviewDrawer open={subject !== null} onClose={() => lookAt(null)} kind="music-video" targetId={project.id} title={project.name}
+      subjects={subjects} subject={subject} onSubject={lookAt} />
+  );
+}

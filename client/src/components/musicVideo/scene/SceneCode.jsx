@@ -1,6 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { Link, useSearchParams } from '../../../lib/router/index.js';
-import { Check, Copy, Link2, Plus, X } from '../../icons';
+import { Check, ClipboardCheck, Copy, Link2, Plus, X } from '../../icons';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
@@ -10,6 +9,7 @@ import { formatCount } from '../../../lib/formatters.js';
 import { kebabCase, pluralize } from '../../../lib/textUtils.js';
 import AddCode from '../code/AddCode.jsx';
 import CodeFileRows, { CodeFolder } from '../code/CodeFileRows.jsx';
+import PanelLink from '../code/PanelLink.jsx';
 import useProjectCode from '../code/useProjectCode.js';
 import { buttonCls, inputCls, labelCls } from '../blender/blenderStyles.js';
 import ShotEditorGroup from '../shot/ShotEditorGroup.jsx';
@@ -67,14 +67,6 @@ function CodeText({ id, label, value, mono = false, onCommit, children = null, .
         className={`${inputCls} resize-y text-xs ${mono ? 'font-mono' : ''}`} {...field} />
     </div>
   );
-}
-
-/** Opens Project settings, Code over the step that is on screen. */
-function AllCodeLink() {
-  const [searchParams] = useSearchParams();
-  const search = new URLSearchParams(searchParams);
-  search.set('mvPanel', 'code');
-  return <Link to={{ search: `?${search}` }} className="text-port-accent hover:underline">All code of this project</Link>;
 }
 
 /**
@@ -158,10 +150,13 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
             )}
           </CodeText>
           <CodeText id={fieldId('code-note')} label="Note" value={scene.code?.note} placeholder="What to change, and where" limit={SHOT_CODE_LIMITS.noteChars} onCommit={(note) => change({ note })} />
+          {found.length > missing.length && (
+            <PanelLink param="review" value={scene.sceneId} className={buttonCls}><ClipboardCheck size={14} aria-hidden="true" /> Review this code</PanelLink>
+          )}
           {code.files && (
             <p className="text-[11px] text-port-text-muted">
               {shared > 0 && `${pluralize(shared, 'file', undefined, formatCount)} ${shared === 1 ? 'is' : 'are'} shared by all shots. `}
-              <AllCodeLink />
+              <PanelLink param="mvPanel" value="code" className="text-port-accent hover:underline">All code of this project</PanelLink>
             </p>
           )}
         </div>

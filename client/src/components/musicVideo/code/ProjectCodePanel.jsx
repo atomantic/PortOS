@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Check, Copy, Trash2 } from '../../icons';
+import { Check, ClipboardCheck, Copy, Trash2 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
@@ -13,6 +13,7 @@ import { shotNamer } from '../shot/shotCardHelpers.js';
 import AddCode from './AddCode.jsx';
 import { CodeFolder } from './CodeFileRows.jsx';
 import { setCodeDraft } from './codeDrafts.js';
+import PanelLink from './PanelLink.jsx';
 import useProjectCode from './useProjectCode.js';
 
 // Below this many files every folder starts open, and there is nothing to search for.
@@ -76,7 +77,9 @@ export default function ProjectCodePanel({ project }) {
         The code that draws this project&apos;s shots. Open a shot, then Code, to say which files are its own; the others are shared by all shots.
         PortOS keeps these files with the project and never runs them.
       </p>
-      <AddCode code={code} target={() => ''} keepFolderName />
+      <AddCode code={code} target={() => ''} keepFolderName>
+        {files.length > 0 && <PanelLink param="review" value="code" className={buttonCls}><ClipboardCheck size={14} aria-hidden="true" /> Review all code</PanelLink>}
+      </AddCode>
       {code.error && !code.files && <ListLoadError what="the code files" error={code.error} onRetry={code.refetch} />}
       {!code.files && !code.error && <p role="status" className="text-xs text-port-text-muted">Loading the code files…</p>}
       {code.files && files.length === 0 && <p className="text-xs text-port-text-muted">No code yet.</p>}

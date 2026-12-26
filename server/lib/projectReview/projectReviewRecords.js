@@ -4,41 +4,42 @@
  * A director review is one agent run over a whole project, kept on the
  * project's own record (`directorReviews`, newest first). A `review` run
  * reports findings for the director to accept, dismiss or hand to an agent; an
- * `action` run makes the edits itself and reports what it changed. Every
+ * `action` run makes the edits itself and reports what it changed. A run's
+ * `scope` (projectReviewScope.js) can narrow it to the project's code. Every
  * transform takes the stored list and returns a new one, so the owning store
  * applies it under its own write serialization.
  *
  * Peer sync: `directorReviews` is an additive field on the whole-record
  * project body. An older peer stores it verbatim and has no route that acts on
  * it, so no schema bump is needed. Retention keeps the newest
- * `MAX_DIRECTOR_REVIEWS` runs and never drops one that is still open.
+ * `MAX_DIRECTOR_REVIEWS` runs on the whole project and `MAX_CODE_REVIEWS` on
+ * its code, and never drops one that is still open.
  */
 
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../errorHandler.js';
+import { blockingReview, isOpenReview } from './projectReviewScope.js';
 
 export const DIRECTOR_REVIEW_MODES = Object.freeze(['review', 'action']);
 export const DIRECTOR_REVIEW_KINDS = Object.freeze(['music-video', 'film']);
 export const FINDING_AREAS = Object.freeze([
-  'story', 'script', 'shots', 'pacing', 'edit', 'camera', 'performance', 'continuity', 'visual', 'sound', 'titles', 'prompts', 'workflow',
+  'story', 'script', 'shots', 'pacing', 'edit', 'camera', 'performance', 'continuity', 'visual', 'sound', 'titles', 'prompts', 'code', 'workflow',
 ]);
 export const FINDING_SEVERITIES = Object.freeze(['high', 'medium', 'low']);
 // Edits PortOS applies itself when the director accepts a finding. Anything
-// else (a render, a recut, code) goes to an agent the director approves.
+// else (a render, a recut, a larger code change) goes to an agent the director approves.
 export const DIRECT_EDIT_TYPES = Object.freeze({
-  'music-video': ['shot-text', 'retime-shot', 'remove-shot', 'reorder-shots'],
+  'music-video': ['shot-text', 'retime-shot', 'remove-shot', 'reorder-shots', 'code-replace'],
   film: ['script-replace'],
 });
 export const SHOT_TEXT_FIELDS = Object.freeze(['prompt', 'framePrompt', 'endFramePrompt', 'visualIntent', 'label']);
 
 export const MAX_DIRECTOR_REVIEWS = 6;
+// Asked for one shot at a time, so they get room of their own.
+export const MAX_CODE_REVIEWS = 24;
 export const MAX_REVIEW_FINDINGS = 30;
 export const MAX_REVIEW_CHANGES = 40;
 export const MAX_REVIEW_LINKS = 20;
-
-// `stopping`: the director canceled a run whose agent may still be editing; it
-// stays open (busy, findings held) until Chief of Staff confirms the agent ended.
-const OPEN_STATUSES = new Set(['queued', 'running', 'stopping']);
 
 // A run whose agent stopped without reporting can still take its report from a
 // retried agent; a canceled or reported run cannot.
@@ -49,8 +50,6 @@ const reviewError = (status, code, message) => new ServerError(message, { status
 /** The stored list, tolerating a record that has none. */
 export const directorReviews = (record) => (Array.isArray(record?.directorReviews) ? record.directorReviews : []);
 
-export const isOpenReview = (review) => OPEN_STATUSES.has(review?.status);
-
 function findReview(list, reviewId) {
   const review = list.find((entry) => entry.id === reviewId);
   if (!review) throw reviewError(404, 'NOT_FOUND', 'Review not found');
@@ -59,30 +58,33 @@ function findReview(list, reviewId) {
 
 const replaceReview = (list, next) => list.map((entry) => (entry.id === next.id ? next : entry));
 
-// Newest first; drop the oldest settled runs past the cap, never an open one.
+// Newest first; drop the oldest settled runs past each cap, never an open one.
 function retain(list) {
-  if (list.length <= MAX_DIRECTOR_REVIEWS) return list;
-  let room = Math.max(0, MAX_DIRECTOR_REVIEWS - list.filter(isOpenReview).length);
-  return list.filter((review) => isOpenReview(review) || (room-- > 0));
+  const room = { project: MAX_DIRECTOR_REVIEWS, code: MAX_CODE_REVIEWS };
+  const group = (review) => (review.scope ? 'code' : 'project');
+  for (const review of list) if (isOpenReview(review)) room[group(review)] -= 1;
+  return list.filter((review) => isOpenReview(review) || room[group(review)]-- > 0);
 }
 
 /**
  * Add a queued run to the front of `list`. `findingIds` with `sourceReviewId`
- * scopes an action run to findings of an earlier review and marks them queued.
- * Returns `{ list, review }`.
+ * limits an action run to findings of an earlier review, in that review's
+ * scope, and marks them queued. Returns `{ list, review }`.
  */
 export function startReviewOnList(list, input, { now = new Date().toISOString(), id = `prv-${randomUUID()}` } = {}) {
   const { mode, providerId = '', model = '', effort = '', note = '', sourceReviewId = null, findingIds = null } = input;
   if (!DIRECTOR_REVIEW_MODES.includes(mode)) throw reviewError(400, 'VALIDATION_ERROR', `Unknown review mode: ${mode}`);
-  if (list.some((entry) => isOpenReview(entry) && entry.mode === mode && !entry.sourceReviewId && !sourceReviewId)) {
+  let scope = input.scope || null;
+  if (!sourceReviewId && blockingReview(list, mode, scope)) {
     throw reviewError(409, 'DIRECTOR_REVIEW_RUNNING', mode === 'review'
-      ? 'A review of this project is already running. Wait for its report or cancel it.'
+      ? `A review of this ${scope ? 'code' : 'project'} is already running. Wait for its report or cancel it.`
       : 'An agent is already working on this project. Wait for it to finish or cancel it.');
   }
   let next = list;
   if (sourceReviewId) {
     if (mode !== 'action') throw reviewError(400, 'VALIDATION_ERROR', 'Only an action run can apply findings');
     const source = findReview(list, sourceReviewId);
+    scope = source.scope || null;
     const ids = new Set(findingIds || []);
     const picked = (source.findings || []).filter((finding) => ids.has(finding.id));
     if (!picked.length || picked.length !== ids.size) throw reviewError(400, 'VALIDATION_ERROR', 'Pick findings from this review');
@@ -105,6 +107,7 @@ export function startReviewOnList(list, input, { now = new Date().toISOString(),
     effort,
     note,
     taskId: null,
+    ...(scope ? { scope } : {}),
     ...(sourceReviewId ? { sourceReviewId, findingIds: [...findingIds] } : {}),
     prompt: '',
     summary: '',
@@ -236,6 +239,14 @@ export function setFindingStatus(list, reviewId, findingId, status, { now = new 
   const updated = { ...finding, status, ...(resolution ? { resolution } : {}) };
   const next = { ...review, updatedAt: now, findings: review.findings.map((entry) => (entry.id === findingId ? updated : entry)) };
   return { list: replaceReview(list, next), review: next, finding: updated };
+}
+
+/** `text` with an accepted edit's passage replaced, which must still be in it exactly once. `where` names the text for the director. */
+export function replaceOnce(text, { find, replace }, where) {
+  const matches = text.split(find).length - 1;
+  if (matches === 0) throw reviewError(409, 'DIRECTOR_REVIEW_EDIT_STALE', `The text this edit replaces is no longer in ${where}. Edit it by hand or hand it to an agent.`);
+  if (matches > 1) throw reviewError(409, 'DIRECTOR_REVIEW_EDIT_AMBIGUOUS', `The text this edit replaces appears more than once in ${where}. Edit it by hand or hand it to an agent.`);
+  return text.replace(find, () => replace);
 }
 
 /** Where an open run's task belongs, for the completion listener. */
