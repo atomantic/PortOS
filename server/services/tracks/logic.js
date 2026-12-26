@@ -340,10 +340,10 @@ export function codeSongRow(raw) {
   const language = isStr(raw.language) && CODE_LANGUAGE_RE.test(raw.language) ? raw.language : '';
   if (!language) return null;
   const audioFilename = trackAudioFilename(raw.audioFilename);
+  if (!audioFilename) return null;
   const renderId = isStr(raw.renderId) && RENDER_ID_RE.test(raw.renderId)
     ? raw.renderId
-    : (audioFilename ? legacyRenderId(audioFilename) : '');
-  if (!renderId) return null;
+    : legacyRenderId(audioFilename);
   const isSuperCollider = language === 'supercollider';
   const tempoBpm = isSuperCollider && typeof raw.tempoBpm === 'number' && Number.isFinite(raw.tempoBpm) && raw.tempoBpm >= 40 && raw.tempoBpm <= 240
     ? raw.tempoBpm : posInt(raw.tempoBpm, 1000);

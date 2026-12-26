@@ -17,6 +17,7 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { contentHashForRecord, flushBaseHashes, __resetBaseHashCacheForTests } from '../../lib/conflictJournal.js';
 import { listCodeSongs } from './codeSongs.js';
 import { nameLibraryFiles } from './libraryNames.js';
+import { RENDERS_MAX } from './logic.js';
 import { listRatedTakes } from './ratedTakes.js';
 
 let dbReady = false;
@@ -316,5 +317,207 @@ describe.skipIf(!runDb)('tracks DB adapter round-trip', () => {
       expect(row).not.toHaveProperty('chiptuneScore');
       expect(row).not.toHaveProperty('waveSketch');
     }
+  });
+
+  it('SQL JSONB projections match sanitizeTrack on raw invalid filenames, whitespace sources, duplicate IDs, over-cap history, and legacy fallback', async () => {
+    const insertRawTrack = async (id, title, data, ts) => {
+      await query(
+        `INSERT INTO tracks (id, title, data, created_at, updated_at, deleted, deleted_at)
+         VALUES ($1, $2, $3::jsonb, $4, $4, FALSE, NULL)`,
+        [id, title, JSON.stringify({ id, title, createdAt: ts, updatedAt: ts, ...data }), ts],
+      );
+    };
+
+    // 1. Newer raw takes with invalid audioFilename (`../missing.wav`) and whitespace-only source
+    //    must be rejected so the older valid code take wins in both code-songs and DAW summaries.
+    await insertRawTrack('track-invalid-newer', 'Invalid Newer Take', {
+      audioFilename: 'valid-older.wav',
+      renders: [
+        {
+          id: 'r-valid-old',
+          audioFilename: '  valid-older.wav  ',
+          title: 'Older Valid',
+          engine: 'code',
+          durationSec: 24,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          codeProvenance: { language: 'strudel', source: 's("bd")', settings: { tempoBpm: 112, durationSec: 24 } },
+          rating: 'up',
+        },
+        {
+          id: 'r-bad-path',
+          audioFilename: '../missing.wav',
+          title: 'Path Traversal',
+          engine: 'code',
+          durationSec: 30,
+          createdAt: '2026-01-05T00:00:00.000Z',
+          codeProvenance: { language: 'synth', source: 'export default song({})', settings: { tempoBpm: 130 } },
+          rating: 'up',
+        },
+        {
+          id: 'r-bad-slash',
+          audioFilename: 'sub/dir.wav',
+          createdAt: '2026-01-06T00:00:00.000Z',
+          codeProvenance: { language: 'supercollider', source: 'Pbind(\\degree, 0)' },
+        },
+        {
+          id: 'r-blank-source',
+          audioFilename: 'valid-blank-src.wav',
+          title: 'Whitespace Source',
+          createdAt: '2026-01-07T00:00:00.000Z',
+          codeProvenance: { language: 'synth', source: '\t\n  ' },
+        },
+      ],
+    }, '2026-02-01T00:00:00.000Z');
+
+    // 2. Duplicate render IDs (both explicit and legacy-derived): first-wins deduplication must apply
+    //    to renderCount, code take selection, library names, and rated takes.
+    await insertRawTrack('track-dup-ids', 'Duplicate IDs', {
+      audioFilename: 'dup-first.wav',
+      renders: [
+        {
+          id: 'r-dup',
+          audioFilename: 'dup-first.wav',
+          title: 'First Winner',
+          engine: 'code',
+          durationSec: 20,
+          createdAt: '2026-01-02T00:00:00.000Z',
+          codeProvenance: { language: 'strudel', source: 's("hh")', settings: { tempoBpm: 105 } },
+          rating: 'down',
+          note: 'first wins',
+        },
+        {
+          id: 'r-dup',
+          audioFilename: 'dup-second.wav',
+          title: 'Second Loser',
+          engine: 'code',
+          durationSec: 40,
+          createdAt: '2026-01-09T00:00:00.000Z',
+          codeProvenance: { language: 'synth', source: 'export default song({})', settings: { tempoBpm: 140 } },
+          rating: 'up',
+          note: 'must be ignored',
+        },
+        {
+          audioFilename: 'legacy-dup.wav',
+          title: 'Legacy First',
+          createdAt: '2026-01-03T00:00:00.000Z',
+        },
+        {
+          audioFilename: 'legacy-dup.wav',
+          title: 'Legacy Second',
+          createdAt: '2026-01-10T00:00:00.000Z',
+          codeProvenance: { language: 'supercollider', source: 'Pbind(\\degree, 1)' },
+          rating: 'up',
+        },
+      ],
+    }, '2026-02-02T00:00:00.000Z');
+
+    // 3. Over-cap render history (> RENDERS_MAX): oldest valid deduplicated renders fall off via
+    //    slice(-RENDERS_MAX), even if an evicted render has a newer createdAt or code/rating.
+    const overCapRenders = [
+      {
+        id: 'r-evicted-code',
+        audioFilename: 'evicted-0.wav',
+        title: 'Evicted Newer Stamp',
+        engine: 'code',
+        createdAt: '2026-12-31T00:00:00.000Z',
+        codeProvenance: { language: 'supercollider', source: 'Pbind(\\degree, 7)', settings: { tempoBpm: 150 } },
+        rating: 'up',
+        note: 'evicted by cap',
+      },
+      ...Array.from({ length: RENDERS_MAX }, (_, idx) => ({
+        id: `r-cap-${idx}`,
+        audioFilename: `cap-${idx}.wav`,
+        title: `Cap ${idx}`,
+        createdAt: `2026-01-01T00:${String(Math.floor(idx / 60)).padStart(2, '0')}:${String(idx % 60).padStart(2, '0')}.000Z`,
+        ...(idx === 50 ? {
+          engine: 'code',
+          durationSec: 32,
+          codeProvenance: { language: 'synth', source: 'export default song({ bpm: 122 }, {})', settings: { tempoBpm: 122 } },
+          rating: 'up',
+          note: 'kept inside cap',
+        } : {}),
+      })),
+    ];
+    await insertRawTrack('track-over-cap', 'Over Cap History', {
+      audioFilename: `cap-${RENDERS_MAX - 1}.wav`,
+      renders: overCapRenders,
+    }, '2026-02-03T00:00:00.000Z');
+
+    // 4. Legacy fallback when raw renders contains ONLY invalid takes:
+    //    - with a top-level audioFilename, sanitizeTrack backfills 1 render (no codeProvenance)
+    //    - with a blank/whitespace top-level audioFilename, renderCount is 0
+    await insertRawTrack('track-all-invalid-with-legacy', 'All Invalid With Legacy', {
+      audioFilename: 'legacy-rescue.wav',
+      renders: [
+        {
+          id: 'r-only-bad',
+          audioFilename: '../missing.wav',
+          createdAt: '2026-01-08T00:00:00.000Z',
+          codeProvenance: { language: 'synth', source: 'bad take' },
+        },
+      ],
+    }, '2026-02-04T00:00:00.000Z');
+
+    await insertRawTrack('track-all-invalid-no-legacy', 'All Invalid No Legacy', {
+      audioFilename: ' \t\n ',
+      renders: [
+        {
+          id: 'r-only-bad-2',
+          audioFilename: '..\\missing.wav',
+          createdAt: '2026-01-08T00:00:00.000Z',
+          codeProvenance: { language: 'strudel', source: 'bad take' },
+        },
+      ],
+    }, '2026-02-05T00:00:00.000Z');
+
+    const fullTracks = await db.listTracks();
+
+    // Code songs parity: invalid newer take, duplicate loser, and evicted take must never win.
+    const sqlCodeRows = await db.listCodeSongRows();
+    expect(sqlCodeRows).toEqual(listCodeSongs(fullTracks));
+    expect(sqlCodeRows.map((r) => [r.trackId, r.renderId, r.language])).toEqual([
+      ['track-dup-ids', 'r-dup', 'strudel'],
+      ['track-over-cap', 'r-cap-50', 'synth'],
+      ['track-invalid-newer', 'r-valid-old', 'strudel'],
+    ]);
+
+    // DAW summaries parity: renderCount and codeLanguage must match sanitized/deduped/capped fullTracks.
+    const sqlDawRows = await db.listDawTrackSummaries();
+    const expectedDawById = new Map(fullTracks.map((t) => [t.id, {
+      renderCount: t.renders.length,
+      codeLanguage: listCodeSongs([t])[0]?.language || '',
+    }]));
+    for (const row of sqlDawRows) {
+      expect({ renderCount: row.renderCount, codeLanguage: row.codeLanguage })
+        .toEqual(expectedDawById.get(row.id));
+    }
+    expect(sqlDawRows.find((r) => r.id === 'track-invalid-newer')).toMatchObject({ renderCount: 2, codeLanguage: 'strudel' });
+    expect(sqlDawRows.find((r) => r.id === 'track-dup-ids')).toMatchObject({ renderCount: 2, codeLanguage: 'strudel' });
+    expect(sqlDawRows.find((r) => r.id === 'track-over-cap')).toMatchObject({ renderCount: RENDERS_MAX, codeLanguage: 'synth' });
+    expect(sqlDawRows.find((r) => r.id === 'track-all-invalid-with-legacy')).toMatchObject({ renderCount: 1, codeLanguage: '' });
+    expect(sqlDawRows.find((r) => r.id === 'track-all-invalid-no-legacy')).toMatchObject({ renderCount: 0, codeLanguage: '' });
+
+    // Library names parity: duplicate loser and evicted render must not name library files.
+    const files = [
+      { filename: 'valid-older.wav' },
+      { filename: '../missing.wav' },
+      { filename: 'dup-first.wav' },
+      { filename: 'dup-second.wav' },
+      { filename: 'legacy-dup.wav' },
+      { filename: 'evicted-0.wav' },
+      { filename: 'cap-50.wav' },
+      { filename: 'legacy-rescue.wav' },
+    ];
+    expect(nameLibraryFiles(files, { tracks: await db.listTrackLibraryNames(), soundtracks: [], projects: [] }))
+      .toEqual(nameLibraryFiles(files, { tracks: fullTracks, soundtracks: [], projects: [] }));
+
+    // Rated takes parity: invalid filename, duplicate loser, and evicted take must not appear.
+    const sqlRated = await db.listRatedTakeRows();
+    expect(sqlRated).toEqual(listRatedTakes(fullTracks));
+    expect(sqlRated.map((r) => [r.trackId, r.renderId, r.rating])).toEqual([
+      ['track-dup-ids', 'r-dup', 'down'],
+      ['track-over-cap', 'r-cap-50', 'up'],
+      ['track-invalid-newer', 'r-valid-old', 'up'],
+    ]);
   });
 });
