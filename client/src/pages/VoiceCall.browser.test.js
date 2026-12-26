@@ -147,6 +147,14 @@ async function speakLine(page) {
   await page.getByRole('button', { name: 'Send text' }).click();
 }
 
+// Leave time for the test's finally block to close the page after a phase fails.
+const VOICE_INTERACTION_MS = TEST_TIMEOUT_MS - 2500;
+
+function voiceCallSteps(timeoutMs) {
+  const deadline = performance.now() + timeoutMs;
+  return (name, run) => voiceCallPhase(name, deadline - performance.now(), run);
+}
+
 async function voiceCallPhase(name, timeoutMs, run) {
   const failure = new Error(`Voice Call timed out waiting for ${name}`);
   if (timeoutMs <= 0) throw failure;
@@ -810,9 +818,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
           return editor;
         },
       );
-      // Cold Vite and WebGL setup have their own budget. Reserve time to close the page on a failed interaction.
-      const deadline = performance.now() + TEST_TIMEOUT_MS - 2500;
-      const step = (name, run) => voiceCallPhase(name, deadline - performance.now(), run);
+      const step = voiceCallSteps(VOICE_INTERACTION_MS);
       const portrait = preview.getByLabel('3D call portrait', { exact: true });
 
       await step('Ah to render an open jaw', async () => {
@@ -831,11 +837,13 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         await preview.getByRole('button', { name: 'Blink', exact: true }).click();
         await page.waitForFunction(() => window.fixtureRigMetrics.blink > .95);
       });
-      await step('the 3D model canvas to appear', async () => {
+      // Tab changes mount new WebGL canvases, including a lazy viewer on the first visit.
+      const switchView = voiceCallSteps(BROWSER_FIXTURE_PHASE_MS.warmup);
+      await switchView('the 3D model canvas to appear', async () => {
         await preview.getByRole('tab', { name: '3D model', exact: true }).click();
         await preview.getByLabel('3D model viewer', { exact: true }).waitFor();
       });
-      await step('the call portrait canvas to return', async () => {
+      await switchView('the call portrait canvas to return', async () => {
         await preview.getByRole('tab', { name: 'Call preview' }).click();
         await portrait.waitFor();
       });
@@ -844,7 +852,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     } finally {
       await page.close();
     }
-  }, BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
+  }, 2 * BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('opens the library on a voice-ready MetaHuman in Call preview without downloading the newer procedural model', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, reducedMotion: 'reduce' });
@@ -869,29 +877,45 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     const errors = [];
     page.on('console', msg => { if (/shader error|validate_status|gl_invalid/i.test(msg.text())) errors.push(msg.text()); });
     try {
-      const { preview, downloads, writes } = await openHumanoidEditor(page, { library: true, textured: true });
+      const { preview, downloads, writes } = await voiceCallPhase(
+        'the imported portrait to render with studio controls', BROWSER_FIXTURE_PHASE_MS.warmup, async () => {
+          const editor = await openHumanoidEditor(page, { library: true, textured: true });
+          await editor.preview.getByLabel('Inspect angle').waitFor();
+          await page.waitForFunction(() => window.fixtureRigMetrics?.height > 0);
+          return editor;
+        },
+      );
+      const step = voiceCallSteps(VOICE_INTERACTION_MS);
       const settings = page.getByRole('region', { name: 'Portrait settings' });
       const generate = page.getByRole('button', { name: 'Generate avatar', exact: true });
-      expect((await generate.innerText()).trim()).toBe('Generate avatar');
-      await settings.getByLabel('Iris color').selectOption('green');
-      await settings.getByLabel('Brow density').press('ArrowLeft');
-      expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isDisabled()).toBe(true);
-      await preview.getByLabel('Inspect angle').press('ArrowRight');
-      await preview.getByRole('button', { name: 'Front', exact: true }).click();
-      expect(await preview.getByLabel('Inspect angle').inputValue()).toBe('0');
-      await settings.getByLabel('Studio portrait').uncheck();
-      expect(await settings.getByLabel('Iris color').count()).toBe(0);
-      await preview.getByRole('button', { name: 'Revert' }).click();
-      expect(await settings.getByLabel('Iris color').inputValue()).toBe('hazel');
-      expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isEnabled()).toBe(true);
-      await page.setViewportSize({ width: 320, height: 720 });
-      const remove = page.getByRole('button', { name: 'Delete avatar', exact: true });
-      expect(await generate.evaluate(el => el.offsetTop)).toBe(await remove.evaluate(el => el.offsetTop));
+      await step('studio material edits to disable assignment', async () => {
+        expect((await generate.innerText()).trim()).toBe('Generate avatar');
+        await settings.getByLabel('Iris color').selectOption('green');
+        await settings.getByLabel('Brow density').press('ArrowLeft');
+        expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isDisabled()).toBe(true);
+      });
+      await step('the inspection angle to return to front', async () => {
+        await preview.getByLabel('Inspect angle').press('ArrowRight');
+        await preview.getByRole('button', { name: 'Front', exact: true }).click();
+        expect(await preview.getByLabel('Inspect angle').inputValue()).toBe('0');
+      });
+      await step('revert to restore studio materials and enable assignment', async () => {
+        await settings.getByLabel('Studio portrait').uncheck();
+        expect(await settings.getByLabel('Iris color').count()).toBe(0);
+        await preview.getByRole('button', { name: 'Revert' }).click();
+        expect(await settings.getByLabel('Iris color').inputValue()).toBe('hazel');
+        expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isEnabled()).toBe(true);
+      });
+      await step('the avatar actions to fit on one row on mobile', async () => {
+        await page.setViewportSize({ width: 320, height: 720 });
+        const remove = page.getByRole('button', { name: 'Delete avatar', exact: true });
+        expect(await generate.evaluate(el => el.offsetTop)).toBe(await remove.evaluate(el => el.offsetTop));
+      });
       expect(downloads).toHaveLength(1);
       expect(writes).toEqual([]);
       expect(errors).toEqual([]);
     } finally { await page.close(); }
-  }, TEST_TIMEOUT_MS);
+  }, BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('previews local edits on a phone and reaches the intended agent without changing the call', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, hasTouch: true });
@@ -935,31 +959,41 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await page.route('**/api/humanoid-avatars/fixture-avatar/model.glb', route => available
         ? route.fulfill({ body: Buffer.from(model.glb), contentType: 'model/gltf-binary' })
         : route.fulfill({ status: 404 }));
-      await page.goto(`${fixture.origin}voice-console-test?measureRig`);
-      await page.locator('[data-rig-ready="true"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
-      // A rendered frame below the clipped square still runs all the morph callbacks.
       const portrait = page.locator('[data-rig-ready="true"]');
-      const frame = await portrait.boundingBox();
-      const canvas = await portrait.locator('canvas').boundingBox();
-      expect(canvas.y).toBeCloseTo(frame.y, 0);
-      expect(canvas.height).toBeCloseTo(frame.width, 0);
-      await page.waitForFunction(() => window.fixtureRigMetrics.blink > .1);
-      expect(await page.evaluate(() => window.fixtureRigMetrics.height)).toBeCloseTo(model.portraitCamera.height);
-      await speakLine(page);
-      await page.getByText('Speaking', { exact: true }).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
-      await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .02);
-      if (audioFixture) await page.waitForFunction(() => (
-        window.fixtureRigMetrics.jaw > .02 && window.fixtureRigMetrics.tongue > .02
-      ), undefined, { timeout: BROWSER_FIXTURE_PHASE_MS });
-      await page.getByRole('button', { name: /interrupt/i }).click();
+      await voiceCallPhase('the call rig to render its first frame', BROWSER_FIXTURE_PHASE_MS.warmup, async () => {
+        await page.goto(`${fixture.origin}voice-console-test?measureRig`);
+        await portrait.waitFor();
+        await page.waitForFunction(() => window.fixtureRigMetrics?.height > 0);
+      });
+      const step = voiceCallSteps(VOICE_INTERACTION_MS);
+      await step('a correctly framed idle blink', async () => {
+        // A rendered frame below the clipped square still runs all the morph callbacks.
+        const frame = await portrait.boundingBox();
+        const canvas = await portrait.locator('canvas').boundingBox();
+        expect(canvas.y).toBeCloseTo(frame.y, 0);
+        expect(canvas.height).toBeCloseTo(frame.width, 0);
+        await page.waitForFunction(() => window.fixtureRigMetrics.blink > .1);
+        expect(await page.evaluate(() => window.fixtureRigMetrics.height)).toBeCloseTo(model.portraitCamera.height);
+      });
+      await step('speech morphs to render and playback to stop', async () => {
+        await speakLine(page);
+        await page.getByText('Speaking', { exact: true }).waitFor();
+        await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .02);
+        if (audioFixture) await page.waitForFunction(() => (
+          window.fixtureRigMetrics.jaw > .02 && window.fixtureRigMetrics.tongue > .02
+        ));
+        await page.getByRole('button', { name: /interrupt/i }).click();
+      });
       available = false;
-      await page.reload();
-      await page.getByText(/Rig unavailable. Using still portrait/).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
-      expect(await page.getByRole('img', { name: 'Call avatar' }).isVisible()).toBe(true);
+      await voiceCallPhase('the still portrait after reloading with a missing rig', BROWSER_FIXTURE_PHASE_MS.warmup, async () => {
+        await page.reload();
+        await page.getByText(/Rig unavailable. Using still portrait/).waitFor();
+        expect(await page.getByRole('img', { name: 'Call avatar' }).isVisible()).toBe(true);
+      });
     } finally {
       await page.close();
     }
-  }, TEST_TIMEOUT_MS);
+  }, 2 * BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
 
   it('lets the user switch the voice LLM inline and streams continuous AvatarForcing idle frames', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1100, height: 820 }, reducedMotion: 'no-preference' });
