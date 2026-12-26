@@ -13,7 +13,7 @@ export const PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS = 8_192;
 // chars/4 undercounts real tokenizers (qwen3 packed a 54K-char wake into
 // 14,990 tokens, ~10% over the estimate), so the fitted prompt targets 90% of
 // the room the dispatch gate allows.
-export const LOCAL_PROMPT_TOKENIZER_MARGIN = 0.9;
+const LOCAL_PROMPT_TOKENIZER_MARGIN = 0.9;
 
 /** Largest prompt (chars) for `maxPromptTokens` of room on a local window. */
 export const localPromptCharsForTokens = (maxPromptTokens) =>

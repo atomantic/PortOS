@@ -44,26 +44,6 @@ import { getLocalMinutes, isWithinQuietHours } from '../voice/proactiveSpeech.js
 import { getVoiceOutputSocket } from '../voice/voiceOutput.js';
 import { isCallActive, startCall } from '../voice/callSession.js';
 
-/**
- * Why a requested call was not placed. Recorded verbatim on the trajectory
- * event, so keep these stable — the Mind tab and the docs name them.
- */
-export const PERSISTENT_MIND_CALL_SUPPRESSION_REASONS = Object.freeze([
-  'invalid-request',
-  'not-granted',
-  'feature-disabled',
-  'voice-disabled',
-  'identity-unconfigured',
-  'tab-available',
-  'quiet-hours',
-  'call-in-progress',
-  'too-soon',
-  'rate-capped',
-  'no-call-host',
-  'dial-failed',
-  'interrupted',
-]);
-
 // The caller-side turns run with a briefing, not the mind's whole life. A call
 // is spoken through a small local voice model with a short context window, and
 // every turn re-sends this, so the budget is far below the mind's own.

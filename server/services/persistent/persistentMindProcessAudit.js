@@ -408,18 +408,6 @@ async function persistScanCursors(updates) {
   });
 }
 
-/** Compact local context hook. Does not consume a job reservation or call providers. */
-export async function readPendingProcessAudit(appId) {
-  const { root } = await authorize(appId);
-  const store = await readStore();
-  const previousCursor = store.checkpoints[appId]?.scanCursor || '';
-  const page = await candidates(appId, previousCursor, { root });
-  const summary = buildPendingSummary(appId, store, page, collectReviewedAgentIds(store.receipts));
-  const update = scanUpdate(store.checkpoints[appId], page, summary.pending);
-  if (update) await persistScanCursors(new Map([[appId, update]]));
-  return summary;
-}
-
 /** Safe automatic-wake projection: no transcript prose, job identifiers or task titles. */
 export async function readProcessAuditSummary({ appIds = [] } = {}) {
   const targetAppIds = appIds.slice(0, 50);

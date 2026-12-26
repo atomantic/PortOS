@@ -12,7 +12,7 @@
 import { z } from '../schema/index.js';
 import { mindMediaPolicySchema, mergeMindMediaPolicy, normalizeMindMediaPolicy } from './mindMediaPolicy.js';
 
-export const PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION = 1;
+const PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION = 1;
 
 export const PERSISTENT_MIND_WAKE_SIGNAL_LIMITS = Object.freeze({
   minItems: 1,

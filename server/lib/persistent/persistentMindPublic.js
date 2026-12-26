@@ -34,7 +34,7 @@ const USER_PAUSE_REASON = /^paused (?:by user|from (?:the )?mind page)\b/i;
 const SECRETISH = /\b(?:sk-[A-Za-z0-9_-]{4,}|bearer\s+\S+|(?:api[_-]?key|token|key|secret|password)\s*[=:]\s*\S+|[A-Za-z0-9+/_-]{32,})/gi;
 const scrubReason = (text) => text.replace(SECRETISH, '[redacted]').replace(/\s+/g, ' ').trim();
 
-export const isUserPersistentMindPauseReason = (reason) => typeof reason === 'string' && USER_PAUSE_REASON.test(reason.trim());
+const isUserPersistentMindPauseReason = (reason) => typeof reason === 'string' && USER_PAUSE_REASON.test(reason.trim());
 
 const publicReason = (state) => {
   // A quota autopause is NOT a user action. Saying "Paused by user" there is the

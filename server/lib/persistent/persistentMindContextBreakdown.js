@@ -12,10 +12,10 @@
 import { CHARS_PER_TOKEN, localOutputReserveTokens } from '../contextBudget.js';
 import { PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS } from './persistentMindPromptBudget.js';
 
-export const CONTEXT_BREAKDOWN_WINDOW_SOURCES = Object.freeze(['pinned', 'advertised', 'fallback', 'unknown']);
+const CONTEXT_BREAKDOWN_WINDOW_SOURCES = Object.freeze(['pinned', 'advertised', 'fallback', 'unknown']);
 
 /** Occupancy above this share of the window earns the panel's non-blocking notice. */
-export const CONTEXT_BREAKDOWN_HIGH_OCCUPANCY_PERCENT = 85;
+const CONTEXT_BREAKDOWN_HIGH_OCCUPANCY_PERCENT = 85;
 
 const tokensForChars = (chars) => Math.ceil((Number.isFinite(chars) && chars > 0 ? chars : 0) / CHARS_PER_TOKEN);
 const positive = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.floor(Number(value)) : null);

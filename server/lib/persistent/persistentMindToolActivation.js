@@ -33,7 +33,7 @@ export const TOOL_ACTIVATION_LIMITS = Object.freeze({
 // for the turn that activated it, with nothing persisted for the next one.
 export const DEFAULT_TOOL_ACTIVATION_RETENTION_TURNS = 3;
 
-export const toolActivationFamilySchema = z.enum(TOOL_ACTIVATION_FAMILIES);
+const toolActivationFamilySchema = z.enum(TOOL_ACTIVATION_FAMILIES);
 
 export const toolsActivateInputSchema = z.object({
   families: z.array(toolActivationFamilySchema).min(1).max(TOOL_ACTIVATION_FAMILIES.length),

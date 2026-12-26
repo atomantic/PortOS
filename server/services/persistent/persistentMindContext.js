@@ -318,7 +318,7 @@ export function archivePersistentMindMemories(mindId = PERSISTENT_MIND_ID) {
   });
 }
 
-export function recordPersistentMindRollup(input) {
+function recordPersistentMindRollup(input) {
   const rollup = buildPersistentMindRollup(input);
   return queueRollupWrite(async () => {
     const store = await loadRollupStore();

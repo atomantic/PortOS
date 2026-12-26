@@ -31,7 +31,6 @@ import { getVoiceOutputSocket } from '../voice/voiceOutput.js';
 import { isCallActive, startCall } from '../voice/callSession.js';
 import { getLocalMinutes } from '../voice/proactiveSpeech.js';
 import {
-  PERSISTENT_MIND_CALL_SUPPRESSION_REASONS,
   buildPersistentMindCallCapabilityPrompt,
   requestUserCall,
 } from './persistentMindCallCapability.js';
@@ -252,6 +251,21 @@ describe('persistent mind call capability', () => {
     // The reasons are a published contract — they are written verbatim onto
     // the trajectory event and named in the docs — so an undeclared one is a
     // silent break in what the user can look up.
+    const expectedSuppressionReasons = [
+      'invalid-request',
+      'not-granted',
+      'feature-disabled',
+      'voice-disabled',
+      'identity-unconfigured',
+      'tab-available',
+      'quiet-hours',
+      'call-in-progress',
+      'too-soon',
+      'rate-capped',
+      'no-call-host',
+      'dial-failed',
+      'interrupted',
+    ];
     const seen = new Set();
     setState({ config: { persistentMindCapabilities: { callUser: false } }, persistentMind: { callHistory: [] } });
     seen.add((await request()).reason);
@@ -260,7 +274,7 @@ describe('persistent mind call capability', () => {
     getVoiceOutputSocket.mockReturnValue({ id: 'socket-1' });
     seen.add((await request()).reason);
     seen.add((await requestUserCall({ reason: '', openingLine: '', now: NOW })).reason);
-    for (const reason of seen) expect(PERSISTENT_MIND_CALL_SUPPRESSION_REASONS).toContain(reason);
+    for (const reason of seen) expect(expectedSuppressionReasons).toContain(reason);
   });
 
   it('describes the limits to the model only when the grant is on', async () => {

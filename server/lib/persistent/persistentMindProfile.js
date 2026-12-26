@@ -21,18 +21,18 @@ export const PERSISTENT_MIND_PROFILE_SETUP_ERRORS = Object.freeze({
   model: 'Select a model for the Persistent Mind provider.',
 });
 
-export const PERSISTENT_MIND_PROFILE_SCHEMA_VERSION = 1;
+const PERSISTENT_MIND_PROFILE_SCHEMA_VERSION = 1;
 
-export const PERSISTENT_MIND_THINKING_INTERFACE = 'text';
+const PERSISTENT_MIND_THINKING_INTERFACE = 'text';
 
-export const PERSISTENT_MIND_PROFILE_LIMITS = Object.freeze({
+const PERSISTENT_MIND_PROFILE_LIMITS = Object.freeze({
   PROVIDER_ID_MAX: 200,
   MODEL_MAX: 200,
   WAKE_INTERVAL_MINUTES_MIN: 0,
   WAKE_INTERVAL_MINUTES_MAX: 10_080,
 });
 
-export const DEFAULT_PERSISTENT_MIND_WAKE_INTERVAL_MINUTES = 30;
+const DEFAULT_PERSISTENT_MIND_WAKE_INTERVAL_MINUTES = 30;
 
 export const persistentMindProfileSchema = z.object({
   schemaVersion: z.literal(PERSISTENT_MIND_PROFILE_SCHEMA_VERSION).optional(),

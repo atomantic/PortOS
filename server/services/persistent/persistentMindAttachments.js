@@ -47,7 +47,7 @@ export const attachmentFailure = (error, { code = 'INVALID_ATTACHMENT', status =
   status,
 });
 
-export const pendingAttachmentMarkerPath = (attachmentId) => join(
+const pendingAttachmentMarkerPath = (attachmentId) => join(
   PATHS.screenshots,
   `${PENDING_ATTACHMENT_MARKER_PREFIX}${attachmentId}`,
 );
@@ -61,7 +61,7 @@ export const removePendingAttachmentMarker = async (attachmentId) => unlinkGuard
   },
 );
 
-export const removeStoredFilename = async (filename) => {
+const removeStoredFilename = async (filename) => {
   const filePath = resolveScreenshot(filename);
   if (!filePath) return true;
   return unlinkGuarded(filePath).then(
@@ -74,7 +74,7 @@ export const removeStoredFilename = async (filename) => {
   );
 };
 
-export const screenshotEntries = async () => readdir(PATHS.screenshots).then(
+const screenshotEntries = async () => readdir(PATHS.screenshots).then(
   (entries) => entries.filter((entry) => typeof entry === 'string'),
   (error) => {
     if (error?.code === 'ENOENT') return [];
@@ -83,7 +83,7 @@ export const screenshotEntries = async () => readdir(PATHS.screenshots).then(
   },
 );
 
-export const removePendingAttachmentFiles = async (attachmentId, entries) => {
+const removePendingAttachmentFiles = async (attachmentId, entries) => {
   const prefix = `${MIND_ATTACHMENT_FILENAME_PREFIX}${attachmentId}-`;
   const candidates = entries.filter((entry) => (
     entry.startsWith(prefix)
@@ -97,7 +97,7 @@ export const removePendingAttachmentFiles = async (attachmentId, entries) => {
 };
 
 /** Reap marker-backed files left before their pending state could be indexed. */
-export const cleanupUnindexedPendingAttachments = async ({ knownAttachments, now, limit }) => {
+const cleanupUnindexedPendingAttachments = async ({ knownAttachments, now, limit }) => {
   const entries = await screenshotEntries();
   if (!entries) return { examined: 0, removed: 0 };
   const recordsById = new Map(knownAttachments.map((attachment) => [attachment.attachmentId, attachment]));
@@ -128,7 +128,7 @@ export const cleanupUnindexedPendingAttachments = async ({ knownAttachments, now
   return { examined: markers.length, removed };
 };
 
-export const ATTACHMENT_VERIFICATION = Object.freeze({
+const ATTACHMENT_VERIFICATION = Object.freeze({
   VALID: 'valid',
   INVALID: 'invalid',
   UNAVAILABLE: 'unavailable',
@@ -140,7 +140,7 @@ export const ATTACHMENT_VERIFICATION = Object.freeze({
  * (EACCES, EIO, EBUSY, ...) says nothing about the bytes, so it is UNAVAILABLE
  * and callers must preserve the record and file.
  */
-export const verifyStoredAttachment = async (attachment) => {
+const verifyStoredAttachment = async (attachment) => {
   const filePath = resolveScreenshot(attachment.filename);
   if (!filePath) return ATTACHMENT_VERIFICATION.INVALID;
   const read = await readFile(filePath).then(
@@ -160,11 +160,11 @@ export const verifyStoredAttachment = async (attachment) => {
     : ATTACHMENT_VERIFICATION.INVALID;
 };
 
-export const removeStoredAttachmentFile = async (attachment) => {
+const removeStoredAttachmentFile = async (attachment) => {
   return removeStoredFilename(attachment.filename);
 };
 
-export const removeUploadAfterStateFailure = async (filePath, attachmentId) => unlinkGuarded(filePath).then(
+const removeUploadAfterStateFailure = async (filePath, attachmentId) => unlinkGuarded(filePath).then(
   async () => removePendingAttachmentMarker(attachmentId),
   (error) => {
     if (error?.code === 'ENOENT') return removePendingAttachmentMarker(attachmentId).then(() => false);
@@ -177,7 +177,7 @@ export const removeUploadAfterStateFailure = async (filePath, attachmentId) => u
 // stored path. Remove every file with this upload's generated prefix as well as
 // the marker, so a partial write cannot survive without the marker-based crash
 // recovery path.
-export const removeRejectedUpload = async (attachmentId) => {
+const removeRejectedUpload = async (attachmentId) => {
   const entries = await screenshotEntries();
   if (!entries) return false;
   if (!await removePendingAttachmentFiles(attachmentId, entries)) return false;

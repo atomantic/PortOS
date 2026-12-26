@@ -15,9 +15,9 @@ import { z } from '../schema/index.js';
 import { normalizeMindResponsibilities, PERSISTENT_MIND_RESPONSIBILITY_IDS, recommendedMindResponsibilities } from './persistentMindResponsibilities.js';
 import { PERSISTENT_MIND_PLAYBOOK_PHASES } from './persistentMindPlaybookPhase.js';
 
-export const PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION = 1;
+const PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION = 1;
 
-export const PERSISTENT_MIND_PLAYBOOK_MODES = Object.freeze([
+const PERSISTENT_MIND_PLAYBOOK_MODES = Object.freeze([
   'default',
   'continuous-play',
   'development-maintainer',
