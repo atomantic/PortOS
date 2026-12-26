@@ -19,6 +19,7 @@
 // side-effect-free and unit-tested; only `createPitchTracker` touches Web Audio
 // and a rAF loop, and it owns its own teardown.
 
+import { fftInPlace } from './fft.js';
 import { diatonicStep } from './scoreNotation.js';
 
 // === Note ↔ semitone tables ============================================
@@ -104,6 +105,14 @@ export const tuningQuality = (cents) => {
 
 // === Fundamental-frequency estimation ==================================
 
+// Module-level reusable Float64Array scratch buffers for detectFrequency so
+// hot live-tracking frames and offline extraction avoid per-frame allocations.
+// Buffers grow monotonically only when a larger frame or FFT size is seen.
+let scratchRe = new Float64Array(0);
+let scratchIm = new Float64Array(0);
+let scratchPrefixSq = new Float64Array(0);
+let scratchNsdf = new Float64Array(0);
+
 // Estimate the fundamental frequency of a Float32 PCM frame via the McLeod
 // Pitch Method: a normalized square-difference function (NSDF) plus
 // first-tall-peak picking. The NSDF is bounded to [-1, 1] — a clean periodic
@@ -125,11 +134,23 @@ export const detectFrequency = (frame, opts = {}) => {
   const size = frame?.length || 0;
   if (size < 2) return null;
 
+  // Prefix-sum of squared samples in Float64 (avoids catastrophic cancellation
+  // on long frames) — gives both the O(N) silence gate and the O(1)-per-lag
+  // NSDF energy denominator.
+  if (scratchPrefixSq.length < size + 1) {
+    scratchPrefixSq = new Float64Array(size + 1);
+  }
+  const prefixSq = scratchPrefixSq;
+  prefixSq[0] = 0;
+  for (let i = 0; i < size; i++) {
+    const v = frame[i];
+    prefixSq[i + 1] = prefixSq[i] + v * v;
+  }
+  const totalEnergy = prefixSq[size];
+
   // Silence gate: a frame quieter than the floor carries no pitch worth
-  // reporting (a dead/near-silent mic), so bail before the O(N·lag) NSDF.
-  let rms = 0;
-  for (let i = 0; i < size; i++) rms += frame[i] * frame[i];
-  rms = Math.sqrt(rms / size);
+  // reporting (a dead/near-silent mic), so bail before the FFT.
+  const rms = Math.sqrt(totalEnergy / size);
   if (rms < rmsFloor) return null;
 
   // Search lags spanning [maxHz, minHz]. A lag (period in samples) of τ maps to
@@ -138,18 +159,46 @@ export const detectFrequency = (frame, opts = {}) => {
   const minLag = Math.max(1, Math.floor(sampleRate / maxHz));
   if (maxLag <= minLag) return null;
 
+  // Zero-pad to the smallest power of two >= size + maxLag so circular
+  // autocorrelation has zero wrap-around aliasing for any lag in [0, maxLag].
+  let fftSize = 1;
+  const minFftSize = size + maxLag;
+  while (fftSize < minFftSize) fftSize <<= 1;
+
+  if (scratchRe.length < fftSize) {
+    scratchRe = new Float64Array(fftSize);
+    scratchIm = new Float64Array(fftSize);
+  }
+  if (scratchNsdf.length < maxLag + 1) {
+    scratchNsdf = new Float64Array(maxLag + 1);
+  }
+
+  const re = scratchRe.length === fftSize ? scratchRe : scratchRe.subarray(0, fftSize);
+  const im = scratchIm.length === fftSize ? scratchIm : scratchIm.subarray(0, fftSize);
+  const nsdf = scratchNsdf;
+
+  for (let i = 0; i < size; i++) re[i] = frame[i];
+  re.fill(0, size);
+  im.fill(0);
+
+  // Wiener–Khinchin linear autocorrelation: forward FFT → power spectrum
+  // (real and even, so a second forward FFT equals fftSize · IFFT).
+  fftInPlace(re, im);
+  for (let k = 0; k < fftSize; k++) {
+    const rk = re[k];
+    const ik = im[k];
+    re[k] = rk * rk + ik * ik;
+    im[k] = 0;
+  }
+  fftInPlace(re, im);
+
   // NSDF[τ] = 2·Σ x[j]x[j+τ] / Σ (x[j]² + x[j+τ]²). The shrinking window
   // (j+τ < size) tapers long lags slightly, which is fine — we only need the
   // first strong peak, not absolute amplitudes.
-  const nsdf = new Float32Array(maxLag + 1);
+  const invFftSize = 1 / fftSize;
   for (let tau = minLag; tau <= maxLag; tau++) {
-    let acf = 0;
-    let denom = 0;
-    for (let j = 0; j + tau < size; j++) {
-      acf += frame[j] * frame[j + tau];
-      denom += frame[j] * frame[j] + frame[j + tau] * frame[j + tau];
-    }
-    nsdf[tau] = denom > 0 ? (2 * acf) / denom : 0;
+    const denom = prefixSq[size - tau] + (totalEnergy - prefixSq[tau]);
+    nsdf[tau] = denom > 0 ? (2 * re[tau] * invFftSize) / denom : 0;
   }
 
   // Key-maximum picking: the highest point of each positive hump. We skip any
