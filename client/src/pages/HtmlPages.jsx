@@ -1,5 +1,5 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
-import { htmlStoryMusicChoice, htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
+import { htmlStoryBeatVideoId, htmlStoryLibraryForSelection, htmlStoryMusicChoice, htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
 import { htmlPagesAllowToolsByDefault, htmlPagesToolAccessForced, htmlPagesToolLabel } from '../../../server/lib/htmlPagesToolAccess.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -163,7 +163,7 @@ function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) 
         />
         {duplicate && <p role="alert" className="mt-1 text-[11px] text-port-error">Already picked above.</p>}
         {providerId && (
-          <label className="mt-2 flex items-start gap-2 text-xs text-gray-300">
+          <label className="mt-2 flex items-start gap-2 text-xs text-port-text">
             <input
               type="checkbox"
               className="mt-0.5"
@@ -174,12 +174,12 @@ function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) 
             />
             <span>
               Restricted (HTML only, no write access)
-              {forcedToolFree && <span className="mt-0.5 block text-[11px] text-gray-500">OpenCode on MTPLX is always tool-free.</span>}
+              {forcedToolFree && <span className="mt-0.5 block text-[11px] text-port-text-muted">OpenCode on MTPLX is always tool-free.</span>}
             </span>
           </label>
         )}
       </div>
-      <button type="button" onClick={() => onRemove(rowKey)} aria-label={`Remove model ${index + 1}`} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-gray-500 hover:text-port-error"><X size={14} /></button>
+      <button type="button" onClick={() => onRemove(rowKey)} aria-label={`Remove model ${index + 1}`} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-port-text-muted hover:text-port-error"><X size={14} /></button>
     </div>
   );
 }
@@ -200,7 +200,8 @@ function RunForm({ catalog, onStarted }) {
   const [starting, setStarting] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   // Built-in challenges and the person's own tasks; the library updates the list in place when a task is saved or deleted.
-  const [challenges, setChallenges] = useState(() => catalog.storyChallenges ?? []);
+  const [entries, setChallenges] = useState(() => catalog.storyChallenges ?? []);
+  const challenges = htmlStoryLibraryForSelection(entries, challengeId);
   const challenge = challenges.find(({ id }) => id === challengeId);
   const director = challenge?.mode === 'director';
   // Each director challenge keeps its own seed, so editing a variation does not replace the free-form seed.
@@ -255,27 +256,40 @@ function RunForm({ catalog, onStarted }) {
   return (
     <form onSubmit={start} className="space-y-4 rounded-xl border border-port-border bg-port-card p-3 sm:p-4">
       <div className="space-y-2">
-        <h2 className="text-sm font-medium text-white">Models</h2>
+        <h2 className="text-sm font-medium text-port-text">Models</h2>
         {rows.map((row, index) => (
           <TargetRow key={row.key} rowKey={row.key} index={index} installed={installed} duplicate={duplicates.has(row.key)} onChange={setTarget} onRemove={removeRow} />
         ))}
         {rows.length < MAX_TARGETS && (
-          <button type="button" onClick={addRow} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded border border-dashed border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white sm:w-auto">
+          <button type="button" onClick={addRow} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded border border-dashed border-port-border px-3 text-xs text-port-text-muted hover:border-port-accent hover:text-port-text sm:w-auto">
             <Plus size={12} /> Add a model
           </button>
         )}
       </div>
 
       {challenges.length > 0 && (
-        <label className="block space-y-1 text-sm font-medium text-white">
+        <label className="block space-y-1 text-sm font-medium text-port-text">
           <span>Challenge</span>
           <select
             value={challengeId}
             onChange={(e) => setChallengeId(e.target.value)}
-            className="block min-h-[44px] w-full rounded-lg border border-port-border bg-port-bg px-3 text-sm text-white"
+            className="block min-h-[44px] w-full rounded-lg border border-port-border bg-port-bg px-3 text-sm text-port-text"
           >
             <option value="">Custom pages</option>
             {challenges.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      )}
+
+      {challenge?.durations && (
+        <label className="block space-y-1 text-sm font-medium text-port-text">
+          <span>Music video length</span>
+          <select
+            value={challenge.durationSec}
+            onChange={(e) => setChallengeId(htmlStoryBeatVideoId(Number(e.target.value)))}
+            className="block min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 text-sm text-port-text"
+          >
+            {challenge.durations.map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
           </select>
         </label>
       )}
@@ -285,15 +299,15 @@ function RunForm({ catalog, onStarted }) {
       {challenge ? <StoryChallengeFields challenge={challenge} seed={seed} setSeed={setSeed} problem={director ? seedProblem : null} limit={catalog.briefMaxChars} /> : (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium text-white">Pages</h2>
-          <button type="button" onClick={() => setPages(catalog.defaultPages.slice(0, 3))} className="inline-flex min-h-[44px] items-center gap-1 rounded px-2 text-xs text-gray-400 hover:text-white"><RotateCcw size={12} aria-hidden="true" /> Reset to the defaults</button>
+          <h2 className="text-sm font-medium text-port-text">Pages</h2>
+          <button type="button" onClick={() => setPages(catalog.defaultPages.slice(0, 3))} className="inline-flex min-h-[44px] items-center gap-1 rounded px-2 text-xs text-port-text-muted hover:text-port-text"><RotateCcw size={12} aria-hidden="true" /> Reset to the defaults</button>
         </div>
         {pages.map((brief, index) => (
           <div key={index} className="space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor={`html-page-brief-${index}`} className="text-xs text-gray-400">Page {index + 1}</label>
+              <label htmlFor={`html-page-brief-${index}`} className="text-xs text-port-text-muted">Page {index + 1}</label>
               {pages.length > 1 && (
-                <button type="button" onClick={() => removePage(index)} aria-label={`Remove page ${index + 1}`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-gray-500 hover:text-port-error"><X size={14} /></button>
+                <button type="button" onClick={() => removePage(index)} aria-label={`Remove page ${index + 1}`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:text-port-error"><X size={14} /></button>
               )}
             </div>
             <textarea
@@ -302,28 +316,28 @@ function RunForm({ catalog, onStarted }) {
               onChange={(e) => setBrief(index, e.target.value)}
               rows={3}
               aria-invalid={Boolean(problems[index])}
-              className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none"
+              className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text placeholder:text-port-text-muted focus:border-port-accent focus:outline-none"
             />
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className={problems[index] ? 'text-port-error' : 'text-gray-600'} role={problems[index] ? 'alert' : undefined}>{problems[index] || 'Sent exactly as written.'}</span>
-              <span className={brief.length > catalog.briefMaxChars ? 'text-port-error' : 'text-gray-600'}>{brief.length}/{catalog.briefMaxChars}</span>
+              <span className={problems[index] ? 'text-port-error' : 'text-port-text-muted'} role={problems[index] ? 'alert' : undefined}>{problems[index] || 'Sent exactly as written.'}</span>
+              <span className={brief.length > catalog.briefMaxChars ? 'text-port-error' : 'text-port-text-muted'}>{brief.length}/{catalog.briefMaxChars}</span>
             </div>
           </div>
         ))}
         {pages.length < catalog.pageCountMax && (
-          <button type="button" onClick={addPage} className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-dashed border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white">
+          <button type="button" onClick={addPage} className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-dashed border-port-border px-3 text-xs text-port-text-muted hover:border-port-accent hover:text-port-text">
             <Plus size={12} /> Add a page
           </button>
         )}
-        <details className="rounded-lg border border-port-border bg-port-bg px-3 py-2 text-xs text-gray-400">
-          <summary className="cursor-pointer text-gray-300">Show the full prompts for each page</summary>
+        <details className="rounded-lg border border-port-border bg-port-bg px-3 py-2 text-xs text-port-text-muted">
+          <summary className="cursor-pointer text-port-text">Show the full prompts for each page</summary>
           <p className="mt-2">Each page asks the model for a plan first, then for the page built from your brief and that plan. Both prompts and the plan are kept with the page.</p>
           {pages.map((brief, index) => (
             <div key={index} className="mt-2 space-y-1">
               <p>Page {index + 1}: plan request</p>
-              <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded border border-port-border p-2 font-mono text-[11px] text-gray-300">{planBefore + brief + planAfter}</pre>
+              <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded border border-port-border p-2 font-mono text-[11px] text-port-text">{planBefore + brief + planAfter}</pre>
               <p>Page {index + 1}: page prompt</p>
-              <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded border border-port-border p-2 font-mono text-[11px] text-gray-300">{before + brief + planLabel}<span className="text-port-accent">[the model's plan]</span>{after}</pre>
+              <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded border border-port-border p-2 font-mono text-[11px] text-port-text">{before + brief + planLabel}<span className="text-port-accent">[the model's plan]</span>{after}</pre>
             </div>
           ))}
         </details>
@@ -335,7 +349,7 @@ function RunForm({ catalog, onStarted }) {
           {starting ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />}
           {targets.length ? `Run ${targets.length} model${targets.length === 1 ? '' : 's'} × ${pageCount} page${pageCount === 1 ? '' : 's'}` : 'Pick a model to run'}
         </button>
-        <p className="text-[11px] text-gray-500">{challenge?.mode === 'fixed' ? 'One render request per model.' : 'One model after another, a plan request then a page request for each page.'} Pages preview sandboxed with network access blocked, and are stored exactly as returned.</p>
+        <p className="text-[11px] text-port-text-muted">{challenge?.mode === 'fixed' ? 'One render request per model.' : 'One model after another, a plan request then a page request for each page.'} Pages preview sandboxed with network access blocked, and are stored exactly as returned.</p>
       </div>
     </form>
   );
@@ -357,34 +371,34 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
     <li className={`flex flex-col gap-2 rounded-xl border bg-port-card p-3 ${selected ? 'border-port-accent' : 'border-port-border'}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="break-all font-mono text-sm text-white">{run.modelId}</h2>
-          <p className="text-[11px] text-gray-500">{runSource(run)} · {timeAgo(run.createdAt)}</p>
-          {musicLine(run) && <p className="text-[11px] text-gray-400">{musicLine(run)}</p>}
+          <h2 className="break-all font-mono text-sm text-port-text">{run.modelId}</h2>
+          <p className="text-[11px] text-port-text-muted">{runSource(run)} · {timeAgo(run.createdAt)}</p>
+          {musicLine(run) && <p className="text-[11px] text-port-text-muted">{musicLine(run)}</p>}
         </div>
         <RunStatusChip run={run} />
       </div>
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-port-text-muted">
         {run.status === 'complete' && (run.detail?.summary || `${run.pages.length} pages`)}
         {run.status === 'failed' && <span className="text-port-error">{run.error || 'Failed'}</span>}
         {isActive(run) && `${run.progress?.done ?? 0} of ${run.progress?.total ?? run.pageCount} pages`}
         {run.status === 'complete' && run.finishedAt && run.startedAt ? ` · ${formatDurationMs(Date.parse(run.finishedAt) - Date.parse(run.startedAt))}` : ''}
       </p>
       <div className="mt-auto flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => onToggle(run.id)} disabled={!selected && compareFull} aria-pressed={selected} className={`min-h-[44px] rounded border px-3 text-xs ${selected ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
+        <button type="button" onClick={() => onToggle(run.id)} disabled={!selected && compareFull} aria-pressed={selected} className={`min-h-[44px] rounded border px-3 text-xs ${selected ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-port-text hover:border-port-accent'} disabled:opacity-40`}>
           {selected ? 'In comparison' : 'Compare'}
         </button>
         {retryable(run) && (
-          <button type="button" onClick={resume} disabled={resuming} aria-label={`${run.status === 'failed' ? 'Resume' : 'Retry'} the ${run.modelId} run`} className="inline-flex min-h-[44px] items-center gap-1 rounded border border-port-accent px-3 text-xs text-white hover:bg-port-accent/10 disabled:opacity-40">
+          <button type="button" onClick={resume} disabled={resuming} aria-label={`${run.status === 'failed' ? 'Resume' : 'Retry'} the ${run.modelId} run`} className="inline-flex min-h-[44px] items-center gap-1 rounded border border-port-accent px-3 text-xs text-port-text hover:bg-port-accent/10 disabled:opacity-40">
             <RotateCcw size={13} aria-hidden="true" /> {run.status === 'failed' ? 'Resume' : 'Retry failed pages'}
           </button>
         )}
         {confirming ? (
           <>
             <button type="button" onClick={() => onDelete(run.id)} className="min-h-[44px] rounded border border-port-error px-3 text-xs text-port-error">Delete run</button>
-            <button ref={deleteRef} type="button" onClick={() => setConfirming(false)} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-gray-300">Keep</button>
+            <button ref={deleteRef} type="button" onClick={() => setConfirming(false)} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-port-text">Keep</button>
           </>
         ) : (
-          <button ref={deleteRef} type="button" onClick={() => setConfirming(true)} aria-label={`Delete the ${run.modelId} run`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-gray-400 hover:border-port-error hover:text-port-error">
+          <button ref={deleteRef} type="button" onClick={() => setConfirming(true)} aria-label={`Delete the ${run.modelId} run`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-port-text-muted hover:border-port-error hover:text-port-error">
             <Trash2 size={14} />
           </button>
         )}
@@ -413,7 +427,7 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing, onOpenPage }) {
     return (
       <div className="space-y-2">
         <ListLoadError what="the selected runs" error={error} onRetry={refetch} />
-        <button type="button" onClick={onClear} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent">Clear comparison</button>
+        <button type="button" onClick={onClear} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-port-text hover:border-port-accent">Clear comparison</button>
       </div>
     );
   }
@@ -430,12 +444,12 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing, onOpenPage }) {
           {runs.map((run) => (
             <div key={run.id} className="flex snap-start items-start justify-between gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2">
               <div className="min-w-0">
-                <p className="break-all font-mono text-sm text-white">{run.modelId}</p>
-                <p className="text-[11px] text-gray-500">{runSource(run)}</p>
+                <p className="break-all font-mono text-sm text-port-text">{run.modelId}</p>
+                <p className="text-[11px] text-port-text-muted">{runSource(run)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <RunStatusChip run={run} />
-                <button type="button" onClick={() => onRemove(run.id)} aria-label={`Remove ${run.modelId} from the comparison`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-gray-500 hover:text-white"><X size={14} /></button>
+                <button type="button" onClick={() => onRemove(run.id)} aria-label={`Remove ${run.modelId} from the comparison`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-port-text-muted hover:text-port-text"><X size={14} /></button>
               </div>
             </div>
           ))}
@@ -446,12 +460,12 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing, onOpenPage }) {
               const label = briefLabel(brief);
               return (
                 <div key={`${run.id}:${row}`} className="min-w-0 snap-start space-y-1">
-                  <p className="truncate text-[11px] text-gray-400" title={brief}>{label || '—'}</p>
+                  <p className="truncate text-[11px] text-port-text-muted" title={brief}>{label || '—'}</p>
                   {page
                     ? <HtmlPreviewFrame html={page.html} title={`${run.modelId} — ${label}`} onExpand={() => onOpenPage(run.id, row)} />
-                    : <div className="flex aspect-[16/10] items-center justify-center rounded-lg border border-dashed border-port-border text-xs text-gray-500">{isActive(run) ? 'Not generated yet' : 'No page'}</div>}
+                    : <div className="flex aspect-[16/10] items-center justify-center rounded-lg border border-dashed border-port-border text-xs text-port-text-muted">{isActive(run) ? 'Not generated yet' : 'No page'}</div>}
                   {page && (
-                    <div className="space-y-0.5 text-[11px] text-gray-500">
+                    <div className="space-y-0.5 text-[11px] text-port-text-muted">
                       <div className="flex items-center justify-between gap-2">
                         <p className="min-w-0">
                           {page.passed}/{page.total} checks · {formatDurationMs(page.elapsedMs + (page.planElapsedMs ?? 0))}{page.tokensPerSecond ? ` · ${Math.round(page.tokensPerSecond)} tok/s` : ''}

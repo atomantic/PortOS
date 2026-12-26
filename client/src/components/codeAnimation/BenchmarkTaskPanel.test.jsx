@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CODE_ANIMATION_BEAT_VIDEO } from '../../../../server/lib/codeAnimation/benchmarkCatalog.js';
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../../services/socket', () => ({
@@ -120,12 +121,12 @@ describe('BenchmarkTaskPanel', () => {
     expect(api.getHtmlPageRunSummary).toHaveBeenCalledTimes(2);
   });
 
-  it('selects the pure-code music video from the library and queues only its full cut without a seed', async () => {
-    const id = 'story-beat-video-v1';
-    const task = { id, label: 'Beat-aware music video', assetMode: 'pure-code', acceptsSeed: false, durations: [150], defaultDurationSec: 150 };
+  it('selects the music video from the library and queues its chosen length without a seed', async () => {
+    const id = 'story-beat-video-v2';
+    const task = { ...CODE_ANIMATION_BEAT_VIDEO, assetMode: 'pure-code', acceptsSeed: false };
     api.listCodeAnimationTasks.mockResolvedValueOnce({ ...catalog, tasks: [...catalog.tasks, task] });
     api.listHtmlStoryTasks.mockResolvedValueOnce({
-      builtIn: [{ id, mode: 'fixed', durationSec: 150, label: 'Beat-aware music video (150 s)', brief: 'Write music and picture in code.' }],
+      builtIn: [{ id: 'story-beat-video-v2-75s', mode: 'fixed', durationSec: 75, label: 'Beat-aware music video (45–90 s)', brief: 'Write music and picture in code.' }],
       tasks: [],
     });
     api.listHtmlPageRuns.mockResolvedValueOnce([]);
@@ -139,12 +140,16 @@ describe('BenchmarkTaskPanel', () => {
     const builtIn = screen.getByRole('region', { name: 'Built-in tasks' });
     await user.click(within(builtIn).getByRole('button', { name: 'Use' }));
     expect(screen.getByLabelText('Task')).toHaveValue(id);
-    expect(screen.getByLabelText('Length')).toHaveValue('150');
-    expect(within(screen.getByLabelText('Length')).getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByLabelText('Length')).toHaveValue('75');
+    expect(within(screen.getByLabelText('Length')).getAllByRole('option')).toHaveLength(46);
+    await user.selectOptions(screen.getByLabelText('Length'), '63');
+    expect(within(builtIn).getByRole('button', { name: 'Selected' })).toBeInTheDocument();
+    await user.click(within(builtIn).getByText('Show the brief'));
+    expect(await within(builtIn).findByText(/make it exactly 63 seconds/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Variation seed/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
     expect(api.startCodeAnimationTask).toHaveBeenLastCalledWith({
-      taskId: id, durationSec: 150, routes: [{ providerId: 'example' }],
+      taskId: id, durationSec: 63, routes: [{ providerId: 'example' }],
     }, { silent: true });
   });
 

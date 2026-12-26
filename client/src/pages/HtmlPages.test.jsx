@@ -611,17 +611,25 @@ describe('tool access', () => {
 });
 
 describe('animated story presets', () => {
-  it('previews the full music video assignment and queues its built-in id without a seed', async () => {
+  it('previews the selected music video length and queues that exact cut without a seed', async () => {
     startHtmlPageRuns.mockResolvedValue([]);
     renderPage();
     const challenge = await screen.findByLabelText('Challenge');
-    const storyChallenge = 'story-beat-video-v1';
-    expect(within(challenge).getByRole('option', { name: 'Beat-aware music video (150 s)' })).toHaveValue(storyChallenge);
-    fireEvent.change(challenge, { target: { value: storyChallenge } });
+    const initial = 'story-beat-video-v2-75s';
+    expect(within(challenge).getByRole('option', { name: 'Beat-aware music video (45–90 s)' })).toHaveValue(initial);
+    fireEvent.change(challenge, { target: { value: initial } });
     expect(screen.getByRole('heading', { name: 'Beat-aware music video' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Creative seed')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Show the full prompt'));
-    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('7,200,000 sample frames');
+    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('3,600,000 sample frames');
+    const length = screen.getByLabelText('Music video length');
+    expect(length).toHaveValue('75');
+    expect(within(length).getAllByRole('option')).toHaveLength(46);
+    fireEvent.change(length, { target: { value: '63' } });
+    const storyChallenge = 'story-beat-video-v2-63s';
+    expect(challenge).toHaveValue(storyChallenge);
+    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('make it exactly 63 seconds');
+    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('3,024,000 sample frames');
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith(

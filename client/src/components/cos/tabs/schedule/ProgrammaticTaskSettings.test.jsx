@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { normalizeCodeAnimationBenchmarkParams } from '../../../../../../server/lib/codeAnimation/benchmarkParams.js';
+import { CODE_ANIMATION_BEAT_VIDEO } from '../../../../../../server/lib/codeAnimation/benchmarkCatalog.js';
 
 const listUniverseNames = vi.hoisted(() => vi.fn());
 const listCodeAnimationTasks = vi.hoisted(() => vi.fn());
@@ -17,7 +18,7 @@ const BRIEFS = [
   { id: 'story-baseline-v5', label: 'Fixed brief', durations: [30, 60, 90, 150], defaultDurationSec: 30, acceptsSeed: false },
   { id: 'story-last-resort-variations-v4', label: 'Variations', durations: [30, 60, 90, 150], defaultDurationSec: 30, acceptsSeed: true },
   { id: 'custom-00000000-0000-4000-8000-000000000000', label: 'My brief', durations: [45], defaultDurationSec: 45, acceptsSeed: false, custom: true },
-  { id: 'story-beat-video-v1', label: 'Beat-aware music video', durations: [150], defaultDurationSec: 150, acceptsSeed: false },
+  { ...CODE_ANIMATION_BEAT_VIDEO, acceptsSeed: false },
 ];
 
 beforeEach(() => {
@@ -108,11 +109,13 @@ describe('benchmark settings', () => {
     expect(screen.getByText('Next run: Variations, 90 seconds.')).toBeInTheDocument();
   });
 
-  it('switches to the full music video without carrying over a variation seed or length', async () => {
-    const card = await renderCard(type, bag({ taskId: 'story-last-resort-variations-v4', durationSec: 60, seed: 'Colder light.' }));
-    await choose('Brief', 'story-beat-video-v1');
-    expect(screen.getByLabelText('Seconds')).toHaveValue('150');
-    expect(card.stored()).toEqual(bag({ taskId: 'story-beat-video-v1' }));
+  it('defaults to 75 seconds after an incompatible brief and stores the selected music video length', async () => {
+    const card = await renderCard(type, bag({ taskId: 'story-last-resort-variations-v4', durationSec: 150, seed: 'Colder light.' }));
+    await choose('Brief', 'story-beat-video-v2');
+    expect(screen.getByLabelText('Seconds')).toHaveValue('75');
+    expect(card.stored()).toEqual(bag({ taskId: 'story-beat-video-v2' }));
+    await choose('Seconds', '63');
+    expect(card.stored()).toEqual(bag({ taskId: 'story-beat-video-v2', durationSec: 63 }));
   });
 
   it('drops a length or a seed the next brief cannot take, and keeps extra models', async () => {

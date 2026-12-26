@@ -1,4 +1,4 @@
-import { htmlStoryLastResortId } from '../../../../server/lib/htmlStoryBench.js';
+import { htmlStoryBeatVideoId, htmlStoryLastResortId, htmlStoryLibraryForSelection } from '../../../../server/lib/htmlStoryBench.js';
 import {
   CODE_ANIMATION_BEAT_VIDEO,
   CODE_ANIMATION_BENCHMARK_DURATIONS,
@@ -43,20 +43,21 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
   return shown.current.map((run) => byId.get(run.id) || run).filter((run) => !run.removed);
 };
 
-// Last Resort has a challenge per length. Single-length tasks use their own id in both catalogs.
+// The built-in benchmarks have a challenge per length. A custom task uses its own id in both catalogs.
 const LIBRARY_TASKS = [
-  { taskId: CODE_ANIMATION_FIXED_BENCHMARK_ID, kind: 'fixed' },
-  { taskId: CODE_ANIMATION_VARIATIONS_ID, kind: 'variations' },
+  { taskId: CODE_ANIMATION_FIXED_BENCHMARK_ID, idFor: (seconds) => htmlStoryLastResortId('fixed', seconds) },
+  { taskId: CODE_ANIMATION_VARIATIONS_ID, idFor: (seconds) => htmlStoryLastResortId('variations', seconds) },
+  { taskId: CODE_ANIMATION_BEAT_VIDEO.id, idFor: htmlStoryBeatVideoId },
 ];
 const fromLibrary = (challenge) => {
-  if (challenge.custom || challenge.id === CODE_ANIMATION_BEAT_VIDEO.id) return { taskId: challenge.id, durationSec: challenge.durationSec };
+  if (challenge.custom) return { taskId: challenge.id, durationSec: challenge.durationSec };
   const { durationSec } = challenge;
-  const built = LIBRARY_TASKS.find(({ kind }) => htmlStoryLastResortId(kind, durationSec) === challenge.id);
+  const built = LIBRARY_TASKS.find(({ idFor }) => idFor(durationSec) === challenge.id);
   return built ? { taskId: built.taskId, durationSec } : null;
 };
 const toLibraryId = (taskId, durationSec) => {
   const built = LIBRARY_TASKS.find((item) => item.taskId === taskId);
-  return built ? htmlStoryLastResortId(built.kind, durationSec) : taskId;
+  return built ? built.idFor(durationSec) : taskId;
 };
 
 /** Start a benchmark without retyping its brief and set the install-wide creative provider policy. */
@@ -79,7 +80,9 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   });
   shown.current = benchmarkRuns || [];
 
-  const [library, setLibrary] = useState([]);
+  const [entries, setLibrary] = useState([]);
+  const libraryId = toLibraryId(taskId, durationSec);
+  const library = htmlStoryLibraryForSelection(entries, libraryId);
   useEffect(() => {
     let cancelled = false;
     listCodeAnimationTasks({ silent: true }).then((next) => {
@@ -167,7 +170,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         <Clapperboard className="h-4 w-4 text-port-accent" /> Benchmark task
       </h2>
       <p className="text-xs text-port-text-muted">
-        Every model gets the same brief and length. The Last Resort offers 30, 60, 90 or 150 seconds. The beat-aware music video runs for 150 seconds in pure code.
+        Every model gets the same brief and length. The Last Resort offers 30, 60, 90 or 150 seconds. Choose 45–90 seconds for the pure-code music video (default 75).
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
@@ -196,7 +199,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
       {task?.summary && <p className="text-xs text-port-text">{task.summary}</p>}
       <BenchmarkTaskLibrary
         challenges={library}
-        selectedId={task ? toLibraryId(task.id, durationSec) : null}
+        selectedId={task ? libraryId : null}
         onUse={useLibraryTask}
         onSaved={taskSaved}
         onRemoved={taskRemoved}

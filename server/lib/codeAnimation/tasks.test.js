@@ -39,14 +39,29 @@ describe('code animation tasks', () => {
     expect(htmlStoryRequests(HTML_STORY_LAST_RESORT_VARIATIONS, variations && 'seed').plan).toContain('director');
   });
 
-  it('offers only the full music video and rejects seeds and shorter cuts in schedules and starts', () => {
-    const taskId = 'story-beat-video-v1';
+  it('offers the music video at every whole second from 45 through 90 and rejects seeds and other lengths', () => {
+    const taskId = 'story-beat-video-v2';
     const routes = [{ providerId: 'example' }];
     expect(normalizeCodeAnimationBenchmarkParams({ taskId })).toEqual({ taskId });
-    expect(codeAnimationTaskStartSchema.parse({ taskId, routes, durationSec: 150 })).toEqual({ taskId, routes, durationSec: 150 });
-    for (const invalid of [{ seed: 'Pick this genre' }, { durationSec: 30 }, { durationSec: 90 }]) {
+    const task = codeAnimationTask(taskId);
+    expect(presentCodeAnimationTask(task).durations).toEqual(Array.from({ length: 46 }, (_, i) => 45 + i));
+    for (let durationSec = 45; durationSec <= 90; durationSec++) {
+      const request = { taskId, routes, durationSec };
+      expect(codeAnimationTaskStartSchema.parse(request)).toEqual(request);
+      expect(normalizeCodeAnimationBenchmarkParams(request)).toEqual(request);
+      expect(presentCodeAnimationTask(task, durationSec)).toMatchObject({ durationSec, storyChallenge: `${taskId}-${durationSec}s` });
+    }
+    for (const invalid of [{ seed: 'Pick this genre' }, ...[30, 44, 64.5, 91, 150].map(durationSec => ({ durationSec }))]) {
       expect(normalizeCodeAnimationBenchmarkParams({ taskId, ...invalid })).toBeNull();
       expect(codeAnimationTaskStartSchema.safeParse({ taskId, routes, ...invalid }).success).toBe(false);
+    }
+  });
+
+  it('moves saved 150 s music video schedules to the 75 s default without losing their targets', () => {
+    const routes = [{ providerId: 'example' }];
+    for (const length of [{}, { durationSec: 150 }, { durationSec: '150' }]) {
+      expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-beat-video-v1', ...length, routes }))
+        .toEqual({ taskId: 'story-beat-video-v2', durationSec: 75, routes });
     }
   });
 
@@ -63,7 +78,7 @@ describe('code animation tasks', () => {
       .toEqual({ taskId: 'story-last-resort-variations-v4', durationSec: 150, seed: 'A quieter factory.' });
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v2' })).toBeNull();
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'nope' })).toBeNull();
-    expect(CODE_ANIMATION_BENCHMARK_TASK_IDS).toEqual(['story-baseline-v5', 'story-last-resort-variations-v4', 'story-beat-video-v1']);
+    expect(CODE_ANIMATION_BENCHMARK_TASK_IDS).toEqual(['story-baseline-v5', 'story-last-resort-variations-v4', 'story-beat-video-v2']);
     expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations-v4', seed: 'A quieter factory.' }).success).toBe(true);
     expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations', seed: 'A quieter factory.' }).success).toBe(false);
     const started = codeAnimationTaskStartSchema.safeParse({

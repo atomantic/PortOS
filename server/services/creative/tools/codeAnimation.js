@@ -47,8 +47,8 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
     parameters: {
       type: 'object',
       properties: {
-        taskId: { type: 'string', description: 'Use an id from code_animation_list_tasks, including story-beat-video-v1, story-baseline-v5 or story-last-resort-variations-v4.' },
-        durationSec: { type: 'integer', enum: [30, 60, 90, 150], description: 'The music video runs for 150 seconds. The Last Resort defaults to 30.' },
+        taskId: { type: 'string', description: 'Use an id from code_animation_list_tasks, including story-beat-video-v2, story-baseline-v5 or story-last-resort-variations-v4.' },
+        durationSec: { type: 'integer', description: 'Music video length in whole seconds from 45 to 90 inclusive (default 75). The Last Resort offers 30 (default), 60, 90 or 150. Saved tasks run at their own length.' },
         models: { type: 'array', description: 'Local runtime targets: { backend, modelId }.' },
         routes: { type: 'array', description: 'Provider routes: { providerId, model, effort }.' },
         seed: { type: 'string', description: 'Optional variation seed. Refused for the fixed benchmark.' },
