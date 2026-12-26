@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   refetchMedia: vi.fn(),
   attachCatalogExistingSurfaceMap: vi.fn(),
   taskUpdateCallback: null,
+  socketEvents: new Map(),
+  selectedProviderId: 'coding-provider',
+  selectedModel: 'coding-model',
   records: [],
   media: [],
   missingMedia: [],
@@ -38,6 +41,12 @@ vi.mock('./riggedAvatarNormals.js', () => ({ makeApproximateNormalsFile: mocks.m
 vi.mock('../../hooks/useCosTaskUpdates.js', () => ({
   useCosTaskUpdates: (cb) => { mocks.taskUpdateCallback = cb; },
 }));
+vi.mock('../../hooks/useSocketEvent.js', () => ({
+  useSocketEvent: (event, cb, options = {}) => {
+    if (options.enabled === false) return;
+    mocks.socketEvents.set(event, cb);
+  },
+}));
 vi.mock('../../hooks/useSocketResource.js', () => ({
   useSocketResource: (_fn, options) => {
     const isHolders = options.resourceKey === 'portrait.png' || options.resourceKey === 'portrait-2.png';
@@ -51,13 +60,16 @@ vi.mock('../../hooks/useSocketResource.js', () => ({
 }));
 vi.mock('../../hooks/useProviderModels.js', () => ({
   default: () => ({
-    providers: [{ id: 'coding-provider', enabled: true }],
-    selectedProviderId: 'coding-provider',
-    selectedModel: 'coding-model',
-    availableModels: ['coding-model'],
+    providers: [
+      { id: 'coding-provider', enabled: true },
+      { id: 'alt-provider', enabled: true },
+    ],
+    selectedProviderId: mocks.selectedProviderId,
+    selectedModel: mocks.selectedModel,
+    availableModels: ['coding-model', 'alt-model'],
     loading: false,
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
+    setSelectedProviderId: vi.fn((id) => { mocks.selectedProviderId = id; }),
+    setSelectedModel: vi.fn((id) => { mocks.selectedModel = id; }),
   }),
 }));
 vi.mock('../ProviderModelSelector.jsx', () => ({ default: () => <div>Modeling provider selection</div> }));
@@ -83,6 +95,9 @@ const open = (onSelectRig = vi.fn(), extraProps = {}) => {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.taskUpdateCallback = null;
+  mocks.socketEvents.clear();
+  mocks.selectedProviderId = 'coding-provider';
+  mocks.selectedModel = 'coding-model';
   mocks.records = [{
     ingredientId: 'character-1',
     name: 'Test Avatar',
@@ -168,6 +183,109 @@ describe('guided 3D avatar setup workflow', () => {
     await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledWith(expect.objectContaining({
       prompt: expect.stringContaining('"depthMap":"depth-fresh.png"'),
     }), { silent: true }));
+  });
+
+  it('recovers from an async local depth inference failure with no candidate map attached and exposes Retry', async () => {
+    mocks.records[0].maps = [];
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+
+    await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing 3D shape locally');
+    expect(screen.getByRole('button', { name: 'Preparing 3D shape…' })).toBeDisabled();
+
+    // Local inference fails without attaching any failed depth map candidate to the record.
+    act(() => {
+      mocks.socketEvents.get('catalog:local-depth')?.({
+        ingredientId: 'character-1',
+        mediaKey: 'portrait.png',
+        status: 'failed',
+        error: 'Depth model is not installed',
+      });
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Depth model is not installed');
+    expect(screen.getByRole('button', { name: 'Build 3D avatar' })).toBeEnabled();
+    expect(mocks.addCosTask).not.toHaveBeenCalled();
+
+    // Clicking Retry starts local depth preparation again.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry build' }));
+    await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+  });
+
+  it('hands off to modeling queue when a passing depth map arrives before the initial depth request settles', async () => {
+    mocks.records[0].maps = [];
+    let resolveDepthRequest;
+    mocks.generateCatalogSurfaceMap.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveDepthRequest = resolve; }),
+    );
+
+    const { rerender } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledTimes(1));
+
+    // Passing-map socket update arrives while the initial POST is still in flight (pending.current === true).
+    mocks.records = [{
+      ...mocks.records[0],
+      maps: [{ mediaKey: 'depth-early.png', type: 'depth', source: { mode: 'local-depth' }, check: { ok: true } }],
+    }];
+    rerender(<MemoryRouter><RiggedAvatarAuthoring avatarFilename="portrait.png" onSelectRig={vi.fn()} /></MemoryRouter>);
+    expect(mocks.addCosTask).not.toHaveBeenCalled();
+
+    // Once the initial POST/refetch settles, the automatic queue handoff runs without getting dropped.
+    await act(async () => { resolveDepthRequest({ started: true, local: true }); });
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: expect.stringContaining('"depthMap":"depth-early.png"'),
+    }), { silent: true }));
+  });
+
+  it('keeps the requested provider pinned during prep and cancels prep if the linked character changes', async () => {
+    mocks.records = [
+      { ingredientId: 'character-1', name: 'Test Avatar', type: 'character', kind: 'portrait', maps: [] },
+      { ingredientId: 'character-2', name: 'Second Avatar', type: 'character', kind: 'portrait', maps: [] },
+    ];
+    const { rerender } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledTimes(1));
+
+    // Changing provider/model in Advanced while preparing must not silently change the queued build.
+    mocks.selectedProviderId = 'alt-provider';
+    mocks.selectedModel = 'alt-model';
+    rerender(<MemoryRouter><RiggedAvatarAuthoring avatarFilename="portrait.png" onSelectRig={vi.fn()} /></MemoryRouter>);
+
+    act(() => {
+      mocks.socketEvents.get('catalog:local-depth')?.({
+        ingredientId: 'character-1',
+        mediaKey: 'portrait.png',
+        status: 'completed',
+        filename: 'depth-pinned.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'coding-provider',
+      model: 'coding-model',
+      prompt: expect.stringContaining('"depthMap":"depth-pinned.png"'),
+    }), { silent: true }));
+
+    // Switching character while preparing cancels the in-flight prep so an older completion is ignored.
+    mocks.addCosTask.mockClear();
+    fireEvent.change(screen.getByLabelText('Linked character'), { target: { value: 'character-2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+
+    fireEvent.change(screen.getByLabelText('Linked character'), { target: { value: 'character-1' } });
+    act(() => {
+      mocks.socketEvents.get('catalog:local-depth')?.({
+        ingredientId: 'character-2',
+        mediaKey: 'portrait.png',
+        status: 'completed',
+        filename: 'depth-stale.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+    expect(mocks.addCosTask).not.toHaveBeenCalled();
   });
 
   it('tracks live CoS status transitions, auto-refreshes models on completion, and applies in one click', async () => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ingredientPath } from '../../lib/ingredientPath.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent.js';
 import { useCosTaskUpdates } from '../../hooks/useCosTaskUpdates.js';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { enabledProcessProviderFilter } from '../../lib/providers/providerTypes.js';
@@ -35,6 +36,7 @@ const label = 'block text-xs text-port-text-muted mb-1';
 const btn = 'port-btn port-btn-secondary text-xs';
 const imageUrl = (key) => `/data/images/${encodeURIComponent(key)}`;
 const IDLE_TASK = Object.freeze({ status: null, error: '' });
+const LOCAL_DEPTH_TIMEOUT_MS = 180_000;
 
 function ModelingTaskTracker({ taskId, onUpdate }) {
   const onUpdateRef = useRef(onUpdate);
@@ -90,7 +92,7 @@ function MapChoice({ maps, value, onChange, type, disabled, allowEmpty = false }
   );
 }
 
-function BuildStatusBanner({ status, error, onRetry, disabled }) {
+function BuildStatusBanner({ status, error, onRetry, onCancel, disabled }) {
   if (!status) return null;
   if (status === 'failed') {
     return (
@@ -111,8 +113,11 @@ function BuildStatusBanner({ status, error, onRetry, disabled }) {
         ? 'Building 3D avatar…'
         : '3D avatar build complete — ready for compatibility check.';
   return (
-    <div role="status" className="rounded-lg border border-port-border bg-port-card p-2.5 text-xs text-port-text">
-      {message}
+    <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-border bg-port-card p-2.5 text-xs text-port-text">
+      <span>{message}</span>
+      {status === 'preparing' && onCancel && (
+        <button type="button" className={btn} disabled={disabled} onClick={onCancel}>Cancel</button>
+      )}
     </div>
   );
 }
@@ -132,12 +137,13 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
   const [executionOptions, setExecutionOptions] = useState(undefined);
   const [taskId, setTaskId] = useState(null);
   const [taskState, setTaskState] = useState(IDLE_TASK);
-  const [awaitingDepthQueue, setAwaitingDepthQueue] = useState(false);
+  const [depthPrep, setDepthPrep] = useState(null);
   const [awaitingRefreshedModels, setAwaitingRefreshedModels] = useState(false);
   const [busy, setBusy] = useState(null);
   const pending = useRef(false);
+  const depthPrepRef = useRef(null);
+  const prepRunIdRef = useRef(0);
   const preBuildModelKeysRef = useRef(new Set());
-  const preDepthFailedCountRef = useRef(0);
   const refetchedTaskIdRef = useRef(null);
   const autoSelectedTaskIdRef = useRef(null);
   const autoSelectedNewModelRef = useRef(null);
@@ -159,10 +165,21 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
     finally { pending.current = false; setBusy(null); }
   };
 
+  const clearDepthPrep = useCallback(() => {
+    prepRunIdRef.current += 1;
+    depthPrepRef.current = null;
+    setDepthPrep(null);
+  }, []);
+
+  const cancelPreparing = useCallback(() => {
+    clearDepthPrep();
+    setTaskState(IDLE_TASK);
+  }, [clearDepthPrep]);
+
   const resetBuildTracking = () => {
+    clearDepthPrep();
     setTaskId(null);
     setTaskState(IDLE_TASK);
-    setAwaitingDepthQueue(false);
     setAwaitingRefreshedModels(false);
     setHighlightedModelKey('');
     setSelectionError('');
@@ -208,19 +225,20 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
       provider: providers.selectedProviderId, model: providers.selectedModel, effort, executionOptions,
     }) : null;
 
-  const queueTaskForDepth = useCallback(async (chosenDepthKey) => {
-    if (!character || !hasEnabledProvider || !chosenDepthKey) return;
+  const queueTaskForConfig = useCallback(async (config, chosenDepthKey) => {
+    if (!config?.characterId || !config.provider || !chosenDepthKey) return;
     const nextTask = buildRiggedAvatarTask({
-      characterId: character.ingredientId,
-      avatarFilename,
+      characterId: config.characterId,
+      avatarFilename: config.avatarFilename,
       depthKey: chosenDepthKey,
-      normalKey: effectiveNormalKey,
-      provider: providers.selectedProviderId,
-      model: providers.selectedModel,
-      effort,
-      executionOptions,
+      normalKey: config.normalKey,
+      provider: config.provider,
+      model: config.model,
+      effort: config.effort,
+      executionOptions: config.executionOptions,
     });
     const result = await addCosTask(nextTask, { silent: true });
+    if (prepRunIdRef.current !== config.runId) return;
     const id = result?.task?.id || result?.id;
     if (!id) throw new Error('Modeling queue did not return a task ID.');
     refetchedTaskIdRef.current = null;
@@ -229,10 +247,7 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
     setTaskId(id);
     setTaskState({ status: 'queued', error: '' });
     toast.success('3D avatar build queued.');
-  }, [
-    avatarFilename, character, effectiveNormalKey, effort, executionOptions,
-    hasEnabledProvider, providers.selectedModel, providers.selectedProviderId,
-  ]);
+  }, []);
 
   const handleTaskUpdate = useCallback((incoming) => {
     const normalized = normalizeModelingTaskState(incoming);
@@ -243,16 +258,74 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
     });
   }, []);
 
-  // Finish queueing automatically once local 3D shape preparation produces a passing depth map.
+  // Track correlated local depth completion/failure events so inference errors never hang in Preparing.
+  useSocketEvent('catalog:local-depth', (payload) => {
+    const activePrep = depthPrepRef.current;
+    if (!activePrep || !payload) return;
+    if (payload.ingredientId !== activePrep.characterId || payload.mediaKey !== activePrep.avatarFilename) return;
+    if (payload.status === 'failed') {
+      clearDepthPrep();
+      setTaskState({
+        status: 'failed',
+        error: payload.error || 'Local 3D shape preparation failed. Check your local depth setup or try again.',
+      });
+      return;
+    }
+    if (payload.status === 'completed') {
+      if (payload.check?.ok === false) {
+        clearDepthPrep();
+        const reason = Array.isArray(payload.check.reasons) && payload.check.reasons.length
+          ? ` (${payload.check.reasons.join(' ')})`
+          : '';
+        setTaskState({
+          status: 'failed',
+          error: `Local 3D shape preparation did not pass the quality check${reason}. Try again or inspect the depth map in Advanced.`,
+        });
+        return;
+      }
+      if (payload.filename) {
+        const nextPrep = { ...activePrep, readyDepthKey: payload.filename };
+        depthPrepRef.current = nextPrep;
+        setDepthPrep(nextPrep);
+      }
+    }
+  }, { enabled: opened });
+
+  // Bound local depth wait so a dropped socket event can never disable Build indefinitely.
   useEffect(() => {
-    if (!awaitingDepthQueue || !character || taskId) return;
-    if (selectedDepth) {
-      setAwaitingDepthQueue(false);
-      if (pending.current) return;
+    if (!depthPrep) return;
+    const timer = setTimeout(() => {
+      if (depthPrepRef.current?.runId !== depthPrep.runId) return;
+      clearDepthPrep();
+      setTaskState({
+        status: 'failed',
+        error: 'Local 3D shape preparation timed out. Try again or inspect the depth map in Advanced.',
+      });
+    }, LOCAL_DEPTH_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [clearDepthPrep, depthPrep]);
+
+  const prepCharacter = depthPrep ? records.find((r) => r.ingredientId === depthPrep.characterId) || null : null;
+  const prepCharacterMaps = prepCharacter?.maps || [];
+  const prepPassingDepth = prepCharacterMaps.find((m) => m.type === 'depth' && m.check?.ok === true) || null;
+  const prepFailedDepthCount = prepCharacterMaps.filter((m) => m.type === 'depth' && m.check?.ok === false).length;
+
+  // Finish queueing automatically once local 3D shape preparation produces a passing depth map.
+  // Keep depthPrep intact while busy/pending so a passing-map event arriving before the initial
+  // POST/refetch settles still hands off to queueing once the request completes.
+  useEffect(() => {
+    if (!depthPrep || taskId) return;
+    if (busy || pending.current) return;
+    const resolvedDepthKey = depthPrep.readyDepthKey || prepPassingDepth?.mediaKey || '';
+    if (resolvedDepthKey) {
+      const pinned = depthPrep;
+      depthPrepRef.current = null;
+      setDepthPrep(null);
       pending.current = true;
       setBusy('queue');
-      queueTaskForDepth(selectedDepth.mediaKey)
+      queueTaskForConfig(pinned, resolvedDepthKey)
         .catch((error) => {
+          if (prepRunIdRef.current !== pinned.runId) return;
           setTaskState({ status: 'failed', error: error.message || 'Could not queue the 3D avatar build.' });
         })
         .finally(() => {
@@ -261,14 +334,14 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
         });
       return;
     }
-    if (failedDepthCount > preDepthFailedCountRef.current) {
-      setAwaitingDepthQueue(false);
+    if (prepFailedDepthCount > depthPrep.preDepthFailedCount) {
+      clearDepthPrep();
       setTaskState({
         status: 'failed',
         error: 'Local 3D shape preparation did not pass the quality check. Try again or inspect the depth map in Advanced.',
       });
     }
-  }, [awaitingDepthQueue, character, failedDepthCount, queueTaskForDepth, selectedDepth, taskId]);
+  }, [busy, clearDepthPrep, depthPrep, prepFailedDepthCount, prepPassingDepth, queueTaskForConfig, taskId]);
 
   // Refresh the character's 3D models automatically when the tracked build completes.
   useEffect(() => {
@@ -299,24 +372,44 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
 
   const startBuild = () => run('build', async () => {
     if (!character || !hasEnabledProvider) return;
+    const runId = ++prepRunIdRef.current;
+    const pinnedConfig = {
+      runId,
+      characterId: character.ingredientId,
+      avatarFilename,
+      normalKey: effectiveNormalKey,
+      provider: providers.selectedProviderId,
+      model: providers.selectedModel,
+      effort,
+      executionOptions,
+      preDepthFailedCount: failedDepthCount,
+      readyDepthKey: null,
+    };
     setSelectionError('');
     setHighlightedModelKey('');
     setTaskId(null);
     preBuildModelKeysRef.current = new Set(models.map((m) => m.mediaKey));
     if (selectedDepth) {
-      await queueTaskForDepth(selectedDepth.mediaKey);
+      await queueTaskForConfig(pinnedConfig, selectedDepth.mediaKey);
       return;
     }
-    preDepthFailedCountRef.current = failedDepthCount;
+    depthPrepRef.current = pinnedConfig;
+    setDepthPrep(pinnedConfig);
     setTaskState({ status: 'preparing', error: '' });
-    setAwaitingDepthQueue(true);
     try {
-      await generateCatalogSurfaceMap(character.ingredientId, {
+      const result = await generateCatalogSurfaceMap(character.ingredientId, {
         mediaKey: avatarFilename, kind: character.kind, type: 'depth', mode: LOCAL_SURFACE_MAP_MODE,
       }, { silent: true });
+      if (prepRunIdRef.current !== runId) return;
+      if (result?.error) {
+        clearDepthPrep();
+        setTaskState({ status: 'failed', error: result.error });
+        return;
+      }
       await holders.refetch();
     } catch (error) {
-      setAwaitingDepthQueue(false);
+      if (prepRunIdRef.current !== runId) return;
+      clearDepthPrep();
       setTaskState({ status: 'failed', error: error.message || 'Could not start local 3D shape preparation.' });
     }
   });
@@ -334,7 +427,7 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
   });
 
   const blocked = disabled || Boolean(busy);
-  const isBuildInFlight = awaitingDepthQueue || taskState.status === 'preparing' || taskState.status === 'queued' || taskState.status === 'running';
+  const isBuildInFlight = Boolean(depthPrep) || taskState.status === 'preparing' || taskState.status === 'queued' || taskState.status === 'running';
   const canStartBuild = Boolean(character && !holders.loading && !holders.error && hasEnabledProvider && (!normalKey || selectedNormal)) && !blocked && !isBuildInFlight;
   const buildButtonLabel = busy === 'build' || busy === 'queue'
     ? 'Starting build…'
@@ -420,7 +513,7 @@ function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig })
                 {!providers.loading && !providers.error && !hasEnabledProvider && (
                   <p className="text-xs text-port-warning">Choose an enabled modeling agent in Advanced before building a 3D avatar.</p>
                 )}
-                <BuildStatusBanner status={taskState.status} error={taskState.error} onRetry={startBuild} disabled={blocked} />
+                <BuildStatusBanner status={taskState.status} error={taskState.error} onRetry={startBuild} onCancel={cancelPreparing} disabled={blocked} />
               </div>
 
               <div className="space-y-2 border-t border-port-border pt-2">
