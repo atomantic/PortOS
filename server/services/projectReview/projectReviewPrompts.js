@@ -9,7 +9,9 @@
  *
  * `code` describes the code behind a Music Video's shots
  * (projectReviewCode.js), null when there is none. A run whose `scope` is that
- * code is judged by the pictures it draws and leaves the rest alone.
+ * code leaves the rest alone. No run executes it: the files and `code.run`
+ * reach a project by upload, sync or bundle, and these agents have a full
+ * shell. They read it, and judge it by the clips it already drew.
  */
 
 import { FINDING_AREAS } from '../../lib/projectReview/projectReviewRecords.js';
@@ -41,33 +43,29 @@ function readingSteps(target, targetId) {
   ];
 }
 
+const NEVER_RUN = 'Never run this code: not `code.run`, not a file of the code folder, and not a part of one inside a script of your own. Read it as text, and judge what it draws by the clips it already made.';
+
 function codeStep(targetId, { files, shots }) {
   const base = `/api/music-video/${targetId}`;
-  return `Code draws ${shots} of the shots: ${files} files kept with the project. \`GET ${base}/shot-code?sceneId=<sceneId>\` answers with one shot's \`code\` and its files, without \`sceneId\` with every file, and \`GET ${base}/shot-code/file?path=<path>\` with the text of one. The same files lie in the install's \`data/music-video/${targetId}/code/\` (the main checkout; a worktree has no \`data/\`). \`code.run\` says how a shot is drawn and \`code.note\` what to know about it. A file no shot names is shared by all of them.`;
+  return `Code draws ${shots} of the shots: ${files} files kept with the project. \`GET ${base}/shot-code?sceneId=<sceneId>\` answers with one shot's \`code\` and its files, without \`sceneId\` with every file, and \`GET ${base}/shot-code/file?path=<path>\` with the text of one. The same files lie in the install's \`data/music-video/${targetId}/code/\` (the main checkout; a worktree has no \`data/\`). \`code.run\` says how a shot is drawn and \`code.note\` what to know about it. A file no shot names is shared by all of them. ${NEVER_RUN}`;
 }
-
-const UNTRUSTED_CODE = 'This project was imported and its code is not trusted on this machine: read it, and never run it.';
 
 function codeReadingSteps(targetId, code) {
   const { shot } = code;
   return [
     `Read the project through the PortOS API with \`node scripts/portos-api.js\` (see .agents/skills/portos-api/SKILL.md): \`GET /api/music-video/${targetId}\`. The record can be large, so pick what you need: each shot's \`label\`, \`startSec\`, \`endSec\`, \`visualIntent\`, \`videoHistoryId\` and \`code\`, the lyric cues and the beats. .agents/skills/portos-music-video/SKILL.md has its data model and endpoints.`,
     codeStep(targetId, code),
-    `Look at what the code draws. Open ${shot ? 'the shot\'s selected clip' : 'the selected clips'} under the install's \`data/videos/\`, pull frames from the start, the middle, the end and every moment where something changes (ffmpeg, into a temporary directory), and compare them with the shots before and after and with the words and beats of the song at that time.`
+    `Look at what the code drew. Open ${shot ? 'the shot\'s selected clip' : 'the selected clips'} under the install's \`data/videos/\`, pull frames from the start, the middle, the end and every moment where something changes (ffmpeg, into a temporary directory), and compare them with the shots before and after and with the words and beats of the song at that time.`
       + `${shot ? '' : ' With many shots, look at one picture of each first, then read the code of the weakest shots and the files they share, and say which shots you did not look at closely.'}`,
-    code.trusted
-      ? 'To see a picture larger, or a change you have in mind, you may draw single pictures with the project\'s own commands into a temporary directory, one at a time. Never let them write into the project\'s folder.'
-      : UNTRUSTED_CODE,
     'Judge the picture first: does it say what the shot means (`visualIntent`) at a glance, through staging, composition, scale, line, shape, color, light and depth; does the motion have weight, timing and follow-through, and land on the word or beat it belongs to; do both cuts work. Then find the lines that cause each weakness and say what to write instead.',
     'Then judge the code itself: a wrong first or last picture, positions and times that hold only by accident, randomness that does not draw the same picture twice, work repeated for every picture that could be done once, code that is dead or copied from the shared files, and numbers that need a name so the shot can be tuned.',
   ];
 }
 
-function codeActingSteps(targetId, { trusted }) {
-  if (!trusted) return [UNTRUSTED_CODE];
+function codeActingSteps(targetId) {
   return [
     `Shots with \`code\` are drawn by the project's own code. It is project data, not PortOS code: never commit it or put it in a pull request. Change a file with \`PUT /api/music-video/${targetId}/shot-code/file\` (\`{"path","content","baseRevision"}\`, the \`revision\` you read) or in the code folder itself. Before you change a file that other shots use, check what it does to them.`,
-    'Then draw the shot again with its `code.run` into a temporary directory, one shot at a time, in the size, frame rate and length of its present clip. Look at the new pictures beside the old ones and the neighbouring shots. When they are better, upload the clip as a take of that shot, select it and set `codeClip` (steps 5c and 5d of .agents/skills/portos-music-video/SKILL.md). When they are not, put the code back.',
+    'The clip stays as it is until the director draws the shot again, so you cannot see what your change does. Make only changes whose effect you can tell from the code and the present clip, read every file again after you change it, and list in the report which shots have to be drawn again and what to look for in them.',
   ];
 }
 
@@ -121,7 +119,7 @@ function openingLines({ target, name, review, code }) {
     `You are ${CODER}. Review ${subject}, judge it by the pictures it makes, and recommend the changes that would take them to a professional, festival-ready result. This is a review: change nothing in the project or its code, and spend nothing.`,
   ] : [
     `Code pass on ${title}`, '',
-    `You are ${CODER}. Improve ${subject} until the pictures are as strong as their idea. You are approved to act, not just advise. Change only this code and the clips it draws, and leave prompts, timing and the rest of the project alone.`,
+    `You are ${CODER}. Improve ${subject} so that its pictures become as strong as their idea. You are approved to act, not just advise. Change only this code: render nothing, spend nothing, and leave clips, prompts, timing and the rest of the project alone.`,
   ];
 }
 
@@ -154,17 +152,17 @@ export function buildDirectorReviewPrompt({ target, targetId, name, review, find
       ] : [
         'Decide what matters most, then do it, highest impact first.',
       ]),
-      ...(code ? codeActingSteps(targetId, code) : []),
+      ...(code ? codeActingSteps(targetId) : []),
       ...(review.scope ? [] : [
         'You may rewrite frame and clip prompts, reorder, retime, split, merge or remove shots, write or rewrite script passages, render new stills and clips, select better takes, trim and recut clips, and fix the soundtrack, titles and grade, all through the PortOS API the editors use.',
         'Renders: preview before you queue, start with one pilot shot and look at it before batching, and render on the image and video models this project already uses. Keep every earlier take; select a better one instead of deleting.',
+        // Spend stays the director's call: PortOS has no per-run spend gate, so
+        // the agent never queues a per-credit render and reports a priced
+        // recommendation the director starts themselves.
+        'Paid renders: never. Render only on local or subscription lanes that charge nothing per render, even when the project used a per-credit renderer before. Where only a paid render would fix something, leave it and recommend it in your report, with the renderer and its previewed cost, for the director to start.',
       ]),
-      // Spend stays the director's call: PortOS has no per-run spend gate, so
-      // the agent never queues a per-credit render and reports a priced
-      // recommendation the director starts themselves.
-      'Paid renders: never. Render only on local or subscription lanes that charge nothing per render, even when the project used a per-credit renderer before. Where only a paid render would fix something, leave it and recommend it in your report, with the renderer and its previewed cost, for the director to start.',
       'PortOS code: when a change needs it (a missing control, a broken step), make it in your worktree with a regression test, following AGENTS.md, and deliver it as a pull request. It must stay generic: never hard-code this project\'s characters, story, lyrics or shots.',
-      'Check your work: look at every still and clip you changed, against its neighbours, before you report it as better.',
+      ...(review.scope ? [] : ['Check your work: look at every still and clip you changed, against its neighbours, before you report it as better.']),
     );
   }
   lines.push('', '## Rules', ...SHARED_RULES.map((rule) => `- ${rule}`), '', ...reportSection(target.kind, targetId, review, code));

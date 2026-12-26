@@ -108,6 +108,7 @@ describe('ProjectReviewDrawer', () => {
       expect(screen.queryByText('Summary of prv-9')).toBeNull();
       expect(screen.queryByText('Vague clip prompt')).toBeNull();
       expect(screen.getByLabelText('Look at')).toHaveDisplayValue('Code of Shot 1');
+      expect(screen.getByText(/^The agent reads the code, looks at the finished clips .* It never runs the code/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Show 2 other reviews of this project' }));
       expect(onSubject).toHaveBeenLastCalledWith('video');
       fireEvent.change(screen.getByLabelText('Look at'), { target: { value: 'code' } });
@@ -122,6 +123,7 @@ describe('ProjectReviewDrawer', () => {
       renderDrawer({ subjects, subject: 's1' });
       expect(await screen.findByText('No reviews of this code yet.')).toBeInTheDocument();
       fireEvent.click(screen.getByLabelText('Act'));
+      expect(screen.getByText(/lists the shots to draw again\. It never runs the code/)).toBeInTheDocument();
       expect(screen.getByRole('article', { name: /Agent pass/ })).toHaveTextContent('Code of Shot 2');
       expect(screen.getByRole('button', { name: 'Start agent' })).toBeDisabled();
     });

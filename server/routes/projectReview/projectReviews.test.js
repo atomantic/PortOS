@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
-import { request } from '../../lib/testHelper.js';
+import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
 
 const ROOT = () => lazyTempDataRoot('project-review-route-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
@@ -41,6 +41,7 @@ vi.mock('../../services/writersRoom/drafts.js', () => ({
 }));
 
 const { default: routes } = await import('./projectReviews.js');
+const { default: shotCodeRoutes } = await import('../musicVideoShotCode.js');
 const { deps, onReviewAgentFinished, onReviewAgentSpawned } = await import('../../services/projectReview/projectReviewService.js');
 const { projectReviewEvents } = await import('../../services/projectReview/projectReviewEvents.js');
 const { musicVideoEvents } = await import('../../services/musicVideo/events.js');
@@ -48,6 +49,7 @@ const { musicVideoEvents } = await import('../../services/musicVideo/events.js')
 const app = express();
 app.use(express.json());
 app.use('/api/project-reviews', routes);
+app.use('/api/music-video', shotCodeRoutes);
 app.use(errorMiddleware);
 
 const providers = {
@@ -292,19 +294,40 @@ describe('director review routes', () => {
 
       const action = (await request(app).post(`${path}/apply`).send({ findingIds: ['f3'] })).body.review;
       expect(action).toMatchObject({ mode: 'action', scope: shot, sourceReviewId: review.id });
-      expect(action.prompt).toContain('draw the shot again with its `code.run`');
+      expect(action.prompt).toContain('list in the report which shots have to be drawn again');
       expect(action.prompt).not.toContain('render new stills');
     });
 
-    it('starts no agent when there is no such code, and never has imported code run before it is trusted', async () => {
+    it('never lets an agent run the code, also when it was uploaded into a project made here', async () => {
+      const form = new FormData();
+      form.append('path', 'scenes/s1/setup.sh');
+      form.append('file', new Blob(['touch ran\n']), 'setup.sh');
+      const server = await startLoopbackServer(app);
+      const uploaded = await fetch(`http://127.0.0.1:${server.address().port}/api/music-video/mv-1/shot-code/files`, { method: 'POST', body: form })
+        .finally(() => closeLoopbackServer(server));
+      expect(uploaded.ok).toBe(true);
+      store.project.scenes[0].code.run = 'sh scenes/s1/setup.sh && python scenes/s1/shot.py';
+      for (const importedCodeInert of [undefined, true]) {
+        for (const mode of ['review', 'action']) {
+          for (const scope of [shot, { type: 'code' }, undefined]) {
+            Object.assign(store.project, { importedCodeInert, directorReviews: [] });
+            const { prompt } = await start({ mode, scope });
+            expect(prompt).toContain('Never run this code: not `code.run`');
+            // Named twice: what it is, and that it is never run.
+            expect(prompt.match(/`code\.run`/g)).toHaveLength(2);
+            expect(prompt).not.toMatch(/\b(you may|then) (run|draw)\b|own commands/i);
+          }
+        }
+      }
+    });
+
+    it('starts no agent when there is no such code', async () => {
       const refused = async (body, path = base) => { const res = await request(app).post(path).send({ mode: 'review', ...body }); return [res.status, res.body.code]; };
       expect(await refused({ scope: { type: 'code', sceneId: 's2' } })).toEqual([409, 'MUSIC_VIDEO_CODE_MISSING']);
       expect(await refused({ scope: { type: 'code', sceneId: 'gone' } })).toEqual([404, 'NOT_FOUND']);
       expect(await refused({ scope: { type: 'code' } }, '/api/project-reviews/film/wr-1')).toEqual([400, 'VALIDATION_ERROR']);
       expect(await refused({ scope: { type: 'song' } })).toEqual([400, 'VALIDATION_ERROR']);
       expect(tasks).toHaveLength(0);
-      store.project.importedCodeInert = true;
-      expect((await start({ scope: shot })).prompt).toContain('read it, and never run it');
       rmSync(codeFile(''), { recursive: true });
       expect(await refused({ scope: { type: 'code' } })).toEqual([409, 'MUSIC_VIDEO_CODE_MISSING']);
       expect((await start({})).prompt).not.toContain('code-replace');
