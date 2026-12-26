@@ -622,10 +622,10 @@ export const getSplashSlots = (options) => request('/local-llm/splash/slots', op
 export const saveSplashSlot = (slot, options) => request('/local-llm/splash/slots', {
   ...options, method: 'PUT', body: JSON.stringify(slot),
 });
-export const removeSplashSlot = (port, options) => request(`/local-llm/splash/slots/${port}`, {
+export const removeSplashSlot = (port, options) => request(`/local-llm/splash/slots/${encodeURIComponent(port)}`, {
   ...options, method: 'DELETE',
 });
-export const controlSplashSlot = (port, action, options) => request(`/local-llm/splash/slots/${port}/action`, {
+export const controlSplashSlot = (port, action, options) => request(`/local-llm/splash/slots/${encodeURIComponent(port)}/action`, {
   ...options, method: 'POST', body: JSON.stringify({ action }),
 });
 

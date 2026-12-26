@@ -362,7 +362,7 @@ router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
   } })).catch(err => {
     if (!controller?.signal.aborted) {
       slotError = err instanceof ServerError ? (err.responseMessage || err.message) : 'Instance operation failed. See PortOS server logs.'
-      if (!(err instanceof ServerError)) console.error('Splash instance operation failed:', err?.message)
+      if (!(err instanceof ServerError)) console.error(`❌ Splash instance operation failed: ${err?.message ?? 'Unknown error'}`)
     }
   }).finally(() => {
     slotOperation = null
