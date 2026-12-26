@@ -276,7 +276,7 @@ async function settlePublishedPullRequest(context) {
       context.warnings.push(`Pull request ${context.publishedPrUrl} could not be read to finish handoff; cleanup will retry.`);
       return context.warnings;
     }
-    if (pr.prState === 'OPEN' || pr.prState === 'OPENED') {
+    if (pr.prState === 'OPEN') {
       if (context.checkoutGone) return handoffPublishedPullRequest(context, pr.cli);
       return openWorktreePullRequest(context, publicationHolds);
     }
