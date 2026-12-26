@@ -91,6 +91,32 @@ describe('Digital Twin snapshot lifecycle', () => {
     await act(async () => { finish({ maxContextTokens: 4000 }); });
     expect(screen.getByText('Context: 9000')).toBeInTheDocument();
   });
+
+  it('hides health score and doc ratio on a fresh install with only behavioral documents, then restores them once a non-behavioral document exists', async () => {
+    api.getDigitalTwinStatus.mockResolvedValue({
+      healthScore: 7,
+      documentCount: 1,
+      enabledDocuments: 1,
+      documentsByCategory: { behavioral: 1 },
+    });
+    await mount();
+
+    expect(screen.queryByText(/Health:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/7% \(Needs Work\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText('1/1 docs')).not.toBeInTheDocument();
+
+    api.getDigitalTwinStatus.mockResolvedValue({
+      healthScore: 45,
+      documentCount: 2,
+      enabledDocuments: 2,
+      documentsByCategory: { behavioral: 1, core: 1 },
+    });
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    expect(screen.getByText('Health:')).toBeInTheDocument();
+    expect(screen.getByText('45% (Fair)')).toBeInTheDocument();
+    expect(screen.getByText('2/2 docs')).toBeInTheDocument();
+  });
 });
 
 describe('Digital Twin section tabs', () => {
