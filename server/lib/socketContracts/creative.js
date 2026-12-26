@@ -208,6 +208,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'A deck, its cards or a card render changed, was synced or deleted after persistence; refetch the deck list or the referenced deck.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
+  'media-collection:analysis': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A collection prompt analysis job changed; refetch the referenced collection analysis status.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
   'media-collection:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A media collection changed or was deleted after persistence; refetch the referenced collection.',

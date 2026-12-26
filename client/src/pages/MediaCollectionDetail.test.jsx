@@ -1,4 +1,5 @@
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
+vi.mock('../services/apiMediaCollectionAnalysis.js', () => ({ getCollectionPromptAnalysis: vi.fn(async () => null), startCollectionPromptAnalysis: vi.fn(), cancelCollectionPromptAnalysis: vi.fn() }));
 vi.mock('../services/apiMedia', () => ({
   ...batchApi,
   lookupMediaUsages: vi.fn().mockResolvedValue({ items: {} }),

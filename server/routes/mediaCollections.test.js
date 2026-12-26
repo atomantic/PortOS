@@ -42,6 +42,9 @@ vi.mock('../services/mediaCollections.js', async (importOriginal) => {
   };
 });
 
+const analysis = vi.hoisted(() => ({ getCollectionPromptAnalysis: vi.fn(), startCollectionPromptAnalysis: vi.fn(), cancelCollectionPromptAnalysis: vi.fn() }));
+vi.mock('../services/mediaCollections/promptAnalysis.js', () => analysis);
+
 const { default: router } = await import('./mediaCollections.js');
 const { collectionError } = await import('../services/mediaCollections/collectionStore.js');
 const { ERR_DUPLICATE, ERR_VALIDATION } = await import('../services/mediaCollections.js');
@@ -377,4 +380,21 @@ describe('mediaCollections routes — GET /?view=summary', () => {
     expect((await api('get', '?view=summary&member=nonsense')).status).toBe(400);
     expect((await api('get', '?view=bogus')).status).toBe(400);
   });
+});
+
+it('starts collection analysis only for an existing collection with a validated provider selection', async () => {
+  const { body: collection } = await api('post', '', { name: 'Analyze prompts' });
+  const path = `/${collection.id}/prompt-analysis`;
+  const selection = { providerId: 'local-vision', model: 'vision', effort: 'low' };
+  const job = { collectionId: collection.id, status: 'running' };
+  analysis.startCollectionPromptAnalysis.mockReturnValue(job);
+  analysis.getCollectionPromptAnalysis.mockReturnValue(job);
+  analysis.cancelCollectionPromptAnalysis.mockReturnValue({ ...job, cancelRequested: true });
+  expect((await api('post', path, { model: 'vision' })).status).toBe(400);
+  expect((await api('post', '/missing-collection/prompt-analysis', selection)).status).toBe(404);
+  expect(analysis.startCollectionPromptAnalysis).not.toHaveBeenCalled();
+  expect((await api('post', path, selection)).status).toBe(202);
+  expect(analysis.startCollectionPromptAnalysis).toHaveBeenCalledWith(collection.id, selection);
+  expect((await api('get', path)).body).toEqual(job);
+  expect((await api('post', `${path}/cancel`, {})).body.cancelRequested).toBe(true);
 });

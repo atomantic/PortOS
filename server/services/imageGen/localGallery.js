@@ -8,6 +8,7 @@ import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { extractPngGenerationMetadata, extractPngGenerationMetadataFile } from '../../lib/pngMetadata.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { hasMediaPrompt } from '../../lib/mediaPromptPresence.js';
 import { GALLERY_IMAGE_EXTENSIONS } from '../../lib/pathSafety.js';
 import { registerGallerySha256Writer, sidecarPathForImage } from '../../lib/assetHash.js';
 import { beginMediaTombstone, commitLocalDeleteTombstone, clearMediaTombstone } from '../mediaTombstones.js';
@@ -225,14 +226,15 @@ export async function setImagePrimary(filename, { instanceId, at }) {
   });
 }
 
-export async function updateImagePrompt(filename, prompt) {
+export async function updateImagePrompt(filename, prompt, { onlyIfMissing = false } = {}) {
   assertGalleryFilename(filename);
   const trimmedPrompt = typeof prompt === 'string' ? prompt.trim() : '';
   return editImageSidecar(filename, (metadata) => {
+    if (onlyIfMissing && (metadata.pendingDelete || hasMediaPrompt(metadata.prompt))) return null;
     if (trimmedPrompt) metadata.prompt = trimmedPrompt;
     else delete metadata.prompt;
     return { filename, prompt: trimmedPrompt };
-  });
+  }, { strict: onlyIfMissing });
 }
 
 // Fill only keys the sidecar lacks, through the same edit queue as prompt and

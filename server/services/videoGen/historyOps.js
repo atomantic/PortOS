@@ -1,5 +1,6 @@
 /** User-facing video-history mutations. */
 
+import { hasMediaPrompt } from '../../lib/mediaPromptPresence.js';
 import { trashFiles } from '../../lib/trashFiles.js';
 import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -9,12 +10,14 @@ import { mutateVideoHistory, HISTORY_UNCHANGED } from './history.js';
 import { extendMasterPath } from './extendMaster.js';
 import { beginMediaTombstone, commitLocalDeleteTombstone, clearMediaTombstone } from '../mediaTombstones.js';
 
-export async function updateHistoryItemPrompt(id, prompt) {
+export async function updateHistoryItemPrompt(id, prompt, { onlyIfMissing = false, expectedFilename } = {}) {
   let result;
   await mutateVideoHistory((history) => {
     const item = history.find((h) => h.id === id);
     if (!item) throw new ServerError('Not found', { status: 404, code: 'NOT_FOUND' });
     const trimmedPrompt = typeof prompt === 'string' ? prompt.trim() : '';
+    if (onlyIfMissing && (item.pendingDelete || hasMediaPrompt(item.prompt))) return HISTORY_UNCHANGED;
+    if (expectedFilename !== undefined && item.filename !== expectedFilename) return HISTORY_UNCHANGED;
     if (trimmedPrompt) item.prompt = trimmedPrompt;
     else delete item.prompt;
     // The trigger-weave provenance (#4665) describes the prompt this render was

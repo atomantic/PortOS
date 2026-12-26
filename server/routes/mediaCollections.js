@@ -21,7 +21,7 @@
  *   DELETE /api/media/collections/:id/items/:key   → Collection         (key = "<kind>:<ref>")
  */
 
-import { createSchema, patchSchema, itemSchema, localizeSchema, listQuerySchema } from '../lib/mediaCollectionsValidation.js';
+import { createSchema, patchSchema, itemSchema, localizeSchema, listQuerySchema, collectionPromptAnalysisSchema } from '../lib/mediaCollectionsValidation.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
@@ -104,6 +104,28 @@ router.get('/:id', asyncHandler(async (req, res) => {
   const c = await svc.getCollection(req.params.id);
   const locations = await resolveMediaLocations(c.items);
   res.json({ ...c, items: c.items.map((item, i) => ({ ...item, ...locations[i] })) });
+}));
+
+// Like mood-board analysis, runs server-side so closing the page does not cancel it.
+router.get('/:id/prompt-analysis', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  await svc.getCollection(req.params.id);
+  const { getCollectionPromptAnalysis } = await import('../services/mediaCollections/promptAnalysis.js');
+  res.json(getCollectionPromptAnalysis(req.params.id));
+}));
+
+router.post('/:id/prompt-analysis', asyncHandler(async (req, res) => {
+  const selection = validateRequest(collectionPromptAnalysisSchema, req.body ?? {});
+  await svc.getCollection(req.params.id);
+  const { startCollectionPromptAnalysis } = await import('../services/mediaCollections/promptAnalysis.js');
+  res.status(202).json(startCollectionPromptAnalysis(req.params.id, selection));
+}));
+
+router.post('/:id/prompt-analysis/cancel', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  await svc.getCollection(req.params.id);
+  const { cancelCollectionPromptAnalysis } = await import('../services/mediaCollections/promptAnalysis.js');
+  res.json(cancelCollectionPromptAnalysis(req.params.id));
 }));
 
 // Copy peer-hosted items onto this machine. Pulls run in the background (a video

@@ -73,6 +73,15 @@ describe('updateHistoryItemPrompt — trigger-weave provenance (#4665)', () => {
     expect(item.addedTriggerWords).toBeUndefined();
   });
 
+  it('only fills a missing prompt and leaves an existing user edit untouched', async () => {
+    const noWrite = await seedHistory({ id: 'manual-1', filename: 'clip.mp4', prompt: 'manual' });
+    await updateHistoryItemPrompt('manual-1', 'late analysis', { onlyIfMissing: true, expectedFilename: 'clip.mp4' });
+    expect(noWrite()).toBeUndefined();
+    const written = await seedHistory({ id: 'missing-1', filename: 'new.mp4', prompt: '(no prompt)' });
+    await updateHistoryItemPrompt('missing-1', 'analysis', { onlyIfMissing: true, expectedFilename: 'new.mp4' });
+    expect(written().prompt).toBe('analysis');
+  });
+
   it('leaves an un-woven row otherwise untouched', async () => {
     const written = await seedHistory({ id: 'plain-1', prompt: 'a rooftop', seed: 42 });
     await updateHistoryItemPrompt('plain-1', 'a beach');

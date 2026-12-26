@@ -16,9 +16,9 @@ export function pruneFinishedJobs(jobs) {
   }
 }
 
-export function retainFinishedJob(jobs, job) {
+export function retainFinishedJob(jobs, job, key = job.boardId) {
   // Map order tracks settlement order, even when jobs finish out of order.
-  jobs.delete(job.boardId);
-  jobs.set(job.boardId, job);
+  jobs.delete(key);
+  jobs.set(key, job);
   pruneFinishedJobs(jobs);
 }
