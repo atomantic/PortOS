@@ -28,7 +28,9 @@ The project's steps are listed in this order. Each one says when it is done.
 3. **Storyboard.** Cover the whole song with timed shots. Give each one an
    action, staging, camera and lyric.
 4. **Look.** Write the art direction and choose a visual guide.
-5. **Previz** (optional). Rough out shots in grey 3D.
+5. **Previz** (optional). Rough out shots in grey 3D. Cast characters use their
+   attached Mixamo or CC3 humanoid avatars when available, with capsule figures
+   for characters without a supported avatar.
 6. **Shots.** Make a still for each shot, then the clips.
 7. **Final render.** Join the shots with the song. A successful rerender replaces older final copies. Shot rerenders keep earlier clips and stills. Rebuilding the publish kit replaces the previous kit files.
 8. **Publish.** Build the files and text for each platform.

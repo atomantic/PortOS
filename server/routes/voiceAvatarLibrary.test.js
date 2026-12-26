@@ -9,6 +9,7 @@ import { defaultRequestBody } from '../lib/defaultRequestBody.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import { PATHS } from '../lib/fileUtils.js';
+import { buildProceduralHumanoidGlb } from '../lib/humanoidAvatars/proceduralHumanoidGlb.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-avatar-library-') }));
 vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
@@ -150,4 +151,30 @@ it('preserves omitted fields on partial channel updates, emits library change ev
   expect(sanitized.channels[0]).toEqual({ label: 'x'.repeat(AVATAR_CHANNEL_LABEL_MAX), avatar: null, agent: {} });
   expect(sanitized.channels[1]).toEqual({ label: '', avatar: null, agent: {} });
   expect(sanitized.channels[2]).toEqual({ label: 'Valid', avatar: 'ok.png', agent: {} });
+});
+
+it('binds generated and Cast-filed GLBs to specific channels using their existing local assets', async () => {
+  const { glb } = buildProceduralHumanoidGlb({});
+  const modelDir = join(PATHS.data, 'humanoid-avatars', 'voice-fixture');
+  await mkdir(modelDir, { recursive: true });
+  await mkdir(PATHS.models, { recursive: true });
+  await writeFile(join(modelDir, 'avatar.glb'), glb);
+  await writeFile(join(PATHS.models, 'cast-voice-fixture.glb'), glb);
+
+  const camera = { height: 0.42, target: [0, 1.6, 0] };
+  const editorRig = { humanoidAvatarId: 'voice-fixture', sourceAvatar: null };
+  const castRig = { mediaKey: 'cast-voice-fixture.glb', sourceAvatar: 'fallback.png', camera };
+  const setRig = (index, rig) => request(app).patch(`${base}/channels/${index}`).send({ renderer: 'rigged', rig });
+  await request(app).patch(base + '/channels/2').send({ label: 'Scout', avatar: 'fallback.png' });
+
+  expect((await setRig(1, editorRig)).status).toBe(200);
+  expect((await setRig(2, castRig)).status).toBe(200);
+  expect((await setRig(1, { ...editorRig, mediaKey: castRig.mediaKey })).status).toBe(400);
+  expect((await setRig(1, { ...editorRig, humanoidAvatarId: '../voice-fixture' })).status).toBe(400);
+  expect((await setRig(1, { ...editorRig, humanoidAvatarId: 'missing' })).status).toBe(404);
+
+  const library = await request(app).get(base + '/library');
+  expect(library.body.active).toBe(0);
+  expect(library.body.channels[1]).toMatchObject({ renderer: 'rigged', rig: editorRig });
+  expect(library.body.channels[2]).toMatchObject({ label: 'Scout', avatar: 'fallback.png', renderer: 'rigged', rig: castRig });
 });

@@ -31,7 +31,7 @@ export const PREVIZ_POSE_BODY = Object.freeze({
   'lie-right': { body: FIGURE_HEIGHT, lift: TORSO_RADIUS, tilt: Math.PI / 2 },
 });
 
-const SIDES = ['left', 'right'];
+export const PREVIZ_LIMB_SIDES = Object.freeze(['left', 'right']);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
@@ -76,6 +76,25 @@ function elbowHint(pose, side) {
   return sub(toActorFrame([side === 'left' ? 0.6 : -0.6, -0.5, -0.45], { ...spec, lift: 0 }), origin);
 }
 
+/** Solve a two-bone chain in actor space, clamping its end to the chain's reachable span. */
+export function solvePrevizLimb(root, target, hint, upper, lower, min = Math.abs(upper - lower) + 1e-6, max = upper + lower) {
+  const offset = sub(target, root);
+  const distance = length(offset);
+  const dir = distance > 1e-6 ? scale(offset, 1 / distance) : [0, -1, 0];
+  const reach = Math.max(min, Math.min(max, distance));
+  const end = add(root, scale(dir, reach));
+  const along = (upper ** 2 - lower ** 2 + reach ** 2) / (2 * reach);
+  const bend = Math.sqrt(Math.max(upper ** 2 - along ** 2, 0));
+  let pole = sub(hint, scale(dir, dot(hint, dir)));
+  if (length(pole) < 1e-3) {
+    // A target aligned with the pole still needs a stable perpendicular.
+    pole = sub([0, 0, -1], scale(dir, dot([0, 0, -1], dir)));
+    if (length(pole) < 1e-3) pole = sub([1, 0, 0], scale(dir, dot([1, 0, 0], dir)));
+  }
+  const joint = add(add(root, scale(dir, along)), scale(pole, bend / length(pole)));
+  return { joint, end, reached: Math.abs(distance - reach) < 1e-6 };
+}
+
 /**
  * One arm as `{ shoulder, elbow, wrist, reached }`, actor frame. `hand` is `{ target, weight }` (weight 0 rests
  * the hand, 1 reaches the target); an absent hand rests. The wrist is clamped to what the arm can reach and the
@@ -86,26 +105,12 @@ export function previzArm(pose, side, hand) {
   const rest = restWrist(pose, side);
   const weight = hand && Number.isFinite(hand.weight) ? Math.max(0, Math.min(1, hand.weight)) : 0;
   const wanted = hand?.target ? lerp3(rest, hand.target, weight) : rest;
-  const offset = sub(wanted, shoulder);
-  const distance = length(offset);
-  const dir = distance > 1e-6 ? scale(offset, 1 / distance) : [0, -1, 0];
-  const reach = Math.max(MIN_REACH, Math.min(MAX_REACH, distance));
-  const wrist = add(shoulder, scale(dir, reach));
-  const along = (UPPER_ARM ** 2 - FOREARM ** 2 + reach ** 2) / (2 * reach);
-  const bend = Math.sqrt(Math.max(UPPER_ARM ** 2 - along ** 2, 0));
-  const hint = elbowHint(pose, side);
-  let pole = sub(hint, scale(dir, dot(hint, dir)));
-  if (length(pole) < 1e-3) {
-    // The wrist lies on the hint's own line: any perpendicular will do, chosen the same way every time.
-    pole = sub([0, 0, -1], scale(dir, dot([0, 0, -1], dir)));
-    if (length(pole) < 1e-3) pole = sub([1, 0, 0], scale(dir, dot([1, 0, 0], dir)));
-  }
-  const elbow = add(add(shoulder, scale(dir, along)), scale(pole, bend / length(pole)));
-  return { shoulder, elbow, wrist, reached: Math.abs(distance - reach) < 1e-6 };
+  const { joint: elbow, end: wrist, reached } = solvePrevizLimb(shoulder, wanted, elbowHint(pose, side), UPPER_ARM, FOREARM, MIN_REACH, MAX_REACH);
+  return { shoulder, elbow, wrist, reached };
 }
 
 /** Both arms of an actor frame's `hands` (`{ left?, right? }`), `[{ side, ...arm }]`; none when there are no hands to draw. */
-export const previzArms = (pose, hands) => (hands ? SIDES.filter((side) => hands[side]).map((side) => ({ side, ...previzArm(pose, side, hands[side]) })) : []);
+export const previzArms = (pose, hands) => (hands ? PREVIZ_LIMB_SIDES.filter((side) => hands[side]).map((side) => ({ side, ...previzArm(pose, side, hands[side]) })) : []);
 
 /**
  * The hands at fraction `f` between key hands `a` and `b` (`{ left?: [x,y,z], right?: [x,y,z] }`):
@@ -114,7 +119,7 @@ export const previzArms = (pose, hands) => (hands ? SIDES.filter((side) => hands
  */
 export function sampleHands(a, b, f) {
   const out = {};
-  for (const side of SIDES) {
+  for (const side of PREVIZ_LIMB_SIDES) {
     const from = a?.[side];
     const to = b ? b[side] : from;
     if (!from && !to) continue;

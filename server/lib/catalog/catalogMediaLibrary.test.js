@@ -100,3 +100,20 @@ describe('catalogMediaLibrary', () => {
     expect(isGoodReference(null)).toBe(false);
   });
 });
+
+it('round-trips Cast avatar metadata and removes unvalidated fields', () => {
+  const humanoidAvatar = {
+    avatarId: 'saved-avatar',
+    backend: 'procedural',
+    license: 'MIT',
+    skeleton: 'mixamo',
+    morphCount: 19,
+    voiceLipSyncReady: false,
+    portraitCamera: { height: 0.42, target: [0, 1.6, 0] },
+  };
+  expect(normalizeLibrary({ humanoidAvatar: { ...humanoidAvatar, modelUrl: '/some-file' } })).toEqual({ humanoidAvatar });
+  expect(normalizeLibrary({ humanoidAvatar: { avatarId: '../catalog' } })).toEqual({});
+  expect(normalizeLibrary({
+    humanoidAvatar: { avatarId: 'saved-avatar', portraitCamera: { height: -1, target: [0, 0, 0] } },
+  })).toEqual({ humanoidAvatar: { avatarId: 'saved-avatar' } });
+});

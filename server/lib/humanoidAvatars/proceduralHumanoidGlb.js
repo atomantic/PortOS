@@ -11,18 +11,11 @@
  *   pass `inspectVoiceRigGlb` out of the box for voice-call rendering.
  * - Parametric body proportions, face structure, hair styles, outfits, skin &
  *   eye materials, and realistic vs. stylized shading.
- *
- * Exposes `buildHumanoidAvatarGlb(spec, { backend })` as the Phase 1/Phase 2
- * seam so MakeHuman/MPFB2 (CC0 1.0 exports via headless Blender) can plug in
- * behind `backend: 'mpfb2'` without changing callers.
  */
 
 import { HUMANOID_JOINT_PARENTS, SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
-import { buildAvatarWithRegistry, registerAvatarBackend } from './avatarBackendRegistry.js';
-import { buildMhrHumanoidGlb } from './mhrHumanoidGlb.js';
-import { MHR_LICENSE_LABEL } from './mhrAssets.js';
 
 const MIXAMO_JOINTS = Object.freeze([
   'hips', 'spine', 'chest', 'neck', 'head',
@@ -809,43 +802,4 @@ export function buildProceduralHumanoidGlb(rawSpec) {
     portraitCamera: { height: 0.42, target: headCenter },
     byteLength: glb.byteLength,
   };
-}
-
-registerAvatarBackend('procedural', {
-  label: 'Procedural (MIT)',
-  license: 'MIT',
-  available: true,
-  description: 'Fast built-in MIT parametric humanoid generator (default for stylized avatars).',
-  build: async (spec) => buildProceduralHumanoidGlb(spec),
-});
-
-registerAvatarBackend('mhr', {
-  label: 'Meta MHR v1.2.2 (Apache 2.0)',
-  license: MHR_LICENSE_LABEL,
-  available: true,
-  description: 'Realistic Meta Momentum Human Rig body downloaded on first use (default for realistic avatars).',
-  build: (spec, options) => buildMhrHumanoidGlb(spec, options),
-});
-
-registerAvatarBackend('metahuman', {
-  label: 'Epic MetaHuman Import',
-  license: 'Epic MetaHuman EULA',
-  available: false,
-  description: 'Epic MetaHuman DCC import workflow (provided by MetaHuman import backend).',
-});
-
-registerAvatarBackend('makehuman', {
-  label: 'MakeHuman / MPFB2 (Optional)',
-  license: 'CC0-1.0',
-  available: false,
-  description: 'Optional headless Blender MakeHuman/MPFB2 backend (#27027).',
-});
-
-/**
- * Unified build seam for humanoid avatars via the backend registry.
- * - `auto` uses `mhr` for `realistic` style and `procedural` for `stylized`.
- * - Explicit backends (`mhr`, `procedural`, `metahuman`, `makehuman`/`mpfb2`) dispatch directly.
- */
-export async function buildHumanoidAvatarGlb(spec, options = {}) {
-  return buildAvatarWithRegistry(spec, options);
 }

@@ -3,6 +3,7 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 import { AlertTriangle, Check, Link2, Plus, RefreshCw, Sparkles, Trash2, Upload, User, X } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import UseInVoiceCall from '../components/voice/UseInVoiceCall.jsx';
 import {
   attachHumanoidAvatarToCast,
   createHumanoidAvatar,
@@ -49,9 +50,9 @@ function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', o
   const display = unit ? `${value}${unit}` : `${Math.round(value * 100)}%`;
   return (
     <label className="block space-y-1">
-      <div className="flex items-center justify-between text-xs text-gray-300">
+      <div className="flex items-center justify-between text-xs text-port-text">
         <span>{label}</span>
-        <span className="font-mono text-gray-400">{display}</span>
+        <span className="font-mono text-port-text-muted">{display}</span>
       </div>
       <input
         type="range"
@@ -69,9 +70,9 @@ function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', o
 function ColorRow({ label, value, swatches = [], onChange }) {
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-xs text-gray-300">
+      <div className="flex items-center justify-between text-xs text-port-text">
         <span>{label}</span>
-        <span className="font-mono text-gray-400">{value}</span>
+        <span className="font-mono text-port-text-muted">{value}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap">
         {swatches.map((hex) => (
@@ -371,7 +372,7 @@ export default function HumanoidAvatarEditor() {
         {/* Avatar picker & actions */}
         <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-white">
+            <div className="flex items-center gap-1.5 text-sm font-medium text-port-text">
               <User size={15} className="text-port-accent" />
               <span>Humanoid Avatars</span>
             </div>
@@ -399,7 +400,7 @@ export default function HumanoidAvatarEditor() {
                   onClick={handleDelete}
                   disabled={busy}
                   aria-label="Delete avatar"
-                  className="port-btn port-btn-ghost pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 text-xs px-2 py-1 text-gray-400 hover:text-port-error"
+                  className="port-btn port-btn-ghost pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 text-xs px-2 py-1 text-port-text-muted hover:text-port-error"
                 >
                   <Trash2 size={13} />
                 </button>
@@ -415,7 +416,7 @@ export default function HumanoidAvatarEditor() {
                 const found = avatars.find((a) => a.id === e.target.value);
                 if (found) selectAvatar(found);
               }}
-              className="w-full bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-white"
+              className="w-full bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-port-text"
             >
               {avatars.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -428,7 +429,7 @@ export default function HumanoidAvatarEditor() {
           {/* Presets */}
           {presetsData?.presets?.length > 0 && (
             <div className="space-y-1">
-              <div className="text-[11px] text-gray-400">Starter presets</div>
+              <div className="text-[11px] text-port-text-muted">Starter presets</div>
               <div className="flex flex-wrap gap-1.5">
                 {presetsData.presets.map((preset) => (
                   <button
@@ -437,7 +438,7 @@ export default function HumanoidAvatarEditor() {
                     disabled={busy}
                     onClick={() => handleApplyPreset(preset)}
                     title={preset.description}
-                    className="px-2 py-1 rounded text-[11px] bg-port-bg border border-port-border text-gray-200 hover:border-port-accent"
+                    className="px-2 py-1 rounded text-[11px] bg-port-bg border border-port-border text-port-text hover:border-port-accent"
                   >
                     {preset.label}
                   </button>
@@ -455,7 +456,7 @@ export default function HumanoidAvatarEditor() {
             className="bg-port-card border border-port-accent/50 rounded-lg p-3 space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
                 <Upload size={14} className="text-port-accent" />
                 <span>Import MetaHuman (.glb or .fbx)</span>
               </div>
@@ -463,14 +464,14 @@ export default function HumanoidAvatarEditor() {
                 type="button"
                 aria-label="Close MetaHuman import"
                 onClick={() => setShowMetaHumanImport(false)}
-                className="text-gray-400 hover:text-white p-0.5 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                className="text-port-text-muted hover:text-port-text p-0.5 min-h-[44px] min-w-[44px] flex items-center justify-center"
               >
                 <X size={13} />
               </button>
             </div>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-gray-400">
+              <span className="text-[11px] text-port-text-muted">
                 Upload exported MetaHuman (.glb or .fbx, up to {Math.floor((presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES) / (1024 * 1024))} MiB)
               </span>
               <input
@@ -487,12 +488,12 @@ export default function HumanoidAvatarEditor() {
                   }
                   if (f) setMhSourcePath('');
                 }}
-                className="w-full text-xs text-gray-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-port-bg file:text-gray-200 hover:file:bg-port-border"
+                className="w-full text-xs text-port-text file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-port-bg file:text-port-text hover:file:bg-port-border"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-gray-400">Or local file path (for large exports on this machine)</span>
+              <span className="text-[11px] text-port-text-muted">Or local file path (for large exports on this machine)</span>
               <input
                 type="text"
                 aria-label="MetaHuman local file path"
@@ -504,29 +505,29 @@ export default function HumanoidAvatarEditor() {
                   if (e.target.value.trim()) setMhFile(null);
                 }}
                 placeholder="/Users/you/MetaHumans/character.glb"
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white placeholder:text-gray-500"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
               />
             </label>
 
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1">
-                <span className="text-[11px] text-gray-400">Avatar name</span>
+                <span className="text-[11px] text-port-text-muted">Avatar name</span>
                 <input
                   type="text"
                   aria-label="MetaHuman avatar name"
                   value={mhName}
                   onChange={(e) => setMhName(e.target.value)}
                   placeholder="Optional display name"
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white placeholder:text-gray-500"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] text-gray-400">Link to Cast</span>
+                <span className="text-[11px] text-port-text-muted">Link to Cast</span>
                 <select
                   aria-label="MetaHuman Cast link"
                   value={mhCastId}
                   onChange={(e) => setMhCastId(e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
                 >
                   <option value="">Unlinked</option>
                   {castList.map((item) => (
@@ -549,7 +550,7 @@ export default function HumanoidAvatarEditor() {
               {busy ? 'Importing MetaHuman…' : 'Import MetaHuman'}
             </button>
 
-            <p className="text-[10px] text-gray-400 leading-snug" data-testid="metahuman-license-note">
+            <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
               {presetsData?.metahumanLicenseNotice || METAHUMAN_LICENSE_NOTICE}
             </p>
           </form>
@@ -558,7 +559,7 @@ export default function HumanoidAvatarEditor() {
         {/* Instruct Agent box (procedural avatars only) */}
         {draftSpec && !isMetaHuman && (
           <form onSubmit={handleInstruct} className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
               <Sparkles size={14} className="text-port-accent" />
               <span>Instruct agent to customize</span>
             </div>
@@ -569,7 +570,7 @@ export default function HumanoidAvatarEditor() {
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 placeholder="e.g. tall woman in her 40s, short silver hair, leather jacket, stylized"
-                className="flex-1 bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-white placeholder:text-gray-500"
+                className="flex-1 bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-port-text placeholder:text-port-text-muted"
               />
               <button
                 type="submit"
@@ -588,7 +589,7 @@ export default function HumanoidAvatarEditor() {
         {/* Cast Catalog Link */}
         {draftSpec && (
           <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-white">
+            <div className="flex items-center justify-between text-xs font-medium text-port-text">
               <span className="flex items-center gap-1.5">
                 <Link2 size={14} className="text-port-accent" />
                 Cast Catalog Link
@@ -604,7 +605,7 @@ export default function HumanoidAvatarEditor() {
                 aria-label="Cast catalog entry"
                 value={draftSpec.castIngredientId || ''}
                 onChange={(e) => patchDraft(null, 'castIngredientId', e.target.value || null, { visual: false })}
-                className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
+                className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-port-text"
               >
                 <option value="">Unlinked</option>
                 {castList.map((item) => (
@@ -627,21 +628,21 @@ export default function HumanoidAvatarEditor() {
         {draftSpec && isMetaHuman && (
           <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5" data-testid="metahuman-details-card">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-white">MetaHuman Character</span>
+              <span className="text-xs font-medium text-port-text">MetaHuman Character</span>
               <span className="px-1.5 py-0.5 rounded text-[10px] bg-port-accent/20 text-port-accent border border-port-accent/40">
                 MetaHuman
               </span>
             </div>
 
             <div className="block space-y-1">
-              <label htmlFor="metahuman-avatar-name" className="block text-[11px] text-gray-400">Name</label>
+              <label htmlFor="metahuman-avatar-name" className="block text-[11px] text-port-text-muted">Name</label>
               <div className="flex gap-1.5">
                 <input
                   id="metahuman-avatar-name"
                   type="text"
                   value={draftSpec.name}
                   onChange={(e) => patchDraft(null, 'name', e.target.value)}
-                  className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                  className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
                 />
                 <button
                   type="button"
@@ -654,13 +655,13 @@ export default function HumanoidAvatarEditor() {
               </div>
             </div>
 
-            <div className="text-[11px] text-gray-300 space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
+            <div className="text-[11px] text-port-text space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
               <div>
-                Skeleton: <strong className="text-white">{selectedAvatar.build.skeleton}</strong>
+                Skeleton: <strong className="text-port-text">{selectedAvatar.build.skeleton}</strong>
                 {' '}({selectedAvatar.build.mappedJointCount ?? 0}/17 joints mapped · {selectedAvatar.build.boneCount ?? 0} bones)
               </div>
               <div>
-                Face morphs: <strong className="text-white">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
+                Face morphs: <strong className="text-port-text">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
                 {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
               </div>
               <div className="flex items-center gap-1.5">
@@ -678,7 +679,7 @@ export default function HumanoidAvatarEditor() {
                 )}
               </div>
               {selectedAvatar.build.sourceFilename && (
-                <div className="text-gray-400">
+                <div className="text-port-text-muted">
                   Source: {selectedAvatar.build.sourceFilename} ({String(selectedAvatar.build.sourceFormat || 'glb').toUpperCase()})
                 </div>
               )}
@@ -690,7 +691,7 @@ export default function HumanoidAvatarEditor() {
               </ul>
             )}
 
-            <p className="text-[10px] text-gray-400 leading-snug" data-testid="metahuman-license-note">
+            <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
               {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
             </p>
           </div>
@@ -701,16 +702,16 @@ export default function HumanoidAvatarEditor() {
           <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1">
-                <span className="text-[11px] text-gray-400">Name</span>
+                <span className="text-[11px] text-port-text-muted">Name</span>
                 <input
                   type="text"
                   value={draftSpec.name}
                   onChange={(e) => patchDraft(null, 'name', e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
                 />
               </label>
               <div className="space-y-1">
-                <div className="text-[11px] text-gray-400">Style</div>
+                <div className="text-[11px] text-port-text-muted">Style</div>
                 <div className="grid grid-cols-2 gap-1">
                   {(options.styles || ['realistic', 'stylized']).map((st) => (
                     <button
@@ -719,7 +720,7 @@ export default function HumanoidAvatarEditor() {
                       onClick={() => patchDraft(null, 'style', st)}
                       className={`px-2 py-1 rounded text-xs capitalize border ${draftSpec.style === st
                         ? 'bg-port-accent/20 border-port-accent text-port-text'
-                        : 'bg-port-bg border-port-border text-gray-400'}`}
+                        : 'bg-port-bg border-port-border text-port-text-muted'}`}
                     >
                       {st}
                     </button>
@@ -729,7 +730,7 @@ export default function HumanoidAvatarEditor() {
             </div>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-gray-400">Body backend</span>
+              <span className="text-[11px] text-port-text-muted">Body backend</span>
               <select
                 aria-label="Body backend"
                 value={backend}
@@ -737,7 +738,7 @@ export default function HumanoidAvatarEditor() {
                   setBackend(e.target.value);
                   setDirty(true);
                 }}
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
               >
                 <option value="auto">Auto (MHR realistic / Procedural stylized)</option>
                 <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
@@ -754,7 +755,7 @@ export default function HumanoidAvatarEditor() {
                   onClick={() => setActiveSection(sec.id)}
                   className={`px-2.5 py-1 rounded text-xs ${activeSection === sec.id
                     ? 'bg-port-accent text-port-on-accent'
-                    : 'text-gray-400 hover:text-white'}`}
+                    : 'text-port-text-muted hover:text-port-text'}`}
                 >
                   {sec.label}
                 </button>
@@ -764,11 +765,11 @@ export default function HumanoidAvatarEditor() {
             {activeSection === 'body' && (
               <div className="space-y-2.5">
                 <label className="block space-y-1">
-                  <span className="text-xs text-gray-300">Presentation</span>
+                  <span className="text-xs text-port-text">Presentation</span>
                   <select
                     value={draftSpec.body.presentation}
                     onChange={(e) => patchDraft('body', 'presentation', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
                   >
                     {(options.presentations || ['neutral', 'feminine', 'masculine']).map((p) => (
                       <option key={p} value={p}>{p}</option>
@@ -801,11 +802,11 @@ export default function HumanoidAvatarEditor() {
             {activeSection === 'hair' && (
               <div className="space-y-2.5">
                 <label className="block space-y-1">
-                  <span className="text-xs text-gray-300">Hair style</span>
+                  <span className="text-xs text-port-text">Hair style</span>
                   <select
                     value={draftSpec.hair.style}
                     onChange={(e) => patchDraft('hair', 'style', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
                   >
                     {(options.hairStyles || ['short', 'medium', 'long', 'bob', 'buzz', 'afro', 'ponytail', 'bald']).map((h) => (
                       <option key={h} value={h}>{h}</option>
@@ -820,11 +821,11 @@ export default function HumanoidAvatarEditor() {
             {activeSection === 'outfit' && (
               <div className="space-y-2.5">
                 <label className="block space-y-1">
-                  <span className="text-xs text-gray-300">Top</span>
+                  <span className="text-xs text-port-text">Top</span>
                   <select
                     value={draftSpec.outfit.top}
                     onChange={(e) => patchDraft('outfit', 'top', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
                   >
                     {(options.topOutfits || ['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']).map((o) => (
                       <option key={o} value={o}>{formatLabel(o)}</option>
@@ -833,11 +834,11 @@ export default function HumanoidAvatarEditor() {
                 </label>
                 <ColorRow label="Top color" value={draftSpec.outfit.topColor} onChange={(v) => patchDraft('outfit', 'topColor', v)} />
                 <label className="block space-y-1">
-                  <span className="text-xs text-gray-300">Bottom</span>
+                  <span className="text-xs text-port-text">Bottom</span>
                   <select
                     value={draftSpec.outfit.bottom}
                     onChange={(e) => patchDraft('outfit', 'bottom', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
                   >
                     {(options.bottomOutfits || ['jeans', 'trousers', 'skirt', 'shorts', 'none']).map((b) => (
                       <option key={b} value={b}>{b}</option>
@@ -846,11 +847,11 @@ export default function HumanoidAvatarEditor() {
                 </label>
                 <ColorRow label="Bottom color" value={draftSpec.outfit.bottomColor} onChange={(v) => patchDraft('outfit', 'bottomColor', v)} />
                 <label className="block space-y-1">
-                  <span className="text-xs text-gray-300">Footwear</span>
+                  <span className="text-xs text-port-text">Footwear</span>
                   <select
                     value={draftSpec.outfit.footwear}
                     onChange={(e) => patchDraft('outfit', 'footwear', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white capitalize"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
                   >
                     {(options.footwear || ['boots', 'sneakers', 'shoes']).map((f) => (
                       <option key={f} value={f}>{f}</option>
@@ -879,7 +880,7 @@ export default function HumanoidAvatarEditor() {
       <section className="flex-1 min-h-[420px] flex flex-col gap-2 overflow-y-auto">
         <div className="bg-port-card border border-port-border rounded-lg overflow-clip relative flex-1 min-h-0 flex flex-col">
           {selectedAvatar?.modelUrl ? (
-            <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-gray-400">Loading 3D viewer…</div>}>
+            <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-port-text-muted">Loading 3D viewer…</div>}>
               <GlbViewer
                 src={selectedAvatar.modelUrl}
                 filename={`${selectedAvatar.id}.glb`}
@@ -887,15 +888,27 @@ export default function HumanoidAvatarEditor() {
               />
             </Suspense>
           ) : (
-            <div className="h-full flex items-center justify-center text-sm text-gray-400">
+            <div className="h-full flex items-center justify-center text-sm text-port-text-muted">
               Create or pick an avatar to preview it in 3D.
             </div>
           )}
         </div>
 
+        {selectedAvatar?.modelUrl && (
+          selectedAvatar.build?.voiceLipSyncReady === false ? (
+            <p className="text-xs text-port-text-muted">This avatar needs compatible mouth, tongue, and blink controls for Voice Call.</p>
+          ) : (
+            <UseInVoiceCall source={{ humanoidAvatarId: selectedAvatar.id }}
+              camera={isMetaHuman ? selectedAvatar.build.portraitCamera : null} disabled={busy || dirty} />
+          )
+        )}
+        {selectedAvatar?.modelUrl && dirty && selectedAvatar.build?.voiceLipSyncReady !== false && (
+          <p className="text-xs text-port-text-muted">Rebuild the model to use your changes in Voice Call.</p>
+        )}
+
         {selectedAvatar?.build?.fallbackFrom && (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-port-warning/15 border border-port-warning/40 text-port-warning text-xs"
             data-testid="backend-fallback-notice"
           >
             <span>
@@ -919,7 +932,7 @@ export default function HumanoidAvatarEditor() {
                   setBusy(false);
                 }
               }}
-              className="px-2.5 py-1 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-medium"
+              className="px-2.5 py-1 rounded bg-port-warning/25 hover:bg-port-warning/40 text-port-warning font-medium"
             >
               Download Meta MHR &amp; rebuild
             </button>
@@ -928,16 +941,16 @@ export default function HumanoidAvatarEditor() {
 
         {selectedAvatar?.build && (
           <div className="space-y-1 px-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-port-text-muted">
               <span>
-                Rig: <strong className="text-gray-200">{selectedAvatar.build.skeleton} ({selectedAvatar.build.boneCount} bones)</strong>
-                {' · '}Voice morphs: <strong className="text-gray-200">{selectedAvatar.build.morphCount} OpenXR</strong>
-                {' · '}Backend: <strong className="text-gray-200">{selectedAvatar.build.backend} ({selectedAvatar.build.license})</strong>
+                Rig: <strong className="text-port-text">{selectedAvatar.build.skeleton} ({selectedAvatar.build.boneCount} bones)</strong>
+                {' · '}Voice morphs: <strong className="text-port-text">{selectedAvatar.build.morphCount} OpenXR</strong>
+                {' · '}Backend: <strong className="text-port-text">{selectedAvatar.build.backend} ({selectedAvatar.build.license})</strong>
               </span>
               <span>{(selectedAvatar.build.byteLength / 1024).toFixed(0)} KB GLB · Studio lighting ready</span>
             </div>
             {isMetaHuman && (
-              <p className="text-[11px] text-gray-400">
+              <p className="text-[11px] text-port-text-muted">
                 {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
               </p>
             )}

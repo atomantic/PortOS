@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
+import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ModelInputPreview from '../media/ModelInputPreview';
@@ -304,6 +305,13 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                 <Suspense fallback={<div className="aspect-square bg-port-bg" />}>
                   <GlbViewer src={`/data/models/${encodeURIComponent(m.mediaKey)}`} downloadHref={`/data/models/${encodeURIComponent(m.mediaKey)}`} className="w-full aspect-square" />
                 </Suspense>
+                {!readOnly && record?.type === 'character' && (m.role === 'humanoid-avatar' || m.library?.humanoidAvatar) && !missingMedia?.has(m.mediaKey) && (
+                  m.library?.humanoidAvatar?.voiceLipSyncReady === false ? (
+                    <p className="text-xs text-port-text-muted">This avatar needs compatible mouth, tongue, and blink controls for Voice Call.</p>
+                  ) : (
+                    <UseInVoiceCall source={{ mediaKey: m.mediaKey }} camera={m.library?.humanoidAvatar?.portraitCamera} />
+                  )
+                )}
               </div>
             ))}
           </div>

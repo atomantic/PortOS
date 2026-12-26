@@ -1,6 +1,7 @@
 // The Stage's 3D view: the shot's blocking at the Film playhead, through its taking camera or an orbit view.
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import usePrevizCastModels from '../../hooks/usePrevizCastModels.js';
 import SectionErrorBoundary from '../SectionErrorBoundary';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { aspectRatio } from '../../lib/greybox';
@@ -36,6 +37,7 @@ function usePlayheadTime(position, read) {
 }
 
 export default function FilmPrevizView({ model, setNotes, duration, position, read, orbit, onBuildShot, frameAspect = '16:9' }) {
+  const castModels = usePrevizCastModels(model.project.concept);
   const labelPortal = useRef(null);
   const t = usePlayheadTime(position, read);
   const frame = useMemo(() => filmPrevizFrameAt(model, t, duration), [model, t, duration]);
@@ -61,7 +63,7 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
         ) : (
           <SectionErrorBoundary label="3D view" variant="card" resetKey={frame.cut.sceneId} className="relative z-10">
             <Suspense fallback={<p role="status" className="flex h-full items-center justify-center text-xs text-port-text-muted">Loading 3D view…</p>}>
-              <PrevizCanvas frame={frame} labelPortal={labelPortal} orbit={orbit} />
+              <PrevizCanvas frame={frame} castModels={castModels} labelPortal={labelPortal} orbit={orbit} />
             </Suspense>
           </SectionErrorBoundary>
         )}

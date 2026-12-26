@@ -20,6 +20,13 @@ vi.mock('../components/media/GlbViewer', () => ({
   default: ({ src }) => <div data-testid="mock-glb-viewer">{src}</div>,
 }));
 
+import { fetchAvatarLibrary, patchAvatarChannel } from '../services/apiVoiceAvatar.js';
+
+vi.mock('../services/apiVoiceAvatar.js', () => ({
+  fetchAvatarLibrary: vi.fn(),
+  patchAvatarChannel: vi.fn(),
+}));
+
 import HumanoidAvatarEditor from './HumanoidAvatarEditor.jsx';
 
 const LICENSE_NOTE = 'Created with MetaHuman (Epic). Use under the Unreal Engine EULA; not for AI training.';
@@ -73,6 +80,7 @@ const SAMPLE_METAHUMAN = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fetchAvatarLibrary.mockResolvedValue({ active: 0, channels: [{ avatar: null, label: '' }] });
   mockApi.getHumanoidAvatarPresets.mockResolvedValue({
     defaultSpec: SAMPLE_AVATAR.spec,
     metahumanLicenseNotice: LICENSE_NOTE,
@@ -83,6 +91,25 @@ beforeEach(() => {
 });
 
 describe('HumanoidAvatarEditor', () => {
+  it('uses the saved rig on the selected voice channel without uploading a portrait', async () => {
+    const library = {
+      active: 0,
+      channels: [{ label: 'Lead', avatar: null }, { label: 'Scout', avatar: 'fallback.png' }],
+    };
+    fetchAvatarLibrary.mockResolvedValue(library);
+    patchAvatarChannel.mockResolvedValue(library);
+    render(<HumanoidAvatarEditor />);
+
+    const channel = await screen.findByRole('combobox', { name: 'Voice channel' });
+    fireEvent.change(channel, { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use in Voice Call' }));
+    await waitFor(() => expect(patchAvatarChannel).toHaveBeenCalledWith(1, {
+      renderer: 'rigged',
+      rig: { humanoidAvatarId: SAMPLE_AVATAR.id, sourceAvatar: 'fallback.png' },
+    }, { silent: true }));
+    expect(mockApi.attachHumanoidAvatarToCast).not.toHaveBeenCalled();
+  });
+
   it('loads avatars, renders GlbViewer, and applies natural-language agent instructions', async () => {
     mockApi.instructHumanoidAvatar.mockResolvedValue({
       avatar: { ...SAMPLE_AVATAR, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' },
