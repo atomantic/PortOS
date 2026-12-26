@@ -9,7 +9,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { emptyQuerySchema, isPaginationRequested, paginateArray, paginationQuerySchema } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, pageEnvelope, paginationQuerySchema, parsePagination } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { sendExportDownload } from '../lib/pdfDownload.js';
 import { printOptionsFromQuery, printPdfQuerySchema } from '../lib/print/printValidation.js';
@@ -33,9 +33,11 @@ const gameId = (req) => validateRequest(tabletopParams, req.params).id;
 
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(paginationQuerySchema, req.query);
-  const { listTabletopGameSummaries } = await records();
-  const games = await listTabletopGameSummaries();
-  res.json(isPaginationRequested(query) ? paginateArray(games, query, { defaultLimit: 50, maxLimit: 500 }) : games);
+  const { listTabletopGameSummaries, listTabletopGameSummaryPage } = await records();
+  if (!isPaginationRequested(query)) return res.json(await listTabletopGameSummaries());
+  const page = parsePagination(query, { defaultLimit: 50, maxLimit: 500 });
+  const { items, total } = await listTabletopGameSummaryPage(page);
+  res.json(pageEnvelope(items, total, page));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
