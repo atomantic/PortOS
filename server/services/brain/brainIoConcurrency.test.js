@@ -9,9 +9,6 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
 vi.mock('../identity.js', () => ({ getGoals: async () => ({ goals: [] }) }));
-vi.mock('./brainJournal.js', () => ({
-  getJournalGraphSummaries: async () => [],
-}));
 
 import * as brainStorage from './brainStorage.js';
 import { getBrainGraphSearchIndex } from './brainGraph.js';
