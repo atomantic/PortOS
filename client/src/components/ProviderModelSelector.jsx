@@ -135,7 +135,7 @@ import {
 import { useMissingPreset, useProviderSelectorRouting, useSelectablePresets } from './providers/useProviderSelectorRouting.js';
 
 const SELECT_CLASS =
-  'w-full px-3 py-1.5 min-h-[36px] bg-port-bg border border-port-border rounded-lg text-white text-sm';
+  'w-full px-3 py-1.5 min-h-[36px] bg-port-bg border border-port-border rounded-lg text-port-text text-sm';
 
 function ProviderOption({ provider, providerAllowed }) {
   const { unavailable, suffix } = providerOptionState(provider, providerAllowed);
@@ -151,7 +151,7 @@ function ModelOption({ model, provider, modelAllowed, capability, unlistedModel 
   return <option value={opt.value} disabled={unavailable}>{label}{suffix}</option>;
 }
 
-const fieldLabel = (compact, htmlFor, text) => !compact && <label htmlFor={htmlFor} className="block text-xs text-gray-500 mb-1">{text}</label>;
+const fieldLabel = (compact, htmlFor, text) => !compact && <label htmlFor={htmlFor} className="block text-xs text-port-text-muted mb-1">{text}</label>;
 
 function ProviderSelectField({ id, compact, fieldClass, selectClass, label, describedBy, disabled, loading,
   selectedProviderId, effectiveProviderId, selectedProvider, emptyProviderOption, providerAllowed, missingPreset,
@@ -217,7 +217,7 @@ function ModelEffortFields({ compact, fieldClass, selectClass, modelSelectId, ef
           {/* No remediation link: this selector renders in hosts that aren't
               wrapped in a Router, so the shared warning stays link-free here. */}
           {!modelLoading && toolHint?.toolCapable === false && (
-            <ToolUseWarning model={effectiveModel} isProviderDefault={!selectedModel} className="mt-1" />
+            <ToolUseWarning model={displayProviderModelName(selectedProvider, effectiveModel)} isProviderDefault={!selectedModel} className="mt-1" />
           )}
         </div>
       )}

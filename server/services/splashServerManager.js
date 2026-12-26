@@ -126,17 +126,22 @@ async function assertExtraSlotsStopped(version) {
   }
 }
 
+export async function readSplashLocalCandidates(installedVersion) {
+  const version = installedVersion === undefined ? await readInstalledSplashVersion() : installedVersion;
+  const local = await listSplashLocalModels().catch(() => null);
+  return local && await Promise.all(local.map(async model => ({
+    ...presentSplashLocalModel(model),
+    prepared: await isPreparedSplashLocalModel(splashRoot(), version, model),
+  })));
+}
+
 export async function getSplashSlots() {
   const supported = usesInstallSidecars() && await supportsManagedSplash();
   if (!supported) return { supported, slots: [] };
   const version = await readInstalledSplashVersion();
   const slots = await configuredSplashSlots();
   const prepared = version ? await readPreparedSplashModels(version) : [];
-  const local = await listSplashLocalModels().catch(() => null);
-  const candidates = local && await Promise.all(local.map(async model => ({
-    ...presentSplashLocalModel(model),
-    prepared: await isPreparedSplashLocalModel(splashRoot(), version, model),
-  })));
+  const candidates = await readSplashLocalCandidates(version);
   const primary = await configuredSplashModel({ forStart: true });
   return {
     primaryModel: primary, companionSupported: os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB,

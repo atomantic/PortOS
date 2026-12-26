@@ -1,3 +1,4 @@
+import { requestHasHostControl } from '../../lib/requestOrigin.js';
 import { EXECUTION_OPTION_DEFINITIONS } from '../../lib/executionOptions.js';
 import { harnessForProvider } from '../../lib/provider/providerHarnesses.js';
 import { presetSkipReason } from '../../services/provider/providerGraph.js';
@@ -21,6 +22,17 @@ import {
   captureSystemCapabilities,
   withProviderHardwareCompatibility,
 } from '../../lib/systemCapabilities.js';
+
+// The installed GGUF inventory is operator-only, just like the Splash slots route.
+// All presets in a response share a single lazy read.
+export function splashInventoryForRequest(req) {
+  if (!requestHasHostControl(req)) return null;
+  let inventory;
+  return () => {
+    inventory ??= import('../../services/splashServerManager.js').then(manager => manager.readSplashLocalCandidates());
+    return inventory;
+  };
+}
 
 /**
  * Decorate a TUI provider with its launch command preview so the card can

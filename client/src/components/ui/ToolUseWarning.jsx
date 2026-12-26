@@ -25,14 +25,13 @@ import { AlertTriangle } from '../icons';
  */
 export default function ToolUseWarning({ model, isProviderDefault = false, className = '', children }) {
   return (
-    <p className={`flex items-start gap-1.5 text-xs text-port-warning ${className}`}>
+    <p className={`flex min-w-0 items-start gap-1.5 text-xs text-port-warning ${className}`}>
       <AlertTriangle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
-      <span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="font-medium">{model}</span>
         {isProviderDefault && ' (this provider’s default)'} isn&apos;t a recognized tool-calling
-        model — many local models (e.g. Gemma) reply with text instead of calling tools, which can
-        leave this agent stuck. Prefer a recognized tool-capable model (e.g.{' '}
-        <span className="text-gray-300">qwen3.6:35b</span>) or an API/CLI provider.{children ? ' ' : ''}
+        model. It may reply with text when the agent needs to call a tool. You can still
+        save this selection or choose a model marked for tool use.{children ? ' ' : ''}
         {children}
       </span>
     </p>

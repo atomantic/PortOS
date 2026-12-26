@@ -28,10 +28,10 @@ export function createHarnessAndPresetRoutes(providerService, readProviders) {
    * `GET /api/providers` stays presets-only — every existing `useProviderModels`
    * consumer keeps its shape; this is the additive surface for composing.
    */
-  router.get('/catalog', asyncHandler(async (_req, res) => {
+  router.get('/catalog', asyncHandler(async (req, res) => {
     const { buildProviderCatalog } = await import('../../services/compositeProviders.js');
     // Sync first: the composed catalog derives from the providers it may rewrite.
-    const data = await readProviders();
+    const data = await readProviders(req);
     const [catalog, capabilities] = await Promise.all([buildProviderCatalog(), detectSystemCapabilities()]);
     res.json({ ...catalog, harnesses: (catalog.harnesses || []).map(harness => ({ ...harness, executionOptionKeys: executionOptionKeysForHarness(harness.id) })), presets: data.providers.map((provider) => presentProvider(provider, capabilities)), activeProvider: data.activeProvider ?? null });
   }));

@@ -18,6 +18,28 @@ describe('Splash serving model projection', () => {
     expect(result.defaultModel).toBe('qwen4-35b-a3b');
   });
 
+  it('projects only prepared, served and allowed local labels without leaking the inventory', async () => {
+    const id = `local-gguf-${'a'.repeat(64)}`;
+    const other = `local-gguf-${'b'.repeat(64)}`;
+    const probe = async () => [id, `local/${id}`, other];
+    const inventory = vi.fn(async () => [
+      { id, label: 'example/Inkling-2-Mini:Q4', prepared: true, size: 123 },
+      { id: other, label: 'Other', prepared: true },
+    ]);
+    const scoped = { ...provider, modelAccess: { mode: 'allow', patterns: ['local/*'] } };
+    const result = await scopeSplashServingModels(scoped, probe, inventory);
+    expect(result.splashServing).toEqual({
+      available: true, models: [`local/${id}`], localLabels: { [id]: 'example/Inkling-2-Mini:Q4' },
+    });
+    expect((await scopeSplashServingModels(provider, probe)).splashServing).not.toHaveProperty('localLabels');
+    await scopeSplashServingModels(scoped, async () => [other], inventory);
+    expect(inventory).toHaveBeenCalledTimes(1);
+    const unprepared = await scopeSplashServingModels(provider, async () => [id], async () => [
+      { id, label: 'Unprepared', prepared: false }, { id: other, label: 'Stopped', prepared: true },
+    ]);
+    expect(unprepared.splashServing.localLabels).toEqual({});
+  });
+
   it('does not invent a loaded model when the endpoint cannot be read', async () => {
     expect(await scopeSplashServingModels(provider, async () => null)).toMatchObject({
       models: [], modelCatalog: provider.models, splashServing: { available: false, models: [] },

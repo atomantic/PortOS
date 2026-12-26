@@ -1,7 +1,7 @@
 /** Read-only projection of the model IDs actually advertised by a local Splash endpoint. */
 import { isLocalInstanceHost } from './localEndpoint.js';
 import { isVitestRunner, usesInstallSidecars } from './runtimeEnv.js';
-import { SPLASH_ORIGIN, collapseSplashModelAliases } from './splashRuntime.js';
+import { SPLASH_ORIGIN, collapseSplashModelAliases, splashLocalFileId } from './splashRuntime.js';
 import { bareLocalModelId, getOpencodeLocalProviderNamespace, parseOpencodeConfigContent } from './provider/providerModels.js';
 import { applyModelAccess, effectiveModelAccess, scopeModelsByAccess } from './aiToolkit/internal/modelAccess.js';
 import { createSingleFlight } from './singleFlight.js';
@@ -39,7 +39,7 @@ export function readSplashServingModels(origin) {
   });
 }
 
-export async function scopeSplashServingModels(provider, readModels = readSplashServingModels) {
+export async function scopeSplashServingModels(provider, readModels = readSplashServingModels, readLocalModels) {
   const origin = splashServingOrigin(provider);
   if (!origin || provider.enabled === false) return provider;
   const scoped = applyModelAccess(provider);
@@ -54,10 +54,22 @@ export async function scopeSplashServingModels(provider, readModels = readSplash
     ...scoped, models, modelCatalog: configured,
     splashServing: { available: served !== null, models: allowed },
   };
+  // Only disclose labels for files actually served and allowed on this endpoint.
+  if (readLocalModels && allowed.some(splashLocalFileId)) {
+    const ids = new Set(allowed.map(splashLocalFileId));
+    const candidates = await readLocalModels();
+    if (candidates) {
+      result.splashServing.localLabels = Object.fromEntries(candidates
+        .filter(model => model.prepared && ids.has(model.id))
+        .map(model => [model.id, model.label]));
+    }
+  }
   if (Object.hasOwn(provider, "apiKey") && !Object.prototype.propertyIsEnumerable.call(provider, "apiKey")) {
     Object.defineProperty(result, "apiKey", Object.getOwnPropertyDescriptor(provider, "apiKey"));
   }
   return result;
 }
 
-export const scopeSplashServingList = providers => Promise.all((providers || []).map(provider => scopeSplashServingModels(provider)));
+export function scopeSplashServingList(providers, readLocalModels) {
+  return Promise.all((providers || []).map(provider => scopeSplashServingModels(provider, readSplashServingModels, readLocalModels)));
+}

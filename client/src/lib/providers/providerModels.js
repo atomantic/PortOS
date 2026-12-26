@@ -16,6 +16,7 @@ import { isGatewayBackedProvider } from './providerGateways.js';
 import { isAntigravityProvider, isClaudeCommandProvider, isCodexSubscriptionProvider, isOllamaBackedProvider, hasLocalRuntimeMarker } from './providerTypes.js';
 import {
   antigravityBaseModels,
+  bareLocalModelId,
   clampEffortToLadder,
   effortLevelsForProvider as serverEffortLevelsForProvider,
   filterSelectableModels,
@@ -24,7 +25,7 @@ import {
   splitAntigravityModel,
 } from '../../../../server/lib/provider/providerModels.js';
 // Taken from the browser-safe leaf: `localProviderRuntime.js` reaches `zod` (not a client dependency).
-import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../../server/lib/splashRuntime.js';
+import { collapseSplashModelAliases, splashLocalFileId, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../../server/lib/splashRuntime.js';
 import { localRuntimeKind, modelPinIsOffered } from '../../../../server/lib/modelPinMembership.js';
 import { isGenerationModel } from '../../../../server/lib/localModelHeuristics.js';
 import { extractBakedModel } from '../../../../server/lib/aiToolkit/internal/bakedModel.js';
@@ -102,17 +103,31 @@ export const configuredDefaultIn = (models) =>
 
 
 /**
- * Display models without the stock Splash alias when its canonical id is
- * available. Keep the raw catalog for runtime validation and the config editor.
- * @param {{id?:string, command?:string}|null|undefined} provider
- * @param {unknown[]} models
- * @returns {unknown[]}
+ * Keep both advertised GGUF ids in the catalog for validation. Only collapse
+ * them for display, retaining an existing explicit pin under either spelling.
  */
-export const displayProviderModels = (provider, models = [], selectedModel) =>
-  localRuntimeKind(provider) === 'splash' ? collapseSplashModelAliases(models || [], selectedModel) : (models || []);
+export function displayProviderModels(provider, models = [], selectedModel) {
+  if (localRuntimeKind(provider) !== 'splash') return models || [];
+  return collapseSplashModelAliases(models || [], selectedModel, { includeLocal: true });
+}
 
-export const displayProviderModelName = (provider, model, name = model) =>
-  localRuntimeKind(provider) === 'splash' && model === SPLASH_INKLING_ALIAS ? SPLASH_MODEL : name;
+export function splashLocalModelName(provider, model) {
+  const serving = provider?.splashServing;
+  if (!provider?.splashBacked || !serving?.available) return null;
+  const id = bareLocalModelId(model, 'splash');
+  const file = splashLocalFileId(id);
+  if (!file || !serving.models?.includes(id)) return null;
+  // A repository owner's name isn't evidence of the model family.
+  const label = serving.localLabels?.[file];
+  return typeof label === 'string' ? label.split('/').at(-1) || null : null;
+}
+
+export function displayProviderModelName(provider, model, name = model) {
+  if (localRuntimeKind(provider) !== 'splash') return name;
+  if (model === SPLASH_INKLING_ALIAS) return SPLASH_MODEL;
+  const file = splashLocalFileId(bareLocalModelId(model, 'splash'));
+  return file ? splashLocalModelName(provider, model) ?? `Local GGUF · ${file.slice('local-gguf-'.length).slice(0, 10)}` : name;
+}
 
 /** Optionally collapse Antigravity's baked-in effort variants too. */
 export const selectableModelsForProvider = (provider, models) =>

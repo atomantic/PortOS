@@ -21,7 +21,7 @@ import { isMaskedEnvVar } from '../../lib/credentialEnvVars.js';
 import { isDerivedPreset } from '../../lib/provider/providerGraphRecords.js';
 import { isCompositeProviderId, PRESET_ONLY_MESSAGE } from '../../lib/provider/providerRef.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
-import { presentProvider } from './presenter.js';
+import { presentProvider, splashInventoryForRequest } from './presenter.js';
 import { scopeSplashServingModels } from '../../lib/splashServingModels.js';
 import { isUntrustedContentProvider } from '../../lib/untrustedContentSelection.js';
 import { untrustedContentWindowsFor } from '../../lib/untrustedContentWindow.js';
@@ -92,7 +92,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
    * visible until the runtime can make a confirmed decision.
    */
   router.get('/', asyncHandler(async (req, res) => {
-    const data = await readProviders();
+    const data = await readProviders(req);
     const prerequisites = getProviderPrerequisiteMap(data.providers);
     const modeGroups = new Map(providerModeGroups(data.providers).flatMap(group =>
       group.map(provider => [provider.id, group.map(({ id, type }) => ({ id, type }))])));
@@ -143,7 +143,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
 
   router.get('/active', asyncHandler(async (req, res) => {
     const provider = await providerService.getActiveProvider();
-    res.json(presentProvider(await scopeSplashServingModels(provider), await detectSystemCapabilities()));
+    res.json(presentProvider(await scopeSplashServingModels(provider, undefined, splashInventoryForRequest(req)), await detectSystemCapabilities()));
   }));
 
   // PUT /active must be defined before PUT /:id to avoid the wildcard
@@ -167,7 +167,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
   router.get('/:id', asyncHandler(async (req, res) => {
     const provider = await providerService.getProviderById(req.params.id);
     if (!provider) throw new ServerError('Provider not found', { status: 404 });
-    res.json(presentProvider(await scopeSplashServingModels(provider), await detectSystemCapabilities()));
+    res.json(presentProvider(await scopeSplashServingModels(provider, undefined, splashInventoryForRequest(req)), await detectSystemCapabilities()));
   }));
 
   // PUT /:id — intercept to (a) validate the body via a partial provider
