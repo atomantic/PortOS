@@ -6,10 +6,10 @@
 // disposing them would leave the next mount of the same URL rendering blank.
 import { useEffect, useMemo } from 'react';
 import { AnimationMixer } from 'three';
-import { DRACO_GLTF_CONFIG, DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { DRACO_GLTF_CONFIG, DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { clearAsset, preloadAsset, useLoadedAsset } from './assetLoader.js';
 import { useFrame } from './sceneContext.jsx';
 import { useSceneAttachment } from './sceneObject.js';

@@ -1064,3 +1064,262 @@ describe('Space-driven drills do not leak the key to the global voice hotkey', (
     expect(voiceHotkey()).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('MultipleChoiceRunner (stroop and mental-rotation)', () => {
+  const STROOP_OPTIONS = [
+    { name: 'red', hex: '#ef4444' },
+    { name: 'blue', hex: '#3b82f6' },
+    { name: 'green', hex: '#22c55e' },
+  ];
+
+  const makeStroopDrill = (overrides = {}) => ({
+    type: 'stroop',
+    config: { count: 2 },
+    options: STROOP_OPTIONS,
+    trials: [
+      { word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' },
+      { word: 'BLUE', inkColor: 'green', inkHex: '#22c55e' },
+    ],
+    ...overrides,
+  });
+
+  const makeRotationDrill = (overrides = {}) => ({
+    type: 'mental-rotation',
+    config: { gridSize: 4, count: 2 },
+    trials: [
+      {
+        shape: 'L',
+        target: [[0, 0], [0, 1], [1, 1]],
+        options: [
+          [[1, 0], [1, 1], [0, 1]],
+          [[0, 1], [1, 1], [1, 0]],
+        ],
+        correctIndex: 1,
+      },
+      {
+        shape: 'T',
+        target: [[0, 0], [1, 0], [2, 0], [1, 1]],
+        options: [
+          [[0, 0], [0, 1], [0, 2], [1, 1]],
+          [[1, 0], [1, 1], [1, 2], [0, 1]],
+        ],
+        correctIndex: 0,
+      },
+    ],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    markDrillTutorialSeen('stroop');
+    markDrillTutorialSeen('mental-rotation');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
+
+  it('stroop completes via click answers with exact onComplete payload and progress label', () => {
+    const onComplete = vi.fn();
+    const drill = makeStroopDrill();
+    render(
+      <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining={false} />,
+    );
+
+    expect(screen.getByRole('progressbar', { name: 'Stroop trial progress' })).toBeInTheDocument();
+    expect(screen.getByText('RED')).toBeInTheDocument();
+
+    vi.advanceTimersByTime(300);
+    fireEvent.click(screen.getByRole('button', { name: /blue/i }));
+    expect(screen.getByText('BLUE')).toBeInTheDocument();
+
+    vi.advanceTimersByTime(500);
+    fireEvent.click(screen.getByRole('button', { name: /red/i }));
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledWith({
+      module: 'cognitive',
+      type: 'stroop',
+      config: drill.config,
+      drillData: drill,
+      questions: [
+        { prompt: 'RED', index: 0, expected: 'blue', answered: 'blue', correct: true, responseMs: 300 },
+        { prompt: 'BLUE', index: 1, expected: 'green', answered: 'red', correct: false, responseMs: 500 },
+      ],
+      score: 50,
+      totalMs: 800,
+    });
+  });
+
+  it('stroop supports number keys 1..N and ignores modified or text-input keys', () => {
+    const onComplete = vi.fn();
+    const drill = makeStroopDrill();
+    render(
+      <>
+        <input aria-label="Other input" />
+        <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining={false} />
+      </>,
+    );
+
+    // Ignored global keys must not submit an answer.
+    fireEvent.keyDown(window, { key: '2', ctrlKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: '2' });
+    expect(screen.getByText('RED')).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Valid number keys pick options 2 (blue) and 3 (green).
+    vi.advanceTimersByTime(200);
+    fireEvent.keyDown(window, { key: '2' });
+    expect(screen.getByText('BLUE')).toBeInTheDocument();
+
+    vi.advanceTimersByTime(250);
+    fireEvent.keyDown(window, { key: '3' });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0]).toMatchObject({
+      type: 'stroop',
+      score: 100,
+      questions: [
+        expect.objectContaining({ index: 0, answered: 'blue', correct: true }),
+        expect.objectContaining({ index: 1, answered: 'green', correct: true }),
+      ],
+    });
+  });
+
+  it('stroop training mode shows ink feedback and advances on Enter acknowledgement', () => {
+    const onComplete = vi.fn();
+    const drill = makeStroopDrill();
+    render(
+      <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining />,
+    );
+
+    // Pick wrong color (red instead of blue) on trial 1.
+    fireEvent.click(screen.getByRole('button', { name: /red/i }));
+    expect(screen.getByRole('status')).toHaveTextContent('Ink was blue');
+    expect(screen.queryByRole('group', { name: 'Answers' })).not.toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Number keys are ignored while feedback is shown; Enter acknowledges.
+    fireEvent.keyDown(window, { key: '2' });
+    expect(screen.getByRole('status')).toHaveTextContent('Ink was blue');
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    // Pick right color (green) on trial 2.
+    expect(screen.getByText('BLUE')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: '3' });
+    expect(screen.getByRole('status')).toHaveTextContent('Correct');
+    expect(onComplete).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0].score).toBe(50);
+  });
+
+  it('mental rotation completes via clicks and number keys with exact onComplete payload and progress label', () => {
+    const onComplete = vi.fn();
+    const drill = makeRotationDrill();
+    render(
+      <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining={false} />,
+    );
+
+    expect(screen.getByRole('progressbar', { name: 'Mental rotation trial progress' })).toBeInTheDocument();
+    const buttons = within(screen.getByRole('group', { name: 'Answers' })).getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+
+    vi.advanceTimersByTime(400);
+    fireEvent.click(buttons[1]); // correctIndex 1
+
+    vi.advanceTimersByTime(350);
+    fireEvent.keyDown(window, { key: '1' }); // correctIndex 0
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledWith({
+      module: 'cognitive',
+      type: 'mental-rotation',
+      config: drill.config,
+      drillData: drill,
+      questions: [
+        { prompt: 'shape L', index: 0, expected: 1, answered: 1, correct: true, responseMs: 400 },
+        { prompt: 'shape T', index: 1, expected: 0, answered: 0, correct: true, responseMs: 350 },
+      ],
+      score: 100,
+      totalMs: 750,
+    });
+  });
+
+  it('mental rotation training mode shows option feedback and advances on Enter acknowledgement', () => {
+    const onComplete = vi.fn();
+    const drill = makeRotationDrill();
+    render(
+      <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining />,
+    );
+
+    // Pick wrong option (index 0 instead of 1) on trial 1.
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('status')).toHaveTextContent('Option 2 was the match');
+    expect(onComplete).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    // Pick right option (index 0) on trial 2.
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('status')).toHaveTextContent('Correct');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0].score).toBe(50);
+  });
+
+  it('guards against synchronous double-submission on rapid clicks', () => {
+    const onComplete = vi.fn();
+    const drill = makeStroopDrill({
+      trials: [{ word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' }],
+    });
+    render(
+      <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining={false} />,
+    );
+
+    const blueBtn = screen.getByRole('button', { name: /blue/i });
+    act(() => {
+      fireEvent.click(blueBtn);
+      fireEvent.click(blueBtn);
+    });
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0].questions).toHaveLength(1);
+  });
+
+  it.each([
+    ['stroop', makeStroopDrill({ trials: [] })],
+    ['mental-rotation', makeRotationDrill({ trials: [] })],
+  ])('hides answer buttons and ignores keydown when %s has empty trials', (_type, drill) => {
+    const onComplete = vi.fn();
+    render(
+      <PostCognitiveDrillRunner drill={drill} drillIndex={0} drillCount={1} onComplete={onComplete} isTraining={false} />,
+    );
+
+    expect(screen.getByText('Done')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Answers' })).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+
+    expect(() => fireEvent.keyDown(window, { key: '1' })).not.toThrow();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('handles empty options arrays without throwing on keydown', () => {
+    const onComplete = vi.fn();
+    render(
+      <PostCognitiveDrillRunner
+        drill={makeStroopDrill({ options: [] })}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        isTraining={false}
+      />,
+    );
+
+    expect(within(screen.getByRole('group', { name: 'Answers' })).queryAllByRole('button')).toHaveLength(0);
+    expect(() => fireEvent.keyDown(window, { key: '1' })).not.toThrow();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+});

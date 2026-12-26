@@ -511,7 +511,7 @@ function skinMesh(model, state, inputVerts) {
  * Build a 127-entry lookup table mapping every MHR joint to one of the 17
  * Mixamo joint indices (0..16) by walking parent chains.
  */
-export function buildMhrToMixamoTable(parents) {
+function buildMhrToMixamoTable(parents) {
   const canonicalByMhr = new Map();
   for (let i = 0; i < MIXAMO_JOINT_ORDER.length; i++) {
     canonicalByMhr.set(MIXAMO_TO_MHR_JOINT[MIXAMO_JOINT_ORDER[i]], i);
@@ -536,7 +536,7 @@ export function buildMhrToMixamoTable(parents) {
  * Collapse 8-influence MHR skinning weights into normalized 4-influence
  * Mixamo 17-bone glTF JOINTS_0 / WEIGHTS_0 arrays.
  */
-export function collapseSkinWeightsToMixamo(model, mhrToMixamo) {
+function collapseSkinWeightsToMixamo(model, mhrToMixamo) {
   const n = model.vertexCount;
   const jointsOut = new Uint16Array(n * 4);
   const weightsOut = new Float32Array(n * 4);

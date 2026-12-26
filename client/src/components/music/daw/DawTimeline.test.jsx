@@ -263,6 +263,13 @@ describe('DawTimeline automation overlay and manual override', () => {
     }
     render(<AutoHarness />);
 
+    // Inline automation gesture legend bar is visible when automationMode is active.
+    const legend = screen.getByRole('note', { name: 'Automation gestures' });
+    expect(legend).toHaveTextContent(/Click to add/);
+    expect(legend).toHaveTextContent(/Drag to move/);
+    expect(legend).toHaveTextContent(/Double-click delete/);
+    expect(legend).toHaveTextContent(/Snap:\s*Bar/i);
+
     // Bus and Master automation rows are rendered in automation mode.
     expect(screen.getByRole('region', { name: 'Drums Bus Gain automation' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Master Gain automation' })).toBeInTheDocument();

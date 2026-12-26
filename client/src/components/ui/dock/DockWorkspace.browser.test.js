@@ -344,7 +344,16 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
             const overflow = panel.scrollWidth > panel.clientWidth + 1 ? [panel.id] : [];
             const controls = [...panel.querySelectorAll('input, select, button, a')].filter(el => {
               const rect = el.getBoundingClientRect();
-              return rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
+              if (!rect.width || (rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1)) return false;
+              const tablist = el.matches('[role="tab"][aria-selected="false"]') && el.closest('[role="tablist"]');
+              if (tablist) {
+                const { overflowX } = getComputedStyle(tablist);
+                const stripBounds = tablist.getBoundingClientRect();
+                if ((overflowX === 'auto' || overflowX === 'scroll') && stripBounds.left >= bounds.left - 1 && stripBounds.right <= bounds.right + 1) {
+                  return false;
+                }
+              }
+              return true;
             });
             return [...overflow, ...controls.map(el => el.getAttribute('aria-label') || el.textContent || el.outerHTML)];
           });
@@ -640,6 +649,63 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       expect(overflowX).toBeLessThanOrEqual(1);
     } finally {
       await page.close();
+    }
+  }, 30000);
+
+  it('keeps the DAW project title readable and editable with a 44px touch browser trigger at 390px coarse pointer', async () => {
+    const context = await fixture.browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      const titleInput = page.getByRole('textbox', { name: 'Project', exact: true });
+      await titleInput.waitFor();
+
+      const metrics = await page.evaluate(() => {
+        const coarseMatches = window.matchMedia('(pointer: coarse)').matches;
+        const group = document.querySelector('[role="group"][aria-label="Project"]');
+        const input = group.querySelector('input[aria-label="Project"]');
+        const buttons = [...group.querySelectorAll('button')];
+        const header = document.querySelector('header.port-studio-bar');
+        const groupRect = group.getBoundingClientRect();
+        const inputRect = input.getBoundingClientRect();
+        const buttonRect = buttons[0].getBoundingClientRect();
+        const headerRect = header.getBoundingClientRect();
+        return {
+          coarseMatches,
+          buttonCount: buttons.length,
+          groupWidth: Math.round(groupRect.width),
+          groupHeight: Math.round(groupRect.height),
+          inputWidth: Math.round(inputRect.width),
+          inputHeight: Math.round(inputRect.height),
+          buttonWidth: Math.round(buttonRect.width),
+          buttonHeight: Math.round(buttonRect.height),
+          headerHeight: Math.round(headerRect.height),
+          fitsInsideHeader: groupRect.top >= headerRect.top - 1 && groupRect.bottom <= headerRect.bottom + 1,
+          docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+
+      expect(metrics.coarseMatches).toBe(true);
+      expect(metrics.buttonCount).toBe(1);
+      expect(metrics.buttonWidth).toBeGreaterThanOrEqual(44);
+      expect(metrics.buttonHeight).toBeGreaterThanOrEqual(44);
+      expect(metrics.inputWidth).toBeGreaterThanOrEqual(120);
+      expect(metrics.inputHeight).toBeGreaterThanOrEqual(40);
+      expect(metrics.fitsInsideHeader).toBe(true);
+      expect(metrics.docOverflowX).toBeLessThanOrEqual(1);
+
+      // Realistic project title fits and can be edited on a touch viewport.
+      await titleInput.fill('Midnight Synth Session');
+      await titleInput.press('Enter');
+      await expect.poll(() => titleInput.inputValue()).toBe('Midnight Synth Session');
+    } finally {
+      await context.close();
     }
   }, 30000);
 

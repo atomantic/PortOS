@@ -2,10 +2,29 @@
 
 import { memo, useRef, useState } from 'react';
 import {
-  AUTOMATION_META, automationCurveOf, automationRange, clampAutomationValue,
+  AUTOMATION_META, SNAP_MODES, automationCurveOf, automationRange, clampAutomationValue,
   deleteAutomationPoint, moveAutomationPoint, snapSeconds, toggleAutomationPointShape,
   upsertAutomationPoint,
 } from './dawArrangement.js';
+
+/** Compact one-line gesture legend rendered above the timeline ruler while automation editing is active. */
+export function AutomationGestureBar({ snap = 'beat' }) {
+  const snapLabel = SNAP_MODES.find((mode) => mode.id === snap)?.label ?? snap;
+  return (
+    <div
+      role="note"
+      aria-label="Automation gestures"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-b border-port-border bg-port-bg/90 px-2.5 py-1 text-[11px] text-port-text-muted"
+    >
+      <span>
+        <strong className="font-medium text-port-text">Automation:</strong> Click to add · Drag to move (Alt free, Shift fine) · Click/Right-click linear/hold · Double-click delete
+      </span>
+      <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-port-text-muted tabular-nums">
+        Snap: {snapLabel}
+      </span>
+    </div>
+  );
+}
 
 const DRAG_SLOP_PX = 3;
 const TOP_PAD = 8;
@@ -218,7 +237,7 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
             data-automation-point={index}
             data-shape={point.shape}
             aria-label={label}
-            title={`${formatAutomationValue(point.value, target)} @ ${point.atSec.toFixed(2)}s (${point.shape}) — drag to move, click/right-click to toggle linear/hold, double-click to delete`}
+            title={`${formatAutomationValue(point.value, target)} @ ${point.atSec.toFixed(2)}s (${point.shape})`}
             className={`absolute z-20 h-3 w-3 -translate-x-1/2 -translate-y-1/2 touch-none border border-port-bg transition-transform hover:scale-125 focus-visible:scale-125 focus-visible:outline-2 focus-visible:outline-port-accent pointer-coarse:h-5 pointer-coarse:w-5 ${isHold ? 'rounded-none' : 'rounded-full'} ${isDragging ? 'scale-125 ring-2 ring-port-accent' : ''}`}
             style={{ left, top: `${topPct}%`, backgroundColor: enabled ? color : 'var(--port-text-muted, #94a3b8)' }}
             onPointerDown={handlePointPointerDown(index)}

@@ -95,11 +95,22 @@ describe('<Music>', () => {
     expect(screen.queryByRole('tab', { name: 'Tracks' })).not.toBeInTheDocument();
   });
 
-  it('defaults bare /music directly into the full-screen DAW', async () => {
+  it('defaults bare /music into the DAW project browser with a visible Music page header', async () => {
     renderAt('/music');
     expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'DAW' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByTestId('music-designer')).toBeNull();
+    expect(levelOneHeadings()).toHaveLength(1);
+    expect(levelOneHeadings()[0]).toHaveTextContent('Music');
+    expect(levelOneHeadings()[0]).not.toHaveClass('sr-only');
+  });
+
+  it('keeps the visible Music page header on /music/daw project browser landing view', async () => {
+    renderAt('/music/daw');
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
+    expect(levelOneHeadings()).toHaveLength(1);
+    expect(levelOneHeadings()[0]).toHaveTextContent('Music');
+    expect(levelOneHeadings()[0]).not.toHaveClass('sr-only');
   });
 
   it('redirects an unknown tab param to /music/daw', async () => {

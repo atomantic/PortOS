@@ -247,10 +247,6 @@ export const JUSTIFIED_SILENT_LOADER_RENDERS = new Map([
   ['src/components/music/daw/DawSunoDrawer.jsx', new Set([
     '<Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />',
   ])],
-  // Row icon helper consumed inside a <button> label.
-  ['src/components/sharing/ShareToButton.jsx', new Set([
-    '<Loader2 size={14} className="animate-spin text-port-accent" aria-hidden="true" />',
-  ])],
   // Loading icon rendered inside Toast's role="status" live region.
   ['src/components/ui/Toast.jsx', new Set([
     '<Loader2 size={14} aria-hidden="true" className="animate-spin" />',
