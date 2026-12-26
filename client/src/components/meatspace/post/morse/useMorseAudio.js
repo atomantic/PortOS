@@ -18,7 +18,7 @@ export function useAudioContext() {
   const { claim: claimSession, release: releaseSession } = useAudioSessionClaim('playback');
   const ensureCtx = useCallback(async () => {
     if (!ctxRef.current) {
-      const Ctor = window.AudioContext || window.webkitAudioContext;
+      const Ctor = window.AudioContext;
       ctxRef.current = new Ctor();
     }
     // Autoplay policy starts the context suspended until a user gesture — and on

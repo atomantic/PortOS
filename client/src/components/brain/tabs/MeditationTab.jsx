@@ -63,7 +63,7 @@ export default function MeditationTab() {
     let context;
     let startedSession;
     try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      const AudioContextClass = window.AudioContext;
       if (!AudioContextClass) throw new Error('Audio unavailable');
       context = new AudioContextClass();
       const carrier = context.createOscillator();

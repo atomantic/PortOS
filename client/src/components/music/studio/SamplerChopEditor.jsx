@@ -331,7 +331,7 @@ export default function SamplerChopEditor({ sample, onChange, pcm: providedPcm =
     const endFrame = Math.min(pcm.length, Math.ceil(endFrac * pcm.length));
     const length = endFrame - startFrame;
     if (length <= 0) return;
-    const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+    const Ctor = globalThis.AudioContext;
     if (!Ctor) return;
     stopAudition();
     const releaseSession = acquireAudioSession('playback');

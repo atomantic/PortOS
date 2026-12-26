@@ -64,7 +64,7 @@ export function encodePcmToWav(float32, sampleRate = TARGET_SAMPLE_RATE) {
 // dead/too-quiet mic before we waste a Whisper round-trip on silence.
 export async function blobToWav16k(blob) {
   const bytes = await blob.arrayBuffer();
-  const decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const decodeCtx = new window.AudioContext();
   const decoded = await decodeCtx.decodeAudioData(bytes).finally(() => {
     decodeCtx.close().catch(() => {});
   });
@@ -130,7 +130,7 @@ export function arrayBufferToBase64(buffer) {
  * lifetime). Caller MUST call `close()` on stop/unmount (deferred-work cleanup).
  */
 export function createStreamAnalyser(stream, { fftSize = 2048 } = {}) {
-  const context = new (window.AudioContext || window.webkitAudioContext)();
+  const context = new window.AudioContext();
   // A context created outside a user gesture (e.g. in a render-driven effect)
   // can start `suspended` — or, on iOS, `'interrupted'`; resume so frame reads
   // aren't browser-dependent. Fire-and-forget: the analyser is read per frame,

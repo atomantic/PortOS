@@ -161,7 +161,7 @@ function dipSong(clock, duck, saved) {
 
 // Web Audio is set up on the first play, which follows the director's press of play.
 function routeThroughGain(player, contextRef) {
-  const Ctx = typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
+  const Ctx = typeof window !== 'undefined' ? window.AudioContext : null;
   if (!Ctx) return;
   try {
     if (!contextRef.current) contextRef.current = new Ctx();

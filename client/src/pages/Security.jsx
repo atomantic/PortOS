@@ -132,7 +132,7 @@ export default function Security() {
       // to call. Building against a not-yet-resumed context is fine — only the
       // resume has to happen with the claim in force, so the context comes up
       // on the right session.
-      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      audioContext = new window.AudioContext();
       audioContextRef.current = audioContext;
       analyser = audioContext.createAnalyser();
       const source = audioContext.createMediaElementSource(audioElement);

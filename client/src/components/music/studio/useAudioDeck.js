@@ -29,7 +29,7 @@ export function audioBufferPeaks(buffer, buckets = PEAK_BUCKETS) {
   return peaks;
 }
 
-export default function useAudioDeck(url, { laneName = 'mix', AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext } = {}) {
+export default function useAudioDeck(url, { laneName = 'mix', AudioContextCtor = globalThis.AudioContext } = {}) {
   const audioRef = useRef(null);
   const graphRef = useRef(null); // { context, analyser } once playback first starts
   const [state, setState] = useState({ playing: false, paused: false, error: '' });

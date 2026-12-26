@@ -195,6 +195,15 @@
       ]
     },
     {
+      "path": "./lint-no-webkit-audio-context.grit",
+      "includes": [
+        "src/**/*.js",
+        "src/**/*.jsx",
+        "!src/**/*.test.js",
+        "!src/**/*.test.jsx"
+      ]
+    },
+    {
       "path": "./lint-no-legacy-three-jsm.grit",
       "includes": ["src/**/*.js", "src/**/*.jsx"]
     },

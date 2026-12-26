@@ -128,7 +128,7 @@ export const startRealtimeCall = async (handlers = {}) => {
   // hardware silent switch is on) and create/resume the AudioContexts
   // synchronously while the tap gesture is still active on iOS WebKit.
   const releaseSession = acquireAudioSession('play-and-record');
-  const Ctor = window.AudioContext || window.webkitAudioContext;
+  const Ctor = window.AudioContext;
   let micCtx;
   let outCtx;
   let stream;
