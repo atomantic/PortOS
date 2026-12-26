@@ -55,10 +55,12 @@ export const MIGRATION_OWNED_PATHS = new Set([
 ]);
 
 /**
- * `data.reference/` files that describe the shipped tree rather than seed an install: `prompts/shipped-hashes.json` is read in place by the prompt reconciler.
+ * Files and directories read in place by their owning service. Copying them into data/ would leave unused duplicates.
  */
 const REFERENCE_ONLY_PATHS = new Set([
   'prompts/shipped-hashes.json',
+  // The catalog publishes the selected files directly to the image gallery.
+  'avatar/alba',
 ]);
 
 /**

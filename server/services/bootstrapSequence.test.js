@@ -500,6 +500,7 @@ describe('runDbAndCatalogMigrations', () => {
       migrateCatalogPayload: step('migrateCatalogPayload', () => Promise.resolve()),
       reconcileCanonCatalog: step('reconcileCanonCatalog', () => Promise.resolve()),
       initMediaAssetIndex: step('initMediaAssetIndex', () => Promise.resolve()),
+      seedCatalogAlba: step('seedCatalogAlba', () => Promise.resolve()),
       onMigrationFailure: vi.fn(),
       ...overrides
     };
@@ -516,7 +517,8 @@ describe('runDbAndCatalogMigrations', () => {
       'repairUniverseTags',
       'migrateCatalogPayload',
       'reconcileCanonCatalog',
-      'initMediaAssetIndex'
+      'initMediaAssetIndex',
+      'seedCatalogAlba'
     ]);
   });
 

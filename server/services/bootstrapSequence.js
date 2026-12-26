@@ -250,6 +250,7 @@ export const runDbAndCatalogMigrations = async ({
   migrateCatalogPayload,
   reconcileCanonCatalog,
   initMediaAssetIndex,
+  seedCatalogAlba,
   onMigrationFailure = () => process.exit(1)
 }) => {
   if (!dbReady) return;
@@ -268,6 +269,7 @@ export const runDbAndCatalogMigrations = async ({
     await migrateCatalogPayload();
     await reconcileCanonCatalog();
     await initMediaAssetIndex();
+    await seedCatalogAlba();
   } catch (err) {
     console.error(`🪄 catalog migrations failed at boot: ${err.message}`);
   }
