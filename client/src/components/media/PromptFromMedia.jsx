@@ -14,7 +14,6 @@ import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import { promptFromMedia, promptFromNativeVideo, listMediaPromptExaminations, getMediaPromptExamination } from '../../services/apiMediaJobs';
 import {
-  isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
   pickDefaultLocalVisionProvider,
   visionLocalModelFilter,
@@ -33,7 +32,7 @@ const LS_KEY_EFFORT = 'portos_prompt_from_media_effort';
 const secondaryAction = 'min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:bg-port-border/50 focus-visible:outline-port-accent disabled:opacity-50';
 const primaryAction = 'port-studio-btn port-studio-btn-primary gap-1.5 min-h-[36px]';
 
-const visionProviderFilter = (p) => p.enabled && (p.type === 'api' || isVisionCapableCliProvider(p) || isVisionCapableCodexTuiProvider(p));
+const visionProviderFilter = (p) => p.enabled && (p.type === 'api' || isVisionCapableCliProvider(p));
 
 function sourceFromItem(item) {
   if (!item) return null;

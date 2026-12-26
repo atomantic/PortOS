@@ -140,6 +140,14 @@ describe('parsePromptFromMediaJson', () => {
     expect(parsed.rationale).toMatch(/Moonlit/);
   });
 
+  it('treats instruction-like strings and unexpected structured keys only as data', () => {
+    const text = '{"imagePrompt":"Text containing <script>INERT_MARKER</script>","imageNegativePrompt":"","rationale":"Plain text","__proto__":{"injected":true},"command":"INERT_COMMAND","toolCalls":[{"name":"INERT_TOOL"}]}';
+    expect(parsePromptFromMediaJson(text, ['image'])).toEqual({
+      imagePrompt: 'Text containing <script>INERT_MARKER</script>', imageNegativePrompt: '', rationale: 'Plain text',
+    });
+    expect({}.injected).toBeUndefined();
+  });
+
   it('rejects a schema-placeholder image prompt', () => {
     expect(() => parsePromptFromMediaJson(JSON.stringify({
       imagePrompt: '<full ready-to-render image-generation prompt>',
@@ -172,6 +180,7 @@ describe('promptFromMedia', () => {
       effort: 'high',
       screenshots: ['/mock/images/still.png'],
       source: 'media-prompt-from-media',
+      toolFree: true, allowFallback: false,
     }));
     const sent = promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt;
     expect(sent).toContain('state their visible strength and distribution');
@@ -187,15 +196,13 @@ describe('promptFromMedia', () => {
     expect(result.providerId).toBe('openai');
   });
 
-  it('sends configured Codex TUI images through the image-aware runner without substituting a CLI', async () => {
+  it('refuses an interactive Codex harness before it receives untrusted images', async () => {
     const provider = { id: 'example-codex-tui', type: 'tui', command: '/bin/codex', enabled: true };
     providers.getProviderById.mockResolvedValue(provider);
-    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, model: 'preferred-model', provider });
-    const result = await promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: provider.id, model: 'preferred-model' });
-    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ provider, model: 'preferred-model', screenshots: ['/mock/images/still.png'] }));
-    expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].toolFree).toBeUndefined();
-    expect(result.providerId).toBe(provider.id);
-    expect(result.imagePrompt).toContain('wizard');
+    await expect(promptFromMedia({
+      sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: provider.id, model: 'preferred-model',
+    })).rejects.toMatchObject({ code: 'NOT_VISION_CAPABLE' });
+    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   // reactor.inc rejects an over-length prompt outright, so a vivid analysis of
