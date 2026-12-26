@@ -72,6 +72,8 @@ End the commit that fixes a CI failure with one line per cause. Name a failing t
 CI-Failure: stale-test client/src/pages/Film.test.jsx
 ```
 
+A failed test job ends its log with this request, because not every agent that fixes a failure opens these docs. From December 24 to 26, 2026, PortOS's own agents labelled 33 of 36 fixes, and two outside agents none of 29.
+
 On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes when the same commit runs it again needs no line. CI files it on `main` as `Flaky on main: <file>`, and the report lists a run that a re-run turned green apart, with its cause unknown. A race in the code does that as well as a flaky test or the runner: of the 14 flaky tests `main` reported from December 2 to 23, 2026, one had found a real race (#23628).
 
 | Label | What the failure was | What follows |

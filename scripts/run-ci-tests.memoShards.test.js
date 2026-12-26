@@ -138,6 +138,7 @@ it('publishes and times a flaky or red run, and stores nothing after an error ou
     expect(flaky.status, flaky.stderr).toBe(0);
     expect(flaky.ran).toEqual([all, [bad]]);
     expect(flaky).toMatchObject({ published: true, timed: true });
+    expect(flaky.stdout).not.toContain('CI-Failure:');
     // The second run's pass is not a record of the file: only the other two are stored.
     expect(run('flaky').ran).toEqual([[bad]]);
 
@@ -147,6 +148,7 @@ it('publishes and times a flaky or red run, and stores nothing after an error ou
     const red = run('red', { FAKE_FAIL: bad });
     expect(red.status, red.stderr).toBe(1);
     expect(red).toMatchObject({ published: false, timed: false, ran: [[bad], [bad]] });
+    expect(red.stdout).toMatch(/case\n🏷️ End the fixing commit with "CI-Failure: <label> <test file or job>".* stale-test \(Test followed an intended change\)/);
     writeFileSync(join(root, files[1]), '// synthetic runner selection fixture\n');
     expect(run('red').ran).toEqual([]);
 
