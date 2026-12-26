@@ -1,5 +1,6 @@
 /** Deck designer over HTTP and PostgreSQL. Runs only against portos_test. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import pg from 'pg';
 import express from '../lib/http/index.js';
 import { randomUUID } from 'node:crypto';
 import { checkHealth, ensureSchema, query, close } from '../lib/db.js';
@@ -8,10 +9,10 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { toPgJson } from '../lib/pgJson.js';
 import deckRoutes from './decks.js';
-import { attachCardRender, markCardsRenderQueued, markCardRenderTerminal } from '../services/decks.js';
+import { applyCardGenerations, attachCardRender, markCardsRenderQueued, markCardRenderTerminal } from '../services/decks.js';
 import { cardStatus } from '../lib/deckTemplates.js';
 import * as mediaJobs from '../services/mediaJobQueue/index.js';
-import { generateDeckCardPrompts } from '../services/deckPrompts.js';
+import { castDeckFromUniverse, generateDeckCardPrompts } from '../services/deckPrompts.js';
 
 const { makeProxy, cleanup } = await vi.hoisted(async () => {
   const { mockPathsDataRoot } = await import('../lib/mockPathsDataRoot.js');
@@ -52,6 +53,27 @@ const create = async (body) => {
   expect(saved.status).toBe(201);
   ids.push(saved.body.id);
   return saved.body;
+};
+
+const countSqlQueries = async (fn) => {
+  const statements = [];
+  const originalQuery = pg.Client.prototype.query;
+  const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (config, ...rest) {
+    const text = typeof config === 'string' ? config : config?.text;
+    if (typeof text === 'string') statements.push(text.trim());
+    return originalQuery.call(this, config, ...rest);
+  });
+  try {
+    const result = await fn();
+    return {
+      result,
+      statements,
+      transactions: statements.filter((sql) => sql === 'BEGIN').length,
+      nonTxQueries: statements.filter((sql) => !/^(BEGIN|COMMIT|ROLLBACK)\b/.test(sql)),
+    };
+  } finally {
+    spy.mockRestore();
+  }
 };
 
 describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
@@ -277,5 +299,196 @@ describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
     expect(rows[0]).toMatchObject({ deleted: true });
     expect(rows[0].deleted_at).toBeTruthy();
     expect((await del(`/${deck.id}`)).status).toBe(404);
+  });
+
+  it('batches bulk universe casting and multi-card prompt chunks with constant SQL queries and transactions', async () => {
+    const universeId = randomUUID();
+    const universeName = 'Batch Test Universe';
+    await query('INSERT INTO universes (id, name, data) VALUES ($1, $2, $3)', [
+      universeId, universeName, toPgJson({ id: universeId, name: universeName, characters: [] }),
+    ]);
+    try {
+      const deck = await create({ name: 'Cast & Prompt Deck', kind: 'playing', universeId });
+      const [alreadyCast, ...rest] = deck.cards;
+      const castTargets = rest.slice(0, 11);
+      const promptTargets = rest.slice(0, 10);
+      const keptRef = { kind: 'character', id: 'c-kept', name: 'Kept Hero' };
+      expect((await patch(`/${deck.id}/cards/${alreadyCast.id}`, { canonRef: keptRef })).status).toBe(200);
+
+      castDeckFromUniverse.mockResolvedValueOnce({
+        assignments: [
+          { cardId: alreadyCast.id, canonRef: { kind: 'character', id: 'c-other', name: 'Ignored' } },
+          ...castTargets.map((card, i) => ({
+            cardId: card.id,
+            canonRef: { kind: 'character', id: `c-${i}`, name: `Character ${i}` },
+          })),
+        ],
+        llm: {},
+      });
+      generateDeckCardPrompts.mockImplementationOnce(async ({ onChunk }) => {
+        await onChunk(promptTargets.map((card, i) => ({ cardId: card.id, prompt: `  prompt ${i}  ` })));
+        return { llm: {} };
+      });
+
+      const observed = await countSqlQueries(() => post(`/${deck.id}/generate-prompts`, {
+        cardIds: promptTargets.map((card) => card.id),
+        cast: true,
+        overwrite: false,
+      }));
+
+      expect(observed.result.status).toBe(200);
+      expect(observed.result.body).toMatchObject({ requested: 10, written: 10, cast: 12 });
+      expect(observed.transactions).toBe(2);
+      const cardUpdates = observed.nonTxQueries.filter((sql) => /^UPDATE deck_cards\b/i.test(sql));
+      expect(cardUpdates).toHaveLength(2);
+      expect(observed.nonTxQueries.filter((sql) => /^UPDATE decks\b/i.test(sql))).toHaveLength(2);
+
+      const saved = observed.result.body.deck;
+      expect(saved.cards.find((card) => card.id === alreadyCast.id).canonRef).toEqual(keptRef);
+      for (const [i, card] of castTargets.entries()) {
+        expect(saved.cards.find((c) => c.id === card.id).canonRef).toEqual({
+          kind: 'character', id: `c-${i}`, name: `Character ${i}`,
+        });
+      }
+      for (const [i, card] of promptTargets.entries()) {
+        expect(saved.cards.find((c) => c.id === card.id).prompt).toBe(`prompt ${i}`);
+      }
+      const { rows: rawCards } = await query(
+        'SELECT definition->>\'promptSource\' AS prompt_source FROM deck_cards WHERE id = ANY($1::uuid[])',
+        [promptTargets.map((card) => card.id)],
+      );
+      expect(rawCards).toHaveLength(10);
+      expect(rawCards.every((row) => row.prompt_source === 'generated')).toBe(true);
+    } finally {
+      await query('DELETE FROM universes WHERE id = $1', [universeId]);
+    }
+  });
+
+  it('batches applyCardGenerations with overwrite=false/true, deduplication, unknown cards, empty input, and deleted decks', async () => {
+    const deck = await create({ name: 'Apply Batch Deck', kind: 'playing' });
+    const [existingA, existingB, ...emptyCards] = deck.cards;
+    const targets = emptyCards.slice(0, 8);
+    expect((await patch(`/${deck.id}/cards/${existingA.id}`, { prompt: 'manual A' })).status).toBe(200);
+    expect((await patch(`/${deck.id}/cards/${existingB.id}`, { prompt: 'manual B' })).status).toBe(200);
+
+    // Empty entries short-circuit with zero queries and zero transactions.
+    const emptyRun = await countSqlQueries(() => applyCardGenerations(deck.id, []));
+    expect(emptyRun.result).toBe(0);
+    expect(emptyRun.transactions).toBe(0);
+    expect(emptyRun.nonTxQueries).toHaveLength(0);
+
+    // Fill-only batch: skips the 2 existing prompts, deduplicates duplicate cardId, ignores unknown cardId.
+    const fillEntries = [
+      { cardId: existingA.id, prompt: 'ignored A' },
+      { cardId: existingB.id, prompt: 'ignored B' },
+      ...targets.map((card, i) => ({ cardId: card.id, prompt: `  filled ${i}  ` })),
+      { cardId: targets[0].id, prompt: 'duplicate ignored on fill-only', canonRef: { kind: 'place', id: 'p0', name: 'Place 0' } },
+      { cardId: randomUUID(), prompt: 'unknown card' },
+    ];
+    const fillRun = await countSqlQueries(() => applyCardGenerations(deck.id, fillEntries, { overwrite: false }));
+    expect(fillRun.result).toBe(8);
+    expect(fillRun.transactions).toBe(1);
+    expect(fillRun.nonTxQueries).toHaveLength(3);
+
+    const afterFill = (await get(`/${deck.id}`)).body;
+    expect(afterFill.cards.find((c) => c.id === existingA.id).prompt).toBe('manual A');
+    expect(afterFill.cards.find((c) => c.id === existingB.id).prompt).toBe('manual B');
+    expect(afterFill.cards.find((c) => c.id === targets[0].id)).toMatchObject({
+      prompt: 'filled 0',
+      canonRef: { kind: 'place', id: 'p0', name: 'Place 0' },
+    });
+    for (let i = 1; i < targets.length; i += 1) {
+      expect(afterFill.cards.find((c) => c.id === targets[i].id).prompt).toBe(`filled ${i}`);
+    }
+
+    // Overwrite batch: rewrites all 10 cards in one transaction and 3 SQL statements.
+    const overwriteCards = [existingA, existingB, ...targets];
+    const overwriteRun = await countSqlQueries(() => applyCardGenerations(
+      deck.id,
+      [
+        ...overwriteCards.map((card, i) => ({ cardId: card.id, prompt: `rewritten ${i}` })),
+        { cardId: existingA.id, prompt: '  rewritten final A  ' },
+      ],
+      { overwrite: true },
+    ));
+    expect(overwriteRun.result).toBe(10);
+    expect(overwriteRun.transactions).toBe(1);
+    expect(overwriteRun.nonTxQueries).toHaveLength(3);
+
+    const afterOverwrite = (await get(`/${deck.id}`)).body;
+    expect(afterOverwrite.cards.find((c) => c.id === existingA.id).prompt).toBe('rewritten final A');
+    expect(afterOverwrite.cards.find((c) => c.id === existingB.id).prompt).toBe('rewritten 1');
+
+    // Deleted deck returns 0 without throwing or updating cards.
+    expect((await del(`/${deck.id}`)).status).toBe(200);
+    const deletedRun = await countSqlQueries(() => applyCardGenerations(
+      deck.id,
+      [{ cardId: existingA.id, prompt: 'should not write' }],
+      { overwrite: true },
+    ));
+    expect(deletedRun.result).toBe(0);
+    expect(deletedRun.transactions).toBe(1);
+    expect(deletedRun.nonTxQueries).toHaveLength(1);
+  });
+
+  it('batches multi-card render reconciliation into one UNNEST update without moving clocks', async () => {
+    const deck = await create({ name: 'Multi Reconcile Deck', kind: 'playing' });
+    const deadCards = deck.cards.slice(0, 10);
+    const unstampedCard = deck.cards[10];
+    const liveCard = deck.cards[11];
+
+    const before = (await get(`/${deck.id}`)).body;
+    const beforeCardTimes = new Map(before.cards.map((card) => [card.id, card.updatedAt]));
+
+    await markCardsRenderQueued(deck.id, [
+      ...deadCards.map((card, i) => ({
+        cardId: card.id,
+        render: { jobId: `job-dead-${i}`, status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' },
+      })),
+      {
+        cardId: liveCard.id,
+        render: { jobId: 'job-live', status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' },
+      },
+    ]);
+    await query(
+      `UPDATE deck_cards SET definition = jsonb_set(COALESCE(definition, '{}'::jsonb), '{render}', $2::jsonb) WHERE id = $1`,
+      [unstampedCard.id, JSON.stringify({ status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' })],
+    );
+
+    const liveSpy = vi.spyOn(mediaJobs, 'getJob').mockImplementation((jobId) => (
+      jobId === 'job-live' ? { id: jobId, status: 'queued' } : null
+    ));
+    try {
+      const observed = await countSqlQueries(() => get(`/${deck.id}`));
+      expect(observed.result.status).toBe(200);
+      expect(observed.transactions).toBe(0);
+      const cardUpdates = observed.nonTxQueries.filter((sql) => /^UPDATE deck_cards\b/i.test(sql));
+      expect(cardUpdates).toHaveLength(1);
+      expect(observed.nonTxQueries).toHaveLength(4);
+
+      const healedDeck = observed.result.body;
+      expect(healedDeck.updatedAt).toBe(before.updatedAt);
+      for (const [i, card] of deadCards.entries()) {
+        const healed = healedDeck.cards.find((c) => c.id === card.id);
+        expect(healed.render).toMatchObject({
+          jobId: `job-dead-${i}`,
+          status: 'failed',
+          error: expect.stringContaining('no longer exists'),
+        });
+        expect(healed.updatedAt).toBe(beforeCardTimes.get(card.id));
+      }
+      const healedUnstamped = healedDeck.cards.find((c) => c.id === unstampedCard.id);
+      expect(healedUnstamped.render).toMatchObject({
+        status: 'failed',
+        error: expect.stringContaining('no longer exists'),
+      });
+      expect(healedUnstamped.updatedAt).toBe(beforeCardTimes.get(unstampedCard.id));
+
+      const stillLive = healedDeck.cards.find((c) => c.id === liveCard.id);
+      expect(stillLive.render).toMatchObject({ jobId: 'job-live', status: 'queued' });
+      expect(cardStatus(stillLive)).toBe('queued');
+    } finally {
+      liveSpy.mockRestore();
+    }
   });
 });
