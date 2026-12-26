@@ -124,9 +124,10 @@ runs the command under **How to run it** in a copy of the project's code folder,
 and throws the copy away afterwards. Write `{out}` where the command names the
 movie it makes. `{start}` and `{end}` become the shot's seconds in the song.
 Lines such as `12/39` or `31%` in what the command prints show how far it is,
-and **Show log** has all of it. Shots are drawn one at a time. The command runs
-on this computer with your own rights, so it needs the **Trusted local** mode in
-Code Animation, Production.
+and **Show log** has all of it. The command runs on this computer with your own
+rights, so it needs the **Trusted local** mode in Code Animation, Production.
+Shots are drawn one at a time. One that waited is not drawn when the mode was
+turned off or its command changed meanwhile.
 
 The code can have versions, like the shot's frames and clips. **Fork** makes a
 new version with its own copies of the files, so changing them leaves the

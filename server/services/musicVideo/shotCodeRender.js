@@ -9,6 +9,7 @@
  *
  * A command runs with the operator's own rights. So it needs the Trusted local mode, the code of an imported
  * project has to be trusted first, and a request names the command it wants run: what runs is what the page showed.
+ * All of that has to hold when the job's turn comes as well.
  */
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -71,6 +72,29 @@ function update(entry, change) {
 /** The jobs of a project since PortOS started: active ones and the last finished ones, oldest first. */
 export const listShotCodeRenders = (projectId) => registry.list(ownerOf(projectId));
 
+/**
+ * The shot and the version to draw, `versionId` or else the one in use, as long as it may be drawn with the command
+ * `run`. Asked when a job is queued, and again when its turn comes, because all of it can change while the job waits.
+ */
+async function requireDrawable(projectId, sceneId, run, versionId = null) {
+  const project = await requireProject(projectId);
+  const scene = (project.scenes || []).find((entry) => entry.sceneId === sceneId);
+  if (!scene) throw refusal('Shot not found', 'NOT_FOUND', 404);
+  requireTrustedMusicVideoSource(project);
+  const version = shotCodeVersions(scene.code).find(({ id, inUse }) => (versionId ? id === versionId : inUse));
+  if (versionId && !version) throw refusal('This version of the code was deleted meanwhile', 'NOT_FOUND', 404);
+  const problem = shotCodeCommandProblem(version?.run);
+  if (problem) throw refusal(PROBLEMS[problem], 'MUSIC_VIDEO_CODE_COMMAND', 400);
+  if (run !== version.run) throw refusal('The command of this shot changed meanwhile. Look at it again before you run it.', 'MUSIC_VIDEO_CODE_CHANGED');
+  if (shotCodeCommandNeedsTime(run) && !(scene.endSec > scene.startSec)) throw refusal('This shot has no place in the song yet, and its command asks for one', 'MUSIC_VIDEO_CODE_COMMAND', 400);
+  const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
+  if ((await getCodeAnimationExecution()).executionMode !== 'trusted-local') {
+    throw refusal('This command would run on this computer with your own rights, so it needs the Trusted local mode. Switch to it in Code Animation > Production, under Blender setup.', 'MUSIC_VIDEO_CODE_EXECUTION');
+  }
+  await requireShotCodeFiles(projectId, version);
+  return { scene, version };
+}
+
 async function runCommand(entry, command, cwd, log) {
   const tail = createOutputTail({ budget: 600 });
   const onLine = (raw) => {
@@ -99,8 +123,8 @@ async function runCommand(entry, command, cwd, log) {
 // Windows lets go of a folder a moment after the command in it ended.
 const clearFolder = (folder) => rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 
-async function drawShot(entry, { projectId, sceneId, title, code, version, startSec, endSec }) {
-  const { signal } = entry.abort;
+async function drawShot(entry, { projectId, sceneId, run }) {
+  const { signal } = entry.abort, { version } = entry.job;
   // The same place for every run of a version, because compilers keep their work by the path of a file. Versions do not
   // share one, or a run could get what was compiled from the files of another.
   const scratch = join(scratchRoot(), projectId), folder = join(scratch, version, 'code'), movie = join(scratch, version, 'shot.mp4');
@@ -108,6 +132,8 @@ async function drawShot(entry, { projectId, sceneId, title, code, version, start
   const log = await openBlenderJobLogFile({ directory: logsDir(), name: `${entry.job.id}.log`, label: 'Music Video code', kept: LOGS_KEPT });
   try {
     const [{ stageShotCode }, { readShotCodeStamps }, { fileShotCodeClip }] = await Promise.all([import('./shotCodeStage.js'), import('./shotCodeStamp.js'), import('./shotCodeClips.js')]);
+    const { scene: { label, startSec, endSec }, version: { number, files } } = await requireDrawable(projectId, sceneId, run, version);
+    const code = { files, run };
     const stamp = await holdShotCode(projectId, async () => {
       const stampOf = await readShotCodeStamps(await requireProject(projectId));
       await clearFolder(scratch);
@@ -116,7 +142,7 @@ async function drawShot(entry, { projectId, sceneId, title, code, version, start
       return stampOf({ code, startSec, endSec });
     });
     signal.throwIfAborted();
-    const command = fillShotCodeCommand(code.run, { out: quoteForShell(movie, IS_WIN32 ? 'cmd' : 'posix'), startSec, endSec });
+    const command = fillShotCodeCommand(run, { out: quoteForShell(movie, IS_WIN32 ? 'cmd' : 'posix'), startSec, endSec });
     log.write(`$ ${command}`);
     // Of several lines, one that fails ends the rest.
     const lines = command.split(/\r?\n/).filter((line) => line.trim());
@@ -126,7 +152,7 @@ async function drawShot(entry, { projectId, sceneId, title, code, version, start
     signal.throwIfAborted();
     entry.filing = true;
     update(entry, { progress: 1, line: 'Putting the movie on the shot' });
-    const video = await fileShotCodeClip(projectId, sceneId, { movie, title, code: { version, ...stamp } });
+    const video = await fileShotCodeClip(projectId, sceneId, { movie, title: `${label || 'Shot'} (code, version ${number})`, code: { version, ...stamp } });
     return { videoHistoryId: video.id, ...(video.durationSec ? { durationSec: video.durationSec } : {}) };
   } catch (error) {
     log.write(signal.aborted ? 'Canceled' : `Failed: ${error.message}`);
@@ -154,7 +180,8 @@ async function perform(entry, request) {
       if (isHostShuttingDown()) return;
       if (signal.aborted) update(entry, { status: 'canceled' });
       else if (admitted || !refusedByHold(maintenance, error)) {
-        console.error(`❌ Music Video code: shot ${request.sceneId} could not be drawn: ${error.message}`);
+        if (error.status < 500) console.log(`⏭️ Music Video code: shot ${request.sceneId} was not drawn: ${error.message}`);
+        else console.error(`❌ Music Video code: shot ${request.sceneId} could not be drawn: ${error.message}`);
         update(entry, { status: 'error', error: String(error.message || 'The shot could not be drawn').slice(0, 2000) });
       } else await maintenanceEnded(maintenance, signal);
     }
@@ -163,33 +190,17 @@ async function perform(entry, request) {
 
 /**
  * Queue the version in use to be drawn. `run` is the command the request saw; another one stored meanwhile refuses.
- * The job keeps the command and the shot's times from now, and reads the files when its turn comes. Answers `{ job }`.
+ * The files and the shot's times are read when its turn comes. Answers `{ job }`.
  */
 export async function startShotCodeRender(projectId, sceneId, { run }) {
-  const project = await requireProject(projectId);
-  const scene = (project.scenes || []).find((entry) => entry.sceneId === sceneId);
-  if (!scene) throw refusal('Shot not found', 'NOT_FOUND', 404);
-  requireTrustedMusicVideoSource(project);
-  const version = shotCodeVersions(scene.code).find(({ inUse }) => inUse);
-  const problem = shotCodeCommandProblem(version?.run);
-  if (problem) throw refusal(PROBLEMS[problem], 'MUSIC_VIDEO_CODE_COMMAND', 400);
-  if (run !== version.run) throw refusal('The command of this shot changed meanwhile. Look at it again before you run it.', 'MUSIC_VIDEO_CODE_CHANGED');
-  if (shotCodeCommandNeedsTime(run) && !(scene.endSec > scene.startSec)) throw refusal('This shot has no place in the song yet, and its command asks for one', 'MUSIC_VIDEO_CODE_COMMAND', 400);
-  const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
-  if ((await getCodeAnimationExecution()).executionMode !== 'trusted-local') {
-    throw refusal('This command would run on this computer with your own rights, so it needs the Trusted local mode. Switch to it in Code Animation > Production, under Blender setup.', 'MUSIC_VIDEO_CODE_EXECUTION');
-  }
-  await requireShotCodeFiles(projectId, version);
+  const { version } = await requireDrawable(projectId, sceneId, run);
   const owner = ownerOf(projectId);
   if (registry.active(owner).some(({ job }) => job.sceneId === sceneId && job.version === version.id)) {
     throw refusal(`Version ${version.number} of this shot is being drawn already`, 'MUSIC_VIDEO_CODE_BUSY');
   }
   const entry = registry.create(owner, { kind: 'shot-code', sceneId, version: version.id });
   track(entry);
-  const request = {
-    projectId, sceneId, title: `${scene.label || 'Shot'} (code, version ${version.number})`, code: { files: version.files, run }, version: version.id, startSec: scene.startSec, endSec: scene.endSec,
-  };
-  void inTurn(() => perform(entry, request)).catch((error) => console.error(`❌ Music Video code: job ${entry.job.id} could not be settled: ${error.message}`));
+  void inTurn(() => perform(entry, { projectId, sceneId, run })).catch((error) => console.error(`❌ Music Video code: job ${entry.job.id} could not be settled: ${error.message}`));
   return { job: { ...entry.job } };
 }
 

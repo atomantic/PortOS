@@ -313,6 +313,32 @@ describe('drawing a shot from its code', () => {
     expect((await saved()).takes || []).toEqual([]);
   });
 
+  it('looks again when its turn comes, at the shot\'s times, at the command and at what is allowed here', async () => {
+    const next = await add({ label: 'Shot 2', startSec: 2, endSec: 3, code: { files: ['scenes/s1/'], run: RUN } });
+    // Shot 2 waits behind a command that does not end on its own, while `change` happens.
+    const waitThrough = async (change) => {
+      put('scenes/s1/shape.txt', 'endless');
+      const { body: { job: first } } = await call('render', { run: RUN });
+      await vi.waitFor(() => expect(jobs.findLast((job) => job.id === first.id).progress).toBe(0.25), { timeout: 10_000 });
+      const { body: { job } } = await call('render', { run: RUN }, next.sceneId);
+      put('scenes/s1/shape.txt', 'circle');
+      await change();
+      expect((await list()).jobs.find(({ id }) => id === job.id).status).toBe('queued');
+      await request(app).post(`${base}/shot-code/jobs/${first.id}/cancel`);
+      return ended(job.id);
+    };
+    const { videoHistoryId } = await waitThrough(() => request(app).patch(`${base}/scenes/${next.sceneId}`).send({ endSec: 2.5 }));
+    expect(clipText(videoHistoryId)).toBe('circle blue 2 2.5');
+
+    const refused = [await waitThrough(() => { execution.executionMode = 'contained'; })];
+    execution.executionMode = 'trusted-local';
+    refused.push(await waitThrough(() => request(app).patch(`${base}/scenes/${next.sceneId}`).send({ code: { run: `${RUN} --fast` } })));
+    expect(refused.map(({ status, error }) => [status, error])).toEqual([['error', expect.stringContaining('Trusted local')], ['error', expect.stringContaining('changed meanwhile')]]);
+    // The log starts with the command that was run. None was.
+    for (const { id } of refused) expect((await request(app).get(`${base}/shot-code/jobs/${id}/log`)).text).toMatch(/^Failed: [^$]*$/);
+    expect((await saved(next.sceneId)).videoHistoryId).toBe(videoHistoryId);
+  });
+
   it('takes a clip back out of the library when its shot was deleted meanwhile', async () => {
     const before = readdirSync(join(ROOT(), 'videos')).length;
     const { body } = await call('render', { run: RUN });

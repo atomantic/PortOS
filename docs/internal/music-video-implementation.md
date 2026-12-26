@@ -158,7 +158,9 @@ in [a copy of the code folder](../../server/services/musicVideo/shotCodeStage.js
 with the version's files laid over the project's, one job at a time on the whole
 machine. The copy of a version lies at the same path every time and its files
 keep their times, so a compiler's cache from an earlier run still fits. Jobs
-live in memory and announce themselves as `music-video:shot-code-render`. The movie becomes
+live in memory and announce themselves as `music-video:shot-code-render`. The
+mode, the project's trust, the version and its command are checked when a job is
+queued and again when its turn comes. The movie becomes
 [the version's one clip](../../server/services/musicVideo/shotCodeClips.js), a
 take with `code: { version, files, shared }`. The last two are hashes of what
 drew it, which [the listing](../../server/services/musicVideo/shotCodeStamp.js)
