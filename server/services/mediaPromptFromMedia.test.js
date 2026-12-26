@@ -388,6 +388,39 @@ describe('promptFromMedia', () => {
     }));
   });
 
+  it.each([
+    "I can't do that. The requested prompt is not something I can provide.",
+    "I'm sorry, I cannot comply with this request.",
+  ])('reports a plain-language model refusal instead of a JSON error', async (text) => {
+    const provider = { id: 'claude-splash', type: 'cli', command: 'claude', enabled: true, splashBacked: true };
+    providers.getProviderById.mockResolvedValue(provider);
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text, provider });
+    await expect(promptFromMedia({
+      sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: provider.id,
+    })).rejects.toMatchObject({
+      status: 422, code: 'PROMPT_FROM_MEDIA_DECLINED',
+      message: expect.stringContaining('declined to generate'),
+    });
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ allowFallback: false }));
+  });
+
+  it('does not expose malformed response content in the parse error or log', async () => {
+    providers.getProviderById.mockResolvedValue(API_PROVIDER);
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: 'PRIVATE_REFERENCE_DESCRIPTION', provider: API_PROVIDER });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(promptFromMedia({
+        sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: API_PROVIDER.id,
+      })).rejects.toMatchObject({
+        status: 502, code: 'PROMPT_FROM_MEDIA_BAD_JSON',
+        message: 'The selected model returned an invalid media prompt instead of the expected JSON.',
+      });
+      expect(warn.mock.calls.flat().join(' ')).not.toContain('PRIVATE_REFERENCE_DESCRIPTION');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('404s a missing provider instead of silently swapping', async () => {
     providers.getProviderById.mockResolvedValue(null);
     await expect(promptFromMedia({

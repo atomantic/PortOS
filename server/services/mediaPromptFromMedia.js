@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { clampToCharLimit, trimTo } from '../lib/textUtils.js';
 import { extractJson } from '../lib/jsonExtract.js';
+import { isContentRefusalError } from '../lib/aiToolkit/errorDetection.js';
 import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
@@ -315,6 +316,7 @@ async function runVision({ provider, kind, model, effort, prompt, screenshots })
     timeout,
     ...(cli ? { toolFree: true, allowFallback: false } : {}),
   }).catch((err) => {
+    if (isContentRefusalError(err)) throw declinedMediaPrompt();
     const rawMsg = err?.message || 'Vision prompt failed';
     if (provider?.splashBacked === true && /does not support image inputs/i.test(rawMsg)) {
       throw new ServerError(SPLASH_VISION_DISABLED_MESSAGE, {
@@ -389,17 +391,33 @@ export async function promptFromNativeVideo({ filename, videoId, targets, maxVid
   const text = await runOpenAiNativeVideo({ videoPath, prompt, signal });
   return buildAnalysisResult({
     text, wanted: targets, mediaKind: 'video', frameCount: 0, maxVideoPromptLength,
-    providerId: 'openai', model: OPENAI_NATIVE_VIDEO_MODEL, redactParseError: true,
+    providerId: 'openai', model: OPENAI_NATIVE_VIDEO_MODEL,
   });
 }
 
-function buildAnalysisResult({ text, wanted, mediaKind, frameCount, maxVideoPromptLength, providerId, model, redactParseError = false }) {
+function declinedMediaPrompt() {
+  return new ServerError('The selected model declined to generate the requested media prompts. No prompts were created.', {
+    status: 422, code: 'PROMPT_FROM_MEDIA_DECLINED',
+  });
+}
+
+// Some CLI models return a successful exit with a plain-language refusal instead
+// of an error envelope. Only classify leading refusal language after JSON fails;
+// valid prompts can themselves quote dialogue or contain refusal vocabulary.
+const DECLINED_RESPONSE = /^\s*(?:I(?:['’]m| am) sorry[,.!]?\s+)?I (?:can['’]t|cannot|won['’]t|will not|must decline to) (?:do that|help with (?:that|this)|provide (?:that|this|the requested)|generate (?:that|this|the requested)|comply|assist with (?:that|this))/i;
+
+function buildAnalysisResult({ text, wanted, mediaKind, frameCount, maxVideoPromptLength, providerId, model }) {
   let parsed;
   try {
     parsed = parsePromptFromMediaJson(text || '', wanted);
-  } catch (error) {
-    const message = redactParseError ? 'OpenAI returned an invalid media prompt.' : error.message;
-    console.warn(`⚠️ media-prompt-from-media [${providerId}/${model || 'default'}] parse failed: ${message} (response size: ${(text || '').length} chars)`);
+  } catch {
+    if (DECLINED_RESPONSE.test(text || '') || isContentRefusalError({ message: text })) {
+      throw declinedMediaPrompt();
+    }
+    // A JSON parser error can quote the reference's private description. Log
+    // only the response length, never excerpts of the model's reply.
+    const message = 'The selected model returned an invalid media prompt instead of the expected JSON.';
+    console.warn(`⚠️ media-prompt-from-media [${providerId}/${model || 'default'}] parse failed (response size: ${(text || '').length} chars)`);
     throw new ServerError(message, { status: 502, code: 'PROMPT_FROM_MEDIA_BAD_JSON' });
   }
 
