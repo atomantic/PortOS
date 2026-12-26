@@ -26,6 +26,8 @@ import {
   updateHumanoidAvatar,
 } from '../services/apiHumanoidAvatars.js';
 import { isHumanoidAvatarId } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { normalizePortraitLook, PORTRAIT_IRIS_OPTIONS } from '../../../server/lib/humanoidAvatars/portraitLook.js';
+import { isHumanoidVoiceReady } from '../../../server/lib/voice/riggedAvatar.js';
 import { listCatalogIngredients, listCatalogIngredientsByIds } from '../services/apiCatalog.js';
 
 const CAST_EVENTS = ['catalog:primitive-changed'];
@@ -80,6 +82,12 @@ function CastSelector({ cast, value, onChange, onAttach }) {
 
 const backendOfAvatar = avatar => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
 
+function avatarKind({ build, spec }) {
+  if (build.backend === 'metahuman') return isHumanoidVoiceReady(build) ? 'MetaHuman · Voice ready' : 'MetaHuman · Cast only';
+  if (build.backend === 'procedural') return 'Stylized · Procedural';
+  return spec.style;
+}
+
 const SKIN_SWATCHES = ['#f1d5c2', '#e6be9f', '#d8a98a', '#be8b62', '#9b6745', '#6b442d', '#4a2c1c'];
 const HAIR_SWATCHES = ['#1c1d21', '#3b2820', '#7a3320', '#d9b566', '#cfd4dc', '#2b6cb0', '#9e2626'];
 
@@ -130,6 +138,43 @@ function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', o
   );
 }
 
+function PortraitSettings({ value, onChange }) {
+  const look = normalizePortraitLook(value);
+  const update = patch => onChange({ ...look, ...patch });
+  return (
+    <section className="space-y-2.5 border-y border-port-border py-3" aria-label="Portrait settings">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" checked={look.studio} className="size-4 accent-port-accent"
+            onChange={event => update({ studio: event.target.checked })} />
+          Studio portrait
+        </label>
+        <button type="button" className="port-btn port-btn-ghost text-xs"
+          onClick={() => onChange(normalizePortraitLook())}>Reset look</button>
+      </div>
+      {look.studio && (
+        <>
+          <label className="flex items-center justify-between gap-2 text-xs">
+            Iris color
+            <select className="min-h-9 rounded-lg border border-port-border bg-port-bg px-3 text-port-text"
+              value={look.iris} onChange={event => update({ iris: event.target.value })}>
+              {PORTRAIT_IRIS_OPTIONS.map(iris => (
+                <option key={iris} value={iris}>{iris[0].toUpperCase() + iris.slice(1)}</option>
+              ))}
+            </select>
+          </label>
+          <SliderField label="Brow density" value={look.brows} onChange={brows => update({ brows })} />
+          <SliderField label="Skin matte" value={look.finish} onChange={finish => update({ finish })} />
+          <SliderField label="Studio lighting" value={look.light} onChange={light => update({ light })} />
+        </>
+      )}
+      <p className="text-xs text-port-text-muted">
+        {look.studio ? 'Save to update calls linked to this avatar. The original GLB stays unchanged.' : 'Showing the original materials under standard lighting.'}
+      </p>
+    </section>
+  );
+}
+
 function ColorRow({ label, value, swatches = [], onChange }) {
   return (
     <div className="space-y-1.5">
@@ -165,6 +210,7 @@ export default function HumanoidAvatarEditor() {
   const [avatars, setAvatars] = useState([]);
   const cast = useSocketResource(loadCast, { events: CAST_EVENTS });
   const [selectedId, setSelectedId] = useState(null);
+  const [studio, setStudio] = useState(null);
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [backend, setBackend] = useState('auto');
@@ -217,7 +263,8 @@ export default function HumanoidAvatarEditor() {
       ]);
       if (!active) return;
       if (!Array.isArray(listRes?.avatars) || !Array.isArray(presetsRes?.presets) || !presetsRes.defaultSpec
-        || listRes.avatars.some(a => !isHumanoidAvatarId(a?.id) || !a?.build?.backend || !a?.spec?.name || !a?.modelUrl)
+        || listRes.avatars.some(a => !isHumanoidAvatarId(a?.id) || !a?.build?.backend || !a?.spec?.name
+          || typeof a.modelUrl !== 'string' || !a.modelUrl.trim())
         || presetsRes.presets.some(p => !p?.spec || !p.id || !p.label)) {
         throw new Error('Invalid avatar library response');
       }
@@ -274,7 +321,10 @@ export default function HumanoidAvatarEditor() {
     setLastFeedback('');
   }, [replaceDraft]);
 
-  const routeAvatar = routeId ? avatars.find(a => a.id === routeId) : avatars[0];
+  // Keep the library's recency order. A direct link always wins, including stale links.
+  const routeAvatar = routeId
+    ? avatars.find(a => a.id === routeId)
+    : avatars.find(a => a.build.backend === 'metahuman' && isHumanoidVoiceReady(a.build)) ?? avatars[0];
   useLayoutEffect(() => {
     // A saved response for this ID is settled against the latest draft below.
     if ((routeAvatar?.id ?? null) !== selectedIdRef.current) selectAvatar(routeAvatar);
@@ -472,13 +522,13 @@ export default function HumanoidAvatarEditor() {
   }
 
   const options = presetsData.options || {};
-  const showStarter = !selectedAvatar && !showMetaHumanImport && presetsData.presets.length > 0;
+  const showStarter = !avatars.length && !showMetaHumanImport && presetsData.presets.length > 0;
   const linkedChannels = library?.channels.flatMap((entry, index) => entry.rig?.humanoidAvatarId === selectedId ? [`CH${index + 1}`] : []);
 
   return (
     <div className="@container/editor flex h-full min-w-0 flex-col gap-3 overflow-hidden p-3" data-testid="humanoid-avatar-editor">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-port-text">
+        <h2 className="sr-only items-center gap-2 text-sm font-semibold text-port-text @min-[35rem]/editor:not-sr-only @min-[35rem]/editor:flex">
           <User size={16} className="text-port-accent" /> Humanoid Avatars
         </h2>
         {avatars.length > 0 && (
@@ -487,22 +537,27 @@ export default function HumanoidAvatarEditor() {
             className="min-h-10 min-w-0 grow basis-52 rounded-lg border border-port-border bg-port-card px-3 text-sm text-port-text">
             {!selectedId && <option value="">Choose an avatar</option>}
             {avatars.map(a => (
-              <option key={a.id} value={a.id}>{a.spec.name} ({a.build?.backend === 'metahuman' ? 'MetaHuman' : a.spec.style})</option>
+              <option key={a.id} value={a.id}>{a.spec.name} ({avatarKind(a)})</option>
             ))}
           </select>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" disabled={busy} onClick={() => draft.leave(() => { void handleCreateNew(); })}
-            className="port-btn port-btn-secondary text-xs"><Plus size={14} /> New</button>
           <button type="button" disabled={busy} aria-expanded={showMetaHumanImport} data-testid="toggle-metahuman-import"
             onClick={() => { setShowMetaHumanImport(v => !v); setMhError(''); setMhFile(null); }}
             className="port-btn port-btn-secondary text-xs"><Upload size={14} /> Import MetaHuman</button>
+          <button type="button" disabled={busy} onClick={() => draft.leave(() => { void handleCreateNew(); })}
+            className="port-btn port-btn-secondary text-xs"><Plus size={14} /> Generate<span className="hidden @min-[30rem]/editor:inline">avatar</span></button>
           {selectedId && (
             <button type="button" onClick={() => setConfirmDelete(true)} disabled={busy} aria-label="Delete avatar"
               className="port-btn port-btn-ghost min-h-11 min-w-11 text-port-text-muted hover:text-port-error"><Trash2 size={15} /></button>
           )}
         </div>
       </div>
+      {!avatars.length && !showMetaHumanImport && (
+        <p className="text-xs text-port-text-muted">
+          For a realistic call portrait, import a MetaHuman GLB or FBX with facial expressions into this library.
+        </p>
+      )}
       <UnsavedChangesConfirm guard={draft.exit} question="Discard your unsaved avatar edits?"
         label="Discard avatar edits" onDiscard={() => { selectAvatar(selectedAvatar); draft.discard(); }} />
       {confirmDelete && selectedAvatar && (
@@ -522,6 +577,7 @@ export default function HumanoidAvatarEditor() {
         {selectedAvatar?.modelUrl && (
           <HumanoidPreview key={`${selectedId}:${channel}`} avatar={selectedAvatar} draftSpec={draftSpec}
             busy={busy} dirty={dirty} backend={backend} initialChannel={channel}
+            studio={studio} onStudioChange={setStudio}
             onSave={() => handleSaveBuild()} onRevert={() => selectAvatar(selectedAvatar)} />
         )}
         <aside hidden={showStarter} className={`min-w-0 shrink-0 @min-[50rem]/editor:overflow-y-auto @min-[50rem]/editor:pr-1 ${showMetaHumanImport ? 'order-first' : ''}`}>
@@ -529,7 +585,7 @@ export default function HumanoidAvatarEditor() {
             {selectedId && presetsData.presets.length > 0 && !showMetaHumanImport && (
               <details className="rounded-lg border border-port-border bg-port-card p-3">
                 <summary className="cursor-pointer text-sm font-medium text-port-text">
-                  {isMetaHuman ? 'Create from a starter preset' : 'Try a starter preset'}
+                  {isMetaHuman ? 'Generate a separate avatar from a preset' : 'Try a starter preset'}
                 </summary>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {presetsData.presets.map(preset => (
@@ -728,6 +784,10 @@ export default function HumanoidAvatarEditor() {
                   </div>
                 </div>
 
+                {studio?.src === selectedAvatar.modelUrl && (
+                  <PortraitSettings value={draftSpec.portraitLook} onChange={look => patchDraft(null, 'portraitLook', look)} />
+                )}
+
                 <div className="text-[11px] text-port-text space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
                   <div>
                     Skeleton: <strong className="text-port-text">{selectedAvatar.build.skeleton}</strong>
@@ -738,7 +798,7 @@ export default function HumanoidAvatarEditor() {
                     {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {selectedAvatar.build.voiceLipSyncReady ? (
+                    {isHumanoidVoiceReady(selectedAvatar.build) ? (
                       <span className="inline-flex items-center gap-1 text-port-success">
                         <Check size={11} /> Voice lip sync & visemes wired
                       </span>
@@ -817,7 +877,7 @@ export default function HumanoidAvatarEditor() {
                     <option value="auto">Auto (MHR realistic · Procedural stylized)</option>
                     <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
                     <option value="mpfb2">MakeHuman / MPFB2 (Blender CC0)</option>
-                    <option value="procedural">Procedural (MIT)</option>
+                    <option value="procedural">Procedural (stylized · MIT)</option>
                   </select>
                 </label>
 

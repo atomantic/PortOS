@@ -11,6 +11,7 @@ import { HHMM_RE } from '../timezone.js';
 import { TTS_ENGINE_IDS } from './engines.js';
 import { isRigMediaKey, VOICE_AVATAR_RENDERERS } from './riggedAvatar.js';
 import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
+import { portraitLookSchema } from '../humanoidAvatars/humanoidAvatarValidation.js';
 import { VOICE_TEXT_MAX_CHARS } from '../apiContractSchemas.js';
 import { AVATAR_CHANNEL_COUNT, AVATAR_CHANNEL_LABEL_MAX, CHANNEL_AGENT_LIMITS, VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from './channels.js';
 
@@ -62,11 +63,12 @@ const voiceAvatarChannelSchema = z.object({
     humanoidAvatarId: z.string().refine(isHumanoidAvatarId, 'Select a saved humanoid avatar').optional(),
     sourceAvatar: mediaFilenameSchema.nullable(),
     camera: rigCameraSchema.optional(),
-    // Round-trip GET /library through a full PUT. normalizeVoiceRig strips
-    // these derived fields before storage and the library resolves them anew.
+    // Full PUTs echo the library. Linked avatars resolve portrait settings
+    // anew, while a Cast mediaKey retains the attached portrait snapshot.
     revision: z.string().max(64).optional(),
     humanoidName: z.string().max(120).optional(),
     portraitCamera: rigCameraSchema.optional(),
+    portraitLook: portraitLookSchema.optional(),
     unavailable: z.boolean().optional(),
   }).strict().refine((rig) => Boolean(rig.mediaKey) !== Boolean(rig.humanoidAvatarId), 'Select exactly one rig model').nullable().optional(),
 }).strict();

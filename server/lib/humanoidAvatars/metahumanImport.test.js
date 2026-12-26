@@ -245,7 +245,7 @@ describe('metahumanImport', () => {
 
   it('embeds a portrait framing the transformed head in the active scene, ignoring unused meshes', () => {
     const { doc, bin } = parseGlb(buildSyntheticMetaHumanGlb({ bones: [] }));
-    doc.asset.extras = { revision: 1 };
+    doc.asset.extras = { revision: 1, portraitCamera: { height: 1, target: [0, 0, 0] } };
     doc.nodes[0].scale = [1.5, 2, 1];
     doc.nodes[0].rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
     doc.nodes.push({ children: [0], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1] });
@@ -271,6 +271,64 @@ describe('metahumanImport', () => {
     expect(height).toBeLessThan(0.6);
     expect(target[1] + height / 2).toBeGreaterThan(2.7);
     expect(target[1] - height / 2).toBeGreaterThan(2);
+  });
+
+  it('frames a skinned face from its skeleton and inverse bind pose without applying the mesh unit scale twice', () => {
+    const { doc, bin } = parseGlb(buildSyntheticMetaHumanGlb({ bones: ['head'] }));
+    const joints = new Uint8Array(12);
+    const weights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    const inverse = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1.5, 0, 1]);
+    const bytes = new Uint8Array(bin.length + joints.byteLength + weights.byteLength + inverse.byteLength);
+    bytes.set(bin);
+    let offset = bin.length;
+    function add(data, type, componentType, count) {
+      bytes.set(new Uint8Array(data.buffer), offset);
+      const bufferView = doc.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: data.byteLength }) - 1;
+      offset += data.byteLength;
+      return doc.accessors.push({ bufferView, type, componentType, count }) - 1;
+    }
+    const { attributes } = doc.meshes[0].primitives[0];
+    attributes.JOINTS_0 = add(joints, 'VEC4', 5121, 3);
+    attributes.WEIGHTS_0 = add(weights, 'VEC4', 5126, 3);
+    doc.skins[0].inverseBindMatrices = add(inverse, 'MAT4', 5126, 1);
+    doc.nodes[0].translation = [0, 1.5, 0];
+    doc.nodes[1].scale = [0.01, 0.01, 0.01];
+    doc.nodes.push({ children: [0], translation: [0.5, 0.25, -1] });
+    doc.scenes[0].nodes.push(2);
+
+    const result = normalizeMetaHumanGlb(serializeGlb(doc, bytes));
+    expect(result.portraitCamera.target).toEqual([0.5, expect.closeTo(1.85), -1]);
+    expect(result.portraitCamera.height).toBeCloseTo(0.28);
+    expect(parseGlb(result.glb).doc.asset.extras.portraitCamera).toEqual(result.portraitCamera);
+  });
+
+  it.each([
+    { label: 'unused joint', weights: [0, 0, 0], type: 5121, height: .28, center: 1.6 },
+    { label: '20% helper weight', weights: [51, 51, 51], type: 5121, height: .28, center: 2.2 },
+    { label: 'one vertex lifted by 10 cm', weights: [0, 0, 2184], type: 5123, height: .42, center: 1.65 },
+  ])('frames weighted vertices with interleaved skin attributes ($label)', ({ weights, type, height, center }) => {
+    const { doc, bin } = parseGlb(buildSyntheticMetaHumanGlb({ bones: ['head', 'helper'] }));
+    doc.nodes[1].translation = [0, 3, 0];
+    doc.scenes[0].nodes.push(0, 1);
+    const bytes = new Uint8Array(bin.length + 48);
+    bytes.set(bin);
+    const view = new DataView(bytes.buffer, bin.length);
+    weights.forEach((second, i) => {
+      view.setUint16(i * 16 + 2, 1, true);
+      if (type === 5121) bytes.set([255 - second, second], bin.length + i * 16 + 8);
+      else {
+        view.setUint16(i * 16 + 8, 65535 - second, true);
+        view.setUint16(i * 16 + 10, second, true);
+      }
+    });
+    const bufferView = doc.bufferViews.push({ buffer: 0, byteOffset: bin.length, byteLength: 48, byteStride: 16 }) - 1;
+    const { attributes } = doc.meshes[0].primitives[0];
+    attributes.JOINTS_0 = doc.accessors.push({ bufferView, type: 'VEC4', componentType: 5123, count: 3 }) - 1;
+    attributes.WEIGHTS_0 = doc.accessors.push({ bufferView, type: 'VEC4', componentType: type, count: 3, byteOffset: 8, normalized: true }) - 1;
+
+    const { portraitCamera } = normalizeMetaHumanGlb(serializeGlb(doc, bytes));
+    expect(portraitCamera.height).toBeCloseTo(height);
+    expect(portraitCamera.target[1]).toBeCloseTo(center);
   });
 
   it('imports a static GLB without face morphs gracefully with a warning', () => {

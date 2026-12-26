@@ -13,6 +13,7 @@ import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
+import { snapshotRigPortrait } from '../../../../server/lib/voice/riggedAvatar.js';
 import {
   DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, REFERENCE_SHEET_SLOT, REFERENCE_SLOTS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES,
   isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages,
@@ -22,6 +23,16 @@ const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
 const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
 const SLOT_LABELS = { front: 'Front view', side: 'Side view', back: 'Back view', sheet: 'Reference sheet' };
 const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
+
+function CastVoiceCall({ mediaKey, avatar }) {
+  if (avatar?.voiceLipSyncReady === false) {
+    return <p className="text-xs text-port-text-muted">This avatar needs compatible mouth, tongue, and blink controls for Voice Call.</p>;
+  }
+  if (avatar?.backend === 'metahuman') {
+    return <UseInVoiceCall source={{ mediaKey, ...snapshotRigPortrait(avatar) }} />;
+  }
+  return <UseInVoiceCall source={{ mediaKey }} camera={avatar?.portraitCamera} />;
+}
 
 // The measured size the 3D stages scale to, else the prose size (a character's Height stat).
 function sizeText(record) {
@@ -306,11 +317,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                   <GlbViewer src={`/data/models/${encodeURIComponent(m.mediaKey)}`} downloadHref={`/data/models/${encodeURIComponent(m.mediaKey)}`} className="w-full aspect-square" />
                 </Suspense>
                 {!readOnly && record?.type === 'character' && (m.role === 'humanoid-avatar' || m.library?.humanoidAvatar) && !missingMedia?.has(m.mediaKey) && (
-                  m.library?.humanoidAvatar?.voiceLipSyncReady === false ? (
-                    <p className="text-xs text-port-text-muted">This avatar needs compatible mouth, tongue, and blink controls for Voice Call.</p>
-                  ) : (
-                    <UseInVoiceCall source={{ mediaKey: m.mediaKey }} camera={m.library?.humanoidAvatar?.portraitCamera} />
-                  )
+                  <CastVoiceCall mediaKey={m.mediaKey} avatar={m.library?.humanoidAvatar} />
                 )}
               </div>
             ))}

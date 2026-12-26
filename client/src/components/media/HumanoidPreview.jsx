@@ -50,25 +50,35 @@ function useDraftModel(spec) {
   return spec ? draft : null;
 }
 
-function Portrait({ src, framing, expression, reduced }) {
+function Portrait({ src, framing, expression, reduced, portraitLook, onStudioChange, angle }) {
   // GlbViewer and this preview share a URL-keyed asset. Only the clone's
   // skeleton and morph weights may change while auditioning expressions.
   const asset = useGLTF(src);
   const model = useMemo(() => bindVoiceRig(clone(asset.scene), asset.asset?.extras?.portraitCamera), [asset]);
+  useEffect(() => {
+    if (!model.portrait || !onStudioChange) return undefined;
+    onStudioChange({ src, camera: model.portrait.camera });
+    return () => onStudioChange(null);
+  }, [model, onStudioChange, src]);
   useEffect(() => () => {
     model.scene.traverse(node => node.skeleton?.dispose());
   }, [model]);
-  return <VoiceRigCanvas model={model} framing={framing} expression={expression} idleEnabled={!reduced} />;
+  return <VoiceRigCanvas model={model} framing={framing} expression={expression} idleEnabled={!reduced}
+    portraitLook={portraitLook} angle={angle} />;
 }
 
-function PortraitSurface({ src, framing, expression }) {
+function PortraitSurface({ src, framing, expression, portraitLook, onStudioChange, angle, wide }) {
   const reduced = usePrefersReducedMotion();
   return (
     <div className="grid size-full place-items-center rounded-xl border border-port-border bg-port-bg [container-type:size]">
-      <div className="aspect-square w-[min(100cqw,100cqh)] overflow-hidden rounded-xl bg-radial from-port-border to-port-bg">
+      <div className={`relative overflow-hidden rounded-xl bg-radial from-port-border to-port-bg ${wide ? 'size-full' : 'aspect-square w-[min(100cqw,100cqh)]'}`}>
         <WebGLCanvasGuard resetKey={src} onError={() => useGLTF.clear(src)}>
-          <Portrait src={src} framing={framing} expression={expression} reduced={reduced} />
+          <Portrait src={src} framing={framing} expression={expression} reduced={reduced}
+            portraitLook={portraitLook} onStudioChange={onStudioChange} angle={angle} />
         </WebGLCanvasGuard>
+        {wide && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto size-[min(100cqw,100cqh)] shadow-[0_0_0_100vmax_rgb(0_0_0/0.24)]" />
+        )}
       </div>
     </div>
   );
@@ -99,7 +109,7 @@ export function HumanoidStarter({ presets, onCreate, busy }) {
         </div>
         <p className="text-sm text-port-text-muted">{preset.description}</p>
         <TabPills variant="filter" size="xs" tabs={EXPRESSIONS} activeTab={expression} onChange={setExpression} ariaLabel="Test expression" />
-        <p className="text-xs text-port-text-muted">Try a silent expression, then create a procedural avatar to customize it and connect a voice channel.</p>
+        <p className="text-xs text-port-text-muted">These starter faces use stylized procedural models. Try an expression before creating one.</p>
         <button type="button" disabled={busy} className="port-btn port-btn-primary" onClick={() => onCreate(preset.spec)}>
           {busy ? 'Creating…' : 'Create avatar'}
         </button>
@@ -131,15 +141,17 @@ function CameraControls({ base, framing, onChange }) {
   );
 }
 
-export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backend, initialChannel, onSave, onRevert }) {
+export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backend, initialChannel, onSave, onRevert, studio, onStudioChange }) {
   const { build, id, spec, modelUrl } = avatar;
   const ready = isHumanoidVoiceReady(build);
   // Keep one heavy model across both views. A rebuild or a new selection
   // must release the previous URL from the shared GLTF cache.
   useEffect(() => () => useGLTF.clear(modelUrl), [modelUrl]);
   const validChannel = Number.isInteger(initialChannel) && initialChannel > 0 && initialChannel <= AVATAR_CHANNEL_COUNT;
-  const [view, setView] = useState(validChannel && ready ? 'portrait' : 'model');
+  const [view, setView] = useState((validChannel || build.backend === 'metahuman') && ready ? 'portrait' : 'model');
   const [expression, setExpression] = useState('idle');
+  const [angle, setAngle] = useState(0);
+  const [showFraming, setShowFraming] = useState(false);
   const [channelIndex, setChannelIndex] = useState(validChannel ? initialChannel - 1 : null);
   const [crop, setCrop] = useState(null);
   const { data } = useAvatarLibrary(ready);
@@ -152,7 +164,8 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
     || ['body', 'skin', 'face', 'outfit', 'hair', 'style'].some(key => draftSpec[key] !== spec[key]));
   const draft = useDraftModel(reshaping ? draftSpec : null);
   const src = draft?.src || modelUrl;
-  const base = draft?.portraitCamera ?? build.portraitCamera;
+  const studioCamera = view === 'portrait' && studio?.src === src ? studio.camera : null;
+  const base = draft?.portraitCamera ?? studioCamera ?? build.portraitCamera;
   const framing = draft?.src ? base : camera ?? base;
   const prefix = useId();
   const activeView = ready ? view : 'model';
@@ -165,7 +178,23 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
       <div className="flex flex-wrap items-center justify-between gap-2">
         <TabPills tabs={ready ? VIEWS : VIEWS.slice(0, 1)} activeTab={activeView} controlsIdPrefix={prefix} onChange={setView}
           ariaLabel="Avatar view" variant="pills" size="sm" />
+        {studioCamera && (
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-port-text-muted">
+            <label className="flex min-w-0 items-center gap-2">
+              <span className="hidden @min-[50rem]/editor:inline">Inspect angle</span>
+              <input aria-label="Inspect angle" type="range" min="-75" max="75" value={angle}
+                className="h-6 w-28 accent-port-accent" onChange={e => setAngle(Number(e.target.value))} />
+              <span className="w-9 font-mono">{angle}°</span>
+            </label>
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={!angle}
+              onClick={() => setAngle(0)}>Front</button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
+          {studioCamera && (
+            <button type="button" aria-expanded={showFraming} className="port-btn port-btn-secondary text-xs"
+              onClick={() => setShowFraming(open => !open)}>Framing</button>
+          )}
           {dirty && (
             <button type="button" disabled={busy} onClick={onRevert} className="port-btn port-btn-secondary text-xs">
               <RotateCcw size={13} /> Revert
@@ -182,7 +211,8 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
       <TabPanel prefix={prefix} tabId={activeView} className="relative flex h-[clamp(16rem,41dvh,30rem)] min-h-[16rem] min-w-0 flex-col @min-[50rem]/editor:flex-1">
         <Suspense fallback={load}>
           {portrait ? (
-            <PortraitSurface src={src} framing={framing} expression={expression} />
+            <PortraitSurface src={src} framing={framing} expression={expression} portraitLook={draftSpec?.portraitLook}
+              onStudioChange={metahuman ? onStudioChange : undefined} angle={angle} wide={Boolean(studioCamera)} />
           ) : <GlbViewer src={src} downloadName={`${id}${draft?.src ? '-draft' : ''}.glb`} fill />}
         </Suspense>
       </TabPanel>
@@ -193,10 +223,10 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
       {portrait && (
         <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-port-text-muted">Silent face test</span>
+            <span className="text-xs text-port-text-muted">{studioCamera ? angle ? 'Calls use the front view' : 'Center square is the call frame' : 'Silent face test'}</span>
             <TabPills variant="filter" size="xs" tabs={EXPRESSIONS} activeTab={expression} onChange={setExpression} ariaLabel="Test expression" />
           </div>
-          {isRigCamera(base) && !reshaping && (
+          {(!studioCamera || showFraming) && isRigCamera(base) && !reshaping && (
             <CameraControls base={base} framing={framing} onChange={value => setCrop({ src: modelUrl, index, camera: value })} />
           )}
         </div>
@@ -208,10 +238,10 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
         ) : (
           <p className="text-sm text-port-warning">Voice Call needs an export with jaw movement and at least three more distinct speech shapes. You can still use this model in Cast.</p>
         )}
-        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-port-text-muted">
+        {!studioCamera && <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-port-text-muted">
           <span>{build.skeleton} · {build.boneCount} bones · {mapped}/19 face controls</span>
           <span>{build.backend} · {build.license} · {formatBytes(build.byteLength)}</span>
-        </div>
+        </div>}
       </div>
     </section>
   );

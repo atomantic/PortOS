@@ -10,6 +10,8 @@ import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voice/modelCatalog.js';
 import { buildProceduralHumanoidGlb } from '../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { normalizeMetaHumanGlb } from '../../../server/lib/humanoidAvatars/metahumanImport.js';
+import { parseGlb, serializeGlb } from '../../../server/lib/humanoidAvatars/glbContainer.js';
 import { DEFAULT_AVATAR_SPEC, AVATAR_PRESETS } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
 
@@ -48,6 +50,31 @@ function sampleWave() {
   return wave;
 }
 
+
+// Minimal synthetic DCC material layout. Exercise texture decoding, the
+// studio shaders and the original-material path without shipping a likeness.
+function withPortraitMaps(glb) {
+  const { doc, bin } = parseGlb(glb);
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64');
+  // GLTFLoader keys distinct textures on the buffer view, even with a shared pixel.
+  doc.images = ['Head_Basecolor', 'Eyes_Color', 'Eyelashes_Color', 'Teeth_Color']
+    .map(name => ({ name, mimeType: 'image/png', bufferView: doc.bufferViews.push({ buffer: 0, byteOffset: bin.length, byteLength: pixel.length }) - 1 }));
+  doc.textures = doc.images.map((_, source) => ({ source }));
+  const parts = [['Head', 'head', 0], ['EyeSclera', 'eyeLeft', 1], ['EyeIris', 'eyeRight', 1], ['Lashes', 'eyelashes', 2], ['Teeth', 'teeth', 3]];
+  const chunks = [bin, pixel, Buffer.alloc(2)];
+  let byteOffset = bin.length + pixel.length + 2;
+  for (const [name, slot, index] of parts) {
+    const p = doc.meshes.find(m => m.name === name).primitives[0];
+    const count = doc.accessors[p.attributes.POSITION].count;
+    const uv = new Float32Array(count * 2).fill(.5);
+    chunks.push(Buffer.from(uv.buffer));
+    const bufferView = doc.bufferViews.push({ buffer: 0, byteOffset, byteLength: uv.byteLength }) - 1;
+    byteOffset += uv.byteLength;
+    p.attributes.TEXCOORD_0 = doc.accessors.push({ bufferView, count, componentType: 5126, type: 'VEC2' }) - 1;
+    p.material = doc.materials.push({ name: slot + '_shader', pbrMetallicRoughness: { baseColorTexture: { index } } }) - 1;
+  }
+  return serializeGlb(doc, Buffer.concat(chunks));
+}
 
 function rigFixtureGlb() {
   const names = [...RIG_MOUTH_TARGETS];
@@ -227,7 +254,8 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
               const h = React.createElement;
               function Goal() { return h('h1', null, 'Opened goal ' + useParams().goalId); }
               const params = new URLSearchParams(location.search);
-              const start = params.has('editor') ? '/3d/avatars/fixture-avatar?channel=2' : params.has('home') ? '/' : '/voice/call';
+              const editorPath = params.get('editor') === 'library' ? '/3d/avatars' : '/3d/avatars/fixture-avatar?channel=2';
+              const start = params.has('editor') ? editorPath : params.has('home') ? '/' : '/voice/call';
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [start] },
                   h(ThemeProvider, null,
@@ -733,29 +761,37 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     } finally { await page.close(); }
   }, TEST_TIMEOUT_MS);
 
-  async function openHumanoidEditor(page) {
+  async function openHumanoidEditor(page, { library = false, textured = false } = {}) {
     const { glb, portraitCamera } = buildProceduralHumanoidGlb(DEFAULT_AVATAR_SPEC);
     const avatar = {
       id: 'fixture-avatar', modelUrl: '/api/humanoid-avatars/fixture-avatar/model.glb?v=1', spec: DEFAULT_AVATAR_SPEC,
       build: { backend: 'procedural', portraitCamera, skeleton: 'mixamo', boneCount: 17, morphCount: 19, license: 'MIT', byteLength: glb.byteLength },
     };
-    let downloads = 0;
+    // Exercise the real import metadata and model response with a synthetic rig.
+    const { glb: importedGlb, backendUsed, ...metadata } = normalizeMetaHumanGlb(textured ? withPortraitMaps(glb) : glb);
+    const imported = {
+      id: 'fixture-import', modelUrl: '/api/humanoid-avatars/fixture-import/model.glb?v=1',
+      spec: { ...DEFAULT_AVATAR_SPEC, name: 'Imported face' }, build: { ...metadata, backend: backendUsed },
+    };
+    const downloads = [];
     const writes = [];
     const channels = Array.from({ length: 6 }, () => ({ label: '', avatar: null, renderer: 'still' }));
     await stubApi(page, true, { channels });
     await page.route('**/api/humanoid-avatars/**', route => {
       if (route.request().url().endsWith('/presets')) return route.fulfill({ json: { presets: AVATAR_PRESETS, defaultSpec: DEFAULT_AVATAR_SPEC } });
-      downloads++;
-      return route.fulfill({ body: Buffer.from(glb), contentType: 'model/gltf-binary' });
+      const url = new URL(route.request().url());
+      downloads.push(url.pathname + url.search);
+      const model = url.pathname.includes('/fixture-import/') ? importedGlb : glb;
+      return route.fulfill({ body: Buffer.from(model), contentType: 'model/gltf-binary' });
     });
-    await page.route('**/api/humanoid-avatars', route => route.fulfill({ json: { avatars: [avatar] } }));
+    await page.route('**/api/humanoid-avatars', route => route.fulfill({ json: { avatars: [avatar, imported] } }));
     await page.route('**/api/catalog/ingredients**', route => route.fulfill({ json: { items: [] } }));
     page.on('request', request => {
       if (request.method() !== 'GET' && /api\/(voice\/avatar|humanoid-avatars)/.test(request.url())) writes.push([request.method(), new URL(request.url()).pathname]);
     });
-    await page.goto(`${fixture.origin}voice-console-test?editor&measureRig`);
+    await page.goto(`${fixture.origin}voice-console-test?editor=${library ? 'library' : 'channel'}&measureRig`);
     const preview = page.getByRole('region', { name: 'Avatar preview' });
-    return { preview, portraitCamera, downloads: () => downloads, writes };
+    return { preview, portraitCamera, downloads, writes };
   }
 
   it.skipIf(avatarTarget)('rehearses a saved face and adjusts framing without another download or call change', async () => {
@@ -799,12 +835,54 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         await preview.getByRole('tab', { name: 'Call preview' }).click();
         await portrait.waitFor();
       });
-      expect(downloads()).toBe(1);
+      expect(downloads).toEqual(['/api/humanoid-avatars/fixture-avatar/model.glb?v=1']);
       expect(writes).toEqual([]);
     } finally {
       await page.close();
     }
   }, BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
+
+  it.skipIf(avatarTarget)('opens the library on a voice-ready MetaHuman in Call preview without downloading the newer procedural model', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, reducedMotion: 'reduce' });
+    try {
+      const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page, { library: true });
+      const selector = page.getByRole('combobox', { name: 'Select avatar' });
+      expect(await selector.inputValue()).toBe('fixture-import');
+      expect(await preview.getByRole('tab', { name: 'Call preview' }).getAttribute('aria-selected')).toBe('true');
+      await preview.getByLabel('3D call portrait', { exact: true }).waitFor();
+      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height);
+      expect(downloads).toEqual(['/api/humanoid-avatars/fixture-import/model.glb?v=1']);
+      const editor = page.getByTestId('humanoid-avatar-editor');
+      expect(await editor.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      expect(writes).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, TEST_TIMEOUT_MS);
+
+  it.skipIf(avatarTarget)('switches studio materials, inspects an angle and reverts the draft without a reload or channel write', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 980 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('console', msg => { if (/shader error|validate_status|gl_invalid/i.test(msg.text())) errors.push(msg.text()); });
+    try {
+      const { preview, downloads, writes } = await openHumanoidEditor(page, { library: true, textured: true });
+      const settings = page.getByRole('region', { name: 'Portrait settings' });
+      await settings.getByLabel('Iris color').selectOption('green');
+      await settings.getByLabel('Brow density').press('ArrowLeft');
+      expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isDisabled()).toBe(true);
+      await preview.getByLabel('Inspect angle').press('ArrowRight');
+      await preview.getByRole('button', { name: 'Front', exact: true }).click();
+      expect(await preview.getByLabel('Inspect angle').inputValue()).toBe('0');
+      await settings.getByLabel('Studio portrait').uncheck();
+      expect(await settings.getByLabel('Iris color').count()).toBe(0);
+      await preview.getByRole('button', { name: 'Revert' }).click();
+      expect(await settings.getByLabel('Iris color').inputValue()).toBe('hazel');
+      expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isEnabled()).toBe(true);
+      expect(downloads).toHaveLength(1);
+      expect(writes).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('previews local edits on a phone and reaches the intended agent without changing the call', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, hasTouch: true });
@@ -827,7 +905,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       expect(writes).toEqual([]);
       await page.getByRole('link', { name: 'Tune agent' }).click();
       await page.getByRole('group', { name: 'Agent for channel 2' }).waitFor();
-      expect(downloads()).toBe(1);
+      expect(downloads).toEqual(['/api/humanoid-avatars/fixture-avatar/model.glb?v=1']);
       expect(writes).toEqual([]);
     } finally {
       await page.close();
