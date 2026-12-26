@@ -122,6 +122,28 @@ describe('Whole sung line', () => {
 
 // Uniquely catches the glitch picker saving the wrong field or failing to clear it.
 describe('VHS glitch transitions', () => {
+  it('keeps a tracking tear on the cut while switching a timed effect to focus smear', () => {
+    const onSave = vi.fn();
+    const event = { atSec: 1, style: 'vhs-tear', lengthSec: 0.5, strength: 0.65 };
+    function Harness() {
+      const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 4, takes: [], glitches: [event] });
+      return <SceneCard scene={scene} position={{ index: 0 }}
+        actions={{ onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave }} />;
+    }
+    render(<Harness />);
+    const out = screen.getByLabelText('Effect out');
+    const mid = screen.getByLabelText('Effect 1 style');
+    for (const field of [out, mid]) {
+      expect(within(field).getByText('Tracking tear').value).toBe('vhs-tear');
+      expect(within(field).getByText('Focus smear').value).toBe('focus-smear');
+    }
+    fireEvent.change(out, { target: { value: 'vhs-tear' } });
+    expect(onSave).toHaveBeenLastCalledWith('s1', { transitionOut: 'vhs-tear' });
+    fireEvent.change(mid, { target: { value: 'focus-smear' } });
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [{ ...event, style: 'focus-smear' }] });
+    expect(out.value).toBe('vhs-tear');
+  });
+
   it('sets a glitch on the cut out of a shot and clears it with Off', () => {
     const onSave = vi.fn();
     function Harness() {

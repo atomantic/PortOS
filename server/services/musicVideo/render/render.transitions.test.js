@@ -246,6 +246,34 @@ function frameSpreads(path, timeout) {
 // Uniquely catches the glitch filter chain failing in ffmpeg, landing on the
 // wrong frames, or adding time to the edit.
 describe.skipIf(!ffmpeg)('a VHS glitch on a cut in the final render', () => {
+  it('softens a timed edge into violet, then stretches a scanline under the tracking gap at the cut', () => {
+    const pieces = [
+      { sceneId: 'a', startFrame: 0, endFrame: 24, ...sceneTransitions({
+        startSec: 0, endSec: 1, transitionOut: 'vhs-tear', glitches: [{ atSec: 0.25, style: 'focus-smear' }],
+      }) },
+      { sceneId: 'b', startFrame: 24, endFrame: 48 },
+    ];
+    const events = mergeGlitchFrames(transitionGlitchFrames(pieces), shotGlitchFrames(pieces, 24));
+    const filter = musicVideoTransitionFilter(events, { width: W, height: H });
+    // Neutral chart with a vertical edge and alternating pairs of dark and light rows.
+    const raw = run(['-f', 'lavfi', '-i', `color=s=${W}x${H}:r=24:d=2,geq=lum='if(lt(X,W/2),28,120)+80*lt(mod(Y,4),2)':cb=128:cr=128`,
+      '-vf', filter, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']);
+    const pixels = W * H;
+    const stride = pixels * 3 / 2;
+    const luma = (f, x, y) => raw[f * stride + y * W + x];
+    expect(raw.length).toBe(48 * stride);
+    // Peak smear at frame 10. Both axes soften and the gray center gains blue and red.
+    expect(Math.abs(luma(10, 45, 31) - luma(10, 49, 31))).toBeLessThan(48);
+    expect(Math.abs(luma(10, 20, 31) - luma(10, 20, 33))).toBeLessThan(48);
+    const center = 10 * stride + pixels + (H / 4 * W / 2 + W / 4);
+    expect(raw[center]).toBeGreaterThan(145);
+    expect(raw[center + pixels / 4]).toBeGreaterThan(132);
+    // Dark band, then one bright row pulled across both kinds of stripe.
+    expect(luma(24, 70, 25)).toBeLessThan(65);
+    for (const y of [31, 33, 35, 37]) expect(luma(24, 20, y)).toBeGreaterThan(80);
+    for (const f of [5, 15, 20, 28]) expect([luma(f, 47, 31), luma(f, 48, 31), luma(f, 47, 33)]).toEqual([28, 120, 108]);
+  });
+
   it('loses and reacquires color across a cut while the luma of every frame keeps advancing', () => {
     const cuts = transitionGlitchFrames([
       { sceneId: 'a', startFrame: 0, endFrame: 12, transitionOut: 'vhs-color-loss' },

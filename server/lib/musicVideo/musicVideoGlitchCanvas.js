@@ -141,6 +141,32 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
       cur = next;
     });
 
+    if (params.stretch) {
+      const { y, h } = blockBox(0, params.stretch.y, 1, params.stretch.h, width, height);
+      if (h) {
+        const ctx = cur.getContext('2d');
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(cur, 0, y + h - 1, width, 1, 0, y, width, h);
+        ctx.restore();
+      }
+    }
+    if (params.defocus?.x) {
+      // Downsample each axis independently to keep the sideways drag on
+      // canvases without filter support. Restore full size before fringing.
+      const w = Math.max(1, Math.min(width, Math.round(0.75 / params.defocus.x)));
+      const h = Math.max(1, Math.min(height, Math.round(0.75 / params.defocus.y)));
+      const soft = scratchCanvas('defocus', w, h);
+      const ctx = soft.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(cur, 0, 0, w, h);
+      const dst = cur.getContext('2d');
+      dst.save();
+      dst.filter = `blur(${params.defocus.y * height * 0.65}px)`;
+      dst.drawImage(soft, 0, 0, width, height);
+      dst.restore();
+    }
+
     // Colour fringe: red and blue pulled apart sideways, rebuilt additively.
     out.globalCompositeOperation = 'source-over';
     out.globalAlpha = 1;
