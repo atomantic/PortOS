@@ -214,9 +214,21 @@ describe('feature area catalog', () => {
   // claims the same file: a shared file would leave a P1 area's code unaudited.
   it('builds the same tier inventory the area patterns describe: P3 removed, unlisted files P1', () => {
     const ids = { p0: ['brain', 'cos'], p2: ['jira'], p3: ['docker-containment', 'music-video', 'settings-core'] };
-    // The patterns an audit used to be told to apply by hand, applied with the matcher it was told to use.
-    const matching = (tier) => files.filter((file) => ids[tier]
-      .some((id) => getFeatureArea(id).codeGlobs.some((glob) => posix.matchesGlob(file, glob))));
+    // Keep the original patterns and platform matcher as an independent oracle.
+    // A leading literal directory bounds brace patterns without expanding them.
+    const matching = (tier) => {
+      const matched = new Set();
+      for (const id of ids[tier]) {
+        for (const glob of getFeatureArea(id).codeGlobs) {
+          // A brace alternative can introduce a parent segment after expansion.
+          const directory = /\.\.|\.[{},]/.test(glob) ? '' : glob.match(/^(?:[A-Za-z0-9_-]+\/)+/)?.[0] ?? '';
+          for (const file of equivalenceCandidates(glob, directory)) {
+            if (posix.matchesGlob(file, glob)) matched.add(file);
+          }
+        }
+      }
+      return files.filter((file) => matched.has(file));
+    };
     const [p0, p2, p3] = ['p0', 'p2', 'p3'].map(matching);
     const listed = new Set([...p0, ...p2, ...p3]);
     expect(p3.length).toBeGreaterThan(0);
