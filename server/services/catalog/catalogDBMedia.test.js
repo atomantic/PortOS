@@ -120,12 +120,14 @@ describe('attachMediaBatch', () => {
     expect(db.withTransaction).toHaveBeenCalledTimes(1);
     const insertCalls = calls.filter((c) => c.sql.includes('INSERT INTO catalog_ingredient_media'));
     expect(insertCalls).toHaveLength(1);
-    expect(insertCalls[0].sql).toContain("library = COALESCE(catalog_ingredient_media.library, '{}'::jsonb) || EXCLUDED.library");
+    expect(insertCalls[0].sql).toContain("COALESCE(catalog_ingredient_media.library, '{}'::jsonb) - COALESCE(");
+    expect(insertCalls[0].sql).toContain('|| EXCLUDED.library');
     expect(insertCalls[0].params[1]).toEqual(['a.png', 'b.png']);
     expect(insertCalls[0].params[7].map((v) => JSON.parse(v))).toEqual([
       { variant: { age: 17 }, tags: ['rain'] },
       { tags: ['coat'] },
     ]);
+    expect(insertCalls[0].params[8].map((v) => JSON.parse(v))).toEqual([[], []]);
   });
 
   it('keeps default library overwrite semantics when mergeLibrary is omitted', async () => {
@@ -165,6 +167,52 @@ describe('attachMediaBatch', () => {
       variant: { age: 17 },
       tags: ['outdoor'],
     });
+    expect(JSON.parse(insertCalls[0].params[8][0])).toEqual([]);
+  });
+
+  it('preserves explicit clear semantics for tags: [] and empty-normalizing variant across coalescing', async () => {
+    await catalogDB.attachMediaBatch([
+      {
+        ingredientId: 'i1',
+        mediaKey: 'clear-after-set.png',
+        kind: 'reference',
+        library: { tags: ['temp'], variant: { age: 17 } },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: 'i1',
+        mediaKey: 'clear-after-set.png',
+        kind: 'reference',
+        library: { tags: [], variant: { label: '   ' } },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: 'i1',
+        mediaKey: 'set-after-clear.png',
+        kind: 'reference',
+        library: { tags: [] },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: 'i1',
+        mediaKey: 'set-after-clear.png',
+        kind: 'reference',
+        library: { tags: ['Restored'] },
+        mergeLibrary: true,
+      },
+    ]);
+
+    const insertCalls = calls.filter((c) => c.sql.includes('INSERT INTO catalog_ingredient_media'));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].params[1]).toEqual(['clear-after-set.png', 'set-after-clear.png']);
+    expect(insertCalls[0].params[7].map((v) => JSON.parse(v))).toEqual([
+      {},
+      { tags: ['restored'] },
+    ]);
+    expect(insertCalls[0].params[8].map((v) => JSON.parse(v))).toEqual([
+      ['tags', 'variant'],
+      [],
+    ]);
   });
 });
 

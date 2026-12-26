@@ -184,6 +184,17 @@ export async function setPortraitMedia(ingredientId, mediaKey, options = {}) {
   return media;
 }
 
+function parseLibraryPatch(rawLibrary) {
+  const library = normalizeLibrary(rawLibrary);
+  const clearKeys = new Set();
+  if (rawLibrary && typeof rawLibrary === 'object' && !Array.isArray(rawLibrary)) {
+    for (const key of Object.keys(rawLibrary)) {
+      if (!hasOwn(library, key)) clearKeys.add(key);
+    }
+  }
+  return { library, clearKeys };
+}
+
 export async function attachMediaBatch(items = [], { client, skipWritableCheck = false } = {}) {
   if (!items.length) return [];
   if (!client) {
@@ -238,6 +249,7 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
     const preserveOnConflict = item.preserveExistingOnConflict === true;
     const prev = coalesced.get(key);
     if (!prev) {
+      const parsed = hasLibrary ? parseLibraryPatch(item.library) : { library: {}, clearKeys: new Set() };
       coalesced.set(key, {
         ingredientId: item.ingredientId,
         mediaKey: item.mediaKey,
@@ -248,7 +260,8 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
         metadata: hasMetadata ? item.metadata : {},
         hasLibrary,
         mergeLibrary: hasLibrary && mergeLibrary,
-        library: hasLibrary ? normalizeLibrary(item.library) : {},
+        library: parsed.library,
+        clearKeys: hasLibrary && mergeLibrary ? parsed.clearKeys : new Set(),
         preserveOnConflict,
       });
     } else if (!preserveOnConflict) {
@@ -259,12 +272,27 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
         prev.metadata = item.metadata;
       }
       if (hasLibrary) {
-        const nextLibrary = normalizeLibrary(item.library);
+        const { library: nextLibrary, clearKeys: nextClearKeys } = parseLibraryPatch(item.library);
         if (mergeLibrary) {
-          prev.library = prev.hasLibrary ? { ...prev.library, ...nextLibrary } : nextLibrary;
-          prev.mergeLibrary = prev.hasLibrary ? prev.mergeLibrary : true;
+          if (prev.hasLibrary) {
+            const merged = { ...prev.library };
+            for (const clearKey of nextClearKeys) {
+              delete merged[clearKey];
+              if (prev.mergeLibrary) prev.clearKeys.add(clearKey);
+            }
+            for (const [patchKey, patchValue] of Object.entries(nextLibrary)) {
+              merged[patchKey] = patchValue;
+              prev.clearKeys.delete(patchKey);
+            }
+            prev.library = merged;
+          } else {
+            prev.library = nextLibrary;
+            prev.clearKeys = nextClearKeys;
+            prev.mergeLibrary = true;
+          }
         } else {
           prev.library = nextLibrary;
+          prev.clearKeys = new Set();
           prev.mergeLibrary = false;
         }
         prev.hasLibrary = true;
@@ -286,17 +314,11 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
 
   const out = [];
   for (const { preserveOnConflict, hasLibrary, mergeLibrary, rows } of groups.values()) {
+    const mergeWithClears = hasLibrary && mergeLibrary && !preserveOnConflict;
     const fieldsUpdate = preserveOnConflict ? '' : ', role = EXCLUDED.role, caption = EXCLUDED.caption';
     const metadataUpdate = preserveOnConflict
       ? ''
       : ", metadata = CASE WHEN EXCLUDED.metadata <> '{}'::jsonb THEN EXCLUDED.metadata ELSE catalog_ingredient_media.metadata END";
-    const libraryColumn = hasLibrary ? ', library' : '';
-    const librarySelect = hasLibrary ? ', t.library' : '';
-    const libraryUpdate = hasLibrary && !preserveOnConflict
-      ? (mergeLibrary
-        ? ", library = COALESCE(catalog_ingredient_media.library, '{}'::jsonb) || EXCLUDED.library"
-        : ', library = EXCLUDED.library')
-      : '';
     const params = [
       rows.map((r) => r.ingredientId),
       rows.map((r) => r.mediaKey),
@@ -306,23 +328,54 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
       rows.map((r) => toPgJson(r.hasMetadata ? r.metadata : {})),
       rows.map((r) => r.deleted),
       ...(hasLibrary ? [rows.map((r) => toPgJson(r.library))] : []),
+      ...(mergeWithClears ? [rows.map((r) => toPgJson([...r.clearKeys]))] : []),
     ];
-    const unnestTypes = hasLibrary
-      ? '$1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[], $8::jsonb[]'
-      : '$1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[]';
-    const unnestCols = hasLibrary
-      ? 'ingredient_id, media_key, kind, role, caption, metadata, deleted, library'
-      : 'ingredient_id, media_key, kind, role, caption, metadata, deleted';
-    const result = await client.query(
-      `INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, role, caption, metadata, deleted, deleted_at${libraryColumn})
-       SELECT catalog_resolve_ingredient_id(t.ingredient_id), t.media_key, t.kind, t.role, t.caption, t.metadata,
-              t.deleted, CASE WHEN t.deleted THEN NOW() ELSE NULL END${librarySelect}
-         FROM unnest(${unnestTypes}) AS t(${unnestCols})
-       ON CONFLICT (ingredient_id, media_key, kind) DO UPDATE
-         SET deleted = EXCLUDED.deleted, deleted_at = EXCLUDED.deleted_at${fieldsUpdate}${metadataUpdate}${libraryUpdate}
-       RETURNING *`,
-      params,
-    );
+    let sql;
+    if (mergeWithClears) {
+      sql = `WITH incoming AS (
+               SELECT catalog_resolve_ingredient_id(t.ingredient_id) AS ingredient_id,
+                      t.media_key, t.kind, t.role, t.caption, t.metadata,
+                      t.deleted, CASE WHEN t.deleted THEN NOW() ELSE NULL END AS deleted_at,
+                      t.library, t.clear_keys
+                 FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[], $8::jsonb[], $9::jsonb[])
+                   AS t(ingredient_id, media_key, kind, role, caption, metadata, deleted, library, clear_keys)
+             )
+             INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, role, caption, metadata, deleted, deleted_at, library)
+             SELECT ingredient_id, media_key, kind, role, caption, metadata, deleted, deleted_at, library
+               FROM incoming
+             ON CONFLICT (ingredient_id, media_key, kind) DO UPDATE
+               SET deleted = EXCLUDED.deleted, deleted_at = EXCLUDED.deleted_at${fieldsUpdate}${metadataUpdate},
+                   library = (
+                     COALESCE(catalog_ingredient_media.library, '{}'::jsonb)
+                     - COALESCE(
+                       (SELECT array_agg(k)
+                          FROM incoming i, jsonb_array_elements_text(i.clear_keys) AS k
+                         WHERE i.ingredient_id = catalog_ingredient_media.ingredient_id
+                           AND i.media_key = catalog_ingredient_media.media_key
+                           AND i.kind = catalog_ingredient_media.kind),
+                       ARRAY[]::text[]
+                     )
+                   ) || EXCLUDED.library
+             RETURNING *`;
+    } else {
+      const libraryColumn = hasLibrary ? ', library' : '';
+      const librarySelect = hasLibrary ? ', t.library' : '';
+      const libraryUpdate = hasLibrary && !preserveOnConflict ? ', library = EXCLUDED.library' : '';
+      const unnestTypes = hasLibrary
+        ? '$1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[], $8::jsonb[]'
+        : '$1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[]';
+      const unnestCols = hasLibrary
+        ? 'ingredient_id, media_key, kind, role, caption, metadata, deleted, library'
+        : 'ingredient_id, media_key, kind, role, caption, metadata, deleted';
+      sql = `INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, role, caption, metadata, deleted, deleted_at${libraryColumn})
+             SELECT catalog_resolve_ingredient_id(t.ingredient_id), t.media_key, t.kind, t.role, t.caption, t.metadata,
+                    t.deleted, CASE WHEN t.deleted THEN NOW() ELSE NULL END${librarySelect}
+               FROM unnest(${unnestTypes}) AS t(${unnestCols})
+             ON CONFLICT (ingredient_id, media_key, kind) DO UPDATE
+               SET deleted = EXCLUDED.deleted, deleted_at = EXCLUDED.deleted_at${fieldsUpdate}${metadataUpdate}${libraryUpdate}
+             RETURNING *`;
+    }
+    const result = await client.query(sql, params);
     for (const row of result.rows) out.push(rowToMedia(row));
   }
 

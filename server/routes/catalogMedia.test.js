@@ -179,4 +179,35 @@ describe('POST /ingredients/:id/media/from-mood-board', () => {
     expect(missingBoard.status).toBe(404);
     expect(attachMediaBatch).not.toHaveBeenCalled();
   });
+
+  it('preserves explicit tags: [] and empty-normalizing variant in the library patch', async () => {
+    getMoodBoard.mockResolvedValue({
+      id: 'board-1',
+      items: [{ id: 'item-1', mediaKey: 'image:existing.png', caption: 'Existing image' }],
+    });
+
+    const res = await request(app)
+      .post('/ingredients/cat-chr-1/media/from-mood-board')
+      .send({
+        boardId: 'board-1',
+        itemIds: ['item-1'],
+        tags: [],
+        variant: { label: '   ' },
+      });
+
+    expect(res.status).toBe(201);
+    expect(attachMediaBatch).toHaveBeenCalledTimes(1);
+    expect(attachMediaBatch).toHaveBeenCalledWith([
+      {
+        ingredientId: 'cat-chr-1',
+        mediaKey: 'existing.png',
+        kind: 'reference',
+        role: null,
+        caption: 'Existing image',
+        metadata: { prompt: 'Prompt for existing.png' },
+        library: { variant: { label: '' }, tags: [] },
+        mergeLibrary: true,
+      },
+    ]);
+  });
 });
