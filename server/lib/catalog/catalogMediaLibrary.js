@@ -15,6 +15,8 @@
  * conditioning and tests.
  */
 
+import { AVATAR_BACKENDS, isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
+import { isRigCamera } from '../voice/riggedAvatar.js';
 import { normalizeLookAroundAngle } from './catalogLookAround.js';
 import { normalizeBuiltFrom, normalizeMapInfo, normalizeView } from './catalogSurfaceMaps.js';
 
@@ -50,6 +52,24 @@ function eraForAge(age) {
   if (age < 20) return 'teen';
   if (age < 65) return 'adult';
   return 'elder';
+}
+
+function normalizeHumanoidAvatar(value) {
+  if (!isObj(value) || !isHumanoidAvatarId(value.avatarId)) return null;
+  const { avatarId, backend, morphCount, portraitCamera, voiceLipSyncReady } = value;
+  const license = cleanStr(value.license, 128);
+  const skeleton = cleanStr(value.skeleton, 64);
+  return {
+    avatarId,
+    ...(AVATAR_BACKENDS.includes(backend) && { backend }),
+    ...(license && { license }),
+    ...(skeleton && { skeleton }),
+    ...(Number.isSafeInteger(morphCount) && morphCount >= 0 && { morphCount }),
+    ...(typeof voiceLipSyncReady === 'boolean' && { voiceLipSyncReady }),
+    ...(isRigCamera(portraitCamera) && {
+      portraitCamera: { height: portraitCamera.height, target: [...portraitCamera.target] },
+    }),
+  };
 }
 
 /** Normalize a stored/peer `library` value into its canonical shape. */
@@ -101,6 +121,8 @@ export function normalizeLibrary(value) {
   if (map) out.map = map;
   const builtFrom = normalizeBuiltFrom(value.builtFrom);
   if (builtFrom) out.builtFrom = builtFrom;
+  const humanoidAvatar = normalizeHumanoidAvatar(value.humanoidAvatar);
+  if (humanoidAvatar) out.humanoidAvatar = humanoidAvatar;
   return out;
 }
 

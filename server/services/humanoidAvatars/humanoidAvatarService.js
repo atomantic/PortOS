@@ -16,6 +16,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import {
   AVATAR_BACKENDS,
   DEFAULT_AVATAR_SPEC,
+  isHumanoidAvatarId,
   mergeAvatarSpec,
   normalizeAvatarSpec,
   parseAvatarInstructions,
@@ -27,7 +28,6 @@ import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
 import { uploadIngredientMediaFile } from '../catalog/catalogMedia.js';
 import { convertMetaHumanFbxToGlb } from './metahumanFbxConverter.js';
 
-const AVATAR_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SUPPORTED_METAHUMAN_EXTS = new Set(['.glb', '.fbx']);
 
 export function defaultAvatarsDir() {
@@ -35,7 +35,7 @@ export function defaultAvatarsDir() {
 }
 
 function assertValidAvatarId(id) {
-  if (typeof id !== 'string' || !AVATAR_ID_RE.test(id)) {
+  if (!isHumanoidAvatarId(id)) {
     throw new ServerError('Invalid avatar id', { status: 400, code: 'INVALID_AVATAR_ID' });
   }
 }
@@ -130,7 +130,7 @@ export async function listHumanoidAvatars({ castIngredientId = null, dataDir = d
   }
   const records = [];
   for (const entry of entries) {
-    if (!entry.isDirectory() || !AVATAR_ID_RE.test(entry.name)) continue;
+    if (!entry.isDirectory() || !isHumanoidAvatarId(entry.name)) continue;
     let rec = null;
     try { rec = JSON.parse(await readFile(join(dataDir, entry.name, 'record.json'), 'utf8')); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
     if (!rec || !rec.id) continue;

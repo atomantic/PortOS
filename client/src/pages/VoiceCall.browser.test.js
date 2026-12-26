@@ -9,6 +9,7 @@ import { BROWSER_FIXTURE_PHASE_MS, BROWSER_FIXTURE_STARTUP_MS, startBrowserFixtu
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voice/modelCatalog.js';
+import { buildProceduralHumanoidGlb } from '../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
 import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
 
 const chrome = resolveTestChrome();
@@ -201,6 +202,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
             `;
             if (id !== '\0voice-console-fixture') return;
             return `
+              import { SkinnedMesh } from 'three';
               import React from 'react';
               import { createRoot } from 'react-dom/client';
               import { MemoryRouter, Route, Routes, useParams } from '/src/lib/router/index.js';
@@ -208,6 +210,18 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
               import Layout from '/src/components/Layout.jsx';
               import { ThemeProvider } from '/src/components/ThemeContext.jsx';
               import '/src/index.css';
+              if (new URLSearchParams(location.search).has('measureRig')) {
+                const metrics = window.fixtureRigMetrics = { blink: 0, jaw: 0, tongue: 0, height: 0 };
+                SkinnedMesh.prototype.onBeforeRender = function(_renderer, _scene, camera) {
+                  const indices = this.morphTargetDictionary;
+                  const weights = this.morphTargetInfluences;
+                  if (indices?.jaw_drop === undefined || !weights) return;
+                  metrics.height = camera.top - camera.bottom;
+                  metrics.blink = Math.max(metrics.blink, Math.min(weights[indices.eyes_closed_l], weights[indices.eyes_closed_r]));
+                  metrics.jaw = Math.max(metrics.jaw, weights[indices.jaw_drop]);
+                  metrics.tongue = Math.max(metrics.tongue, weights[indices.tongue_out], weights[indices.tongue_up]);
+                };
+              }
               const h = React.createElement;
               function Goal() { return h('h1', null, 'Opened goal ' + useParams().goalId); }
               const start = new URLSearchParams(location.search).has('home') ? '/' : '/voice/call';
@@ -713,6 +727,39 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await page.locator('[data-rig-ready="false"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
       expect(runtimeRequests).toEqual([]);
     } finally { await page.close(); }
+  }, TEST_TIMEOUT_MS);
+
+  it.skipIf(avatarTarget)('frames a saved humanoid avatar and renders its idle blink morphs', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference' });
+    const model = buildProceduralHumanoidGlb({});
+    const rig = { humanoidAvatarId: 'fixture-avatar', sourceAvatar: null };
+    const channels = Array.from({ length: 6 }, (_, index) => index === 0
+      ? { label: 'Humanoid', avatar: null, renderer: 'rigged', rig }
+      : { label: '', avatar: null });
+    const audioFixture = process.env.PORTOS_TEST_VOICE_RIG_WAV;
+    let available = true;
+    try {
+      await stubApi(page, true, { channels, ...(audioFixture && { wav: readFileSync(audioFixture) }) });
+      await page.route('**/api/humanoid-avatars/fixture-avatar/model.glb', route => available
+        ? route.fulfill({ body: Buffer.from(model.glb), contentType: 'model/gltf-binary' })
+        : route.fulfill({ status: 404 }));
+      await page.goto(`${fixture.origin}voice-console-test?measureRig`);
+      await page.locator('[data-rig-ready="true"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.waitForFunction(() => window.fixtureRigMetrics.blink > .1);
+      expect(await page.evaluate(() => window.fixtureRigMetrics.height)).toBeCloseTo(model.portraitCamera.height);
+      await speakLine(page);
+      await page.getByText('Speaking', { exact: true }).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      if (audioFixture) await page.waitForFunction(() => (
+        window.fixtureRigMetrics.jaw > .02 && window.fixtureRigMetrics.tongue > .02
+      ), undefined, { timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.getByRole('button', { name: /interrupt/i }).click();
+      available = false;
+      await page.reload();
+      await page.getByText(/Rig unavailable. Using still portrait/).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      expect(await page.getByRole('img', { name: 'Call avatar' }).isVisible()).toBe(true);
+    } finally {
+      await page.close();
+    }
   }, TEST_TIMEOUT_MS);
 
   it('lets the user switch the voice LLM inline and streams continuous AvatarForcing idle frames', async () => {

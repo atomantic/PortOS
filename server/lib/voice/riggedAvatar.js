@@ -4,6 +4,8 @@
  * The browser checks the same bytes before GLTFLoader can resolve resources.
  * The face must expose concrete OpenXR morph targets for the speech driver.
  */
+import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
+
 export const VOICE_AVATAR_RENDERERS = Object.freeze(['auto', 'still', 'rigged']);
 export const MAX_VOICE_RIG_BYTES = 128 * 1024 * 1024;
 export const RIG_MOUTH_TARGETS = Object.freeze([
@@ -21,10 +23,17 @@ export const isRigCamera = (camera) => camera && Number.isFinite(camera.height)
   && camera.target.every(Number.isFinite);
 
 export function normalizeVoiceRig(value) {
-  if (!value || !isRigMediaKey(value.mediaKey)) return null;
-  return { mediaKey: value.mediaKey, ...(Object.hasOwn(value, 'sourceAvatar') && { sourceAvatar: value.sourceAvatar }), ...(isRigCamera(value.camera) && {
+  if (!value) return null;
+  const { mediaKey, humanoidAvatarId } = value;
+  if (mediaKey !== undefined ? (humanoidAvatarId !== undefined || !isRigMediaKey(mediaKey)) : !isHumanoidAvatarId(humanoidAvatarId)) return null;
+  return { ...(mediaKey !== undefined ? { mediaKey } : { humanoidAvatarId }), ...(Object.hasOwn(value, 'sourceAvatar') && { sourceAvatar: value.sourceAvatar }), ...(isRigCamera(value.camera) && {
     camera: { height: value.camera.height, target: [...value.camera.target] },
   }) };
+}
+
+export function getVoiceRigModelUrl(rig) {
+  if (isHumanoidAvatarId(rig?.humanoidAvatarId)) return `/api/humanoid-avatars/${encodeURIComponent(rig.humanoidAvatarId)}/model.glb`;
+  return isRigMediaKey(rig?.mediaKey) ? `/data/models/${encodeURIComponent(rig.mediaKey)}` : null;
 }
 
 const reject = (message) => { throw new Error(message); };

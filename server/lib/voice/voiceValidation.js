@@ -10,6 +10,7 @@ import { MAX_AVATAR_WAV_BYTES } from '../uploadLimits.js';
 import { HHMM_RE } from '../timezone.js';
 import { TTS_ENGINE_IDS } from './engines.js';
 import { isRigMediaKey, VOICE_AVATAR_RENDERERS } from './riggedAvatar.js';
+import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
 import { VOICE_TEXT_MAX_CHARS } from '../apiContractSchemas.js';
 import { AVATAR_CHANNEL_COUNT, AVATAR_CHANNEL_LABEL_MAX, CHANNEL_AGENT_LIMITS, VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from './channels.js';
 
@@ -52,10 +53,11 @@ const voiceAvatarChannelSchema = z.object({
   agent: voiceChannelAgentSchema.optional(),
   renderer: z.enum(VOICE_AVATAR_RENDERERS).optional(),
   rig: z.object({
-    mediaKey: z.string().refine(isRigMediaKey, 'Select a local GLB model'),
+    mediaKey: z.string().refine(isRigMediaKey, 'Select a local GLB model').optional(),
+    humanoidAvatarId: z.string().refine(isHumanoidAvatarId, 'Select a saved humanoid avatar').optional(),
     sourceAvatar: mediaFilenameSchema.nullable(),
     camera: z.object({ height: z.number().positive().finite(), target: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]) }).strict().optional(),
-  }).strict().nullable().optional(),
+  }).strict().refine((rig) => Boolean(rig.mediaKey) !== Boolean(rig.humanoidAvatarId), 'Select exactly one rig model').nullable().optional(),
 }).strict();
 
 export const voiceAvatarChannelsSchema = z.object({

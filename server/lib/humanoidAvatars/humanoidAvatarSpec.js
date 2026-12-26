@@ -7,6 +7,7 @@
  */
 
 export const AVATAR_SPEC_VERSION = 1;
+export const isHumanoidAvatarId = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id);
 
 export const AVATAR_STYLES = Object.freeze(['realistic', 'stylized']);
 export const AVATAR_PRESENTATIONS = Object.freeze(['neutral', 'feminine', 'masculine']);
