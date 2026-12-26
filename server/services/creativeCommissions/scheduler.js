@@ -386,7 +386,7 @@ async function fireCommission(commission, trigger) {
     if (!abilityAdapter) return skip('unknown-ability');
 
     const { stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
-    const providerProblem = await stageProviderProblem('plan', { commissionId });
+    const providerProblem = await stageProviderProblem('plan', { commissionId, directive: { constraints: { targetAbility: commission.targetAbility } } });
     if (providerProblem) return skipBecause(providerProblem);
 
     const tasteResult = await resolveMusicTasteRecipe(commission);
@@ -404,13 +404,8 @@ async function fireCommission(commission, trigger) {
       if (startedTasteRecipe) startedMusicGeneration = engineResult.selection;
     }
 
-    // NOTE: we deliberately do NOT pre-charge the cos budget here. The planner
-    // spawns as a normal CoS agent (a `cd-` task) and is accounted by
-    // `completeAgent` → `recordDomainUsage('cos', { actions: 1 })` on completion,
-    // so a pre-charge would double-count. A hard concurrency/budget admission for
-    // the planner (routing it through dequeueNextTask instead of the direct
-    // task:ready emit shared with the CD directive flow) is the deeper CoS-queue
-    // gap tracked on #2657.
+    // Structured visual planners charge their model call directly; other planners
+    // are accounted by completeAgent. Never pre-charge either one here.
     const [
       { createProject }, { advanceAfterPlanStepSettled }, { defaultVideoModelId },
       { composeCommissionStyleSpec, missingLookNote, resolveCommissionStyleSource },

@@ -62,8 +62,8 @@ export async function setTreatment(id, treatmentInput) {
   return project;
 }
 
-export async function setPlan(id, planInput) {
-  const { project } = await withLockedProject(id, (current) => ({ project: logic.applyPlan(current, planInput) }));
+export async function setPlan(id, planInput, options) {
+  const { project } = await withLockedProject(id, (current) => ({ project: logic.applyPlan(current, planInput, options) }));
   return project;
 }
 

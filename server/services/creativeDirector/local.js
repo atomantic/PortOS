@@ -207,10 +207,10 @@ export async function setTreatment(id, treatmentInput) {
   return next;
 }
 
-export async function setPlan(id, planInput) {
+export async function setPlan(id, planInput, options) {
   const { assertVideoSourcesAvailable } = await import('./videoSources.js');
   await assertVideoSourcesAvailable(await getProject(id));
-  const next = await (await selectBackend()).setPlan(id, planInput);
+  const next = await (await selectBackend()).setPlan(id, planInput, options);
   emitRecordUpdated('creativeDirectorProject', id);
   return next;
 }

@@ -26,7 +26,8 @@
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { getProject, updateProject, updatePlanStep, recordRun, updateRun } from './local.js';
-import { enqueuePlanTask } from './agentBridge.js';
+import { enqueuePlanTask, getStageAssignment, plannedVideoPin } from './agentBridge.js';
+import { isStructuredVisualCommission } from '../../lib/creative/creativeCommissionSpec.js';
 import { cancelJob, listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 // Import the modules that DECLARE these, not the `seriesAutopilot.js` barrel that
 // forwards them (#5920): a barrel re-entry from outside the package pulls the whole
@@ -343,6 +344,23 @@ async function dispatchPlanner(projectId) {
   await updateProject(projectId, { status: 'planning' })
     .catch((e) => { inflightPlanner.delete(projectId); throw e; });
   const fresh = await getProject(projectId);
+  if (isStructuredVisualCommission(fresh)) {
+    // Keep the dispatch guard until the asynchronous data-only call settles.
+    // The schedule/Run Now request is not held open by model inference.
+    void (async () => {
+      const { runStructuredVisualPlanner } = await import('./structuredVisualPlanner.js');
+      const [assignment, pin] = await Promise.all([getStageAssignment('plan', fresh), fresh.directive.constraints.targetAbility === 'video' ? plannedVideoPin(fresh) : null]);
+      return runStructuredVisualPlanner(fresh, assignment, { videoBackend: pin?.mode, videoModelId: pin?.modelId });
+    })().catch(async error => {
+      const current = await getProject(projectId).catch(() => null);
+      if (current?.status === 'planning' && current.updatedAt === fresh.updatedAt) await pausePlanWithResidual(projectId, error.message);
+      return false;
+    }).then(async applied => {
+      inflightPlanner.delete(projectId);
+      if (applied || (await getProject(projectId).catch(() => null))?.status === 'planning') await advanceAfterPlanStepSettled(projectId);
+    }).catch(error => logFailureWithStack(`❌ CD visual plan ${projectId} failed`, error));
+    return;
+  }
   await enqueuePlanTask(fresh).finally(() => inflightPlanner.delete(projectId));
 }
 
