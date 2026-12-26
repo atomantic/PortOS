@@ -12,6 +12,7 @@ import {
 } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonCard, SkeletonRegion, SkeletonRows } from '../../ui/Skeleton';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useListResource from '../../../hooks/useListResource';
@@ -80,7 +81,11 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
         Learn new facts from your own cards. Each card comes back after 1, 3, 7, 30 and 90 days while you keep recalling it, and the next day when you miss it.
       </p>
 
-      {state === 'loading' && <p className="text-sm text-port-text-muted">Loading decks...</p>}
+      {state === 'loading' && (
+        <SkeletonRegion label="Loading Learn decks" className="space-y-2">
+          <SkeletonRows rows={3} columnWidthClasses={['flex-1', 'w-16']} />
+        </SkeletonRegion>
+      )}
       {state === 'error' && <ListLoadError what="Learn decks" error={error} onRetry={retry} />}
       {state === 'ready' && decks.length === 0 && (
         <p className="text-sm text-port-text-muted">
@@ -262,7 +267,12 @@ function LearnDeck({ deckId, onExit, onPractice }) {
         <Header title={error?.status === 404 ? 'Deck not found' : 'Learn'} onBack={onExit} />
         {error?.status === 404 && <p role="status" className="text-sm text-port-text-muted">This deck may have been deleted.</p>}
         {error && error.status !== 404 && <ListLoadError what="this deck" error={error} onRetry={load} />}
-        {!error && <p className="text-sm text-port-text-muted">Loading deck...</p>}
+        {!error && (
+          <SkeletonRegion label="Loading Learn deck" className="space-y-3">
+            <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-1/3']} />
+            <SkeletonRows rows={4} columnWidthClasses={['flex-1', 'w-20']} />
+          </SkeletonRegion>
+        )}
       </div>
     );
   }

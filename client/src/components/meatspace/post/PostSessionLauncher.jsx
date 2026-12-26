@@ -3,6 +3,7 @@ import { Link } from '../../../lib/router/index.js';
 import { AlertTriangle, ArrowRight, GraduationCap, Play, Target, Trash2 } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import toast from '../../ui/Toast';
 import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES } from './constants';
 import useMounted from '../../../hooks/useMounted.js';
@@ -36,7 +37,11 @@ function AutoStartRecommendation({ action, onConsumed, onNavigate }) {
     else action?.onClick?.();
   }, [action, onConsumed, onNavigate]);
 
-  return <div className="text-center text-gray-400 py-12">Starting your next lesson...</div>;
+  return (
+    <SkeletonRegion label="Starting your next lesson" className="max-w-2xl mx-auto space-y-4 py-6">
+      <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-1/2']} />
+    </SkeletonRegion>
+  );
 }
 
 function AutoStartBenchmark({ onConsumed, onStart }) {
@@ -151,7 +156,12 @@ export default function PostSessionLauncher({
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
-    return <div className="text-gray-500">Loading configuration...</div>;
+    return (
+      <SkeletonRegion label="Loading POST configuration" className="space-y-4">
+        <SkeletonCard titleWidthClass="w-1/3" lineWidths={['w-2/3', 'w-1/2']} />
+        <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-2/5']} />
+      </SkeletonRegion>
+    );
   }
 
   const today = todayKeyInTimezone(timezone);
