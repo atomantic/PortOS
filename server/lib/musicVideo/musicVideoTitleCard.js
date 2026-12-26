@@ -69,11 +69,12 @@ export const TITLE_CARD_SLIDES = Object.freeze(['none', 'left', 'right']);
 export const TITLE_CARD_MTV_COLORS = Object.freeze({ title: '#f5d33a', accent: '#1fc2e5' });
 export const TITLE_CARD_LIMITS = Object.freeze({
   textMax: 120, yearMax: 20, startMax: 600, windowMin: 0.5, fadeMax: 3, sizeMin: 50, sizeMax: 200, outroMax: 3600,
-  slideSecMin: 0.1, slideSecMax: 3, slidePctMin: 1, slidePctMax: 100,
+  slideSecMin: 0.1, slideSecMax: 3, slidePctMin: 1, slidePctMax: 100, marginPctMax: 40,
 });
 export const TITLE_CARD_DEFAULTS = Object.freeze({
   enabled: true, title: '', artist: '', year: '', extra: '', quoteTitle: true, romanYear: false,
   startSec: 2, endSec: 8, fadeSec: 0.8, fadeOutSec: 0.8, position: 'lower-left', font: 'display', size: 100, color: '#f3ead7',
+  marginXPct: null, marginYPct: null,
   style: 'outline', titleColor: '', accentColor: '',
   outro: false, outroStartSec: null, outroEndSec: null,
   slideIn: 'none', slideSec: 0.8, slidePct: 12, steady: true,
@@ -107,6 +108,8 @@ export function normalizeTitleCard(input) {
     : null;
   const fadeSec = round3(clampNum(input.fadeSec, 0, L.fadeMax, D.fadeSec));
   const style = TITLE_CARD_STYLES.includes(input.style) ? input.style : D.style;
+  // A null margin keeps the original aspect-aware title-safe inset. Zero is intentional.
+  const margin = (value) => Number.isFinite(value) ? round3(clampNum(value, 0, L.marginPctMax, 0)) : null;
   return {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : D.enabled,
     title: cleanText(input.title, L.textMax),
@@ -120,6 +123,8 @@ export function normalizeTitleCard(input) {
     fadeSec,
     fadeOutSec: round3(clampNum(input.fadeOutSec, 0, L.fadeMax, fadeSec)),
     position: TITLE_CARD_POSITIONS.includes(input.position) ? input.position : D.position,
+    marginXPct: margin(input.marginXPct),
+    marginYPct: margin(input.marginYPct),
     font: TITLE_CARD_FONTS.includes(input.font) ? input.font : D.font,
     size: Math.round(clampNum(input.size, L.sizeMin, L.sizeMax, D.size)),
     color: hexOr(input.color, D.color),
@@ -306,8 +311,10 @@ function titleCardLayout(card, { width, height, measure }) {
   if (!rows.length) return [];
   const unit = Math.min(width, height) / 1080;
   const scale = (Number(card.size) || 100) / 100;
-  const insetX = Math.max(72 * unit, width * 0.06);
-  const insetY = Math.max(72 * unit, height * 0.07);
+  const customX = Number.isFinite(card.marginXPct);
+  const customY = Number.isFinite(card.marginYPct);
+  const insetX = customX ? width * card.marginXPct / 100 : Math.max(72 * unit, width * 0.06);
+  const insetY = customY ? height * card.marginYPct / 100 : Math.max(72 * unit, height * 0.07);
   const position = card.position || 'lower-left';
   const centered = position.endsWith('center');
   const portrait = height > width;
@@ -316,21 +323,27 @@ function titleCardLayout(card, { width, height, measure }) {
   const padX = mtv ? 26 * unit * scale : 0;
   const padY = mtv ? 16 * unit * scale : 0;
   const bar = mtv ? 9 * unit * scale : 0;
-  const maxW = (centered || portrait ? width - 2 * insetX : width * 0.62) - 2 * padX - bar;
+  const cornerW = customX ? Math.min(width * 0.62, width - 2 * insetX) : width * 0.62;
+  const maxW = (centered || portrait ? width - 2 * insetX : cornerW) - 2 * padX - bar;
   const weightOf = (row) => (row.role === 'meta' ? metaWeight : titleWeight);
   const fontOf = (row, px) => `${weightOf(row)} ${Math.floor(px * 100) / 100}px ${family}`;
   const baseOf = (row) => base[row.role] * unit * scale;
   const widest = Math.max(...rows.map((row) => measure(row.text, fontOf(row, baseOf(row)))));
-  const fit = widest > maxW && widest > 0 ? maxW / widest : 1;
-  const sized = rows.map((row) => ({ ...row, px: baseOf(row) * fit }));
+  const widthFit = widest > maxW && widest > 0 ? maxW / widest : 1;
   const lineH = (row) => row.px * (row.role === 'meta' ? 1.3 : 1.18);
+  // Large custom vertical margins can leave less room than the requested font size.
+  const centeredY = position === 'center' || position.startsWith('middle');
+  const baseH = rows.reduce((sum, row) => sum + lineH({ ...row, px: baseOf(row) }), 0);
+  const heightFit = customY && !centeredY ? (height - 2 * insetY - 2 * padY) / baseH : 1;
+  const fit = Math.min(1, widthFit, heightFit);
+  const sized = rows.map((row) => ({ ...row, px: baseOf(row) * fit }));
   const blockH = sized.reduce((sum, row) => sum + lineH(row), 0);
   let top;
-  if (position === 'center' || position.startsWith('middle')) top = (height - blockH) / 2;
+  if (centeredY) top = (height - blockH) / 2;
   else if (position.startsWith('upper')) top = insetY + padY;
   else top = height - insetY - padY - blockH;
   const align = centered ? 'center' : position.endsWith('right') ? 'right' : 'left';
-  const x = align === 'left' ? insetX + bar + padX : align === 'right' ? width - insetX - padX : width / 2;
+  const x = align === 'left' ? insetX + bar + padX : align === 'right' ? width - insetX - padX - (customX ? bar : 0) : width / 2;
   const out = [];
   let y = top;
   for (const row of sized) {

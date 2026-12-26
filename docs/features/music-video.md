@@ -199,6 +199,12 @@ shadow-casting lights or raise the pool in the film's setup.
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film
 look and the opening title card. An explicit Clean look overrides inheritance.
+The opening title card's **Horizontal margin (%)** and **Vertical margin (%)**
+measure the inset from the selected frame edges, independent of output
+resolution. Clear either field to use its original automatic title-safe inset.
+Centered titles use the horizontal margin as a width constraint; a fully
+centered title stays vertically centered. Opening and closing showings share
+the same settings.
 Use one camera per era: a camera's **Picture style** replaces the project style in its
 shots' frame and clip prompts (shown as the "Camera style" chip), and its film look
 grades them. Style is for the picture, film look for the grade. Changing a camera's
