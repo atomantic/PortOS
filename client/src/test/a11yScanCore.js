@@ -62,8 +62,8 @@ export const CLIENT_ROOT = join(import.meta.dirname, '..', '..');
 // composer's file-input ref, exactly the hole a `.jsx`-only scan leaves open).
 // Memoized: each call shells out to `git ls-files`, and the rules below ask for
 // the list a dozen times over.
-export let trackedJsxCache = null;
-export let trackedSourceCache = null;
+let trackedJsxCache = null;
+let trackedSourceCache = null;
 export const trackedJsxFiles = () => (trackedJsxCache ??= trackedJsx(CLIENT_ROOT));
 export const trackedSourceFiles = () => (trackedSourceCache ??= trackedSources(CLIENT_ROOT));
 export const trackedSourceSet = (() => {
@@ -104,7 +104,7 @@ export function maskedSourceOf(file) {
 // a second index. One string per file per run makes both keys deterministic.
 // Deliberately NOT virtual-source-aware, unlike `maskedSourceOf`: these rules
 // only ever walk `trackedJsxFiles()`, which no stand-in path appears in.
-export const rawSourceByFile = new Map();
+const rawSourceByFile = new Map();
 
 export function rawSourceOf(file) {
   let raw = rawSourceByFile.get(file);
@@ -138,22 +138,22 @@ export function openingTagAt(src, index) {
 // Reading names literally also means no element name is ever spliced into a
 // pattern, so a `$` in one can no longer compile to an anchor that matches
 // nothing and silently hides the controls that wrapper names.
-export const TAG_NAME_PATTERN = '[A-Za-z][\\w$.-]*';
+const TAG_NAME_PATTERN = '[A-Za-z][\\w$.-]*';
 // The two case-specific readers derive from the one spelling above instead of
 // drifting into their own almost-the-same character classes.
-export const COMPONENT_TAG_NAME_PATTERN = TAG_NAME_PATTERN.replace('A-Za-z', 'A-Z');
-export const HOST_TAG_NAME_PATTERN = TAG_NAME_PATTERN.replace('A-Za-z', 'a-z');
+const COMPONENT_TAG_NAME_PATTERN = TAG_NAME_PATTERN.replace('A-Za-z', 'A-Z');
+const HOST_TAG_NAME_PATTERN = TAG_NAME_PATTERN.replace('A-Za-z', 'a-z');
 export const COMPONENT_TAG_NAME = new RegExp(`^${COMPONENT_TAG_NAME_PATTERN}$`);
-export const HOST_TAG_NAME = new RegExp(`^${HOST_TAG_NAME_PATTERN}$`);
+const HOST_TAG_NAME = new RegExp(`^${HOST_TAG_NAME_PATTERN}$`);
 
 // The element name starting at `from` (the index just past `<` or `</`), or
 // null. Sticky rather than `src.slice(from).match(…)`: every caller runs this
 // per tag over whole files, and the slice allocates a copy of the rest of the
 // file each time. Safe to hoist despite the mutable `lastIndex` — nothing is
 // called between the assignment and the `exec`, so no walk can interleave.
-export const TAG_NAME_AT = new RegExp(TAG_NAME_PATTERN, 'y');
+const TAG_NAME_AT = new RegExp(TAG_NAME_PATTERN, 'y');
 
-export function tagNameAt(src, from) {
+function tagNameAt(src, from) {
   TAG_NAME_AT.lastIndex = from;
   return TAG_NAME_AT.exec(src)?.[0] ?? null;
 }
@@ -186,7 +186,7 @@ export function tagNameAt(src, from) {
  * other. A JSX-text slice is not code, even when its characters equal another
  * slice that a caller reads as code.
  */
-export const tagIndexBySource = new Map();
+const tagIndexBySource = new Map();
 
 export function tagIndexOf(src, { startMode = 'code' } = {}) {
   const indexesByStartMode = tagIndexBySource.get(src);
@@ -296,7 +296,7 @@ export const lineOf = (src, index) => src.slice(0, index).split('\n').length;
 // "what token precedes this one" when no comment sits between them. Inside the
 // scanner that distinction matters, so it tracks the previous TOKEN forward and
 // uses this only to seed the walk; the one caller left needs the character.
-export const previousSignificant = (src, from, floor) => {
+const previousSignificant = (src, from, floor) => {
   let i = from - 1;
   while (i > floor && /\s/.test(src[i])) i--;
   return i;
@@ -347,7 +347,7 @@ export function commentEnd(src, from) {
 // is the single most common shape in this tree, and reading its `/` as division
 // puts the literal's own characters back into the JavaScript walk.
 export const REGEX_PRECEDERS = '=([{,;:!&|?>';
-export const REGEX_KEYWORDS = /(?:^|[^\w$])(?:return|throw|typeof|instanceof|case|default|in|of|new|delete|void|yield|await|do|else)$/;
+const REGEX_KEYWORDS = /(?:^|[^\w$])(?:return|throw|typeof|instanceof|case|default|in|of|new|delete|void|yield|await|do|else)$/;
 
 // Index of the `/` closing the regex literal opening at `src[from]`, or -1 when
 // that `/` is division. A regex body may hold any of `{ } ' " \` < >` — and a
@@ -410,7 +410,7 @@ export function balancedCallAt(src, openIndex) {
 // A `<` opens a JSX tag, rather than being a less-than, when a name, `/`, or
 // `>` follows it. That is the whole test inside an element's text, where a
 // comparison cannot appear.
-export const opensJsxTagInText = (src, index) => src[index] === '<'
+const opensJsxTagInText = (src, index) => src[index] === '<'
   && (src[index + 1] === '/' || /[A-Za-z>]/.test(src[index + 1] || ''));
 
 // In JavaScript the same `<` also has to sit where an expression may start.
@@ -643,7 +643,7 @@ export function tagEndAt(s, idx) {
   return boundary ? boundary.end - 1 : -1;
 }
 
-export const stripJsxComments = (s) => s.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '');
+const stripJsxComments = (s) => s.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '');
 
 // A button body counts as icon-only when it is a SOLE top-level JSX child: a
 // single self-closing capitalized component, or a `{...}` expression whose
@@ -701,14 +701,14 @@ export const topLevelOperatorIn = (inner, char, from) => {
   return -1;
 };
 
-export const isSelfClosingIconNode = (node) => (
+const isSelfClosingIconNode = (node) => (
   node?.kind === 'element'
   && node.selfClosing
   && node.name !== null
   && COMPONENT_TAG_NAME.test(node.name)
 );
 
-export function matchTernaryIcons(inner) {
+function matchTernaryIcons(inner) {
   const qIdx = topLevelOperatorIn(inner, '?', 0);
   if (qIdx === -1) return false;
   const cIdx = topLevelOperatorIn(inner, ':', qIdx + 1);
@@ -718,7 +718,7 @@ export function matchTernaryIcons(inner) {
   return isSelfClosingIconNode(soleTopLevelNode(a)) && isSelfClosingIconNode(soleTopLevelNode(b));
 }
 
-export function lastTopLevelAndIn(inner) {
+function lastTopLevelAndIn(inner) {
   let from = 0;
   let result = -1;
   while (from < inner.length) {
@@ -739,7 +739,7 @@ export function lastTopLevelAndIn(inner) {
 // icon-only, but a walker that stops at the wrapper's opening tag reads its
 // children as "more than one top-level node" and skips the button entirely.
 // Recurse through lowercase host elements that carry no text of their own.
-export function unwrapPresentational(rawBody, depth = 0) {
+function unwrapPresentational(rawBody, depth = 0) {
   if (depth > 4) return rawBody;
   const s = stripJsxComments(rawBody).trim();
   const name = tagNameAt(s, 1);

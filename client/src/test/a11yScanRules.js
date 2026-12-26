@@ -6,7 +6,7 @@ import { isNamedByWrapper, hasAccessibleControlName, controlSourceAnchor } from 
 //   * ArtistPicker / AuthorPicker forward an `id` prop to their <select>; call sites render them inside a FormField whose <label htmlFor> names it.
 //   * AutoSizeTextarea / ProseEditor spread `{...rest}` onto their <textarea>, so the caller supplies the name; hardcoding one would mask a caller that passes none.
 // Empty the list by teaching the scan to follow `id`/`{...rest}`, not by inventing names. A new unnamed control is named, not listed.
-export const PREEXISTING_SELECT_TEXTAREA_NAME_ALLOWLIST = new Set([
+const PREEXISTING_SELECT_TEXTAREA_NAME_ALLOWLIST = new Set([
   "src/components/music/ArtistPicker.jsx|select|id=id|value=value || ''",
   "src/components/pipeline/AuthorPicker.jsx|select|id=id|value=value || ''",
   "src/components/ui/AutoSizeTextarea.jsx|textarea|value=value|ref=ref",
@@ -15,12 +15,12 @@ export const PREEXISTING_SELECT_TEXTAREA_NAME_ALLOWLIST = new Set([
 
 // --- keyboard activation on non-interactive elements ---
 // A `<div onClick>` takes no focus and ignores Enter/Space; `lib/a11yKeyboard.js`'s `clickableProps(handler)` (role + tabIndex + Enter/Space `onKeyDown`) is the repair.
-export const CLICKABLE_HOST_TAGS = ['div', 'span', 'li', 'tr', 'td', 'section', 'article'];
+const CLICKABLE_HOST_TAGS = ['div', 'span', 'li', 'tr', 'td', 'section', 'article'];
 
 // An `onClick` whose whole body is `e.stopPropagation()` is a propagation shim (e.g. a drag handle inside a clickable row), not an
 // activation target; a role plus tab stop would add a dead stop.
-export const PROPAGATION_SHIM_HANDLER = /^\(?\s*\w*\s*\)?\s*=>\s*\{?\s*\w+\s*\.\s*stopPropagation\(\)\s*;?\s*\}?$/;
-export const BARE_IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const PROPAGATION_SHIM_HANDLER = /^\(?\s*\w*\s*\)?\s*=>\s*\{?\s*\w+\s*\.\s*stopPropagation\(\)\s*;?\s*\}?$/;
+const BARE_IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 // Roles whose keyboard contract does NOT live on the element, so a tab stop would be the defect:
 //   - `presentation`/`none` (dismiss scrims under Modal/Drawer/palette; Esc on the owner is the keyboard route).
@@ -28,7 +28,7 @@ export const BARE_IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 //   - `dialog`/`alertdialog` on a click-to-dismiss surface (media/MediaLightbox), closed with Esc.
 // Only roles the tree renders: seeding `tab`/`menuitem`/... early would exempt a `<div role="tab" onClick>` with no focus-managing parent.
 // `button` and `link` are excluded permanently; they promise activation ON the element.
-export const SELF_MANAGED_CLICK_ROLES = new Set([
+const SELF_MANAGED_CLICK_ROLES = new Set([
   'presentation', 'none', 'dialog', 'alertdialog', 'option',
 ]);
 
@@ -59,7 +59,7 @@ export function tagAttributes(tag) {
 }
 
 // The shim inline, or hoisted to a named arrow in the same file. Resolved by name across the file, so a name declared more than once resolves to nothing and the element is reported.
-export function isPropagationShim(src, handler) {
+function isPropagationShim(src, handler) {
   if (PROPAGATION_SHIM_HANDLER.test(handler)) return true;
   if (!BARE_IDENTIFIER.test(handler)) return false;
   const declarations = [...src.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${handler}\\s*=\\s*([^;\\n]+)`, 'g'))];
@@ -101,14 +101,14 @@ export function* unreachableClickTargets(src) {
 // Host elements that carry the failure text; links/buttons are reached by tabbing and components own their semantics.
 export const ERROR_TEXT_HOST_TAGS = new Set(['div', 'p', 'span', 'section', 'article']);
 // Block-level host containers that carry error-toned banners/validation text even when the guard doesn't name `err`.
-export const ERROR_TONED_CONTAINER_TAGS = new Set(['div', 'p', 'section', 'article']);
-export const ERROR_TONE_CLASS = /\b(?:border|bg|text)-port-error\b/;
+const ERROR_TONED_CONTAINER_TAGS = new Set(['div', 'p', 'section', 'article']);
+const ERROR_TONE_CLASS = /\b(?:border|bg|text)-port-error\b/;
 
 // role="alert"/"status" carry implicit live semantics; aria-live is the
 // explicit spelling. Any of the three (including dynamic role ternaries such as
 // `role={ok ? 'status' : 'alert'}`) satisfies the rule.
-export const LIVE_REGION_ATTRIBUTE = /(?:^|\s)(?:aria-live\s*=|role\s*=\s*(?:["'{]\s*)?["']?(?:alert|status|log|progressbar)\b)/;
-export const hasLiveRegion = (tag) => {
+const LIVE_REGION_ATTRIBUTE = /(?:^|\s)(?:aria-live\s*=|role\s*=\s*(?:["'{]\s*)?["']?(?:alert|status|log|progressbar)\b)/;
+const hasLiveRegion = (tag) => {
   if (LIVE_REGION_ATTRIBUTE.test(tag)) return true;
   const roleAttr = attributeValue(tag, 'role');
   return roleAttr !== null && /['"](?:alert|status|log|progressbar)['"]/.test(roleAttr);
@@ -130,7 +130,7 @@ export const guardExpressionBefore = (src, index) => {
 };
 
 // The last path segment names the value (`status.error`), so `preferredTone` nested in a live section isn't matched by substring.
-export const ERROR_NAMED_SEGMENT = /(?:error|^errs?$)/i;
+const ERROR_NAMED_SEGMENT = /(?:error|^errs?$)/i;
 export const guardsOnError = (expression) => {
   // `{a && b && <div>}` guards on the LAST operand, `{c ? x : y && <div>}` on the last ternary arm. `?(?!\.)` keeps the peel from eating optional chaining.
   const operand = expression.split('&&').pop().split(/\?(?!\.)|:/).pop().trim();
@@ -153,7 +153,7 @@ export const guardsOnError = (expression) => {
 };
 
 // Shared UI primitives that own their own live region role.
-export const LIVE_REGION_COMPONENTS = new Set([
+const LIVE_REGION_COMPONENTS = new Set([
   'Banner',
   'InlineStatus',
   'BrailleSpinner',
@@ -162,16 +162,16 @@ export const LIVE_REGION_COMPONENTS = new Set([
 ]);
 
 // A live region already covers the element (an ancestor, or one it renders); otherwise the text is silent.
-export const announcesTag = (node) => Boolean(node.tag && (hasLiveRegion(node.tag) || LIVE_REGION_COMPONENTS.has(node.name)));
+const announcesTag = (node) => Boolean(node.tag && (hasLiveRegion(node.tag) || LIVE_REGION_COMPONENTS.has(node.name)));
 
-export const isCoveredByLiveRegion = (node, nodes) => {
+const isCoveredByLiveRegion = (node, nodes) => {
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (announcesTag(parent)) return true;
   }
   return nodes.some((other) => announcesTag(other) && isDescendantOf(other, node));
 };
 
-export const isDescendantOf = (node, ancestor) => {
+const isDescendantOf = (node, ancestor) => {
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (parent === ancestor) return true;
   }
@@ -207,7 +207,7 @@ export const JUSTIFIED_SILENT_ERROR_RENDERS = new Map([
 ]);
 
 // Cheap prechecks before the walk: a file that never writes `&& <div` cannot hold the shape, and lexing costs a full pass.
-export const MAY_GUARD_ERROR_RENDER = /&&\s*\(?\s*<(?:div|p|span|section|article)[\s>/]/;
+const MAY_GUARD_ERROR_RENDER = /&&\s*\(?\s*<(?:div|p|span|section|article)[\s>/]/;
 
 export function* silentErrorRenders(src, file) {
   if (!MAY_GUARD_ERROR_RENDER.test(src) || !/err/i.test(src)) return;
@@ -232,7 +232,7 @@ export function* silentErrorRenders(src, file) {
 // (e.g. <InlineStatus> or role="status") so screen readers announce loading transitions (WCAG 4.1.3).
 
 // Interactive controls whose own label/disabled state already owns busy feedback.
-export const LOADER_CONTROL_ANCESTORS = new Set([
+const LOADER_CONTROL_ANCESTORS = new Set([
   'button', 'a', 'Button', 'Link', 'NavLink', 'FilePickerButton',
 ]);
 
@@ -313,7 +313,7 @@ export function* chattyLiveRegions(src) {
 
 
 // Every rule asks the same question of every tracked file, so they share one scan per tag (two copies re-lex ~11MB and could drift on "unnamed").
-export const unnamedAnchorsByTag = new Map();
+const unnamedAnchorsByTag = new Map();
 export const unnamedControlAnchors = (tagName) => {
   const cached = unnamedAnchorsByTag.get(tagName);
   if (cached) return cached;
@@ -343,7 +343,7 @@ export const CONTROL_NAME_RULES = [
 ];
 
 // Fixtures are scanned as if they lived here so relative imports like `../ui/FormField` resolve against real components; only the directory matters.
-export const FIXTURE_HOST = 'src/components/settings/FixtureHost.jsx';
+const FIXTURE_HOST = 'src/components/settings/FixtureHost.jsx';
 // Reads the control off the same tag index as the real scan, so a fixture asks the recognizer what a tracked file would.
 export const isNamed = (src, tagName = 'input', file = FIXTURE_HOST) => {
   const [node] = forEachOpeningTag(src, tagName);

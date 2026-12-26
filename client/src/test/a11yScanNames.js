@@ -90,7 +90,7 @@ export function maskComments(src, { startMode = 'code' } = {}) {
 // The tag index reports source indexes, so preserving that coordinate system
 // lets several consumers share one structural read without compensating for
 // prior replacements.
-export function blankSourceSpans(src, spans) {
+function blankSourceSpans(src, spans) {
   if (spans.length === 0) return src;
   const chars = src.split('');
   for (const { start, end } of spans) {
@@ -228,9 +228,9 @@ export function hasUsableNativeInputName(tag) {
 // why a class carrying `sr-only` is never flagged even if it also carries a
 // bare `hidden` token (`sr-only sm:hidden`, the complementary half of the
 // same idiom).
-export const RESPONSIVE_HIDDEN_DISPLAY_VARIANT = /^@?[\w.-]+:(?:inline-flex|inline|flex|block)$/;
+const RESPONSIVE_HIDDEN_DISPLAY_VARIANT = /^@?[\w.-]+:(?:inline-flex|inline|flex|block)$/;
 
-export function isResponsiveHiddenLabelWrapper(tag) {
+function isResponsiveHiddenLabelWrapper(tag) {
   const cls = normalizedAttributeValue(attributeValue(tag, 'className')) ?? '';
   const classes = cls.split(/\s+/).filter(Boolean);
   if (!classes.includes('hidden') || classes.includes('sr-only')) return false;
@@ -240,7 +240,7 @@ export function isResponsiveHiddenLabelWrapper(tag) {
 // Same shape as `stripHiddenElementContent` (blank the whole element — both
 // tags and its body) but keyed on the responsive-hidden-label class pattern
 // instead of `hidden`/`aria-hidden` attributes.
-export function stripResponsiveHiddenLabelContent(body) {
+function stripResponsiveHiddenLabelContent(body) {
   const spans = [];
   for (const node of forEachOpeningTag(body, undefined, { startMode: 'jsx-text' })) {
     if (!isResponsiveHiddenLabelWrapper(node.tag)) continue;
@@ -256,7 +256,7 @@ export function stripResponsiveHiddenLabelContent(body) {
 // a name that survives at every width?), once over the untouched body (is
 // there a name here at all, so a genuinely empty/icon-only control is left to
 // the rule that already owns it?).
-export function bodyHasUsableText(body) {
+function bodyHasUsableText(body) {
   if (!body) return false;
   const staticText = body.replace(/\{[^{}]*\}/g, ' ').trim();
   if (staticText) return true;
@@ -301,7 +301,7 @@ export function isResponsiveHiddenOnlyLabelControl(src, node) {
 // list (Children.map flattens an array and clones only its FIRST element, so
 // crediting every control in a `.map()` would exempt the ones that stay
 // unnamed).
-export function isEnclosedInListCall(src, start, index) {
+function isEnclosedInListCall(src, start, index) {
   // Only a call that STILL encloses the control disqualifies it — a `.map()`
   // in the ternary's other branch has already closed by then, so testing for
   // the text anywhere before the control would reject the whole shape.
@@ -313,7 +313,7 @@ export function isEnclosedInListCall(src, start, index) {
   return false;
 }
 
-export function isDirectElementInExpression(src, start, node) {
+function isDirectElementInExpression(src, start, node) {
   if (isEnclosedInListCall(src, start, node.index)) return false;
   // A tag opened after the expression began is a real ancestor of this node,
   // so React sees the ancestor — not the control — as the expression result.
@@ -361,7 +361,7 @@ export function openWrapperInstancesAt(src, name, index) {
 // `openWrapperInstancesAt`. Its scanner-derived parent link is the proof that
 // the control is a child of this instance, rather than a tag a cursor happened
 // to cross after the wrapper had closed.
-export function isFirstDirectChild(src, wrapper, index) {
+function isFirstDirectChild(src, wrapper, index) {
   const nodesByIndex = new Map(tagIndexOf(src).map((node) => [node.index, node]));
   const node = nodesByIndex.get(index);
   if (!node || node.closing || node.parent !== wrapper) return false;
@@ -491,7 +491,7 @@ export function forEachLocalComponent(src, visit) {
 // `{ start, text }` rather than the bare slice: `enclosingParameterizedComponent`
 // has to decide whether a control's source index falls inside a component, and
 // the slice alone cannot answer that.
-export function blockBodyAt(src, from) {
+function blockBodyAt(src, from) {
   const bodyStart = src.indexOf('{', from);
   if (bodyStart === -1) return null;
   const bodyEnd = matchingBraceEnd(src, bodyStart);
@@ -501,7 +501,7 @@ export function blockBodyAt(src, from) {
 // `=>` is what separates a component from an ordinary parenthesized
 // initializer (`const RE = ('a' + 'b')`), which would otherwise register as a
 // component whose "body" is the next brace block in the file.
-export function arrowBodyAt(src, from) {
+function arrowBodyAt(src, from) {
   const arrow = /^\s*=>\s*/.exec(src.slice(from));
   if (!arrow) return null;
   const bodyStart = from + arrow[0].length;
@@ -515,7 +515,7 @@ export function arrowBodyAt(src, from) {
 
 // Every `<label>` element in a component body, as `{ tag, inner }`. A
 // self-closing `<label />` wraps nothing and carries no text, so it is skipped.
-export function* labelElements(body) {
+function* labelElements(body) {
   for (const { tag, contentStart, selfClosing } of forEachOpeningTag(body, 'label')) {
     if (selfClosing) continue;
     const close = body.indexOf('</label>', contentStart);
@@ -544,7 +544,7 @@ export function stripJsxTags(source) {
 // CALLER's child rather than an element the wrapper built for itself. Without
 // it, `cloneElement(internalControl, { id })` looks like the FormField shape
 // while the caller's control never receives the id at all.
-export function clonesChildrenParameter(body, cloneTarget, parameterNames) {
+function clonesChildrenParameter(body, cloneTarget, parameterNames) {
   const re = /Children\.map\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*\(?\s*([A-Za-z_$][\w$]*)/g;
   let match;
   while ((match = re.exec(body))) {
