@@ -1251,6 +1251,8 @@ def install_ltx25_encoder_override(shim_dir: Path) -> None:
 
     original = getattr(PromptEncoder, "_text_encoder_source", None)
     if original is None:
+        if not callable(getattr(PromptEncoder, "load", None)):
+            raise SystemExit("This LTX runtime has no supported conditioner loader; use the stock text encoder")
         from ltx25_native_text_encoder import install
         install(shim_dir)
         return

@@ -310,6 +310,7 @@ describe.skipIf(!pyBin)('generate_ltx2.py', () => {
     const output = runPython(`${importRunner}\n${[
       ...stubPromptEncoder('Gemma4LanguageModel'),
       'del PromptEncoder._text_encoder_source',
+      'PromptEncoder.load = lambda self: None',
       'native = types.ModuleType("ltx25_native_text_encoder")',
       'native.install = lambda path: print(str(path))',
       'sys.modules["ltx25_native_text_encoder"] = native',

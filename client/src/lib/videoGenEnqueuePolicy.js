@@ -66,7 +66,7 @@ const ENQUEUE_ROWS = [
     scope: 'local',
     active: (c) => c.a2vModeBlocked,
     reason: a2vBlockReason,
-    optionsHint: (c) => `${a2vBlockReason(c)}`,
+    optionsHint: (c) => a2vBlockReason(c),
   },
   {
     scope: 'local',
@@ -78,7 +78,7 @@ const ENQUEUE_ROWS = [
     scope: 'local',
     active: (c) => c.keyframesBlocked,
     reason: (c) => c.keyframesError,
-    optionsHint: (c) => `${c.keyframesError}`,
+    optionsHint: (c) => c.keyframesError,
   },
 ];
 
