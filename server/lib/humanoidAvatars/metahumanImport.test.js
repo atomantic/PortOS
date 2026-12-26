@@ -205,6 +205,32 @@ describe('metahumanImport', () => {
     expect(reimport.warnings.join(' ')).toMatch(/3 distinct/i);
   });
 
+  it.each(['Face_jawOpen', 'Face_jaw_drop'])('repairs a padded jaw from %s in place across repeated imports', (alias) => {
+    const old = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({
+      morphNames: ['unrecognized', 'mouthPressLeft', 'mouthPressRight', 'tongueOut'],
+    }));
+    const { doc, bin } = parseGlb(old.glb);
+    const mesh = doc.meshes[0];
+    mesh.extras.targetNames[0] = alias;
+    const jaw = mesh.extras.targetNames.indexOf('jaw_drop');
+    const source = mesh.primitives[0].targets[0];
+    expect(mesh.primitives[0].targets[jaw]).not.toEqual(source);
+    const fixed = normalizeMetaHumanGlb(serializeGlb(doc, bin));
+    expect(fixed.mappedMorphs.jaw_drop).toBe(alias);
+    for (const result of [fixed, normalizeMetaHumanGlb(fixed.glb)]) {
+      expect(result.voiceLipSyncReady).toBe(true);
+      const face = parseGlb(result.glb).doc.meshes[0];
+      expect(face.extras.targetNames).toEqual(mesh.extras.targetNames);
+      expect(face.primitives[0].targets[jaw]).toEqual(source);
+    }
+  });
+
+  it('preserves an authored canonical jaw when an alias is present', () => {
+    const result = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({ morphNames: ['Face_jawOpen', 'jaw_drop'] }));
+    expect(result.mappedMorphs.jaw_drop).toBe('jaw_drop');
+    expect(parseGlb(result.glb).doc.meshes[0].primitives[0].targets[1].POSITION).toBe(2);
+  });
+
   it('keeps independent speech shapes when the first material is stationary', () => {
     const first = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({
       morphNames: ['jawOpen', 'mouthPressLeft', 'mouthPressRight', 'tongueOut'],

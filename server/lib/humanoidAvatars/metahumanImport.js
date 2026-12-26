@@ -255,16 +255,14 @@ export function detectFaceMorphs(doc, sceneMeshes) {
     if (!targetNames.length) continue;
 
     const indexByNorm = new Map();
+    const prefixedByNorm = new Map();
     const formats = new Set();
     targetNames.forEach((name, idx) => {
       if (typeof name !== 'string' || !name.trim()) return;
       const control = MORPH_SUFFIX.exec(name.trim())?.[1] ?? name;
       const key = normalizeKey(control);
-      const direct = control === name;
-      const prior = indexByNorm.get(key);
-      if (key && (!prior || (direct && !prior.direct))) {
-        indexByNorm.set(key, { idx, name, direct });
-      }
+      const index = control === name ? indexByNorm : prefixedByNorm;
+      if (key && !index.has(key)) index.set(key, { idx, name });
       const kind = classifyMorphName(control);
       if (kind !== 'other') formats.add(kind);
     });
@@ -274,16 +272,15 @@ export function detectFaceMorphs(doc, sceneMeshes) {
     const speechSources = new Set();
     for (const openXrName of RIG_MOUTH_TARGETS) {
       const aliases = OPENXR_MORPH_ALIASES[openXrName] || [openXrName];
-      for (const alias of aliases) {
-        const hit = indexByNorm.get(normalizeKey(alias));
-        if (hit) {
-          const source = morphSourceKey(doc, mesh, hit.idx);
-          if (source === null) break;
-          if (SPEECH_MOUTH_TARGETS.includes(openXrName)) speechSources.add(source);
-          mappedMorphs[openXrName] = hit.name;
-          mappedIndices[openXrName] = hit.idx;
-          break;
-        }
+      const candidates = aliases.map(normalizeKey).flatMap(key => [indexByNorm.get(key), prefixedByNorm.get(key)]);
+      for (const hit of candidates) {
+        if (!hit) continue;
+        const source = morphSourceKey(doc, mesh, hit.idx);
+        if (source === null) continue;
+        if (SPEECH_MOUTH_TARGETS.includes(openXrName)) speechSources.add(source);
+        mappedMorphs[openXrName] = hit.name;
+        mappedIndices[openXrName] = hit.idx;
+        break;
       }
     }
 
@@ -495,8 +492,17 @@ export function normalizeMetaHumanGlb(inputBytes) {
         ? [...mesh.weights]
         : existingNames.map(() => 0);
 
-      for (const openXrName of missingOpenXr) {
+      for (const openXrName of RIG_MOUTH_TARGETS) {
         const srcIdx = faceInfo.mappedIndices[openXrName];
+        const existing = existingNames.indexOf(openXrName);
+        if (existing >= 0) {
+          // Older imports padded unrecognized prefixed controls. Reuse the
+          // exact slot so animation weights stay aligned on re-import.
+          if (Number.isInteger(srcIdx) && srcIdx !== existing && morphSourceKey(nextDoc, mesh, existing) === null) {
+            for (const prim of primitives) prim.targets[existing] = { ...prim.targets[srcIdx] };
+          }
+          continue;
+        }
         nextNames.push(openXrName);
         nextWeights.push(0);
 

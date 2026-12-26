@@ -13,12 +13,15 @@ const mockApi = vi.hoisted(() => ({
   deleteHumanoidAvatar: vi.fn(),
   getMpfb2Status: vi.fn(),
   installMpfb2: vi.fn(),
+  listCatalogIngredientsByIds: vi.fn(),
+  listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'cast-elena', name: 'Elena' }] })),
 }));
 
 vi.mock('../lib/webglSupport.js', async original => ({ ...(await original()), isWebGLAvailable: () => false }));
 vi.mock('../services/apiHumanoidAvatars.js', () => mockApi);
 vi.mock('../services/apiCatalog.js', () => ({
-  listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'cast-elena', name: 'Elena' }] })),
+  listCatalogIngredientsByIds: mockApi.listCatalogIngredientsByIds,
+  listCatalogIngredients: mockApi.listCatalogIngredients,
 }));
 vi.mock('../components/media/GlbViewer', () => ({
   default: ({ src }) => <div data-testid="mock-glb-viewer">{src}</div>,
@@ -292,6 +295,42 @@ describe('HumanoidAvatarEditor', () => {
     pending.resolve({ active: 0, channels: [patchAvatarChannel.mock.calls[0][1]] });
     expect(await screen.findByRole('button', { name: 'Save framing' })).toBeEnabled();
     expect(slider).toHaveValue('135');
+  });
+
+  it('searches the full character library when the Cast list fills a page', async () => {
+    const entry = { id: 'guest', name: 'Studio guest', type: 'character', payload: {} };
+    const items = Array.from({ length: 100 }, (_, i) => ({ id: i ? `cast-${i}` : 'cast-elena', name: `Cast ${i}`, type: 'character' }));
+    mockApi.listCatalogIngredients.mockResolvedValueOnce({ items }).mockResolvedValueOnce({ items: [entry] });
+    mockApi.listCatalogIngredientsByIds.mockResolvedValueOnce([entry]);
+    mountEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Search all Cast' }));
+    fireEvent.click(await screen.findByText('Studio guest'));
+    expect(mockApi.listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'character', limit: 50 }));
+    expect(await screen.findByRole('option', { name: 'Studio guest' })).toHaveValue('guest');
+    expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('guest');
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeEnabled();
+    expect(mockApi.attachHumanoidAvatarToCast).not.toHaveBeenCalled();
+  });
+
+  it('recovers a saved character outside the Cast page and refuses a missing link', async () => {
+    const older = { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, castIngredientId: 'older' } };
+    const missing = { ...SAMPLE_AVATAR, id: 'missing-target', spec: { ...SAMPLE_AVATAR.spec, castIngredientId: 'gone' } };
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [older, missing] });
+    mockApi.listCatalogIngredientsByIds.mockResolvedValueOnce([{ id: 'older', name: 'Archive guest', type: 'character' }])
+      .mockResolvedValueOnce([]);
+    mockApi.attachHumanoidAvatarToCast.mockResolvedValueOnce({ avatar: { ...older, castMediaKey: 'current-model' } });
+    mountEditor();
+    expect(await screen.findByRole('option', { name: 'Archive guest' })).toHaveValue('older');
+    expect(mockApi.listCatalogIngredientsByIds).toHaveBeenCalledWith(['older'], expect.objectContaining({ silent: true }));
+    expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('older');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
+    await screen.findByText('Attached');
+    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith(older.id, { castIngredientId: 'older' }, { silent: true });
+    fireEvent.change(screen.getByLabelText('Select avatar'), { target: { value: missing.id } });
+    await screen.findByRole('option', { name: 'Character unavailable' });
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Save details' })).toBeEnabled();
   });
 
   it('sends unsaved draft edits along with an agent instruction', async () => {

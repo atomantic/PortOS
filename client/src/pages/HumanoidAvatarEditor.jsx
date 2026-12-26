@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import useMounted from '../hooks/useMounted';
+import { useSocketResource } from '../hooks/useSocketResource';
+import IngredientPicker from '../components/IngredientPicker';
 import useDraftExit from '../hooks/useDraftExit';
 import { AlertTriangle, Check, Link2, Plus, Sparkles, Trash2, Upload, User, X } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -24,7 +26,57 @@ import {
   updateHumanoidAvatar,
 } from '../services/apiHumanoidAvatars.js';
 import { isHumanoidAvatarId } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
-import { listCatalogIngredients } from '../services/apiCatalog.js';
+import { listCatalogIngredients, listCatalogIngredientsByIds } from '../services/apiCatalog.js';
+
+const CAST_EVENTS = ['catalog:primitive-changed'];
+const CAST_PAGE = 100;
+
+async function loadCast({ signal }) {
+  const res = await listCatalogIngredients({ type: 'character', limit: CAST_PAGE, signal, silent: true });
+  const items = res?.items ?? res?.ingredients;
+  if (!Array.isArray(items)) throw new Error('Invalid Cast list');
+  return items;
+}
+
+function CastSelector({ cast, value, onChange, onAttach }) {
+  const [browsing, setBrowsing] = useState(false);
+  const current = cast.data?.find(item => item.id === value);
+  // A character linked long ago can be outside the most recent page. Check
+  // only that ID before declaring the attachment missing.
+  const missingId = cast.data && value && !current ? value : null;
+  const older = useSocketResource(async ({ signal }) => {
+    const items = await listCatalogIngredientsByIds([missingId], { silent: true, signal });
+    return items.find(item => item.id === missingId && item.type === 'character') ?? null;
+  }, { resourceKey: missingId, enabled: Boolean(missingId), events: CAST_EVENTS });
+  const selected = current ?? (missingId && older.data);
+  const checking = cast.loading || (missingId && older.loading);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <div className="flex gap-1.5">
+        <select aria-label={onAttach ? 'Cast catalog entry' : 'MetaHuman Cast link'} value={value || ''}
+          onChange={e => onChange(e.target.value)}
+          className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text">
+          <option value="">Unlinked</option>
+          {value && !current && (
+            <option value={value} disabled={!selected}>
+              {selected ? selected.name || selected.title || value : checking ? 'Checking character…' : 'Character unavailable'}
+            </option>
+          )}
+          {cast.data?.map(item => <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>)}
+        </select>
+        {onAttach && (
+          <button type="button" disabled={!selected || Boolean(cast.error || older.error)} onClick={onAttach}
+            className="port-btn port-btn-secondary shrink-0 px-2.5 py-1.5 text-xs">Attach to Cast</button>
+        )}
+      </div>
+      {older.error && <ListLoadError what="linked character" error={older.error} onRetry={older.refetch} />}
+      {cast.data?.length >= CAST_PAGE && (
+        <button type="button" className="text-xs text-port-accent-text underline" onClick={() => setBrowsing(true)}>Search all Cast</button>
+      )}
+      {browsing && <IngredientPicker open type="character" onSelect={item => onChange(item.id)} onClose={() => setBrowsing(false)} />}
+    </div>
+  );
+}
 
 const backendOfAvatar = avatar => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
 
@@ -111,7 +163,7 @@ function ColorRow({ label, value, swatches = [], onChange }) {
 export default function HumanoidAvatarEditor() {
   const [presetsData, setPresetsData] = useState(null);
   const [avatars, setAvatars] = useState([]);
-  const [castList, setCastList] = useState(undefined);
+  const cast = useSocketResource(loadCast, { events: CAST_EVENTS });
   const [selectedId, setSelectedId] = useState(null);
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
@@ -130,7 +182,6 @@ export default function HumanoidAvatarEditor() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [reload, setReload] = useState(0);
-  const [castRetry, setCastRetry] = useState(0);
   const { data: library } = useAvatarLibrary(confirmDelete);
   const sectionPrefix = useId();
   const [activeSection, setActiveSection] = useState('body');
@@ -178,17 +229,6 @@ export default function HumanoidAvatarEditor() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [reload]);
-
-  useEffect(() => {
-    let active = true;
-    listCatalogIngredients({ type: 'character', limit: 100, silent: true })
-      .then(res => {
-        const items = res?.items ?? res?.ingredients;
-        if (active) setCastList(Array.isArray(items) ? items : null);
-      })
-      .catch(() => { if (active) setCastList(null); });
-    return () => { active = false; };
-  }, [castRetry]);
 
   useEffect(() => {
     if (backend !== 'mpfb2' && backend !== 'makehuman') return;
@@ -502,8 +542,8 @@ export default function HumanoidAvatarEditor() {
               </details>
             )}
 
-            {castList === null && (
-              <ListLoadError what="Cast entries" onRetry={() => setCastRetry(n => n + 1)} />
+            {cast.error && (
+              <ListLoadError what="Cast entries" error={cast.error} onRetry={cast.refetch} />
             )}
 
             {/* MetaHuman Import panel */}
@@ -582,20 +622,10 @@ export default function HumanoidAvatarEditor() {
                       className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
                     />
                   </label>
-                  <label className="block space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <span className="text-[11px] text-port-text-muted">Link to Cast</span>
-                    <select
-                      aria-label="MetaHuman Cast link"
-                      value={mhCastId}
-                      onChange={(e) => setMhCastId(e.target.value)}
-                      className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
-                    >
-                      <option value="">Unlinked</option>
-                      {castList?.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>
-                      ))}
-                    </select>
-                  </label>
+                    <CastSelector cast={cast} value={mhCastId} onChange={setMhCastId} />
+                  </div>
                 </div>
 
                 {mhError && (
@@ -662,27 +692,8 @@ export default function HumanoidAvatarEditor() {
                     </span>
                   )}
                 </div>
-                <div className="flex gap-1.5">
-                  <select
-                    aria-label="Cast catalog entry"
-                    value={draftSpec.castIngredientId || ''}
-                    onChange={(e) => patchDraft(null, 'castIngredientId', e.target.value || null, { needsSave: !e.target.value })}
-                    className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-port-text"
-                  >
-                    <option value="">Unlinked</option>
-                    {castList?.map((item) => (
-                      <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={busy || !castList?.some(item => item.id === draftSpec.castIngredientId)}
-                    onClick={handleAttachToCast}
-                    className="port-btn port-btn-secondary text-xs px-2.5 py-1.5 shrink-0"
-                  >
-                    Attach to Cast
-                  </button>
-                </div>
+                <CastSelector cast={cast} value={draftSpec.castIngredientId} onAttach={handleAttachToCast}
+                  onChange={value => patchDraft(null, 'castIngredientId', value || null, { needsSave: !value })} />
               </div>
             )}
 
