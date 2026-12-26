@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef } from 'react';
+import PrevizAvatar from './PrevizAvatar.jsx';
 import * as THREE from 'three';
 import { createMesh, withProps } from '../../lib/three/assignProps.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
@@ -17,6 +18,7 @@ import { previzArms, previzPoseBody } from '../../../../server/lib/musicVideo/pr
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const noop = () => {};
+const NO_CAST_MODELS = Object.freeze({});
 
 const paint = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
 
@@ -111,18 +113,27 @@ function Arms({ pose, hands, color }) {
 }
 
 // A person at their mark in their pawn color, at their figure scale; the shoulders show which way the body faces and the nose where the head turns. Riding a vehicle, a two-wheeled frame in the vehicle's pawn color sits under a seated figure; a sitter has a seat block, a runner leans forward.
-function ActorProxy({ actor, labelPortal }) {
+function Actor({ actor, labelPortal, avatarKey, timeSec }) {
   const riding = actor.pose === 'ride';
   const sitting = actor.pose === 'sit';
   const { body, lift, lean = 0, tilt = 0 } = previzPoseBody(actor.pose);
   const scale = actor.scale || 1;
+  const proxy = (
+    <>
+      <Figure body={body} color={actor.color} position={[0, lift, riding ? -0.1 : 0]} rotation={[lean, 0, tilt]} head={actor.head} gaze={!!actor.gaze} />
+      {actor.hands && <Arms pose={actor.pose} hands={actor.hands} color={actor.color} />}
+    </>
+  );
   return (
     <SceneGroup position={actor.position} rotation={[0, rad(actor.facingDegrees), 0]}>
       <SceneGroup scale={scale}>
         {riding && <Vehicle color={actor.vehicleColor || actor.color} />}
         {sitting && <Seat height={lift} />}
-        <Figure body={body} color={actor.color} position={[0, lift, riding ? -0.1 : 0]} rotation={[lean, 0, tilt]} head={actor.head} gaze={!!actor.gaze} />
-        {actor.hands && <Arms pose={actor.pose} hands={actor.hands} color={actor.color} />}
+        {avatarKey ? (
+          <ErrorBoundary key={avatarKey} fallback={proxy}>
+            <PrevizAvatar mediaKey={avatarKey} actor={actor} timeSec={timeSec} fallback={proxy} gaze={actor.gaze && <GazeRay />} />
+          </ErrorBoundary>
+        ) : proxy}
       </SceneGroup>
       <SceneLabel portal={labelPortal} position={[0, (tilt ? lift + 0.5 : lift + body) * scale + 0.25, 0]} text={actor.name} />
     </SceneGroup>
@@ -281,12 +292,12 @@ function OrbitView({ frame }) {
 /**
  * One previz frame (lib/musicVideo/musicVideoPreviz.js `previzFrameAt`) drawn over its
  * set's greybox, or over the whole world when the cut plays on the timeline: the layout lit by the frame's
- * clock (its marked practicals on after dark), every visible person and named prop as a proxy, seen through the
+ * clock (its marked practicals on after dark), each visible person as an avatar or proxy and each named prop as a proxy, seen through the
  * cut's camera at its lens and aspect. `labelPortal` is the DOM overlay for names. With `orbit`, a free
  * camera looks around the set instead and the taking camera is drawn where it stands; the cut's own
  * camera is never changed.
  */
-export default function PrevizCanvas({ frame, modelSrc = null, labelPortal, orbit = false }) {
+export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false }) {
   const { greybox, camera } = frame;
   if (frame.world) {
     // A shot on the timeline: the whole world, lit by the story clock, from the cut's camera.
@@ -296,7 +307,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, labelPortal, orbi
           gl={{ antialias: true, preserveDrawingBuffer: true }} dpr={[1, 2]} frameloop="demand" style={{ aspectRatio: aspectRatio(camera.aspect) }}
           ariaLabel="3D world previsualization">
           <WorldScene world={frame.world} places={frame.worldPlaces || {}} clockMinutes={frame.clockMinutes} labelPortal={labelPortal} />
-          {frame.actors.filter((actor) => actor.visible).map((actor) => <ActorProxy key={actor.subjectId} actor={actor} labelPortal={labelPortal} />)}
+          {frame.actors.filter((actor) => actor.visible).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
           <CameraRig camera={camera} />
         </ThreeCanvas>
       </ErrorBoundary>
@@ -323,7 +334,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, labelPortal, orbi
         ))}
         {practicals.map((part) => <PracticalLight key={part.id} part={part} />)}
         {(frame.props || []).map((prop) => <PropProxy key={prop.subjectId} prop={prop} dark={dark} labelPortal={labelPortal} />)}
-        {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <ActorProxy key={actor.subjectId} actor={actor} labelPortal={labelPortal} />)}
+        {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
         {orbit ? <OrbitView frame={frame} /> : <CameraRig camera={camera} />}
       </ThreeCanvas>
     </ErrorBoundary>

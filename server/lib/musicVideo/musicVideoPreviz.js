@@ -1039,7 +1039,7 @@ function timelineFrame(project, cut, timing, songTime, t, style, storyCamera, ti
   if (camera.position.every((v, i) => Math.abs(v - camera.target[i]) < 1e-6)) camera.target = [camera.target[0], camera.target[1], camera.target[2] + 1];
   return {
     cut, timing, greybox: null, world: timelineWorld.world, worldPlaces: timelineWorld.places, storyMin, clockMinutes: timelineClockAt(timeline, storyMin),
-    actors, props: [], style, storyCamera,
+    actors, props: [], style, storyCamera, timeSec: t,
     camera: { ...camera, focalLengthMm: holder ? TIMELINE_HELD_LENS : TIMELINE_OBSERVER_LENS, aspect: '16:9' },
   };
 }
@@ -1148,7 +1148,7 @@ export function previzFrameAt(project, loadedPlaces, songTime, timelineWorld = n
   camera = styledCamera(camera, style, songTime, holder?.pose === 'ride');
   if (camera.position.every((v, i) => Math.abs(v - camera.target[i]) < 1e-6)) camera.target = [camera.target[0], camera.target[1], camera.target[2] + 1];
   return {
-    cut, timing, greybox, actors, props: cutProps(project, cut, t, colors), clockMinutes: cutClockMinutes(project, cut, timing, t), style, storyCamera,
+    cut, timing, greybox, actors, props: cutProps(project, cut, t, colors), clockMinutes: cutClockMinutes(project, cut, timing, t), style, storyCamera, timeSec: t,
     camera: { ...camera, focalLengthMm: keyed?.focalLengthMm || view?.focalLengthMm || 35, aspect: view?.aspect || '16:9' },
   };
 }

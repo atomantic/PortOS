@@ -86,9 +86,13 @@ export function filmPrevizInstanceNames(cast) {
   }));
 }
 
-function castSubjects(cast) {
+function castSubjects(cast, characters) {
   const names = filmPrevizInstanceNames(cast);
-  return cast.map((instance) => ({ id: instance.id, kind: 'character', name: names[instance.id] }));
+  const linked = new Set(characters.map((character) => character.id));
+  return cast.map((instance) => ({
+    id: instance.id, kind: 'character', name: names[instance.id],
+    ...(linked.has(instance.ingredientId) ? { ingredientId: instance.ingredientId } : {}),
+  }));
 }
 
 const toTime = (scene, at) => round(scene.startSec + at * (scene.endSec - scene.startSec));
@@ -103,7 +107,7 @@ export function filmPrevizProject(previz, scenes, catalog = {}) {
   const doc = previz || EMPTY_FILM_PREVIZ;
   const cast = doc.cast || [];
   const byId = new Map(cast.map((instance) => [instance.id, instance]));
-  const subjects = castSubjects(cast);
+  const subjects = castSubjects(cast, catalog.characters || []);
   const places = Object.fromEntries(FILM_PREVIZ_SETS.map((id) => [BUILTIN_KEY(id),
     { ingredient: { type: 'place', name: FILM_PREVIZ_BUILTIN_SETS[id].label, payload: { greybox: FILM_PREVIZ_BUILTIN_SETS[id].greybox } }, media: [] }]));
   const cuts = [];

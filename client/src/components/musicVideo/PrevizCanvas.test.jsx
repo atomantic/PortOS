@@ -1,5 +1,8 @@
-import { act, render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { Vector3 } from 'three';
+import { buildProceduralHumanoidGlb } from '../../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { parseGlb, serializeGlb } from '../../../../server/lib/humanoidAvatars/metahumanImport.js';
 import PrevizCanvas from './PrevizCanvas.jsx';
 
 const canvas = vi.hoisted(() => ({ canvases: null }));
@@ -54,4 +57,51 @@ it('draws the visible actors from the shot camera, darker by night than by day',
   expect(day.sky).not.toBe(night.sky);
   expect(day.intensity).toBeGreaterThan(night.intensity);
   await act(async () => { view.unmount(); });
+});
+
+it('poses a Catalog humanoid on its mark, seeks its gait, and keeps the fallback for an invalid attachment', async () => {
+  const { glb } = buildProceduralHumanoidGlb({ style: 'stylized' });
+  const { doc, bin } = parseGlb(glb);
+  const externalAsset = serializeGlb({ ...doc, images: [{ uri: 'https://example.invalid/texture.png' }] }, bin);
+  const fetchMock = vi.fn(async (url) => new Response(url === '/data/models/lead.glb' ? glb : externalAsset));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const labelPortal = { current: document.createElement('div') };
+    const castModels = { lead: 'lead.glb', rider: 'unavailable.glb' };
+    const target = [0.3, 1.18, 0.23];
+    const lead = actor('lead', [2, 0, 1], { facingDegrees: 90, scale: 1.5, hands: { left: { target, weight: 1 } } });
+    const frame = { ...FRAME, timeSec: 0, actors: [lead, FRAME.actors[1]] };
+    const view = render(<PrevizCanvas frame={frame} castModels={castModels} labelPortal={labelPortal} />);
+    const { scene } = canvas.canvases.at(-1).state();
+    const avatar = () => scene.getObjectByName('Previz Cast Avatar');
+    await waitFor(() => expect(avatar()).toBeDefined());
+
+    const mark = avatar().parent.parent;
+    expect(mark.position.toArray()).toEqual(lead.position);
+    expect(mark.rotation.y).toBeCloseTo(Math.PI / 2);
+    expect(avatar().parent.scale.x).toBe(lead.scale);
+    const boneAt = (name) => {
+      const bone = avatar().getObjectByProperty('name', `mixamorig${name}`);
+      return avatar().worldToLocal(bone.getWorldPosition(new Vector3()));
+    };
+    expect(boneAt('LeftHand').distanceTo(new Vector3(...target))).toBeLessThan(1e-5);
+    expect(labelPortal.current.textContent).toContain('Example rider');
+    const rider = scene.children.find((child) => child.position.equals(new Vector3(...FRAME.actors[1].position)));
+    let capsule = false;
+    rider.traverse((object) => { capsule ||= object.geometry?.type === 'CapsuleGeometry'; });
+    expect(capsule).toBe(true);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/data/models/lead.glb', '/data/models/unavailable.glb']);
+
+    const seek = (timeSec) => view.rerender(
+      <PrevizCanvas frame={{ ...frame, timeSec, actors: [{ ...lead, pose: 'walk' }, frame.actors[1]] }} castModels={castModels} labelPortal={labelPortal} />,
+    );
+    seek(0.1);
+    const foot = boneAt('LeftFoot');
+    seek(0.6);
+    expect(foot.distanceTo(boneAt('LeftFoot'))).toBeGreaterThan(0.1);
+    seek(0.1);
+    expect(foot.distanceTo(boneAt('LeftFoot'))).toBeLessThan(1e-6);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

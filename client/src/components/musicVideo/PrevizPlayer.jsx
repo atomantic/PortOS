@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import usePrevizCastModels from '../../hooks/usePrevizCastModels.js';
 import PrevizCanvas from './PrevizCanvas.jsx';
 import ShotStepper, { shotNumbers } from './shot/ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';
@@ -24,6 +25,7 @@ const PREVIZ_FPS = 24;
  * on the previz timeline plays the simulated timeline in the whole world instead.
  */
 export default function PrevizPlayer({ project, audioUrl, seekRequest, collapsed, onEditShot = null }) {
+  const castModels = usePrevizCastModels(project.concept);
   const audioRef = useRef(null);
   const labelPortal = useRef(null);
   const applied = useRef(null);
@@ -75,7 +77,7 @@ export default function PrevizPlayer({ project, audioUrl, seekRequest, collapsed
       >
         {empty
           ? <p className="flex h-full items-center justify-center p-4 text-center text-xs text-port-text-muted">{empty}</p>
-          : <PrevizCanvas frame={frame} modelSrc={model ? `/data/models/${encodeURIComponent(model.mediaKey)}` : null} labelPortal={labelPortal} />}
+          : <PrevizCanvas frame={frame} castModels={castModels} modelSrc={model ? `/data/models/${encodeURIComponent(model.mediaKey)}` : null} labelPortal={labelPortal} />}
         {frame && <p className="port-media-overlay-strong pointer-events-none absolute left-1 top-1 max-w-[90%] truncate rounded px-1 text-[10px]">
           {[frame.world ? worldClockText(frame.clockMinutes) : null, placeName, frame.storyCamera?.name, frame.actors.find((a) => a.holder)?.name ? `held by ${frame.actors.find((a) => a.holder).name}` : null].filter(Boolean).join(' · ')}
         </p>}
