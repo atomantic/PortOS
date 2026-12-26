@@ -611,12 +611,13 @@ export function presentMusicVideoDependencies(project) {
     // Legacy renders recorded no evidence; leave them unflagged rather than calling them stale.
     ...(project.renderHistoryId && project.renderDependencies ? { renderDependencyState: dependencyStateFromChanges(dependencyChanges(project.renderDependencies, readCurrent, finalLayerMatcher(project))) } : {}),
     scenes: (project.scenes || []).map((scene) => ({ ...scene, takes: (scene.takes || []).map((take) => {
-      const frame = take.kind === 'image' || take.kind === 'endImage' ? imageFrameDependencyState(project, scene, take) : null;
-      const inherited = inheritedFrameReasons(project, scene, take);
-      const base = take.dependencies ? state(take.dependencies) : null;
-      const dependencyState = frame
-        || (inherited.length ? { status: 'stale', reasons: [...new Set([...(base?.reasons || []), ...inherited])] } : base);
-      return { ...take, ...(dependencyState ? { dependencyState } : {}) };
+      const frame = imageFrameDependencyState(project, scene, take);
+      if (frame) return { ...take, dependencyState: frame };
+      const changes = takeChanges(project, scene, take, readCurrent);
+      if (take.dependencies || changes.length) return { ...take, dependencyState: dependencyStateFromChanges(changes) };
+      // A saved clip can carry a previous frame warning. Without evidence of its own it stays unverified.
+      const { dependencyState: _previous, ...unverified } = take;
+      return unverified;
     }) })),
     ...(project.excerpts ? { excerpts: project.excerpts.map((excerpt) => ({ ...excerpt, dependencyState: state(excerpt.dependencies) })) } : {}),
     ...(project.autoReviews ? { autoReviews: project.autoReviews.map((run) => ({ ...run, attempts: (run.attempts || []).map((attempt) => ({ ...attempt,
