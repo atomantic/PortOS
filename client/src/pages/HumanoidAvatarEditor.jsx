@@ -8,7 +8,6 @@ import {
   createHumanoidAvatar,
   deleteHumanoidAvatar,
   getHumanoidAvatarPresets,
-  instructHumanoidAvatar,
   listHumanoidAvatars,
   updateHumanoidAvatar,
 } from '../services/apiHumanoidAvatars.js';
@@ -107,12 +106,14 @@ export default function HumanoidAvatarEditor() {
       setCastList(castRes?.items || castRes?.ingredients || []);
       if (loadedAvatars.length > 0) {
         setAvatars(loadedAvatars);
+        selectedIdRef.current = loadedAvatars[0].id;
         setSelectedId(loadedAvatars[0].id);
         replaceDraft(loadedAvatars[0].spec);
       } else if (presetsRes?.presets?.length) {
         // Seed a first avatar from the first preset so the user lands on a live 3D character.
         const created = await createHumanoidAvatar({ spec: presetsRes.presets[0].spec }, { silent: true });
         setAvatars([created.avatar]);
+        selectedIdRef.current = created.avatar.id;
         setSelectedId(created.avatar.id);
         replaceDraft(created.avatar.spec);
       }
@@ -130,12 +131,15 @@ export default function HumanoidAvatarEditor() {
   // Mirrors draftSpec synchronously so a request that finishes later can see
   // edits made while it was in flight.
   const draftRef = useRef(null);
+  // Which avatar the draft belongs to, readable from a late response.
+  const selectedIdRef = useRef(null);
   const replaceDraft = (spec) => {
     draftRef.current = spec;
     setDraftSpec(spec);
   };
 
   const selectAvatar = (avatar) => {
+    selectedIdRef.current = avatar.id;
     setSelectedId(avatar.id);
     replaceDraft(avatar.spec);
     setDirty(false);
@@ -154,7 +158,10 @@ export default function HumanoidAvatarEditor() {
   // Apply a server spec after a save, instruction or attach without throwing
   // away edits made after `submitted` was sent. If the draft moved on, keep it
   // and stay dirty unless it already matches what the server stored.
-  const settleDraft = (submitted, serverSpec) => {
+  const settleDraft = (avatarId, submitted, serverSpec) => {
+    // A response for an avatar that is no longer selected must not touch the
+    // draft now on screen. Its result is already stored in `avatars`.
+    if (selectedIdRef.current !== avatarId) return;
     const current = draftRef.current;
     if (submitted && current && JSON.stringify(current) !== JSON.stringify(submitted)) {
       setDirty(JSON.stringify(current) !== JSON.stringify(serverSpec));
@@ -166,12 +173,13 @@ export default function HumanoidAvatarEditor() {
 
   const handleSaveBuild = async (overrideSpec = null) => {
     if (!selectedId) return;
+    const avatarId = selectedId;
     const specToSave = overrideSpec || draftSpec;
     setBusy(true);
     try {
-      const res = await updateHumanoidAvatar(selectedId, { spec: specToSave }, { silent: true });
+      const res = await updateHumanoidAvatar(avatarId, { spec: specToSave }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      settleDraft(specToSave, res.avatar.spec);
+      settleDraft(avatarId, specToSave, res.avatar.spec);
       toast.success('Rebuilt rigged humanoid GLB');
     } catch (err) {
       toast.error(err?.message || 'Failed to rebuild avatar');
@@ -205,12 +213,15 @@ export default function HumanoidAvatarEditor() {
     e.preventDefault();
     const prompt = instructions.trim();
     if (!prompt || !selectedId) return;
+    const avatarId = selectedId;
     const submitted = draftRef.current;
     setBusy(true);
     try {
-      const res = await instructHumanoidAvatar(selectedId, { instructions: prompt }, { silent: true });
+      // Send the current draft with the instruction so unsaved slider or color
+      // edits are kept and the instruction is applied on top of them.
+      const res = await updateHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      settleDraft(submitted, res.avatar.spec);
+      settleDraft(avatarId, submitted, res.avatar.spec);
       setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
       setInstructions('');
     } catch (err) {
@@ -222,18 +233,19 @@ export default function HumanoidAvatarEditor() {
 
   const handleAttachToCast = async () => {
     if (!selectedId || !draftSpec?.castIngredientId) return;
+    const avatarId = selectedId;
     const submitted = draftSpec;
     setBusy(true);
     try {
       // Attach uploads the saved GLB. Unsaved edits are saved and rebuilt first,
       // so the Cast entry gets what the preview shows and the draft is kept.
       if (dirty) {
-        const saved = await updateHumanoidAvatar(selectedId, { spec: submitted }, { silent: true });
+        const saved = await updateHumanoidAvatar(avatarId, { spec: submitted }, { silent: true });
         setAvatars((prev) => prev.map((a) => (a.id === saved.avatar.id ? saved.avatar : a)));
       }
-      const res = await attachHumanoidAvatarToCast(selectedId, { castIngredientId: submitted.castIngredientId }, { silent: true });
+      const res = await attachHumanoidAvatarToCast(avatarId, { castIngredientId: submitted.castIngredientId }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      settleDraft(submitted, res.avatar.spec);
+      settleDraft(avatarId, submitted, res.avatar.spec);
       toast.success('Attached rigged avatar GLB to Cast catalog entry');
     } catch (err) {
       toast.error(err?.message || 'Failed to attach avatar to Cast');
@@ -244,14 +256,16 @@ export default function HumanoidAvatarEditor() {
 
   const handleDelete = async () => {
     if (!selectedId) return;
+    const avatarId = selectedId;
     setBusy(true);
     try {
-      await deleteHumanoidAvatar(selectedId, { silent: true });
-      const remaining = avatars.filter((a) => a.id !== selectedId);
+      await deleteHumanoidAvatar(avatarId, { silent: true });
+      const remaining = avatars.filter((a) => a.id !== avatarId);
       setAvatars(remaining);
       if (remaining.length > 0) {
         selectAvatar(remaining[0]);
       } else {
+        selectedIdRef.current = null;
         setSelectedId(null);
         replaceDraft(null);
       }
@@ -273,6 +287,10 @@ export default function HumanoidAvatarEditor() {
     <div className="h-full flex flex-col lg:flex-row gap-4 p-4 overflow-hidden" data-testid="humanoid-avatar-editor">
       {/* Left column: Controls */}
       <aside className="w-full lg:w-[400px] shrink-0 flex flex-col gap-3 overflow-y-auto pr-1">
+        {/* Every draft control, including the avatar selector, is disabled while a
+            request is pending, so a late response cannot land on edits or on a
+            different avatar. */}
+        <fieldset disabled={busy} className="contents">
         {/* Avatar picker & actions */}
         <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -568,6 +586,7 @@ export default function HumanoidAvatarEditor() {
             </button>
           </div>
         )}
+        </fieldset>
       </aside>
 
       {/* Right column: Live 3D Preview + Studio Lighting */}

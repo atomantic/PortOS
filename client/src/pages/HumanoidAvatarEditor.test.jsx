@@ -51,7 +51,7 @@ beforeEach(() => {
 
 describe('HumanoidAvatarEditor', () => {
   it('loads avatars, renders GlbViewer, and applies natural-language agent instructions', async () => {
-    mockApi.instructHumanoidAvatar.mockResolvedValue({
+    mockApi.updateHumanoidAvatar.mockResolvedValue({
       avatar: { ...SAMPLE_AVATAR, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' },
       instructionResult: { summary: 'Applied 2 customizations: top: hoodie, top color: red.' },
     });
@@ -64,7 +64,11 @@ describe('HumanoidAvatarEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     await waitFor(() => {
-      expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith('avatar-test1', { instructions: 'switch to a red hoodie' }, { silent: true });
+      expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledWith(
+        'avatar-test1',
+        { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie' },
+        { silent: true },
+      );
     });
     expect(await screen.findByTestId('instruction-feedback')).toHaveTextContent('top: hoodie');
   });
@@ -105,6 +109,52 @@ describe('HumanoidAvatarEditor', () => {
     const promise = new Promise((r) => { resolve = r; });
     return { promise, resolve };
   };
+
+  it('sends unsaved draft edits along with an agent instruction', async () => {
+    mockApi.updateHumanoidAvatar.mockImplementation(async (_id, payload) => ({
+      avatar: { ...SAMPLE_AVATAR, spec: payload.spec, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=3' },
+      instructionResult: { summary: 'Applied 1 customization: top: hoodie.' },
+    }));
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    fireEvent.change(screen.getByPlaceholderText(/tall woman in her 40s/i), { target: { value: 'put on a hoodie' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await screen.findByTestId('instruction-feedback');
+    const payload = mockApi.updateHumanoidAvatar.mock.calls[0][1];
+    expect(payload.instructions).toBe('put on a hoodie');
+    expect(payload.spec.body.heightCm).toBe(195);
+    expect(mockApi.instructHumanoidAvatar).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
+  });
+
+  it('disables the avatar selector while a request is pending and ignores a late response for another avatar', async () => {
+    const other = { ...SAMPLE_AVATAR, id: 'avatar-test2', spec: { ...SAMPLE_AVATAR.spec, name: 'Marcus', body: { ...SAMPLE_AVATAR.spec.body, heightCm: 170 } } };
+    mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR, other] });
+    const pending = deferred();
+    mockApi.updateHumanoidAvatar.mockReturnValue(pending.promise);
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild 3D Model' }));
+    await waitFor(() => expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledTimes(1));
+
+    const selector = screen.getByLabelText('Select avatar');
+    expect(selector).toBeDisabled();
+    expect(screen.getByLabelText(/Height/i)).toBeDisabled();
+
+    // Even if the selection changes underneath, the late response must not replace the other avatar's draft.
+    fireEvent.change(selector, { target: { value: 'avatar-test2' } });
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('170');
+    pending.resolve({ avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } } });
+
+    await waitFor(() => expect(screen.getByLabelText('Select avatar')).toBeEnabled());
+    expect(screen.getByLabelText('Select avatar')).toHaveValue('avatar-test2');
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('170');
+  });
 
   it('keeps edits made while Save & Build is waiting on the API', async () => {
     const pending = deferred();
