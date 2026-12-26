@@ -66,13 +66,16 @@ dropped suites. When the caps would leave 30 or fewer suites unrun in total,
 they all run instead of being reported. A client module that reaches six or
 fewer pages (directly or through other modules) also selects those pages' own
 `<Page>.*test.*` suites; one more widely shared than that selects none. One that
-only a single page uses also selects that page's slow suites.
+only a single page uses also selects that page's slow suites. Up to five other slow
+suites of each workspace run when they name a changed module, or are named after a
+module that does.
 
 Client real-Chromium suites (`client/**/*.browser.test.js`) are reported apart
 from the cross-workspace browser suites. An edited one runs in its own stage, or
 is reported with the reason when Chrome is missing or `--skip-browser` is set.
 One that shares a changed source's stem, or belongs to a reached page, is listed
-as not run with the `vitest run` command for it. `--plan-only` prints the suites
+as not run with the `vitest run` command for it; the pull request check runs up to
+five of these. `--plan-only` prints the suites
 each test stage selects under that stage. Exercise the changed behavior at its public
 boundary when the selector has no matching test. The [test memo](TEST_MEMO.md)
 can reuse verified file passes.

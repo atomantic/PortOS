@@ -9,7 +9,7 @@
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
-import { BROWSER_SUITES, FULL_BROWSER_SHARD_COUNT, isClientBrowserSuite } from './lib/browserSuites.js';
+import { BROWSER_SUITES, FULL_BROWSER_SHARD_COUNT } from './lib/browserSuites.js';
 import { guardRunnerFor } from './lib/guardScanners.js';
 import {
   DB_RISK_RULES, DB_SCHEMA_TEST_RE, SLASHDO_CONTRACT_TEST_FILES, WINDOWS_CONTRACT_TESTS, fixtureOwnerFor, fullTriggerFor,
@@ -20,7 +20,7 @@ import {
   MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES, emitGitHubPlan, runnerShardCount, shardIndexes, suiteReasonsFor,
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs, collectPreviousTexts } from './lib/ciPlanInputs.js';
-import { nearestTests as selectNearestTests } from './lib/nearestTests.js';
+import { nearestTests as selectNearestTests, SLOW_SUITE_CAP } from './lib/nearestTests.js';
 import { selectShellFiles } from './lib/shellcheck.js';
 import { changedReleaseVersion } from './release-version-change.js';
 
@@ -97,10 +97,8 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
 
   const alwaysRun = getAlwaysRunTests([...trackedSet]);
   // Vitest exits non-zero for a selector it cannot find, and a structural guard check runs only inside its runner (#16996).
-  // A real-Chromium client suite takes up to a minute, so only its own edit runs it before the merge.
   const selectable = (paths, runner) => uniqueSorted(paths.map((path) => guardRunnerFor(path) ?? path))
-    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner
-      && !BROWSER_SUITES.includes(path) && (!isClientBrowserSuite(path) || changed.includes(path)));
+    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner && !BROWSER_SUITES.includes(path));
   if (relevant.length === 0) {
     if (changed.length > 0 && changed.every(isGeneratedData)) return { reason: 'generated data-only change' };
     return {
@@ -211,12 +209,14 @@ async function main() {
   const cwd = process.cwd();
   const { pathContractTests, ...inputs } = collectPlanInputs({ ciTier, baseSha, gatedBaseSha, cwd });
   const { changedFiles, trackedFiles } = inputs;
-  const { tests } = ciTier === 'pr'
+  const { tests, clientBrowser } = ciTier === 'pr'
     ? await selectNearestTests(trackedFiles, changedFiles, undefined, {
       pathContractTests, previousTexts: collectPreviousTexts(changedFiles, { cwd, baseSha }), workingTreeFiles: [], database: true, cwd,
-    }) : { tests: [] };
+    }) : { tests: [], clientBrowser: { related: [] } };
   const plan = buildCiTestPlan(changedFiles, {
-    ...inputs, ciTier, releaseVersionChanged, nearestTests: tests, gatedBaseSha,
+    ...inputs, ciTier, releaseVersionChanged, gatedBaseSha,
+    // The changed page's real-browser suites go first: no other test shows a layout fault.
+    nearestTests: [...clientBrowser.related.slice(0, SLOW_SUITE_CAP), ...tests],
     predecessorGreenSha: process.env.CI_PREDECESSOR_GREEN_SHA || undefined,
   });
   emitGitHubPlan(plan, { gatedBaseSha });

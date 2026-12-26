@@ -52,6 +52,9 @@ or a reason code none of them holds any more, at any import distance.
 `scripts/lib/staleMocks.js` finds the names a changed module starts to import, and puts
 the tests whose mock lacks one of them ahead of the other importers. A client module
 that only one page uses counts as part of that page, so all of the page's suites run.
+Up to five other suites that take 5 seconds or more join on each runner when the change is
+next to them (`SLOW_SUITE_CAP`): they name a changed module, or they are named after a module
+that does. Up to five real-Chromium client suites run for the pages the change reaches.
 An unknown, deleted or widely imported file does not widen the plan. `ci.yml`, its
 composite actions, dependency manifests and test, lint or build configuration still
 run both whole suites, without the browser and native jobs. A manifest or

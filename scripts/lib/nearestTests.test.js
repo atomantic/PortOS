@@ -1,6 +1,9 @@
+import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { nearestTests, RELATED_SUITE_CAP } from './nearestTests.js';
+import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
+import { nearestTests, RELATED_SUITE_CAP, SLOW_SUITE_CAP } from './nearestTests.js';
 import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
+import { toRepoPath } from './workspaceTests.js';
 
 // The import hops, caps and page owners are proven through the local plan in pregateFocusedPlan.test.js.
 const select = async (files, changed, options) => {
@@ -20,13 +23,37 @@ describe('nearestTests', () => {
       .toEqual(['server/services/gone.edges.test.js', 'server/services/gone.test.js', 'server/services/reader.test.js']);
   });
 
-  it('runs a suite that takes seconds only for an edit or for the module it is named after', async () => {
-    const slow = Object.keys(SERVER_HEAVY_SHARD_OWNERS).find((path) => /^server\/services\/.*\.test\.js$/.test(path));
-    const owner = slow.replace(/(?:\.[^./]+)?\.test\.js$/, '.js');
-    const files = { [owner]: '', 'server/lib/leaf.js': '', [slow]: "import '../../../lib/leaf.js'; import '../../lib/leaf.js'; import '../lib/leaf.js';" };
-    expect((await select(files, ['server/lib/leaf.js'], { pathContractTests: { 'server/lib/leaf.js': [slow] } })).tests).toEqual([]);
-    expect((await select(files, [slow])).tests).toEqual([slow]);
-    expect((await select(files, [owner])).tests).toEqual([slow]);
+  describe('a slow suite', () => {
+    const leaf = 'server/lib/leaf.js', other = 'server/lib/other.js', middle = 'server/lib/middle.js';
+    const serial = EXCLUSIVE_TESTS.map((path) => toRepoPath('server', path));
+    const slowIn = (owners, dir) => Object.keys(owners).filter((path) => path.startsWith(dir) && !path.includes('.browser.') && !serial.includes(path));
+    const server = slowIn(SERVER_HEAVY_SHARD_OWNERS, 'server/services/');
+    const ownModule = (suite) => suite.replace(/(?:\.[^./]+)?\.test\.js$/, '.js');
+    const importing = (from, ...targets) => targets.map((target) => `import '${posix.relative(posix.dirname(from), target)}';`).join('\n');
+
+    it('runs for an edit, for its own module, for what it imports and for what its own module imports', async () => {
+      const [direct, owned, distant] = [...Map.groupBy(server, ownModule).values()].map(([suite]) => suite);
+      const oneAtATime = serial.find((path) => path.startsWith('server/services/') && Object.hasOwn(SERVER_HEAVY_SHARD_OWNERS, path));
+      const files = {
+        [leaf]: '', [middle]: importing(middle, leaf), [ownModule(owned)]: importing(ownModule(owned), leaf),
+        [direct]: importing(direct, leaf), [owned]: '', [distant]: importing(distant, middle), [oneAtATime]: importing(oneAtATime, leaf),
+      };
+      const run = async (...changed) => (await select(files, changed, { pathContractTests: { [leaf]: [distant] } })).tests;
+      expect(await run(leaf)).toEqual([direct, owned].sort());
+      expect(await run(ownModule(owned))).toEqual([owned]);
+      expect(await run(distant, oneAtATime)).toEqual([distant, oneAtATime].sort());
+    });
+
+    it('joins up to a cap per runner, first the ones next to most of the change', async () => {
+      const client = slowIn(CLIENT_HEAVY_SHARD_OWNERS, 'client/src/pages/');
+      const files = { [leaf]: '', [other]: '', ...Object.fromEntries([...server, ...client].map((suite) => [suite, importing(suite, leaf)])) };
+      const last = server.at(-1);
+      files[last] = importing(last, leaf, other);
+      const { tests } = await select(files, [leaf, other]);
+      expect(tests.filter((path) => path.startsWith('client/'))).toHaveLength(SLOW_SUITE_CAP);
+      expect(tests.filter((path) => path.startsWith('server/'))).toHaveLength(SLOW_SUITE_CAP);
+      expect(tests).toContain(last);
+    });
   });
 
   it('counts a module that only one page uses as part of that page, whose slow suites run ahead of the importers', async () => {
@@ -34,8 +61,11 @@ describe('nearestTests', () => {
     const page = slow.replace('.test.jsx', '.jsx');
     const part = 'client/src/components/Part.jsx';
     const importer = 'client/src/components/frame.test.jsx';
-    const using = "import Part from '../components/Part';";
-    const files = { [part]: '', [importer]: "import Part from './Part';", [page]: using, [page.replace('.jsx', '.testFixtures.jsx')]: using, [slow]: '' };
+    const using = "import Panel from '../components/Panel';";
+    const files = {
+      [part]: '', [importer]: "import Part from './Part';", 'client/src/components/Panel.jsx': "import Part from './Part';",
+      [page]: using, [page.replace('.jsx', '.testFixtures.jsx')]: using, [slow]: '',
+    };
     const run = async (tree) => (await nearestTests(Object.keys(tree), [part], (path) => tree[path] ?? null)).tests;
     expect(await run(files)).toEqual([slow, importer]);
     expect(await run({ ...files, 'client/src/pages/SecondPage.jsx': using })).toEqual([importer]);
