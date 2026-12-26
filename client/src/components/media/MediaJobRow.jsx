@@ -65,7 +65,7 @@ function JobPromptDetails({ params }) {
         {blocks.map(({ label, text }) => (
           <div key={label}>
             <div className="mb-1 font-medium text-port-text-muted">{label}</div>
-            <pre className="select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-port-text font-sans">{text}</pre>
+            <pre className="select-text whitespace-pre-wrap wrap-anywhere text-port-text font-sans">{text}</pre>
           </div>
         ))}
       </div>}
