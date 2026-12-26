@@ -2,6 +2,16 @@
 
 Characters, places (Environments), objects, ideas, scenes, concepts and your custom creative types share one identity in the Catalog. Universes, stories and voice tools can use the same record. Catalog import is covered in [catalog ingest](./catalog-ingest.md). Two records that describe the same thing can be joined with [local consolidation](#consolidate-two-local-ingredients) or a [shared identity agreement](#shared-catalog-identity).
 
+## Alba, the sample cast member
+
+Open **Catalog → Casting → Alba** and look for the **PortOS sample** tag. The sample uses the same portrait as [Voice Call](./voice.md). It works offline and needs no image generation setup.
+
+- **References** holds the original portrait as the likeness guide.
+- **Sheets** shows her full outfit from the front, three-quarter, side and back views.
+- **3D** pairs the portrait with a 16-bit depth map and a normal map. Lighter pixels are nearer in the depth map. The normals use positive Y up. Both maps describe the portrait crop. Use the sheet as a separate reference for full-body modeling.
+
+You can edit or remove the sample. Restarting PortOS preserves your changes. A cast member you already named Alba stays separate. Editing the catalog entry leaves the default call portrait and your channel assignments alone.
+
 ## Ownership, locks and forks
 
 - **Owning universe.** A primitive has one owning universe, separate from the places that use it. A record with no clear owner stays unresolved until you set one, and an established owner cannot be moved. Inferred prose mentions are labeled as such.

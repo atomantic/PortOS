@@ -130,7 +130,8 @@ export const runDatabaseBootPhase = () => runDatabasePhase({
     // Media asset index (#1000): ensure its schema + subscribe the
     // generation-completed hooks. The full reconcile of the derived media_assets
     // table against on-disk images/videos runs after listen() (#16556).
-    initMediaAssetIndex: async () => (await import('../mediaAssetIndex/index.js')).initMediaAssetIndex()
+    initMediaAssetIndex: async () => (await import('../mediaAssetIndex/index.js')).initMediaAssetIndex(),
+    seedCatalogAlba: async () => (await import('../../scripts/seedCatalogAlba.js')).seedCatalogAlba()
   }).finally(markCosAgentMigrationsSettled),
 
   warmStores: () => warmMandatoryStores({

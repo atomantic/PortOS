@@ -41,6 +41,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       initSharing: vi.fn(asyncNoop),
       checkHealth: vi.fn(async () => ({ connected: true, hasSchema: true, hasCatalogSchema: true })),
       migrateDb: vi.fn(asyncNoop),
+      seedCatalogAlba: vi.fn(asyncNoop),
       pruneLegacyFiles: vi.fn(asyncNoop),
       initProviderGraph: vi.fn(asyncNoop),
       bindPeerExecutionIo: vi.fn(),
@@ -314,6 +315,7 @@ vi.mock('../scripts/run-db-migrations.js', () => ({ runDbMigrations: steps.migra
 vi.mock('../scripts/migrateBibleToCatalog.js', () => ({ migrateBibleToCatalog: asyncNoop }));
 vi.mock('../scripts/repairUniverseTags.js', () => ({ repairUniverseTags: asyncNoop }));
 vi.mock('../scripts/migrateCatalogPayload.js', () => ({ migrateCatalogPayload: asyncNoop }));
+vi.mock('../scripts/seedCatalogAlba.js', () => ({ seedCatalogAlba: steps.seedCatalogAlba }));
 vi.mock('../scripts/reconcileCanonCatalog.js', () => ({ reconcileCanonCatalog: asyncNoop }));
 vi.mock('../scripts/pruneImportedLegacyFiles.js', () => ({ pruneImportedLegacyFiles: steps.pruneLegacyFiles }));
 vi.mock('../scripts/backfillSeriesCoverImages.js', () => ({ backfillSeriesCoverImages: asyncNoop }));
@@ -495,7 +497,8 @@ describe('boot wiring', () => {
       deferCompletionRecovery: true, prepareTerminalHooks: expect.any(Function),
     });
     expect(steps.checkHealth).toHaveBeenCalledBefore(steps.migrateDb);
-    expect(steps.migrateDb).toHaveBeenCalledBefore(steps.pruneLegacyFiles);
+    expect(steps.migrateDb).toHaveBeenCalledBefore(steps.seedCatalogAlba);
+    expect(steps.seedCatalogAlba).toHaveBeenCalledBefore(steps.pruneLegacyFiles);
     expect(steps.pruneLegacyFiles).toHaveBeenCalledBefore(steps.initProviderGraph);
     expect(steps.initProviderGraph).toHaveBeenCalledBefore(httpServer.listen);
     expect(steps.bindPeerExecutionIo).toHaveBeenCalledExactlyOnceWith(io);

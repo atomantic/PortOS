@@ -60,6 +60,7 @@ npm-debug.log*
 !client/public/sky/*.png
 !docs/media/portos-logo.png
 !data.reference/templates/*.png
+!data.reference/catalog/alba/*.png
 
 # OS files
 .DS_Store

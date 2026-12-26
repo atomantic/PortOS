@@ -48,6 +48,16 @@ describe('seedDataDir migration safety', () => {
     expect(existsSync(join(dataDir, 'prompts', 'stages', 'a.md'))).toBe(true);
   });
 
+  it.each(['fresh', 'existing'])('leaves the Alba assets for the catalog to publish on a %s install', (install) => {
+    if (install === 'existing') mkdirSync(dataDir);
+    mkdirSync(join(referenceDir, 'catalog', 'alba'), { recursive: true });
+    writeFileSync(join(referenceDir, 'catalog', 'alba', 'depth.png'), 'sample');
+    writeFileSync(join(referenceDir, 'catalog', 'sibling.json'), '{}');
+    seedDataDir({ referenceDir, dataDir });
+    expect(existsSync(join(dataDir, 'catalog', 'alba'))).toBe(false);
+    expect(existsSync(join(dataDir, 'catalog', 'sibling.json'))).toBe(true);
+  });
+
   it('copies a missing ordinary file without replacing customized content on upgrade', () => {
     mkdirSync(join(dataDir, 'cos'), { recursive: true });
     writeFileSync(join(referenceDir, 'cos/custom.json'), 'shipped customization');
