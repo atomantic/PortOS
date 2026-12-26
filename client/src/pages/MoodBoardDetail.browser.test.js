@@ -357,34 +357,40 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
     { width: 390, height: 844 },
     { width: 1440, height: 900, containerWidth: 640 },
     { width: 1440, height: 900 },
-  ])('keeps import controls and evenly centered tool tabs usable at $width px', async ({ containerWidth, ...viewport }) => {
+  ])('keeps import controls and labeled tool tabs usable at $width px', async ({ containerWidth, ...viewport }) => {
     const { page, boards, state } = await openBoard(fixture, viewport, containerWidth);
     try {
       const wide = viewport.width >= 896 && !containerWidth;
       await switchTool(page, 'Import');
       await page.getByLabel('Pin or board URL', { exact: true }).waitFor();
       const tabs = wide ? page.getByRole('navigation', { name: 'Board tools' }) : page.getByRole('tablist', { name: 'Board tool' });
-      const geometry = await tabs.evaluate(strip => {
-        const rect = strip.getBoundingClientRect();
-        return {
-          left: rect.left, right: rect.right, width: strip.clientWidth, scrollWidth: strip.scrollWidth,
-          tabs: [...strip.querySelectorAll('button')].map(tab => {
-            const box = tab.getBoundingClientRect();
-            const icon = tab.querySelector('svg').getBoundingClientRect();
-            return { left: box.left, right: box.right, width: box.width, height: box.height,
-              iconOffset: Math.abs((box.left + box.right) / 2 - (icon.left + icon.right) / 2) };
-          }),
-        };
-      });
-      expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
-      if (!wide) expect(Math.max(...geometry.tabs.map(tab => tab.width)) - Math.min(...geometry.tabs.map(tab => tab.width))).toBeLessThan(1);
-      for (const tab of geometry.tabs) {
-        expect(tab.left).toBeGreaterThanOrEqual(geometry.left);
-        expect(tab.right).toBeLessThanOrEqual(geometry.right);
+      const tools = tabs.getByRole(wide ? 'button' : 'tab');
+      expect(await tools.allTextContents()).toEqual(['Add', 'Import', 'Style', 'Generate', 'Collage']);
+      const strip = await tabs.boundingBox();
+      expect(strip.x).toBeGreaterThanOrEqual(0);
+      expect(strip.x + strip.width).toBeLessThanOrEqual(viewport.width);
+      for (const tool of await tools.all()) {
+        await tool.scrollIntoViewIfNeeded();
+        const geometry = await tool.evaluate(tab => {
+          const box = tab.getBoundingClientRect();
+          const icon = tab.querySelector('svg').getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(tab.querySelector('span') ?? tab);
+          const label = text.getBoundingClientRect();
+          return {
+            left: box.left, right: box.right, width: box.width, height: box.height,
+            contentOffset: Math.abs((box.left + box.right) / 2 - (icon.left + label.right) / 2),
+            labelWidth: label.width, labelRight: label.right,
+          };
+        });
+        expect(geometry.left).toBeGreaterThanOrEqual(strip.x - 1);
+        expect(geometry.right).toBeLessThanOrEqual(strip.x + strip.width + 1);
+        expect(geometry.labelWidth).toBeGreaterThan(1);
+        expect(geometry.labelRight).toBeLessThanOrEqual(geometry.right);
         if (viewport.width < 640) {
-          expect(tab.height).toBeGreaterThanOrEqual(44);
-          expect(tab.width).toBeGreaterThanOrEqual(44);
-          expect(tab.iconOffset).toBeLessThan(1);
+          expect(geometry.height).toBeGreaterThanOrEqual(44);
+          expect(geometry.width).toBeGreaterThanOrEqual(44);
+          expect(geometry.contentOffset).toBeLessThan(1);
         }
       }
       for (const label of ['Pin or board URL', 'Post URL']) {

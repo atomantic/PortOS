@@ -351,6 +351,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
   // Catches measuring a hidden frame as zero, clipping long prompts, and stale heights after edits or wrapping changes.
   it('fits both frame prompts when opened, edited, and rewrapped', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1000, height: 900 } });
+    page.setDefaultTimeout(5000);
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.addInitScript(() => {
@@ -392,11 +393,12 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.waitForFunction(([el, oldHeight]) => el.clientHeight > oldHeight && el.scrollHeight <= el.clientHeight + 1,
         [await start.elementHandle(), middleHeight], { timeout: 5000 });
       expect(await start.evaluate(el => el.clientWidth)).toBeLessThan(middleWidth);
-      // Too narrow for both tab labels in any usual font (Arial's need 104px, 84px are left), so the switch is a select.
-      const show = page.getByRole('combobox', { name: 'Show', exact: true });
-      await show.selectOption({ label: 'Clip' });
+      // Exercise the same labeled tabs after the strip starts scrolling.
+      const show = page.getByRole('tablist', { name: 'Show', exact: true });
+      expect(await show.evaluate(el => el.scrollWidth)).toBeGreaterThan(await show.evaluate(el => el.clientWidth));
+      await show.getByRole('tab', { name: 'Clip', exact: true }).click();
       await start.waitFor({ state: 'hidden' });
-      await show.selectOption({ label: 'Frames' });
+      await show.getByRole('tab', { name: 'Frames', exact: true }).click();
       await fit(start);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       expect(await page.evaluate(() => window.frameLayoutErrors)).toEqual([]);

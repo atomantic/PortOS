@@ -82,7 +82,7 @@ export default function VoiceSampleStudio(props) {
       tabs={EDITOR_MODE_TABS}
       activeTab={activeModeTab}
       onChange={tab => navigate(tab === 'design' ? `/voices/new${context}` : `/voices${context}`)}
-      size="sm"
+      size="xs"
       ariaLabel="Editor modes"
       controlsIdPrefix="voice-studio-mode"
       className="mb-3"

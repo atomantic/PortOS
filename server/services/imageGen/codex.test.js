@@ -152,6 +152,7 @@ describe('codex provider — checkConnection', () => {
       mode: 'codex',
       reason: 'Codex is not installed on this machine. Install it under Models → Harnesses, or choose another provider.',
       technicalDetail: 'spawn codex ENOENT',
+      action: { label: 'Open Models → Harnesses', path: '/ai/harnesses' },
     });
     const failed = codex.checkConnection();
     spawnCalls[1].child.emit('close', 2);
@@ -160,6 +161,7 @@ describe('codex provider — checkConnection', () => {
       mode: 'codex',
       reason: 'Codex reported an error during the readiness check. Check its configuration in Media Gen Settings.',
       technicalDetail: 'codex --version exited with code 2',
+      action: { label: 'Open Media Gen Settings', target: 'settings' },
     });
   });
 
@@ -178,6 +180,7 @@ describe('codex provider — checkConnection', () => {
       mode: 'codex',
       reason: 'Codex took too long to respond. Try refreshing or check its configuration in Media Gen Settings.',
       technicalDetail: 'codex --version timed out after 15s',
+      action: { label: 'Open Media Gen Settings', target: 'settings' },
     });
     expect(spawnCalls[0].child.kill).toHaveBeenCalled();
     vi.clearAllTimers();

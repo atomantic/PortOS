@@ -339,15 +339,17 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         await page.setViewportSize({ width, height: 820 });
         await expect.poll(() => page.evaluate(() => {
           const panels = [...document.querySelectorAll('[role="tabpanel"]:not([hidden])')];
-          const clipped = panels.filter(panel => {
+          const clipped = panels.flatMap(panel => {
             const bounds = panel.getBoundingClientRect();
-            return panel.scrollWidth > panel.clientWidth + 1 || [...panel.querySelectorAll('input, select, button, a')].some(el => {
+            const overflow = panel.scrollWidth > panel.clientWidth + 1 ? [panel.id] : [];
+            const controls = [...panel.querySelectorAll('input, select, button, a')].filter(el => {
               const rect = el.getBoundingClientRect();
               return rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
             });
+            return [...overflow, ...controls.map(el => el.getAttribute('aria-label') || el.textContent || el.outerHTML)];
           });
-          return [document.documentElement.scrollWidth - window.innerWidth, ...clipped.map(el => el.id)];
-        })).toEqual([0]);
+          return [document.documentElement.scrollWidth - window.innerWidth, ...clipped];
+        }), { message: `Voice Studio controls must fit at ${width}px` }).toEqual([0]);
         if (width === 390) await screenshot('phone');
       }
       await page.setViewportSize({ width: 1280, height: 900 });

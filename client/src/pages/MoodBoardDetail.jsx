@@ -474,7 +474,6 @@ function MoodBoardEditor({ id }) {
               <TabPills
                 variant="pills"
                 size="xs"
-                stretch
                 tabs={BOARD_TOOLS}
                 activeTab={activeTool}
                 onChange={selectTool}
