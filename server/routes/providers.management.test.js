@@ -6,6 +6,7 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware, errorEvents } from '../lib/errorHandler.js';
 import { staticImportClosure, specifierMatchesPackage } from '../lib/staticImportGraph.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
+import { splashInventoryForRequest } from './providers/presenter.js';
 import { createPortOSProviderRoutes } from './providers.js';
 
 const SERVER_DIR = dirname(import.meta.dirname);
@@ -49,6 +50,21 @@ const providersFixture = () => ({
 });
 
 describe('GET /api/providers', () => {
+  it('shares one lazy Splash inventory read only within an authorized request', async () => {
+    const context = method => ({ headers: {}, portosAuthContext: { enabled: true, authenticated: true, method } });
+    expect(splashInventoryForRequest(context('peer'))).toBeNull();
+    const manager = await import('../services/splashServerManager.js');
+    const inventory = vi.spyOn(manager, 'readSplashLocalCandidates').mockResolvedValue([]);
+    try {
+      const read = splashInventoryForRequest(context('session'));
+      expect(inventory).not.toHaveBeenCalled();
+      expect(await Promise.all([read(), read()])).toEqual([[], []]);
+      expect(inventory).toHaveBeenCalledTimes(1);
+    } finally {
+      inventory.mockRestore();
+    }
+  });
+
   it('keeps the provider-list envelope, ordering and sanitization', async () => {
     const res = await request(appWith({ getAllProviders: vi.fn().mockResolvedValue(providersFixture()) }))
       .get('/api/providers');

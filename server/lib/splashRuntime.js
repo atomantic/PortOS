@@ -56,15 +56,28 @@ export const SPLASH_MODELS = Object.freeze([
 export const splashModelById = (id) => SPLASH_MODELS.find((model) => model.id === id) ?? null;
 /** Content-addressed ids reserved for explicitly chosen local GGUF models. */
 export const isLocalSplashModelId = id => typeof id === 'string' && /^local-gguf-[a-f0-9]{64}$/.test(id);
+// Splash advertises both the model id and local/<id> for a staged GGUF.
+// Only the bare id is valid for configuring a slot.
+export function splashLocalFileId(id) {
+  const bare = typeof id === 'string' && id.startsWith('local/') ? id.slice(6) : id;
+  return isLocalSplashModelId(bare) ? bare : null;
+}
 export const isSplashSlotModelId = id => splashModelById(id) !== null || isLocalSplashModelId(id);
 
 /** Display one choice per reviewed model. Leave alias-only catalogs and existing selected values usable. */
-export function collapseSplashModelAliases(models, selectedModel) {
+export function collapseSplashModelAliases(models, selectedModel, { includeLocal = false } = {}) {
   const idOf = model => typeof model === 'string' ? model : model?.id;
   const ids = new Set(models.map(idOf));
   const hidden = new Set();
   for (const { id, repo } of SPLASH_MODELS) {
     if (ids.has(id) && ids.has(repo)) hidden.add(selectedModel === repo ? id : repo);
+  }
+  // Preserve both GGUF ids in server catalogs for pin validation. Pickers
+  // can hide the duplicate once they know which spelling is selected.
+  if (includeLocal) {
+    for (const id of ids) {
+      if (isLocalSplashModelId(id) && ids.has(`local/${id}`)) hidden.add(selectedModel === `local/${id}` ? id : `local/${id}`);
+    }
   }
   return hidden.size ? models.filter(model => !hidden.has(idOf(model))) : models;
 }

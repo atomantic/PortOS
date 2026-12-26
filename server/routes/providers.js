@@ -1,4 +1,5 @@
 import { scopeSplashServingList } from '../lib/splashServingModels.js';
+import { splashInventoryForRequest } from './providers/presenter.js';
 import { Router } from '../lib/http/index.js';
 import { observeModelMutations } from '../services/modelObservation.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
@@ -46,10 +47,10 @@ export function createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs } =
   router.use(observeModelMutations('provider-readiness', 'provider-status', 'codex-account'));
 
   const { providers: providerService, providerStatus } = aiToolkit.services;
-  const readProviders = async () => {
+  const readProviders = async req => {
     const data = await providerService.getAllProviders();
     const current = (await syncProviderCatalogs?.(data.providers)) ? await providerService.getAllProviders() : data;
-    return { ...current, providers: await scopeSplashServingList(current.providers) };
+    return { ...current, providers: await scopeSplashServingList(current.providers, splashInventoryForRequest(req)) };
   };
 
   const services = createProviderServiceRoutes();

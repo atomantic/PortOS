@@ -552,6 +552,40 @@ it('keeps a saved TUI pin visible with a reason under a CLI/API-only caller poli
       getToolUseModels.mockResolvedValue({ models: [] });
     });
 
+    const file = `local-gguf-${'a'.repeat(64)}`;
+    const models = [file, `local/${file}`];
+    function renderSplash(selectedModel, localLabels) {
+      const provider = {
+        id: 'custom-splash', name: 'Local preset', type: 'cli', command: 'claude', enabled: true,
+        splashBacked: true, models, defaultModel: file, splashServing: { available: true, models, localLabels },
+      };
+      renderSelector({
+        providers: [provider], selectedProviderId: provider.id, selectedModel, availableModels: models,
+        emptyModelOption: 'Default model', highlightToolUse: true, alwaysShowModel: true,
+      });
+    }
+
+    it.each(['', file, `local/${file}`])('recognizes a served Inkling GGUF and preserves the "%s" selection', async selected => {
+      renderSplash(selected, { [file]: 'example/Inkling-2-Mini:Q4' });
+      await waitFor(() => expect(modelLabels()).toEqual([
+        'Default model — Inkling-2-Mini:Q4', 'Inkling-2-Mini:Q4 · 🔧 tool use',
+      ]));
+      expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(selected);
+      expect(screen.queryByText(/recognized tool-calling model/i)).not.toBeInTheDocument();
+    });
+
+    it('keeps the warning for an unknown family even when the repository owner matches', async () => {
+      renderSplash('', { [file]: 'inkling/Example:Q4' });
+      expect(await screen.findByText(/recognized tool-calling model/i)).toHaveTextContent('Example:Q4');
+      expect(modelLabels()[1]).toBe('Example:Q4 · ⚠ no known tool use');
+    });
+
+    it('never borrows recognition from another GGUF or displays a full digest', async () => {
+      renderSplash('', { [`local-gguf-${'b'.repeat(64)}`]: 'example/Inkling-2-Mini:Q4' });
+      expect(await screen.findByText(/recognized tool-calling model/i)).toHaveTextContent('Local GGUF · aaaaaaaaaa');
+      expect(modelLabels().join(' ')).not.toContain(file);
+    });
+
     it('marks local model options with a tool-use indicator', async () => {
       renderSelector({
         providers: OLLAMA,

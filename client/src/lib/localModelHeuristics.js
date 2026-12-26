@@ -9,7 +9,7 @@
  */
 
 import { isLocalEndpoint, isLocalInstanceProvider, localBackendForProvider } from './providers/providerEndpoints.js';
-import { filterSelectableModels } from './providers/providerModels.js';
+import { filterSelectableModels, splashLocalModelName } from './providers/providerModels.js';
 import { hasLocalRuntimeMarker, isOllamaBackedProvider } from './providers/providerTypes.js';
 import { isEmbeddingModel, isToolUseModel, isVisionModel, isVisionCapableCliProvider } from '../../../server/lib/localModelHeuristics.js';
 
@@ -51,10 +51,12 @@ const capabilityProviderId = (provider) => {
 const isLocalModelProvider = (provider) =>
   Boolean(localBackendForProvider(provider) || isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider));
 
+const inferredToolUse = (id, provider) => isToolUseModel(splashLocalModelName(provider, id) ?? id);
+
 export const localToolUseHint = (id, provider, toolUseIdsByProvider = null) =>
   isLocalModelProvider(provider)
     && typeof id === 'string' && id.length > 0
-    ? { toolCapable: toolUseIdsByProvider?.[capabilityProviderId(provider)]?.has(id) === true || isToolUseModel(id) }
+    ? { toolCapable: toolUseIdsByProvider?.[capabilityProviderId(provider)]?.has(id) === true || inferredToolUse(id, provider) }
     : null;
 
 /**
@@ -232,7 +234,7 @@ export const modelCapabilityInfo = (provider, model, {
   }
 
   const inferred = [];
-  if (isLocal && isToolUseModel(modelId)) inferred.push('tools');
+  if (isLocal && inferredToolUse(modelId, provider)) inferred.push('tools');
   if (isLocal && isVisionModel(modelId)) inferred.push('vision');
   return {
     capabilities: inferred.length ? inferred : null,
