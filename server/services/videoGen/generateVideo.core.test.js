@@ -284,6 +284,54 @@ describe('generateVideo — LTX-2.5 sibling runtime spawn', () => {
     if (runtime === 'mlx_video') expect(options.env.HF_HUB_OFFLINE).toBe('1');
   });
 
+  it('uses a cached per-render Gemma 3 choice without resolving the shared default', async () => {
+    const { getVideoModels, getTextEncoderSpec } = await import('../../lib/mediaModels.js');
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    const { downloadableVideoTextEncoder } = await import('../../lib/video/videoTextEncoders.js');
+    const model = { id: 'sulphur', name: 'Sulphur', runtime: 'ltx2', ltxPipeline: 'distilled',
+      repo: 'org/distilled', revision: 'a'.repeat(40), repoFiles: ['transformer-distilled.safetensors', 'config.json'],
+      supportedModes: ['text'], samplerLocked: true, steps: 8, guidance: 1 };
+    vi.mocked(getVideoModels).mockReturnValueOnce([model]);
+    mockInspectModelCache.mockResolvedValueOnce({ cached: true, snapshotPath: '/mock/ltx23' });
+    fx.mockFindCachedRepoFile.mockImplementation(async (repo, filename) => join(repo === model.repo ? '/mock/ltx23' : '/mock/gemma-q4', filename));
+    const seen = [];
+    const onStarted = (record) => seen.push(record);
+    videoGenEvents.on('started', onStarted);
+    try {
+      await renderToTerminal({ jobId: 'sulphur-explicit-gemma', modelId: model.id, prompt: 'a toy boat', mode: 'text', textEncoderId: 'gemma-4bit' });
+      const [, argv, options] = vi.mocked(spawnDetached).mock.calls.find(([bin, args]) => isLtx2Python(bin) && args.includes('--distilled'));
+      expect(argv).toEqual(expect.arrayContaining(['--gemma', '/mock/gemma-q4']));
+      expect(argv).not.toContain('--text-encoder-file');
+      expect(options.env.HF_HUB_OFFLINE).toBe('1');
+      expect(getTextEncoderSpec).not.toHaveBeenCalled();
+      const encoder = downloadableVideoTextEncoder('gemma-4bit');
+      expect(fx.mockFindCachedRepoFile).toHaveBeenCalledWith(encoder.repo, 'tokenizer.model', { revision: encoder.revision });
+      expect(seen.find(record => record.generationId === 'sulphur-explicit-gemma').textEncoderId).toBe('gemma-4bit');
+    } finally {
+      videoGenEvents.off('started', onStarted);
+      fx.mockFindCachedRepoFile.mockImplementation(async (_repo, filename) => join('/mock/hf/snap', filename));
+    }
+  });
+
+  it('rejects a missing per-render Gemma 3 shard rather than falling back to stock', async () => {
+    const { getTextEncoderSpec } = await import('../../lib/mediaModels.js');
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    fx.mockFindCachedRepoFile.mockImplementation(async (_repo, filename) => filename.endsWith('of-00002.safetensors') ? null : join('/mock/gemma-q4', filename));
+    try {
+      await expect(generateVideo({
+        jobId: 'ltx23-missing-explicit-gemma',
+        modelId: 'ltx2_unified',
+        prompt: 'a toy boat',
+        mode: 'text',
+        textEncoderId: 'gemma-4bit',
+      })).rejects.toMatchObject({ code: 'VIDEO_TEXT_ENCODER_NOT_CACHED' });
+      expect(getTextEncoderSpec).not.toHaveBeenCalled();
+      expect(spawnDetached).not.toHaveBeenCalled();
+    } finally {
+      fx.mockFindCachedRepoFile.mockImplementation(async (_repo, filename) => join('/mock/hf/snap', filename));
+    }
+  });
+
   it.each([true, false])('requires scoped distilled files and local encoder before spawning (cached: %s)', async (cached) => {
     const { getVideoModels, getTextEncoderSpec } = await import('../../lib/mediaModels.js');
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');

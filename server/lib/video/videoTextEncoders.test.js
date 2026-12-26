@@ -21,7 +21,7 @@ describe('videoTextEncoders', () => {
   // a runtime with nothing to substitute must NOT report its built-in option —
   // otherwise every model renders a one-entry select that does nothing.
   it('offers nothing for a runtime with no substitutions', () => {
-    expect(videoTextEncoderOptions(LTX)).toEqual([]);
+    expect(videoTextEncoderOptions({ runtime: 'mlx_video' })).toEqual([]);
     expect(videoTextEncoderOptions({ runtime: 'wan22' })).toEqual([]);
     expect(videoTextEncoderOptions(null)).toEqual([]);
   });
@@ -38,7 +38,7 @@ describe('videoTextEncoders', () => {
   // lead with its built-in entry would silently start every render on a
   // substitute.
   it('leads every runtime with exactly one built-in option', () => {
-    for (const runtime of ['minimax_h3', 'ltx25']) {
+    for (const runtime of ['minimax_h3', 'ltx25', 'ltx2']) {
       const options = videoTextEncoderOptions({ runtime });
       expect(options[0]).toMatchObject({ id: STOCK_TEXT_ENCODER_ID, builtIn: true });
       expect(options.filter((option) => option.builtIn)).toHaveLength(1);
@@ -126,7 +126,7 @@ describe('videoTextEncoders', () => {
     // entry is invisible until someone states a verdict rather than shipping by
     // omission.
     it('requires every offered substitute to state a verified verdict', () => {
-      const offered = ['minimax_h3', 'ltx25']
+      const offered = ['minimax_h3', 'ltx25', 'ltx2']
         .flatMap((runtime) => videoTextEncoderOptions({ runtime }))
         .filter((option) => !option.builtIn)
         .concat(downloadableVideoTextEncoders());
@@ -149,6 +149,23 @@ describe('videoTextEncoders', () => {
     expect(supportsVideoTextEncoder(H3, 'ltx25-abliterated-4bit')).toBe(false);
   });
 
+  it('offers pinned Gemma 3 snapshot choices for Sulphur and other LTX 2.3 native models', () => {
+    const sulphur = { id: 'ltx23_sulphur_q4', runtime: 'ltx2' };
+    expect(videoTextEncoderOptions(sulphur).map(option => option.id))
+      .toEqual(['stock', 'gemma-4bit', 'gemma-bf16', 'gemma3-qat-abliterated-4bit']);
+    expect(videoTextEncoderOptions(LTX)).toEqual(videoTextEncoderOptions(sulphur));
+    for (const id of ['gemma-4bit', 'gemma-bf16']) {
+      expect(resolveVideoTextEncoder(sulphur, id)).toMatchObject({ sharedSnapshot: true, revision: expect.stringMatching(/^[a-f0-9]{40}$/) });
+      expect(downloadableVideoTextEncoder(id).files).toContain('tokenizer.model');
+      expect(supportsVideoTextEncoder(LTX25, id)).toBe(false);
+    }
+    const experimental = resolveVideoTextEncoder(sulphur, 'gemma3-qat-abliterated-4bit');
+    expect(experimental).toMatchObject({ verified: false, nativeRenderTested: true, sharedSnapshot: true });
+    expect(downloadableVideoTextEncoder(experimental.id).files).toContain('tokenizer.json');
+    expect(supportsVideoTextEncoder(LTX25, experimental.id)).toBe(false);
+    expect(supportsVideoTextEncoder(sulphur, 'ltx25-abliterated-4bit')).toBe(false);
+  });
+
   it('rejects an id the model cannot load', () => {
     expect(supportsVideoTextEncoder(H3, 'nope')).toBe(false);
     expect(() => resolveVideoTextEncoder(H3, 'nope')).toThrow(/has no text encoder "nope"/);
@@ -159,6 +176,8 @@ describe('videoTextEncoders', () => {
   it('rejects a substitute on a runtime with no remap for it', () => {
     expect(supportsVideoTextEncoder(LTX, 'heretic-bf16')).toBe(false);
     expect(() => resolveVideoTextEncoder(LTX, 'heretic-bf16'))
+      .toThrow(/has no text encoder/);
+    expect(() => resolveVideoTextEncoder({ runtime: 'wan22' }, 'gemma-4bit'))
       .toThrow(/does not support a substitute text encoder/);
   });
 
