@@ -9,11 +9,11 @@ const shotId = z.string().regex(FILM_SHOT_ID_PATTERN);
 
 export const filmTitleDesignSchema = z.object({
   shotId,
-  // The words and window on the page, so a design never runs on text whose save is still on its way.
+  // The words and window the design is for, saved on the shot when the run starts. An absent one is the shot's own.
   text: z.string().trim().min(1).max(SHOT_TEXT_LIMITS.textMax),
-  subtitle: z.string().trim().max(SHOT_TEXT_LIMITS.textMax).default(''),
-  startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).default(0),
-  endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().default(null),
+  subtitle: z.string().trim().max(SHOT_TEXT_LIMITS.textMax).optional(),
+  startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).optional(),
+  endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().optional(),
   // The direction for the whole design, and (for a revision of the one showing) the change to make to it.
   brief: z.string().trim().max(TITLE_DESIGN_LIMITS.briefMax).default(''),
   note: z.string().trim().max(TITLE_DESIGN_LIMITS.noteMax).default(''),
