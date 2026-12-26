@@ -1,7 +1,7 @@
 /** Render a locally assigned, self-contained face rig on the call surface. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box3, DirectionalLight, HemisphereLight, LoadingManager, NoToneMapping, OrthographicCamera, Vector3 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getVoiceRigModelUrl, inspectVoiceRigGlb, isRigCamera, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../../../../server/lib/voice/riggedAvatar.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';

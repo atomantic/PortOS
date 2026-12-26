@@ -8,7 +8,7 @@
  */
 
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // The ThreeCanvas defaults match the shared profile's color space and tone mapping.
 // The preview passes exposure separately because the canvas does not set it.

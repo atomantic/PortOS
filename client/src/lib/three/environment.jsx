@@ -1,7 +1,7 @@
 // Prefilters a bundled HDR panorama for image-based lighting and independently controls its background and intensity.
 import { useLayoutEffect } from 'react';
 import { EquirectangularReflectionMapping, PMREMGenerator } from 'three';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { useLoadedAsset } from './assetLoader.js';
 import { useThree } from './sceneContext.jsx';
 

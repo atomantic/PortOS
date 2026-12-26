@@ -1,0 +1,25 @@
+language js
+
+// Standardize Three.js addon imports on the canonical `three/addons/*`
+// package export subpath instead of the legacy `three/examples/jsm/*` path.
+or {
+  JsModuleSource() as $source where {
+    $source <: r"^\s*[\"']three/examples/jsm/.*",
+    register_diagnostic(
+      span = $source,
+      message = "Import Three.js addons from 'three/addons/*' instead of legacy 'three/examples/jsm/*'.",
+      severity = "error"
+    )
+  },
+  or {
+    `import($spec, $opts)`,
+    `import($spec)`
+  } as $call where {
+    $spec <: r"^\s*[\"'`]three/examples/jsm/.*",
+    register_diagnostic(
+      span = $call,
+      message = "Import Three.js addons from 'three/addons/*' instead of legacy 'three/examples/jsm/*'.",
+      severity = "error"
+    )
+  }
+}

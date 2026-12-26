@@ -1,7 +1,7 @@
 // Connects Three's orbit and map controls to the scene camera, the canvas's pointer surface and its frame loop.
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react';
-import { OrbitControls as ThreeOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { MapControls as ThreeMapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { OrbitControls as ThreeOrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MapControls as ThreeMapControls } from 'three/addons/controls/MapControls.js';
 import { assignProps } from './assignProps.js';
 import { useFrame, useThree } from './sceneContext.jsx';
 
