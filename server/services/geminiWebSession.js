@@ -17,6 +17,7 @@ export const COMPOSER_TEXTBOX = /Enter a prompt|Ask Gemini|Describe your image/i
 export const TOOLS_MENU_BUTTON = /^(Upload & tools|Open input menu)/i;
 export const UPLOAD_FILES_ITEM = /Upload files/i;
 export const MODEL_RESPONSE_SELECTOR = 'model-response, [data-test-id="model-response"], [data-testid="model-response"]';
+export const CHAT_TURN_SELECTOR = `${MODEL_RESPONSE_SELECTOR}, user-query, [data-testid="user-query"], [data-test-id="user-query"]`;
 export const RESPONSE_ACTIONS_SELECTOR = 'message-actions button, [data-testid="chat-response-action-bar"] button, [data-test-id="chat-response-action-bar"] button';
 // Page chrome inside an answer: its buttons, the action bar and icon-font glyphs, whose text is a
 // ligature name ("thumb_up", "more_horiz"). An answer's reported text skips all of it.
@@ -116,7 +117,7 @@ export async function checkGeminiComposerLimit(page) {
     return null;
   }, {
     pattern: LIMIT_RESET.source,
-    ignore: `${MODEL_RESPONSE_SELECTOR}, user-query, [data-testid="user-query"], [data-test-id="user-query"], [role="textbox"], [contenteditable="true"], nav`,
+    ignore: `${CHAT_TURN_SELECTOR}, [role="textbox"], [contenteditable="true"], nav`,
   });
   if (!signal) return;
   // The queue already defers this backend on a reset duration. Never turn a
@@ -282,6 +283,10 @@ export async function runGeminiWebChat({
       await checkGeminiComposerLimit(tab);
       const send = await step(LABEL, 'wait for the uploads', () => waitForSendReady(tab));
       await step(LABEL, `check ${tool.menuItem} is still on`, () => assertToolOn(tab, tool, enableTool));
+      // A restored answer could supply a player before Gemini mounts the new turn.
+      if (tool.media && await tab.locator(MODEL_RESPONSE_SELECTOR).count()) {
+        throw fail('GEMINI_WEB_CHAT_NOT_EMPTY', 'Gemini restored an earlier answer in the new chat. Nothing was sent.');
+      }
       if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
       promptSent = true;
       onPhase?.('send');

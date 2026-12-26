@@ -24,7 +24,7 @@ import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
 import {
   describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL,
-  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RESPONSE_CHROME_SELECTOR, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS,
+  CHAT_TURN_SELECTOR, MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RESPONSE_CHROME_SELECTOR, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS,
   openGeminiTools, visibleToolChip,
 } from '../geminiWebSession.js';
 
@@ -110,10 +110,10 @@ async function chooseOption(page, { button: name, choice }) {
   );
 }
 
-export const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector, responseSelector, actionsSelector, chromeSelector }) => {
-  const responses = document.querySelectorAll(responseSelector);
-  const latest = responses[responses.length - 1];
-  if (!latest) return { responded: false };
+export const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector, turnSelector, responseSelector, actionsSelector, chromeSelector }) => {
+  const turns = document.querySelectorAll(turnSelector);
+  const latest = turns[turns.length - 1];
+  if (!latest?.matches(responseSelector)) return { responded: false };
   const player = latest.querySelector(selector);
   const content = latest.querySelector('model-response-content') || latest;
   // The answer's own words, without its buttons and icon glyphs (RESPONSE_CHROME_SELECTOR): they
@@ -140,7 +140,7 @@ export const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) =
     // Gemini shows the feedback row (or data-turn-status="settled" on the React island) only on a finished answer.
     finished: Boolean(latest.querySelector(actionsSelector)) || latest.getAttribute('data-turn-status') === 'settled',
   };
-}, { mark: RETRIED_MARK, selector: media, responseSelector: MODEL_RESPONSE_SELECTOR, actionsSelector: RESPONSE_ACTIONS_SELECTOR, chromeSelector: RESPONSE_CHROME_SELECTOR });
+}, { mark: RETRIED_MARK, selector: media, turnSelector: CHAT_TURN_SELECTOR, responseSelector: MODEL_RESPONSE_SELECTOR, actionsSelector: RESPONSE_ACTIONS_SELECTOR, chromeSelector: RESPONSE_CHROME_SELECTOR });
 
 /** Build a timeout error that reflects whether a Gemini conversation tab is actually open. */
 function buildTimeoutError(page, tool, { responded = false, finished = false, hasMedia = false, promptSent = true } = {}) {
@@ -183,17 +183,17 @@ export async function waitForMedia(page, tool, read, { deadline, signal, onWait,
   for (;;) {
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     const state = await read(page);
-    if (state.mediaUrl && !tool.awaitFinished) return state.mediaUrl;
-    // Until Gemini starts over (a new answer, new words, or the answer busy again), the
-    // retried answer on screen is the old one and says nothing about the retry.
-    replaced ||= !state.retried || state.text !== retriedText || !state.finished || Date.now() > settleAt;
+    // A gap between turns proves no replacement. Busy and settle checks let a refusal
+    // repeat word for word, but cannot make the original answer's player fresh.
+    replaced ||= state.responded && (!state.retried || state.text !== retriedText
+      || (!state.mediaUrl && (!state.finished || Date.now() > settleAt)));
     if (!replaced) {
       if (Date.now() > deadline) throw timedOut(state);
       onWait?.();
       await sleep(pollMs);
       continue;
     }
-    if (state.mediaUrl && state.finished) return state.mediaUrl;
+    if (state.mediaUrl && (!tool.awaitFinished || state.finished)) return state.mediaUrl;
     if (state.mediaUrl) {
       onWait?.();
       await sleep(pollMs);

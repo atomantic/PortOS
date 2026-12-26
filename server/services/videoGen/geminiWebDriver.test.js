@@ -11,7 +11,7 @@ const { closeGeminiWebSession, GEMINI_WEB_TOOLS, renderOnGeminiWeb, waitForMedia
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
 function fakeGemini({
   limit = null, consent = false, uploadClickFails = false, retryButton = true, stopButton = false, multiple = true, rejectsFiles = false,
-  hiddenChip = false, chipActivates = true, chipPressed = null, chipLabels = null, optionSticks = true,
+  hiddenChip = false, chipActivates = true, chipPressed = null, chipLabels = null, optionSticks = true, existingPlayer = false,
   url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' },
 } = {}) {
   const log = { clicks: [], files: null, typed: '', closed: false, front: 0, uploaderFilters: [], tabs: 0, connects: 0, gotos: 0, marked: 0 };
@@ -77,7 +77,7 @@ function fakeGemini({
     url: () => url,
     isClosed: () => log.closed,
     getByText: () => ({ filter: () => ({ evaluateAll: async () => limit?.(log) ?? null }) }),
-    locator: () => ({ last: () => latestAnswer }),
+    locator: () => ({ last: () => latestAnswer, count: async () => existingPlayer ? 1 : 0 }),
     getByRole: (role, { name } = {}) => {
       if (role === 'button' && name instanceof RegExp && name.test('Stop response')) return stop;
       if (role === 'button' && name instanceof RegExp && name.test('Upload & tools')) return control('Upload & tools');
@@ -303,6 +303,13 @@ describe('renderOnGeminiWeb', () => {
     expect(fake.log.closed).toBe(false);
   });
 
+  it('refuses a restored player in the fresh composer before spending a render', async () => {
+    const fake = fakeGemini({ existingPlayer: true, answers: [CLIP] });
+    await expect(render(fake, { tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null }))
+      .rejects.toMatchObject({ code: 'GEMINI_WEB_CHAT_NOT_EMPTY' });
+    expect(sends(fake.log)).toBe(0);
+  });
+
   it('makes a track with Create music: sets its menus, keeps the cover art, and saves the MP4', async () => {
     const fake = fakeGemini({ answers: [
       { responded: true, mediaUrl: null, text: 'Composing your track…', finished: false },
@@ -388,6 +395,21 @@ describe('renderOnGeminiWeb', () => {
 
   describe('resending after a busy answer', () => {
     const BUSY = { responded: true, mediaUrl: null, text: 'I am at full capacity. Please try again later.', finished: true };
+
+    it.each([true, false])('skips the retried player until the replacement arrives (finished=%s)', async (finished) => {
+      const fake = fakeGemini({ answers: [
+        BUSY, BUSY, { responded: false },
+        { ...BUSY, retried: true, finished, mediaUrl: 'https://example.test/previous' },
+        { ...CLIP, mediaUrl: 'https://example.test/new' },
+      ] });
+      const download = vi.fn();
+      const options = { session: {}, tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, download };
+      await expect(render(fake, options)).rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+      await render(fake, options);
+      expect(sends(fake.log)).toBe(1);
+      expect(fake.log.clicks.filter((name) => name === 'Retry')).toHaveLength(1);
+      expect(download).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), 'https://example.test/new');
+    });
 
     it('presses Retry in the same chat instead of opening a new one, and waits out the old answer', async () => {
       const fake = fakeGemini({ answers: [
