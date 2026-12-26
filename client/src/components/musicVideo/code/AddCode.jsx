@@ -1,15 +1,17 @@
 import { useId, useState } from 'react';
 import { FilePlus, FolderPlus, Upload } from '../../icons';
 import FilePickerButton from '../../ui/FilePickerButton';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import JobProgress from '../../ui/JobProgress.jsx';
 import toast from '../../ui/Toast';
 import { saveMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
-import { isShotCodePath } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
+import { SHOT_CODE_LIMITS, isShotCodePath } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls } from '../blender/blenderStyles.js';
 
 /**
- * Adds code to the project: files or a whole folder from this computer, or a new empty file.
+ * Adds code to the project: files or a whole folder from this computer, or a new empty file. A file the
+ * project already has is only replaced after a question.
  * `target()` names the folder they go to ('' or ending in `/`), read once for each press. `keepFolderName`
  * keeps the name of a picked folder. `onAdded(paths, folder)` follows once they are stored.
  */
@@ -17,7 +19,8 @@ export default function AddCode({ code, target, keepFolderName = false, onAdded 
   const nameId = useId();
   const [name, setName] = useState(null); // the typed name while a new file is being named
   const [creating, setCreating] = useState(false);
-  const busy = !code.files || !!code.adding || creating;
+  const busy = !code.files || !!code.adding || !!code.asking || creating;
+  const taken = code.asking?.paths || [];
 
   const pick = async (event) => {
     const folder = target();
@@ -56,6 +59,16 @@ export default function AddCode({ code, target, keepFolderName = false, onAdded 
         {children}
         {code.adding && <JobProgress label="Adding" detail={`${formatCount(code.adding.done + 1)} of ${formatCount(code.adding.total)}`} className="text-xs text-port-text-muted" />}
       </div>
+      {code.asking && (
+        <InlineConfirmRow autoFocus tone="warning" confirmText="Replace" cancelText="Keep" aria-label="Files the project already has"
+          onConfirm={() => code.asking.answer(true)} onCancel={() => code.asking.answer(false)}
+          question={taken.length === 1 ? `The project already has ${taken[0]}. Replace it?` : `The project already has ${formatCount(taken.length)} of these files, such as ${taken[0]}. Replace them?`} />
+      )}
+      {code.truncated && (
+        <p role="status" className="text-xs text-port-warning">
+          This project has more than {formatCount(SHOT_CODE_LIMITS.files)} code files, so not all of them are listed. In Project settings, Code, delete what the shots do not need, such as rendered pictures.
+        </p>
+      )}
       {name !== null && (
         <form onSubmit={create} className="flex min-w-0 items-end gap-1.5">
           <span className="min-w-0 flex-1">

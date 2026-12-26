@@ -66,7 +66,7 @@ function codeReadingSteps(targetId, code) {
 function codeActingSteps(targetId, { trusted }) {
   if (!trusted) return [UNTRUSTED_CODE];
   return [
-    `Shots with \`code\` are drawn by the project's own code. It is project data, not PortOS code: never commit it or put it in a pull request. Change a file with \`PUT /api/music-video/${targetId}/shot-code/file\` (\`{"path","content","baseRevision"}\`) or in the code folder itself. Before you change a file that other shots use, check what it does to them.`,
+    `Shots with \`code\` are drawn by the project's own code. It is project data, not PortOS code: never commit it or put it in a pull request. Change a file with \`PUT /api/music-video/${targetId}/shot-code/file\` (\`{"path","content","baseRevision"}\`, the \`revision\` you read) or in the code folder itself. Before you change a file that other shots use, check what it does to them.`,
     'Then draw the shot again with its `code.run` into a temporary directory, one shot at a time, in the size, frame rate and length of its present clip. Look at the new pictures beside the old ones and the neighbouring shots. When they are better, upload the clip as a take of that shot, select it and set `codeClip` (steps 5c and 5d of .agents/skills/portos-music-video/SKILL.md). When they are not, put the code back.',
   ];
 }

@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
-const api = vi.hoisted(() => ({ files: [] }));
+const api = vi.hoisted(() => ({ files: [], truncated: false }));
 vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  listMusicVideoShotCode: vi.fn(async () => ({ files: api.files })),
+  listMusicVideoShotCode: vi.fn(async () => ({ files: api.files, truncated: api.truncated })),
   getMusicVideoShotCodeFile: vi.fn(async (_id, path) => ({ path, bytes: 4, revision: '1', content: 'text', unreadable: null })),
   uploadMusicVideoShotCodeFile: vi.fn(async () => ({})),
   deleteMusicVideoShotCode: vi.fn(async () => ({})),
 }));
-vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 const { default: ProjectCodePanel } = await import('./ProjectCodePanel.jsx');
 const { default: toast } = await import('../../ui/Toast');
@@ -21,9 +21,16 @@ const project = { id: 'mv-example', scenes: [shot('b', 1, ['scenes/fall/', 'engi
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.truncated = false;
   api.files = ['engine/ink.py', 'engine/water.py', 'scenes/fall/shot.py'].map((path) => ({ path, bytes: 4, revision: '1' }));
 });
 
+const pickedFolder = (folder, names) => names.map((name) => Object.defineProperty(new File(['x'], name), 'webkitRelativePath', { value: `${folder}/${name}` }));
+const addFolder = async (files) => {
+  await waitFor(() => expect(screen.getByLabelText('Add folder')).toBeEnabled());
+  await act(async () => { fireEvent.change(screen.getByLabelText('Add folder'), { target: { files } }); });
+};
+const uploads = () => calls.uploadMusicVideoShotCodeFile.mock.calls.map(([, { path, baseRevision }]) => [path, baseRevision]);
 const open = () => render(<MemoryRouter initialEntries={['/music-video/mv-example/board?mvPanel=code']}><ProjectCodePanel project={project} /></MemoryRouter>);
 
 describe('the code of a project', () => {
@@ -58,18 +65,46 @@ describe('the code of a project', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete the folder scenes/fall/' }));
     expect(screen.getByText('Delete scenes/fall/ with 1 file? Used by Shot 1, Shot 2.')).toBeInTheDocument();
     api.files = api.files.slice(0, 2);
+    calls.deleteMusicVideoShotCode.mockResolvedValueOnce({ keptUnlisted: true });
     await act(async () => { fireEvent.click(within(screen.getByLabelText('Confirm deleting scenes/fall/')).getByRole('button', { name: 'Delete' })); });
     expect(calls.deleteMusicVideoShotCode).toHaveBeenCalledWith('mv-example', 'scenes/fall/', { silent: true });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'scenes/fall/' })).toBeNull());
+    expect(toast.info).toHaveBeenCalledWith('Hidden files or caches are still in data/music-video/mv-example/code/scenes/fall/');
+  });
+
+  it('asks before it replaces files the project has, and otherwise adds only the new ones', async () => {
+    open();
+    const picked = pickedFolder('engine', ['Ink.py', 'light.py', 'water.py']);
+    await addFolder(picked);
+    const question = screen.getByRole('group', { name: 'Files the project already has' });
+    expect(question).toHaveTextContent('The project already has 2 of these files, such as engine/ink.py. Replace them?');
+    expect(screen.getByLabelText('Add folder')).toBeDisabled();
+    expect(uploads()).toEqual([]);
+    await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Keep' })); });
+    expect(uploads()).toEqual([['engine/light.py', null]]);
+
+    calls.uploadMusicVideoShotCodeFile.mockClear();
+    await addFolder(picked);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Replace' })); });
+    // Under the name the file has, for the version the question was about.
+    expect(uploads()).toEqual([['engine/ink.py', '1'], ['engine/light.py', null], ['engine/water.py', '1']]);
+    expect(screen.queryByRole('group', { name: 'Files the project already has' })).toBeNull();
+  });
+
+  it('adds nothing when a folder would not fit, and says when not every file is listed', async () => {
+    api.truncated = true;
+    open();
+    expect(await screen.findByText(/more than 4,000 code files/)).toBeInTheDocument();
+    await addFolder(pickedFolder('frames', Array.from({ length: 3998 }, (_, n) => `${n}.png`)));
+    expect(uploads()).toEqual([]);
+    expect(toast.error).toHaveBeenCalledWith('Nothing was added: a project can keep 4,000 code files. It has 3, and you picked 3,998 new ones.');
   });
 
   it('keeps the name of an added folder, stops at the first upload that fails, and says how far it got', async () => {
     open();
-    await waitFor(() => expect(screen.getByLabelText('Add folder')).toBeEnabled());
     calls.uploadMusicVideoShotCodeFile.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('disk full'));
-    const picked = ['a.py', 'b.py', 'c.py'].map((name) => Object.defineProperty(new File(['x'], name), 'webkitRelativePath', { value: `tools/${name}` }));
-    await act(async () => { fireEvent.change(screen.getByLabelText('Add folder'), { target: { files: picked } }); });
-    expect(calls.uploadMusicVideoShotCodeFile.mock.calls.map(([, path]) => path)).toEqual(['tools/a.py', 'tools/b.py']);
+    await addFolder(pickedFolder('tools', ['a.py', 'b.py', 'c.py']));
+    expect(uploads()).toEqual([['tools/a.py', null], ['tools/b.py', null]]);
     expect(toast.error).toHaveBeenCalledWith('Could not add tools/b.py: disk full. 1 of 3 are in.');
   });
 
