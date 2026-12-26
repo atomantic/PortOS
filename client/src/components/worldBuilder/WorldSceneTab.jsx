@@ -12,8 +12,6 @@ import AlbumTrackPicker from '../music/AlbumTrackPicker';
 import RoleProblem from './RoleProblem';
 import { SceneAsk, SceneRunStatus, SceneSection } from './SceneParts';
 import WorldSceneBeats, { beatsEdited } from './WorldSceneBeats';
-import WorldSceneFilm from './WorldSceneFilm';
-import { useWorldScene } from './useWorldScene.js';
 
 const fixed = (n) => Number(n.toFixed(2));
 const list = (words) => new Intl.ListFormat('en').format(words);
@@ -26,8 +24,8 @@ const tipText = ({ toward, deg }) => (deg > 170 ? 'upside down' : deg > 80 && de
  * `layout` and `action` hold the words typed for each (`{ brief, setBrief }`), and `times` the
  * unsaved edits of what happens (`{ draft, setDraft }`).
  */
-export default function WorldSceneTab({ project, layout, action, times, onSaved }) {
-  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
+export default function WorldSceneTab({ project, sceneState, layout, action, times, onSaved }) {
+  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = sceneState;
   const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
 
@@ -85,8 +83,6 @@ export default function WorldSceneTab({ project, layout, action, times, onSaved 
           </button>
         </div>
       )}
-
-      <WorldSceneFilm project={project} scene={scene} filmId={filmId} arranged={arranged} onSaved={onSaved} />
 
       <SceneSection id="world-scene-layout" title="Where everything is">
         {!arranged && <p className="text-sm text-port-text-muted">The models only stand side by side for now. PortOS can arrange them the way your pictures show, look at the result and correct it.</p>}
