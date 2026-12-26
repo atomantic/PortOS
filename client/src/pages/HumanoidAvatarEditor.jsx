@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { Check, Link2, Plus, RefreshCw, Sparkles, Trash2, User } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -108,13 +108,13 @@ export default function HumanoidAvatarEditor() {
       if (loadedAvatars.length > 0) {
         setAvatars(loadedAvatars);
         setSelectedId(loadedAvatars[0].id);
-        setDraftSpec(loadedAvatars[0].spec);
+        replaceDraft(loadedAvatars[0].spec);
       } else if (presetsRes?.presets?.length) {
         // Seed a first avatar from the first preset so the user lands on a live 3D character.
         const created = await createHumanoidAvatar({ spec: presetsRes.presets[0].spec }, { silent: true });
         setAvatars([created.avatar]);
         setSelectedId(created.avatar.id);
-        setDraftSpec(created.avatar.spec);
+        replaceDraft(created.avatar.spec);
       }
     } catch (err) {
       toast.error(err?.message || 'Failed to load humanoid avatars');
@@ -127,9 +127,17 @@ export default function HumanoidAvatarEditor() {
     loadInitial();
   }, [loadInitial]);
 
+  // Mirrors draftSpec synchronously so a request that finishes later can see
+  // edits made while it was in flight.
+  const draftRef = useRef(null);
+  const replaceDraft = (spec) => {
+    draftRef.current = spec;
+    setDraftSpec(spec);
+  };
+
   const selectAvatar = (avatar) => {
     setSelectedId(avatar.id);
-    setDraftSpec(avatar.spec);
+    replaceDraft(avatar.spec);
     setDirty(false);
     setLastFeedback('');
   };
@@ -137,12 +145,23 @@ export default function HumanoidAvatarEditor() {
   // `visual: false` for the Cast target: picking who to attach to does not
   // change the model, so it must not mark the build dirty.
   const patchDraft = (section, key, value, { visual = true } = {}) => {
-    setDraftSpec((prev) => {
-      if (!prev) return prev;
-      if (!section) return { ...prev, [key]: value };
-      return { ...prev, [section]: { ...prev[section], [key]: value } };
-    });
+    const prev = draftRef.current;
+    if (!prev) return;
+    replaceDraft(section ? { ...prev, [section]: { ...prev[section], [key]: value } } : { ...prev, [key]: value });
     if (visual) setDirty(true);
+  };
+
+  // Apply a server spec after a save, instruction or attach without throwing
+  // away edits made after `submitted` was sent. If the draft moved on, keep it
+  // and stay dirty unless it already matches what the server stored.
+  const settleDraft = (submitted, serverSpec) => {
+    const current = draftRef.current;
+    if (submitted && current && JSON.stringify(current) !== JSON.stringify(submitted)) {
+      setDirty(JSON.stringify(current) !== JSON.stringify(serverSpec));
+      return;
+    }
+    replaceDraft(serverSpec);
+    setDirty(false);
   };
 
   const handleSaveBuild = async (overrideSpec = null) => {
@@ -152,8 +171,7 @@ export default function HumanoidAvatarEditor() {
     try {
       const res = await updateHumanoidAvatar(selectedId, { spec: specToSave }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      setDraftSpec(res.avatar.spec);
-      setDirty(false);
+      settleDraft(specToSave, res.avatar.spec);
       toast.success('Rebuilt rigged humanoid GLB');
     } catch (err) {
       toast.error(err?.message || 'Failed to rebuild avatar');
@@ -179,7 +197,7 @@ export default function HumanoidAvatarEditor() {
   const handleApplyPreset = async (preset) => {
     if (!selectedId) return handleCreateNew(preset.spec);
     const merged = { ...preset.spec, castIngredientId: draftSpec?.castIngredientId || null };
-    setDraftSpec(merged);
+    replaceDraft(merged);
     await handleSaveBuild(merged);
   };
 
@@ -187,12 +205,12 @@ export default function HumanoidAvatarEditor() {
     e.preventDefault();
     const prompt = instructions.trim();
     if (!prompt || !selectedId) return;
+    const submitted = draftRef.current;
     setBusy(true);
     try {
       const res = await instructHumanoidAvatar(selectedId, { instructions: prompt }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      setDraftSpec(res.avatar.spec);
-      setDirty(false);
+      settleDraft(submitted, res.avatar.spec);
       setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
       setInstructions('');
     } catch (err) {
@@ -204,18 +222,18 @@ export default function HumanoidAvatarEditor() {
 
   const handleAttachToCast = async () => {
     if (!selectedId || !draftSpec?.castIngredientId) return;
+    const submitted = draftSpec;
     setBusy(true);
     try {
       // Attach uploads the saved GLB. Unsaved edits are saved and rebuilt first,
       // so the Cast entry gets what the preview shows and the draft is kept.
       if (dirty) {
-        const saved = await updateHumanoidAvatar(selectedId, { spec: draftSpec }, { silent: true });
+        const saved = await updateHumanoidAvatar(selectedId, { spec: submitted }, { silent: true });
         setAvatars((prev) => prev.map((a) => (a.id === saved.avatar.id ? saved.avatar : a)));
       }
-      const res = await attachHumanoidAvatarToCast(selectedId, { castIngredientId: draftSpec.castIngredientId }, { silent: true });
+      const res = await attachHumanoidAvatarToCast(selectedId, { castIngredientId: submitted.castIngredientId }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      setDraftSpec(res.avatar.spec);
-      setDirty(false);
+      settleDraft(submitted, res.avatar.spec);
       toast.success('Attached rigged avatar GLB to Cast catalog entry');
     } catch (err) {
       toast.error(err?.message || 'Failed to attach avatar to Cast');
@@ -235,7 +253,7 @@ export default function HumanoidAvatarEditor() {
         selectAvatar(remaining[0]);
       } else {
         setSelectedId(null);
-        setDraftSpec(null);
+        replaceDraft(null);
       }
       toast.success('Deleted avatar');
     } catch (err) {

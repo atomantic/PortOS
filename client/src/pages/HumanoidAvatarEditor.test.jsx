@@ -99,4 +99,48 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '3D Model Up to Date' })).toBeDisabled());
     expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
   });
+
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it('keeps edits made while Save & Build is waiting on the API', async () => {
+    const pending = deferred();
+    mockApi.updateHumanoidAvatar.mockReturnValue(pending.promise);
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild 3D Model' }));
+    await waitFor(() => expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledTimes(1));
+
+    // Newer edit while the save is in flight.
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '150' } });
+    pending.resolve({ avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } } });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled());
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('150');
+  });
+
+  it('keeps edits and a new Cast choice made while attach is waiting on the API', async () => {
+    const pending = deferred();
+    mockApi.attachHumanoidAvatarToCast.mockReturnValue(pending.promise);
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: 'cast-elena' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
+    await waitFor(() => expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '160' } });
+    pending.resolve({
+      avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, castIngredientId: 'cast-elena' }, castMediaKey: 'media-1' },
+    });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled());
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('160');
+    expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('cast-elena');
+  });
 });
