@@ -103,6 +103,48 @@ describe('MediaJobsQueue — unavailable state', () => {
   });
 });
 
+describe('MediaJobsQueue — full job prompts', () => {
+  it.each(['image', 'video'])('expands the entire %s prompt independently of other rows and retains it through refresh', async (kind) => {
+    const user = userEvent.setup();
+    const prompt = `A long fictional ${kind} prompt. ${'Detailed directions. '.repeat(25)}\nFinal line with  two spaces.`;
+    const negativePrompt = 'Avoid blurry text.';
+    const jobs = [
+      { id: 'job-full-prompt', kind, status: 'queued', params: { prompt, negativePrompt, retryPrompt: 'Unstyled original',
+        ...(kind === 'video' ? { chunkPrompts: ['', 'Segment two complete directions.'] } : {}) } },
+      { id: 'job-other-prompt', kind, status: 'queued', params: { prompt: 'Other job text.' } },
+    ];
+    listQueueMediaJobs.mockResolvedValue(jobs);
+    const { container } = render(<MediaJobsQueue kind={kind} />);
+    const toggles = await screen.findAllByRole('button', { name: 'Show full job prompt' });
+    const row = container.querySelector('#job-job-full-prompt');
+    const otherRow = container.querySelector('#job-job-other-prompt');
+    expect(within(row).queryByText('Final line with two spaces.', { exact: false })).not.toBeInTheDocument();
+    await user.click(toggles[0]);
+    const text = within(row).getByText('Final line with two spaces.', { exact: false });
+    expect(text.textContent).toBe(prompt);
+    expect(text).toBeVisible();
+    expect(within(row).getByText(negativePrompt)).toBeVisible();
+    expect(within(row).queryByText('Unstyled original')).not.toBeInTheDocument();
+    expect(within(otherRow).getByRole('button', { name: 'Show full job prompt' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(otherRow).queryByText('Other job text.', { exact: true })).not.toBeInTheDocument();
+    if (kind === 'video') expect(within(row).getByText('Segment two complete directions.')).toBeVisible();
+    listQueueMediaJobs.mockResolvedValue(jobs.map(job => ({ ...job, params: { ...job.params } })));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(listQueueMediaJobs).toHaveBeenCalledTimes(2));
+    expect(within(row).getByText('Final line with two spaces.', { exact: false })).toBeVisible();
+    await user.click(within(row).getByRole('button', { name: 'Hide full job prompt' }));
+    expect(text).not.toBeInTheDocument();
+    expect(cancelMediaJob).not.toHaveBeenCalled();
+  });
+
+  it('does not show an expander when a job has no recorded prompt', async () => {
+    listQueueMediaJobs.mockResolvedValue([{ id: 'job-no-prompt', kind: 'image', status: 'queued', params: {} }]);
+    render(<MediaJobsQueue kind="image" />);
+    expect(await screen.findByText('no prompt')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show full job prompt' })).not.toBeInTheDocument();
+  });
+});
+
 describe('MediaJobsQueue — cancellation state', () => {
   it('keeps a running cancellation through refresh and clears it on terminal status', async () => {
     const user = userEvent.setup();

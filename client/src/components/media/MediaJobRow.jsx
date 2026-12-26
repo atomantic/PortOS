@@ -1,9 +1,9 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import Pill from '../ui/Pill';
 import { jobStatusTone } from '../../lib/jobStatusTone.js';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil, ChevronsUp } from '../icons';
+import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil, ChevronsUp, ChevronDown, ChevronRight } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
 import { mediaJobLane } from '../../lib/imageGenModes';
@@ -37,6 +37,40 @@ function trainingSummary(params) {
     Number.isFinite(params.steps) ? `${params.steps} steps` : null,
   ].filter(Boolean);
   return bits.join(' · ');
+}
+
+// The queue API already projects the complete conditioning text, including the
+// effective prompt for routed jobs. Keep it read-only and distinct from retryPrompt.
+function JobPromptDetails({ params }) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const prompt = typeof params?.prompt === 'string' ? params.prompt : '';
+  const negative = typeof params?.negativePrompt === 'string' ? params.negativePrompt : '';
+  const segments = Array.isArray(params?.chunkPrompts) ? params.chunkPrompts : [];
+  const blocks = [
+    ...(prompt ? [{ label: 'Prompt', text: prompt }] : []),
+    ...(negative ? [{ label: 'Negative prompt', text: negative }] : []),
+    ...segments.flatMap((text, index) => typeof text === 'string' && text.trim()
+      ? [{ label: `Segment ${index + 1} prompt`, text }] : []),
+  ];
+  if (!blocks.length) return null;
+  return (
+    <div className="mt-1 min-w-0 text-xs">
+      <button type="button" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} onClick={() => setExpanded(open => !open)}
+        className="inline-flex min-h-6 items-center gap-1 rounded py-0.5 text-port-accent hover:underline pointer-coarse:min-h-11">
+        {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+        {expanded ? 'Hide full job prompt' : 'Show full job prompt'}
+      </button>
+      {expanded && <div id={panelId} className="mt-1 space-y-2 rounded border border-port-border bg-port-card p-2">
+        {blocks.map(({ label, text }) => (
+          <div key={label}>
+            <div className="mb-1 font-medium text-port-text-muted">{label}</div>
+            <pre className="select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-port-text font-sans">{text}</pre>
+          </div>
+        ))}
+      </div>}
+    </div>
+  );
 }
 
 const KIND_ICON = { video: Film, image: ImageIcon, training: Cpu };
@@ -391,6 +425,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
         </div>
       </div>
+      {(job.kind === 'image' || job.kind === 'video') && <JobPromptDetails key={job.id} params={job.params} />}
       {job.status === 'failed' && job.error && (
         <div role="status" className="text-xs text-port-error mt-2 break-words" title={job.error}>{job.error}</div>
       )}
