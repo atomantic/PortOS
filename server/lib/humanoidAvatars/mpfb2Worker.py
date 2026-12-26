@@ -350,7 +350,13 @@ def run_job(job):
 
     _clear_scene(bpy)
 
-    # Configure MPFB2 user data directory before creating human
+    # Bootstrap MPFB2 via upstream register() so MPFB_CONTEXTUAL_INFORMATION
+    # and singleton services are initialized before LocationService constructs.
+    import mpfb  # noqa: PLC0415
+
+    if getattr(mpfb, "MPFB_CONTEXTUAL_INFORMATION", None) is None:
+        mpfb.register()
+
     from mpfb.services.locationservice import LocationService  # noqa: PLC0415
     from mpfb.services.humanservice import HumanService  # noqa: PLC0415
     from mpfb.services.targetservice import TargetService  # noqa: PLC0415

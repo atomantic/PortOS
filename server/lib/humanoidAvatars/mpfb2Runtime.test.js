@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -279,5 +279,58 @@ describe('mpfb2Runtime', () => {
     expect(await readFile(paths.addonInit, 'utf8')).toBe('# previous-verified-addon\n');
     const preserved = JSON.parse(await readFile(paths.manifestPath, 'utf8'));
     expect(preserved.mpfb2Version).toBe(MPFB2_VERSION);
+  });
+
+  it('rolls back the first moved directory when the second backup rename fails', async () => {
+    const dir = await makeTempDir();
+    const paths = mpfb2Paths(dir);
+    await mkdir(join(paths.addonDir, 'mpfb'), { recursive: true });
+    await mkdir(paths.assetsDataDir, { recursive: true });
+    await writeFile(paths.addonInit, '# previous-verified-addon\n');
+    await writeFile(join(paths.assetsDataDir, 'existing.mhclo'), 'existing-asset');
+    await writeFile(paths.manifestPath, JSON.stringify({
+      mpfb2Version: MPFB2_VERSION,
+      commitSha: MPFB2_COMMIT_SHA,
+      packs: [{ id: 'makehuman_system_assets', installed: true }],
+    }));
+
+    const goodBytes = Buffer.from('PK\x05\x06good-reinstall');
+    const goodDigest = sha256Hex(goodBytes);
+    let backupMoves = 0;
+
+    const faultyRename = vi.fn(async (from, to) => {
+      if (String(to).includes('.backup-')) {
+        backupMoves += 1;
+        if (backupMoves === 2) {
+          throw new Error('Injected EXDEV on second backup rename');
+        }
+      }
+      return rename(from, to);
+    });
+
+    await expect(installMpfb2Runtime({
+      mpfb2Dir: dir,
+      includeStarterPacks: false,
+      addonArchive: { ...MPFB2_ADDON_ARCHIVE, sha256: goodDigest },
+      assetPacks: [{ ...MPFB2_CC0_ASSET_PACKS[0], sha256: goodDigest }],
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => goodBytes.buffer.slice(goodBytes.byteOffset, goodBytes.byteOffset + goodBytes.byteLength),
+      }),
+      extractZipImpl: async (_zip, destDir, opts) => {
+        await mkdir(destDir, { recursive: true });
+        if (opts?.stripPrefix) await writeFile(join(destDir, '__init__.py'), '# new-addon\n');
+        return 1;
+      },
+      getRiggingReadinessImpl: async () => ({ ready: true, python: '/fake/python', version: '5.2.3' }),
+      probeImportImpl: async () => ({ ok: true, blender: '5.2.3' }),
+      renameImpl: faultyRename,
+    })).rejects.toThrow(/Injected EXDEV on second backup rename/);
+
+    // First backed-up directory (addon) must be restored and all live files intact
+    expect(await readFile(paths.addonInit, 'utf8')).toBe('# previous-verified-addon\n');
+    expect(await readFile(join(paths.assetsDataDir, 'existing.mhclo'), 'utf8')).toBe('existing-asset');
+    expect(JSON.parse(await readFile(paths.manifestPath, 'utf8')).mpfb2Version).toBe(MPFB2_VERSION);
   });
 });

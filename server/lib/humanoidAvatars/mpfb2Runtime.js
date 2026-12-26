@@ -147,6 +147,15 @@ const MPFB2_IMPORT_PROBE_SOURCE = [
   'try:',
   '    import bpy',
   '    import mpfb',
+  '    if getattr(mpfb, "MPFB_CONTEXTUAL_INFORMATION", None) is None:',
+  '        mpfb.register()',
+  '    from mpfb.services.locationservice import LocationService',
+  '    from mpfb.services.humanservice import HumanService',
+  '    from mpfb.services.targetservice import TargetService',
+  '    _macro = TargetService.get_default_macro_info_dict()',
+  '    if not isinstance(_macro, dict) or not isinstance(_macro.get("race"), dict):',
+  '        raise RuntimeError("Unexpected MPFB2 macro dict shape")',
+  '    _ = (LocationService, HumanService)',
   '    print(json.dumps({"ok": True, "blender": getattr(bpy.app, "version_string", None)}))',
   'except BaseException as exc:',
   '    print(json.dumps({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}))',
@@ -365,9 +374,9 @@ export async function downloadAndVerifyArchive(urls, destPath, expectedSha256, f
   throw lastError || new Error(`Failed to download ${candidates[0] || 'asset'}`);
 }
 
-async function moveIfExists(fromPath, toPath) {
+async function moveIfExists(fromPath, toPath, renameImpl = rename) {
   if (!existsSync(fromPath)) return false;
-  await rename(fromPath, toPath);
+  await renameImpl(fromPath, toPath);
   return true;
 }
 
@@ -393,6 +402,7 @@ export async function installMpfb2Runtime({
   skipImportProbe = false,
   addonArchive = MPFB2_ADDON_ARCHIVE,
   assetPacks = MPFB2_CC0_ASSET_PACKS,
+  renameImpl = rename,
 } = {}) {
   const resolvedDir = resolve(mpfb2Dir);
   if (installLocks.has(resolvedDir)) {
@@ -496,27 +506,56 @@ export async function installMpfb2Runtime({
       };
       await writeFile(stagedManifestPath, JSON.stringify(manifest, null, 2));
 
-      // 4. Atomically swap staged install into live paths, restoring backup on error
+      // 4. Transactionally swap staged install into live paths.
+      // Every backup move and promotion move is recorded individually so any failure
+      // (including a failure on the 2nd or 3rd backup rename) rolls back cleanly, and
+      // `backupDir` is NEVER deleted unless publication succeeded or restoration is confirmed.
       await ensureDir(backupDir);
-      const backedAddon = await moveIfExists(paths.addonDir, join(backupDir, 'addon'));
-      const backedUserData = await moveIfExists(paths.userDataDir, join(backupDir, 'user_data'));
-      const backedManifest = await moveIfExists(paths.manifestPath, join(backupDir, 'manifest.json'));
+      const swapEntries = [
+        { live: paths.addonDir, backup: join(backupDir, 'addon'), staged: stagedAddonDir },
+        { live: paths.userDataDir, backup: join(backupDir, 'user_data'), staged: stagedUserDataDir },
+        { live: paths.manifestPath, backup: join(backupDir, 'manifest.json'), staged: stagedManifestPath },
+      ];
+      const backedUp = [];
+      const promoted = [];
+      let published = false;
+      let backupConfirmedClean = false;
 
       try {
-        await rename(stagedAddonDir, paths.addonDir);
-        await rename(stagedUserDataDir, paths.userDataDir);
-        await rename(stagedManifestPath, paths.manifestPath);
+        for (const entry of swapEntries) {
+          if (await moveIfExists(entry.live, entry.backup, renameImpl)) {
+            backedUp.push(entry);
+          }
+        }
+        for (const entry of swapEntries) {
+          await renameImpl(entry.staged, entry.live);
+          promoted.push(entry);
+        }
+        published = true;
       } catch (swapErr) {
-        await rm(paths.addonDir, { recursive: true, force: true }).catch(() => {});
-        await rm(paths.userDataDir, { recursive: true, force: true }).catch(() => {});
-        await rm(paths.manifestPath, { force: true }).catch(() => {});
-        if (backedAddon) await moveIfExists(join(backupDir, 'addon'), paths.addonDir).catch(() => {});
-        if (backedUserData) await moveIfExists(join(backupDir, 'user_data'), paths.userDataDir).catch(() => {});
-        if (backedManifest) await moveIfExists(join(backupDir, 'manifest.json'), paths.manifestPath).catch(() => {});
+        const restoreErrors = [];
+        for (const entry of [...promoted].reverse()) {
+          try {
+            if (existsSync(entry.live)) await renameImpl(entry.live, entry.staged);
+          } catch (undoErr) {
+            restoreErrors.push(undoErr);
+          }
+        }
+        for (const entry of [...backedUp].reverse()) {
+          try {
+            if (existsSync(entry.backup)) await renameImpl(entry.backup, entry.live);
+          } catch (restoreErr) {
+            restoreErrors.push(restoreErr);
+          }
+        }
+        backupConfirmedClean = restoreErrors.length === 0;
         throw swapErr;
+      } finally {
+        if (published || backupConfirmedClean) {
+          await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+        }
       }
 
-      await rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
 
       const status = await probeMpfb2Readiness({
@@ -534,7 +573,6 @@ export async function installMpfb2Runtime({
       };
     } catch (err) {
       await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
-      await rm(backupDir, { recursive: true, force: true }).catch(() => {});
       throw err;
     }
   })().finally(() => {
