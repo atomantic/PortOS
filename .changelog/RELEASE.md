@@ -1,58 +1,68 @@
-# Release v11.0.0 - Lights, Camera, World
+# Release v11.1.0 - Studio Takeover
 
-Released: 2026-12-25
-
-## ⚠️ Before you update
-
-- **Chief of Staff Weekly Digest is retired.** The Weekly Digest moved to its own tab in v10.0.0. This release removes the tab and its API. Saved digests stay on disk and can be deleted from **Data Manager → Retired feature data**.
-- **FableLoom removes Hold rotation.** Hold loops always play in order. The saved setting remains in story records, sync and exports for older installs and players.
-- **Music video commissions remove Image backend and Local image model.** Existing commissions still open and run. Saving one in v11 drops both settings. When creating a music video commission through the API, omit `generation.imageMode` and `generation.imageModelId` to avoid an HTTP 400 response.
-- **The `PORTOS_TORCH_CUDA_INDEX` setting is retired.** The CUDA installer ignores it and uses the cu126 index. Existing installs need no action.
-- **Some API reads now require operator access.** DAW reads, outbound model and LoRA searches, model variant lookups, FaceTime software status and provider credential-pool details return HTTP 403 to callers without host control. Use an authorized operator session for these operations.
-- To keep using the Weekly Digest or retain the old settings, stay on v10.0.0. If you use **Update from Fork As-Is**, keep the fork's update branch at v10.0.0.
+Released: 2026-12-26
 
 ## Highlights
 
-- **World Builder makes films from your scenes.** Arrange the cast, block action, set cameras and lights, then render a preview or download the finished video from the Scene page.
-- **Voice Studio brings design, editing and casting into one dockable workspace.** Edit recorded or generated samples and recall saved direction while switching between your voices.
-- **Timeline and Media History make it easier to find and work with footage.** Audition clips in the library, drag overlays and audio tracks in the Timeline, and select ranges to organize or share media together.
-- **Digital Twin makes its assessments easier to inspect.** Open past test runs to read each verdict and its reason, ask a model to score Twin Confidence, and inspect or download Time Capsule contents.
+- Build, import, and pose rigged humanoid avatars. Use them as cast in film previsualization or set up a 3D avatar for a voice call.
+- Edit time ranges, audition loops, automate the mix, and route effects through stereo returns in the Music DAW.
+- Keep the code behind Music Video shots in the project, fork it into versions, and render a take locally in Trusted local mode.
 
 ## Added
 
-- World Builder can create cast, objects and places from one page, revise a finished model from written direction, and adjust action timing by hand.
-- Scene films can cut to the action automatically and use wide and cast-following shots.
-- Film Editor supports editable credits, animated shot text and shot-length changes in the shot editor.
-- Apple Silicon users can opt into Sulphur 2 Distilled Q4 for local text-to-video generation.
-- Media History shows when items were created and lets you jump to a date. Timeline adds a time ruler and can filter its library by collection.
-- Goals lets you edit to-dos, abandon a goal, and set activity frequency and time-block placement.
-- POST adds math milestones, optional benchmark scheduling and a way to resume drills from the launcher.
+### Avatars and 3D
+
+- Create rigged GLB avatars in Humanoid Avatars with a procedural editor, a realistic Meta Momentum Human Rig option, or the optional Blender MakeHuman backend.
+- Import your exported MetaHuman GLB or FBX, pose humanoid rigs in the GLB viewer, and animate cast avatars in film previsualization.
+- Follow guided 3D avatar setup in Voice Calls and use the assistant's audio to drive mouth movement.
+- Try lighting setups in the GLB viewer with a docked Studio lighting inspector.
+
+### Music, video, and film
+
+- Select and edit time ranges, loop an audition from the ruler, and navigate the Music DAW timeline directly.
+- Draw automation for tracks, buses, and the master, then mix with post-fader sends and stereo return buses.
+- Slice samples interactively and play chops chromatically in Synth Sampler.
+- Store shot source files and shared assets in a Music Video project, request an agent review of the source, and keep alternate versions for local rendering.
+- Import animated GIFs as clip takes with their original frame timing and set separate horizontal and vertical margins for Music Video titles.
+- Apply VHS color loss, tracking tears, and focus smears at cuts or on the timeline, or rewind the footage and catch up within a timed VHS effect.
+- Ask an agent to design a Film Studio shot title from the shot's Text panel and preview the result on the shot.
+- Try the beat-aware Music Video benchmark in Code Animation and HTML Pages.
+
+### Media and local models
+
+- Import a macOS Photos album into Media Collections with both photos and videos.
+- Analyze missing prompts for a collection using a selected vision provider and model, with progress and a stop-after-current-item control.
+- Expand the stored positive, negative, and segment prompts from render queue rows when those prompts are present.
+- Configure additional local Splash instances with independent context and memory settings, select the models they actually serve, and reuse compatible Ollama GGUF files already on disk.
+- Use a first-frame image with Sulphur Q4 and select native LTX 2.3 or 2.5 text encoders where supported.
 
 ## Changed
 
-- **Start a Story** is easier to find in the Create navigation, and Digital Twin groups its tabs and moves longevity settings into Goals.
-- First-run Dashboard missions follow the active layout and its widgets.
-- Feature agents can pull the latest changes before a run and can run continuously with a delay between runs.
-- Music Video shows a price before starting paid frame batches or retrying failed renders.
-- You can turn off single-character shortcuts. Dock, timeline and graph controls have additional keyboard support, and shared video players support captions when available.
+- The Music DAW header puts project and timeline controls in context, and open arrangements synchronize edits across views.
+- Film Studio groups takes, camera, blocking, effects, text, look, and coverage into the Shot Inspector.
+- World Builder keeps the film preview in place while you switch between scene and direction controls.
+- Image Gen explains providers and links to setup, and Video Gen groups model, encoder, resolution, and timing with the core render settings.
+- Media prompt analysis and refinement require an API or a supported restricted headless provider. World Builder asset pack export requires host-control access.
+- Local model recommendations favor balanced quantizations that fit the available memory.
+- Setup guidance uses the same readiness status across the dashboard and other first-run views, and tab strips keep their labels on narrow screens.
+- Optional POST practice keeps return destinations and Learn handoffs, resumes interrupted runs within 24 hours, and saves partial progress during the first drill.
+- POST makes untimed Training and Learn Cards easier to find, visualizes music theory cards, and groups drill settings into searchable tabs.
+- Voice Studio lets you rename voices and saved output clips inline and offers expanded modulation controls.
+- GitHub account settings accept human and bot logins under Trusted authors and treat those authors as trusted when triaging pull request and issue notifications.
 
 ## Fixed
 
-- Retrying hosted renders in the supported Film, Music Video, FableLoom and Creative Commission workflows recovers a previously submitted clip when the provider still has it.
-- A waiting PortOS automatic update names the work holding it up.
-- FableLoom refreshes structure and readiness checks after story edits, explains when a live scene takes no answer, and accepts typed answers in older stories.
-- Media History and Timeline preserve more of your scroll position, selection and keyboard focus while moving between lists, collections, viewers and editors.
-- Hiding media offers Undo, and failed image notes and edited prompts can be recovered from the viewer.
-- Digital Twin and Goals protect unsaved edits and keep newer material when synced records change.
-- Re-rendering a music video replaces superseded final videos and composites. The cleanup list reflects when you star or reject media.
-
-## Removed
-
-- The Chief of Staff Weekly Digest tab and API. Saved digests remain available for cleanup in Data Manager.
-- FableLoom's Hold rotation setting. Hold loops play in order.
-- The Image backend and Local image model options from music video commissions, including from API requests that create one.
-- The `PORTOS_TORCH_CUDA_INDEX` override. The installer uses cu126.
+- Keep the next Video Gen draft editable while an earlier job runs.
+- Music Video shots set to generate from the start frame alone now omit automatic reference sheets on supported Gemini, Grok, fal, and Runway models.
+- In Gemini media generation, distinguish newly generated video players from earlier players on sends and retries.
+- Avoid extra held frames in Music Video reviews, preserve uploaded clip titles, and show the probed clip duration in history.
+- Keep Music Video's review panel above other panels after reload and preserve unseen shot code when replacing or removing versions.
+- Bound DAW bounce tails to audible routed audio, honor Stop during delay calibration, and keep the arrangement playhead out of the sticky track headers.
+- Recover 3D views after WebGL context loss and show a capability message when WebGL is unavailable.
+- Clarify Apps status and retry controls, reset DevTools filters, and make API Explorer tools searchable.
+- Avoid showing an empty embeddings-model warning while models load, and report available macOS storage in line with Finder.
+- Clear GitHub alerts for merged pull requests and closed issues or pull requests.
 
 ## Full Changelog
 
-[Compare v10.0.0 and v11.0.0](https://github.com/atomantic/PortOS/compare/v10.0.0...v11.0.0)
+[Compare v11.0.0 to v11.1.0](https://github.com/atomantic/PortOS/compare/v11.0.0...v11.1.0)
