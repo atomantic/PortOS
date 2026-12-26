@@ -80,6 +80,8 @@ function withModelUrl(record) {
 function withPortraitLook(record, spec, patch) {
   const previous = record.spec?.portraitLook;
   if (record.build?.backend !== 'metahuman' || (!previous && !patch)) return spec;
+  // A supplied fit replaces the whole set ({} resets it). Omitted fields
+  // survive partial lighting edits and Cast attachment.
   return { ...spec, portraitLook: normalizePortraitLook({ ...previous, ...patch }) };
 }
 

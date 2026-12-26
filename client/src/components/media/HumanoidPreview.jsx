@@ -56,8 +56,9 @@ function Portrait({ src, framing, expression, reduced, portraitLook, onStudioCha
   const asset = useGLTF(src);
   const model = useMemo(() => bindVoiceRig(clone(asset.scene), asset.asset?.extras?.portraitCamera), [asset]);
   useEffect(() => {
-    if (!model.portrait || !onStudioChange) return undefined;
-    onStudioChange({ src, camera: model.portrait.camera });
+    // An imported rig can expose fit controls without the DCC skin and eye maps.
+    if (!onStudioChange || (!model.portrait && !model.fitKeys?.length)) return undefined;
+    onStudioChange({ src, camera: model.portrait?.camera, fitKeys: model.fitKeys });
     return () => onStudioChange(null);
   }, [model, onStudioChange, src]);
   useEffect(() => () => {
@@ -164,7 +165,8 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
     || ['body', 'skin', 'face', 'outfit', 'hair', 'style'].some(key => draftSpec[key] !== spec[key]));
   const draft = useDraftModel(reshaping ? draftSpec : null);
   const src = draft?.src || modelUrl;
-  const studioCamera = view === 'portrait' && studio?.src === src ? studio.camera : null;
+  const inspection = view === 'portrait' && studio?.src === src ? studio : null;
+  const studioCamera = inspection?.camera;
   const base = draft?.portraitCamera ?? studioCamera ?? build.portraitCamera;
   const framing = draft?.src ? base : camera ?? base;
   const prefix = useId();
@@ -178,7 +180,7 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
       <div className="flex flex-wrap items-center justify-between gap-2">
         <TabPills tabs={ready ? VIEWS : VIEWS.slice(0, 1)} activeTab={activeView} controlsIdPrefix={prefix} onChange={setView}
           ariaLabel="Avatar view" variant="pills" size="sm" />
-        {studioCamera && (
+        {inspection && (
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-port-text-muted">
             <label className="flex min-w-0 items-center gap-2">
               <span className="hidden @min-[50rem]/editor:inline">Inspect angle</span>
@@ -223,7 +225,7 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
       {portrait && (
         <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-port-text-muted">{studioCamera ? angle ? 'Calls use the front view' : 'Center square is the call frame' : 'Silent face test'}</span>
+            <span className="text-xs text-port-text-muted">{angle ? 'Calls use the front view' : studioCamera ? 'Center square is the call frame' : 'Silent face test'}</span>
             <TabPills variant="filter" size="xs" tabs={EXPRESSIONS} activeTab={expression} onChange={setExpression} ariaLabel="Test expression" />
           </div>
           {(!studioCamera || showFraming) && isRigCamera(base) && !reshaping && (

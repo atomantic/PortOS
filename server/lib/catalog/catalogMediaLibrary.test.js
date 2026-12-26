@@ -115,8 +115,9 @@ it('round-trips Cast avatar metadata and removes unvalidated fields', () => {
   const portraitLook = { studio: false, iris: 'green', brows: .7, light: .35, finish: .4 };
   expect(normalizeLibrary({ humanoidAvatar: { ...humanoidAvatar, portraitLook } })).toEqual({ humanoidAvatar });
   const imported = { ...humanoidAvatar, backend: 'metahuman' };
-  expect(normalizeLibrary({ humanoidAvatar: { ...imported, portraitLook: { ...portraitLook, extra: true, brows: 5 } } }))
-    .toEqual({ humanoidAvatar: { ...imported, portraitLook: { ...portraitLook, brows: 1 } } });
+  const fit = { neckWidth: -3, weave: .45, jawWidth: '1', hairVolume: Infinity, arbitrary: .5 };
+  expect(normalizeLibrary({ humanoidAvatar: { ...imported, portraitLook: { ...portraitLook, extra: true, brows: 5, fit } } }))
+    .toEqual({ humanoidAvatar: { ...imported, portraitLook: { ...portraitLook, brows: 1, fit: { neckWidth: -1, weave: .45 } } } });
   expect(normalizeLibrary({ humanoidAvatar: { avatarId: '../catalog' } })).toEqual({});
   expect(normalizeLibrary({
     humanoidAvatar: { avatarId: 'saved-avatar', portraitCamera: { height: -1, target: [0, 0, 0] } },
