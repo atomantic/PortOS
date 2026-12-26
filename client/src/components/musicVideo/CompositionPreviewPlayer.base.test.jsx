@@ -541,9 +541,9 @@ describe('CompositionPreviewPlayer', () => {
     const card = { enabled: true, title: 'Example Song', startSec: 2, endSec: 8 };
     const { rerender } = render(<CompositionPreviewPlayer project={{ ...project, titleCard: card }} audioUrl={null} />);
     await waitFor(() => expect(opens()[0][1].card).toEqual(expect.objectContaining({ title: 'Example Song', position: 'lower-left' })));
-    rerender(<CompositionPreviewPlayer project={{ ...project, titleCard: { ...card, position: 'upper-right' } }} audioUrl={null} />);
+    rerender(<CompositionPreviewPlayer project={{ ...project, titleCard: { ...card, position: 'upper-right', marginXPct: 12, marginYPct: 5 } }} audioUrl={null} />);
     await waitFor(() => expect(socket.emit).toHaveBeenCalledWith('generated-preview:command', expect.objectContaining({
-      action: 'title-card', card: expect.objectContaining({ position: 'upper-right' }),
+      action: 'title-card', card: expect.objectContaining({ position: 'upper-right', marginXPct: 12, marginYPct: 5 }),
     })));
     rerender(<CompositionPreviewPlayer project={{ ...project, titleCard: null }} audioUrl={null} />);
     await waitFor(() => expect(socket.emit).toHaveBeenCalledWith('generated-preview:command', expect.objectContaining({ action: 'title-card', card: null })));

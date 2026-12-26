@@ -558,6 +558,8 @@ const musicVideoTitleCardSchema = z.object({
   endSec: z.number().min(0).max(TITLE_CARD_LIMITS.startMax + 60).optional(),
   fadeSec: z.number().min(0).max(TITLE_CARD_LIMITS.fadeMax).optional(),
   position: z.enum(TITLE_CARD_POSITIONS).optional(),
+  marginXPct: z.number().min(0).max(TITLE_CARD_LIMITS.marginPctMax).nullable().optional(),
+  marginYPct: z.number().min(0).max(TITLE_CARD_LIMITS.marginPctMax).nullable().optional(),
   font: z.enum(TITLE_CARD_FONTS).optional(),
   size: z.number().min(TITLE_CARD_LIMITS.sizeMin).max(TITLE_CARD_LIMITS.sizeMax).optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').optional(),

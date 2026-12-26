@@ -251,6 +251,27 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
               {POSITIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
+          <div className="grid grid-cols-1 gap-2 @xs:grid-cols-2">
+            <div>
+              <label htmlFor="mv-title-card-margin-x" className={labelCls}>Horizontal margin (%)</label>
+              <DraftNumber value={card.marginXPct} min={0} max={TITLE_CARD_LIMITS.marginPctMax} blankable
+                onCommit={(value) => edit({ marginXPct: value ?? null })} onBlur={() => commit()}>
+                {(props) => <input id="mv-title-card-margin-x" type="number" step={0.1} placeholder="Auto" aria-describedby="mv-title-card-margin-hint" className={inputCls} {...props} />}
+              </DraftNumber>
+            </div>
+            {card.position !== 'center' && (
+              <div>
+                <label htmlFor="mv-title-card-margin-y" className={labelCls}>Vertical margin (%)</label>
+                <DraftNumber value={card.marginYPct} min={0} max={TITLE_CARD_LIMITS.marginPctMax} blankable
+                  onCommit={(value) => edit({ marginYPct: value ?? null })} onBlur={() => commit()}>
+                  {(props) => <input id="mv-title-card-margin-y" type="number" step={0.1} placeholder="Auto" aria-describedby="mv-title-card-margin-hint" className={inputCls} {...props} />}
+                </DraftNumber>
+              </div>
+            )}
+            <p id="mv-title-card-margin-hint" className="text-xs text-port-text-muted @xs:col-span-2">
+              {card.position === 'center' ? 'Horizontal margin limits the centered card’s width.' : card.position === 'lower-center' ? 'Horizontal margin limits width; vertical margin is measured from the bottom.' : 'Distance from the selected side and top or bottom.'} Percent of the frame; clear a field for the default title-safe margin.
+            </p>
+          </div>
           <div role="radiogroup" aria-labelledby="mv-title-card-font-label" onKeyDown={onRadioGroupKeyDown}>
             <span id="mv-title-card-font-label" className={labelCls}>Font</span>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
