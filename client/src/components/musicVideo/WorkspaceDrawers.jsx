@@ -87,7 +87,8 @@ export default function WorkspaceDrawers({
           generatingScenes={sceneMedia.genScenes}
         />}
       </Suspense>
-      {settingsTab && <Suspense fallback={null}><ProjectSettingsDrawer open={!!settingsTab} tab={settingsTab || 'project'} onTabChange={setSettingsTab} onClose={() => setSettingsTab(null)}
+      <Suspense fallback={null}>
+        {settingsTab && <ProjectSettingsDrawer open={!!settingsTab} tab={settingsTab || 'project'} onTabChange={setSettingsTab} onClose={() => setSettingsTab(null)}
             board={board}
             manageActions={(
               <ProjectManageActions
@@ -101,8 +102,9 @@ export default function WorkspaceDrawers({
                 onDeleteCancel={deletion.cancel}
               />
             )}
-          /></Suspense>}
-      <MusicVideoReview project={selected} />
+          />}
+        <MusicVideoReview project={selected} ready={navigation.stageReady} />
+      </Suspense>
     </>
   );
 }
