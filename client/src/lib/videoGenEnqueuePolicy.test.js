@@ -90,7 +90,7 @@ describe('videoGenEnqueuePolicy', () => {
       canEnqueue: false,
       generateTitle: 'Download the shared text encoder before generating',
       queueTitle: 'Download the shared text encoder before queueing',
-      optionsHint: 'Open Options to download the shared text encoder',
+      optionsHint: 'Download the shared text encoder',
     });
   });
 
@@ -99,17 +99,17 @@ describe('videoGenEnqueuePolicy', () => {
       canEnqueue: false,
       generateTitle: 'Pick a prior render and wait for the last frame to extract before generating',
       queueTitle: 'Pick a prior render and wait for the last frame to extract before queueing',
-      optionsHint: 'Open Options to pick a prior render and wait for its last frame',
+      optionsHint: 'Pick a prior render and wait for its last frame',
     });
     expect(run({ icLoraModeBlocked: true })).toMatchObject({
       canEnqueue: false,
       generateTitle: 'Add the reference media required by this mode before generating',
-      optionsHint: 'Open Options to add the reference media required by this mode',
+      optionsHint: 'Add the reference media required by this mode',
     });
     expect(run({ keyframesBlocked: true, keyframesError: 'Add a second keyframe' })).toMatchObject({
       canEnqueue: false,
       generateTitle: 'Add a second keyframe',
-      optionsHint: 'Open Options: Add a second keyframe',
+      optionsHint: 'Add a second keyframe',
     });
   });
 
@@ -122,7 +122,7 @@ describe('videoGenEnqueuePolicy', () => {
     expect(reason({})).toBe('Pick an audio file before generating');
     expect(reason({ audioFile: { name: 'voice.wav' } })).toBe('Pick a reference image before generating with this model');
     expect(run({ ...a2v, a2vDurationError: 'Audio is too long' }).optionsHint)
-      .toBe('Open Options: Audio is too long');
+      .toBe('Audio is too long');
     expect(run({ ...a2v, a2vDurationError: 'Audio is too long' }).canEnqueue).toBe(false);
   });
 
@@ -131,10 +131,10 @@ describe('videoGenEnqueuePolicy', () => {
       blockedAsset: { label: 'Control weight' }, extendModeBlocked: true, icLoraModeBlocked: true,
     })).toMatchObject({
       generateTitle: 'Download the Control weight before generating',
-      optionsHint: 'Open Options to download the Control weight',
+      optionsHint: 'Download the Control weight',
     });
     // An earlier row without a hint does not hide a later hinted row's caption.
     expect(run({ notConnected: true, extendModeBlocked: true }).optionsHint)
-      .toBe('Open Options to pick a prior render and wait for its last frame');
+      .toBe('Pick a prior render and wait for its last frame');
   });
 });

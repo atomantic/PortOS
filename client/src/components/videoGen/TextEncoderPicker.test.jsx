@@ -31,6 +31,7 @@ describe('TextEncoderPicker', () => {
     render(<TextEncoderPicker options={OPTIONS} value="stock" onChange={onChange} />);
     const select = screen.getByLabelText('Text encoder');
     expect(select).toHaveValue('stock');
+    expect(select.options[0].value).toBe('stock');
     await userEvent.selectOptions(select, 'heretic-bf16');
     expect(onChange).toHaveBeenCalledWith('heretic-bf16');
   });

@@ -334,11 +334,8 @@ describe('generateVideo — LTX-2.5 sibling runtime spawn', () => {
     expect(args.filter((arg) => String(arg).startsWith('--text-encoder'))).toEqual([]);
   });
 
-  // Every ltx25 substitute failed its empirical gate, so the
-  // route/service path must reject its id rather than half-wire a render.
+  // The untested native MXFP8 substitute must remain unavailable.
   it.each([
-    'ltx25-abliterated-4bit',
-    'ltx25-heretic-8bit',
     'ltx25-ltx-heretic-mxfp8',
   ])('rejects the unverified %s', async (textEncoderId) => {
     await expect(generateVideo({

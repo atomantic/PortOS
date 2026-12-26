@@ -31,7 +31,7 @@ import FactLink from './FactLink';
 import { formatBytes } from '../../lib/formatters.js';
 
 // Shared by the three sub-label lines below so they can't drift apart.
-const HINT_CLASS = 'text-[10px] text-gray-500 leading-snug mt-1';
+const HINT_CLASS = 'text-[10px] text-port-text-muted leading-snug mt-1';
 
 // The option text carries its own download size, so the shared ModelSelect gets
 // a getLabel rather than the default `m.name` (these entries have `label`).
@@ -61,11 +61,12 @@ export default function TextEncoderPicker({
     <FormField
       className="mt-2"
       label="Text encoder"
-      labelClassName="block text-xs font-medium text-gray-400 mb-1"
+      labelClassName="block text-xs font-medium text-port-text-muted mb-1"
     >
       <ModelSelect
         id="video-text-encoder"
         models={options}
+        preserveOrder
         value={selected.id}
         onChange={(e) => onChange(e.target.value)}
         getLabel={optionLabel}

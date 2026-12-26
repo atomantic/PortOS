@@ -439,7 +439,7 @@ print("ok")
     expect(output.trim().split(/\r?\n/)).toEqual(['refused True', 'ok']);
   });
 
-  it('refuses a substituted conditioner on a PromptEncoder with no resolution seam', () => {
+  it('refuses a substituted conditioner without either legacy or native loader seam', () => {
     const output = runPython(`${importRunner}
 import sys, types
 for name in ("ltx_pipelines_mlx", "ltx_pipelines_mlx.utils"):

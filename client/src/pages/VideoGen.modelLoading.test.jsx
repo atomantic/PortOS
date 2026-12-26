@@ -74,20 +74,25 @@ describe('VideoGen model picker vs the /status python probe', () => {
     expect(screen.queryByText(/Install missing Python packages/)).toBeNull();
 
     await resolveStatus(statusPayload({ connected: true, pythonVersion: '3.12.1' }));
-    await waitFor(() => expect(screen.getByText('Ready — Python 3.12.1')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Local ready')).toBeInTheDocument());
   });
 
-  it('shows the host chip and OS with the Python runtime status', async () => {
+  it('keeps runtime versions and host information behind diagnostics', async () => {
     state.getVideoGenStatus.mockResolvedValue(statusPayload({
       connected: true,
       pythonVersion: '3.12.1',
-      runtime: { host: { chip: 'Apple M-series', os: 'Darwin 27.2.0' } },
+      runtime: { host: { chip: 'Apple M-series', os: 'Darwin 27.2.0' }, runtimes: { ltx25: { versions: { mlx: '0.32.0' } } } },
     }));
     await renderVideoGenPage();
 
     const runtimeStatus = within(await screen.findByRole('group', { name: 'Local runtime status' }));
-    expect(await runtimeStatus.findByText('Ready — Python 3.12.1')).toBeInTheDocument();
-    expect(runtimeStatus.getByText('Apple M-series · Darwin 27.2.0')).toBeInTheDocument();
+    expect(await runtimeStatus.findByText('Local ready')).toBeInTheDocument();
+    const diagnostics = runtimeStatus.getByText('Diagnostics').closest('details');
+    expect(diagnostics).not.toHaveAttribute('open');
+    expect(diagnostics).toContainElement(runtimeStatus.getByText('Apple M-series · Darwin 27.2.0'));
+    expect(diagnostics).toContainElement(runtimeStatus.getByText('ltx25: mlx 0.32.0'));
+    fireEvent.click(runtimeStatus.getByText('Diagnostics'));
+    expect(diagnostics).toHaveAttribute('open');
   });
 
   it('keeps the hosted backend switch and Generate usable for hosted lanes while /status is still pending', async () => {

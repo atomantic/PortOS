@@ -55,7 +55,7 @@ import VideoGenPromptField from '../components/videoGen/VideoGenPromptField';
 import VideoGenPrimaryActions from '../components/videoGen/VideoGenPrimaryActions';
 import VideoGenPromptStylePanel from '../components/videoGen/VideoGenPromptStylePanel';
 import VideoGenSourceInputsPanel from '../components/videoGen/VideoGenSourceInputsPanel';
-import VideoGenRenderSettingsPanel from '../components/videoGen/VideoGenRenderSettingsPanel';
+import VideoGenRenderSettingsPanel, { VideoGenAdvancedRenderSettings } from '../components/videoGen/VideoGenRenderSettingsPanel';
 import VideoGenEpisodeDrawer from '../components/videoGen/VideoGenEpisodeDrawer';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker';
 import MediaPreview from '../components/media/MediaPreview';
@@ -146,13 +146,7 @@ export default function VideoGen() {
   const { mode, hostedLane } = lane;
   const { currentModel } = model;
 
-  const selectMode = (nextMode) => {
-    lane.handleModeChange(nextMode);
-    // Non-text modes expose required conditioning inputs inside Options. Open
-    // the panel when the mode changes so users never have to infer why
-    // Generate became disabled from a hover-only title.
-    if (nextMode !== 'text') expandOptions();
-  };
+  const selectMode = lane.handleModeChange;
 
   // Does an external provider API own this render? Its weights, sampler and
   // encoder are all on the far side of an HTTP call, so the local STAGE: ladder
@@ -241,18 +235,11 @@ export default function VideoGen() {
     blockedAsset: weights.blockedAsset, modelContext, modelContextRequest, runwayCatalog,
   });
   const { canEnqueue } = gates;
-  const insideOptionsGateActive = Boolean(
-    extend.extendModeBlocked
-    || audio.a2vModeBlocked
-    || ic.icLoraModeBlocked
-    || keyframes.keyframesBlocked
-    || gates.remoteBlocked,
-  );
-  const prevInsideOptionsGateRef = useRef(false);
+  // Only speed adapters live inside Options; model and required reference
+  // inputs are now always visible.
   useEffect(() => {
-    if (insideOptionsGateActive && !prevInsideOptionsGateRef.current) expandOptions();
-    prevInsideOptionsGateRef.current = insideOptionsGateActive;
-  }, [insideOptionsGateActive, expandOptions]);
+    if (weights.blockedAsset?.key === 'speed-profile') expandOptions();
+  }, [weights.blockedAsset?.key, expandOptions]);
   const enqueueingRef = useRef(false);
   const [enqueueing, setEnqueueing] = useState(false);
 
@@ -296,7 +283,7 @@ export default function VideoGen() {
       return;
     }
     if (!canEnqueue) {
-      if (gates.optionsHint || gates.remoteBlocked) expandOptions();
+      if (weights.blockedAsset?.key === 'speed-profile') expandOptions();
       return;
     }
     // A capacity window expires on the clock, so an enabled button can already
@@ -373,39 +360,15 @@ export default function VideoGen() {
             weights={weights}
             generating={run.generating}
           />
-          {!runwayPerformance && (
-            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: setHouseRules } : null} />
-          )}
-
-          {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}
-            onChange={() => setContinuityRevision(revision => revision + 1)} />}
-          <VideoGenPrimaryActions
-            run={run}
-            gates={gates}
-            enqueueing={enqueueing}
-            onEnqueue={handleEnqueue}
-            unavailableReferenceImageNames={references.unavailableReferenceImageNames}
-            rendersSleepDisplay={rendersSleepDisplay}
-            hostedDisclosure={hostedDisclosure}
-          />
-
-          <MediaOptionsDisclosure
-            open={optionsOpen}
-            onToggle={toggleOptionsOpen}
-            summaryItems={videoSummaryItems}
-            defaultSummary={videoDefaultSummary}
-            contentClassName="mt-3 grid min-w-0 grid-cols-1 gap-4 @3xl/video-form:grid-cols-2"
-          >
-            <section aria-label="Prompt styling and reference media" className="min-w-0 space-y-3">
+          <div className="grid min-w-0 items-start grid-cols-1 gap-4 @3xl/video-form:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @3xl/video-form:grid-rows-[auto_1fr]">
+            <section aria-label="Prompt and source media" className="min-w-0 space-y-3 @3xl/video-form:col-start-1 @3xl/video-form:row-start-1">
+              <h2 className="text-sm font-semibold text-port-text">Create your clip</h2>
               {!runwayPerformance && (
-                <VideoGenPromptStylePanel
-                  promptFields={promptFields}
-                  negativePromptSupported={gates.negativePromptSupported}
-                  enhancePromptBudget={gates.enhancePromptBudget}
-                  mode={mode}
-                  modelId={model.modelId}
-                />
+                <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: setHouseRules } : null} />
               )}
+
+              {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}
+                onChange={() => setContinuityRevision(revision => revision + 1)} />}
               <VideoGenSourceInputsPanel
                 lane={lane}
                 model={model}
@@ -433,7 +396,6 @@ export default function VideoGen() {
               model={model}
               sampler={sampler}
               promptFields={promptFields}
-              keyframesActive={keyframes.keyframesActive}
               weights={weights}
               catalog={{ models, modelContextRequest, refreshModelContext }}
               loraLibrary={loraLibrary}
@@ -444,11 +406,46 @@ export default function VideoGen() {
               systemMemoryGb={modelContext?.systemMemoryGb}
               runwayCatalog={runwayCatalog}
               reactorContinuableClips={reactorContinuableClips}
-              displaySleep={{ canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride }}
               generating={run.generating}
               onOpenSettings={openSettings}
             />
-          </MediaOptionsDisclosure>
+            <div className="min-w-0 space-y-3 @3xl/video-form:col-start-1 @3xl/video-form:row-start-2">
+              <VideoGenPrimaryActions
+                run={run}
+                gates={gates}
+                enqueueing={enqueueing}
+                onEnqueue={handleEnqueue}
+                unavailableReferenceImageNames={references.unavailableReferenceImageNames}
+                rendersSleepDisplay={rendersSleepDisplay}
+                hostedDisclosure={hostedDisclosure}
+              />
+              <MediaOptionsDisclosure
+                open={optionsOpen}
+                onToggle={toggleOptionsOpen}
+                summaryItems={videoSummaryItems}
+                defaultSummary={videoDefaultSummary}
+                contentClassName="mt-3 min-w-0 space-y-4"
+              >
+                <section aria-label="Prompt styling" className="min-w-0 space-y-3">
+                  {!runwayPerformance && <h2 className="text-sm font-semibold text-port-text">Prompt style</h2>}
+                  {!runwayPerformance && (
+                    <VideoGenPromptStylePanel
+                      promptFields={promptFields}
+                      negativePromptSupported={gates.negativePromptSupported}
+                      enhancePromptBudget={gates.enhancePromptBudget}
+                      mode={mode}
+                      modelId={model.modelId}
+                    />
+                  )}
+                </section>
+                <VideoGenAdvancedRenderSettings
+                  lane={lane} model={model} sampler={sampler} keyframesActive={keyframes.keyframesActive}
+                  weights={weights} rendersOffMachine={rendersOffMachine} generating={run.generating}
+                  displaySleep={{ canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride }}
+                />
+              </MediaOptionsDisclosure>
+            </div>
+          </div>
         </div>
 
       </form>

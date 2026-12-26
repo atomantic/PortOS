@@ -107,13 +107,11 @@ describe('videoTextEncoders', () => {
   // still cannot select.
   describe('unverified substitutes', () => {
     const UNVERIFIED = [
-      'ltx25-abliterated-4bit',
-      'ltx25-heretic-8bit',
       'ltx25-ltx-heretic-mxfp8',
     ];
 
-    it('offers ltx25 only its built-in conditioner', () => {
-      expect(videoTextEncoderOptions(LTX25).map((option) => option.id)).toEqual([STOCK_TEXT_ENCODER_ID]);
+    it('offers stock first and the two explicitly tested experiments', () => {
+      expect(videoTextEncoderOptions(LTX25).map((option) => option.id)).toEqual([STOCK_TEXT_ENCODER_ID, 'ltx25-abliterated-4bit', 'ltx25-heretic-8bit']);
     });
 
     it.each(UNVERIFIED)('refuses to resolve or download %s', (id) => {
@@ -132,7 +130,12 @@ describe('videoTextEncoders', () => {
         .flatMap((runtime) => videoTextEncoderOptions({ runtime }))
         .filter((option) => !option.builtIn)
         .concat(downloadableVideoTextEncoders());
-      for (const entry of offered) expect(entry.verified).toBe(true);
+      for (const entry of offered) {
+        if (entry.verified === true) continue;
+        expect(entry).toMatchObject({ verified: false, nativeRenderTested: true });
+        expect(entry.label).toMatch(/experimental/);
+        expect(downloadableVideoTextEncoder(entry.id)).toBe(entry);
+      }
     });
   });
 
