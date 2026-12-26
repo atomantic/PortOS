@@ -9,6 +9,13 @@ import { useEffect, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
 import { cancelVideoGen, generateVideo, getActiveVideoJob } from '../services/apiImageVideo.js';
 import { useMediaJobSse } from './useMediaJobSse';
+import { isCloudVideoMode } from '../lib/imageGenModes.js';
+
+// Presentation follows the tracked job, not the independently editable next draft.
+const renderPresentation = (params = {}) => ({
+  remote: isCloudVideoMode(params.backend) || isCloudVideoMode(params.mode),
+  sleepsDisplay: params.displaySleep === true || params.displaySleep === 'true',
+});
 
 /**
  * `onCompleted` refreshes history; `onResumed(job)` replays a resumed job's
@@ -17,6 +24,7 @@ import { useMediaJobSse } from './useMediaJobSse';
  */
 export function useVideoGenRun({ onCompleted, onResumed }) {
   const [generating, setGenerating] = useState(false);
+  const [presentation, setPresentation] = useState(() => renderPresentation());
   // Kickoff single-flight: the ref is checked and set synchronously so a second
   // click in the same tick is refused before any state commit; `submitting`
   // only drives the disabled Generate button.
@@ -115,6 +123,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
       {
         ...videoRunHandlers(false),
         onAcknowledged: (job) => {
+          setPresentation(renderPresentation(job.params));
           onResumed(job);
           setGenerating(true);
           setPhase(job.status === 'queued' ? 'queued' : null);
@@ -143,7 +152,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
   // The run owner (useMediaJobSse) holds the abort/identity bookkeeping: Cancel
   // pressed between the POST and its acknowledgement cancels the eventual job
   // by id without opening a stream, and an unmount detaches without one.
-  const runGeneration = (payload) => {
+  const runGeneration = (payload, { onAcknowledged } = {}) => {
     if (submittingRef.current) return Promise.resolve();
     submittingRef.current = true;
     setSubmitting(true);
@@ -153,6 +162,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
       submittingRef.current = false;
       setSubmitting(false);
     };
+    setPresentation(renderPresentation(payload));
     setGenerating(true);
     setProgress({ progress: 0 });
     setStatusMsg('Starting...');
@@ -162,7 +172,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
     // lands, so it measures the render rather than the queue wait.
     setPhase(null);
     setRenderStartedAt(null);
-    return startRun(() => generateVideo(payload).finally(settleKickoff), videoRunHandlers(true), {
+    return startRun(() => generateVideo(payload).finally(settleKickoff), { ...videoRunHandlers(true), onAcknowledged }, {
       onKickoffError: (err) => {
         setError(err.message || 'Video generation failed');
         setGenerating(false);
@@ -188,7 +198,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
 
   const progressPct = progress?.progress != null ? Math.round(progress.progress * 100) : null;
 
-  return { generating, submitting, progressPct, statusMsg, error, phase, renderStartedAt, runGeneration, handleCancel };
+  return { generating, presentation, submitting, progressPct, statusMsg, error, phase, renderStartedAt, runGeneration, handleCancel };
 }
 
 export default useVideoGenRun;

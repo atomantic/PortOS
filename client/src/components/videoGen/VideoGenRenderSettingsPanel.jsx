@@ -17,12 +17,14 @@ import { isDefaultA2vLoraStages } from '../../lib/videoLoraStages';
  * The "Render settings" column of the VideoGen form: render target, the hosted
  * lane's or local model's settings, provenance disclosure and basic timing.
  * `form` groups come in by name; `weights` is `useVideoGenWeightAssets()`.
+ * These controls edit the next request, not the tracked render. The durable
+ * queue owns the settings of accepted jobs, so running is never a form lock.
  */
 export default function VideoGenRenderSettingsPanel({
   lane, providers, model, sampler, promptFields,
   weights, catalog, loraLibrary, remoteTarget, remoteUnsupportedInputs,
   rendersOffMachine, backendDisclosures, systemMemoryGb, runwayCatalog, reactorContinuableClips,
-  generating, onOpenSettings,
+  onOpenSettings,
 }) {
   const { mode, hostedLane, backend } = lane;
   const { currentModel, selectedLoras, a2vLoraStageStrengths, setA2vLoraStageStrengths } = model;
@@ -41,7 +43,7 @@ export default function VideoGenRenderSettingsPanel({
 
       {(hostedLane || remoteTarget.isRemote) && !isDefaultA2vLoraStages(a2vLoraStageStrengths) && (
         <A2vLoraStageControls value={a2vLoraStageStrengths} onChange={setA2vLoraStageStrengths}
-          supported={false} disabled={generating} loras={selectedLoras} />
+          supported={false} loras={selectedLoras} />
       )}
 
       {hostedLane ? (
@@ -63,7 +65,6 @@ export default function VideoGenRenderSettingsPanel({
           catalog={catalog}
           loraLibrary={loraLibrary}
           isRemote={remoteTarget.isRemote}
-          generating={generating}
           onOpenSettings={onOpenSettings}
         />
       )}
@@ -82,7 +83,7 @@ export default function VideoGenRenderSettingsPanel({
       )}
       {!rendersOffMachine && supportsLtxDiffusionDecoder(currentModel, mode, { chaining: sampler.chainingActive }) && (
         <LtxVideoDecoderSelect id="media-video-decoder" value={model.ltxVideoDecoder}
-          onChange={model.setLtxVideoDecoder} disabled={generating} expanded />
+          onChange={model.setLtxVideoDecoder} expanded />
       )}
 
       {/* Provenance / licensing / policy scope for the selected backend +
@@ -100,7 +101,7 @@ export default function VideoGenRenderSettingsPanel({
 }
 
 export function VideoGenAdvancedRenderSettings({
-  lane, model, sampler, keyframesActive, weights, rendersOffMachine, generating, displaySleep,
+  lane, model, sampler, keyframesActive, weights, rendersOffMachine, displaySleep,
 }) {
   const { mode } = lane;
   const { currentModel } = model;
@@ -146,9 +147,9 @@ export function VideoGenAdvancedRenderSettings({
           default — see ImageGenTab's videoGenDisplaySleep) — a GPU-watchdog
           crash on this model is rare enough that most renders shouldn't pay for
           the mitigation, but the option needs to be one click away right here. */}
-      <MusicVideoFilingSelect id="video-gen-music-video" disabled={generating} />
-      <MusicVideoShotFilingChip disabled={generating} />
-      <FilmShotFilingChip disabled={generating} />
+      <MusicVideoFilingSelect id="video-gen-music-video" />
+      <MusicVideoShotFilingChip />
+      <FilmShotFilingChip />
 
       {canSleepDisplay && (
         <label htmlFor="video-gen-display-sleep" className="flex items-start gap-2 text-xs text-port-text-muted cursor-pointer">
@@ -157,7 +158,6 @@ export function VideoGenAdvancedRenderSettings({
             type="checkbox"
             checked={displaySleepEnabled}
             onChange={(e) => setDisplaySleepOverride(e.target.checked)}
-            disabled={generating}
             className="mt-0.5 accent-port-accent"
           />
           <span>

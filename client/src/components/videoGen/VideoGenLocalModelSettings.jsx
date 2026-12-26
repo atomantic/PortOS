@@ -24,7 +24,7 @@ import { isModelAllowedForMode, videoEdgeBoundsForModel, videoModelModeOptions }
  * list request (`models`, `modelContextRequest`, `refreshModelContext`).
  */
 export default function VideoGenLocalModelSettings({
-  mode, isGrok, model, sampler, promptFields, weights, catalog, loraLibrary, isRemote, generating, onOpenSettings,
+  mode, isGrok, model, sampler, promptFields, weights, catalog, loraLibrary, isRemote, onOpenSettings,
 }) {
   const {
     modelId, handleModelChange, currentModel, visibleModels, otherModeModels, remixModelFallback,
@@ -149,7 +149,6 @@ export default function VideoGenLocalModelSettings({
             onDownload={() => modelDownload.start(textEncoderOptionDownloadId)}
             queued={modelDownload.queuedModelId === textEncoderOptionDownloadId}
             onCancel={modelDownload.cancel}
-            disabled={generating}
           />
           {usesSharedTextEncoder && textEncoderStatus && (sharedEncoderAsset.missingWeights || textEncoderStatus.downloading) && (
             <div className="mt-1">
@@ -195,7 +194,6 @@ export default function VideoGenLocalModelSettings({
             // the hint would promise an append that cannot happen. `null`
             // (not `''`) is the picker's "host didn't opt in" signal.
             prompt={isGrok ? null : envelopedPrompt}
-            disabled={generating}
           />
         </div>
       )}
@@ -206,7 +204,7 @@ export default function VideoGenLocalModelSettings({
         <div className="col-span-full min-w-0">
           <A2vLoraStageControls value={a2vLoraStageStrengths} onChange={setA2vLoraStageStrengths}
             supported={mode === 'a2v' && currentModel?.a2vLoraStageCapable && selectedLoras.length > 0}
-            disabled={generating} loras={selectedLoras} />
+            loras={selectedLoras} />
         </div>
       )}
 
