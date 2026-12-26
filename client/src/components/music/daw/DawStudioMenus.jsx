@@ -72,17 +72,9 @@ export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
     <div
       role="group"
       aria-label="Project"
-      className="flex h-7 w-28 shrink-0 items-center rounded border border-port-border bg-port-bg transition-colors focus-within:border-port-accent hover:border-port-accent/60"
+      className="flex h-7 w-28 shrink-0 items-center rounded border border-port-border bg-port-bg transition-colors focus-within:border-port-accent hover:border-port-accent/60 pointer-coarse:h-11 pointer-coarse:w-56"
     >
-      <button
-        type="button"
-        className="port-hit-target-24 flex h-full shrink-0 items-center justify-center pl-1.5 pr-1 text-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        onClick={onOpenBrowser}
-        aria-label={`Open DAW project, now ${title}`}
-        title="Switch project, open a library track, or start a new project"
-      >
-        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
+      <FolderOpen className="ml-1.5 h-3.5 w-3.5 shrink-0 text-port-accent pointer-coarse:ml-2.5" aria-hidden="true" />
       <input
         id={id}
         type="text"
@@ -103,16 +95,16 @@ export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
           }
           commitOnEnterToGroup(event);
         }}
-        className="min-w-0 flex-1 truncate bg-transparent px-1 py-0.5 text-xs font-semibold text-port-text focus:outline-none"
+        className="h-full min-w-0 flex-1 truncate bg-transparent px-1 py-0.5 text-xs font-semibold text-port-text focus:outline-none pointer-coarse:px-1.5 pointer-coarse:text-sm"
       />
       <button
         type="button"
-        className="port-hit-target-24 flex h-full shrink-0 items-center justify-center pl-0.5 pr-1.5 text-port-text-muted hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        className="port-hit-target-24 flex h-full shrink-0 items-center justify-center pl-0.5 pr-1.5 text-port-text-muted hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-0"
         onClick={onOpenBrowser}
-        aria-label="Switch project"
+        aria-label={`Open DAW project, now ${title}`}
         title="Switch project, open a library track, or start a new project"
       >
-        <ChevronDown className="h-3 w-3" aria-hidden="true" />
+        <ChevronDown className="h-3 w-3 pointer-coarse:h-4 pointer-coarse:w-4" aria-hidden="true" />
       </button>
     </div>
   );

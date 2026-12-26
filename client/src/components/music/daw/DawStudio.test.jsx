@@ -1723,6 +1723,9 @@ describe('<DawStudio>', () => {
     it('discards inline project title edits on Escape without saving, and commits edits on Enter', async () => {
       const user = userEvent.setup();
       await openSession();
+      const projectGroup = screen.getByRole('group', { name: 'Project' });
+      expect(within(projectGroup).getAllByRole('button')).toHaveLength(1);
+      expect(within(projectGroup).getByRole('button', { name: 'Open DAW project, now Night drive' })).toBeInTheDocument();
       const title = screen.getByRole('textbox', { name: 'Project' });
       expect(title).toHaveValue('Night drive');
 

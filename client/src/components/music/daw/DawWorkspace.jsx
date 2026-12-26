@@ -843,7 +843,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       />
 
       {/* Compact single-row DAW studio bar */}
-      <header className="port-studio-bar flex h-11 shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-port-border bg-port-card/70 px-1.5 whitespace-nowrap">
+      <header className="port-studio-bar relative flex h-11 shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-port-border bg-port-card/70 px-1.5 whitespace-nowrap pointer-coarse:h-auto pointer-coarse:min-h-13 pointer-coarse:py-1">
         {/* Left: unified inline-editable project title + browser trigger */}
         <div className="flex shrink-0 items-center">
           <ProjectTitleControl
