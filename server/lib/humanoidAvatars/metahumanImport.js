@@ -7,6 +7,10 @@
  * module only inspects and wires user-supplied exports at import time.
  */
 
+import { Box3 } from 'three/src/math/Box3.js';
+import { Matrix4 } from 'three/src/math/Matrix4.js';
+import { Quaternion } from 'three/src/math/Quaternion.js';
+import { Vector3 } from 'three/src/math/Vector3.js';
 import { SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { inspectVoiceRigGlb, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { METAHUMAN_LICENSE_LABEL, METAHUMAN_LICENSE_NOTICE } from './humanoidAvatarSpec.js';
@@ -117,6 +121,10 @@ const OPENXR_MORPH_ALIASES = Object.freeze({
 });
 
 const normalizeKey = (name) => String(name || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// DCC exporters often prepend the mesh or blendshape namespace. Match only
+// a complete known control at a boundary, so e.g. counterjawOpen stays unrelated.
+const MORPH_SUFFIX = new RegExp(`(?:^|[.:|/ _-])(${Object.values(OPENXR_MORPH_ALIASES).flat().join('|')})$`, 'i');
 
 const stripBonePrefix = (name) => {
   let cleaned = String(name || '').trim();
@@ -376,15 +384,35 @@ function sanitizeTargetNames(names) {
   });
 }
 
+const isZeroVector = value => Array.isArray(value) && value.length === 3 && value.every(n => n === 0);
+
+// Re-imported GLBs can have multiple names for one POSITION accessor and
+// zero-delta placeholders. Compare accessor IDs across every material without
+// scanning vertex buffers. One part may be stationary while another moves.
+function morphSourceKey(doc, mesh, slot) {
+  if (!Array.isArray(mesh.primitives) || !mesh.primitives.length) return slot;
+  const positions = [];
+  let moving = false;
+  for (const prim of mesh.primitives) {
+    const id = prim?.targets?.[slot]?.POSITION;
+    if (!Number.isInteger(id)) return slot;
+    const acc = doc.accessors?.[id];
+    if (!isZeroVector(acc?.min) || !isZeroVector(acc?.max)) moving = true;
+    positions.push(id);
+  }
+  return moving ? positions.join(',') : null;
+}
+
 /**
  * Inspect all meshes for ARKit 52, MetaHuman CTRL_expressions, or OpenXR face
  * morph targets and build a mapping to PortOS's 19 `RIG_MOUTH_TARGETS`.
  */
-export function detectFaceMorphs(doc) {
+export function detectFaceMorphs(doc, sceneMeshes) {
   const meshes = Array.isArray(doc?.meshes) ? doc.meshes : [];
   let best = null;
 
   for (let meshIndex = 0; meshIndex < meshes.length; meshIndex += 1) {
+    if (sceneMeshes && !sceneMeshes.has(meshIndex)) continue;
     const mesh = meshes[meshIndex];
     const targetNames = extractMeshTargetNames(mesh);
     if (!targetNames.length) continue;
@@ -393,19 +421,28 @@ export function detectFaceMorphs(doc) {
     const formats = new Set();
     targetNames.forEach((name, idx) => {
       if (typeof name !== 'string' || !name.trim()) return;
-      const key = normalizeKey(name);
-      if (key && !indexByNorm.has(key)) indexByNorm.set(key, { idx, name });
-      const kind = classifyMorphName(name);
+      const control = MORPH_SUFFIX.exec(name.trim())?.[1] ?? name;
+      const key = normalizeKey(control);
+      const direct = control === name;
+      const prior = indexByNorm.get(key);
+      if (key && (!prior || (direct && !prior.direct))) {
+        indexByNorm.set(key, { idx, name, direct });
+      }
+      const kind = classifyMorphName(control);
       if (kind !== 'other') formats.add(kind);
     });
 
     const mappedMorphs = {};
     const mappedIndices = {};
+    const speechSources = new Set();
     for (const openXrName of RIG_MOUTH_TARGETS) {
       const aliases = OPENXR_MORPH_ALIASES[openXrName] || [openXrName];
       for (const alias of aliases) {
         const hit = indexByNorm.get(normalizeKey(alias));
         if (hit) {
+          const source = morphSourceKey(doc, mesh, hit.idx);
+          if (source === null) break;
+          if (SPEECH_MOUTH_TARGETS.includes(openXrName)) speechSources.add(source);
           mappedMorphs[openXrName] = hit.name;
           mappedIndices[openXrName] = hit.idx;
           break;
@@ -414,8 +451,11 @@ export function detectFaceMorphs(doc) {
     }
 
     const matchedCount = Object.keys(mappedMorphs).length;
-    const mappedSpeechCount = SPEECH_MOUTH_TARGETS.filter((t) => Object.hasOwn(mappedMorphs, t)).length;
-    if (!best || matchedCount > best.matchedCount) {
+    // A single ARKit mouthFunnel may feed four OpenXR slots. Those are still
+    // only one independent expression when deciding whether this face can speak.
+    const mappedSpeechCount = speechSources.size;
+    const hasSpeechControls = Number.isInteger(mappedIndices.jaw_drop) && mappedSpeechCount >= MIN_SPEECH_TARGETS_FOR_LIP_SYNC;
+    if (!best || (hasSpeechControls !== best.hasSpeechControls ? hasSpeechControls : matchedCount > best.matchedCount)) {
       const morphFormat = formats.size === 0
         ? 'none'
         : formats.size === 1 ? [...formats][0] : 'mixed';
@@ -425,6 +465,7 @@ export function detectFaceMorphs(doc) {
         sourceMorphCount: targetNames.length,
         matchedCount,
         mappedSpeechCount,
+        hasSpeechControls,
         morphFormat,
         mappedMorphs,
         mappedIndices,
@@ -439,6 +480,7 @@ export function detectFaceMorphs(doc) {
     sourceMorphCount: 0,
     matchedCount: 0,
     mappedSpeechCount: 0,
+    hasSpeechControls: false,
     morphFormat: 'none',
     mappedMorphs: {},
     mappedIndices: {},
@@ -446,38 +488,67 @@ export function detectFaceMorphs(doc) {
   };
 }
 
-function estimatePortraitCamera(doc) {
-  let minY = Infinity;
-  let maxY = -Infinity;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
+const finiteTuple = (value, length) => Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 
-  const accessors = Array.isArray(doc?.accessors) ? doc.accessors : [];
-  for (const mesh of (Array.isArray(doc?.meshes) ? doc.meshes : [])) {
-    for (const prim of (Array.isArray(mesh?.primitives) ? mesh.primitives : [])) {
-      const posIdx = prim?.attributes?.POSITION;
-      const acc = Number.isInteger(posIdx) ? accessors[posIdx] : null;
-      if (Array.isArray(acc?.min) && acc.min.length === 3 && Array.isArray(acc?.max) && acc.max.length === 3) {
-        minX = Math.min(minX, acc.min[0]); maxX = Math.max(maxX, acc.max[0]);
-        minY = Math.min(minY, acc.min[1]); maxY = Math.max(maxY, acc.max[1]);
-        minZ = Math.min(minZ, acc.min[2]); maxZ = Math.max(maxZ, acc.max[2]);
-      }
+// Follow the same scene as GLTFLoader. A file can have several LOD scenes
+// and the mesh with the most controls might never appear in the call.
+function sceneMeshTransforms(doc) {
+  const roots = doc.scenes?.[doc.scene ?? 0]?.nodes;
+  if (!Array.isArray(roots)) return null;
+  const meshes = new Map();
+  const visited = new Set();
+  const pending = roots.map(index => ({ index, parent: null }));
+  while (pending.length) {
+    const { index, parent } = pending.pop();
+    if (!Number.isInteger(index) || visited.has(index)) continue;
+    visited.add(index);
+    const node = doc.nodes[index];
+    if (!node) continue;
+    const world = new Matrix4();
+    if (finiteTuple(node.matrix, 16)) world.fromArray(node.matrix);
+    else world.compose(
+      finiteTuple(node.translation, 3) ? new Vector3().fromArray(node.translation) : new Vector3(),
+      finiteTuple(node.rotation, 4) ? new Quaternion().fromArray(node.rotation) : new Quaternion(),
+      finiteTuple(node.scale, 3) ? new Vector3().fromArray(node.scale) : new Vector3(1, 1, 1),
+    );
+    if (parent) world.premultiply(parent);
+    if (Number.isInteger(node.mesh)) meshes.set(node.mesh, world);
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) pending.push({ index: child, parent: world });
     }
   }
+  return meshes;
+}
 
-  if (!Number.isFinite(minY) || !Number.isFinite(maxY) || maxY <= minY) {
+function estimatePortraitCamera(doc, transforms, faceIndex) {
+  const bounds = new Box3();
+  for (const [index, mesh] of doc.meshes.entries()) {
+    if (transforms && !transforms.has(index)) continue;
+    if (faceIndex >= 0 && index !== faceIndex) continue;
+    const local = new Box3();
+    for (const prim of (Array.isArray(mesh?.primitives) ? mesh.primitives : [])) {
+      const pos = prim?.attributes?.POSITION;
+      const acc = Number.isInteger(pos) ? doc.accessors[pos] : null;
+      if (finiteTuple(acc?.min, 3) && finiteTuple(acc.max, 3)) {
+        local.expandByPoint(new Vector3().fromArray(acc.min));
+        local.expandByPoint(new Vector3().fromArray(acc.max));
+      }
+    }
+    if (transforms) local.applyMatrix4(transforms.get(index));
+    bounds.union(local);
+  }
+
+  const size = bounds.getSize(new Vector3());
+  const target = bounds.getCenter(new Vector3());
+  if (size.y <= 0 || ![...size, ...target].every(Number.isFinite)) {
     return { height: 0.45, target: [0, 1.55, 0] };
   }
-  const height = maxY - minY;
-  const cx = Number(((minX + maxX) / 2).toFixed(3));
-  const cy = Number((minY + height * 0.88).toFixed(3));
-  const cz = Number(((minZ + maxZ) / 2).toFixed(3));
-  return {
-    height: Number(Math.max(0.25, height * 0.28).toFixed(3)),
-    target: [cx, cy, cz],
-  };
+  // glTF units are metres. A separate face mesh needs headroom around its
+  // full silhouette. Only crop to the top of a combined body and face mesh.
+  const headOnly = size.y < 0.65;
+  const height = headOnly ? Math.max(size.x, size.y) * 1.4 : Math.max(0.42, size.y * 0.28);
+  if (!headOnly) target.y = bounds.max.y - height * 0.42;
+  return { height, target: target.toArray() };
 }
 
 function validateFacePrimitives(doc, primitives, expectedTargetCount) {
@@ -510,11 +581,13 @@ function validateFacePrimitives(doc, primitives, expectedTargetCount) {
 export function normalizeMetaHumanGlb(inputBytes) {
   const { doc, bin } = parseGlb(inputBytes);
   const skeletonInfo = detectSkeleton(doc);
-  const faceInfo = detectFaceMorphs(doc);
+  const transforms = sceneMeshTransforms(doc);
+  const faceInfo = detectFaceMorphs(doc, transforms);
+  const portraitCamera = estimatePortraitCamera(doc, transforms, faceInfo.meshIndex);
   const warnings = [];
 
   if (skeletonInfo.skeleton === 'none') {
-    warnings.push('No skeletal rig detected in GLB; character will render as a static mesh.');
+    warnings.push('No skeletal rig detected. Bone posing is unavailable.');
   } else if (skeletonInfo.mappedJointCount < 10) {
     warnings.push(`Only ${skeletonInfo.mappedJointCount}/17 canonical humanoid bones were matched (${skeletonInfo.skeleton}).`);
   }
@@ -615,22 +688,26 @@ export function normalizeMetaHumanGlb(inputBytes) {
         nextBin = merged;
       }
 
+      nextDoc.asset.extras ??= {};
+      if (typeof nextDoc.asset.extras === 'object' && !Array.isArray(nextDoc.asset.extras)) {
+        nextDoc.asset.extras.portraitCamera = portraitCamera;
+      }
       const candidateGlb = serializeGlb(nextDoc, nextBin);
       // Validate the exact final GLB against PortOS's strict voice rig validator.
       inspectVoiceRigGlb(candidateGlb);
       outputGlb = candidateGlb;
       morphCount = RIG_MOUTH_TARGETS.length;
 
-      const hasJaw = Object.hasOwn(faceInfo.mappedMorphs, 'jaw_drop');
-      if (hasJaw && faceInfo.mappedSpeechCount >= MIN_SPEECH_TARGETS_FOR_LIP_SYNC) {
+      if (faceInfo.hasSpeechControls) {
         voiceLipSyncReady = true;
         lipSyncStatus = 'ready';
       } else {
         voiceLipSyncReady = false;
         lipSyncStatus = 'partial';
-        warnings.push(
-          `Only ${faceInfo.mappedSpeechCount}/${SPEECH_MOUTH_TARGETS.length} speech mouth morphs matched${hasJaw ? '' : ' (missing jaw_drop)'}; voice lip sync is partial.`,
-        );
+        const detail = Number.isInteger(faceInfo.mappedIndices.jaw_drop)
+          ? `Matched ${faceInfo.mappedSpeechCount} distinct speech shapes. Provide at least ${MIN_SPEECH_TARGETS_FOR_LIP_SYNC}.`
+          : 'Add a jaw opening shape such as jawOpen.';
+        warnings.push(`Voice lip sync is partial. ${detail}`);
       }
     } else {
       warnings.push('Face mesh morph target accessors were inconsistent; kept original GLB without OpenXR remapping.');
@@ -656,7 +733,7 @@ export function normalizeMetaHumanGlb(inputBytes) {
     unmappedOpenXrTargets: faceInfo.unmappedOpenXrTargets,
     voiceLipSyncReady,
     lipSyncStatus,
-    portraitCamera: estimatePortraitCamera(doc),
+    portraitCamera,
     warnings,
   };
 }

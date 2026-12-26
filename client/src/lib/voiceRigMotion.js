@@ -1,4 +1,5 @@
 /** Map the speech driver's 15 visemes into independent OpenXR face controls. */
+import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
 
 // HeadAudio Oculus order (upstream Appendix A). The rig runtime consumes only
 // normalized morph weights, so other articulation sources can emit this contract.
@@ -22,10 +23,22 @@ const SI = [
 export const NEUTRAL_RIG_POSE = Object.freeze({});
 export const weightsForViseme = (id) => Number.isInteger(id) && id >= 0 && id < SI.length ? SI[id] : NEUTRAL_RIG_POSE;
 
-export function interpolateVoiceRigPose(weights, dictionary, target, deltaSeconds) {
+// Imported faces can carry hundreds of authored shape and expression weights.
+// The speech driver owns only the OpenXR controls, even on an abrupt reset.
+export function resetVoiceRigPose(weights, dictionary) {
+  for (const name of RIG_MOUTH_TARGETS) {
+    const index = dictionary[name];
+    if (index !== undefined) weights[index] = 0;
+  }
+}
+
+export function interpolateVoiceRigPose(weights, dictionary, target, deltaSeconds, scales) {
   const alpha = 1 - Math.exp(-Math.max(0, deltaSeconds) / .04);
-  for (const [name, index] of Object.entries(dictionary)) {
-    const desired = Math.max(0, Math.min(1, Number.isFinite(target[name]) ? target[name] : 0));
+  for (const name of RIG_MOUTH_TARGETS) {
+    const index = dictionary[name];
+    if (index === undefined) continue;
+    const value = Number.isFinite(target[name]) ? target[name] : 0;
+    const desired = Math.max(0, Math.min(1, value * (scales?.[name] ?? 1)));
     weights[index] += (desired - weights[index]) * alpha;
     if (Math.abs(weights[index] - desired) < .001) weights[index] = desired;
   }

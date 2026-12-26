@@ -13,6 +13,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile as fsWriteFile } from '
 import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   AVATAR_BACKENDS,
@@ -24,12 +25,16 @@ import {
 } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { normalizeMetaHumanGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
 import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/avatarBackendRegistry.js';
+import { MHR_DOWNLOAD_DISABLED } from '../../lib/humanoidAvatars/mhrAssets.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../../lib/uploadLimits.js';
-import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
+import { getVoiceRigModelUrl, humanoidModelRevision, isHumanoidVoiceReady, MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
+import { emitToOperators } from '../socketIo.js';
 import { uploadIngredientMediaFile } from '../catalog/catalogMedia.js';
 import { convertMetaHumanFbxToGlb } from './metahumanFbxConverter.js';
 
 const SUPPORTED_METAHUMAN_EXTS = new Set(['.glb', '.fbx']);
+const queueAvatarWrite = createRecordWriteQueue(assertValidAvatarId);
+const announceAvatarChange = () => emitToOperators('voice:avatar:library:changed');
 
 function defaultAvatarsDir() {
   return join(PATHS.data, 'humanoid-avatars');
@@ -51,11 +56,20 @@ function avatarPaths(id, dataDir = defaultAvatarsDir()) {
   };
 }
 
+// Older cached-only builds included an absolute cache path. Filesystem and
+// download errors can also contain paths that do not belong in an avatar.
+function presentBuild(build) {
+  if (build?.fallbackFrom !== 'mhr' || typeof build.fallbackReason !== 'string') return build;
+  if (build.fallbackReason.startsWith('MHR assets not found in ')) return { ...build, fallbackReason: MHR_DOWNLOAD_DISABLED };
+  if (!/[\\/]/.test(build.fallbackReason)) return build;
+  return { ...build, fallbackReason: 'Meta MHR could not load its assets. Check the installation and try again.' };
+}
+
 function withModelUrl(record) {
-  const rev = encodeURIComponent(record.updatedAt || record.createdAt || '1');
   return {
     ...record,
-    modelUrl: `/api/humanoid-avatars/${encodeURIComponent(record.id)}/model.glb?v=${rev}`,
+    build: presentBuild(record.build),
+    modelUrl: getVoiceRigModelUrl({ humanoidAvatarId: record.id, revision: humanoidModelRevision(record) }),
   };
 }
 
@@ -88,21 +102,27 @@ async function buildAndPersist(
     mhrAssetsDir,
     allowDownload,
     allowFallback = true,
+    rebuild = false,
   } = {},
 ) {
   const chosenBackend = AVATAR_BACKENDS.includes(backend) ? backend : 'auto';
+  // Refreshing the procedural mesh must not retry an auto fallback or
+  // change the user's backend preference for subsequent geometry edits.
   const built = await buildHumanoidAvatarGlb(record.spec, {
-    backend: chosenBackend,
+    backend: rebuild ? 'procedural' : chosenBackend,
     mhrAssetsDir,
-    allowDownload,
+    allowDownload: rebuild ? false : allowDownload,
     allowFallback,
   });
+  const { fallbackFrom, fallbackReason } = rebuild ? record.build : built;
   const { dir, recordPath, glbPath } = avatarPaths(record.id, dataDir);
   await ensureDir(dir);
   await atomicWrite(glbPath, Buffer.from(built.glb));
   const updated = {
     ...record,
-    build: {
+    // Cast keeps a copy of the old GLB. Only a new upload links this build.
+    castMediaKey: null,
+    build: presentBuild({
       backend: built.backendUsed,
       requestedBackend: chosenBackend,
       license: built.license,
@@ -115,12 +135,13 @@ async function buildAndPersist(
       ...(built.morphCoverage ? { morphCoverage: built.morphCoverage } : {}),
       ...(built.warnings?.length ? { warnings: built.warnings } : {}),
       ...(built.attachedAssets?.length ? { attachedAssets: built.attachedAssets } : {}),
-      ...(built.fallbackFrom
-        ? { fallbackFrom: built.fallbackFrom, fallbackReason: built.fallbackReason || `${built.fallbackFrom} backend unavailable` }
+      ...(fallbackFrom
+        ? { fallbackFrom, fallbackReason: fallbackReason || `${fallbackFrom} backend unavailable` }
         : {}),
-    },
+    }),
   };
   await atomicWrite(recordPath, JSON.stringify(updated, null, 2));
+  announceAvatarChange();
   return { record: withModelUrl(updated), glb: built.glb };
 }
 
@@ -168,7 +189,11 @@ export async function getHumanoidAvatarGlbPath(id, { dataDir = defaultAvatarsDir
   return glbPath;
 }
 
-export async function attachHumanoidAvatarToCast(
+export async function attachHumanoidAvatarToCast(id, options) {
+  return queueAvatarWrite(id, () => attachToCastLocked(id, options));
+}
+
+async function attachToCastLocked(
   id,
   { castIngredientId = null, dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile } = {},
 ) {
@@ -193,7 +218,7 @@ export async function attachHumanoidAvatarToCast(
         license: existing.build?.license || null,
         skeleton: existing.build?.skeleton || 'mixamo',
         morphCount: existing.build?.morphCount ?? 19,
-        voiceLipSyncReady: existing.build?.voiceLipSyncReady ?? true,
+        voiceLipSyncReady: isHumanoidVoiceReady(existing.build),
         portraitCamera: existing.build?.portraitCamera || null,
       },
     },
@@ -203,7 +228,7 @@ export async function attachHumanoidAvatarToCast(
   const updated = {
     ...existing,
     spec: nextSpec,
-    castMediaKey: media?.mediaKey || media?.media_key || existing.castMediaKey || null,
+    castMediaKey: media?.mediaKey || media?.media_key || null,
     updatedAt: new Date().toISOString(),
   };
   delete updated.modelUrl;
@@ -234,7 +259,6 @@ export async function createHumanoidAvatar(
   const baseRecord = {
     id,
     spec: mergedSpec,
-    castMediaKey: null,
     history: instructions ? [{ at: now, instructions: instructions.trim(), summary: instructionResult?.summary || '' }] : [],
     createdAt: now,
     updatedAt: now,
@@ -428,6 +452,7 @@ export async function importMetaHumanAvatar(
     await ensureDir(dir);
     await atomicWrite(glbPath, Buffer.from(normalized.glb));
     await atomicWrite(recordPath, JSON.stringify(record, null, 2));
+    announceAvatarChange();
 
     const importReport = {
       sourceFormat,
@@ -460,13 +485,23 @@ export async function importMetaHumanAvatar(
   }
 }
 
-export async function updateHumanoidAvatar(
+// A slow Cast upload must not restore an older build revision after a rebuild
+// or recreate a deleted record. One queue covers the entire read/write cycle.
+export async function updateHumanoidAvatar(id, patch, options) {
+  return queueAvatarWrite(id, () => updateAvatarLocked(id, patch, options));
+}
+
+async function updateAvatarLocked(
   id,
-  { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = undefined, allowDownload: bodyAllowDownload } = {},
+  { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = undefined, allowDownload: bodyAllowDownload, rebuild = false } = {},
   { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
 ) {
   const existing = await getHumanoidAvatar(id, { dataDir });
   const isMetaHuman = existing.build?.backend === 'metahuman';
+
+  if (rebuild && existing.build?.backend !== 'procedural') {
+    throw new ServerError('Only saved procedural avatars can be rebuilt in place.', { status: 400, code: 'AVATAR_REBUILD_UNSUPPORTED' });
+  }
 
   if (isMetaHuman && typeof instructions === 'string' && instructions.trim()) {
     throw new ServerError(
@@ -506,6 +541,7 @@ export async function updateHumanoidAvatar(
   const nextRecord = {
     ...existing,
     spec: nextSpec,
+    castMediaKey: nextSpec.castIngredientId === existing.spec.castIngredientId ? existing.castMediaKey : null,
     history,
     updatedAt: now,
   };
@@ -517,15 +553,17 @@ export async function updateHumanoidAvatar(
   const retryingFallbackDownload = Boolean(existing.build?.fallbackFrom) && effectiveAllowDownload === true;
 
   let record;
-  if (isMetaHuman || (geometryUnchanged && backendUnchanged && !retryingFallbackDownload && (await glbExists(glbPath)))) {
+  if (isMetaHuman || (!rebuild && geometryUnchanged && backendUnchanged && !retryingFallbackDownload && (await glbExists(glbPath)))) {
     // Imported MetaHuman GLBs and metadata-only edits keep the existing GLB intact.
     await atomicWrite(recordPath, JSON.stringify(nextRecord, null, 2));
     record = withModelUrl(nextRecord);
+    if (nextSpec.name !== existing.spec.name) announceAvatarChange();
   } else {
     // Never silently downgrade an existing MHR avatar to procedural on an offline edit.
     const allowFallback = existing.build?.backend !== 'mhr' && chosenBackend === 'auto';
     const built = await buildAndPersist(nextRecord, {
       dataDir,
+      rebuild,
       backend: chosenBackend,
       mhrAssetsDir,
       allowDownload: effectiveAllowDownload,
@@ -536,7 +574,7 @@ export async function updateHumanoidAvatar(
 
   let attachedMedia = null;
   if (attachToCast && record.spec.castIngredientId) {
-    const attached = await attachHumanoidAvatarToCast(id, {
+    const attached = await attachToCastLocked(id, {
       castIngredientId: record.spec.castIngredientId,
       dataDir,
       attachMediaFn,
@@ -549,8 +587,11 @@ export async function updateHumanoidAvatar(
 }
 
 export async function deleteHumanoidAvatar(id, { dataDir = defaultAvatarsDir() } = {}) {
-  const { dir } = avatarPaths(id, dataDir);
-  await getHumanoidAvatar(id, { dataDir });
-  await rm(dir, { recursive: true, force: true });
-  return { deleted: true, id };
+  return queueAvatarWrite(id, async () => {
+    const { dir } = avatarPaths(id, dataDir);
+    await getHumanoidAvatar(id, { dataDir });
+    await rm(dir, { recursive: true, force: true });
+    announceAvatarChange();
+    return { deleted: true, id };
+  });
 }

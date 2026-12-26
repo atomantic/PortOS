@@ -1,0 +1,216 @@
+/** Preview unsaved proportions locally, then rehearse the saved rig in the actual Voice Call renderer. */
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { buildProceduralHumanoidGlb } from '../../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { isHumanoidVoiceReady, isRigCamera } from '../../../../server/lib/voice/riggedAvatar.js';
+import { AVATAR_CHANNEL_COUNT } from '../../../../server/lib/voice/channels.js';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
+import { formatBytes } from '../../lib/formatters.js';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+import { useGLTF } from '../../lib/three/gltf.js';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
+import { Box, Check, RotateCcw, ScanFace } from '../icons';
+import TabPills from '../ui/TabPills';
+import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
+import { useAvatarLibrary } from '../voice/useAvatarLibrary';
+import VoiceRigCanvas from '../voice/VoiceRigCanvas.jsx';
+import { bindVoiceRig } from '../voice/voiceRigModel.js';
+
+const GlbViewer = lazyWithReload(() => import('./GlbViewer'));
+const VIEWS = [
+  { id: 'model', label: '3D model', icon: Box },
+  { id: 'portrait', label: 'Call preview', icon: ScanFace },
+];
+const EXPRESSIONS = [
+  { id: 'idle', label: 'Rest' }, { id: 'speech', label: 'Speech' }, { id: 'open', label: 'Ah' },
+  { id: 'round', label: 'Oh' }, { id: 'smile', label: 'Smile' }, { id: 'blink', label: 'Blink' },
+];
+
+function useDraftModel(spec) {
+  const [draft, setDraft] = useState(null);
+  useEffect(() => {
+    if (!spec) { setDraft(null); return undefined; }
+    // Coalesce slider input. This never writes or starts Blender or a download.
+    const timer = setTimeout(() => {
+      try {
+        const { glb, portraitCamera } = buildProceduralHumanoidGlb(spec);
+        const src = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+        setDraft({ src, portraitCamera });
+      } catch {
+        setDraft({ error: 'Draft preview unavailable. Showing the saved model.' });
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [spec]);
+  useEffect(() => () => {
+    if (!draft?.src) return;
+    useGLTF.clear(draft.src);
+    URL.revokeObjectURL(draft.src);
+  }, [draft]);
+  return spec ? draft : null;
+}
+
+function Portrait({ src, framing, expression, reduced }) {
+  // GlbViewer and this preview share a URL-keyed asset. Only the clone's
+  // skeleton and morph weights may change while auditioning expressions.
+  const asset = useGLTF(src);
+  const model = useMemo(() => bindVoiceRig(clone(asset.scene), asset.asset?.extras?.portraitCamera), [asset]);
+  useEffect(() => () => {
+    model.scene.traverse(node => node.skeleton?.dispose());
+  }, [model]);
+  return <VoiceRigCanvas model={model} framing={framing} expression={expression} idleEnabled={!reduced} />;
+}
+
+function PortraitSurface({ src, framing, expression }) {
+  const reduced = usePrefersReducedMotion();
+  return (
+    <div className="grid size-full place-items-center rounded-xl border border-port-border bg-port-bg [container-type:size]">
+      <div className="aspect-square w-[min(100cqw,100cqh)] overflow-hidden rounded-xl bg-radial from-port-border to-port-bg">
+        <WebGLCanvasGuard resetKey={src} onError={() => useGLTF.clear(src)}>
+          <Portrait src={src} framing={framing} expression={expression} reduced={reduced} />
+        </WebGLCanvasGuard>
+      </div>
+    </div>
+  );
+}
+
+export function HumanoidStarter({ presets, onCreate, busy }) {
+  const [id, setId] = useState('voice-host');
+  const preset = presets.find(p => p.id === id) ?? presets[0];
+  const draft = useDraftModel(preset.spec);
+  const [expression, setExpression] = useState('idle');
+  return (
+    <section aria-label="Starter portraits" className="col-span-full mx-auto flex w-full max-w-4xl shrink-0 flex-col gap-4 @min-[50rem]/editor:overflow-y-auto @min-[50rem]/editor:flex-row @min-[50rem]/editor:items-center">
+      <div className="h-[clamp(16rem,42dvh,30rem)] shrink-0 @min-[50rem]/editor:h-[min(100%,30rem)] @min-[50rem]/editor:w-1/2">
+        <Suspense fallback={<p role="status">Preparing preview…</p>}>
+          {draft?.src && <PortraitSurface src={draft.src} framing={draft.portraitCamera} expression={expression} />}
+          {draft?.error && <p role="status">Preview unavailable.</p>}
+        </Suspense>
+      </div>
+      <div className="min-w-0 space-y-4">
+        <h3 className="text-lg font-semibold">Choose a starting face</h3>
+        <div className="flex flex-wrap gap-2">
+          {presets.map(p => (
+            <button key={p.id} type="button" aria-pressed={p.id === preset.id} disabled={busy} onClick={() => setId(p.id)}
+              className={`port-btn ${p.id === preset.id ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-port-text-muted">{preset.description}</p>
+        <TabPills variant="filter" size="xs" tabs={EXPRESSIONS} activeTab={expression} onChange={setExpression} ariaLabel="Test expression" />
+        <p className="text-xs text-port-text-muted">Try a silent expression, then create a procedural avatar to customize it and connect a voice channel.</p>
+        <button type="button" disabled={busy} className="port-btn port-btn-primary" onClick={() => onCreate(preset.spec)}>
+          {busy ? 'Creating…' : 'Create avatar'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function CameraControls({ base, framing, onChange }) {
+  const [x, y, z] = base.target;
+  const controls = [
+    ['Zoom', 100 * base.height / framing.height, 45, 180, value => ({ ...framing, height: base.height * 100 / value })],
+    ['Horizontal', 100 * (framing.target[0] - x) / base.height, -60, 60, value => ({ ...framing, target: [x + base.height * value / 100, framing.target[1], z] })],
+    ['Vertical', 100 * (framing.target[1] - y) / base.height, -80, 80, value => ({ ...framing, target: [framing.target[0], y + base.height * value / 100, z] })],
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {controls.map(([label, value, min, max, change]) => (
+        <label key={label} className="flex min-w-0 grow basis-28 flex-col text-xs text-port-text-muted">
+          <span className="flex justify-between gap-1">{label}<span className="font-mono">{Math.round(value)}%</span></span>
+          <input aria-label={`Portrait ${label.toLowerCase()}`} type="range" className="h-6 w-full accent-port-accent" min={min} max={max}
+            value={Math.round(value)} onChange={e => onChange(change(Number(e.target.value)))} />
+        </label>
+      ))}
+      <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => onChange(null)}>
+        <RotateCcw size={13} /> Reset framing
+      </button>
+    </div>
+  );
+}
+
+export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backend, initialChannel, onSave, onRevert }) {
+  const { build, id, spec, modelUrl } = avatar;
+  const ready = isHumanoidVoiceReady(build);
+  // Keep one heavy model across both views. A rebuild or a new selection
+  // must release the previous URL from the shared GLTF cache.
+  useEffect(() => () => useGLTF.clear(modelUrl), [modelUrl]);
+  const validChannel = Number.isInteger(initialChannel) && initialChannel > 0 && initialChannel <= AVATAR_CHANNEL_COUNT;
+  const [view, setView] = useState(validChannel && ready ? 'portrait' : 'model');
+  const [expression, setExpression] = useState('idle');
+  const [channelIndex, setChannelIndex] = useState(validChannel ? initialChannel - 1 : null);
+  const [crop, setCrop] = useState(null);
+  const { data } = useAvatarLibrary(ready);
+  const index = channelIndex ?? data?.active;
+  const rig = data?.channels[index]?.rig;
+  const assignedCamera = rig?.humanoidAvatarId === id ? rig.camera : null;
+  const camera = crop && crop.src === modelUrl && crop.index === index ? crop.camera : assignedCamera;
+  const metahuman = build.backend === 'metahuman';
+  const reshaping = dirty && !metahuman && (backend !== (build.requestedBackend || build.backend)
+    || ['body', 'skin', 'face', 'outfit', 'hair', 'style'].some(key => draftSpec[key] !== spec[key]));
+  const draft = useDraftModel(reshaping ? draftSpec : null);
+  const src = draft?.src || modelUrl;
+  const base = draft?.portraitCamera ?? build.portraitCamera;
+  const framing = draft?.src ? base : camera ?? base;
+  const portrait = ready && view === 'portrait';
+  const mapped = build.mappedMorphs ? Object.keys(build.mappedMorphs).length : build.morphCount;
+  const load = <p role="status" className="m-auto text-sm text-port-text-muted">Loading 3D model…</p>;
+
+  return (
+    <section aria-label="Avatar preview" className="flex min-h-0 min-w-0 shrink-0 flex-col gap-2 @min-[50rem]/editor:order-last @min-[50rem]/editor:overflow-y-auto">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <TabPills tabs={ready ? VIEWS : VIEWS.slice(0, 1)} activeTab={portrait ? 'portrait' : 'model'} onChange={setView}
+          ariaLabel="Avatar view" variant="pills" size="sm" />
+        <div className="flex flex-wrap items-center gap-2">
+          {dirty && (
+            <button type="button" disabled={busy} onClick={onRevert} className="port-btn port-btn-secondary text-xs">
+              <RotateCcw size={13} /> Revert
+            </button>
+          )}
+          {!metahuman && (
+            <button type="button" disabled={busy || !dirty} onClick={onSave}
+              className={`port-btn ${dirty ? 'port-btn-primary' : 'port-btn-secondary'} text-xs`}>
+              {dirty ? (reshaping ? 'Rebuild 3D Model' : 'Save details') : <><Check size={14} /> 3D Model Up to Date</>}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="relative flex h-[clamp(16rem,41dvh,30rem)] min-h-[16rem] min-w-0 flex-col @min-[50rem]/editor:flex-1">
+        <Suspense fallback={load}>
+          {portrait ? (
+            <PortraitSurface src={src} framing={framing} expression={expression} />
+          ) : <GlbViewer src={src} downloadName={`${id}${draft?.src ? '-draft' : ''}.glb`} fill />}
+        </Suspense>
+      </div>
+      {busy && <p role="status" className="text-xs text-port-accent-text">Updating avatar…</p>}
+      {dirty && <p role="status" className="text-xs text-port-warning">
+        {draft?.error || (reshaping ? 'Quick preview uses the procedural model. Rebuild to apply your changes.' : 'Save your changes before assigning this avatar.')}
+      </p>}
+      {portrait && (
+        <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-port-text-muted">Silent face test</span>
+            <TabPills variant="filter" size="xs" tabs={EXPRESSIONS} activeTab={expression} onChange={setExpression} ariaLabel="Test expression" />
+          </div>
+          {isRigCamera(base) && !reshaping && (
+            <CameraControls base={base} framing={framing} onChange={value => setCrop({ src: modelUrl, index, camera: value })} />
+          )}
+        </div>
+      )}
+      <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
+        {ready ? (
+          <UseInVoiceCall source={{ humanoidAvatarId: id }} camera={camera} disabled={busy || dirty} index={index}
+            onAssigned={() => setCrop(current => current === crop ? null : current)} onSelectChannel={value => { setChannelIndex(value); setCrop(null); }} />
+        ) : (
+          <p className="text-sm text-port-warning">Voice Call needs an export with jaw movement and at least three more distinct speech shapes. You can still use this model in Cast.</p>
+        )}
+        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-port-text-muted">
+          <span>{build.skeleton} · {build.boneCount} bones · {mapped}/19 face controls</span>
+          <span>{build.backend} · {build.license} · {formatBytes(build.byteLength)}</span>
+        </div>
+      </div>
+    </section>
+  );
+}

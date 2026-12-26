@@ -10,6 +10,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { buildProceduralHumanoidGlb } from '../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { getVoiceRigModelUrl } from '../lib/voice/riggedAvatar.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-avatar-library-') }));
 vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
@@ -19,6 +20,8 @@ const { default: router } = await import('./voiceAvatar.js');
 const { getActiveAvatarFilename, loadAvatarPortrait, normalizeChannels } = await import('../services/voice/avatarLibrary.js');
 const { AVATAR_CHANNEL_LABEL_MAX } = await import('../lib/voice/channels.js');
 const { emitToOperators } = await import('../services/socketIo.js');
+const { getSettings } = await import('../services/settings.js');
+const { createHumanoidAvatar, deleteHumanoidAvatar, updateHumanoidAvatar } = await import('../services/humanoidAvatars/humanoidAvatarService.js');
 
 const base = '/api/voice/avatar';
 const app = express();
@@ -162,7 +165,7 @@ it('binds generated and Cast-filed GLBs to specific channels using their existin
   await writeFile(join(PATHS.models, 'cast-voice-fixture.glb'), glb);
 
   const camera = { height: 0.42, target: [0, 1.6, 0] };
-  const editorRig = { humanoidAvatarId: 'voice-fixture', sourceAvatar: null };
+  const editorRig = { humanoidAvatarId: 'voice-fixture', sourceAvatar: null, camera };
   const castRig = { mediaKey: 'cast-voice-fixture.glb', sourceAvatar: 'fallback.png', camera };
   const setRig = (index, rig) => request(app).patch(`${base}/channels/${index}`).send({ renderer: 'rigged', rig });
   await request(app).patch(base + '/channels/2').send({ label: 'Scout', avatar: 'fallback.png' });
@@ -173,8 +176,104 @@ it('binds generated and Cast-filed GLBs to specific channels using their existin
   expect((await setRig(1, { ...editorRig, humanoidAvatarId: '../voice-fixture' })).status).toBe(400);
   expect((await setRig(1, { ...editorRig, humanoidAvatarId: 'missing' })).status).toBe(404);
 
+  // Even if a new build supplies framing later, legacy absolute camera
+  // coordinates cannot be reprojected without the original base.
+  await writeFile(join(modelDir, 'record.json'), JSON.stringify({
+    id: 'voice-fixture', spec: { name: 'Guide' }, build: { backend: 'procedural', portraitCamera: { height: .56, target: [0, 2, 0] } },
+  }));
   const library = await request(app).get(base + '/library');
   expect(library.body.active).toBe(0);
   expect(library.body.channels[1]).toMatchObject({ renderer: 'rigged', rig: editorRig });
   expect(library.body.channels[2]).toMatchObject({ label: 'Scout', avatar: 'fallback.png', renderer: 'rigged', rig: castRig });
+  expect((await getSettings()).voiceAvatarChannels.channels[1].rig).toEqual(editorRig);
+});
+
+it('refreshes an assigned humanoid after edits and falls back on deletion without changing the agent', async () => {
+  const { avatar } = await createHumanoidAvatar({ spec: { name: 'Scout' }, backend: 'procedural' });
+  const rig = { humanoidAvatarId: avatar.id, sourceAvatar: null };
+  const agent = { name: 'Operator', voiceId: 'piper:alba' };
+  const assigned = await request(app).patch(base + '/channels/0').send({ rig, agent, renderer: 'rigged' });
+  expect(assigned.status).toBe(200);
+  expect(getVoiceRigModelUrl(assigned.body.channels[0].rig)).toBe(avatar.modelUrl);
+  const readChannel = async () => (await request(app).get(base + '/library')).body.channels[0];
+  const changed = 'voice:avatar:library:changed';
+
+  vi.clearAllMocks();
+  await updateHumanoidAvatar(avatar.id, { spec: { name: 'Guide' } });
+  expect(emitToOperators).toHaveBeenCalledWith(changed);
+  const renamed = await readChannel();
+  expect(renamed.rig.humanoidName).toBe('Guide');
+  expect(getVoiceRigModelUrl(renamed.rig)).toBe(avatar.modelUrl);
+
+  vi.clearAllMocks();
+  const { avatar: rebuilt } = await updateHumanoidAvatar(avatar.id, { spec: { body: { heightCm: 202 } } });
+  expect(emitToOperators).toHaveBeenCalledWith(changed);
+  expect(rebuilt.modelUrl).not.toBe(avatar.modelUrl);
+  expect(getVoiceRigModelUrl((await readChannel()).rig)).toBe(rebuilt.modelUrl);
+
+  // A full edit from a stale library view cannot pin a past build or name.
+  const echoed = await request(app).put(base + '/channels').send({ channels: assigned.body.channels });
+  expect(echoed.status).toBe(200);
+  expect(echoed.body.channels[0].rig).toMatchObject({ humanoidName: 'Guide', revision: rebuilt.build.builtAt });
+  expect((await getSettings()).voiceAvatarChannels.channels[0].rig).toEqual(rig);
+
+  vi.clearAllMocks();
+  await deleteHumanoidAvatar(avatar.id);
+  expect(emitToOperators).toHaveBeenCalledWith(changed);
+  const missing = await readChannel();
+  expect(missing).toMatchObject({ agent, rig: { ...rig, unavailable: true } });
+  expect(getVoiceRigModelUrl(missing.rig)).toBeNull();
+});
+
+it('keeps custom framing relative to the head through a taller rebuild, full channel edits and reset', async () => {
+  const { avatar } = await createHumanoidAvatar({ spec: { body: { heightCm: 152 } }, backend: 'procedural' });
+  const origin = avatar.build.portraitCamera;
+  const rig = { humanoidAvatarId: avatar.id, sourceAvatar: null };
+  const camera = { height: origin.height * .8, target: [origin.target[0] + .021, origin.target[1] - .036, origin.target[2]] };
+  const assign = model => request(app).patch(base + '/channels/0').send({ renderer: 'rigged', rig: model });
+  const stored = async () => (await getSettings()).voiceAvatarChannels.channels[0].rig;
+  const assigned = await assign({ ...rig, camera });
+  expect(assigned.status).toBe(200);
+  expect(assigned.body.channels[0].rig.camera).toEqual(camera);
+  expect(assigned.body.channels[0].rig).not.toHaveProperty('cameraBase');
+  expect((await assign({ ...rig, camera, cameraBase: origin })).status).toBe(400);
+  await request(app).patch(base + '/channels/0').send({ label: 'Guide' });
+  expect(await stored()).toEqual({ ...rig, camera, cameraBase: origin });
+
+  const { avatar: taller } = await updateHumanoidAvatar(avatar.id, { spec: { body: { heightCm: 205 } } });
+  const current = taller.build.portraitCamera;
+  const library = (await request(app).get(base + '/library')).body;
+  const adjusted = library.channels[0].rig.camera;
+  expect(current.target[1]).toBeGreaterThan(origin.target[1]);
+  expect(adjusted.height / current.height).toBeCloseTo(.8);
+  expect((adjusted.target[0] - current.target[0]) / current.height).toBeCloseTo(.021 / origin.height);
+  expect((adjusted.target[1] - current.target[1]) / current.height).toBeCloseTo(-.036 / origin.height);
+  for (const channels of [assigned.body.channels, library.channels]) {
+    const saved = await request(app).put(base + '/channels').send({ channels });
+    expect(saved.status).toBe(200);
+    expect(saved.body.channels[0].rig.camera).toEqual(adjusted);
+    expect(await stored()).toEqual({ ...rig, camera, cameraBase: origin });
+  }
+  expect((await assign(rig)).status).toBe(200);
+  expect(await stored()).toEqual(rig);
+});
+
+it('rejects padded partial MetaHuman controls and derives the portrait from the current MPFB2 build', async () => {
+  const id = 'voice-coverage';
+  const dir = join(PATHS.data, 'humanoid-avatars', id);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'avatar.glb'), buildProceduralHumanoidGlb({}).glb);
+  const saveBuild = build => writeFile(join(dir, 'record.json'), JSON.stringify({ id, spec: { name: 'Guide' }, build }));
+  const rig = { humanoidAvatarId: id, sourceAvatar: null };
+  const assign = () => request(app).patch(base + '/channels/0').send({ rig, renderer: 'rigged' });
+
+  // A partial import can pass byte validation because its missing targets are padded with zeros.
+  await saveBuild({ backend: 'metahuman', voiceLipSyncReady: false, lipSyncStatus: 'partial' });
+  expect((await assign()).status).toBe(422);
+  const portraitCamera = { height: .42, target: [0, 1.56, 0] };
+  await saveBuild({ backend: 'mpfb2', portraitCamera });
+  const assigned = await assign();
+  expect(assigned.status).toBe(200);
+  expect(assigned.body.channels[0].rig).toMatchObject({ ...rig, portraitCamera });
+  expect((await getSettings()).voiceAvatarChannels.channels[0].rig).toEqual(rig);
 });

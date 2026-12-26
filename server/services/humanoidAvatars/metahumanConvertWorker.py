@@ -99,6 +99,10 @@ def main():
         export_format="GLB",
         export_morph=True,
         export_morph_normal=False,
+        # Localized facial shapes would otherwise use sparse accessors, which
+        # the bounded MetaHuman importer and Voice Call loader both reject.
+        export_try_sparse_sk=False,
+        export_try_omit_sparse_sk=False,
         export_skins=True,
         export_texcoords=True,
         export_normals=True,

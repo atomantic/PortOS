@@ -95,6 +95,8 @@ class _FileOps:
 
 class _ExportSceneOps:
     def gltf(self, filepath="", **kwargs):
+        if kwargs.get("export_try_sparse_sk", True) or kwargs.get("export_try_omit_sparse_sk"):
+            raise AssertionError("Voice Call requires dense shape key accessors")
         with open(filepath, "wb") as f:
             f.write(b"glTF")
 

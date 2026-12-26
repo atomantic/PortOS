@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { inspectVoiceRigGlb } from '../voice/riggedAvatar.js';
+import { Raycaster, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { inspectVoiceRigGlb, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { AVATAR_PRESETS } from './humanoidAvatarSpec.js';
 import { buildHumanoidAvatarGlb } from './avatarBackendRegistry.js';
@@ -121,11 +123,67 @@ describe('proceduralHumanoidGlb', () => {
     }
   });
 
-  it('supports every shipped preset without error', () => {
+  it('keeps eyes and moving lips visible from the call camera on every preset, including voluminous hair', async () => {
     for (const preset of AVATAR_PRESETS) {
       const out = buildProceduralHumanoidGlb(preset.spec);
       expect(inspectVoiceRigGlb(out.glb).morphCount).toBe(19);
+      const { scene } = await new GLTFLoader().parseAsync(out.glb.buffer, '');
+      scene.updateMatrixWorld();
+      // Inspect the frontmost surface after skinning and morphing. A valid
+      // list of target names alone can mask a face encased in hair.
+      const [cx, cy, cz] = out.portraitCamera.target;
+      const visible = (x, y) => new Raycaster(new Vector3(cx + x, y, cz + 1), new Vector3(0, 0, -1))
+        .intersectObject(scene)[0]?.object.name;
+      const mouth = scene.getObjectByName('Mouth').geometry.attributes.position;
+      const lowerLipY = Math.min(...mouth.array.filter((_, i) => i % 3 === 1)) - .004;
+      expect(visible(0, lowerLipY)).toBe('Lips');
+      expect(visible(.032, cy + .003)).toBe('Pupils');
+      expect(visible(-.032, cy + .003)).toBe('Pupils');
+
+      const activeShapes = new Set();
+      scene.traverse(node => {
+        const names = node.morphTargetDictionary;
+        if (!names) return;
+        for (const [name, index] of Object.entries(names)) {
+          const delta = node.geometry.morphAttributes.position[index].array;
+          if (delta.some(value => value !== 0)) activeShapes.add(name);
+        }
+        if (names.jaw_drop !== undefined) node.morphTargetInfluences[names.jaw_drop] = .57;
+        if (names.eyes_closed_l !== undefined) node.morphTargetInfluences[names.eyes_closed_l] = 1;
+      });
+      expect(activeShapes).toEqual(new Set(RIG_MOUTH_TARGETS));
+      expect(visible(0, lowerLipY)).toBe('Mouth');
+      expect(visible(.032, cy + .003)).toBe('Head');
+      expect(visible(-.032, cy + .003)).toBe('Pupils');
     }
+  });
+
+  it('frames the full crown at both ends of the height slider in the saved and embedded cameras', () => {
+    for (const heightCm of [135, 215]) {
+      const out = buildProceduralHumanoidGlb({ style: 'stylized', body: { heightCm }, hair: { style: 'afro', volume: 1 } });
+      const { doc } = parseGlb(out.glb);
+      const { target, height } = out.portraitCamera;
+      const hair = doc.meshes.find(mesh => mesh.name === 'Hair');
+      const crown = doc.accessors[hair.primitives[0].attributes.POSITION].max[1];
+      expect(doc.asset.extras.portraitCamera).toEqual(out.portraitCamera);
+      expect(crown - target[1]).toBeLessThan(height / 2);
+      expect(crown - target[1]).toBeGreaterThan(height / 3);
+    }
+  });
+
+  it('sculpts age into the face while keeping the call framing and skin color', () => {
+    const [younger, older] = [18, 85].map(age => {
+      const { doc, bin } = parseGlb(buildProceduralHumanoidGlb({ body: { age } }).glb);
+      const head = doc.meshes.find(mesh => mesh.name === 'Head').primitives[0];
+      return {
+        camera: doc.asset.extras.portraitCamera,
+        skin: doc.materials[head.material],
+        positions: readVec3Accessor(doc, bin, head.attributes.POSITION),
+      };
+    });
+    expect(older.positions.some((value, i) => Math.abs(value - younger.positions[i]) > .003)).toBe(true);
+    expect(older.camera).toEqual(younger.camera);
+    expect(older.skin).toEqual(younger.skin);
   });
 
   it('rejects mpfb2 backend cleanly when Blender/MPFB2 is not installed', async () => {

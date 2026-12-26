@@ -20,6 +20,7 @@ import { readNpzArrays, readZipEntry } from './npzReader.js';
 const MHR_VERSION = 'v1.2.2';
 const MHR_LOD = 2;
 export const MHR_LICENSE_LABEL = 'Apache-2.0 (Meta MHR v1.2.2) + MIT (PortOS/Humanoit)';
+export const MHR_DOWNLOAD_DISABLED = 'Meta MHR assets are not cached locally and automatic download is disabled';
 
 const MHR_RELEASE_BASE = `https://github.com/facebookresearch/MHR/releases/download/${MHR_VERSION}`;
 
@@ -91,7 +92,7 @@ async function ensureMhrAssets({
     return { assetsDir, rigPath, lodPath, licensePath };
   }
   if (!allowDownload) {
-    throw new Error(`MHR assets not found in ${assetsDir} and download is disabled`);
+    throw new Error(MHR_DOWNLOAD_DISABLED);
   }
 
   if (downloadLocks.has(assetsDir)) {

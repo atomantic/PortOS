@@ -52,13 +52,13 @@ vi.mock('./ChannelBrainPicker', () => ({
   default: () => <div data-testid="channel-brain-picker" />,
 }));
 vi.mock('./AvatarChannelsPanel', () => ({
-  default: () => <div data-testid="avatar-channels-panel" />,
+  default: ({ tuneRequest }) => <div data-testid="avatar-channels-panel" data-tune={tuneRequest?.index} />,
 }));
 
 import VoiceCallConsole from './VoiceCallConsole';
 
-const consoleWith = (props = {}) => (
-  <MemoryRouter>
+const consoleWith = (props = {}, path = '/voice/call') => (
+  <MemoryRouter initialEntries={[path]}>
     <VoiceCallConsole
       stage="idle"
       history={[]}
@@ -91,6 +91,11 @@ describe('VoiceCallConsole', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+  });
+
+  it('opens the requested channel for tuning from the avatar editor', async () => {
+    render(consoleWith({}, '/voice/call?tune=4'));
+    expect(await screen.findByTestId('avatar-channels-panel')).toHaveAttribute('data-tune', '3');
   });
 
   it('opens the Realtime voice station tab and keeps an active call mounted across tab switches', async () => {
