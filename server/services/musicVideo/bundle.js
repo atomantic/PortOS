@@ -1,7 +1,7 @@
 /** Native Music Video bundle for footage and embedded code; imported source remains inert. */
 import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
+import { chmod, lstat, readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS, sha256File } from '../../lib/fileUtils.js';
@@ -199,12 +199,12 @@ async function planMusicVideoExport(id, { missingStatus } = {}) {
     for (const file of sources) {
       await assertInsideWithoutSymlinks(PATHS.data, file.source);
       const { size } = await regularFile(file.source, file.path);
-      files.push({ path: file.path, sha256: standIn(`${folder}/${file.path}`), size });
+      files.push({ path: file.path, sha256: standIn(`${folder}/${file.path}`), size, ...(file.executable ? { executable: true } : {}) });
       packed.push({ path: file.source, size });
     }
     return files;
   };
-  const codeSources = (await walkShotCode(id)).map(({ path, absolute, revision }) => ({ path, source: absolute, revision }));
+  const codeSources = (await walkShotCode(id)).map(({ path, absolute, revision, executable }) => ({ path, source: absolute, revision, executable }));
   const devFiles = await planFiles(devSources, 'dev'), codeFiles = await planFiles(codeSources, 'code');
   if (hasDocumentVersions(project)) packed.push(...await documentFileSizes(project));
   const version = codeFiles.length ? 4 : omitted.length || soundTracks.length || devFiles.length || project.soundBed || project.audioLayers?.length || project.vocalStemFilename || project.excerpts?.length
@@ -257,7 +257,7 @@ export async function streamMusicVideoBundle(id, res, { signal, omitLocations } 
       const files = [];
       for (const file of sources) {
         const staged = await snapshot(file.source);
-        files.push({ path: file.path, sha256: staged.sha256, size: staged.size });
+        files.push({ path: file.path, sha256: staged.sha256, size: staged.size, ...(file.executable ? { executable: true } : {}) });
         contents.set(staged.sha256, staged.path);
       }
       return files;
@@ -382,6 +382,7 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       if (devFiles.length) await publishWorkspace(join(PATHS.data, 'music-video', id, 'dev'),
         { exists: true, directories: [...new Set(devFiles.map(file => file.path.split('/')[0]))], files: devFiles }, sources, { conflict });
       if (codeFiles.length) await publishWorkspace(shotCodeDir(id), { exists: true, directories: foldersOf(codeFiles), files: codeFiles }, sources, { conflict });
+      for (const file of codeFiles) if (file.executable) await chmod(join(shotCodeDir(id), ...file.path.split('/')), 0o755);
       const sound = await restoreSoundTracks(soundTracks, { stableId, published, client, timestamp });
       createdTracks = sound.created;
       const linked = await linkFilmBundleCatalog(id, items, { refKind: 'music-video', mediaBySource, client });

@@ -1,6 +1,6 @@
 /** Disposable endpoint round trip for the footage-based Music Video bundle. */
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
@@ -380,18 +380,25 @@ it.skipIf(!ready)('carries the code behind the shots, and stays readable for old
     for (const [path, bytes] of Object.entries(files)) {
       await mkdir(join(folder(project.id), path, '..'), { recursive: true }); await writeFile(join(folder(project.id), path), bytes);
     }
+    // Windows has no executable mark.
+    const startable = process.platform === 'win32' ? [] : ['engine/draw.py'];
+    for (const path of startable) await chmod(join(folder(project.id), path), 0o755);
     const songBytes = (await stat(join(PATHS.music, 'song.wav'))).size;
     expect(await (await fetch(`${base}/${project.id}/bundle-check`)).json()).toMatchObject({ ok: true, sizeBytes: songBytes + Object.values(files).reduce((sum, bytes) => sum + bytes.length, 0) });
     const { zip, manifest } = await exportBundle();
     expect(manifest.version).toBe(4);
     expect(manifest.codeFiles.map(file => file.path)).toEqual(Object.keys(files).sort());
+    expect(manifest.codeFiles.filter(file => file.executable).map(file => file.path)).toEqual(startable);
 
     fixture.root = targetRoot;
     const form = new FormData(); form.append('file', new Blob([zip]), 'music-video.zip');
     const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), { project: imported, ...rest } = await response.json();
     expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id);
     expect(imported.scenes[0]).toMatchObject({ codeClip: true, code });
-    for (const [path, bytes] of Object.entries(files)) expect(await readFile(join(folder(imported.id), path))).toEqual(bytes);
+    for (const [path, bytes] of Object.entries(files)) {
+      expect(await readFile(join(folder(imported.id), path))).toEqual(bytes);
+      expect(((await stat(join(folder(imported.id), path))).mode & 0o111) !== 0, path).toBe(startable.includes(path));
+    }
     const listed = await (await fetch(`${base}/${imported.id}/shot-code`)).json();
     expect(listed.files.map(file => file.path)).toEqual(Object.keys(files).sort());
   } finally { await closeLoopbackServer(server); }

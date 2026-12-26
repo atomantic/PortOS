@@ -147,7 +147,8 @@ never makes a render out of date: a shot changes when its clip does.
 The field syncs with the project; the files stay on this machine. A new version
 copies them, except a footage adaptation. A project bundle with code files is
 version 4 and older installs refuse it, so one without them keeps its lower
-version.
+version. Copies, bundles and a replaced file keep the executable mark of a
+script.
 
 ## Authored section lenses
 
