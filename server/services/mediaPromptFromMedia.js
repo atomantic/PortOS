@@ -14,7 +14,6 @@
  */
 
 import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
-import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
 import { isValidVideoHistoryId } from '../lib/video/videoHistoryReadValidation.js';
 
 import { existsSync } from 'node:fs';
@@ -198,10 +197,10 @@ function assertVisionProvider(provider) {
       { status: 400, code: 'PROVIDER_DISABLED' },
     );
   }
-  if (provider.type === 'api' || isVisionCapableCodexTuiProvider(provider)) return 'runner';
-  if (canShowImagesToolFree(provider)) return 'cli';
+  if (provider.type === 'api') return;
+  if (canShowImagesToolFree(provider)) return;
   throw new ServerError(
-    `Provider "${provider.name || provider.id}" cannot read images. Pick a vision-capable API model (Ollama/LM Studio VLM, gpt-4o, grok, …) or a vision CLI (Claude Code, Codex, Grok, Antigravity).`,
+    `Provider "${provider.name || provider.id}" cannot inspect images in a restricted one-shot. Pick a vision-capable API model or a supported headless vision CLI (Claude Code, Codex, Grok, Antigravity). Interactive harnesses can execute tools and are not supported for this read-only action.`,
     { status: 400, code: 'NOT_VISION_CAPABLE' },
   );
 }
@@ -308,11 +307,10 @@ async function resolvePromptFromMediaSource({ sourceKind, filename, videoId }) {
   });
 }
 
-async function runVision({ provider, kind, model, effort, prompt, screenshots }) {
+async function runVision({ provider, model, effort, prompt, screenshots }) {
   const timeout = provider.timeout || VISION_TIMEOUT_MS;
-  const cli = kind === 'cli';
-  // A CLI provider reads the image `toolFree` (no approval bypass, image-read tool only) and never
-  // falls back, since a fallback TUI would not carry that posture.
+  // Pin the selected route for both API and CLI. A fallback can silently disclose
+  // the reference to another endpoint or hand an untrusted image to a full agent.
   const result = await runPromptThroughProvider({
     provider,
     prompt,
@@ -321,7 +319,8 @@ async function runVision({ provider, kind, model, effort, prompt, screenshots })
     effort,
     screenshots,
     timeout,
-    ...(cli ? { toolFree: true, allowFallback: false } : {}),
+    toolFree: true,
+    allowFallback: false,
   }).catch((err) => {
     if (isContentRefusalError(err)) throw declinedMediaPrompt();
     const rawMsg = err?.message || 'Vision prompt failed';
@@ -359,7 +358,7 @@ export async function promptFromMedia({
   }
 
   const provider = await getProviderById(providerId);
-  const kind = assertVisionProvider(provider);
+  assertVisionProvider(provider);
   const selectedModel = resolveEffectiveModel(provider, model) || '';
   await assertSplashVisionReady(provider, selectedModel);
   if (!selectedModel && provider.type === 'api') {
@@ -379,7 +378,6 @@ export async function promptFromMedia({
 
   const { text, model: ranModel, ranProvider } = await runVision({
     provider,
-    kind,
     model: selectedModel || undefined,
     effort,
     prompt: llmPrompt,

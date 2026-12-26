@@ -56,6 +56,13 @@ describe('mediaPromptRefiner', () => {
     expect(prompt).toContain('"width": 1024');
   });
 
+  it('rejects unrestricted agent routes before dispatching an untrusted prompt', async () => {
+    providers.getProviderById.mockResolvedValue({ id: 'tui', type: 'tui', command: 'claude', enabled: true });
+    await expect(refineMediaPrompt({ kind: 'image', prompt: 'untrusted reference text', providerId: 'tui' }))
+      .rejects.toMatchObject({ code: 'PROMPT_REFINE_UNSAFE_PROVIDER' });
+    expect(runner.createRun).not.toHaveBeenCalled();
+  });
+
   it('returns sanitized prompt refinement JSON from an API provider', async () => {
     providers.getProviderById.mockResolvedValue({
       id: 'openai',
@@ -126,7 +133,7 @@ describe('mediaPromptRefiner', () => {
 
   it('skips Codex bracketed metadata (e.g. [workdir, /…]) and finds the JSON object', async () => {
     providers.getProviderById.mockResolvedValue({
-      id: 'codex', type: 'cli', enabled: true,
+      id: 'codex', type: 'cli', command: 'codex', enabled: true,
     });
     const codexOutput = `OpenAI Codex CLI v2.1.0
 [workdir, /Users/exampleuser/portos]
@@ -152,7 +159,7 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
 
   it('lifts JSON out of CLI banner noise (codex)', async () => {
     providers.getProviderById.mockResolvedValue({
-      id: 'codex', type: 'cli', enabled: true,
+      id: 'codex', type: 'cli', command: 'codex', enabled: true,
     });
     mockRunnerSuccess(runner.executeCliRun, `OpenAI Codex CLI v2.1.0\nsession: abc-123\n${JSON.stringify({ prompt: 'sunny fox portrait', negativePrompt: '', rationale: '', changes: [] })}\n--- done ---\n`);
 
@@ -198,6 +205,7 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
     providers.getProviderById.mockResolvedValue({
       id: 'claude-code',
       type: 'cli',
+      command: 'claude',
       enabled: true,
       defaultModel: 'claude-baked-in',
     });
@@ -225,6 +233,7 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
     providers.getProviderById.mockResolvedValue({
       id: 'claude-code',
       type: 'cli',
+      command: 'claude',
       enabled: true,
       defaultModel: 'claude-stale-default',
       args: ['--model', 'baked-in-from-args'],
@@ -246,8 +255,9 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
 
   it('extracts the args-baked model from joined-form (--model=X) flags too', async () => {
     providers.getProviderById.mockResolvedValue({
-      id: 'gemini-cli',
+      id: 'codex-joined-args',
       type: 'cli',
+      command: 'codex',
       enabled: true,
       defaultModel: 'gemini-stale-default',
       args: ['-m=gemini-from-joined-arg'],
@@ -260,7 +270,7 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
       kind: 'image',
       prompt: 'p',
       feedback: 'f',
-      providerId: 'gemini-cli',
+      providerId: 'codex-joined-args',
       model: 'user-selection-dropped',
     });
 
@@ -297,7 +307,7 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
 
   it('skips the echoed schema example and returns the real refinement', async () => {
     providers.getProviderById.mockResolvedValue({
-      id: 'codex', type: 'cli', enabled: true,
+      id: 'codex', type: 'cli', command: 'codex', enabled: true,
     });
     // Codex echoes the prompt to stdout (which contains the schema example
     // {"prompt": "<full rewritten positive prompt>"}) then emits the real result.
@@ -327,7 +337,7 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
 
   it('reports a helpful error when the model only returns the schema placeholder', async () => {
     providers.getProviderById.mockResolvedValue({
-      id: 'codex', type: 'cli', enabled: true,
+      id: 'codex', type: 'cli', command: 'codex', enabled: true,
     });
     const onlyPlaceholder = JSON.stringify({
       prompt: '<the full rewritten positive prompt, ready to send to the renderer>',

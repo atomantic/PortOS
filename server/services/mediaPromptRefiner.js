@@ -6,6 +6,7 @@ import { resolveEffectiveModel, runPromptThroughProvider } from './promptRunner.
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { promptAddition } from '../lib/modelInput.js';
+import { isAuthoringOneShotProvider } from '../lib/provider/providerVendors.js';
 
 const MAX_PROMPT_LEN = 8000;
 const MAX_REASON_LEN = 1200;
@@ -118,6 +119,8 @@ function runRefinePrompt(provider, model, prompt, effort) {
     effort,
     prompt,
     source: 'media-prompt-refine',
+    toolFree: true,
+    allowFallback: false,
   }).catch((err) => {
     throw new ServerError(err?.message || 'Prompt refinement failed', { status: 502, code: 'PROMPT_REFINE_FAILED' });
   });
@@ -147,6 +150,14 @@ export async function refineMediaPrompt({
       `Provider "${provider.name || provider.id}" is disabled — enable it in ${PROVIDERS_PAGE_BREADCRUMB} first`,
       { status: 400, code: 'PROVIDER_DISABLED' },
     );
+  }
+
+  // The prompt may itself be model output or imported media metadata. Refining
+  // text needs no host-writing tools and must never silently escalate to a TUI.
+  if (!isAuthoringOneShotProvider(provider)) {
+    throw new ServerError('Prompt refinement requires a direct API or restricted headless CLI. Choose a compatible default model in Providers.', {
+      status: 422, code: 'PROMPT_REFINE_UNSAFE_PROVIDER',
+    });
   }
 
   // Resolve the model that'll actually run via the shared helper so the
@@ -195,8 +206,10 @@ export async function refineMediaPrompt({
     // path depends on the runner's configured data dir, so let the Runs UI /
     // tooling resolve the artifact rather than printing a path that may be
     // wrong when dataDir isn't the default.
-    console.warn(`⚠️ media-prompt-refine [${provider.id}/${selectedModel || 'default'} runId=${runId}] parse failed: ${e.message} (response size: ${(text || '').length} chars)`);
-    throw new ServerError(e.message, { status: 502, code: 'PROMPT_REFINE_BAD_JSON' });
+    const placeholder = e.message.startsWith('AI returned the schema placeholder');
+    const message = placeholder ? 'AI returned the schema placeholder instead of a real refinement.' : 'The selected model returned an invalid prompt refinement.';
+    console.warn(`⚠️ media-prompt-refine [${provider.id}/${selectedModel || 'default'} runId=${runId}] parse failed (response size: ${(text || '').length} chars)`);
+    throw new ServerError(message, { status: 502, code: 'PROMPT_REFINE_BAD_JSON' });
   }
 
   if (!tidy(parsed.prompt)) {
