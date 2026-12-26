@@ -168,7 +168,7 @@ export function TimelineInShotEffects({ lanes, pxPerSec, shotName, selectedId = 
             onPointerDown={(event) => onDown(event, shot, marker, 'move')} onPointerMove={onMove}
             onPointerUp={onUp} onPointerCancel={(event) => onUp(event, true)}
             onKeyDown={(event) => onKey(event, shot, marker, 'move')}
-            className={`absolute inset-y-1 z-10 touch-none select-none overflow-hidden rounded-sm text-[10px] leading-none text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-port-text pointer-coarse:min-h-11 ${tone} ${selected ? 'ring-2 ring-port-text' : ''} ${onEditShot ? 'cursor-grab' : 'cursor-pointer'}`}
+            className={`absolute inset-y-1 z-10 touch-none select-none overflow-hidden rounded-sm text-[10px] leading-none text-port-on-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-text pointer-coarse:min-h-11 ${tone} ${selected ? 'ring-2 ring-port-text' : ''} ${onEditShot ? 'cursor-grab' : 'cursor-pointer'}`}
             style={{ left, width }}>
             {width >= LABEL_MIN_PX + 16 && <span aria-hidden="true" className="block truncate px-2.5 pt-1.5 pointer-coarse:pt-4">{marker.label}</span>}
           </div>,
@@ -293,7 +293,7 @@ export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, o
       )}
       <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
       <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
-      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} />
+      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} />
     </section>
   );
 }

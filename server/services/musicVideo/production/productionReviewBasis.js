@@ -1,8 +1,9 @@
 /** Bind Music Video approvals and checks to the exact creative inputs they covered. */
 import { musicVideoAspect } from '../../../lib/musicVideo/musicVideoAspect.js';
-import { CLIP_TIMING_FPS, clipOffsetSec, clipMirrored, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
+import { CLIP_TIMING_FPS, canRewindFootage, clipOffsetSec, clipMirrored, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { canonicalSnapshotChecksum as hash } from '../../../lib/snapshotChecksum.js';
 import { songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
+import { sceneRewinds } from '../../../lib/musicVideo/musicVideoTransitions.js';
 
 const inProofWindow = (scene, window) => !window || (scene.startSec < window.endSec && scene.endSec > window.startSec);
 
@@ -10,7 +11,8 @@ const inProofWindow = (scene, window) => !window || (scene.startSec < window.end
  * Effective clip timing for a footage shot, plus a mirror on any shot with a picture to flip;
  * neutral/default values are omitted so unedited proofs keep their basis.
  */
-function proofClipTiming(scene, layered) {
+function proofClipTiming(scene, project) {
+  const layered = isLayeredComposition(project);
   const layer = sceneVisualLayer(scene, { layered });
   if (layer !== 'footage') return clipMirrored(scene) && layer === 'still' ? { mirror: true } : null;
   const speedFps = Math.round((clipSpeedRate(scene) - 1) * CLIP_TIMING_FPS);
@@ -18,13 +20,15 @@ function proofClipTiming(scene, layered) {
   const reverse = clipReversed(scene);
   const mirror = clipMirrored(scene);
   const holdLastFrame = scene?.holdLastFrame === true;
-  if (!speedFps && !offsetFrames && !reverse && !mirror && !holdLastFrame) return null;
+  const rewinds = canRewindFootage(scene, project.composition?.mode ?? 'concat') ? sceneRewinds(scene, project.cameras) : [];
+  if (!speedFps && !offsetFrames && !reverse && !mirror && !holdLastFrame && !rewinds.length) return null;
   return {
     ...(speedFps ? { speedFps } : {}),
     ...(offsetFrames ? { offsetFrames } : {}),
     ...(reverse ? { reverse: true } : {}),
     ...(mirror ? { mirror: true } : {}),
     ...(holdLastFrame ? { holdLastFrame: true } : {}),
+    ...(rewinds.length ? { rewinds } : {}),
   };
 }
 
@@ -120,7 +124,6 @@ export function productionReviewBasis(project) {
   const storyboardShots = draft.storyboardSource === 'document' ? null : hash({ ...storyboardInputs,
     storyboard: Array.isArray(draft.storyboard) ? draft.storyboard.map(shot => shot?.sceneId ?? null) : draft.storyboard,
     scenes: (project.scenes || []).map(({ sceneId, lyricText }) => ({ sceneId, lyricText })) });
-  const layered = isLayeredComposition(project);
   const window = project.productionReview?.proof;
   const proof = hash({ storyboard, composition: project.composition,
     ...(project.templateEffects ? { templateEffects: project.templateEffects } : {}),
@@ -129,7 +132,7 @@ export function productionReviewBasis(project) {
     scenes: (project.scenes || []).filter(s => inProofWindow(s, window))
       .map(s => {
         const { sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, preMusic, photoSequence, templateEffects } = s;
-        const timing = proofClipTiming(s, layered);
+        const timing = proofClipTiming(s, project);
         return { sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer,
           ...(templateEffects ? { templateEffects } : {}), ...(preMusic ? { preMusic } : {}),
           ...(photoSequence && photoSequence.enabled !== false ? { photoSequence } : {}),
@@ -162,12 +165,11 @@ export function productionApprovalInputs(project) {
   const storyboard = { ...art, song: reviewInputHash([source(project).trackId, ...Object.values(songTakeRef(project)), source(project).uploadedAudioFilename, source(project).duration, source(project).beats, source(project).sections]),
     lyrics: reviewInputHash([source(project).lyrics, source(project).markers, source(project).phrases]), 'lyric timing': reviewInputHash([draft.lyricsMode, draft.timingStatus, draft.timingNotes]),
     'storyboard shots': reviewInputHash([draft.storyboard, draft.storyboardSource, project.productionReview?.documentStoryboard]), treatment: reviewInputHash(project.treatment), ...scenes };
-  const layered = isLayeredComposition(project);
   const window = project.productionReview?.proof;
   const proofClipTimings = {};
   for (const [i, s] of (project.scenes || []).entries()) {
     if (!inProofWindow(s, window)) continue;
-    const timing = proofClipTiming(s, layered);
+    const timing = proofClipTiming(s, project);
     if (timing) proofClipTimings[`scene ${i + 1} clip timing`] = reviewInputHash(timing);
   }
   const proof = { ...storyboard, composition: reviewInputHash(project.composition), 'proof window': reviewInputHash(window && [window.startSec, window.endSec]),

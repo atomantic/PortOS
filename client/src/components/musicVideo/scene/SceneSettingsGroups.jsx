@@ -334,7 +334,7 @@ export default function SceneSettingsGroups({
           {/* How this shot hands over to the next: a cut, beat toggle, dissolve or fade, as its storyboard row plans until one is picked. */}
           <SceneCutEffect fieldId={fieldId} scene={scene} isLast={!!position.isLast} onChange={applyPatch} planned={planned.get(scene.sceneId)} />
           {/* Glitches at moments inside the shot, set and moved on a slider; they add no time. */}
-          <SceneGlitches fieldId={fieldId} scene={scene} onChange={applyPatch} onPreview={onPreviewGlitches} />
+          <SceneGlitches fieldId={fieldId} scene={scene} onChange={applyPatch} onPreview={onPreviewGlitches} renderMode={project?.composition?.mode ?? 'concat'} />
         </ShotEditorGroup>
         <SceneImageTreatments key={scene.sceneId} project={project} scene={scene} onSave={saveShot} />
         {/* Where the lyrics over this shot sit, their style and size, whenever the render draws lyrics (a card draws its own text). */}

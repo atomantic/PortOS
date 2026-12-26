@@ -17,6 +17,8 @@ import { shotImageUrl, shotPreviewImageUrl } from './scene/sceneImageTreatmentUr
 import { useDocumentCamera } from './document/DocumentTemplateLayers.jsx';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
+import { canRewindFootage } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
+import { sceneRewinds, sceneTransitionSections, shotRewindWindows } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { plannedTransitions, sceneCutEffect, sceneCutEffects } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { blenderSceneClips } from '../../lib/musicVideoBlender.js';
 import {
@@ -312,8 +314,6 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const filmSceneMap = project.blender?.sceneMap;
   const filmClips = useMemo(() => (film ? blenderSceneClips({ shots: filmShots, renders: filmRenders, sceneMap: filmSceneMap }) : null),
     [film, filmShots, filmRenders, filmSceneMap]);
-  // A film's effects and frame steps land on its own frame grid, as its cut paints them.
-  const fps = film && blender?.settings?.fps > 0 ? blender.settings.fps : ANIMATIC_FPS;
   // The song's shots; shots before the song play on the cold open's clock (useColdOpen).
   const scenes = useMemo(() => songScenes(project), [project]);
   const clockScenes = useMemo(() => (film ? withFilmGaps(scenes) : scenes), [film, scenes]);
@@ -323,8 +323,12 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const allScenes = project.scenes || [];
   const lead = scenes.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .find((scene) => scenePlayableClipId(scene, allScenes) && sceneVisualLayer(scene, { layered }) === 'footage');
-  const leadFile = useVideoFileSrc(layered ? scenePlayableClipId(lead, allScenes) : null, { geometry: true });
+  const rewinding = useMemo(() => (project.scenes || []).some(scene => canRewindFootage(scene, project.composition?.mode ?? 'concat')
+    && sceneRewinds(scene, project.cameras).length), [project.scenes, project.cameras, project.composition?.mode]);
+  const leadFile = useVideoFileSrc(layered || rewinding ? scenePlayableClipId(lead, allScenes) : null, { geometry: true });
   const stillFps = project.composition?.mode === 'document' ? ANIMATIC_FPS : leadFile.fps || ANIMATIC_FPS;
+  // The bands and their picture motion have to use the same grid as the render.
+  const fps = film && blender?.settings?.fps > 0 ? blender.settings.fps : rewinding ? stillFps : ANIMATIC_FPS;
   // A Blender film letters its own lyrics, so its lyric layer carries the title card alone.
   const lyricsAvailable = !film && project.lyricOverlayEnabled !== false && hasTimedLyrics(project);
   const card = useMemo(() => normalizeTitleCard(project.titleCard), [project.titleCard]);
@@ -395,6 +399,22 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   // A stepped project's final holds frames on its song shots; the cold open and a film play as drawn.
   const stepped = useMemo(() => (film ? null : steppedClock(project, scenes, { fps: stillFps })), [film, project, scenes, stillFps]);
   const clock = cold.active ? { ref: cold.audioRef, time: cold.time, scenes: cold.scenes } : { ref: audioRef, time, scenes };
+  const endSec = cold.active ? cold.seconds : songEndSec || null;
+  const rewindTimes = useMemo(() => {
+    if (!rewinding) return null;
+    const times = new Map();
+    for (const { sceneId, startFrame, endFrame, shotGlitches } of sceneTransitionSections(clock.scenes, fps, { endSec, cameras: project.cameras })) {
+      const windows = shotRewindWindows(shotGlitches, fps, startFrame, endFrame);
+      if (!windows.length) continue;
+      const frames = new Map();
+      for (const { start, mapping } of windows) {
+        // A seek into the frame's middle avoids decoding the previous frame at a rounded boundary.
+        mapping.forEach((source, n) => frames.set(start + n, (start + source + 0.5) / fps));
+      }
+      times.set(sceneId, t => frames.get(Math.floor(t * fps + 1e-6)));
+    }
+    return times;
+  }, [rewinding, clock.scenes, fps, endSec, project.cameras]);
   const shot = shotAt(clock.scenes, clock.time);
   const picture = playedScene(shot, allScenes);
   const timed = timedShots(clock.scenes);
@@ -433,7 +453,7 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
     lyricsAvailable, cardOnly, cardOverWords, lyricLayer, cardLayer, lyricLayerSteady,
     endingPlan, outro, songEndSec, cold,
     seekTo, stepFrame, songFrameAt, editShot,
-    stepped, nearToggles, nearFades, clock, shot, picture, timed, index,
+    stepped, rewindTimes, nearToggles, nearFades, clock, shot, picture, timed, index,
     shotEffect, stillShot, clipShots, filmGap, filmClip, filmCutEffect, filmEndSec, label,
   };
 }

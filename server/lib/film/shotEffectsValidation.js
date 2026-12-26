@@ -20,6 +20,8 @@ import { BEAT_TOGGLE_OVERLAP, BEAT_TOGGLE_RATES, MUSIC_VIDEO_CUT_EFFECTS } from 
 export const shotGlitchSchema = z.object({
   atSec: z.number().min(0).max(3600),
   style: z.enum(MUSIC_VIDEO_TRANSITIONS),
+  // Only Music Video footage can shuttle the picture under its in-shot rewind.
+  rewindFootage: z.boolean().optional(),
   lengthSec: z.number().positive().max(4).nullable().optional(),
   strength: z.number().min(0).max(1).nullable().optional(),
   count: z.number().int().min(1).max(MUSIC_VIDEO_GLITCH_REPEAT_LIMIT).nullable().optional(),

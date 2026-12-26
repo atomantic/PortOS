@@ -49,7 +49,7 @@ export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
 });
 
 // A shot also carries glitches at any moment inside it (`scene.glitches`):
-// `{ atSec, style, lengthSec?, strength?, everySec?, count?, color?, edge? }`,
+// `{ atSec, style, lengthSec?, strength?, everySec?, count?, color?, edge?, rewindFootage? }`,
 // `atSec` counted from the shot's start and `lengthSec` stretching the style's
 // frames (unset plays them once). `strength` (0..1, absent = 1) scales the
 // effect and 0 switches it off; `count` plays it that many times `everySec`
@@ -347,6 +347,7 @@ function shotGlitchesOnSong(scene) {
       return {
         atSec: scene.startSec + Math.min(Math.max(0, g.atSec), Math.max(0, span - 0.001)),
         style: g.style,
+        ...(g.style === 'vhs-rewind' && g.rewindFootage === true && scene.shotMode !== 'performance' ? { rewindFootage: true } : {}),
         ...(Number.isFinite(g.lengthSec) && g.lengthSec > 0 ? { lengthSec: g.lengthSec } : {}),
         ...(strength < 1 ? { strength } : {}),
         ...(repeats ? { count: Math.min(g.count, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT), everySec: Math.min(g.everySec, MUSIC_VIDEO_GLITCH_REPEAT_SEC.max) } : {}),
@@ -443,6 +444,12 @@ export function applyCameraCutDefaults(scene, cameras) {
     }
   }
   return next;
+}
+
+/** Motion edits only, so a rewind saved before this option keeps its playback and proof. */
+export function sceneRewinds(scene, cameras) {
+  const shot = applyCameraCutDefaults(scene, cameras);
+  return shotGlitchesOnSong(shot).filter(g => g.rewindFootage);
 }
 
 /**
@@ -848,6 +855,39 @@ export function sceneImageEffectGlitchFrames(scenes, fps, { layered = false, end
     .map((section) => ({ ...section, effect: sceneImageEffect(byId.get(section.sceneId), { layered }) })), fps);
 }
 
+// Repeats and stretched effects land on the same song frames for the tracking bands and the picture.
+function glitchRuns(g, fps) {
+  const length = g.lengthSec ? Math.max(1, Math.round(g.lengthSec * fps)) : MUSIC_VIDEO_TRANSITION_STYLES[g.style].frames.length;
+  return Array.from({ length: g.count || 1 }, (_, r) => ({
+    start: Math.floor((g.atSec + r * (g.everySec || 0)) * fps + 1e-6),
+    length,
+  }));
+}
+
+/**
+ * Opt-in picture playback under a rewind. Shuttle forward, reverse to the event's first frame,
+ * then race back into sync by its last. Each run reads only its own frames, even at a cut.
+ * A new rewind interrupts the preceding one. The tracking bands still stack independently.
+ */
+export function shotRewindWindows(glitches, fps, startFrame, endFrame) {
+  const runs = (glitches || []).filter(g => g.style === 'vhs-rewind' && g.rewindFootage && g.strength !== 0)
+    .flatMap(g => glitchRuns(g, fps))
+    .filter(({ start, length }) => start < endFrame && start + length > startFrame)
+    .sort((a, b) => a.start - b.start || a.length - b.length);
+  const windows = [];
+  for (const [i, run] of runs.entries()) {
+    const start = Math.max(run.start, startFrame);
+    const length = Math.min(endFrame, run.start + run.length, runs[i + 1]?.start ?? Infinity) - start;
+    if (length < 4) continue;
+    const turn = Math.floor(length / 2);
+    const mapping = Array.from({ length }, (_, n) => n < turn
+      ? 2 * Math.min(n, turn - n)
+      : Math.round((n - turn) * (length - 1) / (length - 1 - turn)));
+    windows.push({ start, mapping });
+  }
+  return windows;
+}
+
 /**
  * The glitched frames of the shots' in-shot glitches, in the cut transitions'
  * shape (`[{ frame, style, index }]`). `pieces` are timeline sections carrying
@@ -873,12 +913,8 @@ export function shotGlitchFrames(pieces, fps) {
       const style = MUSIC_VIDEO_TRANSITION_STYLES[g.style];
       if (!style) continue;
       const count = style.frames.length;
-      const length = g.lengthSec ? Math.max(1, Math.round(g.lengthSec * fps)) : count;
       const look = glitchLook(g);
-      // Each repeat lands on the song clock, so an excerpt or a scrub meets it on the full render's frame.
-      for (let r = 0; r < (g.count || 1); r++) {
-        // The frame showing at that moment, as the player counts it.
-        const start = Math.floor((g.atSec + r * (g.everySec || 0)) * fps + 1e-6);
+      for (const { start, length } of glitchRuns(g, fps)) {
         for (let i = 0; i < length; i++) {
           if (onScreen(start + i)) out.push({ frame: start + i, style: g.style, index: Math.floor((i * count) / length), ...look });
         }
