@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { splashSlotSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isLocalSplashModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
+import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS, SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
@@ -16,7 +16,7 @@ import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import { emitToOperators } from './socketIo.js';
 import { isPreparedSplashLocalModel, listSplashLocalModels, presentSplashLocalModel, requireSplashLocalModel } from './splashLocalModels.js';
 import {
-  installPinnedSplash, prepareLocalSplashModel, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
+  installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
   splashLaunchArgs, splashLaunchPrefix, splashRoot, SPLASH_UNSUPPORTED_REASON, SPLASH_VERSION, supportsManagedSplash,
 } from './splashManagedRuntime.js';
 
@@ -44,12 +44,13 @@ async function configuredCacheDiskGib({ forStart = false } = {}) {
   return isSplashCacheDiskGib(value) ? value : 'auto';
 }
 
-/** The chosen Splash model's served id; nothing saved, or an id no longer reviewed, means the default. */
+/** Keep a missing local selection visible. Never silently launch different weights. */
 export async function configuredSplashModel({ forStart = false } = {}) {
   const { readSettingsStrict } = await settingsService();
   const { settings, corrupt } = await readSettingsStrict();
   if (corrupt && forStart) throw fail('Splash model settings could not be read.', 503, 'SPLASH_SETTINGS_UNAVAILABLE');
-  return splashModelById(settings?.localLlm?.splash?.model)?.id ?? SPLASH_MODEL;
+  const id = settings?.localLlm?.splash?.model;
+  return isSplashSlotModelId(id) ? id : SPLASH_MODEL;
 }
 
 function matchesLaunch(processInfo, version) {
@@ -131,16 +132,20 @@ export async function getSplashSlots() {
   const version = await readInstalledSplashVersion();
   const slots = await configuredSplashSlots();
   const prepared = version ? await readPreparedSplashModels(version) : [];
-  const local = version ? await listSplashLocalModels().catch(() => null) : [];
+  const local = await listSplashLocalModels().catch(() => null);
+  const candidates = local && await Promise.all(local.map(async model => ({
+    ...presentSplashLocalModel(model),
+    prepared: await isPreparedSplashLocalModel(splashRoot(), version, model),
+  })));
   return {
-    localModels: local?.map(presentSplashLocalModel) ?? null,
+    localModels: candidates,
     supported, installed: version === SPLASH_VERSION, prepared, operation: daemon.operation(),
     slots: await Promise.all(slots.map(async slot => {
       const target = slotDaemon(slot.port);
       const [status, endpoint, listening] = await Promise.all([
         target.read(version), probeSplashEndpoint(slot.model, { port: slot.port }), target.hasListener(),
       ]);
-      const localModel = local?.find(model => model.id === slot.model);
+      const localModel = candidates?.find(model => model.id === slot.model);
       const localSelected = isLocalSplashModelId(slot.model);
       return {
         ...slot, ...(localSelected ? { localModelAvailable: Boolean(localModel), modelLabel: localModel?.label || slot.name } : {}),
@@ -148,7 +153,8 @@ export async function getSplashSlots() {
         managed: status.owned, active: Boolean(status.active),
         state: endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
           : status.active ? 'starting' : status.app === null ? 'unknown' : listening ? 'port-in-use' : 'stopped',
-        servedModel: endpoint.model || null, prepared: localSelected ? await isPreparedSplashLocalModel(splashRoot(), version, localModel) : prepared.includes(slot.model),
+        servedModel: endpoint.model || null, prepared: localSelected ? Boolean(localModel?.prepared) : prepared.includes(slot.model),
+        recentLogs: status.owned && !status.active ? await target.recentLogs(status) : [],
       };
     })),
   };
@@ -194,11 +200,7 @@ export function prepareSplashSlot(port, { onProgress = () => {}, signal } = {}) 
     if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before preparing an instance.', 400);
     const target = slotDaemon(port);
     await target.assertPortFree();
-    if (isLocalSplashModelId(slot.model)) {
-      await prepareLocalSplashModel(version, await requireSplashLocalModel(slot.model), { emit: guardedProgress(onProgress), signal });
-    } else {
-      await installPinnedSplash({ previousVersion: version, modelId: slot.model, emit: guardedProgress(onProgress), signal });
-    }
+    await installPinnedSplash({ previousVersion: version, modelId: slot.model, emit: guardedProgress(onProgress), signal });
     return { prepared: true };
   });
 }
@@ -230,7 +232,7 @@ export function startSplashSlot(port) {
           const endpoint = await probeSplashEndpoint(slot.model, { port });
           return endpoint.state === 'external' && endpoint.model === slot.model;
         },
-        exited: () => fail('Splash instance exited during startup.', 502, 'SPLASH_START_FAILED'),
+        exited: () => fail(`Splash instance on port ${port} exited during startup. Check its server logs.`, 502, 'SPLASH_START_FAILED'),
         timedOut: () => fail('Splash instance has not become ready yet; check status before retrying.', 504, 'SPLASH_START_TIMEOUT'),
       });
       return { success: true };
@@ -271,12 +273,23 @@ async function waitForPortFree(targetDaemon, { timeoutMs = 10_000, pollMs = 250 
 
 export const getSplashOperation = () => daemon.operation();
 
+async function primaryPreparation(version, selectedModel) {
+  const preparedModels = version ? await readPreparedSplashModels(version).catch(() => []) : [];
+  if (version && isLocalSplashModelId(selectedModel)) {
+    // A missing source must not prevent the operator switching away from it.
+    const local = await requireSplashLocalModel(selectedModel).catch(() => null);
+    if (await isPreparedSplashLocalModel(splashRoot(), version, local)) preparedModels.push(selectedModel);
+  }
+  return { selectedModel, preparedModels, selectedModelPrepared: preparedModels.includes(selectedModel) };
+}
+
 export async function getSplashManagedState({ includeLogs = false } = {}) {
   if (!usesInstallSidecars()) return { managed: false, recentLogs: [], reason: ISOLATED_SIDECARS_REASON };
   const [version, requestedContextWindow, selectedModel, requestedCacheDiskGib] = await Promise.all([readInstalledSplashVersion(), configuredContextWindow(), configuredSplashModel(), configuredCacheDiskGib()]);
-  const [status, preparedModels] = version
-    ? await Promise.all([daemon.read(version), readPreparedSplashModels(version).catch(() => [])])
-    : [{ owned: false }, []];
+  const [status, preparation] = await Promise.all([
+    version ? daemon.read(version) : { owned: false },
+    primaryPreparation(version, selectedModel),
+  ]);
   const { app, owned, active } = status;
   const repairRecommended = owned && ['errored', 'stopped'].includes(app.status);
   return {
@@ -284,9 +297,7 @@ export async function getSplashManagedState({ includeLogs = false } = {}) {
     canUninstall: Boolean(version && !daemon.operation() && (app?.status === 'not_found' || repairRecommended)),
     requestedContextWindow,
     requestedCacheDiskGib,
-    selectedModel,
-    preparedModels,
-    selectedModelPrepared: preparedModels.includes(selectedModel),
+    ...preparation,
     version,
     targetVersion: SPLASH_VERSION,
     updateAvailable: version !== null && version !== SPLASH_VERSION,
@@ -312,12 +323,19 @@ function guardedProgress(onProgress) {
   };
 }
 
+async function resolveSplashModel(id) {
+  if (!isLocalSplashModelId(id)) return requireSplashModel(id);
+  await requireSplashLocalModel(id);
+  // Operation messages may be broadcast. Keep inventory labels in the operator-only list.
+  return { id, label: 'local GGUF' };
+}
+
 async function selectedSplashModelForSetup(expectedModel) {
-  const model = requireSplashModel(await configuredSplashModel({ forStart: true }));
-  if (expectedModel && model.id !== expectedModel) {
+  const id = await configuredSplashModel({ forStart: true });
+  if (expectedModel && id !== expectedModel) {
     throw fail('The Splash model selection changed. Select the recommended model on the Splash card in Runtimes.', 409, 'SPLASH_MODEL_CHANGED');
   }
-  return model;
+  return resolveSplashModel(id);
 }
 
 export function installSplashRuntime({ onProgress = () => {}, signal, expectedModel } = {}) {
@@ -506,7 +524,7 @@ export function saveSplashCacheDisk(cacheDiskGib) {
 
 export function saveSplashModel(modelId) {
   return withSplashOperation('model', async () => {
-    const model = requireSplashModel(modelId);
+    const model = await resolveSplashModel(modelId);
     const { active } = await daemon.requireStatus();
     if (active || await daemon.hasListener()) {
       throw fail('Stop Splash before choosing another model. PortOS will not stop an external server.');
@@ -520,8 +538,7 @@ export function saveSplashModel(modelId) {
       },
     }), { actor: 'user' });
     const version = await readInstalledSplashVersion();
-    const preparedModels = version ? await readPreparedSplashModels(version).catch(() => []) : [];
-    return { selectedModel: model.id, preparedModels, selectedModelPrepared: preparedModels.includes(model.id) };
+    return primaryPreparation(version, model.id);
   });
 }
 
@@ -555,7 +572,9 @@ async function launchPrimarySplashUnlocked(version, model, emit) {
   if (model.id === SPLASH_COMPANION_MODEL && (await companionDaemon.requireStatus(version)).active) {
     throw fail('The companion already serves Glimmer. Stop it before starting Glimmer in primary Splash.');
   }
-  if (!(await readPreparedSplashModels(version)).includes(model.id)) {
+  const local = isLocalSplashModelId(model.id) ? await requireSplashLocalModel(model.id) : null;
+  const prepared = local ? await isPreparedSplashLocalModel(splashRoot(), version, local) : (await readPreparedSplashModels(version)).includes(model.id);
+  if (!prepared) {
     throw fail(`Prepare ${model.label} before starting Splash with it.`, 400, 'SPLASH_MODEL_NOT_PREPARED');
   }
   const status = await daemon.requireStatus(version);
@@ -566,7 +585,7 @@ async function launchPrimarySplashUnlocked(version, model, emit) {
   if (status.owned) await daemon.remove(status);
   emit(`Starting Splash with cached ${model.label} weights.`);
   startTimedOut = false;
-  await daemon.launch(splashLaunchArgs(version, model.id, contextWindow, PORT, cacheDiskGib), { killTimeoutMs: 10_000, force: true });
+  await daemon.launch(splashLaunchArgs(version, model.id, contextWindow, PORT, cacheDiskGib, local), { killTimeoutMs: 10_000, force: true });
   await daemon.waitUntilReady({
     identity: version,
     probe: async () => {
@@ -585,7 +604,7 @@ async function launchPrimarySplashUnlocked(version, model, emit) {
       return fail('Splash has not become ready yet. Check its status or stop the managed server to retry.', 504, 'SPLASH_START_TIMEOUT');
     },
   });
-  await offerSplashApiAfterStart(emit).catch(() => {
+  if (!local) await offerSplashApiAfterStart(emit).catch(() => {
     emit('Splash is running, but the API preset could not be enabled automatically. Review it in Providers.');
   });
 }

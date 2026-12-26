@@ -54,7 +54,7 @@ export const SPLASH_MODELS = Object.freeze([
 
 /** The reviewed Splash model with this served id, or null for anything unlisted. */
 export const splashModelById = (id) => SPLASH_MODELS.find((model) => model.id === id) ?? null;
-/** Content-addressed ids reserved for explicitly chosen local GGUF slot models. */
+/** Content-addressed ids reserved for explicitly chosen local GGUF models. */
 export const isLocalSplashModelId = id => typeof id === 'string' && /^local-gguf-[a-f0-9]{64}$/.test(id);
 export const isSplashSlotModelId = id => splashModelById(id) !== null || isLocalSplashModelId(id);
 

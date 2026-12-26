@@ -338,20 +338,21 @@ describe('LocalLlmRuntimesView llama-server management', () => {
     const pending = Promise.withResolvers();
     installLlamaServer.mockReturnValueOnce(pending.promise);
 
-    await renderRuntimes();
-
-    const detail = await screen.findByRole('button', { name: 'Install llama.cpp' });
-    const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
-    const row = within(card).getByText('llama.cpp').closest('div.flex.flex-col');
-    const roster = within(row).getByRole('button', { name: /^Install/ });
-    act(() => {
-      fireEvent.click(source === 'detail' ? detail : roster);
-      fireEvent.click(source === 'detail' ? roster : detail);
-    });
-
+    await renderRuntimes(source === 'detail' ? 'llama' : null);
+    const detail = () => screen.getByRole('button', { name: /Install llama\.cpp$/ });
+    const row = () => within(screen.getByRole('group', { name: 'llama.cpp' }));
+    const roster = () => row().getByRole('button', { name: /Install$/ });
+    const showRoster = () => fireEvent.click(screen.getByRole('link', { name: 'All runtimes' }));
+    const showDetail = () => fireEvent.click(row().getByRole('button', { name: 'Configure' }));
+    const first = source === 'detail' ? detail : roster;
+    const second = source === 'detail' ? roster : detail;
+    fireEvent.click(first());
+    expect(first()).toBeDisabled();
+    if (source === 'detail') showRoster();
+    else showDetail();
+    expect(second()).toBeDisabled();
+    fireEvent.click(second());
     expect(installLlamaServer).toHaveBeenCalledExactlyOnceWith({ silent: true });
-    expect(detail).toBeDisabled();
-    expect(roster).toBeDisabled();
 
     await act(async () => {
       if (source === 'detail') pending.reject(new Error('Package manager failed'));
@@ -360,7 +361,9 @@ describe('LocalLlmRuntimesView llama-server management', () => {
 
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Package manager failed');
     expect(toast.success).not.toHaveBeenCalled();
-    expect(detail).toBeEnabled();
-    expect(roster).toBeEnabled();
+    expect(second()).toBeEnabled();
+    if (source === 'detail') showDetail();
+    else showRoster();
+    expect(first()).toBeEnabled();
   });
 });

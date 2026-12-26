@@ -12,7 +12,7 @@ installTestHooks();
 
 describe('LocalLlmRuntimesView runtime servers', () => {
   it('mounts one control surface covering every local runtime, not just the catalog backends', async () => {
-    await renderRuntimes();
+    await renderRuntimes(null);
     const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
     for (const label of ['Ollama', 'LM Studio', 'llama.cpp', 'MTPLX']) {
       expect(within(card).getByText(label)).toBeInTheDocument();
@@ -28,7 +28,7 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     });
     startMtplxServer.mockResolvedValue({ online: true });
 
-    await renderRuntimes();
+    await renderRuntimes(null);
     const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
     const mtplxRow = within(card).getByText('MTPLX').closest('div.flex.flex-col');
 
@@ -41,7 +41,7 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     const { patchSettingsSlice } = await import('../../services/apiSystem.js');
     getLlamaServerStatus.mockResolvedValue({ installed: true, running: true, idleMinutes: 0, config: {} });
 
-    await renderRuntimes();
+    await renderRuntimes(null);
     const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
     const llamaRow = within(card).getByText('llama.cpp').closest('div.flex.flex-col');
     const field = within(llamaRow).getByLabelText('Idle release');
@@ -66,7 +66,7 @@ describe('LocalLlmRuntimesView runtime servers', () => {
           resolve({});
         }));
       }));
-      await renderRuntimes();
+      await renderRuntimes(null);
       const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
       const row = within(within(card).getByText('MTPLX').closest('div.flex.flex-col'));
       fireEvent.click(row.getByText('Startup & residency'));
@@ -177,7 +177,7 @@ describe('LocalLlmRuntimesView runtime servers', () => {
       getSlotstreamServerStatus.mockResolvedValue({ ...idle, installed: false, canUninstall: false });
       return { success: true, message: 'Slotstream uninstalled' };
     });
-    await renderRuntimes();
+    await renderRuntimes(null);
     const button = await screen.findByRole('button', { name: 'Uninstall' });
     fireEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Uninstall Slotstream' });
@@ -338,7 +338,10 @@ describe('LocalLlmRuntimesView runtime servers', () => {
       await startSlotstream();
       act(() => listener('slotstream:download')({ event: 'progress', model, received: 5, total: 10 }));
       const before = getSlotstreamServerStatus.mock.calls.length;
-      await act(async () => listener('connect')());
+      // A reconnect reaches all subscribers, including the Splash instance list.
+      await act(async () => {
+        for (const [event, handler] of socket.on.mock.calls) if (event === 'connect') handler();
+      });
       expect(getSlotstreamServerStatus.mock.calls.length).toBeGreaterThan(before);
     });
   });
@@ -347,7 +350,7 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     const { saveRuntimeStartupList } = await import('../../services/apiLocalLlm.js');
     saveRuntimeStartupList.mockResolvedValue({ success: true });
 
-    await renderRuntimes();
+    await renderRuntimes(null);
     fireEvent.click(screen.getByRole('button', { name: /Save PM2 list for reboot/ }));
 
     await waitFor(() => expect(saveRuntimeStartupList).toHaveBeenCalled());
@@ -526,7 +529,7 @@ describe('LocalLlmRuntimesView llama-server management', () => {
   describe('dedicated Qwen host row', () => {
     it('refreshes only the dedicated host row when fleet-host:changed arrives', async () => {
       getFleetLlmHost.mockResolvedValue({ enabled: false, listening: false, stoppable: false, recommendation: { supported: true } });
-      await renderRuntimes();
+      await renderRuntimes(null);
       const row = within(screen.getByText('Dedicated Qwen host').closest('div').parentElement);
       expect(row.getByRole('link', { name: 'Set up host' })).toBeVisible();
       expect(socket.emit).toHaveBeenCalledWith('fleet-host:subscribe');
@@ -559,7 +562,7 @@ describe('LocalLlmRuntimesView llama-server management', () => {
         queue: { active: 1, queued: 0 },
         recommendation: { supported: true },
       });
-      await renderRuntimes();
+      await renderRuntimes(null);
 
       const row = screen.getByText('Dedicated Qwen host').closest('div').parentElement;
       expect(within(row).getByText('Running')).toBeInTheDocument();
@@ -576,7 +579,7 @@ describe('LocalLlmRuntimesView llama-server management', () => {
 
     it('offers no Stop on a machine that is not hosting, and still links to the setup page', async () => {
       getFleetLlmHost.mockResolvedValue({ enabled: false, listening: false, runtimeReachable: false, stoppable: false, recommendation: { supported: true } });
-      await renderRuntimes();
+      await renderRuntimes(null);
       const row = screen.getByText('Dedicated Qwen host').closest('div').parentElement;
       expect(within(row).queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument();
       expect(within(row).getByRole('link', { name: 'Set up host' })).toHaveAttribute('href', '/ai/fleet?fleetStep=host');

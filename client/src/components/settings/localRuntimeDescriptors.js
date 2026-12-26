@@ -270,13 +270,14 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
     copy: {
       uninstallDetail: 'Removes the PortOS-managed Splash runtime files. Downloaded models and provider presets are kept for reinstall. Existing providers for this server will not work until a server is available again.',
       requirement: 'Requires macOS 26.4 or later and an Apple M3 or newer.',
-      download: 'Downloads the Splash runtime (about 120 MB) and the model chosen above with its DFlash drafter. Other prepared models keep their cache. Leave additional room for the prepared cache.',
+      download: 'Downloads the Splash runtime (about 120 MB) and the selected model with its DFlash drafter. Other prepared models keep their cache. Leave additional room for the prepared cache.',
       provider: `When it is ready, enable an existing Splash preset under ${PROVIDERS_PAGE_BREADCRUMB}.`,
     },
     toRow: bundleRow,
   },
   'splash-companion': {
     id: 'splash-companion',
+    parentId: 'splash',
     label: 'Splash Glimmer companion',
     icon: Zap,
     kind: 'bundle',
@@ -291,7 +292,10 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
       const row = bundleRow.call(this, status, action);
       return { ...row,
         onInstall: null,
-        onStart: status?.canStart && !status.operation ? action('start') : null,
+        onRepair: null,
+        onUpgrade: null,
+        onUninstall: null,
+        onStart: status?.canStart && status.state === 'stopped' && !status.operation ? action('start') : null,
         startBlockedReason: status?.installed && !status?.prepared && status?.state === 'stopped'
           ? 'Prepare Muse Glimmer before starting the companion.' : row.startBlockedReason,
       };

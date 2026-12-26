@@ -15,9 +15,9 @@ import { atomicWrite, dirSize } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, createDownloadSlot, streamResumableDownload } from '../lib/downloadPreflight.js';
-import { isSplashCacheDiskGib, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
+import { isLocalSplashModelId, isSplashCacheDiskGib, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
-import { localSplashArgs, stageSplashLocalModel, recordSplashLocalPrepared } from './splashLocalModels.js';
+import { localSplashArgs, requireSplashLocalModel, stageSplashLocalModel, recordSplashLocalPrepared } from './splashLocalModels.js';
 export { probeSplashEndpoint } from '../lib/splashProbe.js';
 
 export const SPLASH_VERSION = '1.9.0';
@@ -27,8 +27,7 @@ const ASSET_URL = `https://github.com/incoai/splash/releases/download/${SPLASH_V
 // and the release's own .sha256 file agree).
 const ASSET_SHA256 = '96a41123b4618e9023dbea8360a407200884be4b99f16c18652344a395a8bfe3';
 
-// Only reviewed table entries reach Splash's argv; an unlisted id is refused
-// before any download or launch.
+// Only reviewed table entries may trigger a remote model download.
 export function requireSplashModel(id) {
   const model = splashModelById(id);
   if (!model) throw new ServerError('Choose a supported Splash model.', { status: 400, code: 'SPLASH_INVALID_MODEL' });
@@ -114,7 +113,11 @@ export function splashLaunchPrefix(version) {
 
 export function splashLaunchArgs(version, modelId, context, port, cacheDiskGib = 'auto', localModel = null) {
   if (!isSplashCacheDiskGib(cacheDiskGib)) throw new ServerError('Choose a supported Splash SSD cache quota.', { status: 400, code: 'SPLASH_INVALID_CACHE_DISK' });
-  const args = localModel?.id === modelId ? localSplashArgs(splashRoot(), localModel) : modelArgs(requireSplashModel(modelId));
+  // Splash serve requires an owner/repo identity even with --model-dir.
+  // Local weights come only from the verified links, never from this alias.
+  const args = localModel?.id === modelId && isLocalSplashModelId(modelId)
+    ? ['--model', `local/${modelId}`, ...localSplashArgs(splashRoot(), localModel)]
+    : modelArgs(requireSplashModel(modelId));
   return [
     ...splashLaunchPrefix(version), ...args,
     '--host', '127.0.0.1', '--port', String(port), '--served-model-name', modelId,
@@ -178,15 +181,20 @@ async function recordPreparedModel(version, id) {
 }
 
 export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MODEL, emit, signal }) {
-  const model = requireSplashModel(modelId);
+  const local = isLocalSplashModelId(modelId);
+  const model = local ? await requireSplashLocalModel(modelId) : requireSplashModel(modelId);
   signal?.throwIfAborted();
   const root = splashRoot();
   const home = join(root, 'home');
   await mkdir(home, { recursive: true, mode: 0o700 });
   // This model's cached and resumable bytes already occupy disk; other
   // prepared models' caches are kept and do not count toward its download.
-  const cached = (await Promise.all([model.repo, model.draftRepo].map((repo) => dirSize(hubCacheDirectory(repo))))).reduce((a, b) => a + b, 0);
-  assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: Math.max(0, model.downloadBytes - cached) }));
+  if (!local) {
+    const cached = (await Promise.all([model.repo, model.draftRepo].map((repo) => dirSize(hubCacheDirectory(repo))))).reduce((a, b) => a + b, 0);
+    assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: Math.max(0, model.downloadBytes - cached) }));
+  } else if (previousVersion !== SPLASH_VERSION) {
+    assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: 120e6 }));
+  }
   const staging = await mkdtemp(join(root, '.install-'));
   try {
     const directory = previousVersion === SPLASH_VERSION ? releaseDirectory(SPLASH_VERSION) : join(staging, FILE);
@@ -197,13 +205,17 @@ export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MO
     await runInstallStep(join(directory, 'engine', 'splash'), ['device-check'], {
       cwd: directory, timeoutMs: 20_000, label: SPLASH_UNSUPPORTED_REASON, signal,
     });
-    emit(`Preparing ${model.label} and its DFlash drafter. This can download about ${Math.round(model.downloadBytes / 1e9)} GB.`);
-    await runInstallStep(python(directory), ['-E', 'install/models.py', ...modelArgs(model), 'prepare', '--json-progress'], {
-      cwd: directory, timeoutMs: 4 * 60 * 60_000, onLine: downloadProgress(emit, model), network: true, signal,
-      label: `Splash could not prepare ${model.label}. Check free disk space and access to Hugging Face, then retry.`,
-    });
+    if (local) {
+      await prepareLocalSplashModel(SPLASH_VERSION, model, { emit, signal, directory });
+    } else {
+      emit(`Preparing ${model.label} and its DFlash drafter. This can download about ${Math.round(model.downloadBytes / 1e9)} GB.`);
+      await runInstallStep(python(directory), ['-E', 'install/models.py', ...modelArgs(model), 'prepare', '--json-progress'], {
+        cwd: directory, timeoutMs: 4 * 60 * 60_000, onLine: downloadProgress(emit, model), network: true, signal,
+        label: `Splash could not prepare ${model.label}. Check free disk space and access to Hugging Face, then retry.`,
+      });
+    }
     if (previousVersion !== SPLASH_VERSION) await publishRelease(directory);
-    await recordPreparedModel(SPLASH_VERSION, model.id);
+    if (!local) await recordPreparedModel(SPLASH_VERSION, model.id);
     if (previousVersion && previousVersion !== SPLASH_VERSION) {
       // An update is refused before reaching here if the previous release is running.
       await rm(releaseDirectory(previousVersion), { recursive: true, force: true }).catch(() => null);
@@ -214,8 +226,7 @@ export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MO
 }
 
 /** Verify and prepare existing GGUFs offline with Splash's native local importer. */
-export async function prepareLocalSplashModel(version, model, { emit, signal }) {
-  const directory = releaseDirectory(version);
+async function prepareLocalSplashModel(version, model, { emit, signal, directory }) {
   emit('Verifying local GGUF digests. No model download is needed.');
   const args = await stageSplashLocalModel(splashRoot(), version, model, { signal });
   // The vendor's local preparation takes a positional target rather than --model-dir.
