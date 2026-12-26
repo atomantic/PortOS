@@ -182,6 +182,7 @@ export const NAV_PRESENTATION = {
   '/messages/sync': { icon: RefreshCw },
   '/x': { icon: AtSign },
   '/3d': { icon: Boxes },
+  '/3d/avatars': { icon: PersonStanding },
   '/3d/threejs': { icon: Boxes },
   '/world-builder': { icon: Boxes },
   '/authors': { icon: FilePen },
