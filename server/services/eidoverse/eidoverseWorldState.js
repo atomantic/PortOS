@@ -82,6 +82,22 @@ const DEFAULT_STATE = {
 };
 
 const stateLock = createMutex();
+let configRevision = 0;
+
+export const getConfigRevision = () => configRevision;
+
+export function configChangedError(message = 'Eidoverse world configuration changed during projection.') {
+  return new ServerError(message, {
+    status: 409,
+    code: 'EIDOVERSE_WORLD_CONFIG_CHANGED',
+  });
+}
+
+export function assertConfigRevision(expectedRevision, message) {
+  if (expectedRevision !== undefined && configRevision !== expectedRevision) {
+    throw configChangedError(message);
+  }
+}
 
 export { safeText };
 export const clone = (value) => structuredClone(value);
@@ -284,6 +300,20 @@ export async function mutateState(mutator) {
   });
 }
 
+export async function mutateStateIfRevision(expectedRevision, mutator) {
+  return stateLock(async () => {
+    if (expectedRevision !== undefined && configRevision !== expectedRevision) {
+      return { applied: false, value: null };
+    }
+    const state = await loadState();
+    const value = await mutator(state);
+    await ensureDir(DATA_DIR);
+    await atomicWrite(STATE_FILE, state);
+    eidoverseWorldEvents.emit('updated');
+    return { applied: true, value };
+  });
+}
+
 function fallbackIdentity(self) {
   const instanceId = self?.instanceId || 'uninitialized-instance';
   // An instance display name is machine identity and must never become part of
@@ -376,14 +406,18 @@ export async function readEidoverseWorldConfig(self, getPresence) {
   return configFromState(state, getPresence());
 }
 
-export async function ensureEidoverseWorldConfig(getPresence) {
+export async function ensureEidoverseWorldConfigWithRevision(getPresence) {
   const self = await ensureSelf();
   const fallback = fallbackIdentity(self);
   const chosenCosId = await resolveSuggestedCosId();
   return mutateState((state) => {
     applyConfigDefaults(state, fallback, chosenCosId);
-    return configFromState(state, getPresence());
+    return { config: configFromState(state, getPresence()), revision: configRevision };
   });
+}
+
+export async function ensureEidoverseWorldConfig(getPresence) {
+  return (await ensureEidoverseWorldConfigWithRevision(getPresence)).config;
 }
 
 /**
@@ -561,9 +595,11 @@ export async function updateWorldConfigState(patch) {
       && (entry.id === state.human.name || entry.id === state.cos.id)
     ));
     const currentPresenceConfig = presenceConfigFromState(state);
-    return fullReset || Object.keys(currentPresenceConfig).some((key) => (
+    const presenceChanged = fullReset || Object.keys(currentPresenceConfig).some((key) => (
       previousPresenceConfig[key] !== currentPresenceConfig[key]
     ));
+    if (worldChanged || designChanged || presenceChanged) configRevision += 1;
+    return presenceChanged;
   });
   return { self, presenceConfigChanged };
 }

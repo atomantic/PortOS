@@ -1644,5 +1644,118 @@ describe('Eidoverse lock decoupling and concurrency', () => {
       (entry) => entry.type === 'verb' && entry.world === 'switched-world' && entry.verb !== 'grant',
     );
     expect(switchedWorldAuthoredVerbs).toEqual([]);
+    const status = await rawWorld.getEidoverseWorldProjectionStatus();
+    expect(status.design.pendingVersion).not.toBeNull();
+    expect(status.design.reconciliation).toMatchObject({
+      status: 'pending',
+      checkpoint: 'configuration-saved',
+      error: null,
+    });
+  });
+
+  it('aborts projection before connecting when the world switches during asset resolution without mutating the new world or its pending state', async () => {
+    await world.ensureEidoverseWorldConfig();
+    const originalImpl = globalThis.fetch.getMockImplementation();
+    let releaseVersionFetch;
+    let versionFetchReached;
+    const versionFetchStarted = new Promise((resolve) => {
+      versionFetchReached = resolve;
+    });
+    const versionFetchGate = new Promise((resolve) => {
+      releaseVersionFetch = resolve;
+    });
+
+    globalThis.fetch.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/version')) {
+        versionFetchReached();
+        await versionFetchGate;
+      }
+      return originalImpl(input, init);
+    });
+
+    try {
+      const projection = rawWorld.projectEidoverseWorld({ verbIntervalMs: 0 });
+      await versionFetchStarted;
+
+      const updated = await rawWorld.updateEidoverseWorldConfig({ world: 'switched-before-connect' });
+      expect(updated.world).toBe('switched-before-connect');
+
+      releaseVersionFetch();
+      await expect(projection).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_CONFIG_CHANGED' });
+
+      expect(mocks.sent.filter((entry) => entry.world === 'switched-before-connect')).toEqual([]);
+      const status = await rawWorld.getEidoverseWorldStatus();
+      expect(status.world).toBe('switched-before-connect');
+      expect(status.design.pendingVersion).toBe(status.design.selectedVersion);
+      expect(status.design.reconciliation).toMatchObject({
+        status: 'pending',
+        checkpoint: 'configuration-saved',
+        error: null,
+      });
+    } finally {
+      releaseVersionFetch?.();
+      globalThis.fetch.mockImplementation(originalImpl);
+    }
+  });
+
+  it('preserves pending reconciliation state when a same-world recipe edit occurs during an in-flight projection', async () => {
+    const intervalMs = 25;
+    const initialConfig = await world.ensureEidoverseWorldConfig();
+    const projection = rawWorld.projectEidoverseWorld({ verbIntervalMs: intervalMs });
+
+    await vi.waitFor(() => {
+      expect(mocks.sent.some((entry) => entry.type === 'verb' && entry.actor === 'portos-cos' && entry.verb !== 'grant')).toBe(true);
+    });
+
+    const updated = await rawWorld.updateEidoverseWorldConfig({
+      recipe: {
+        ...initialConfig.recipe,
+        limits: { ...initialConfig.recipe.limits, apps: 1 },
+      },
+      assetOverrides: { monument: 'store/0123456789abcdef.glb' },
+    });
+    expect(updated.design.pendingVersion).toBe(updated.design.selectedVersion);
+    expect(updated.design.reconciliation.status).toBe('pending');
+
+    await expect(projection).resolves.toMatchObject({ success: true, committed: true });
+
+    const afterStatus = await rawWorld.getEidoverseWorldStatus();
+    expect(afterStatus.recipe.limits.apps).toBe(1);
+    expect(afterStatus.design.userOverrides.assets.monument).toBe('store/0123456789abcdef.glb');
+    expect(afterStatus.design.pendingVersion).toBe(afterStatus.design.selectedVersion);
+    expect(afterStatus.design.reconciliation).toMatchObject({
+      status: 'pending',
+      checkpoint: 'configuration-saved',
+      error: null,
+    });
+  });
+
+  it('allocates distinct identities for concurrent same-name guest admissions and revokes them independently', async () => {
+    await world.ensureEidoverseWorldConfig();
+    await rawWorld.ensureEidoverseWorldPresence({ verbIntervalMs: 0 });
+    // Hold the first grant ack until both admissions are in flight to force overlap across hasIdentity -> grant.
+    mocks.deferVerbAcks = 1;
+
+    const firstAdmission = rawWorld.admitEidoverseGuest({ name: 'Shared Visitor', verbIntervalMs: 0 });
+    const secondAdmission = rawWorld.admitEidoverseGuest({ name: 'Shared Visitor', verbIntervalMs: 0 });
+
+    await vi.waitFor(() => {
+      expect(mocks.deferredVerbAcks).toHaveLength(1);
+    });
+    // Chat reads remain unblocked while guest admission is in flight.
+    const chat = await rawWorld.readEidoverseWorldChat(-1);
+    expect(chat).toMatchObject({ cursor: expect.any(Number), messages: expect.any(Array) });
+
+    mocks.deferredVerbAcks.shift()();
+    const [first, second] = await Promise.all([firstAdmission, secondAdmission]);
+
+    expect(first.identity.name).toBe('Shared Visitor');
+    expect(second.identity.name).toBe('Shared Visitor (2)');
+    expect(mocks.worlds.get('portos')?.roles['Shared Visitor']).toMatchObject({ role: 'visitor', gen: false });
+    expect(mocks.worlds.get('portos')?.roles['Shared Visitor (2)']).toMatchObject({ role: 'visitor', gen: false });
+
+    await rawWorld.revokeEidoverseGuest(first.identity);
+    expect(mocks.worlds.get('portos')?.roles['Shared Visitor']).toBeUndefined();
+    expect(mocks.worlds.get('portos')?.roles['Shared Visitor (2)']).toMatchObject({ role: 'visitor', gen: false });
   });
 });

@@ -10,8 +10,10 @@ import { EIDOVERSE_PORT, getEidoverseStatus } from './eidoverse.js';
 import { adoptV4Snapshot, ingestV4Log, V4_HELLO, v4Component, v4StateError } from './eidoverseWorldV4Replica.js';
 import { viewV4Entity } from './eidoverseWorldV4Projection.js';
 import {
+  assertConfigRevision,
   clone,
   ensureEidoverseWorldConfig as ensureConfigWithPresence,
+  ensureEidoverseWorldConfigWithRevision as ensureConfigWithRevisionAndPresence,
   loadState,
   mutateState,
   readEidoverseWorldConfig as readConfigWithPresence,
@@ -24,7 +26,7 @@ import {
 // Eidoverse admits 12 authored verbs per four seconds. Stay just below that
 // public protocol limit so large first-run reconciliations remain reliable.
 export const PROJECTION_VERB_INTERVAL_MS = 350;
-// Lock hierarchy: projectionLock -> connectionLock -> { stateLock, pacing.lock }.
+// Lock hierarchy: { projectionLock, guestLock } -> connectionLock -> { stateLock, pacing.lock }.
 export const projectionLock = createMutex();
 export const connectionLock = createMutex();
 let cosPresence = null;
@@ -34,6 +36,10 @@ export const readEidoverseWorldConfig = (self) => readConfigWithPresence(self, g
 
 export async function ensureEidoverseWorldConfig() {
   return ensureConfigWithPresence(getCosPresence);
+}
+
+export async function ensureEidoverseWorldConfigWithRevision() {
+  return ensureConfigWithRevisionAndPresence(getCosPresence);
 }
 
 function abortError(signal) {
@@ -889,10 +895,11 @@ async function seedHumanRoleAndCosGrant(config, { signal, verbIntervalMs } = {})
   }), (error) => connection.close().then(() => { throw error; }));
 }
 
-export async function ensureCosPresenceInternal({ fresh = false, signal, verbIntervalMs } = {}) {
+export async function ensureCosPresenceInternal({ fresh = false, signal, verbIntervalMs, expectedRevision } = {}) {
   throwIfAborted(signal);
   return waitWithSignal(connectionLock(async () => {
     throwIfAborted(signal);
+    assertConfigRevision(expectedRevision, 'Eidoverse world configuration changed before connecting.');
     const config = await ensureEidoverseWorldConfig();
     throwIfAborted(signal);
     if (!config.cos.enabled) {

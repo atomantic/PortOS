@@ -14,6 +14,7 @@
  * are in-memory transport state, not a store.
  */
 import { randomUUID } from 'node:crypto';
+import { createMutex } from '../../lib/asyncMutex.js';
 import { eidoverseModelBounds } from '../../lib/eidoverse/eidoverseCityLayout.js';
 import { buildEidoverseSceneInspection, eidoverseInspectSceneInputSchema } from '../../lib/eidoverse/eidoverseSceneInspection.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -195,10 +196,13 @@ export const __resetEidoverseWorldForTests = async () => {
 };
 
 
+// Dedicated lock for guest admission/revocation so hasIdentity -> grant
+// allocation and pendingGuestRevokes stay atomic without blocking projection/chat.
+const guestLock = createMutex();
 // Guest grants whose revoke failed; retried once on the next guest admission.
 const pendingGuestRevokes = new Map();
 
-/** Strip a guest's role. A failure is logged and queued for one retry. */
+/** Strip a guest's role. Caller holds guestLock. A failure is logged and queued for one retry. */
 async function revokeGuestGrant(presence, { world, name }, { verbIntervalMs, retry = false } = {}) {
   const key = `${world}\0${name}`;
   if (presence.connection.world !== world) {
@@ -218,50 +222,52 @@ async function revokeGuestGrant(presence, { world, name }, { verbIntervalMs, ret
 /** Remove a departed guest's visitor role so repeated visits cannot accumulate grants. */
 export async function revokeEidoverseGuest(identity) {
   if (!identity?.name || !identity.world) return;
-  try {
-    const presence = await ensureCosPresenceInternal();
-    await revokeGuestGrant(presence, identity);
-  } catch (error) {
-    pendingGuestRevokes.set(`${identity.world}\0${identity.name}`, { world: identity.world, name: identity.name });
-    console.error(`❌ Eidoverse guest revoke failed: ${error.message}`);
-  }
+  return guestLock(async () => {
+    try {
+      const presence = await ensureCosPresenceInternal();
+      await revokeGuestGrant(presence, identity);
+    } catch (error) {
+      pendingGuestRevokes.set(`${identity.world}\0${identity.name}`, { world: identity.world, name: identity.name });
+      console.error(`❌ Eidoverse guest revoke failed: ${error.message}`);
+    }
+  });
 }
 
 /** Guest admission happens through the owner before any guest joins. */
 export async function admitEidoverseGuest({ agent = false, name, verbIntervalMs } = {}) {
-  await assertInstalled();
-  const presence = await ensureCosPresenceInternal({ verbIntervalMs });
-  if (presence.snapshot?.yourRights?.role !== 'owner') {
-    throw new ServerError('The resident must own this world to admit visitors.', { status: 409, code: 'EIDOVERSE_GUEST_ADMISSION_UNAVAILABLE' });
-  }
-  const desiredName = validIdentity(name, '');
-  const usableName = desiredName && scrubSecretTokens(desiredName) === desiredName
-    && presence.snapshot?.state?.roles;
-  const pendingToRetry = [...pendingGuestRevokes.values()];
-  pendingGuestRevokes.clear();
-  for (const pending of pendingToRetry) await revokeGuestGrant(presence, pending, { verbIntervalMs, retry: true });
-  const baseName = usableName ? desiredName : `guest-${randomUUID()}`;
-  let id = baseName;
-  for (let suffix = 2; presence.connection.hasIdentity(id); suffix += 1) {
-    const tail = ` (${suffix})`;
-    id = `${baseName.slice(0, 64 - tail.length)}${tail}`;
-  }
-  await sendPacedVerb(presence.connection, 'grant', { id, role: 'visitor', gen: false }, {
-    pacing: presence.pacing,
-    verbIntervalMs,
-  });
-  const identity = { world: presence.connection.world, name: id, avatar: DEFAULT_HUMAN_AVATAR };
-  if (!agent) return { identity };
-  const connection = createWorldConnection({ world: identity.world, id, avatar: identity.avatar, agent: true, guest: true });
-  return connection.waitForSnapshot().then(async (snapshot) => {
-    if (snapshot.yourRights?.role !== 'visitor' || snapshot.yourRights?.gen || snapshot.yourRights?.open) {
-      throw new ServerError('The world did not confirm visitor access.', { status: 409, code: 'EIDOVERSE_GUEST_ROLE_INVALID' });
+  return guestLock(async () => {
+    await assertInstalled();
+    const presence = await ensureCosPresenceInternal({ verbIntervalMs });
+    if (presence.snapshot?.yourRights?.role !== 'owner') {
+      throw new ServerError('The resident must own this world to admit visitors.', { status: 409, code: 'EIDOVERSE_GUEST_ADMISSION_UNAVAILABLE' });
     }
-    return { identity, connection };
-  }).catch(async (error) => {
-    await connection.close();
-    await revokeGuestGrant(presence, identity, { verbIntervalMs });
-    throw error;
+    const desiredName = validIdentity(name, '');
+    const usableName = desiredName && scrubSecretTokens(desiredName) === desiredName
+      && presence.snapshot?.state?.roles;
+    for (const pending of [...pendingGuestRevokes.values()]) await revokeGuestGrant(presence, pending, { verbIntervalMs, retry: true });
+    const baseName = usableName ? desiredName : `guest-${randomUUID()}`;
+    let id = baseName;
+    for (let suffix = 2; presence.connection.hasIdentity(id); suffix += 1) {
+      const tail = ` (${suffix})`;
+      id = `${baseName.slice(0, 64 - tail.length)}${tail}`;
+    }
+    await sendPacedVerb(presence.connection, 'grant', { id, role: 'visitor', gen: false }, {
+      pacing: presence.pacing,
+      verbIntervalMs,
+    });
+    const identity = { world: presence.connection.world, name: id, avatar: DEFAULT_HUMAN_AVATAR };
+    if (!agent) return { identity };
+    const connection = createWorldConnection({ world: identity.world, id, avatar: identity.avatar, agent: true, guest: true });
+    return connection.waitForSnapshot().then(async (snapshot) => {
+      if (snapshot.yourRights?.role !== 'visitor' || snapshot.yourRights?.gen || snapshot.yourRights?.open) {
+        throw new ServerError('The world did not confirm visitor access.', { status: 409, code: 'EIDOVERSE_GUEST_ROLE_INVALID' });
+      }
+      return { identity, connection };
+    }).catch(async (error) => {
+      await connection.close();
+      await revokeGuestGrant(presence, identity, { verbIntervalMs });
+      throw error;
+    });
   });
 }
 

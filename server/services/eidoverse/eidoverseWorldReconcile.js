@@ -10,7 +10,7 @@ import {
   assertInstalled,
   createVerbPacing,
   ensureCosPresenceInternal,
-  ensureEidoverseWorldConfig,
+  ensureEidoverseWorldConfigWithRevision,
   getCosPresence,
   getWorldV4AgentToken,
   presenceSummary,
@@ -22,10 +22,13 @@ import {
 import { buildProjectionPlan } from './eidoverseWorldProjection.js';
 import { applyV4ProjectionOperation, inventoryV4Projection, recipeForV4, requireV4ProjectionOwner } from './eidoverseWorldV4Projection.js';
 import {
+  assertConfigRevision,
   clone,
   configFromState,
+  getConfigRevision,
   loadState,
   mutateState,
+  mutateStateIfRevision,
   safeNumber,
   safeText,
   shortHash,
@@ -53,11 +56,12 @@ async function sendOperations(connection, operations, {
   }
 }
 
-async function recordReconciliationCheckpoint(patch) {
-  return mutateState((state) => {
+async function recordReconciliationCheckpoint(patch, { expectedRevision } = {}) {
+  const result = await mutateStateIfRevision(expectedRevision, (state) => {
     state.reconciliation = { ...state.reconciliation, ...patch };
     return clone(state.reconciliation);
   });
+  return result.applied ? result.value : null;
 }
 
 // Legacy PortOS components are visually inert and may contain private data.
@@ -172,7 +176,9 @@ async function applyProjectionPlan(presence, plan, {
   freshInstall = false,
   verbIntervalMs,
   v4,
+  expectedRevision,
 } = {}) {
+  assertConfigRevision(expectedRevision, 'Eidoverse world configuration changed before applying projection.');
   const applied = [];
   const planFingerprint = shortHash(canonicalStringify({
     designVersion: EIDOVERSE_WORLD_DESIGN_VERSION,
@@ -185,7 +191,7 @@ async function applyProjectionPlan(presence, plan, {
     operationCount: plan.operations.length,
     appliedOperations: 0,
     compensationStatus: null,
-  });
+  }, { expectedRevision });
 
   const stageOrder = freshInstall ? PROJECTION_FRESH_STAGES : PROJECTION_UPDATE_STAGES;
   const stages = stageOrder.map((stage) => [
@@ -195,7 +201,7 @@ async function applyProjectionPlan(presence, plan, {
   const pacing = presence.pacing || createVerbPacing();
   const execution = stages.reduce((promise, [stage, operations]) => promise.then(async () => {
     if (operations.length === 0) return;
-    await recordReconciliationCheckpoint({ checkpoint: `applying-${stage}` });
+    await recordReconciliationCheckpoint({ checkpoint: `applying-${stage}` }, { expectedRevision });
     if (v4) {
       for (const operation of operations) {
         await applyV4ProjectionOperation(presence.connection, v4.targets, operation, v4.request);
@@ -212,14 +218,14 @@ async function applyProjectionPlan(presence, plan, {
     await recordReconciliationCheckpoint({
       checkpoint: `${stage}-complete`,
       appliedOperations: applied.length,
-    });
+    }, { expectedRevision });
   }), Promise.resolve());
 
   return execution.catch(async (error) => {
     if (v4) {
       // v4 identities are immutable and an unacknowledged request may already
       // be durable. A later refresh starts from a fresh authoritative cut.
-      await recordReconciliationCheckpoint({ checkpoint: 'replica-refresh-needed', appliedOperations: applied.length });
+      await recordReconciliationCheckpoint({ checkpoint: 'replica-refresh-needed', appliedOperations: applied.length }, { expectedRevision });
       throw error;
     }
     const rollback = compensationOperations(applied, presence.snapshot?.state || {});
@@ -228,8 +234,8 @@ async function applyProjectionPlan(presence, plan, {
       checkpoint: 'compensation-started',
       appliedOperations: applied.length,
       compensationStatus: 'running',
-    });
-    const compensation = ensureCosPresenceInternal({ fresh: true, verbIntervalMs })
+    }, { expectedRevision });
+    const compensation = ensureCosPresenceInternal({ fresh: true, verbIntervalMs, expectedRevision })
       .then((recoveryPresence) => {
         if (recoveryPresence.connection.world !== presence.connection.world) {
           throw new ServerError('Eidoverse world configuration changed before rollback could complete.', {
@@ -248,7 +254,7 @@ async function applyProjectionPlan(presence, plan, {
           status: 'pending',
           checkpoint: 'compensation-complete',
           compensationStatus: 'complete',
-        });
+        }, { expectedRevision });
         error.compensationStatus = 'complete';
         throw error;
       },
@@ -258,7 +264,7 @@ async function applyProjectionPlan(presence, plan, {
           checkpoint: 'compensation-failed',
           compensationStatus: 'failed',
           compensationError: safeText(compensationError?.message, 'Rollback failed', 500),
-        });
+        }, { expectedRevision });
         error.compensationStatus = 'failed';
         error.compensationError = compensationError;
         throw error;
@@ -282,9 +288,9 @@ function reconciliationErrorContext(error) {
   return null;
 }
 
-async function recordProjection({ success, summary = null, error = null }) {
+async function recordProjection({ success, summary = null, error = null, expectedRevision }) {
   const now = new Date().toISOString();
-  return mutateState((state) => {
+  const result = await mutateStateIfRevision(expectedRevision, (state) => {
     state.projection = {
       ...state.projection,
       lastRunAt: now,
@@ -322,17 +328,20 @@ async function recordProjection({ success, summary = null, error = null }) {
     }
     return state.projection;
   });
+  return result.applied ? result.value : (await loadState()).projection;
 }
 
 export async function projectEidoverseWorld({ signal, compact = false, verbIntervalMs } = {}) {
+  let activeRevision = getConfigRevision();
   const run = async () => {
     throwIfAborted(signal);
     await assertInstalled();
-    const config = await ensureEidoverseWorldConfig();
-    const connect = () => ensureCosPresenceInternal({ fresh: true, signal, verbIntervalMs });
+    const { config, revision } = await ensureEidoverseWorldConfigWithRevision();
+    activeRevision = revision;
+    const connect = () => ensureCosPresenceInternal({ fresh: true, signal, verbIntervalMs, expectedRevision: revision });
     const authenticated = getWorldV4AgentToken(config.world) ? await connect() : null;
     if (authenticated) requireV4ProjectionOwner(authenticated.connection.getReplica());
-    const lockedConfig = await resolveAndLockAssets(config, { signal, v4: Boolean(authenticated) });
+    const lockedConfig = await resolveAndLockAssets(config, { signal, v4: Boolean(authenticated), expectedRevision: revision });
     const presence = authenticated ?? await connect();
     const v4 = presence.connection.v4;
     const recipe = v4 ? recipeForV4(lockedConfig.recipe) : lockedConfig.recipe;
@@ -372,6 +381,7 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
       freshInstall: lockedConfig.design.lastAppliedVersion === null,
       verbIntervalMs,
       v4: inventory ? { ...inventory, request } : null,
+      expectedRevision: revision,
     });
     const summary = {
       world: lockedConfig.world,
@@ -380,7 +390,7 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
       assetCatalogFingerprint: Object.values(lockedConfig.design.assetResolutions)[0]?.catalogFingerprint || null,
       ...plan.summary,
     };
-    const projection = await recordProjection({ success: true, summary });
+    const projection = await recordProjection({ success: true, summary, expectedRevision: revision });
     // Persist the complete legend for the drawer before selecting the compact
     // result used by tools, scheduled jobs, and boot reconciliation.
     // `projectEidoverseWorld` is already atomic — `applyProjectionPlan` above
@@ -411,10 +421,13 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
     return retryAfterResidentSetup(error, run);
   };
 
-  return projectionLock(() => run().catch(setUpResident).catch(async (error) => {
-    await recordProjection({ success: false, error });
-    throw error;
-  }));
+  return projectionLock(() => {
+    activeRevision = getConfigRevision();
+    return run().catch(setUpResident).catch(async (error) => {
+      await recordProjection({ success: false, error, expectedRevision: activeRevision });
+      throw error;
+    });
+  });
 }
 
 /**
