@@ -13,6 +13,11 @@ const UNREADABLE = {
   large: 'This file is larger than 2 MB, so it is not shown here.',
 };
 
+// Notes are read as text: their long lines wrap, while a line of code stays one line.
+const PROSE = /\.(md|txt)$/i;
+const WRAPPED_CHARS = 80;
+const rowsOf = (text, prose) => text.split('\n').reduce((rows, line) => rows + (prose ? Math.max(1, Math.ceil(line.length / WRAPPED_CHARS)) : 1), 0);
+
 /**
  * One code file, opened in place: its text to read and change, or a download when it is not text.
  * Typed changes are kept (codeDrafts.js) until they are saved or discarded. A file that changed on
@@ -55,6 +60,7 @@ export default function CodeFileEditor({ projectId, file, actions = null }) {
 
   const value = draft?.text ?? loaded.content;
   const dirty = draft !== null;
+  const prose = PROSE.test(path);
   const changedHere = dirty && draft.baseRevision !== loaded.revision;
   const edit = (text) => setCodeDraft(projectId, path, text === loaded.content ? null : { text, baseRevision: draft?.baseRevision ?? loaded.revision });
   const save = async () => {
@@ -91,8 +97,8 @@ export default function CodeFileEditor({ projectId, file, actions = null }) {
           This file changed while you were editing it. Discard shows the new version. Save puts yours in its place.
         </p>
       )}
-      <textarea ref={editorRef} aria-label={path} value={value} disabled={saving} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off"
-        rows={Math.min(28, Math.max(6, value.split('\n').length))} onChange={(event) => edit(event.target.value)} onKeyDown={onKeyDown}
+      <textarea ref={editorRef} aria-label={path} value={value} disabled={saving} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap={prose ? 'soft' : 'off'}
+        rows={Math.min(28, Math.max(6, rowsOf(value, prose)))} onChange={(event) => edit(event.target.value)} onKeyDown={onKeyDown}
         className="max-h-[60dvh] w-full min-w-0 resize-y rounded border border-port-border bg-port-bg p-2 font-mono text-xs leading-5 focus:outline-none focus:ring-2 focus:ring-port-accent disabled:opacity-60" />
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="min-w-0 basis-full text-[11px] text-port-text-muted sm:flex-1 sm:basis-0">{formatCount(value.split('\n').length)} lines · {formatBytes(loaded.bytes)}</span>
