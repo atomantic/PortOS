@@ -295,14 +295,14 @@ describe('AppDetailView Start action', () => {
     renderDetail();
 
     expect(await screen.findByRole('button', { name: `Start ${APP.name}` })).toBeTruthy();
-    expect(screen.queryByText('Status unavailable')).toBeNull();
+    expect(screen.queryByRole('button', { name: `${APP.name} status unavailable — refresh` })).toBeNull();
   });
 
-  it('shows Status unavailable, not Start, for a degraded app', async () => {
+  it('offers a status refresh and withholds Start for a degraded app', async () => {
     getApp.mockResolvedValue({ ...APP, overallStatus: 'unknown', degraded: true });
     renderDetail();
 
-    expect(await screen.findByText('Status unavailable')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: `${APP.name} status unavailable — refresh` })).toBeEnabled();
     expect(screen.queryByRole('button', { name: `Start ${APP.name}` })).toBeNull();
   });
 });

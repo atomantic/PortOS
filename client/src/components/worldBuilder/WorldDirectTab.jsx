@@ -10,7 +10,6 @@ import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { saveWorldDirection } from '../../services/apiWorldBuilder.js';
 import { NumberField, SceneAsk, SceneEditBar, SceneSection } from './SceneParts';
 import { useSceneEdit } from './useSceneEdit.js';
-import { useWorldScene } from './useWorldScene.js';
 
 // The shot framings the scene kit knows (server/lib/worldBuilder/sceneDirection.js).
 const FRAMINGS = [
@@ -67,8 +66,8 @@ function GoneOption({ value, ids }) {
  *
  * `draft` holds the unsaved edits, or null: `{ from, lighting, shots }` (useSceneEdit).
  */
-export default function WorldDirectTab({ project, draft, setDraft, brief, setBrief, onSaved }) {
-  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
+export default function WorldDirectTab({ project, sceneState, draft, setDraft, brief, setBrief, onSaved }) {
+  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = sceneState;
   const directing = (project.runs || []).some((run) => run.kind === 'direct' && isRunActive(run));
   const editing = useSceneEdit({
     project, scene, updateData, draft, setDraft, stored: storedDirection, errorMessage: 'Could not save camera and light',
@@ -118,7 +117,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
           label="How should it be filmed and lit?" example={`Warm light at dusk. Start wide, then move in slowly${star ? ` on ${star.name}` : ''}.`} button="Set camera and light"
           hold={dirty ? 'Save or undo your changes below first. This starts from what is saved.' : null} />
         <p className="text-xs text-port-text-muted">
-          Or set it yourself below. Watch the result on <Link to={worldProjectPath(project.id, 'scene')} className="text-port-accent hover:underline">the Scene page</Link>.
+          Or set it yourself below.
         </p>
       </SceneSection>
 

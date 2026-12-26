@@ -741,7 +741,7 @@ export default function FableLoomStory({ view = 'graph' }) {
             variant="pills"
             size="sm"
             ariaLabel="Series and episodes"
-            mobileCompact
+            mobileSelect
             mobileSelectId="fableloom-series-episode"
             controlsIdPrefix="loom-episode-panel"
             mobileSelectClassName="sm:hidden min-w-0 flex-1"

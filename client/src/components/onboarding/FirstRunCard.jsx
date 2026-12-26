@@ -1,12 +1,10 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
 import { HostSecurityStatus } from '../PasswordRiskWarning.jsx';
-import { useSocketResource } from '../../hooks/useSocketResource';
-import { getCapabilities } from '../../services/apiAppShell.js';
-import { readShellBootstrap } from '../../services/shellBootstrap.js';
+import { useSetupReadiness } from '../../lib/setupReadiness.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -31,7 +29,6 @@ import { setActiveDashboardLayout } from '../../services/apiDashboard.js';
 import { getSettings, updateNavDomains, updateSettings } from '../../services/apiSystem.js';
 
 const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
-const CAPABILITY_EVENTS = ['capabilities:changed'];
 
 const dismissSession = () => safeWriteSession(FIRST_RUN_SESSION_KEY, '1');
 
@@ -97,25 +94,20 @@ const HOST_SECURITY_DISPLAY = {
 
 function EssentialSetupChecklist() {
   const hostSecurityStatus = useContext(HostSecurityStatus);
-  const started = useRef(false);
-  const { data: setupState } = useSocketResource(() => {
-    const read = () => getCapabilities({ silent: true });
-    if (started.current) return read();
-    started.current = true;
-    return readShellBootstrap('setup', read, 'first-run');
-  }, {
-    namespace: 'readiness',
-    events: CAPABILITY_EVENTS,
-  });
-
-  const caps = Array.isArray(setupState?.capabilities) ? setupState.capabilities : [];
-  const providers = caps.find((entry) => entry.id === 'providers');
-  const network = caps.find((entry) => entry.id === 'network');
-
-  const providerReady = providers?.setupComplete === true || providers?.status === 'ok';
-  const networkReady = network?.setupComplete === true || network?.status === 'ok';
+  const { readiness } = useSetupReadiness({ consumer: 'first-run' });
+  const { providers, network } = readiness;
 
   const securityStatus = HOST_SECURITY_DISPLAY[hostSecurityStatus] || HOST_SECURITY_DISPLAY.unknown;
+  const providerStatusText = providers.ready
+    ? 'Ready'
+    : providers.optional
+      ? 'Optional'
+      : 'Not connected';
+  const networkStatusText = network.ready
+    ? 'Ready'
+    : network.required
+      ? 'Action needed'
+      : 'Optional';
 
   return (
     <div className="mt-3 sm:mt-4 border-t border-port-border/80 pt-3 sm:pt-4">
@@ -134,20 +126,20 @@ function EssentialSetupChecklist() {
             accent={securityStatus.accent}
           />
           <EssentialSetupRow
-            dotClass={providerReady ? 'bg-port-success' : 'bg-gray-500'}
+            dotClass={providers.ready ? 'bg-port-success' : 'bg-port-text-muted'}
             label="AI provider"
-            statusText={providerReady ? 'Ready' : 'Not connected'}
-            statusClass={providerReady ? 'text-port-success' : 'text-gray-400'}
-            actionLabel={providerReady ? 'Manage' : 'Connect provider'}
-            to={providers?.settingsPath || '/ai/presets'}
+            statusText={providerStatusText}
+            statusClass={providers.ready ? 'text-port-success' : 'text-port-text-muted'}
+            actionLabel={providers.ready ? 'Manage' : 'Connect provider'}
+            to={providers.settingsPath}
           />
           <EssentialSetupRow
-            dotClass={networkReady ? 'bg-port-success' : 'bg-gray-600'}
+            dotClass={network.ready ? 'bg-port-success' : network.required ? 'bg-port-warning' : 'bg-port-text-muted'}
             label="Tailscale HTTPS"
-            statusText={networkReady ? 'Ready' : 'Optional'}
-            statusClass={networkReady ? 'text-port-success' : 'text-gray-500'}
-            actionLabel={networkReady ? 'Manage' : 'Configure'}
-            to="/capabilities"
+            statusText={networkStatusText}
+            statusClass={network.ready ? 'text-port-success' : network.required ? 'text-port-warning' : 'text-port-text-muted'}
+            actionLabel={network.ready ? 'Manage' : 'Configure'}
+            to={network.settingsPath}
           />
         </div>
       </div>

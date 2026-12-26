@@ -44,6 +44,7 @@ import { publishInstanceFeatures, useInstanceFeatures } from '../hooks/useInstan
 const HEALTH_EVENTS = ['system:health:changed'];
 const APP_EVENTS = ['apps:changed'];
 const DASHBOARD_VIEW_MODE_KEY = 'portos.dashboard.viewMode';
+const HEALTH_CHECK_DELAY_MS = 2500;
 
 // Optional dashboardState streams, fetched only when a visible widget `needs`
 // one.
@@ -251,6 +252,19 @@ export default function Dashboard() {
     ({ signal }) => getSystemHealth({ silent: true, signal }),
     { namespace: 'readiness', events: HEALTH_EVENTS, enabled: needsHealth, resourceKey: needsHealth }
   );
+  const [healthCheckDelayed, setHealthCheckDelayed] = useState(false);
+  const shouldShowHealthBadge = !layoutKnown || needsHealth;
+
+  // Local-only UI timer: transition out of "Checking server" if the initial
+  // health probe is slow so the header never appears stalled.
+  useEffect(() => {
+    if (!shouldShowHealthBadge || health || !healthLoading) {
+      setHealthCheckDelayed(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setHealthCheckDelayed(true), HEALTH_CHECK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [shouldShowHealthBadge, health, healthLoading]);
 
   const { data: apps, loading: appsLoading, error: appsFailure, refetch: fetchApps } = useSocketResource(
     () => getApps({ silent: true }), { events: APP_EVENTS, enabled: neededStreams.includes('apps') }
@@ -469,9 +483,24 @@ export default function Dashboard() {
     toast.success('Layout deleted');
   };
 
-  // Grey while the first health read is pending, so a slow read on a phone
-  // doesn't flash "offline" red at a server that is up.
-  const healthLabel = health ? 'Server online' : healthLoading ? 'Checking server' : 'Server offline';
+  const hasConfirmedDashboardRead = layoutsConfirmed
+    || apps !== null
+    || Object.values(streams).some((value) => value !== null);
+
+  // Muted while the first health read is pending, so a slow read on a phone
+  // doesn't flash "offline" red at a server that is up. Once another Dashboard
+  // read confirms the server is answering (or after a short local threshold),
+  // transition cleanly out of "Checking server" so the header never stalls.
+  const healthLabel = health
+    ? 'Server online'
+    : !healthLoading
+      ? 'Server offline'
+      : hasConfirmedDashboardRead
+        ? 'Server connected'
+        : healthCheckDelayed
+          ? 'Health check delayed'
+          : 'Checking server';
+  const healthClass = health ? 'text-port-success' : healthLoading ? 'text-port-text-muted' : 'text-port-error';
 
   return (
     <PageLayout
@@ -486,9 +515,9 @@ export default function Dashboard() {
           title="Dashboard"
           actions={(
             <>
-              {(!layoutKnown || needsHealth) && <span
+              {shouldShowHealthBadge && <span
                 role="status"
-                className={`text-xs ${health ? 'text-port-success' : healthLoading ? 'text-gray-400' : 'text-port-error'}`}
+                className={`text-xs ${healthClass}`}
               >
                 {healthLabel}
               </span>}

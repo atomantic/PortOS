@@ -44,10 +44,45 @@ describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
     expect(screen.getByText('42')).toBeTruthy(); // the correct answer surfaced in the review
   });
 
+  it('renders an accessible loading skeleton while fetching the session', () => {
+    getPostSession.mockReturnValue(new Promise(() => {}));
+    render(<PostSessionDetail id="pending" onBack={() => {}} />);
+    const status = screen.getByRole('status', { name: 'Loading session summary' });
+    expect(status.getAttribute('aria-busy')).toBe('true');
+  });
+
   it('renders a not-found fallback for a stale/deleted id', async () => {
     getPostSession.mockResolvedValue(null);
     render(<PostSessionDetail id="gone" onBack={() => {}} />);
     await waitFor(() => expect(screen.getByText('Session not found')).toBeTruthy());
+  });
+
+  it('renders a not-found fallback on HTTP 404', async () => {
+    getPostSession.mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+    render(<PostSessionDetail id="gone-404" onBack={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Session not found')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('renders ListLoadError with Retry and Back to History on 500 or network error and recovers on retry', async () => {
+    getPostSession
+      .mockRejectedValueOnce(Object.assign(new Error('Service unavailable'), { status: 500 }))
+      .mockResolvedValueOnce(SESSION);
+    const onBack = vi.fn();
+    render(<PostSessionDetail id="c" onBack={onBack} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Could not load this session');
+    expect(alert.textContent).toContain('Service unavailable');
+    expect(screen.queryByText('Session not found')).toBeNull();
+
+    const backBtn = screen.getByRole('button', { name: 'Back to History' });
+    fireEvent.click(backBtn);
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByText('2026-06-03')).toBeTruthy());
+    expect(getPostSession).toHaveBeenCalledTimes(2);
   });
 
   it('omits fresh-completion actions when viewing a past session from history', async () => {

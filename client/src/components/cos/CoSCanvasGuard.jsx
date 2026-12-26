@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { isWebGLAvailable } from '../../lib/webglSupport';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';
-import ErrorBoundary from '../ErrorBoundary';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import CoSAvatarFrame from './CoSAvatarFrame';
 
 /**
@@ -64,13 +63,6 @@ export default function CoSCanvasGuard({
   resetKey = null,
   children,
 }) {
-  // Probe once on mount — availability doesn't flip mid-session.
-  const [supported] = useState(() => isWebGLAvailable());
-  // A canvas that cannot get a WebGL context, or a scene that throws, fails as a
-  // render error, and the message belongs in the DOM chrome around it — so the
-  // shared boundary degrades the scene with `fallback={null}` and hands the
-  // error up here via `onError`.
-  //
   // The failure is stored WITH the `resetKey` it belongs to. Without that it
   // would stick forever: once the panel is up the boundary is unmounted, so
   // nothing can ever re-try. A caller whose avatar can change model — the
@@ -79,15 +71,19 @@ export default function CoSCanvasGuard({
   const [failure, setFailure] = useState(null);
   const error = failure?.key === resetKey ? failure.error : null;
 
-  if (!supported) return <WebGLUnavailableHint background={background} />;
   if (error) return <AvatarRenderFailure background={background} error={error} />;
 
   return (
-    <CoSAvatarFrame label={label} background={background}>
-      <ErrorBoundary fallback={null} onError={(caught) => setFailure({ key: resetKey, error: caught })}>
+    <WebGLCanvasGuard
+      unsupportedFallback={<WebGLUnavailableHint background={background} />}
+      errorFallback={null}
+      resetKey={resetKey}
+      onError={(caught) => setFailure({ key: resetKey, error: caught })}
+    >
+      <CoSAvatarFrame label={label} background={background}>
         {children}
-      </ErrorBoundary>
-    </CoSAvatarFrame>
+      </CoSAvatarFrame>
+    </WebGLCanvasGuard>
   );
 }
 

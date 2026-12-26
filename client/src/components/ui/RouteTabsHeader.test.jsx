@@ -16,7 +16,7 @@ const renderAt = (tabs, activeTab) => render(
 );
 
 describe('RouteTabsHeader', () => {
-  it('renders an icon row past the compact threshold instead of a select', async () => {
+  it('renders a labeled scrollable tab strip past 4 tabs instead of a select or bare icons', async () => {
     renderAt(settingsTabs, 'general');
 
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -24,11 +24,8 @@ describe('RouteTabsHeader', () => {
     for (const tab of within(bar).getAllByRole('tab')) {
       // Item icons load as a lazy chunk; the placeholder swaps to the svg once it arrives.
       await waitFor(() => expect(tab.querySelector('svg')).toBeTruthy());
-      if (tab.getAttribute('aria-selected') === 'true') {
-        expect(tab.querySelector('.max-sm\\:sr-only')).toBeNull();
-      } else {
-        expect(tab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
-      }
+      expect(tab.querySelector('.max-sm\\:sr-only')).toBeNull();
+      expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
     }
   });
 
@@ -44,12 +41,12 @@ describe('RouteTabsHeader', () => {
     }
   });
 
-  it('compacts at the shared 4-tab threshold via TabPills auto mode', () => {
+  it('keeps labels visible at 4+ tabs without hiding inactive labels', () => {
     renderAt(settingsTabs.slice(0, 4), settingsTabs[0].id);
 
     const bar = screen.getByRole('tablist', { name: 'Demo sections' });
     const tabs = within(bar).getAllByRole('tab');
     expect(tabs[0].querySelector('.max-sm\\:sr-only')).toBeNull();
-    expect(tabs[1].querySelector('.max-sm\\:sr-only')).toBeTruthy();
+    expect(tabs[1].querySelector('.max-sm\\:sr-only')).toBeNull();
   });
 });
