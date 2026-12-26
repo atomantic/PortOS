@@ -210,6 +210,7 @@ describe('lint', () => {
       'client/lint-no-raw-web-storage.grit',
       'client/lint-no-textarea-max-length.grit',
       'client/lint-no-view-interval.grit',
+      'client/lint-no-webkit-audio-context.grit',
       'client/lint-react-legacy-apis.grit',
       'client/lint-use-shared-number-formatters.grit',
       'client/lint-use-shared-progress-bar.grit',

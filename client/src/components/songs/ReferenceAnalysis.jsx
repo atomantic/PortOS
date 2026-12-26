@@ -216,7 +216,7 @@ export default function ReferenceAnalysis({
     setDecoded(null);
     setDecodeError(null);
     if (!audioFilename) return undefined;
-    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const Ctx = window.AudioContext;
     if (!Ctx) { setDecodeError('Web Audio is not available in this browser.'); return undefined; }
     (async () => {
       const res = await fetch(getUploadUrl(audioFilename));

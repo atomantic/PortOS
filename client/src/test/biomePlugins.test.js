@@ -15,6 +15,7 @@ const BIOME_CONFIG_FILES = [
   'lint-no-raw-web-storage.grit',
   'lint-no-textarea-max-length.grit',
   'lint-no-view-interval.grit',
+  'lint-no-webkit-audio-context.grit',
   'lint-react-legacy-apis.grit',
   'lint-use-shared-number-formatters.grit',
   'lint-use-shared-progress-bar.grit',
@@ -77,6 +78,12 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div role="tabpanel">Panel</div>;',
       "<section role={'tabpanel'}>Panel</section>;",
       '<div role={active ? "tabpanel" : undefined}>Panel</div>;',
+      'const Ctx1 = window.webkitAudioContext;',
+      'const Ctx2 = globalThis.webkitOfflineAudioContext;',
+      'const Ctx3 = window?.webkitAudioContext;',
+      "const Ctx4 = globalThis['webkitOfflineAudioContext'];",
+      'const ctx5 = new webkitAudioContext();',
+      'const hasOffline = typeof webkitOfflineAudioContext !== "undefined";',
     ];
 
     const source = [
@@ -121,13 +128,18 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div role="tablist">Tabs</div>;',
       '"<div role=\\"tabpanel\\">Panel</div>";',
       '// <div role="tabpanel">Panel</div>',
+      'const StdCtx = window.AudioContext;',
+      'const StdOffline = globalThis.OfflineAudioContext;',
+      'const SpeechRec = window.webkitSpeechRecognition;',
+      '"window.webkitAudioContext globalThis.webkitOfflineAudioContext";',
+      '// window.webkitAudioContext globalThis.webkitOfflineAudioContext',
     ];
 
     const fixtureDir = join(root, 'src', 'components');
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />;\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />; window.webkitAudioContext; globalThis.webkitOfflineAudioContext; webkitAudioContext;\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');

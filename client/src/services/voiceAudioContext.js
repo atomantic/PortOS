@@ -28,7 +28,7 @@ export async function resumeVoiceContext(c) {
 /** The one context voice TTS plays through, created on first use (or recreated if closed). */
 export const getVoiceAudioContext = () => {
   if (!voiceCtx || voiceCtx.state === 'closed') {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
+    const Ctor = window.AudioContext;
     const ctx = new Ctor();
     voiceCtx = ctx;
     // iOS/iPadOS Safari transitions existing AudioContexts to `'interrupted'`
@@ -121,7 +121,7 @@ export function resumeExistingVoiceAudioContext() {
  */
 export function resumeVoiceAudioContext({ busy = false } = {}) {
   unlockVoiceAudioElement({ busy });
-  if (typeof window === 'undefined' || (!window.AudioContext && !window.webkitAudioContext)) return;
+  if (typeof window === 'undefined' || !window.AudioContext) return;
   try {
     const ctx = getVoiceAudioContext();
     primeWebKitAudioContext(ctx);

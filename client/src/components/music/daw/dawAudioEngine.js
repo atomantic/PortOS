@@ -157,7 +157,7 @@ const scheduleKey = (session) => JSON.stringify([session.loopRange, session.bars
   session.lanes.map((lane) => [lane.id, lane.kind, lane.clips])]);
 
 export function createDawEngine({
-  AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
+  AudioContextCtor = globalThis.AudioContext,
   // `({ context, destination }) => session` from `createSynthSession`; without it Synth lanes are silent.
   createSynth = null,
   onStateChange = () => {},

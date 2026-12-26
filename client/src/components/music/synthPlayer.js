@@ -90,7 +90,7 @@ export async function renderSynthPeaks(engineScore, buckets) {
  * Create a disposable playback session. Call `play()` from a user gesture.
  */
 export function createSynthSession({
-  AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
+  AudioContextCtor = globalThis.AudioContext,
   WorkletNodeCtor = globalThis.AudioWorkletNode,
   hostContext = null,
   destination = null,

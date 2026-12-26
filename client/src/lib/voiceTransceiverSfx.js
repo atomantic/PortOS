@@ -21,7 +21,7 @@ export const isTransceiverSfxStorageEvent = (event) =>
 
 const getSfxContext = () => {
   if (typeof window === 'undefined') return null;
-  if (!window.AudioContext && !window.webkitAudioContext) return null;
+  if (!window.AudioContext) return null;
   const ctx = getVoiceAudioContext();
   if (ctx && ctx.state !== 'running') resumeVoiceContext(ctx).catch(() => {});
   return ctx;

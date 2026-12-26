@@ -301,7 +301,7 @@ const ensureCtx = () => {
 // before the asynchronous reply arrives. This never opens the microphone.
 export function prepareVoicePlayback() {
   resumeVoiceAudioContext({ busy: Boolean(playback.audioElement) });
-  if (!window.AudioContext && !window.webkitAudioContext) return;
+  if (!window.AudioContext) return;
   try {
     ensureOutputGraph(getVoiceAudioContext());
   } catch { /* Native audio unavailable; don't block the typed turn. */ }

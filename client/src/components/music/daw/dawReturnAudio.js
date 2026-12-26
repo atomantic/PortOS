@@ -58,7 +58,7 @@ export function createDawReturnEffect(context, effect, bpm, destination, feedbac
 
 /** Measure any scheduling delay a browser adds to a native DelayNode feedback loop. */
 export async function measureDawDelayFeedback(sampleRate) {
-  const OfflineContext = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
+  const OfflineContext = globalThis.OfflineAudioContext;
   if (!OfflineContext) return 0;
   const frames = 2048;
   let timeout;

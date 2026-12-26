@@ -1,0 +1,44 @@
+language js
+
+// Bans obsolete `webkitAudioContext` and `webkitOfflineAudioContext` vendor-prefix
+// references in client production source.
+//
+// Standard unprefixed `AudioContext` and `OfflineAudioContext` have been supported
+// across all major browsers since Safari 14.1, and PortOS already targets Safari
+// 16.4+ (`navigator.audioSession`). Keeping dead `webkit*` fallbacks adds noise
+// and drifts away from the standard constructors already stubbed in tests.
+//
+// Matches both member accesses (dot, optional-chain, computed, or assignment) and
+// bare identifier references/assignments, while leaving `webkitSpeechRecognition`
+// (still prefixed in Chromium and Safari), comments, and standalone strings alone.
+//
+// Exemptions (`src/**/*.test.{js,jsx}`) are applied in biome.jsonc via negated
+// globs on the plugin entry that loads this file.
+or {
+  JsStaticMemberExpression(member = or { `webkitAudioContext`, `webkitOfflineAudioContext` }),
+  JsStaticMemberAssignment(member = or { `webkitAudioContext`, `webkitOfflineAudioContext` }),
+  JsComputedMemberExpression(member = or {
+    `"webkitAudioContext"`,
+    `'webkitAudioContext'`,
+    `"webkitOfflineAudioContext"`,
+    `'webkitOfflineAudioContext'`
+  }),
+  JsComputedMemberAssignment(member = or {
+    `"webkitAudioContext"`,
+    `'webkitAudioContext'`,
+    `"webkitOfflineAudioContext"`,
+    `'webkitOfflineAudioContext'`
+  }),
+  JsIdentifierExpression() as $ident where {
+    $ident <: r"^(?:webkitAudioContext|webkitOfflineAudioContext)$"
+  },
+  JsIdentifierAssignment() as $assign where {
+    $assign <: r"^(?:webkitAudioContext|webkitOfflineAudioContext)$"
+  }
+} as $node where {
+  register_diagnostic(
+    span = $node,
+    message = "webkitAudioContext and webkitOfflineAudioContext are obsolete vendor prefixes. Use standard AudioContext or OfflineAudioContext instead.",
+    severity = "error"
+  )
+}

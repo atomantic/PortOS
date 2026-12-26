@@ -351,7 +351,7 @@ export const startContinuous = async (callbacks, getCaptureOwnerGuard, refuseLon
   // partial setup, including one that acquired the mic but never got a context.
   let blobUrl = null;
   try {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
+    const Ctor = window.AudioContext;
     attempt.context = new Ctor();
     await resumeAudioContext(attempt.context);
     if (!isCurrentContinuousAttempt(attempt)) return null;

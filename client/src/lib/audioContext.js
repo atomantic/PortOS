@@ -69,7 +69,7 @@ export function acquireAudioSession(type) {
  */
 export function getAudioContext() {
   if (!sharedCtx) {
-    const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+    const Ctor = globalThis.AudioContext;
     sharedCtx = new Ctor();
   }
   return sharedCtx;
