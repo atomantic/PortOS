@@ -493,6 +493,66 @@ describe('World Project workspace', () => {
       await userEvent.click(screen.getByRole('tab', { name: 'Activity' }));
       expect(await screen.findByText(/^Final video · the scene/)).toBeInTheDocument();
     });
+
+    it('reserves an aspect-video skeleton while loading and frames scene stills at 16:9', async () => {
+      let resolveScene;
+      api.getWorldScene.mockReturnValueOnce(new Promise((resolve) => { resolveScene = resolve; }));
+      api.getWorldProject.mockResolvedValue(world());
+      renderAt(`/world-builder/${ID}/scene`);
+      const skeleton = await screen.findByRole('status', { name: 'Loading scene film' });
+      expect(skeleton.querySelector('.aspect-video')).not.toBeNull();
+      expect(screen.queryByRole('region', { name: 'The film' })).toBeNull();
+
+      await act(async () => resolveScene({
+        filmId: 'film-9', dataValid: true, room: null, assets: [], findings: [], renders: [still],
+        anchors: [{ id: 'chair', label: 'Chair', position: [0, 0, 0], facingDeg: 0, slug: null }],
+      }));
+      const film = within(await screen.findByRole('region', { name: 'The film' }));
+      const img = film.getByRole('img', { name: 'Wide render of the scene' });
+      expect(img.parentElement).toHaveClass('aspect-video');
+    });
+
+    it('stays mounted across Scene and Direct tab switches without refetching and previews saved direction changes in place', async () => {
+      const baseScene = {
+        filmId: 'film-9', dataValid: true, revision: 'rev-1', direction: null, room: null, assets: [], findings: [], beats: [],
+        shots: [{ label: 'Wide', framing: 'wide', subject: null, start: 0, end: 4 }],
+        renders: [still],
+        anchors: [{ id: 'chair', label: 'Chair', position: [0, 0, 0], facingDeg: 0, slug: null }],
+      };
+      api.getWorldScene.mockResolvedValue(baseScene);
+      api.getWorldProject.mockResolvedValue(world());
+      renderAt(`/world-builder/${ID}/direct`);
+      const film = within(await screen.findByRole('region', { name: 'The film' }));
+      expect(film.getByRole('img', { name: 'Wide render of the scene' })).toBeInTheDocument();
+      expect(screen.queryByText(/Watch the result on/)).toBeNull();
+      expect(api.getWorldScene).toHaveBeenCalledTimes(1);
+      expect(codeAnimationFilmApi.getMusicVideoBlender).toHaveBeenCalledTimes(1);
+
+      // Switching between Direct and Scene keeps the film preview mounted without refetching or losing unsaved edits.
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'dusk');
+      await userEvent.click(screen.getByRole('tab', { name: 'Scene' }));
+      expect(await screen.findByRole('heading', { name: 'Where everything is' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'The film' })).toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: 'Loading scene film' })).toBeNull();
+      expect(api.getWorldScene).toHaveBeenCalledTimes(1);
+      expect(codeAnimationFilmApi.getMusicVideoBlender).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(screen.getByRole('tab', { name: 'Camera and light' }));
+      expect(await screen.findByRole('combobox', { name: 'Mood' })).toHaveValue('dusk');
+      expect(api.getWorldScene).toHaveBeenCalledTimes(1);
+      expect(codeAnimationFilmApi.getMusicVideoBlender).toHaveBeenCalledTimes(1);
+
+      // Saving direction marks stills stale in the sticky preview pane and allows starting a preview directly.
+      api.saveWorldDirection.mockResolvedValueOnce({
+        saved: true, findings: [],
+        scene: { ...baseScene, revision: 'rev-2', direction: { lighting: { preset: 'dusk', practicals: [] } }, renders: [{ ...still, stale: true }] },
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await film.findByText('The scene has changed since these pictures. Make a preview to see how it looks now.')).toBeInTheDocument();
+      api.startWorldRun.mockResolvedValueOnce(world({ status: 'running' }));
+      await userEvent.click(film.getByRole('button', { name: 'Make a preview' }));
+      expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'film' }, { silent: true });
+    });
   });
 
   it('turns a room into an outdoor scene with one click, and says that the pictures are older than the change', async () => {
@@ -788,7 +848,7 @@ describe('World Project workspace', () => {
     expect(go).toBeEnabled();
     await userEvent.click(go);
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'direct', brief }, { silent: true });
-    expect(await screen.findByText(/Setting camera and light now/)).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Describe the look' })).findByText(/Setting camera and light now/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Set camera and light' })).toBeDisabled();
     // Nothing can be edited while the director works, so its result never replaces an edit made meanwhile.
     expect(screen.getByRole('combobox', { name: 'Mood' })).toBeDisabled();
@@ -891,7 +951,7 @@ describe('World Project workspace', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Camera and light' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'How should it be filmed and lit?' }), 'Push in.');
     expect(screen.getByRole('button', { name: 'Set camera and light' })).toBeDisabled();
-    expect(screen.getByText(/not ready on this machine/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Describe the look' })).getByText(/not ready on this machine/)).toBeInTheDocument();
   });
 
   it('offers Make scene again once the scene film was deleted', async () => {
