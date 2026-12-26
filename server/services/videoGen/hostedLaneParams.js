@@ -59,13 +59,16 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
     : null;
   // A Music Video shot animated on Grok or Gemini carries its cast sheets beside the still,
   // so people stay recognizable once the clip moves past the opening frame.
+  // A shot set to frameRoute 'image' renders plain image-to-video from its frame, leaving the sheets out.
+  const frameOnlyRoute = body.musicVideo?.frameRoute === 'image';
   const carriesCast = backend === VIDEO_GEN_MODE.GROK || backend === VIDEO_GEN_MODE.GEMINI;
+  const useCastReferences = carriesCast && !frameOnlyRoute;
   const startFrameLayout = backend === VIDEO_GEN_MODE.GROK && (body.grokOpening === 'layout' || body.musicVideo?.startFrameLayout === true);
   const castReferenceLimit = musicVideoClipReferenceCapacity(backend, null, {
     startFrameLayout,
     endFrame: backend === VIDEO_GEN_MODE.GEMINI && !!prepared.lastImagePath,
   });
-  const musicVideoReferences = carriesCast && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath
+  const musicVideoReferences = useCastReferences && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath
     ? await import('../musicVideo/clipCastReferences.js').then((mod) => (backend === VIDEO_GEN_MODE.GROK
       ? mod.musicVideoClipCastReferences(body.musicVideo, { startFrameLayout })
       : mod.musicVideoClipReferences(body.musicVideo, castReferenceLimit)))
@@ -77,7 +80,7 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
     throw new ServerError(`${backend === VIDEO_GEN_MODE.GROK ? 'Grok' : 'Gemini'} can send at most ${castReferenceLimit} combined clip references.`,
       { status: 400, code: 'VIDEO_REFERENCE_IMAGES_TOO_MANY' });
   }
-  if (carriesCast && sourceImagePath && !prepared.guidanceImagePath && continuity.chips.length) {
+  if (useCastReferences && sourceImagePath && !prepared.guidanceImagePath && continuity.chips.length) {
     const { addContinuityCastReferences } = await import('../continuityAudit/videoInputs.js');
     ({ cast: castReferences } = addContinuityCastReferences(continuity.chips, castReferences, castReferenceLimit));
   }
@@ -92,7 +95,7 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
   // Higgsfield and Vivix send the start frame as the first reference when the shot carries references.
   const frameAsReferenceModel = higgsfieldModel || vivixModel;
   // A shot set to frameRoute 'image' renders plain image-to-video from its frame, leaving the sheets out.
-  const frameOnly = frameAsReferenceModel && body.musicVideo?.frameRoute === 'image';
+  const frameOnly = Boolean(clipReferenceModel && frameOnlyRoute);
   const useClipReferences = Boolean(!frameOnly && (clipReferenceModel?.referenceImages || frameAsReferenceModel?.maxReferenceImages) && !(frameAsReferenceModel && body.referenceImageFiles?.length) && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath
     // A Vivix end frame is a keyframe, which cannot ride with references.
     && !(vivixModel && prepared.lastImagePath));
