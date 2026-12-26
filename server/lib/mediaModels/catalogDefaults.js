@@ -2,6 +2,7 @@
 
 import { MOSS_IMAGE_MODEL_ID, MINIMAX_H3_IMAGE_MODEL_ID } from '../image/imageRuntimeRemedies.js';
 import { flux2RepoRevision, diffusersRepoRevision } from '../runners.js';
+import { SHARED_GEMMA3_ENCODERS } from '../video/ltx23TextEncoderCatalog.js';
 import { applyVideoDisclosures } from '../video/videoDisclosure.js';
 import { applyVideoFinishProfiles } from '../video/videoFinishProfiles.js';
 import { applyVideoSpeedProfiles } from '../video/videoSpeedProfiles.js';
@@ -1147,11 +1148,7 @@ export const DEFAULT_REGISTRY = {
       broken: true,
     },
   ],
-  textEncoders: [
-    { id: 'gemma-4bit',     label: 'Gemma 3 12B 4-bit (smallest, ~7 GB)',                repo: 'mlx-community/gemma-3-12b-it-4bit', revision: '86cc6a8dedbc456dd0e4af01a9d09f396f77e558' },
-    { id: 'gemma-qat-4bit', label: 'Gemma 3 12B QAT 4-bit (better, ~8 GB, LM Studio)',   repo: 'mlx-community/gemma-3-12b-it-qat-4bit', revision: '66fc51ef25778c03d33c4c8bc446973d062e73f4', localPath: '~/.lmstudio/models/mlx-community/gemma-3-12b-it-qat-4bit' },
-    { id: 'gemma-bf16',     label: 'Gemma 3 12B bf16 (default, best quality, ~24 GB)',   repo: 'mlx-community/gemma-3-12b-it-bf16', revision: 'b8b9b412cb795bd6115fdce8c9a0ef0d1664db3a' },
-  ],
+  textEncoders: SHARED_GEMMA3_ENCODERS,
   selectedTextEncoder: 'gemma-bf16',
 };
 
