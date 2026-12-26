@@ -163,6 +163,33 @@ describe('public dependency save / repair / review workflow', () => {
     expect(take.assetId).toBe(first.referenceImageId);
   });
 
+  it('clears the inherited frame warning on an unverified clip when its prompt is restored', async () => {
+    const prompt = 'An empty harbor at night';
+    await projects.appendSceneTakes(project.id, 'a', [
+      { kind: 'image', assetId: 'new.png', source: 'imported', prompt },
+      { kind: 'video', assetId: 'clip-new', source: 'imported' },
+    ]);
+    const path = `${base()}/scenes/a`;
+    const changed = await request(app).patch(path).send({ referenceImageId: 'new.png', videoHistoryId: 'clip-new', framePrompt: 'Street' });
+    expect(changed.status).toBe(200);
+    expect(changed.body.takes.find(take => take.assetId === 'clip-new').dependencyState).toEqual({ status: 'stale', reasons: ['Frame prompt changed'] });
+
+    const restored = await request(app).patch(path).send({ framePrompt: prompt });
+    expect(restored.status).toBe(200);
+    const read = await request(app).get(base());
+    expect(read.status).toBe(200);
+    for (const scene of [restored.body, read.body.scenes[0]]) {
+      expect(scene.videoHistoryId).toBe('clip-new');
+      expect(scene.takes.find(take => take.assetId === 'new.png').dependencyState.status).toBe('current');
+      const imported = scene.takes.find(take => take.assetId === 'clip-new');
+      expect(imported).not.toHaveProperty('dependencies');
+      expect(imported).not.toHaveProperty('dependencyState');
+      expect(scene.takes.find(take => take.assetId === 'clip-a').dependencyState).toEqual({
+        status: 'stale', reasons: ['Selected plate or its crop/mask inputs changed'],
+      });
+    }
+  });
+
   it('keeps legacy assets loadable but never blesses a historical review without dependency evidence', async () => {
     await projects.updateProject(project.id, { scenes: [{ sceneId: 'legacy', startSec: 0, endSec: 5, referenceImageId: 'a.png', videoHistoryId: 'clip-a' }], excerpts: [{ id: 'old', status: 'complete', startSec: 0, endSec: 5 }] });
     await request(app).patch(`${base()}/scenes/legacy`).send({ referenceImageId: 'new.png' });

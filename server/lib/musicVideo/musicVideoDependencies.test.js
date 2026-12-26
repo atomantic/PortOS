@@ -180,6 +180,15 @@ it('keeps ambiguous legacy prompt inclusion unknown without blocking selection, 
   expect(clip.dependencyState.reasons).toContain('Frame prompt changed');
 });
 
+it('rechecks stored clip warnings against legacy source IDs and unknown dependency versions', () => {
+  const clip = { kind: 'video', assetId: 'clip', sourceImageId: 'a.png', dependencyState: { status: 'stale', reasons: ['Frame prompt changed'] } };
+  const scene = frameShot({ referenceImageId: 'other.png' });
+  expect(frameState({}, scene, clip)).toEqual({ status: 'stale', reasons: ['Selected plate changed'] });
+  scene.referenceImageId = 'a.png';
+  expect(frameState({}, scene, clip)).toBeUndefined();
+  expect(frameState({}, scene, { ...clip, dependencies: { version: 99, references: [] } }).status).toBe('unknown');
+});
+
 it('records an unset reference choice so later adding a reference stales the frame', () => {
   const scene = frameShot({ frameReferenceIds: undefined });
   const project = { scenes: [scene] };
