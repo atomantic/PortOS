@@ -3,11 +3,9 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { hasMediaPrompt } from '../../lib/mediaPromptPresence.js';
 import { getCollection, itemKey } from './collectionStore.js';
 import { collectionVideoRefToFilename } from '../collectionVideoFiles.js';
-import { resolveMediaLocations } from '../peer/peerHostedMedia.js';
 import { assertGalleryFilename, readImageSidecar, updateImagePrompt } from '../imageGen/localGallery.js';
 import { getHistoryItem, loadHistory } from '../videoGen/history.js';
 import { updateHistoryItemPrompt } from '../videoGen/historyOps.js';
-import { promptFromMedia } from '../mediaPromptFromMedia.js';
 import { pruneFinishedJobs, retainFinishedJob } from '../moodBoard/jobRetention.js';
 
 const jobs = new Map();
@@ -30,6 +28,7 @@ function update(job, patch) {
 
 async function plan(collection) {
   const items = collection.items || [];
+  const { resolveMediaLocations } = await import('../peer/peerHostedMedia.js');
   const locations = await resolveMediaLocations(items);
   const history = items.some(item => item.kind === 'video') ? await loadHistory() : [];
   const videos = new Map(history.map(row => [row.id, row]));
@@ -65,6 +64,7 @@ async function analyze(job, selection) {
   update(job, { phase: 'preparing' });
   const { pending, existing, unavailable } = await plan(await getCollection(job.collectionId));
   update(job, { phase: 'analyzing', total: pending.length, existing, unavailable });
+  const { promptFromMedia } = await import('../mediaPromptFromMedia.js');
   for (const entry of pending) {
     if (job.cancelRequested) break;
     const { item, videoId, filename } = entry;

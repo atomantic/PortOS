@@ -1,3 +1,5 @@
+/** Start, inspect and cancel collection-wide missing prompt analysis. */
+
 import { request } from './apiCore.js';
 
 export const getCollectionPromptAnalysis = (id, options = {}) =>
