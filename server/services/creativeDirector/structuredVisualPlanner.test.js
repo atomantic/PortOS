@@ -115,6 +115,14 @@ describe('structured planner dispatch', () => {
     expect(mocks.current.runs[0].status).toBe('failed');
   });
 
+  it('pauses the project even when failure settlement rejects', async () => {
+    mocks.run.mockRejectedValueOnce(new Error('provider unavailable'));
+    mocks.updateRun.mockRejectedValueOnce(new Error('settlement unavailable'));
+    expect(await runStructuredVisualPlanner(project(), {})).toBe(false);
+    expect(mocks.current.status).toBe('paused');
+    expect(mocks.setPlan).not.toHaveBeenCalled();
+  });
+
   it('does not submit a late response after Stop', async () => {
     // The real store also verifies this at the atomic setPlan boundary.
     mocks.run.mockImplementationOnce(async () => {

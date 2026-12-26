@@ -121,7 +121,8 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
     const current = await getProject(id).catch(() => null);
     if (!isCurrentPlanningRun(current, runId)) return retireStaleRun(current, runId);
     const reason = error?.message || 'The visual planner returned an invalid response.';
-    await updateRun(id, runId, { status: 'failed', completedAt: new Date().toISOString(), failureReason: reason });
+    await updateRun(id, runId, { status: 'failed', completedAt: new Date().toISOString(), failureReason: reason })
+      .catch(error => console.log(`⚠️ CD visual planner run settlement failed: ${error.message}`));
     // No model output is executed, and no invisible fallback or retry spends another call.
     await updateProject(id, { status: 'paused', failureReason: `${reason} Review the provider or brief, then Resume.` });
     return false;
