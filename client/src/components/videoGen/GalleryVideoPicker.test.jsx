@@ -178,6 +178,23 @@ describe('GalleryVideoPicker', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('offers GIFs only for gallery uploads and selects the converted clip', async () => {
+    const onSelect = vi.fn();
+    uploadGalleryVideo.mockResolvedValueOnce({ id: 'upload-12345678', filename: 'upload-12345678.mp4', source: 'upload' });
+    const { rerender } = render(<GalleryVideoPicker open allowUpload />);
+    expect(screen.getByLabelText('Upload').accept).not.toContain('image/gif');
+    rerender(<GalleryVideoPicker open allowUpload uploadToGallery onSelect={onSelect} />);
+    const input = screen.getByLabelText('Upload');
+    expect(screen.getByRole('heading', { name: /animated GIF/ })).toBeInTheDocument();
+    expect(input.accept).toContain('image/gif');
+    const file = new File(['GIF89a'], 'animation.gif', { type: 'image/gif' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'video', id: 'upload-12345678', filename: 'upload-12345678.mp4' }), { origin: 'upload' },
+    ));
+    expect(uploadGalleryVideo).toHaveBeenCalledWith(file, file.name, { silent: true });
+  });
+
   it('drops a gallery upload that lands after the picker was dismissed', async () => {
     let settleUpload;
     uploadGalleryVideo.mockReturnValue(new Promise((resolve) => { settleUpload = resolve; }));

@@ -63,6 +63,56 @@ async function film() {
 }
 const shotOf = async ({ workId }) => filmScript((await writersRoom.getWorkWithBody(workId)).body).scenes.find((shot) => shot.sceneId === 'harbor-one');
 
+const { findFfmpeg, findFfprobe, runFfmpegProcess, videoFrameHashes } = await import('../lib/ffmpeg.js');
+const ffmpeg = await findFfmpeg();
+const ffprobe = await findFfprobe();
+
+describe.skipIf(!ffmpeg || !ffprobe)('animated GIF clip import', () => {
+  const animation = async (delay) => {
+    const images = await Promise.all(['red', 'blue', 'green'].map((background) =>
+      sharp({ create: { width: 31, height: 17, channels: 3, background } }).png().toBuffer()));
+    return sharp(images, { join: { animated: true } }).gif({ delay, loop: 0 }).toBuffer();
+  };
+
+  it('selects a silent MP4 with one cycle, uneven frame times and the last hold intact', async () => {
+    const target = await musicVideo();
+    const file = await animation([120, 250, 430]);
+    const res = await multipart('/api/video-gen/upload', { file, name: 'outside.gif', fields: { origin, target: { ...target, use: true } } });
+    expect(res.status, res.body.error).toBe(200);
+    expect(res.body).toMatchObject({
+      filename: expect.stringMatching(/\.mp4$/), title: 'outside.gif', durationSec: 0.8,
+      placement: { placed: true }, take: { kind: 'video', selected: true, prompt: origin.prompt },
+    });
+    expect((await sceneOf(target)).videoHistoryId).toBe(res.body.id);
+    const path = join(ROOT(), 'videos', res.body.filename);
+    const chunks = [];
+    const probe = await runFfmpegProcess({ bin: ffprobe, onStdout: chunk => chunks.push(chunk), args: [
+      '-v', 'error', '-show_entries', 'stream=codec_name,pix_fmt,width,height:frame=pts_time', '-of', 'json', path,
+    ] });
+    expect(probe.ok, probe.reason).toBe(true);
+    const { streams, frames } = JSON.parse(Buffer.concat(chunks).toString());
+    expect(streams).toEqual([expect.objectContaining({ codec_name: 'h264', pix_fmt: 'yuv420p', width: 32, height: 18 })]);
+    expect(frames.map(frame => Number(frame.pts_time))).toEqual([0, 0.12, 0.37]);
+    expect(new Set(await videoFrameHashes(path)).size).toBe(3);
+  });
+
+  it('recognizes GIF bytes in JSON uploads and keeps still and oversized animations out of video history', async () => {
+    const post = (file) => request(app).post('/api/video-gen/upload').send({ data: file.toString('base64'), filename: 'sample.mp4' });
+    const gif = await animation([70, 100, 210]);
+    const still = await request(app).post('/api/image-gen/upload').send({ data: gif.toString('base64') });
+    expect(still.body.filename).toMatch(/\.png$/);
+    const res = await post(gif);
+    expect(res.body).toMatchObject({ durationSec: 0.38, filename: expect.stringMatching(/\.mp4$/) });
+    const before = readdirSync(join(ROOT(), 'videos')).sort();
+    const rows = history();
+    expect((await post(await sharp(PNG).gif().toBuffer())).status).toBe(400);
+    expect((await post(gif.subarray(0, 12))).status).toBe(400);
+    expect((await post(await animation([30000, 30000, 10]))).status).toBe(413);
+    expect(readdirSync(join(ROOT(), 'videos')).sort()).toEqual(before);
+    expect(history()).toEqual(rows);
+  });
+});
+
 describe('upload with origin and target', () => {
   it('uploads a clip onto a Music Video shot and selects it with its prompt, model and sources', async () => {
     const target = await musicVideo();

@@ -27,8 +27,9 @@ function OpenVideoPicker({
   onSelect,
   allowUpload = false,
   uploadToGallery = false,
-  accept = VIDEO_ACCEPT,
+  accept = uploadToGallery ? `${VIDEO_ACCEPT},image/gif,.gif` : VIDEO_ACCEPT,
 }) {
+  const acceptsGif = allowUpload && uploadToGallery && accept?.includes('image/gif');
   const [uploading, setUploading] = useState(false);
   const [query, setQuery] = useState('');
   const search = query.trim();
@@ -75,7 +76,7 @@ function OpenVideoPicker({
     <GalleryPickerShell
       open
       onClose={onClose}
-      title="Pick a video"
+      title={acceptsGif ? 'Pick a video or animated GIF' : 'Pick a video'}
       ariaLabel="Pick a video from your gallery"
       searchId="video-picker-search"
       searchLabel="Search videos"
@@ -83,7 +84,8 @@ function OpenVideoPicker({
       query={query}
       onQueryChange={setQuery}
       upload={allowUpload ? {
-        accept, onChange: handleUpload, uploading, title: 'Upload a video from your device',
+        accept, onChange: handleUpload, uploading,
+        title: acceptsGif ? 'Upload a video or animated GIF. One loop becomes an MP4 clip.' : 'Upload a video from your device',
       } : null}
       items={items}
       loading={page.loading}
