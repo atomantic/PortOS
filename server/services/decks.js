@@ -152,24 +152,25 @@ async function reconcileMissingCardRenders(deckId, cards) {
   const projected = projectMissingCardRenders(cards, (jobId) => Boolean(getJob(jobId)));
   if (!projected.changed) return null;
   const stampedAt = new Date().toISOString();
-  let wrote = 0;
-  await queueRecordWrite(deckId, () => withTransaction(async (client) => {
-    for (const card of projected.updates) {
-      const { rowCount } = await client.query(
-        `UPDATE deck_cards
-           SET definition = jsonb_set(
-             definition,
-             '{render}',
-             (definition->'render') || jsonb_build_object('status', 'failed', 'error', $4::text, 'updatedAt', $5::text)
-           )
-         WHERE deck_id = $1 AND id = $2
-           AND definition->'render'->>'status' = 'queued'
-           AND COALESCE(definition->'render'->>'jobId', '') = $3`,
-        [deckId, card.id, card.jobId, MISSING_RENDER_JOB_ERROR, stampedAt],
-      );
-      wrote += rowCount;
-    }
-  }));
+  const { rowCount: wrote } = await queueRecordWrite(deckId, () => query(
+    `UPDATE deck_cards c
+       SET definition = jsonb_set(
+         c.definition,
+         '{render}',
+         (c.definition->'render') || jsonb_build_object('status', 'failed', 'error', $4::text, 'updatedAt', $5::text)
+       )
+      FROM unnest($2::uuid[], $3::text[]) AS v(id, job_id)
+     WHERE c.deck_id = $1 AND c.id = v.id
+       AND c.definition->'render'->>'status' = 'queued'
+       AND COALESCE(c.definition->'render'->>'jobId', '') = v.job_id`,
+    [
+      deckId,
+      projected.updates.map((card) => card.id),
+      projected.updates.map((card) => card.jobId),
+      MISSING_RENDER_JOB_ERROR,
+      stampedAt,
+    ],
+  ));
   if (wrote) console.log(`🃏 Deck ${deckId}: a card render's job no longer exists — marked failed`);
   return loadCards({ query }, deckId);
 }
@@ -468,22 +469,70 @@ export async function updateCard(deckId, cardId, patch = {}) {
  * prompt writes also skip cards that now have a prompt.
  */
 export async function applyCardGenerations(deckId, entries = [], { overwrite = false } = {}) {
-  let applied = 0;
+  if (!Array.isArray(entries) || !entries.length) return 0;
+  const deduped = new Map();
   for (const entry of entries) {
-    const card = await patchCard(deckId, entry.cardId, (d) => {
-      if (entry.prompt !== undefined) {
-        if (!overwrite && d.prompt) return false;
-        d.prompt = trimTo(entry.prompt);
-        d.promptSource = 'generated';
+    if (!entry?.cardId) continue;
+    const item = deduped.get(entry.cardId) || {
+      cardId: entry.cardId, hasPrompt: false, prompt: '', hasCanonRef: false, canonRef: null,
+    };
+    if (entry.prompt !== undefined) {
+      const trimmed = trimTo(entry.prompt);
+      if (!item.hasPrompt || overwrite || !item.prompt) {
+        item.hasPrompt = true;
+        item.prompt = trimmed;
       }
-      if (entry.canonRef !== undefined) d.canonRef = entry.canonRef || null;
-    }, { missingOk: true, touch: false });
-    if (card) applied += 1;
+    }
+    if (entry.canonRef !== undefined) {
+      item.hasCanonRef = true;
+      item.canonRef = entry.canonRef || null;
+    }
+    deduped.set(entry.cardId, item);
   }
-  if (applied) {
-    await queueRecordWrite(deckId, () => query('UPDATE decks SET updated_at = NOW() WHERE id = $1', [deckId]));
-    emitRecordUpdated(DECK_KIND, deckId);
-  }
+  const items = [...deduped.values()];
+  if (!items.length) return 0;
+
+  await ensureSchema();
+  const applied = await queueRecordWrite(deckId, () => withTransaction(async (client) => {
+    const { rows: deckRows } = await client.query('SELECT deleted FROM decks WHERE id = $1', [deckId]);
+    if (!deckRows[0] || deckRows[0].deleted === true) return 0;
+    const { rowCount } = await client.query(
+      `UPDATE deck_cards c
+         SET definition = COALESCE(c.definition, '{}'::jsonb)
+               || CASE
+                    WHEN v.has_prompt THEN jsonb_build_object('prompt', v.prompt, 'promptSource', 'generated')
+                    ELSE '{}'::jsonb
+                  END
+               || CASE
+                    WHEN v.has_canon_ref THEN jsonb_build_object('canonRef', v.canon_ref)
+                    ELSE '{}'::jsonb
+                  END,
+             updated_at = NOW()
+        FROM unnest($2::uuid[], $3::boolean[], $4::text[], $5::boolean[], $6::jsonb[])
+          AS v(id, has_prompt, prompt, has_canon_ref, canon_ref)
+       WHERE c.deck_id = $1
+         AND c.id = v.id
+         AND (
+           NOT v.has_prompt
+           OR $7::boolean
+           OR COALESCE(c.definition->>'prompt', '') = ''
+         )`,
+      [
+        deckId,
+        items.map((item) => item.cardId),
+        items.map((item) => item.hasPrompt),
+        items.map((item) => item.prompt),
+        items.map((item) => item.hasCanonRef),
+        items.map((item) => item.canonRef),
+        Boolean(overwrite),
+      ],
+    );
+    if (rowCount > 0) {
+      await client.query('UPDATE decks SET updated_at = NOW() WHERE id = $1', [deckId]);
+    }
+    return rowCount;
+  }));
+  if (applied > 0) emitRecordUpdated(DECK_KIND, deckId);
   return applied;
 }
 
