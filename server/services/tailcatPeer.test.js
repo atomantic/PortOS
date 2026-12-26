@@ -1071,4 +1071,156 @@ describe('tailcat per-peer concurrency and parallel boot restore', () => {
     expect(spawnedChildren).toHaveLength(2);
     expect(spawnedChildren.every((c) => c.killed)).toBe(true);
   });
+
+  it('skips a queued boot restore when a concurrent replacement retry persists new capability/port and fails', async () => {
+    const replacementTc = 'tcREPLACE' + 'B'.repeat(40);
+    const entries = Array.from({ length: 5 }, (_, i) => ({
+      id: `fwd_${i}`,
+      peerId: `peer_${i}`,
+      tcAddress: EXAMPLE_TC,
+      localPort: 15555 + i,
+      remotePort: 5565,
+      status: 'active',
+    }));
+    const store = makeMemoryStore(entries);
+    const peers = entries.map((e) => ({
+      id: e.peerId, transport: 'tailcat', address: '127.0.0.1', port: e.localPort,
+    }));
+
+    const poolFull = deferred();
+    const releasePool = deferred();
+    let activeWorkers = 0;
+    const restoredCalls = [];
+
+    const restorePromise = restoreForwards({
+      ensureInstalled: async () => ({ bin: 'tailcat' }),
+      primeDerpMap: async () => null,
+      getPeersFn: async () => peers,
+      startForward: async (opts) => {
+        restoredCalls.push(opts);
+        activeWorkers += 1;
+        if (activeWorkers === 4) poolFull.resolve();
+        await releasePool.promise;
+        return fakeChild();
+      },
+    });
+
+    // Wait until all 4 concurrency slots are occupied by fwd_0..fwd_3 so fwd_4 is still queued.
+    await poolFull.promise;
+
+    // Operator retries fwd_4 with a replacement capability and remote port, and the retry fails.
+    await expect(retryTailcatForward('fwd_4', {
+      tcAddress: replacementTc,
+      remotePort: 6666,
+      ensureInstalled: async () => ({ bin: 'tailcat' }),
+      primeDerpMap: async () => null,
+      allocatePort: async () => 15559,
+      startForward: async () => { throw new Error('replacement tunnel unreachable'); },
+      getPeersFn: async () => peers,
+    })).rejects.toMatchObject({ code: 'TAILCAT_FORWARD_FAILED' });
+
+    // Unblock fwd_0..fwd_3 so the queued boot-restore worker for fwd_4 runs.
+    releasePool.resolve();
+    const result = await restorePromise;
+
+    expect(result).toEqual({ restored: 4 });
+    expect(restoredCalls.map((c) => c.localPort).sort((a, b) => a - b)).toEqual([15555, 15556, 15557, 15558]);
+    expect(restoredCalls.some((c) => c.tcAddress === replacementTc || c.remotePort === 6666)).toBe(false);
+    expect(_liveForwardCountForTests()).toBe(4);
+    const updated = store.get().find((f) => f.id === 'fwd_4');
+    expect(updated).toMatchObject({
+      id: 'fwd_4',
+      tcAddress: replacementTc,
+      remotePort: 6666,
+      status: 'failed',
+    });
+    expect(updated.lastError).toContain('replacement tunnel unreachable');
+  });
+
+  it('re-validates current peer transport, address, and port under the forward lock during queued boot restore', async () => {
+    const entries = Array.from({ length: 5 }, (_, i) => ({
+      id: `fwd_${i}`,
+      peerId: `peer_${i}`,
+      tcAddress: EXAMPLE_TC,
+      localPort: 15555 + i,
+      remotePort: 5565,
+      status: 'active',
+    }));
+    makeMemoryStore(entries);
+    let peers = entries.map((e) => ({
+      id: e.peerId, transport: 'tailcat', address: '127.0.0.1', port: e.localPort,
+    }));
+
+    const poolFull = deferred();
+    const releasePool = deferred();
+    let activeWorkers = 0;
+    const restoredPorts = [];
+
+    const restorePromise = restoreForwards({
+      ensureInstalled: async () => ({ bin: 'tailcat' }),
+      primeDerpMap: async () => null,
+      getPeersFn: async () => peers,
+      startForward: async ({ localPort }) => {
+        restoredPorts.push(localPort);
+        activeWorkers += 1;
+        if (activeWorkers === 4) poolFull.resolve();
+        await releasePool.promise;
+        return fakeChild();
+      },
+    });
+
+    await poolFull.promise;
+    // Peer 4 is repointed/changed before the queued worker acquires fwd_4's lock.
+    peers = peers.map((p) => (p.id === 'peer_4' ? { ...p, port: 16000 } : p));
+    releasePool.resolve();
+
+    const result = await restorePromise;
+    expect(result).toEqual({ restored: 4 });
+    expect(restoredPorts).not.toContain(15559);
+  });
+
+  it('waits for in-flight peer registration in stopForwardForPeer so a removed peer cannot leave an orphan forward', async () => {
+    const store = makeMemoryStore([]);
+    const child = fakeChild();
+    const peerAdded = deferred();
+    const allowForwardPersist = deferred();
+    let stopFinished = false;
+
+    const addPromise = addPeerViaTailcat({
+      tcAddress: EXAMPLE_TC,
+      name: 'raced-peer',
+      ensureInstalled: async () => ({ bin: 'tailcat' }),
+      primeDerpMap: async () => null,
+      allocatePort: async () => 15555,
+      startForward: async () => child,
+      addPeerFn: async (data) => {
+        const peer = { id: 'peer-raced', ...data };
+        peerAdded.resolve();
+        // Hold addPeerFn open after peer creation (before patchForward persists peerId).
+        await allowForwardPersist.promise;
+        return peer;
+      },
+    });
+
+    await peerAdded.promise;
+    // At this point, tailcat-forwards.json has the pending row with peerId: null.
+    expect(store.get()).toHaveLength(1);
+    expect(store.get()[0].peerId).toBeNull();
+
+    const stopPromise = stopForwardForPeer('peer-raced').then(() => {
+      stopFinished = true;
+    });
+
+    // stopForwardForPeer must wait for the registration window instead of returning early.
+    await new Promise((r) => setTimeout(r, 15));
+    expect(stopFinished).toBe(false);
+
+    allowForwardPersist.resolve();
+    await Promise.all([addPromise, stopPromise]);
+
+    expect(stopFinished).toBe(true);
+    expect(child.killed).toBe(true);
+    expect(_liveForwardCountForTests()).toBe(0);
+    expect(store.get()).toEqual([]);
+  });
 });

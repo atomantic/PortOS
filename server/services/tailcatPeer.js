@@ -70,6 +70,7 @@ const RESTORE_CONCURRENCY = 4;
 const withLock = createMutex();
 const withRuntimeSetup = createMutex();
 const withPortAlloc = createMutex();
+const withPeerRegistration = createMutex();
 const reservedPorts = new Set();
 /** @type {Map<string, { lock: ReturnType<typeof createMutex>, refs: number }>} */
 const forwardLocks = new Map();
@@ -488,8 +489,13 @@ export async function verifyTunnelReachable({
 }
 
 export async function stopForwardForPeer(peerId) {
-  const entries = await readForwards();
-  const candidate = entries.find((f) => f.peerId === peerId);
+  // Serialize lookup with in-flight peer registration so a peer deleted right
+  // after addPeerFn — before its forward row persists peerId — cannot slip
+  // through and leave an active orphan forward.
+  const candidate = await withPeerRegistration(async () => {
+    const entries = await readForwards();
+    return entries.find((f) => f.peerId === peerId) || null;
+  });
   if (!candidate) return;
   await withForwardLock(candidate.id, async () => {
     const currentEntries = await readForwards();
@@ -693,64 +699,73 @@ async function startAndRegister({
       );
     }
 
-    let peer = existingPeer;
-    try {
-      if (shuttingDown) throw new Error('PortOS is shutting down');
-      if (peer) {
-        // A reallocated port has to reach the peer record too, or every request
-        // would keep dialing the port the dead forward used to hold. A null result
-        // means the record is gone or is no longer a tailcat peer — failing here is
-        // the point: falling back to the stale object would report success while the
-        // peer kept pointing at the dead port.
-        if (peer.port !== localPort) {
-          peer = await setPeerPortFn(peer.id, localPort);
-          if (!peer) throw new ServerError(
-            `Could not repoint peer ${existingPeer.id} at 127.0.0.1:${localPort}`,
-            { status: 409, code: 'TAILCAT_PEER_REPOINT_FAILED' }
-          );
+    const registerAndPersist = async () => {
+      let peer = existingPeer;
+      try {
+        if (shuttingDown) throw new Error('PortOS is shutting down');
+        if (peer) {
+          // A reallocated port has to reach the peer record too, or every request
+          // would keep dialing the port the dead forward used to hold. A null result
+          // means the record is gone or is no longer a tailcat peer — failing here is
+          // the point: falling back to the stale object would report success while the
+          // peer kept pointing at the dead port.
+          if (peer.port !== localPort) {
+            peer = await setPeerPortFn(peer.id, localPort);
+            if (!peer) throw new ServerError(
+              `Could not repoint peer ${existingPeer.id} at 127.0.0.1:${localPort}`,
+              { status: 409, code: 'TAILCAT_PEER_REPOINT_FAILED' }
+            );
+          }
+        } else {
+          peer = await addPeerFn({
+            address: '127.0.0.1',
+            port: localPort,
+            name: entry.name || `tailcat:${redactTcAddress(entry.tcAddress)}`,
+            auth: entry.auth || undefined,
+            transport: 'tailcat',
+            protocol: entry.protocol,
+          });
         }
-      } else {
-        peer = await addPeerFn({
-          address: '127.0.0.1',
-          port: localPort,
-          name: entry.name || `tailcat:${redactTcAddress(entry.tcAddress)}`,
-          auth: entry.auth || undefined,
-          transport: 'tailcat',
-          protocol: entry.protocol,
+      } catch (err) {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        throw err;
+      }
+
+      // A vanished entry (null) counts as a failed save: the restart mapping is the
+      // thing being persisted, and a peer without one cannot come back after a boot.
+      const patched = await patchForwardEntry(entry.id, {
+        peerId: peer.id,
+        localPort,
+        remotePort,
+        status: 'active',
+        lastError: null,
+        lastErrorAt: null,
+      }).then((result) => result !== null, () => false);
+      if (!patched || shuttingDown) {
+        child.kill('SIGTERM');
+        if (!existingPeer) {
+          // removePeer skips transport cleanup here: this lifecycle operation already
+          // owns the child and the lock, so re-entering it would deadlock.
+          await removePeerFn(peer.id, { stopTransport: false });
+        }
+        throw new ServerError('Could not save tailcat forward; peer creation rolled back', {
+          status: 503, code: 'TAILCAT_PERSIST_FAILED',
         });
       }
-    } catch (err) {
-      try { child.kill('SIGTERM'); } catch { /* ignore */ }
-      throw err;
-    }
 
-    // A vanished entry (null) counts as a failed save: the restart mapping is the
-    // thing being persisted, and a peer without one cannot come back after a boot.
-    const patched = await patchForwardEntry(entry.id, {
-      peerId: peer.id,
-      localPort,
-      remotePort,
-      status: 'active',
-      lastError: null,
-      lastErrorAt: null,
-    }).then((result) => result !== null, () => false);
-    if (!patched || shuttingDown) {
-      child.kill('SIGTERM');
-      if (!existingPeer) {
-        // removePeer skips transport cleanup here: this lifecycle operation already
-        // owns the child and the lock, so re-entering it would deadlock.
-        await removePeerFn(peer.id, { stopTransport: false });
-      }
-      throw new ServerError('Could not save tailcat forward; peer creation rolled back', {
-        status: 503, code: 'TAILCAT_PERSIST_FAILED',
+      trackForward(entry.id, child, localPort, remotePort);
+      child.on('exit', () => {
+        console.log(`🐈 tailcat forward stopped for ${peerLogLabel()}`);
       });
-    }
+      return peer;
+    };
 
-    trackForward(entry.id, child, localPort, remotePort);
-    child.on('exit', () => {
-      console.log(`🐈 tailcat forward stopped for ${peerLogLabel()}`);
-    });
-    return peer;
+    // Hold withPeerRegistration while a newly created peer is not yet linked on
+    // its forward entry so concurrent stopForwardForPeer waits until mapping
+    // persistence and tracking finish instead of returning early.
+    return existingPeer
+      ? await registerAndPersist()
+      : await withPeerRegistration(registerAndPersist);
   } finally {
     reservedPorts.delete(localPort);
   }
@@ -824,6 +839,29 @@ async function retryForward(id, {
   return peer;
 }
 
+function isRestorableForward(entry, peers) {
+  return Boolean(
+    entry
+    && entry.peerId
+    && Number.isInteger(entry.localPort) && entry.localPort >= 1024 && entry.localPort <= 65535
+    && Number.isInteger(entry.remotePort) && entry.remotePort >= 1 && entry.remotePort <= 65535
+    && peers.some((peer) => peer.id === entry.peerId
+      && peer.transport === 'tailcat'
+      && peer.address === '127.0.0.1'
+      && peer.port === entry.localPort)
+  );
+}
+
+function isForwardRevised(snapshot, current) {
+  return current.peerId !== snapshot.peerId
+    || current.tcAddress !== snapshot.tcAddress
+    || current.localPort !== snapshot.localPort
+    || current.remotePort !== snapshot.remotePort
+    || current.status !== snapshot.status
+    || current.lastError !== snapshot.lastError
+    || current.lastErrorAt !== snapshot.lastErrorAt;
+}
+
 /** Restart persisted forwards after PortOS boot (best-effort). */
 export function restoreForwards(options = {}) {
   return restoreTailcatForwards(options);
@@ -850,29 +888,26 @@ async function restoreTailcatForwards({
 
   const peers = await getPeersFn();
   // A stale entry must never resurrect a removed peer or reuse another route.
-  const eligible = forwards.filter((entry) => (
-    entry.peerId
-    && peers.some((peer) => peer.id === entry.peerId && peer.transport === 'tailcat'
-      && peer.address === '127.0.0.1' && peer.port === entry.localPort)
-    && Number.isInteger(entry.localPort) && entry.localPort >= 1024 && entry.localPort <= 65535
-    && Number.isInteger(entry.remotePort) && entry.remotePort >= 1 && entry.remotePort <= 65535
-    && !liveForwards.has(entry.id)
-  ));
+  const eligible = forwards.filter((entry) => isRestorableForward(entry, peers) && !liveForwards.has(entry.id));
   if (eligible.length === 0) return { restored: 0 };
 
-  const results = await mapWithConcurrency(eligible, RESTORE_CONCURRENCY, async (entry) => {
+  const results = await mapWithConcurrency(eligible, RESTORE_CONCURRENCY, async (candidate) => {
     if (shuttingDown) return false;
-    return withForwardLock(entry.id, async () => {
-      if (shuttingDown || liveForwards.has(entry.id)) return false;
+    return withForwardLock(candidate.id, async () => {
+      if (shuttingDown || liveForwards.has(candidate.id)) return false;
       const currentEntries = await readForwards();
-      if (!currentEntries.some((f) => f.id === entry.id)) return false;
+      const current = currentEntries.find((f) => f.id === candidate.id);
+      if (!current || isForwardRevised(candidate, current)) return false;
+
+      const currentPeers = await getPeersFn();
+      if (!isRestorableForward(current, currentPeers)) return false;
 
       const reserved = await withPortAlloc(async () => {
-        if (reservedPorts.has(entry.localPort)
-          || [...liveForwards.values()].some((f) => f.localPort === entry.localPort)) {
+        if (reservedPorts.has(current.localPort)
+          || [...liveForwards.values()].some((f) => f.localPort === current.localPort)) {
           return false;
         }
-        reservedPorts.add(entry.localPort);
+        reservedPorts.add(current.localPort);
         return true;
       });
       if (!reserved) return false;
@@ -880,27 +915,27 @@ async function restoreTailcatForwards({
       try {
         const child = await startForward({
           bin,
-          tcAddress: entry.tcAddress,
-          localPort: entry.localPort,
-          remotePort: entry.remotePort,
+          tcAddress: current.tcAddress,
+          localPort: current.localPort,
+          remotePort: current.remotePort,
         });
         if (shuttingDown) {
           try { child.kill('SIGTERM'); } catch { /* best-effort */ }
           ownedChildren.delete(child);
           return false;
         }
-        trackForward(entry.id, child, entry.localPort, entry.remotePort);
-        await patchForward(entry.id, { status: 'active', lastError: null, lastErrorAt: null }).catch(() => null);
+        trackForward(current.id, child, current.localPort, current.remotePort);
+        await patchForward(current.id, { status: 'active', lastError: null, lastErrorAt: null }).catch(() => null);
         return true;
       } catch (err) {
         if (shuttingDown) return false;
         // Keep the reason on the entry: a boot-time failure is exactly the case
         // nobody is watching, and the retry UI is the only place it resurfaces.
         console.log(`⚠️ tailcat restore failed for ${peerLogLabel()} — ${redactTailcatDiagnostics(err.message)}`);
-        await markForwardFailed(entry.id, err);
+        await markForwardFailed(current.id, err);
         return false;
       } finally {
-        reservedPorts.delete(entry.localPort);
+        reservedPorts.delete(current.localPort);
       }
     });
   });
