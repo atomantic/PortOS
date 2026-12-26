@@ -17,6 +17,11 @@ vi.mock('../../hooks/useImageRenderSettings', () => {
 });
 vi.mock('../media/GlbViewer', () => ({ default: ({ src }) => <div data-testid="glb">{src}</div> }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../../services/apiVoiceAvatar.js', () => ({
+  fetchAvatarLibrary: vi.fn(),
+  patchAvatarChannel: vi.fn(),
+}));
+import { fetchAvatarLibrary, patchAvatarChannel } from '../../services/apiVoiceAvatar.js';
 import Catalog3dPanel from './Catalog3dPanel';
 import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 
@@ -48,6 +53,26 @@ beforeEach(() => {
 });
 
 describe('Catalog3dPanel', () => {
+  it.each([true, false])('binds the attached humanoid model to the active channel with stored metadata %s', async (hasMetadata) => {
+    const library = { active: 1, channels: [{ avatar: null }, { avatar: 'fallback.png', label: 'Scout' }] };
+    fetchAvatarLibrary.mockResolvedValue(library);
+    patchAvatarChannel.mockResolvedValue(library);
+    const portraitCamera = { height: 0.42, target: [0, 1.6, 0] };
+    const castAvatar = {
+      mediaKey: 'cast-avatar.glb',
+      kind: 'model',
+      role: 'humanoid-avatar',
+      ...(hasMetadata && { library: { humanoidAvatar: { avatarId: 'saved-avatar', portraitCamera } } }),
+    };
+    await mountReady({ media: [...media, castAvatar], record: { id: 'cast', type: 'character' } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Use in Voice Call' }));
+    await waitFor(() => expect(patchAvatarChannel).toHaveBeenCalledWith(1, {
+      renderer: 'rigged',
+      rig: { mediaKey: 'cast-avatar.glb', sourceAvatar: 'fallback.png', ...(hasMetadata && { camera: portraitCamera }) },
+    }, { silent: true }));
+  });
+
   it('shows the size, each view, every candidate with its check, and out-of-date maps', async () => {
     await mountReady();
     expect(screen.getByText('about 2 m tall')).toBeTruthy();

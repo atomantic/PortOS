@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box3, DirectionalLight, HemisphereLight, LoadingManager, NoToneMapping, OrthographicCamera, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { inspectVoiceRigGlb, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../../../../server/lib/voice/riggedAvatar.js';
+import { getVoiceRigModelUrl, inspectVoiceRigGlb, isRigCamera, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../../../../server/lib/voice/riggedAvatar.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { useFrame } from '../../lib/three/sceneContext.jsx';
 import { useSceneAttachment, useSceneObject } from '../../lib/three/sceneObject.js';
@@ -26,8 +26,8 @@ function disposeScene(scene) {
   for (const resource of resources) resource.dispose();
 }
 
-export async function loadVoiceRig(mediaKey, signal) {
-  const response = await fetch(`/data/models/${encodeURIComponent(mediaKey)}`, { signal, credentials: 'same-origin' });
+async function loadVoiceRig(url, signal) {
+  const response = await fetch(url, { signal, credentials: 'same-origin' });
   if (!response.ok) throw new Error('Rig model is unavailable on this instance.');
   if (Number(response.headers.get('Content-Length')) > MAX_VOICE_RIG_BYTES) throw new Error('Rig model exceeds 128 MiB.');
   // Bound untrusted chunked responses too; content-length is not a byte limit.
@@ -65,7 +65,10 @@ export async function loadVoiceRig(mediaKey, signal) {
     disposeScene(gltf.scene);
     throw new Error('Rig face is missing required mouth and eyelid controls.');
   }
-  return { scene: gltf.scene, face, head: gltf.scene.getObjectByName('head') };
+  const { scene } = gltf;
+  const head = scene.getObjectByName('head') ?? scene.getObjectByName('mixamorigHead');
+  const camera = gltf.asset?.extras?.portraitCamera;
+  return { scene, face, head, portraitCamera: isRigCamera(camera) ? camera : null };
 }
 
 function frameCamera(model, config) {
@@ -120,6 +123,7 @@ function RigScene({ model, onReady, idleEnabled }) {
 
 export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled = true }) {
   const reduced = usePrefersReducedMotion();
+  const url = getVoiceRigModelUrl(rig);
   const cameraKey = JSON.stringify(rig.camera ?? null);
   const [visible, setVisible] = useState(() => !document.hidden);
   const [model, setModel] = useState(null);
@@ -127,15 +131,15 @@ export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled =
   const [failure, setFailure] = useState(null);
   useVisibilityEvent(() => setVisible(!document.hidden));
   useEffect(() => {
-    if (reduced || !visible || !rig?.mediaKey) return undefined;
+    if (reduced || !visible || !url) return undefined;
     const abort = new AbortController();
     let owned;
     setPainted(false);
     setFailure(null);
-    loadVoiceRig(rig.mediaKey, abort.signal).then(loaded => {
+    loadVoiceRig(url, abort.signal).then(loaded => {
       if (abort.signal.aborted) { disposeScene(loaded.scene); return; }
       owned = loaded;
-      const camera = frameCamera(loaded, JSON.parse(cameraKey));
+      const camera = frameCamera(loaded, JSON.parse(cameraKey) ?? loaded.portraitCamera);
       setModel({ ...loaded, camera });
     }).catch(error => {
       if (owned) { disposeScene(owned.scene); owned = undefined; }
@@ -147,7 +151,7 @@ export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled =
       setModel(null);
       setPainted(false);
     };
-  }, [reduced, visible, rig.mediaKey, cameraKey]);
+  }, [reduced, visible, url, cameraKey]);
   const showModel = model && model.camera && !failure && visible && !reduced;
   return (
     <div className="w-full max-w-full" data-rig-ready={Boolean(painted && showModel)}>
@@ -155,7 +159,7 @@ export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled =
         <AvatarPortrait filename={avatarFilename} cover alt="Call avatar" className={`block size-full object-cover ${painted && showModel ? 'invisible' : ''}`} />
         {showModel && (
           <ErrorBoundary fallback={null} onError={error => { setFailure(error.message); setPainted(false); }}>
-            <ThreeCanvas key={rig.mediaKey} className="absolute inset-0 size-full" camera={model.camera} gl={{ toneMapping: NoToneMapping }} dpr={[1, 1.5]} decorative
+            <ThreeCanvas key={url} className="absolute inset-0 size-full" camera={model.camera} gl={{ toneMapping: NoToneMapping }} dpr={[1, 1.5]} decorative
               style={{ visibility: painted ? 'visible' : 'hidden' }}>
               <RigScene model={model} onReady={() => setPainted(true)} idleEnabled={idleEnabled} />
             </ThreeCanvas>

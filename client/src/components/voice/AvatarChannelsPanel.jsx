@@ -96,7 +96,9 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
             <option value="rigged" disabled={!channel.rig}>Rigged 3D · experimental</option>
           </select>
         </label>
-        {channel.rig && <span className="max-w-full break-all text-xs text-port-text-muted" title={channel.rig.mediaKey}>Rig: {channel.rig.mediaKey}</span>}
+        {channel.rig && <span className="max-w-full break-all text-xs text-port-text-muted" title={channel.rig.humanoidAvatarId || channel.rig.mediaKey}>
+          {channel.rig.humanoidAvatarId ? 'Humanoid avatar assigned' : `Rig: ${channel.rig.mediaKey}`}
+        </span>}
       </div>
       <RiggedAvatarAuthoring key={`${number}:${channel.avatar || 'default'}`} avatarFilename={channel.avatar} onSelectRig={onSelectRig} />
       {tuning && <ChannelAgentEditor number={number} agent={channel.agent} defaults={agentDefaults} onSave={onAgent} />}

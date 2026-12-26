@@ -5,6 +5,7 @@ import ErrorBoundary from '../ErrorBoundary';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 
 const RiggedVoicePortrait = lazyWithReload(() => import('./RiggedVoicePortrait.jsx'));
+import { getVoiceRigModelUrl } from '../../../../server/lib/voice/riggedAvatar.js';
 import { getVisionStream, onVisionFrameCaptured } from '../../services/voiceClient';
 
 const STATUS_LABELS = {
@@ -113,6 +114,7 @@ export default function SatPhoneViewfinder({
   // Connecting wins over the idle states: the call is not usable yet. A turn in progress still shows its own stage.
   const shownStage = connecting && (stage === 'idle' || !STATUS_LABELS[stage]) ? 'connecting' : stage;
   const statusText = STATUS_LABELS[shownStage] || STATUS_LABELS.idle;
+  const rigUrl = getVoiceRigModelUrl(channel?.rig);
   const channelBadge = `CH${(channel?.index ?? 0) + 1}`;
   const trimmedName = agentName?.trim();
   const screenBadge = trimmedName ? `${channelBadge} · ${trimmedName}` : channelBadge;
@@ -136,10 +138,10 @@ export default function SatPhoneViewfinder({
       className="satphone-bezel relative isolate w-full min-w-0 overflow-hidden rounded-xl border"
     >
       {/* Remount per face so a channel change restarts the idle stream on the new portrait. */}
-      {channel?.renderer === 'rigged' && channel.rig ? (
-        <ErrorBoundary resetKey={channel.rig.mediaKey} fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
+      {channel?.renderer === 'rigged' && rigUrl ? (
+        <ErrorBoundary resetKey={rigUrl} fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
           <Suspense fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
-            <RiggedVoicePortrait key={`${channel.index}:${channel.rig.mediaKey}`} rig={channel.rig} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} />
+            <RiggedVoicePortrait key={`${channel.index}:${rigUrl}`} rig={channel.rig} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} />
           </Suspense>
         </ErrorBoundary>
       ) : (

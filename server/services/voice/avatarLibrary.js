@@ -16,7 +16,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { mergeChannelAgentPatch, VOICE_CHANNELS_SETTINGS_KEY, normalizeChannels as normalizeChannelRecord } from '../../lib/voice/channels.js';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { emitToOperators } from '../socketIo.js';
-import { requireVoiceRigAsset } from './riggedAvatarAsset.js';
+import { requireHumanoidVoiceRigAsset, requireVoiceRigAsset } from './riggedAvatarAsset.js';
 import { ERR_DUPLICATE, ERR_NOT_FOUND, itemKey } from '../mediaCollections/collectionStore.js';
 import { addItem, removeItem } from '../mediaCollections/collectionEdits.js';
 import { AVATAR_COLLECTION_ID, findOrCreateAvatarCollection } from '../mediaCollections/ownerAdapters.js';
@@ -60,10 +60,10 @@ export async function updateAvatarChannels(patch) {
   return getAvatarLibrary();
 }
 
-/**
- * Edit one channel in place. Merging inside the settings write, and merging `agent` field
- * by field, keeps overlapping edits to different channels or fields from overwriting each other.
- */
+const requireChannelRig = (rig) => rig.humanoidAvatarId
+  ? requireHumanoidVoiceRigAsset(rig.humanoidAvatarId)
+  : requireVoiceRigAsset(rig.mediaKey);
+
 async function validatedRigChannel(channel, patch) {
   const next = { ...channel, ...patch };
   // Replacing the source portrait must not silently leave a previous face on air.
@@ -73,16 +73,20 @@ async function validatedRigChannel(channel, patch) {
   }
   if (patch.rig) {
     if (patch.rig.sourceAvatar !== next.avatar) throw new ServerError('The source portrait changed. Select the rig for the current portrait.', { status: 409, code: 'VOICE_RIG_SOURCE' });
-    await requireVoiceRigAsset(patch.rig.mediaKey);
+    await requireChannelRig(patch.rig);
   }
   if (next.renderer === 'rigged' && !next.rig) {
     if (patch.rig === null && !Object.hasOwn(patch, 'renderer')) next.renderer = 'auto';
     else throw new ServerError('Choose a compatible rig before enabling Rigged 3D.', { status: 422, code: 'VOICE_RIG' });
   }
-  if (patch.renderer === 'rigged' && !patch.rig) await requireVoiceRigAsset(next.rig.mediaKey);
+  if (patch.renderer === 'rigged' && !patch.rig) await requireChannelRig(next.rig);
   return next;
 }
 
+/**
+ * Edit one channel in place. Merging inside the settings write, and merging `agent` field
+ * by field, keeps overlapping edits to different channels or fields from overwriting each other.
+ */
 export async function updateAvatarChannel(index, patch) {
   await updateSettingsWith(async (settings) => {
     const current = normalizeChannels(settings[SETTINGS_KEY]);
