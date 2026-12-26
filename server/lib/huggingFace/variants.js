@@ -236,8 +236,8 @@ export function contextLengthOf(model) {
 // Pick the default variant, flag it `recommended`, and promote it onto `result` —
 // the shared tail of every variant path (GGUF files + Ollama registry tags), which
 // differ only in how they build the size-desc `variants` list and set `installed`.
-// Prefer the RAM-aware pick; otherwise the QUANT_PRIORITY default (matched by the
-// result's existing quant); fall back to the QUANT_PRIORITY-preferred variant.
+// Prefer the fitting, balanced or curator-pinned pick; otherwise preserve the
+// existing quant or fall back to the QUANT_PRIORITY-preferred variant.
 // `usableBytes != null` (not truthiness): 0 is a real budget on a tiny machine —
 // pick the smallest (all flagged too-large) rather than falling through as if
 // memory were unknown.
@@ -249,7 +249,7 @@ export function applyChosenVariant(result, variants, { usableBytes, rewriteInsta
   // still has a coherent default (Install stays disabled per-variant downstream).
   const installable = variants.filter((v) => !v.unsupported)
   const pool = installable.length > 0 ? installable : variants
-  const chosen = (usableBytes != null ? pickVariantForBudget(pool, usableBytes) : null)
+  const chosen = (usableBytes != null ? pickVariantForBudget(pool, usableBytes, rewriteInstallId ? null : result.quant) : null)
     || pool.find((v) => v.quant && v.quant === result.quant)
     || preferredQuantVariant(pool)
   // Flag by identity (robust whether or not the id is rewritten) so the controlled

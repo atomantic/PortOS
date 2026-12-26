@@ -62,7 +62,7 @@ export default function CatalogSearchPanel({ backend, state, placeholder, loadin
       )}
       {Number.isFinite(systemMemoryGb) && catalog.some((m) => Array.isArray(m.variants) && m.variants.length > 1) && (
         <p className="text-[11px] text-gray-500">
-          This machine has {systemMemoryGb} GB of memory — the default quant is the highest-fidelity build that fits. Use the Quant menu on a result to choose a smaller or larger one.
+          This machine has {systemMemoryGb} GB of memory — the default quant balances memory and quality, or honors a fitting curated choice. Fit is estimated from weights and overhead, not a guarantee at maximum context. Use the Quant menu to choose a different build.
         </p>
       )}
     </>
