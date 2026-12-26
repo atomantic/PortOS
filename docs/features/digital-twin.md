@@ -27,7 +27,7 @@ When a model you chose gives no reply PortOS can read, the action reports a fail
 
 ## Use your voice and taste in prompts
 
-Ask Yourself uses your active persona and enabled Soul documents. Writers Room continuations, revisions and script work, Series Pipeline text stages, Creative Director treatments and plans, and Music Video briefs, treatments, cast direction and shot plans use a bounded briefing that prioritizes creative documents such as Aesthetic Preferences.
+Ask Yourself uses your active persona and enabled Soul documents. Writers Room continuations, revisions and script work, Series Pipeline text stages, Creative Director treatments and plans, Music Video briefs, treatments, cast direction and shot plans, and Creative Commission sketch sets use a bounded briefing of the active persona and enabled creative documents such as Aesthetic Preferences, not general identity documents.
 
 Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded. A Chief of Staff task gets this context only when its form ticks **Include Digital Twin**. With **Inject Privacy Vault identity facts** on, such a task also gets the vault records you share with the twin, and nothing else gets them.
 
