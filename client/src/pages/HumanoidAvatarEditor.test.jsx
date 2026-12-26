@@ -51,7 +51,7 @@ beforeEach(() => {
 
 describe('HumanoidAvatarEditor', () => {
   it('loads avatars, renders GlbViewer, and applies natural-language agent instructions', async () => {
-    mockApi.updateHumanoidAvatar.mockResolvedValue({
+    mockApi.instructHumanoidAvatar.mockResolvedValue({
       avatar: { ...SAMPLE_AVATAR, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' },
       instructionResult: { summary: 'Applied 2 customizations: top: hoodie, top color: red.' },
     });
@@ -64,7 +64,7 @@ describe('HumanoidAvatarEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     await waitFor(() => {
-      expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledWith(
+      expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
         'avatar-test1',
         { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie' },
         { silent: true },
@@ -111,7 +111,7 @@ describe('HumanoidAvatarEditor', () => {
   };
 
   it('sends unsaved draft edits along with an agent instruction', async () => {
-    mockApi.updateHumanoidAvatar.mockImplementation(async (_id, payload) => ({
+    mockApi.instructHumanoidAvatar.mockImplementation(async (_id, payload) => ({
       avatar: { ...SAMPLE_AVATAR, spec: payload.spec, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=3' },
       instructionResult: { summary: 'Applied 1 customization: top: hoodie.' },
     }));
@@ -123,10 +123,10 @@ describe('HumanoidAvatarEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     await screen.findByTestId('instruction-feedback');
-    const payload = mockApi.updateHumanoidAvatar.mock.calls[0][1];
+    const payload = mockApi.instructHumanoidAvatar.mock.calls[0][1];
     expect(payload.instructions).toBe('put on a hoodie');
     expect(payload.spec.body.heightCm).toBe(195);
-    expect(mockApi.instructHumanoidAvatar).not.toHaveBeenCalled();
+    expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
   });
 

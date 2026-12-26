@@ -9,6 +9,7 @@ import {
   deleteHumanoidAvatar,
   getHumanoidAvatarPresets,
   listHumanoidAvatars,
+  instructHumanoidAvatar,
   updateHumanoidAvatar,
 } from '../services/apiHumanoidAvatars.js';
 import { listCatalogIngredients } from '../services/apiCatalog.js';
@@ -219,7 +220,7 @@ export default function HumanoidAvatarEditor() {
     try {
       // Send the current draft with the instruction so unsaved slider or color
       // edits are kept and the instruction is applied on top of them.
-      const res = await updateHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt }, { silent: true });
+      const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, submitted, res.avatar.spec);
       setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');

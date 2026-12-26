@@ -26,6 +26,9 @@ export const updateHumanoidAvatarBodySchema = z.object({
 
 export const instructHumanoidAvatarBodySchema = z.object({
   instructions: z.string().trim().min(1).max(1000),
+  // The editor's current draft, so unsaved edits are kept and the instruction
+  // is applied on top of them rather than on the last saved spec.
+  spec: z.record(z.string(), z.unknown()).nullable().optional(),
   attachToCast: z.boolean().optional(),
   backend: backendEnum.optional(),
 });
